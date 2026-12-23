@@ -105,6 +105,7 @@ import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
+import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
 // ⭐ Pine's method form, and it decides no legality — see `ufcs.js`. The rewrite
 // hands `array.push` / `table.cell` to the rosters this file already consults,
 // so a method-form call is admitted or refused by the same table, with the same
@@ -2715,12 +2716,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // ⛔ A SLOT RECEIVER KEEPS ITS OWN PATH (the method-form rewrite on a collection slot).
     if (recv.type === 'name' && lookupReadable(recv.name, scope) !== null) return null
-    // ⛔⛔ (r2) A COLLECTION MEMBER OFF A CALL'S RESULT KEEPS THE SHARED RESOLVER'S REFUSAL.
-    // `array.new_float(1, 5.0).size()`, `a.copy().size()`, `f().size()`: the spec (W6-BREAKDOWN
-    // §4 T9 item 3) serves a collection member held in a FIELD or a typed name, not one read
-    // off a call. The host lane refuses these `pine:member` through `pine.js`'s one Resolver,
-    // and `postfixMember.test.js` C rails that the runtime lane answers alike.
-    if (recv.type !== 'name' && recv.type !== 'member') return null
+    // ⭐ ENGINE 132 — a member read off a CALL's result too (`m.copy().get(0, 0)`, `f(x).size()`): its type is
+    // the call's (`COLLECTION_RESULT`). ⚰️ Refused until then, though the type was known.
     const ns = methodNsOf(recvTy)
     if (!ns) return null
     const full = `${ns}.${method}`
@@ -5609,6 +5606,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  can only ever move text OUT of the columnar lane — never a number into it.
    *  Where the read is wrong, `OP.CONCAT`'s own kind check refuses by name
    *  rather than inventing an answer. */
+  /** Does this expression call a `matrix.*` member anywhere, in either spelling? Not at the object door. */
+  const readsMatrix = (node, scope, depth = 0) => {
+    if (atObjectDoor || !node || typeof node !== 'object' || depth > 48) return false
+    if (node.type === 'call' || node.type === 'method') {
+      const uf = node.type === 'method' ? null : splitMethodName(String(node.name || ''))
+      if (uf && uf.recv === 'matrix') return true
+      const recv = node.type === 'method' ? node.recv : uf && { type: 'name', name: uf.recv, tok: node.tok }
+      const ty = recv ? exprType(recv, scope) : null
+      if (ty && ty.kind === 'matrix') return true
+    }
+    return Object.keys(node).some((k) => k !== 'tok' && (Array.isArray(node[k]) ? node[k] : [node[k]])
+      .some((x) => x && typeof x === 'object' && readsMatrix(x, scope, depth + 1)))
+  }
+  /** ⭐ ENGINE 132 — the kind of value a read of one matrix cell gives (`matrix.get(m, …)`, `m.get(…)`), or null
+   *  when this is not such a read. */
+  const matrixCellKind = (node, scope) => {
+    if (atObjectDoor || !scope || (node.type !== 'call' && node.type !== 'method') || !/(^|\.)get$/.test(String(node.name || ''))) return null
+    const recv = node.type === 'method' ? node.recv
+      : node.name === 'matrix.get' ? argNode((node.args || [])[0])
+        : { type: 'name', name: String(node.name).slice(0, -4), tok: node.tok }
+    const ty = recv ? exprType(recv, scope) : null
+    return ty && ty.kind === 'matrix' && elemTy(ty) ? elemTy(ty).kind : null
+  }
   const holdsText = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 24) return false
     if (node.type === 'string') return true
@@ -5644,6 +5664,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // as numeric, and a buffer allocated to hold it throws on the first symbol.
     // ⛔ The ARRAY's element kind is a property of the SLOT, recorded where the
     // collection is declared; there is no other place that knows it.
+    if (matrixCellKind(node, scope) === 'text') return true
     if (node.type === 'call' && ARRAY_READS_ELEMENT.has(node.name)) {
       const a0 = (node.args || [])[0]
       const av = a0 && a0.value !== undefined ? a0.value : a0
@@ -5901,6 +5922,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // colour helper's verdict and every plot of its result was refused as a colour).
       return !!(rec && rec.name === node.name && rec.colour === true && !rec.valueless)
     }
+    if (matrixCellKind(node, scope) === 'colour') return true
     // W4-T12 - AN ELEMENT OF A COLOUR ARRAY IS A COLOUR (the text rule's twin).
     if (!atObjectDoor && node.type === 'call' && ARRAY_READS_ELEMENT.has(node.name)) {
       const a0 = (node.args || [])[0]
@@ -7235,10 +7257,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const receiverInitTy = (value, scope) => {
     const init = initialiserTy(value, scope)
     if (!receiverTypesServed) return init
-    if (init && !(init.kind === 'array' && !init.elem)) return init
+    if (init && !(isCollectionTy(init) && !init.elem)) return init
     const e = exprType(value, scope)
     if (!e) return init
-    if (!init) return e.kind === 'array' || e.kind === 'udt' || e.kind === 'drawing' ? e : null
+    if (init && init.kind !== 'array') return e.kind === init.kind ? e : init // a matrix or a map, with its cell type
+    if (!init) return isCollectionTy(e) || e.kind === 'udt' || e.kind === 'drawing' ? e : null
     return e.kind === 'array' && e.elem && e.elem.kind === 'udt' ? makeTy('array', { elem: e.elem }) : init
   }
   const bindSlotTy = (slot, value, scope, toks, eq) => {
@@ -7312,17 +7335,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  "cannot tell", never a guess. */
   const collectionResultTy = (name, argTys, typeArgs) => {
     const r = argTys[0] || null
-    const of = (kind) => (r && r !== NA_TY && r.kind === kind ? r : null)
-    // element reads: `array.get` / `first` / `last` / `pop` / `shift` / `remove`
-    if (ARRAY_READS_ELEMENT.has(name)) { const a = of('array'); return a ? elemTy(a) : null }
-    if (name === 'matrix.get') { const m = of('matrix'); return m ? elemTy(m) : null }
-    if (name === 'map.get') { const m = of('map'); return m ? elemTy(m) : null }
-    // a collection of the receiver's own type
-    if (name === 'array.copy' || name === 'array.slice' || name === 'array.concat') return plainTy(of('array'))
-    if (name === 'map.keys') { const m = of('map'); return m ? makeTy('array', { elem: m.key || null }) : null }
-    if (name === 'map.values') { const m = of('map'); return m ? makeTy('array', { elem: m.elem || null }) : null }
-    if (name === 'matrix.row' || name === 'matrix.col') {
-      const m = of('matrix'); return m ? makeTy('array', { elem: m.elem || null }) : null
+    const own = isCollectionTy(r) && name.startsWith(`${r.kind}.`) ? r : null
+    const listOf = (elem) => makeTy('array', { elem })
+    const NUM = makeTy('num')
+    switch (COLLECTION_RESULT[name]) {
+      case 'number': return NUM
+      case 'bool': return makeTy('bool')
+      case 'text': return makeTy('text')
+      case 'numbers': return listOf(NUM)
+      case 'matrix': return makeTy('matrix', { elem: NUM })
+      case 'product': return argTys[1] && argTys[1].kind === 'array' ? listOf(NUM) : makeTy('matrix', { elem: NUM })
+      case 'element': return own ? elemTy(own) : null
+      case 'self': return plainTy(own)
+      case 'elements': return own ? listOf(own.elem || null) : null
+      case 'keys': return own ? listOf(own.key || null) : null
+      case 'made': break
+      default: return null
     }
     // built from nothing: the element type is the call's `<T>`, or its suffix
     const word = (w) => (w ? tyOfTypeWord(w, null, { udtTypes }) : null)
@@ -11655,11 +11683,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const no = lowerLazyArm(node.no)
           return { ...ternary(test, yes, no), lazy: true }
         }
-        if (holdsColour(node, scope)) {
-          return ternary(binary('!=', lowerExpr(node.test, scope), num(0)),
-            lowerArm(node.yes, scope), lowerArm(node.no, scope))
+        {
+          const test = holdsColour(node, scope) ? binary('!=', lowerExpr(node.test, scope), num(0)) : lowerExpr(node.test, scope)
+          const chosen = ternary(test, lowerArm(node.yes, scope), lowerArm(node.no, scope))
+          // ⭐ ENGINE 132 — a matrix read in an arm runs only when the arm is chosen, as Pine's does:
+          // `m.rows() > 0 ? m.get(0, 0) : na` must not stop the script on the bars the matrix is empty
+          return readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen
         }
-        return ternary(lowerExpr(node.test, scope), lowerArm(node.yes, scope), lowerArm(node.no, scope))
       case 'offset': {
         // RT5: a parameter's or a body local's `[k]` is the CALL SITE's history.
         if (readsFrameName(node.arg)) conditionalHistoryGuard('the history of a parameter or a body local', locate(node.tok))
@@ -12081,7 +12111,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // the copy reads the value itself; the frame's slot for it is never read
           node = { ...node, args: node.args.map((a, i) => (requestSpec.fixed.has(fnParamNamesByName.get(node.name)[i])
             ? { name: null, value: { type: 'number', value: 0, tok: node.tok }, tok: node.tok } : a)) }
-        } else if (deferredFnRefusals.has(node.name)) {
+        } else if (handedMatrixOrMap(node, scope)) {
+          // ⭐ ENGINE 132 — the shared body reads `a.get(…)` on an untyped `a` as an ARRAY's; a call handing it a
+          // matrix or a map compiles the body for that type, as Pine does
+          specIndex = typeSpecialisation(node, scope,
+            { guard: 'runtime:loop', typeParams: fnParamNamesByName.get(node.name) })
+        }
+        if (specIndex === null && !requestSpec && deferredFnRefusals.has(node.name)) {
           const held = deferredFnRefusals.get(node.name)
           // ⭐⭐ INSIDE A REQUEST, TRY LOWERING THE BODY HERE BEFORE RE-RAISING.
           // The shared frame is what refused — `calcDaily(simple int N) =>
@@ -16125,7 +16161,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw err
     }
     if (srcTy.kind === 'map') return lowerForInMap(st, first, scope, out, { src, exprSrc, srcNode, srcTy, idxTok, elemTok, refuse })
-    if (srcTy.kind === 'matrix') refuse('a walk over a matrix is not yet captured (W6-F1)')
+    if (srcTy.kind === 'matrix') {
+      matrixWalkRefusals(st, first, scope, { src, srcTy, idx, elem, refuse })
+      return lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'matrix.row', size: 'matrix.rows' })
+    }
     if (srcTy.kind !== 'array') refuse(`\`${src}\` is not an array this lane can walk`)
     if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
     const rule = { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs }
@@ -16182,7 +16221,35 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const v of [elem, idx]) {
       if (v !== null && forInWrites(st.sub, v)) refuse(`the body writes the loop variable \`${v}\` or through it, not yet captured (W6-F1)`)
     }
-
+    lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'array.get', size: 'array.size' })
+  }
+  /** ⭐ ENGINE 132 — `for row in m` / `for [i, row] in m`: pass i holds row i as a new array. READ:
+   *  `grid-check-2-rddt-1d-2026-12-22` B39, B40 and `vw-w6-forin-matrix-rddt-1d-2026-11-16`.
+   *  ⛔ No reading changes the matrix while it is walked, or writes to the row it is handed (is that row the
+   *  matrix's own?), so a body that may do either is refused by name, under the map walk's rule. */
+  const matrixWalkRefusals = (st, first, scope, { src, srcTy, idx, elem, refuse }) => {
+    if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
+    const rule = { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs }
+    const changed = (what) => refuse(`the body changes ${what}; a matrix changed while it is walked has not been compared with TradingView`)
+    if (forInWrites(st.sub, src, true)) changed(`which matrix \`${src}\` names`)
+    const own = (name) => isOwnNewMap(stmts, name, rule, 'matrix')
+    for (const t of mapChangeTargets(st.sub, rule, 'matrix')) {
+      if (t === src) changed(`\`${src}\`, the matrix it walks`)
+      const ty = t === null ? null : exprType({ type: 'name', name: t, tok: first }, scope)
+      if (ty && (ty.kind !== 'matrix' || tyKey(ty) !== tyKey(srcTy))) continue
+      if (t !== null && own(src) && own(t)) continue
+      if (t !== elem) changed(`\`${t === null ? 'a matrix this reader cannot name' : t}\`, which may be \`${src}\``)
+    }
+    for (const v of [elem, idx]) {
+      if (v !== null && forInWrites(st.sub, v)) refuse(`the body writes the loop variable \`${v}\` or through it, not yet captured (W6-F1)`)
+    }
+    if (bodyMayWriteList(st.sub, elem, { ...rule, followHelpers: true }) || forInHandsOn(st.sub, elem, rule)) {
+      refuse(`the body may write to the row \`${elem}\`, not yet captured (W6-F1)`)
+    }
+  }
+  /** The walk itself, over a list or over a matrix's rows: a counted `for` that reads the collection once,
+   *  its size before every pass, and pass i's element with `get`. */
+  const lowerWalk = (st, first, scope, out, { srcNode, srcTy, idx, elem, get, size }) => {
     const at = `for … in@${first.line}:${first.column}`
     const outer = new Scope(scope)
     const listName = `${at} list`
@@ -16200,7 +16267,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       setSlotTy(idxSlot, makeTy('num'))
       pre.push(declare(idxSlot, read(passSlot)))
     }
-    const getNode = { type: 'call', name: 'array.get', tok: first,
+    const getNode = { type: 'call', name: get, tok: first,
       args: [{ name: null, value: listRead(), tok: first }, { name: null, value: { type: 'name', name: passName, tok: first }, tok: first }] }
     const elemSlot = inner.declare(elem, newSlot(elem, false))
     setSlotTy(elemSlot, receiverInitTy(getNode, outer))
@@ -16208,7 +16275,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     loopDepth += 1
     let body
     try { body = lowerStmts(st.sub || [], inner) } finally { loopDepth -= 1 }
-    const sizeNode = { type: 'call', name: 'array.size', tok: first, args: [{ name: null, value: listRead(), tok: first }] }
+    const sizeNode = { type: 'call', name: size, tok: first, args: [{ name: null, value: listRead(), tok: first }] }
     out.push(forStmt({
       slot: passSlot, toSlot: newSlot(`${at} length`, false), stepSlot: newSlot(`${at} step`, false),
       from: num(0), to: lowerExpr(sizeNode, outer), step: num(1), body: [...pre, ...body], live: true,
@@ -19061,6 +19128,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
     return rec.index
   }
+  /** Does this call hand a matrix or a map to a parameter written without a type? */
+  const handedMatrixOrMap = (node, scope) => {
+    const def = atObjectDoor ? null : deferredFnDefs.get(node.name) || fnSourceByName.get(node.name)
+    const params = fnParamNamesByName.get(node.name)
+    if (!def || !Array.isArray(params)) return false
+    const typed = paramTypeHeads(def.toks, def.arrow)
+    return (node.args || []).some((a, i) => {
+      if (!params[i] || typed.has(params[i])) return false
+      const ty = exprType(argNode(a), scope)
+      return !!ty && (ty.kind === 'matrix' || ty.kind === 'map')
+    })
+  }
   /** ⭐⭐ ENGINE 84 (U-LOOP) — A DEFINITION HELD AT `runtime:loop` BECAUSE A WALK'S TYPE COULD
    *  NOT BE TOLD IN THE SHARED FRAME, COMPILED FOR THE CALL SITE WHOSE ARGUMENTS SAY IT.
    *
@@ -19076,7 +19155,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const typeSpecialisation = (node, scope, held) => {
     if (atObjectDoor || inRequestValue || !held || held.guard !== 'runtime:loop') return null
     if (!Array.isArray(held.typeParams) || !held.typeParams.length) return null
-    const def = deferredFnDefs.get(node.name)
+    const def = deferredFnDefs.get(node.name) || fnSourceByName.get(node.name)
     const params = fnParamNamesByName.get(node.name)
     if (!def || !Array.isArray(params)) return null
     const given = node.args || []

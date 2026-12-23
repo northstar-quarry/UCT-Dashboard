@@ -695,6 +695,14 @@
  *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
  *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
  *  builder/memberPane/decisiveReason.test.js. */
+/** 132 = (pine/matrices-complete; 131 is held by another open change) RUNTIME LANE: EVERY `matrix.*` OPERATION. (A) Every array, matrix and
+ *  map member has one written result type (`runtime/collectionResults.js`), read for both spellings, a chained call
+ *  (`m.copy().get(0, 0)`), and a user function's result or untyped argument. (B) The operations that were missing: `mult`, `transpose`,
+ *  `det`, `trace`, `rank`, `inv`, `pinv`, `diff`, `pow`, `median`, `mode`, `reverse`, `swap_rows`, `swap_columns`, `reshape`, `sort`,
+ *  `concat`, `eigenvalues`, `eigenvectors`, `kron` and the `is_` questions. (C) `for row in m` / `for [i, row] in m`. (D) `na` cells, empty
+ *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-check-1/2/3-rddt-1d`, every plot
+ *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
+ *  runtime/__tests__/collectionResults.test.js. */
 /** 133 = (pine/drawings-keep-with-ma-picker) RUNTIME LANE: HISTORY READ IN CODE THAT RUNS ON SOME BARS ONLY, in the plot build
  *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on eight readings (`hist-check-1` ... `-8`, NYSE:RDDT 1D):
  *  a name's past is counted in BARS and a bar its code skipped carries the last value; averages, sums and extremes take the last

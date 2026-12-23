@@ -23,7 +23,7 @@
   "128": "34044defabd5a988",
   "129": "12cbd6bdeebff0b2",
   "130": "c0a48391433acc59",
-  "133": "0b832d29d93ffb56"
+  "132": "2ace42d82d68c214"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -48,7 +48,7 @@
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
    "2d9adbee06f95890",
-   "refused:runtime:request-with-state"
+   "refused:runtime:history-expression"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
    "refused:pine:state",
@@ -64,11 +64,11 @@
   ],
   "committed/anchored-vwap-pinch-handoff-intervals-and-signals__2174489a80.pine": [
    "refused:pine:arity",
-   "refused:pine:builtin"
+   "refused:runtime:conditional-history"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
    "fafddc956323eada",
-   "refused:lower-tf:store-unmeasured"
+   "refused:runtime:call-windowed-state"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
    "refused:pine:no-output",
@@ -80,7 +80,7 @@
   ],
   "committed/atr-god-strategy-by-tradesmart__4369755a29.pine": [
    "refused:pine:block",
-   "refused:runtime:statement"
+   "refused:runtime:history-expression"
   ],
   "committed/atr-stepped-pdf-ma-loxx__9b90a3f7bb.pine": [
    "refused:pine:block",
@@ -112,7 +112,7 @@
   ],
   "committed/auto-harmonic-patterns-open-source__ca6022754b.pine": [
    "refused:pine:no-output",
-   "refused:runtime:history-expression"
+   "refused:runtime:conditional-history"
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
    "17a578d2184832ab",
@@ -240,7 +240,7 @@
   ],
   "committed/deadband-hysteresis-filter-backquant__3fb3d09595.pine": [
    "refused:pine:state",
-   "refused:interpret:bind-time-text"
+   "refused:runtime:conditional-history"
   ],
   "committed/delta-imbalance-map-joat__b80f337fb3.pine": [
    "refused:pine:reassign",
@@ -268,10 +268,10 @@
   ],
   "committed/double-topbottom-ultimate-os__bd013ff4f5.pine": [
    "refused:pine:collection",
-   "84ee8c3917746ff4"
+   "refused:runtime:conditional-history"
   ],
   "committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine": [
-   "00b9ccfc13ba2266",
+   "f6e62506515992fa",
    "refused:pine:window-dependent"
   ],
   "committed/elliot-wave-detector-pro__ce1cc9553e.pine": [
@@ -444,7 +444,7 @@
   ],
   "committed/kernel-channel-backquant__d8c4b7f75c.pine": [
    "refused:pine:block",
-   "refused:runtime:presentation"
+   "refused:runtime:conditional-history"
   ],
   "committed/linear-regression-channel-200__243d67c804.pine": [
    "refused:pine:tuple",
@@ -548,7 +548,7 @@
   ],
   "committed/market-structure-trend-targets-chartprime__d3c06abad6.pine": [
    "refused:pine:tuple",
-   "refused:runtime:statement"
+   "refused:runtime:conditional-history"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
    "725d87be24364b4f",
@@ -560,7 +560,7 @@
   ],
   "committed/momentum-based-zigzag__38d39d2d6c.pine": [
    "refused:pine:timeout",
-   "9df4178622f067bb"
+   "refused:runtime:conditional-history"
   ],
   "committed/momentum-volatility-scanner__4d1deaa855.pine": [
    "72419301f192eaf4",
@@ -612,7 +612,7 @@
   ],
   "committed/neural-network-buy-and-sell-signals__fbbb11d0c7.pine": [
    "refused:pine:state",
-   "refused:runtime:presentation"
+   "refused:runtime:conditional-history"
   ],
   "committed/nonlinear-regression-zero-lag-moving-average-loxx__e5075eb888.pine": [
    "refused:pine:block",
@@ -628,7 +628,7 @@
   ],
   "committed/one-sided-gaussian-support-resistance-rate-loxx__c801e68b6c.pine": [
    "refused:pine:block",
-   "4e276bc38044ebb2"
+   "b2e91f063a3e8546"
   ],
   "committed/open-interest-profile-fixed-range-by-leviathan__875691ab51.pine": [
    "refused:pine:input-kind",
@@ -684,7 +684,7 @@
   ],
   "committed/pmax-explorer__jN9HBNhynF.pine": [
    "f4a3c3715b94a821",
-   "refused:runtime:clock-zone"
+   "refused:runtime:history-expression"
   ],
   "committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine": [
    "refused:null",
@@ -700,7 +700,7 @@
   ],
   "committed/power-of-3-ict-01-tradingfinder-amd-ict-smc-accumulations__c8dd500862.pine": [
    "refused:pine:no-output",
-   "refused:pine:function"
+   "refused:runtime:conditional-history"
   ],
   "committed/previous-day-high-and-low-separators-dailyweekly__0ef3e35a9d.pine": [
    "refused:pine:no-output",
@@ -844,7 +844,7 @@
   ],
   "committed/smoothed-gaussian-trend-filter-algoalpha__69de2e99a0.pine": [
    "refused:pine:state",
-   "refused:lower-tf:store-unmeasured"
+   "refused:runtime:conditional-history"
   ],
   "committed/smt-divergence-ict-01-tradingfinder-smart-money-technique__3f66e16b3c.pine": [
    "bff92992117b8513",
@@ -876,7 +876,7 @@
   ],
   "committed/strong-start-rvol-dashboard__36140b1cbe.pine": [
    "refused:pine:objects-only",
-   "942bd39f643aa277"
+   "refused:runtime:history-dynamic-offset"
   ],
   "committed/sub__1xYROVYMlX.pine": [
    "refused:pine:request",
@@ -960,7 +960,7 @@
   ],
   "committed/trend-line-harrybot__vMv5yOQxcA.pine": [
    "refused:pine:block",
-   "refused:runtime:conditional-history"
+   "refused:runtime:object-op"
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
@@ -980,7 +980,7 @@
   ],
   "committed/trendlinesample__61d59f90bc.pine": [
    "refused:pine:no-output",
-   "fec87a7caae3dd0f"
+   "refused:runtime:conditional-history"
   ],
   "committed/twin-range-filter__xF3L2PeXm7.pine": [
    "0226edc713676bbd",
@@ -992,7 +992,7 @@
   ],
   "committed/vdubus-pattern-gen-v2-restored-refined__66dc68412e.pine": [
    "refused:null",
-   "db6ac14b830d6108"
+   "ce2459e9714c1f67"
   ],
   "committed/visualizing-displacement-tfo__5b861441c2.pine": [
    "refused:null",
@@ -1312,7 +1312,7 @@
   ],
   "probe/map-walk-mode-correlation": [
    "refused:pine:reassign",
-   "8c159607a40fb31e"
+   "499f26aa4756af27"
   ],
   "probe/call-run-comma-line": [
    "d15e911aee71fa32",
@@ -1320,7 +1320,7 @@
   ],
   "probe/pivot-in-own-function-in-block": [
    "739e9b51ddd856d3",
-   "29da4737c549ea42"
+   "refused:runtime:conditional-history"
   ],
   "probe/top-level-call-in-block": [
    "55a15d06b33acbce",
@@ -1340,7 +1340,7 @@
   ],
   "probe/block-local-history": [
    "refused:pine:state",
-   "19b4ae45a3b76cee"
+   "01b8223f0f985698"
   ],
   "probe/force-overlay": [
    "7e729d4d2a7fb5e2",
