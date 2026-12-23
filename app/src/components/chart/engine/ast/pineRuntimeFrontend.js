@@ -3450,7 +3450,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const carried = []
   const functions = []
   /** every name the script reads the past of (`x[…]`), by its text */
-  const pastReadNames = new Set([...String(source).matchAll(/([A-Za-z_]\w*)\s*\[/g)].map((m) => m[1]))
+  const pastReadNames = new Set([...String(source).matchAll(/\b([A-Za-z_]\w*)\s*\[/g)].map((m) => m[1]))
   /** ⭐⭐ the version island: function index -> the Pine version its definition is judged under, for a
    *  definition spliced from a library in another version (`versionAt`); every other function is absent. */
   const islandFnVersion = new Map()
