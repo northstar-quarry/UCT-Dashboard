@@ -648,7 +648,7 @@ def _build_period_change(ck: str, start_ymd: int, end_ymd: int) -> None:
 # asks for the SAME seven ranges on a given day. One background thread on the web service
 # builds them, one at a time, after boot and then on a slow loop, so a member's first click
 # reads a held answer and not "computing" for half a minute. Past dates' whole-market closes
-# are already kept on disk (massive.get_grouped_daily_closes), so after the first pass a
+# are already kept on disk (massive.get_grouped_daily_closes, read again twice a day), so after the first pass a
 # rebuild is two cached reads and the live snapshot.
 # ⛔ preset_ranges MIRRORS rangeDates in app/src/pages/terminal/panels/periodChangeModel.js.
 # Both are pinned to ONE table of examples (periodPresets.fixture.json, beside the model),
@@ -672,7 +672,7 @@ _preset_warm_last: dict = {}         # for debug_period: when the loop last ran 
 # written at most every _PRESET_SAVE_EVERY_S per range, and the key carries today's end date, so
 # yesterday's copies never match today's ranges and are deleted on the next write.
 _PRESET_DISK_DIR = "scan_period_presets"
-_PRESET_DISK_VERSION = 1
+_PRESET_DISK_VERSION = 2            # 2: the answers built on pre-split start closes (2026-12-23) are not put back
 _PRESET_SAVE_EVERY_S = 1800.0        # a copy per range at most every 30 minutes (each is ~1 MB)
 _PRESET_RESTORE_SERVE_S = 1200.0     # a restored copy is served this long past the first pass's start
 _preset_saved_at: dict = {}          # range key -> when its copy was last written
