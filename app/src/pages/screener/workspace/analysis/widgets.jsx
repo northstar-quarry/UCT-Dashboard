@@ -237,7 +237,8 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
     const most = fs ? Math.max(...points.map(p => p[3]).filter(v => v > 0), 0) : 0
     return points.map(([t, vx, vy, vs]) => ({ t, vx, vy, vs, x: X.at(vx), y: Y.at(vy), r: fs ? (vs > 0 ? 3 + 13 * Math.sqrt(vs / most) : 3) : 4, text: t }))
   }, [points, X, Y, fs])
-  const names = useMemo(() => placeNames(dots, { left: left + 2, width, height: top + h, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }), [dots, width, w, h])
+  const names = useMemo(() => placeNames(dots.map(d => (d.t === about.stock ? { ...d, r: d.r + 3 } : d)), { // the chosen one has a ring
+    left: left + 2, width, height: top + h, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }), [dots, about.stock, width, w, h])
   const mark = about.lit?.mark, inBox = d => !mark || (d.vx >= mark[0] && d.vx <= mark[1] && d.vy >= mark[2] && d.vy <= mark[3])
   const mine = dots.find(d => d.t === about.stock)
   const spot = e => { const b = e.currentTarget.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }

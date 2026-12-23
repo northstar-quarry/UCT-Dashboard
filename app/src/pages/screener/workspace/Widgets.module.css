@@ -48,6 +48,8 @@
 .head :global([data-guide='screener.screens'] > svg) { flex: none; }
 /* the frame's own icon stands in front of it */
 .head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }
+/* at its narrowest the row is the name's (the frame's own rule steps its + and pop-out aside there too) */
+@container uctw (max-width: 240px) { .head :global([data-guide='screener.screens'] > [data-testid='screen-count']) { display: none; } }
 
 /* The day a list is on (Charts' own button). */
 .day { display: inline-flex; }
