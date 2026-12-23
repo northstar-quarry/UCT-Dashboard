@@ -219,7 +219,7 @@ import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __setDoubleBufferRevForTests } from '../../../components/chart/useDoubleBuffer'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
-import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
+import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests, PAINTED_SLOT_KEY, PAINTED_SLOT_CLASS, __resetPaintedSlotsForTests } from '../../../components/chart/boardLayer'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -440,6 +440,9 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
 // slot; this proves ChartWidget calls it (its one call site): without it a hidden chart's text stays in find-in-page
 // and its controls stay focusable for good.
 test('W1a the real widget puts its hidden layer to rest once the member has stopped, never the front; a flip un-rests the layer it shows', async () => {
+  // (R3, review of #6232 F3) the 5 s rest is for an UNPAINTED slot; a painted slot is W1a2's
+  localStorage.setItem(PAINTED_SLOT_KEY, '0'); __resetPaintedSlotsForTests()
+  try {
   __resetLayerRestForTests()
   render(<Wrap />)
   await settle()
@@ -454,6 +457,21 @@ test('W1a the real widget puts its hidden layer to rest once the member has stop
   await settle(LAYER_REST_MS + 2600)
   expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
   for (const el of document.querySelectorAll('[data-db-layer="shadow"]')) expect(el.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+  } finally { localStorage.removeItem(PAINTED_SLOT_KEY); __resetPaintedSlotsForTests() }
+})
+
+test('W1a2 a PAINTED slot keeps its hidden layer painted through a pause (no timer rest), and rests it at once on blur', async () => {
+  localStorage.removeItem(PAINTED_SLOT_KEY); __resetPaintedSlotsForTests(); __resetLayerRestForTests()
+  render(<Wrap />)
+  await settle()
+  const sh = layer('shadow')
+  expect(sh.parentElement.classList.contains(PAINTED_SLOT_CLASS), 'the slot holds a painted token').toBe(true)
+  await settle(LAYER_REST_MS + 400)
+  expect(sh.hasAttribute(LAYER_REST_ATTR), 'no timer rest for a painted slot').toBe(false)
+  expect(layerRestStats().atOnceOnly).toBeGreaterThan(0)
+  await act(async () => { window.dispatchEvent(new Event('blur')) })
+  expect(sh.hasAttribute(LAYER_REST_ATTR), 'a blur rests it at once').toBe(true)
+  expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
 })
 
 const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))
