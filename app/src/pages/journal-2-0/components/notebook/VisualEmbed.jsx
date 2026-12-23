@@ -153,7 +153,7 @@ function Tide({ data }) {
           <g data-tone="gain"><path d={g.call} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[1])} r="3" className={styles.dot} />}</g>
           <g data-tone="loss"><path d={g.put} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[2])} r="3" className={styles.dot} />}</g>
           {g.marks.map((i) => (
-            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{clock12(pts[i][0])}</text>
+            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{w > 420 ? clock12(pts[i][0]) : clock12(pts[i][0]).slice(0, -3)}</text>
           ))}
         </svg>
       </div>

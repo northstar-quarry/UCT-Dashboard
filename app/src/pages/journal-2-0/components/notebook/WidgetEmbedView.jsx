@@ -1183,7 +1183,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
           </button>
         </div>
       )}
-      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={decision.kind === 'live' && !shareView ? { height } : undefined}>
+      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={decision.kind === 'live' && !shareView && attrs.widgetId !== 'visual' ? { height } : undefined}>
         {body}
         {/* S12: tap the chart to open it full screen in the phone /charts app, on this ticker and timeframe
             (lib/chartDeepLink.js, the same link as More > Open in Charts). The width is read again at the tap. */}
