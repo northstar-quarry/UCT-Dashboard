@@ -290,6 +290,8 @@ import { chordById, matchesChord } from './command/chords.js'
 // its `{detail}` body is truthy, so every `!data` loading guard below is
 // skipped and the consumer throws on an error object. See utils/jsonFetcher.js.
 import fetcher from '../utils/jsonFetcher'
+import ErrorState from '../components/ErrorState'
+import { showAppToast } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
@@ -1816,7 +1818,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // ⛔ Asked only once the member is KNOWN: an admin must never read the member key first (a second read, and a list
   // view without the prebuilt lists until it lands).
   const myListsKey = !user ? null : (user.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL)
-  const { data: myListsData, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
+  const { data: myListsData, error: myListsError, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
   const myLists = useMemo(() => (myListsData === undefined ? undefined : userListRows(myListsData)), [myListsData])
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
   // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
@@ -1833,7 +1835,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     Promise.resolve(mutateMineRef.current()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
   }, [pickMissingId])
   const pickLoading = !!pickMissingId && missPending === pickMissingId
-  const { data: communityLists, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
+  const { data: communityLists, error: communityError, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
   // COV-06: version history on the member's own lists + Recently deleted. Both
   // controls are HIDDEN unless ARTIFACT_VERSIONS_ENABLED answers; the probe runs
   // only where they can render (the unscoped My Lists view, or an open menu).
@@ -2855,10 +2857,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
   }
 
+  /** True once the server has removed it (the swipe's Undo waits for that). */
   async function handleRemoveItem(listId, itemId) {
     const res = await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
-    if (res && res.ok !== false) removeItemInCaches(listId, itemId)
+    const ok = !!res && res.ok !== false
+    if (ok) removeItemInCaches(listId, itemId)
     mutateMine()
+    return ok
   }
 
   // Remove a symbol from a list BY TICKER (the right-click "Remove from watchlist"
@@ -2869,11 +2874,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (!clean) return
     if (listId === 'flagged') {
       if (isFlagged(clean)) toggleFlag(clean)
-      return
+      return true
     }
     const wl = (myLists || []).find(w => w.id === listId)
     const item = (wl?.items || []).find(i => String(i.sym).toUpperCase() === clean)
-    if (item) await handleRemoveItem(listId, item.id)
+    return item ? handleRemoveItem(listId, item.id) : false
   }
 
   // Open (or re-close) the per-symbol note editor BY TICKER — same shape as
@@ -3678,12 +3683,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const rowStateRef = useRef({})
   rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir, pricesRef }
   // ── Lane Y5 (X9): touch row actions ──
-  // Swipe right removes; the undo toast puts it back through the same add door a typed add uses.
+  // Swipe right removes; the undo toast puts it back through the same add door a typed add uses. The toast waits for
+  // the server: "Removed" shows only once the remove is confirmed, and a refused or failed remove says so instead.
   const onRowSwipeRemove = useCallback((sym, wlId) => {
     const r = rowStateRef.current
     if (!wlId) return
-    Promise.resolve(r.handleRemoveSym(wlId, sym)).catch(() => {})
-    r.setSwipeUndo({ sym, listId: wlId, at: Date.now() })
+    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`)
+    Promise.resolve(r.handleRemoveSym(wlId, sym))
+      .then((ok) => { if (ok) r.setSwipeUndo({ sym, listId: wlId, at: Date.now() }); else failed() })
+      .catch(failed)
   }, [])
   // A long swipe left opens the same price-alert form the row menu's "Set price alert" does.
   const onRowSwipeAlert = useCallback((sym) => {
@@ -4752,7 +4760,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 )
               })}
               {(!myLists || pickLoading) ? (
-                (!pickList || pickList.startsWith('user:')) && <div className={styles.loading}>Loading…</div>
+                (!pickList || pickList.startsWith('user:')) && (myListsError && !myLists
+                  // a failed read is said, with a way to ask again, never "Loading…" for ever
+                  ? <ErrorState compact message="Your lists didn't load." onRetry={() => mutateMine()} />
+                  : <div className={styles.loading}>Loading…</div>)
               ) : (() => {
                 const shown = pickList
                   ? myLists.filter(wl => pickList === `user:${wl.id}`)
@@ -4815,7 +4826,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               })}
               {/* Community watchlists */}
               {!communityLists ? (
-                <div className={styles.loading}>Loading…</div>
+                communityError
+                  ? <ErrorState compact message="Community lists didn't load." onRetry={() => mutateCommunity()} />
+                  : <div className={styles.loading}>Loading…</div>
               ) : communityLists.length === 0 && communityTags.length === 0 && !pickList ? (
                 <div className={styles.emptyList}>
                   <div className={styles.emptyText}>No community lists shared yet.</div>
@@ -5218,7 +5231,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const id = ctxMenu.id
                 setCtxMenu(null)
                 downloadExport(`/api/exports/watchlists/${encodeURIComponent(id)}`, { format: 'xlsx' })
-                  .catch(e => window.alert(`${e?.message || 'Export failed.'} Nothing was downloaded.`))
+                  .catch(() => showAppToast("The export didn't download. Try again."))
               }}>Export Excel</button>
             )}
             {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id)) && (
