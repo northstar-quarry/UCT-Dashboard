@@ -143,6 +143,7 @@ def test_a_coin_nobody_views_is_answered_from_the_recorder(monkeypatch, clock):
     assert cm.bars_ok(OTHER, "1") is False                 # an hour read back says nothing about now
     rec._journal_append(clock.now, [(OTHER, clock.now - 1, 10.0, 1500.0)])
     assert cm.bars_ok(OTHER, "1")
+    assert cm.quote_ok(OTHER) and cb.quote(OTHER)["price"] == pytest.approx(10.0, abs=0.1)      # the recorder's own
     got = cb.serve_bars(OTHER, "1", 100)[1]["bars"]
     assert [b["t"] for b in got[-10:]] == [int(clock.now) // 60 * 60 - 60 * i for i in range(9, -1, -1)]
     assert got[-1]["c"] == pytest.approx(10.0, abs=0.1)
@@ -265,6 +266,18 @@ def test_a_follower_starts_nothing_and_the_leader_is_told(monkeypatch, clock):
     clock.now += cm.WANT_S + 1
     cm._done.clear()
     assert cm.take_wishes() == ([], [])                    # and not for ever
+
+
+def test_an_older_quote_is_answered_at_once_and_the_leader_is_told(monkeypatch, clock):
+    a_leader_that_ran(monkeypatch, clock)
+    a_follower(monkeypatch)
+    with cb._lock:
+        cb._quotes[PAIR] = {**cb._quotes[PAIR], "fetched_at": clock.now - cb.QUOTE_TTL_S - 60}
+    monkeypatch.setattr(cb.threading, "Thread", lambda *a, **k: pytest.fail("a follower started a quote read"))
+    monkeypatch.setattr(cb, "_pool", type("P", (), {"submit": staticmethod(lambda job: pytest.fail("a follower started a job"))})())
+    cm._views.clear()
+    assert cm.quote_ok(PAIR) and cb.quote(PAIR)["price"] == fl.latest(PAIR)["price"]
+    assert PAIR in cm._views and not cb._quote_inflight
 
 
 def test_a_copy_that_is_not_due_is_not_read_again(monkeypatch, clock):

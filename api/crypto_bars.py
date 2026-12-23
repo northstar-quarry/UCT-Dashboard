@@ -1994,6 +1994,7 @@ def _kick_quote(pair: str) -> threading.Event:
     """Start the one background quote read for `pair` unless one runs; the event it sets."""
     from api.services import crypto_mirror
     if crypto_mirror.on_follower():
+        crypto_mirror.view(pair)                  # the leader reads a viewed pair's quote every few seconds
         none = threading.Event()                  # the quotes here are the leader's (`crypto_mirror.sync`)
         none.set()
         return none

@@ -99,6 +99,14 @@ def test_the_day_rolling_over_adds_nothing_and_takes_nothing():
     assert fl.volume_in("BTCUSD", 0, 106) == 500.0
 
 
+def test_a_trade_at_the_same_price_is_a_trade():
+    row = {"symbol": "BTCUSD", "price": 100.0, "volume": 5000.0}
+    now = fl._now()
+    first = fl.accept_row(row, now, full=False)
+    assert fl.accept_row(dict(row), now + 60, full=False)[1] == first[1]                 # nothing moved: its old time
+    assert fl.accept_row({**row, "volume": 5001.0}, now + 61, full=False)[1] > first[1] + 50
+
+
 def test_two_reads_that_crossed_are_not_counted_twice():
     watched("BTCUSD", [(100, 1000.0), (104, 1100.0), (105, 1060.0), (109, 1130.0)])
     assert fl.volume_in("BTCUSD", 0) == 130.0
