@@ -577,13 +577,13 @@ def _run_once() -> dict | None:
     # read BEFORE the build: the pack is final only if the pass had published before the proof was read
     final = _pass_published(sess)
     rev = _revision_for(sess, final)
-    m_sess, _ = _read_marker()
-    if int(sess) == int(m_sess) and final and not _marker_state(m_sess)["final"]:
-        _proof_rebuilt.add(int(sess))        # the fallback's proof rebuild: ONE attempt, before anything can fail
     why = _republish_refusal(_session_date(sess).isoformat(), sess, rev, _live_manifest())
     if why:
         log.warning("[intradaypack] session %s not built: %s", sess, why)
-        return None
+        return None                          # a refusal is not an attempt: the next loop asks again
+    m_sess, _ = _read_marker()
+    if int(sess) == int(m_sess) and final and not _marker_state(m_sess)["final"]:
+        _proof_rebuilt.add(int(sess))        # the fallback's proof rebuild: ONE attempt, before the build can fail
     m = publish(build(session=sess, revision=rev))
     cov = _coverage_ratio()
     _record_published(m, cov, final)

@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -68,6 +69,17 @@ from zoneinfo import ZoneInfo
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
+
+#: The variables Railway sets on every service it runs: `conftest._RAILWAY_IDENTITY_ENV`, held equal to it by
+#: tests/test_derived_bar_repair.py (it cannot be imported from here: importing conftest IS the pin in `main`).
+_RAILWAY_IDENTITY_ENV = (
+    "RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID", "RAILWAY_SERVICE_NAME",
+    "RAILWAY_DEPLOYMENT_ID")
+
+
+def _in_a_deployed_service() -> bool:
+    return any(os.environ.get(k) for k in _RAILWAY_IDENTITY_ENV)
 
 ET = ZoneInfo("America/New_York")
 TFS = ("30", "60")
@@ -379,6 +391,13 @@ def main(argv=None) -> int:
     ap.add_argument("--run", default=None, help="the run id the undo log records (with --apply)")
     ap.add_argument("--undo", default=None, metavar="RUN")
     a = ap.parse_args(argv)
+    if not _in_a_deployed_service():
+        # Anywhere but a deployed service, this tool sees a SANDBOX and nothing else (the erasure_backfill.py shape):
+        # the census pins and the shared-root tripwire are armed before the first `api.*` import, so on a developer's
+        # machine (where C:\data is real) neither the dry run nor --apply/--undo can reach a real store. On the
+        # worker nothing is pinned and the paths are the live ones (/data/bars.db), which is where this tool runs.
+        import conftest  # noqa: F401
+        print("not a deployed service: running against the test sandbox, not real data", file=sys.stderr)
     if a.undo:
         res = undo(a.undo)
         print(json.dumps(res))

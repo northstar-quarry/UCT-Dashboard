@@ -278,6 +278,28 @@ def test_one_rebuild_attempt_per_session_even_when_the_state_file_cannot_be_writ
     assert ip._should_build_now(later) is True
 
 
+def test_a_refused_rebuild_is_not_counted_as_the_one_attempt(monkeypatch, tmp_path):
+    """The live manifest unreadable when the pass publishes: `_republish_refusal` refuses, nothing is built, and the
+    session's ONE rebuild attempt is still owed: the next loop builds it."""
+    published = {"now": False}
+    live = {"m": None}
+    pub = _loop_env(monkeypatch, tmp_path, FRIDAY + [FROZEN], published=published, live=live)
+    monkeypatch.setattr(ip, "_live_manifest", lambda: live["m"])
+    later = _et(2026, 12, 22, 7, 10)
+    real_should = ip._should_build_now
+    monkeypatch.setattr(ip, "_should_build_now", lambda now=None: real_should(now or later))
+    monkeypatch.setattr(ip, "_fallback_due", lambda sess, now: True)
+    assert ip._run_once()["revision"] == 0                             # the fallback
+    published["now"] = True
+    live["m"] = ip._UNREADABLE
+    assert ip._run_once() is None and len(pub.manifests) == 1          # refused, nothing built
+    assert 20261221 not in ip._proof_rebuilt
+    assert ip._should_build_now(later) is True                         # still owed
+    live["m"] = None
+    assert ip._run_once()["revision"] == 1 and len(pub.manifests) == 2
+    assert ip._should_build_now(later) is False
+
+
 def test_a_revision_has_its_own_urls_and_the_same_seed(monkeypatch):
     plain = _build(monkeypatch, FRIDAY + [FROZEN], proven=lambda sym, tf: True)
     monkeypatch.setattr(ip, "_last_complete_session_ymd", lambda *a, **k: 20261221)
