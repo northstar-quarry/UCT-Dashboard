@@ -803,6 +803,18 @@
       ]
     },
     {
+      "key": "screener_workspace_phone",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a phone",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
       "key": "screener_workspace_tablet",
       "store": "server-preference",
       "scope": "cross-device",

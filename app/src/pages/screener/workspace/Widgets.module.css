@@ -76,6 +76,21 @@
 }
 @container screener-results (max-height: 240px) { .note:not([role='alert']) { display: none; } }
 
+/* a phone: the controls on one line that slides, each a finger high */
+@media (max-width: 640px) {
+  .bar, .parts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .bar::-webkit-scrollbar, .parts::-webkit-scrollbar { display: none; }
+  .parts > span { flex: none; }
+  .parts > span:first-child { display: none; }
+  .ends { position: sticky; right: -8px; padding-right: 8px; margin-right: -8px; background: var(--scr-pane, var(--bg)); }
+  .parts .quiet { padding: 0 6px; }
+  .ends::before { content: ''; position: absolute; right: 100%; top: 0; bottom: 0; width: 22px; background: linear-gradient(to left, var(--scr-pane, var(--bg)), transparent); pointer-events: none; }
+}
+@media (max-width: 1024px) {
+  .day > button { min-width: var(--tap-min); height: var(--tap-min); justify-content: center; background: transparent; }
+  .bar .ends .quiet { min-width: var(--tap-min); justify-content: center; }
+}
+
 /* a past day: the Charts scanner's list, filling the widget */
 .past { display: flex; flex-direction: column; }
 .past > * { flex: 1 1 auto; min-height: 0; }

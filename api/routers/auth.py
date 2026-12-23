@@ -3650,10 +3650,11 @@ _PREFERENCE_KEYS = {
     "screener_scan_board_tablet": _PREF_OPAQUE,
     # The Screener workspace (2026-12-22, SCREENER_WORKSPACE_ENABLED): a member's boards (which widgets,
     # where, with what screens and settings), written by screener/workspace/useScreenerWorkspace.js; a
-    # tablet keeps its own. Named schema: the SHAPE and the sizes are checked
+    # tablet and a phone keep their own. Named schema: the SHAPE and the sizes are checked
     # (`_validate_screener_workspace`), never the widget types or what their options mean.
     "screener_workspace": "screener_workspace",
     "screener_workspace_tablet": "screener_workspace",
+    "screener_workspace_phone": "screener_workspace",
     # Written server-side by `ticker_tag_service.set_shared_tag_colors`, not
     # through this endpoint — listed so a client that ever writes it directly
     # is not refused for a key the product already owns.

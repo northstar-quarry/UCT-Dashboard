@@ -5,12 +5,10 @@
 import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import lazy from '../../../utils/lazyWithRetry'
 import { AgentDockButton } from '../../../agent/AgentProvider'
-import { useScreenerAgentHost } from '../../../agent/hosts/usePageAgentHosts'
 import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
 import Sheet from '../../../components/mobile/Sheet'
 import { SkeletonTable } from '../../../components/Skeleton'
 import UIcon from '../../../components/ui/UIcon'
-import useDoorParam from '../../../hooks/useDoorParam'
 import usePreferences from '../../../hooks/usePreferences'
 import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
 import { HostWidgetsContext } from '../../charts/hostWidgets'
@@ -18,7 +16,7 @@ import PopoutShell from '../../charts/popout/PopoutShell'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import ReplayPanel from '../../charts/ReplayPanel'
 import { chartTypeCanvasEntry, widgetOwnChrome } from '../../charts/widgetChrome'
-import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../charts/widgetTabs'
+import { addWidgetTab, patchWidgetTabOpts, setActiveWidgetTab } from '../../charts/widgetTabs'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import WidgetHost from '../../charts/WidgetHost'
@@ -27,29 +25,28 @@ import { WidgetDockContext } from '../../charts/density/widgetDock'
 import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import '../../charts/density/boardDensity.css'
 import styles from '../../charts/ChartsWorkspace.module.css'
-import { SAVED_SCREEN_PARAM } from '../shell/specUrl'
 import useDescribe from '../focus/useDescribe'
 import '../focus/FocusMenus.module.css'
-import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, savedScreen } from './arrival'
+import AgentBridge from './AgentBridge'
+import { handToBuilder } from './arrival'
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { MAX_TABS, MAX_WIDGETS, inOrder, roomBeside, roomFor } from './boardModel'
+import { MAX_TABS, MAX_WIDGETS, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
 import { screenItem } from './createPlan'
 import useBoardLook from './boardLook'
 import { presetsFor } from './presets'
-import { createScanBatcher } from './scanBatch'
-import { ScreenerBoardContext, WAITING, createScreenBus, readOnlyBus, useBus, useScreenerBoard } from './screenBus'
+import ScanBuilder from './ScanBuilder'
+import { ScreenerBoardContext, readOnlyBus, useScreenerBoard } from './screenBus'
 import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
-import { createAsker } from './analysis/askAbout'
-import { fieldsWanted } from './analysis/asks'
 import useChartTools from './useChartTools'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useReplay from './useReplay'
 import useScreenerWorkspace from './useScreenerWorkspace'
+import useSharedBoard, { UNSAVED, arrangementOf } from './useSharedBoard'
 import { AddWidgetMenu, LayoutsMenu, ToolsMenu } from './WorkspaceMenus'
 import { RESULTS, TYPES, typeMeta, typeName } from './widgetTypes'
 import css from './Workspace.module.css'
@@ -57,36 +54,15 @@ import css from './Workspace.module.css'
 const WidgetSettingsWindow = lazy(() => import('../../charts/density/WidgetSettingsWindow'))
 const MethodologyPanel = lazy(() => import('../../../components/screener/MethodologyPanel'))
 const StructureProvenance = lazy(() => import('../../../components/screener/StructureProvenance'))
-const ScannerShell = lazy(() => import('../shell/ScannerShell'))
 const CreatePanel = lazy(() => import('./CreatePanel'))
 const FormulaDoor = lazy(() => import('./FormulaDoor'))
 const ChartTools = lazy(() => import('./ChartTools'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
-const LINK_GONE = 'That shared screen could not be opened. It may have been removed.'
-const LINK_UNREAD = 'That shared screen could not be opened just now. Reload the page to try again.'
 const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
 const RANKABLE = 5000 // the most stocks a list hands over at once (exportCsv.js)
 const WINDOWS = 'windows' // the setting that holds the widgets in windows of their own
-const UNSAVED = {
-  'too-big': 'These boards are too big to save. Remove a widget or a board.',
-  unread: 'Your boards could not be read, so changes here are not saved.',
-}
-
-// Every list on a board in reading order (a tab counts where its widget sits), the colours that have a chart in front
-// (what decides who leads, and whose next stocks are fetched ahead), and every widget there is.
-function arrangementOf(widgets) {
-  const lists = [], charts = [], all = []
-  for (const w of inOrder(widgets)) {
-    if (w.type === RESULTS) lists.push(w.id)
-    all.push(w.id, ...(w.wtabs || []).map(t => `${w.id}:${t.id}`))
-    for (const t of w.wtabs || []) if (t.type === RESULTS) lists.push(`${w.id}:${t.id}`)
-    const front = resolveActiveTab(w)
-    if (front.type === 'chart') charts.push(front.color)
-  }
-  return { lists, charts, all }
-}
 
 // A widget as the settings window draws it, beside the options it is being set with. It is a second copy of one
 // on the board, so it reads what that one reads and changes nothing: not the list's place on the bus, not
@@ -103,16 +79,6 @@ function Preview({ widget }) {
       </ScreenerBoardContext.Provider>
     </WorkspaceContext.Provider>
   )
-}
-
-// What UCT Agent may read here, and the door it opens a saved screen through: the list in use.
-function AgentBridge({ bus }) {
-  const v = useBus(bus, b => b.get(b.main()))
-  useScreenerAgentHost({
-    rows: v?.rows || [], total: v?.total ?? 0, current: v?.current || null, edited: !!v?.edited, filters: Object.keys(v?.filters || {}),
-    loading: v ? !!v.loading : true, saved: v?.saved || [], starters: v?.starters || [], applyScreen: v?.acts.chooseScreen, quickChoices: true, refresh: v?.acts.refresh,
-  })
-  return null
 }
 
 export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
@@ -141,8 +107,9 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   })
   const openReplay = useCallback(() => replayDoor.current(), [])
   const replay = useReplay(openReplay)
-  const [bus] = useState(createScreenBus)
   const [note, setNote] = useState(null)
+  const share = useSharedBoard({ workspace, say: setNote, addList: (color, opts = null, part = null) => put(RESULTS, share.newResults(color, opts), undefined, part) })
+  const { bus, places, visit, ofBoard } = share
   const tools = useChartTools({
     replay, needChart: () => needChart(), setTf: tf => setTf(tf), say: setNote,
     listOf: id => { const list = bus.get(id); return list && { name: list.screenName, stocks: list.acts.everyStock } },
@@ -151,49 +118,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     ...doors, ...replay.values, ...tools.values, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
   }), [drill, doors, replay.values, tools.values, matching, api])
 
-  // ── what the widgets share ──
-  const [ask] = useState(() => createScanBatcher())
-  const [askAbout] = useState(() => createAsker())
-  const wants = JSON.stringify(fieldsWanted(board.widgets)) // as text, so a widget moved is not a change
-  const wanted = useMemo(() => JSON.parse(wants), [wants])
-  const [places] = useState(() => new Map()) // list -> the stock it stands on, for when it is drawn again
-  useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts, a.all) }, [bus, board.widgets])
-  const [arrival, setArrival] = useState(() => readArrival())
-  const wait = arrival?.wait
-  useEffect(() => {
-    if (!wait) return undefined
-    let here = true
-    wait().then(got => {
-      if (!here) return
-      setArrival(got)
-      if (!got) { clearArrivalFromAddress(); setNote(LINK_GONE) }
-    }, () => { if (here) { setArrival(null); setNote(LINK_UNREAD) } }) // the link stays in the address
-    return () => { here = false }
-  }, [wait])
-  const mainList = arrangementOf(board.widgets).lists[0] || null
   const keepSymbols = useCallback(kept => api.setSetting(SYMBOLS, kept), [api])
   useKeptSymbols({ store: drill.groupSymsStore, setGroupSym: drill.setGroupSym, bus, boards, board, saved: settings[SYMBOLS], waiting, keep: keepSymbols })
   // A widget added joins the list in use, so it is about the stock being looked at.
   const colorInUse = () => bus.get(bus.main())?.color
-  const newResults = (color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } })
-  const shared = useActs({
-    onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
-    // `part`: the only part of the new list to show (screenBus.js).
-    addResults: (color, opts = null, part = null) => { put(RESULTS, newResults(color, opts)); joinPart.current = part },
-  })
-  // Read while a widget draws, so it is this render's answer and never the one before (the others are called later).
-  const visitFor = useCallback(id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null), [arrival, mainList])
-  const ofBoard = useMemo(() => ({ bus, ask, askAbout, wanted, places, visitFor, ...shared }), [bus, ask, askAbout, wanted, places, visitFor, shared])
-  const pickBoard = useCallback(id => { setArrival(a => (a ? null : a)); clearArrivalFromAddress(); api.pickBoard(id) }, [api])
-  const openScreen = (spec, item) => {
-    const list = bus.get(bus.main())
-    if (list) list.acts.chooseScreen(spec, item)
-    else shared.addResults('A', { spec, screen: { ...item, spec } })
-  }
-  useDoorParam(SAVED_SCREEN_PARAM, id => {
-    savedScreen(id).then(rec => openScreen(rec.spec, { id: rec.id, name: rec.name, kind: 'saved', spec: rec.spec }))
-      .catch(err => console.warn('[screener] savedScreen door:', err?.message || err))
-  }, { ready: !waiting })
+  const { leave } = visit
+  const pickBoard = useCallback(id => { leave(); api.pickBoard(id) }, [api, leave])
 
   // ── widgets in a window of their own. This visit only; closing the window puts the widget back in
   //    its place. (Charts' Float button is switched off there, so there is none here.) ──
@@ -236,31 +166,14 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const newBoard = () => { const made = api.addBoard('New board'); if (made) setNaming({ id: made.id, text: made.name }) }
   const [adding, setAdding] = useState(false)
   const [sheet, setSheet] = useState(null) // 'methodology' | 'library'
-  // The scan builder is the older page, for what only it has. It opens on the screen in use, through the
-  // address, and a different screen it comes back with opens in the first Results widget.
-  const [builder, setBuilder] = useState(null) // { sent }
-  const builderApi = useRef(null)
-  const closeBuilder = () => {
-    builderApi.current?.flush() // a change made in the last moment is not in the address yet
-    setArrival(backFromBuilder(builder.sent))
-    setBuilder(null)
-  }
+  const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
   const [pending, setPending] = useState(null) // { board, type, name, commit, place, mutations }
   const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
   const fits = type => board.widgets.length < MAX_WIDGETS && !!roomFor(board.widgets, type, TYPES)
-  // A list just added is the list in use: its first stock goes on the chart, and the next sentence is about it.
-  const before = useRef(null), joinPart = useRef(null)
-  const put = (type, extra, chosen) => { joinPart.current = null; before.current = type === RESULTS ? new Set(board.widgets.map(w => w.id)) : null; api.addWidget(type, extra, chosen) }
-  useEffect(() => {
-    const made = before.current && board.widgets.find(w => w.type === RESULTS && !before.current.has(w.id))
-    if (!made) return
-    before.current = null
-    bus.use(made.id)
-    if (joinPart.current) bus.show(made.id, joinPart.current.by, joinPart.current)
-  }, [bus, board.widgets])
-  const addWidget = (type, opts = null) => seat(type, type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse(), ...(opts ? { opts } : {}) })
+  const put = (type, extra, chosen, part = null) => { share.expect(type, part); api.addWidget(type, extra, chosen) }
+  const addWidget = (type, opts = null) => seat(type, type === RESULTS ? share.newResults(colorInUse(), opts) : { color: colorInUse(), ...(opts ? { opts } : {}) })
   const seat = (type, extra, commit = chosen => put(type, extra, chosen)) => {
     let room = roomFor(board.widgets, type, TYPES)
     if (type === 'periodsort' && !(room && !room.resize.length)) room = roomBeside(board.widgets, type, TYPES) || room
@@ -314,14 +227,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   }
 
   if (builder) {
-    return (
-      <div className={`${styles.workspace} ${css.page}`} data-testid="screener-builder">
-        <header className={styles.workspaceHeader}>
-          <button type="button" className={styles.tbSoft} onClick={closeBuilder}><UIcon name="chevronLeft" size={13} gold={false} />Back to my boards</button>
-        </header>
-        <div className={css.builder}><Suspense fallback={<SkeletonTable rows={12} cols={6} />}><ScannerShell apiRef={builderApi} /></Suspense></div>
-      </div>
-    )
+    return <ScanBuilder sent={builder.sent} className={styles.workspace} barClass={styles.workspaceHeader} buttonClass={styles.tbSoft} onBack={brought => { visit.bring(brought); setBuilder(null) }} />
   }
 
   return (
