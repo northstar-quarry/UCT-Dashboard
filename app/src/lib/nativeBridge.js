@@ -12,7 +12,8 @@
 // ⛔ isDesktopApp() stays DESKTOP-ONLY. It picks the persistent device store, the double-buffered
 // frame loop, light packs and the Faster-charts card: phones must never get those by accident.
 // Branch on a CAPABILITY (hasNativeCapability with a capability name), never on a platform string.
-import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge } from './desktopBridge'
+import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge, setDesktopRecentSymbols } from './desktopBridge'
+import { forgetDesktopTickers } from './desktopRecents'
 
 export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
 
@@ -278,13 +279,18 @@ export const clearAppBadge = () => {
 }
 
 // Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
-// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
-export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
+// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out). The desktop app
+// (0.1.25+, capability `recent-symbols`) shows them in its Jump List as "Recent tickers" (lib/desktopRecents.js feeds it).
+export const setQuickActionSymbols = (symbols) => {
+  const list = Array.isArray(symbols) ? symbols : []
+  if (isDesktopApp()) setDesktopRecentSymbols(list)
+  else fire('quick-actions', 'quickActions.setRecent', [list])
+}
 /** Sign-out: the app icon forgets the member (no unread count, no symbols in the long-press menu). */
 /** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
-export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+export const forgetAppMember = () => { clearAppBadge(); forgetDesktopTickers(); setQuickActionSymbols([]) }
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through

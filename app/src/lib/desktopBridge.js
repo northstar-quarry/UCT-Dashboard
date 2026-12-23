@@ -17,6 +17,8 @@ const FEATURE_METHODS = {
   'badge': ['setBadge'],
   'alert-notify': ['showNotification'],
   'quick-actions': ['onOpenPath'],
+  // 0.1.25 (Lane DK): the Jump List's "Recent tickers", the twin of the phones' quickActions.setRecent.
+  'recent-symbols': ['setRecentSymbols'],
 }
 
 const noop = () => {}
@@ -185,4 +187,11 @@ export function onDesktopOpenPath(cb) {
     const path = asPath(e && typeof e === 'object' ? e.path : e)
     if (path) cb({ path })
   }))
+}
+
+/** The member's recently viewed tickers, newest first, for the desktop Jump List ([] forgets them). The shell keeps
+ *  tickers only and the first six. A no-op outside a shell with `recent-symbols`. */
+export function setDesktopRecentSymbols(symbols) {
+  if (!hasDesktopFeature('recent-symbols')) return
+  try { getBridge().setRecentSymbols(Array.isArray(symbols) ? symbols.slice(0, 12) : []) } catch { /* decoration */ }
 }

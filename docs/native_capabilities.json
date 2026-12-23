@@ -213,7 +213,18 @@
         "desktop"
       ],
       "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
-      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). Not on desktop yet: the last viewed symbols in the Jump List (the phone method quickActions.setRecent has no desktop counterpart)"
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). The last viewed symbols in the Jump List are the desktop capability `recent-symbols` (0.1.25)."
+    },
+    "recent-symbols": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "The phones carry this feed inside `quick-actions` (bridge v4 quickActions.setRecent, the long-press menu's symbols): lib/nativeBridge.js setQuickActionSymbols sends the same list to whichever shell the page runs in, so no second capability is needed there.",
+        "android": "As ios: the feed is part of `quick-actions` (quickActions.setRecent, UCTQuickActions.java)."
+      },
+      "web_fallback": "No Jump List in a browser: recent symbols are in the search palette and the chart's symbol box.",
+      "added": "2026-12-23 (uct-desktop 0.1.25, Lane DK, contract method setRecentSymbols): the Windows Jump List's \"Recent tickers\", the last six tickers viewed on the Charts board (lib/desktopRecents.js: a ticker counts after 1.5 s on screen, fed from pages/charts/ChartsTitleSync.jsx), each opening its chart; setQuickActionSymbols([]) at sign-out (forgetAppMember) removes them. The shell checks every entry as a ticker (uct-desktop shared/deep-links.ts, the phones' cleanSymbol rule) in its preload and main process."
     },
     "widgets": {
       "platforms": [
