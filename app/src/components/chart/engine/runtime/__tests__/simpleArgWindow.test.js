@@ -180,7 +180,7 @@ describe('(4) a request below the chart\'s timeframe is the host\'s C27 refusal,
     // ruling (store-unmeasured), kept OFF while the data question is studied
     expect(refusalOf(src('30')).guard).toBe('lower-tf:store-unmeasured')
   })
-  it('⛔ CONTROL — the same request at a HIGHER timeframe still meets the state check', () => {
-    expect(refusalOf(src('W')).guard).toBe('runtime:request-with-state')
+  it('⭐ CONTROL — the same request at a HIGHER timeframe is served (engine 135, `requestBuiltUp.test.js`)', () => {
+    expect(buildRuntimeIr(src('W'), { bars: BARS, inputs: {} }).ok).toBe(true)
   })
 })

@@ -762,9 +762,13 @@ describe('⭐ `ta.change` — lowered into semantics that already ship (§42–�
     // fixed before bar 0.
     const { out } = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 3))\n`)
     sameSeries(out, pureLane('ta.change(close, 3)'), 'two-argument change')
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/whole number of bars/)
+    // ⭐ (engine 135) ⚰️ and so was a length read per bar: it is that bar's own change (`hist-check-41` a10)
+    const per = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`).out
+    const by = [1, 2, 3].map((n) => pureLane(`ta.change(close, ${n})`))
+    expect(per).toHaveLength(by[0].length)
+    per.forEach((v, i) => { const w = by[i % 3][i]; if (Number.isFinite(w)) expect(v).toBeCloseTo(w, 9); else expect(v).toBeNaN() })
+    // what is refused: a length no reading of a version covers
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 0))\n`).guard).toBe('runtime:statement')
   })
 
   it('⛔⛔ the cross family is NOT an operator lowering — the NaN reason still stands', () => {

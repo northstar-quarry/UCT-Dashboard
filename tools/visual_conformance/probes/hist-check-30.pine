@@ -1,0 +1,17 @@
+//@version=6
+indicator("Hist Check 30", max_labels_count = 50)
+fromS(array<int> xs) =>
+    string s = ""
+    for x in xs
+        s += str.tostring(x) + "=" + timeframe.from_seconds(x) + ";"
+    s
+if barstate.islast
+    label.new(bar_index, 1, fromS(array.from(3888000, 31449601, 31535999, 31363200, 30844800, 30240000, 31536038, 40000000, 63072000, 63072072, 126144000, 2678400, 13140015, 15768018, 18396021, 23652027, 26280030, 28908033, 1814400, 604860, 86460, 3599, 3540, 432000)))
+plot(time(timeframe.period, "0000-2400:1234567"), "t2400")
+plot(time(timeframe.period, "0000-0000:1234567"), "t0000")
+plot(time(timeframe.period, "0930-1600"), "treg")
+plot(time(timeframe.period, "0930-1600:24"), "tmw")
+plot(time(timeframe.period, "2000-2200"), "tnone")
+plot(time(""), "tempty")
+plot(time("", "0930-1600"), "temptys")
+plot(time(timeframe.period, "1000-1100", "America/Chicago"), "tzone")

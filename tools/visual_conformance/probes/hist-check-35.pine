@@ -1,0 +1,54 @@
+//@version=6
+indicator("Hist Check 35", overlay = false, max_labels_count = 50)
+enum Side
+    up = "Up bar"
+    down
+    flat = "No move"
+type Pick
+    Side side
+    float px
+kind(float o, float c) => c > o ? Side.up : c < o ? Side.down : Side.flat
+score(Side s) =>
+    switch s
+        Side.up => 1
+        Side.down => 2
+        => 3
+isUp(s) => s == Side.up
+method name(Side s) => str.tostring(s)
+Side now = kind(open, close)
+plot(score(now), "s1")
+plot(isUp(now) ? 1 : 0, "s2")
+var Pick p = Pick.new(Side.flat, 0.0)
+if close > open
+    p.side := Side.up
+    p.px := close
+else if bar_index % 3 == 0
+    p := Pick.new(now, open)
+plot(score(p.side) * 1000 + p.px, "f1")
+Pick q = Pick.new(px = close)
+plot((na(q.side) ? 1 : 0) + (q.side == Side.up ? 10 : 0) + score(q.side) * 100, "f2")
+var array<Side> hist = array.new<Side>()
+hist.push(now)
+plot(hist.size() > 3 ? score(hist.get(hist.size() - 3)) : 0, "a1")
+int ups = 0
+for s in hist
+    if s == Side.up
+        ups += 1
+plot(ups, "a2")
+plot(hist.includes(Side.flat) ? 1 : 0, "a3")
+plot(hist.indexof(Side.down), "a4")
+var map<Side, int> m = map.new<Side, int>()
+m.put(now, nz(m.get(now)) + 1)
+plot(nz(m.get(Side.up)) * 1000 + nz(m.get(Side.down)), "m1")
+plot(m.contains(Side.flat) ? 1 : 0, "m2")
+Side was = now[1]
+plot(score(was), "h1")
+plot(now == now[1] ? 1 : 0, "h2")
+plot(now != Side.up ? 1 : 0, "h3")
+Side sel = input.enum(Side.down, "Side")
+plot(score(sel), "i1")
+plot(str.length(now.name()), "t1")
+if barstate.islast
+    label.new(bar_index, 1, str.tostring(Side.up) + "|" + str.tostring(Side.down) + "|" + str.tostring(q.side))
+    label.new(bar_index, 2, str.format("{0}", str.tostring(now)))
+    label.new(bar_index, 3, now.name())

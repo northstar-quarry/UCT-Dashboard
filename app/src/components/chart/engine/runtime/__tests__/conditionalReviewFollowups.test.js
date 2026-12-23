@@ -48,13 +48,13 @@ const answers = (src, want) => {
 
 describe('H1 — a held (parameter-specialised) function in an arm', () => {
   const fn = 'f(mode) =>\n    float base = na\n    if mode == "ATR"\n        base := ta.atr(3)\n    else\n        base := high - low\n    nz(base)\n'
-  it('⭐ (engine 133, ⚰️ refused) in a `?:` arm it is the arm\'s own runs\'; on the right of v6 `and` it is refused by name', () => {
+  it('⭐ (engine 133, ⚰️ refused) in a `?:` arm it is the arm\'s own runs\'; on the right of v6 `and`, the bars the right side runs on (engine 135)', () => {
     const atr = inArm('nz(ta.atr(3))')
     for (const [tail, want] of [
       ['y = close > open ? f("ATR") : 0.0\nplot(y)\n', atr],
       ['m = input.string("ATR", "m")\ny = close > open ? f(m) : 0.0\nplot(y)\n', atr],
     ]) answers(v6(fn + tail), want)
-    expect(guardOf(v6(`${fn}plot(close > open and f("ATR") > 1 ? 1 : 0)\n`))).toBe(R4)
+    answers(v6(`${fn}plot(close > open and f("ATR") > 1 ? 1 : 0)\n`), atr.map((v, i) => (UP[i] && v > 1 ? 1 : 0)))
   })
   it('CONTROL: called on every bar it is still served', () => {
     expect(refusalOf(v6(`${fn}plot(f("ATR"))\n`))).toBeNull()
@@ -72,7 +72,7 @@ describe('H1 — a held (parameter-specialised) function in an arm', () => {
 describe('H2 — a function whose state is a `var`, in an arm', () => {
   // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) a counter and an accumulator in a `?:` arm count the RUNS of that call, as TradingView does
   // (`vw-cond-own-function-v5` / `-v6` row A5, `count(x)`; graded in ownFunctionInABranch.test.js): served there now.
-  it('a counter and an accumulator in a `?:` arm are served (captured), and refused on the right of v6 `and`', () => {
+  it('a counter and an accumulator in a `?:` arm are served (captured), and on the right of v6 `and` (`hist-check-10` `q_fn`)', () => {
     for (const src of [
       'f() =>\n    var float c = 0.0\n    c += 1\n    c\ny = close > open ? f() : 0.0\nplot(y)\n',
       'g(x) =>\n    var float s = 0.0\n    s := s + x\n    s\nplot(close > open ? g(close) : 0.0)\n',
@@ -80,7 +80,8 @@ describe('H2 — a function whose state is a `var`, in an arm', () => {
       expect(guardOf(v6(src)), src).toBeNull()
     }
     const and = 'f() =>\n    var float c = 0.0\n    c += 1\n    c > 3\nplot(close > open and f() ? 1 : 0)\n'
-    expect(guardOf(v6(and)), and).toBe(R4)
+    let n = 0
+    answers(v6(and), UP.map((u) => { if (u) n += 1; return u && n > 3 ? 1 : 0 }))
   })
   it('⭐ (engine 133, ⚰️ refused) an own function of one built-in, in an arm: the call\'s own runs\'', () => {
     for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)', 'f(x) => ta.crossover(x, open) ? 1.0 : 0.0']) {
@@ -123,9 +124,11 @@ describe('H2 — a function whose state is a `var`, in an arm', () => {
 })
 
 describe('M1 — `(expr)[k]` in a block', () => {
-  it('is refused by name, as the `?:` route refuses it', () => {
-    expect(guardOf(v6('float y = na\nif close > open\n    y := (close + open)[1]\nplot(y)\n'))).toBe(R4)
-    expect(guardOf(v6('plot(close > open ? (close + open)[1] : 0.0)\n'))).toBe(R4)
+  it('⭐ (engine 135, ⚰️ refused) in a block the last run\'s value, a skipped bar carrying it; in an arm at the root the bar before\'s', () => {
+    let held = NaN
+    const want = BARS.map((b, i) => { const v = held; if (UP[i]) held = b.c + b.o; return UP[i] ? v : NaN })
+    answers(v6('float y = na\nif close > open\n    y := (close + open)[1]\nplot(y)\n'), want)
+    answers(v6('plot(close > open ? (close + open)[1] : 0.0)\n'), BARS.map((_, i) => (!UP[i] ? 0 : i ? BARS[i - 1].c + BARS[i - 1].o : NaN)))
   })
   it('CONTROL: at the root it is served, and a chart series\' `[1]` in a block is the chart\'s', () => {
     expect(refusalOf(v6('plot((close + open)[1])\n'))).toBeNull()
@@ -220,17 +223,16 @@ describe('L3b — a parameter branch refusal names the real cause', () => {
   // ⭐⭐ A4 (feat/a4-param-branch-checked) — a per-bar argument for an UNDECLARED parameter now compiles a copy
   // whose branch is checked to run on every call (`a4ParamBranchChecked.test.js`), so the build refusal this pinned
   // is asked where it still stands: a parameter declared `simple` (Pine does not compile a per-bar value there).
-  it('`(close - open)[1]` in a parameter branch says an expression\'s history, not a `ta.*` call', () => {
+  // ⚰️ both WERE refused; engine 135 holds the expression in the branch: a skipped call carries the last run's value
+  const past = () => { let held = NaN; let before = NaN; return BARS.map((b, i) => { before = held; if (UP[i]) held = b.c - b.o; return UP[i] ? before : 0 }) }
+  it('`(close - open)[1]` in a parameter branch is the branch\'s own past', () => {
     const src = v6('f(simple string mode) =>\n    float r = na\n    if mode == "A"\n        r := (close - open)[1]\n    else\n        r := 0.0\n    r\n'
       + 'plot(f(close > open ? "A" : "B"))\n')
-    const r = refusalOf(src)
-    expect(r && r.guard).toBe(R4)
-    expect(r.message).not.toMatch(/a `ta\.\*` call/)
-    expect(r.message).toMatch(/reads a series with history/)
+    answers(src, past())
   })
-  it('A4 — the undeclared parameter: never drawn off every call, stopped by name where the branch skips', () => {
+  it('A4 — the undeclared parameter: the same', () => {
     const src = v6('f(mode) =>\n    float r = na\n    if mode == "A"\n        r := (close - open)[1]\n    else\n        r := 0.0\n    r\n'
       + 'plot(f(close > open ? "A" : "B"))\n')
-    expect(runGuardOf(src, { bars: BARS })).toBe(R4)
+    answers(src, past())
   })
 })

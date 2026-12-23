@@ -167,7 +167,8 @@ describe('condHistoryClaims.json — every served call and offset is shown by th
       expect(r.refused, call).toBeUndefined()
       equal(r.out[0], barsBack(cap, k, of))
     }
-    expect(() => runColumns(src('ta.vwap(close)'), cap, true)).toThrow('does not have to run on every bar')
+    // (no reading shows it: TradingView's own formula starts on the chart's second bar, whatever the block does)
+    expect(runColumns(src('ta.sar(0.02, 0.02, 0.2)'), cap, true).refused).toBeTruthy()
     expect(runColumns(src('ta.change(close, 12)'), cap, true).refused).toBeUndefined()
   })
   it('an offset between two captured ones follows the same rule: x[11] beside x[12]', () => {

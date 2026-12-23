@@ -1,0 +1,55 @@
+//@version=6
+indicator("Hist Check 36", overlay = false, max_labels_count = 50, max_lines_count = 50, max_boxes_count = 50)
+lum(color c) => 0.299 * color.r(c) + 0.587 * color.g(c) + 0.114 * color.b(c)
+color base = close > open ? color.teal : color.new(#ff8040, 35)
+plot(lum(base), "c1")
+plot(color.t(base), "c2")
+plot(color.r(base) * 1000000 + color.g(base) * 1000 + color.b(base), "c3")
+color fade = color.new(base, bar_index % 100)
+plot(color.t(fade), "c4")
+plot(color.t(color.new(color.red, 33.4)), "c5")
+color none = na
+plot(nz(color.r(none), -1), "n1")
+plot(nz(color.t(none), -1), "n2")
+color mix = color.from_gradient(close, 40, 200, base, color.navy)
+plot(color.r(mix), "g1")
+plot(color.t(mix), "g2")
+var color held = na
+if close > open
+    held := color.rgb(bar_index % 256, 20, 30, 40)
+plot(nz(color.r(held), -1), "v1")
+plot(nz(color.t(held), -1), "v2")
+method kind(float x) => na(x) ? 0 : 1
+method kind(int x) => na(x) ? 0 : 2
+method kind(bool x) => x ? 3 : 3
+method kind(string x) => str.length(x) > 0 ? 4 : 0
+int whole = bar_index
+float part = bar_index
+plot(close.kind() * 1000 + whole.kind() * 100 + part.kind() * 10 + (close > open).kind(), "o1")
+plot((whole + 1).kind() * 1000 + (whole / 2).kind() * 100 + (whole * 1.0).kind() * 10 + "a".kind(), "o2")
+plot(math.max(whole, 3).kind() * 100 + math.round(close).kind() * 10 + math.abs(whole).kind(), "o3")
+method wipe(array<box> a) =>
+    int n = 0
+    while a.size() > 0
+        a.pop().delete()
+        n += 1
+    n
+method wipe(array<line> a) =>
+    int n = 0
+    while a.size() > 2
+        a.shift().delete()
+        n += 1
+    n * 100
+var bs = array.new<box>()
+var ls = array.new<line>()
+bs.push(box.new(bar_index - 1, high, bar_index, low))
+ls.push(line.new(bar_index - 1, low, bar_index, high))
+int gone = bar_index % 5 == 0 ? bs.wipe() + ls.wipe() : 0
+plot(gone, "w1")
+plot(bs.size() * 100 + ls.size(), "w2")
+bool newDay = ta.change(time("D", "", "America/New_York")) != 0
+plot(newDay ? 1 : 0, "d1")
+plot(na(time("D", "")) ? -1 : (time("D", "") - time) / 60000, "d2")
+plot((time("W", "") - time) / 60000, "d3")
+if barstate.islast
+    label.new(bar_index, 1, str.tostring(color.r(base)) + " " + str.tostring(color.t(base)) + " " + str.tostring(color.t(fade)))

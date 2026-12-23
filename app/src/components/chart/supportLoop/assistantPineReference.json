@@ -1531,7 +1531,9 @@
   "str.endswith",
   "str.length",
   "str.lower",
+  "str.match",
   "str.pos",
+  "str.repeat",
   "str.replace",
   "str.replace_all",
   "str.startswith",
@@ -1539,7 +1541,9 @@
   "str.tonumber",
   "str.tostring",
   "str.trim",
-  "str.upper"
+  "str.upper",
+  "text/held",
+  "timeframe.from_seconds"
  ],
  "arrays": [
   "array.abs",
@@ -1589,6 +1593,7 @@
   "array.some",
   "array.sort",
   "array.sort_indices",
+  "array.standardize",
   "array.stdev",
   "array.sum",
   "array.unshift",

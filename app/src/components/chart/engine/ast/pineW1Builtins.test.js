@@ -102,10 +102,11 @@ describe('ta.obv — REFERENCE: ta.cum(math.sign(ta.change(close)) * volume), on
     expect(refusalOf(V6('plot(ta.ema(ta.obv, 21))'))).not.toBeNull()
   })
   it('the bounded rewrites still win, on a pane as on a screen: obv > obv[k] is obvN(k) > 0', () => {
-    for (const opts of [undefined, pane]) {
-      expect(treeOf(V6('plot(ta.obv > ta.obv[5] ? 1 : 0)'), opts).formula).toMatch(/obvN\(5\) > 0/)
-      expect(treeOf(V6('plot(ta.obv - ta.obv[3])'), opts).formula).toBe('obvN(3)')
-    }
+    expect(treeOf(V6('plot(ta.obv > ta.obv[5] ? 1 : 0)')).formula).toMatch(/obvN\(5\) > 0/)
+    expect(treeOf(V6('plot(ta.obv - ta.obv[3])')).formula).toBe('obvN(3)')
+    // ⭐ engine 135 — on a pane, blank until the bar it looks back to has a change of its own (`hist-check-50`, o1 to o3)
+    expect(treeOf(V6('plot(ta.obv > ta.obv[5] ? 1 : 0)'), pane).formula).toMatch(/obvN\(5\) \+ 0 \* change\(close\)\[5\] > 0/)
+    expect(treeOf(V6('plot(ta.obv - ta.obv[3])'), pane).formula).toBe('obvN(3) + 0 * change(close)[3]')
   })
   it('v4 bare `obv` is TradingView\'s obv; from v5 the bare spelling is refused by name', () => {
     expect(treeOf(V(4, 'plot(obv)'), pane).formula).toBe('cum(sign(change(close)) * volume)')
@@ -127,7 +128,7 @@ describe('ta.pvt — REFERENCE: ta.cum((ta.change(close) / close[1]) * volume), 
   it('a SCREEN keeps the ruling; the bounded pvtN rewrite still wins', () => {
     expect(refusalOf(V6('plot(ta.pvt)'))).not.toBeNull()
     expect(treeOf(V6('plot(ta.pvt - ta.pvt[4])')).formula).toBe('pvtN(4)')
-    expect(treeOf(V6('plot(ta.pvt - ta.pvt[4])'), pane).formula).toBe('pvtN(4)')
+    expect(treeOf(V6('plot(ta.pvt - ta.pvt[4])'), pane).formula).toBe('pvtN(4) + 0 * change(close)[4]')
   })
   it('v4 bare `pvt` is TradingView\'s pvt; v6 bare `pvt` is refused by name', () => {
     expect(treeOf(V(4, 'plot(pvt)'), pane).formula).toBe('cum(change(close) / close[1] * volume)')

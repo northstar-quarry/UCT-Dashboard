@@ -40,8 +40,10 @@ const v4 = (...l) => ['//@version=4', 'study("t")', ...l].join(NL)
 
 const build = (src, bars = BARS, extra = {}) => buildRuntimeIr(src, { bars, inputs: {}, pane: true, objectTrees: [], ...extra })
 /** Build, lower from the listing, run. `{refusal}`, `{stop}` (the run's own error) or `{out}`. */
-function run(src, bars = BARS, listing = true) {
-  const b = build(src, bars)
+/** no reading shows what a session VWAP does on an INTRADAY chart whose block skips bars, so there the region is CHECKED */
+const MIN5 = { basePeriod: '5', tf: '5' }
+function run(src, bars = BARS, listing = true, extra = {}) {
+  const b = build(src, bars, extra)
   if (!b.ok) return { refusal: b.refusal }
   const program = lowerIrProgram(b.ir, { historyFromListing: listing })
   try {
@@ -157,10 +159,11 @@ describe('S2 — a window that keeps its own ring, over an expression in a block
     expect(r.out[0].filter((v) => !Number.isNaN(v)).length).toBeGreaterThan(600)
   })
 
-  it('inside a loop it keeps its refusal (several steps a bar: H8)', () => {
+  it('⭐ (engine 135, ⚰️ refused, H8) inside a loop it is the last pass\'s value, one a bar (`hist-check-10` `l_sd`)', () => {
     const r = run(v6('var float x = 0.0', 'x := close - open', 'float a = na',
-      'for i = 0 to 2', '    a := ta.stdev(x * i, 5)', 'plot(a)'))
-    expect(r.refusal).toBeTruthy()
+      'for i = 0 to 2', '    a := ta.stdev(x * i, 5)', 'plot(a)', 'plot(ta.stdev(x * 2, 5))'))
+    expect(r.refusal).toBeUndefined()
+    expect(mismatches(r.out[0], r.out[1])).toBe(0)
   })
 })
 
@@ -185,7 +188,7 @@ describe('S3 — a region holding history is drawn while it has run on every bar
 
   // ⭐ (engine 133) the specimen was `ta.highest`, served per run now; `ta.vwap(source)` has no captured rule for skipped bars
   it('an `if` that skips: the run stops BY NAME at the first run after a skip, naming the call, its line and both bars', () => {
-    const r = run(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)'))
+    const r = run(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)'), BARS, true, MIN5)
     expect(r.refusal).toBeUndefined()
     expect(r.stop).toBeInstanceOf(CallSiteRunsStop)
     expect(r.stop.guard).toBe(CALL_SITE_RUNS_GUARD)
@@ -199,7 +202,7 @@ describe('S3 — a region holding history is drawn while it has run on every bar
   })
 
   it('a region whose first run is not the first bar stops too (its history would miss the bars before it)', () => {
-    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.vwap(hlc3)', 'plot(a)'))
+    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.vwap(hlc3)', 'plot(a)'), BARS, true, MIN5)
     expect(r.stop && r.stop.skippedBar).toBe(0)
     expect(r.stop.bar).toBe(3)
   })
@@ -232,7 +235,7 @@ describe('S3 — a region holding history is drawn while it has run on every bar
       const ok = run(mk('a = bar_index >= 0 ? ta.highest(high, 5) : na', 'plot(a)', 'plot(ta.highest(high, 5))'))
       expect(ok.stop).toBeUndefined()
       expect(mismatches(ok.out[0], ok.out[1])).toBe(0)
-      const stop = run(mk('a = close > open ? ta.vwap(hlc3) : na', 'plot(a)'))
+      const stop = run(mk('a = close > open ? ta.vwap(hlc3) : na', 'plot(a)'), BARS, true, MIN5)
       expect(stop.stop && stop.stop.guard).toBe(R4)
       expect(stop.stop.message).toMatch(/one arm of `\?:`/)
       expect(stop.stop.message).toContain('`ta.vwap` (line 3)')   // the stop names the call
@@ -257,11 +260,13 @@ describe('S3 — a region holding history is drawn while it has run on every bar
     expect(offBars(w.map((v, i) => (UP[i] && i % 3 > 0 ? v : NaN)), r.out[0]).slice(0, 3)).toEqual([])
   })
 
-  it('⛔ a root binding holding a CHECKED arm is refused where it would be read in a region of its own', () => {
-    // read at the root it is drawn and checked; read inside an `if` its arm would run on THAT block's bars
+  it('⭐ (engine 135, ⚰️ refused) a root binding holding an arm with history is worked out at the root, wherever it is read', () => {
+    // expanded inside the `if`, its arm would run on THAT block's bars (`hist-check-10` `r_blk`)
     expect(run(v5('t = bar_index >= 0 ? ta.highest(high, 5) : na', 'plot(t)')).stop).toBeUndefined()
-    const r = run(v5('t = bar_index >= 0 ? ta.highest(high, 5) : na', 'float y = na', 'if close > open', '    y := t', 'plot(y)'))
-    expect(r.refusal && r.refusal.guard).toBe(R4)
+    const r = run(v5('t = bar_index >= 0 ? ta.highest(high, 5) : na', 'float y = na', 'if close > open', '    y := t', 'plot(y)', 'plot(close > open ? t : na)'))
+    expect(r.refusal).toBeUndefined()
+    expect(mismatches(r.out[0], r.out[1])).toBe(0)
+    expect(r.out[0].filter(Number.isFinite).length).toBeGreaterThan(100)
   })
 
   it('`ta.sma` and `ta.stdev` in a parameter branch are the branch\'s runs\' (⚰️ `ta.stdev` was refused, H1, until engine 133)', () => {
@@ -272,9 +277,10 @@ describe('S3 — a region holding history is drawn while it has run on every bar
     }
   })
 
-  it('⛔ not in a loop; the drawing build serves what the plot build does (engine 133)', () => {
+  it('in a loop: the runs of the block, one a bar (engine 135); the drawing build serves what the plot build does (engine 133)', () => {
     const loop = run(v6('float a = na', 'for i = 0 to 1', '    if close > open', '        a := ta.highest(high, 5)', 'plot(a)'))
-    expect(loop.refusal && loop.refusal.guard).toBe(R4)
+    expect(loop.refusal).toBeUndefined()
+    expect(offBars(perRun('ta.highest(high, 5)', UP, BARS), loop.out[0]).slice(0, 3)).toEqual([])
     const drawn = probeRuntimeProgram(v6('var label l = na', 'if close > open',
       '    l := label.new(bar_index, high, str.tostring(ta.highest(high, 5)))'), { objectsInRun: true })
     expect(drawn.ok, drawn.refusal && drawn.refusal.message).toBe(true)

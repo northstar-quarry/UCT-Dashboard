@@ -77,26 +77,26 @@ describe('⭐ a `var` that keeps its first value: withheld whole off the listing
   })
 })
 
-describe('⭐ a `var` set on some bars and held on the others: withheld on the bars it still holds the seed', () => {
-  it('a rare set: withheld where no set lies inside the window, `var-origin:bars`', () => {
+describe('⭐ a `var` set on some bars and held on the others: known from a set on these bars, withheld before one', () => {
+  it('a rare set: known from the first set on these bars to the newest one, however far back it is (engine 134)', () => {
     const off = col('var set on a rare bar')
     const listed = col('var set on a rare bar', 'from the listing')
-    expect(codes('var set on a rare bar')).toEqual(['var-origin:bars'])
-    // the last bar with close < 93
-    let lastSet = -1
-    for (let i = 0; i < N; i++) if (BARS[i].c < 94) lastSet = i
-    expect(lastSet).toBeGreaterThan(0)
-    expect(lastSet).toBeLessThan(N - 250)
-    for (let i = 250; i < N; i++) {
-      if (i - 250 < lastSet) expect(off[i], `bar ${i}`).toBe(listed[i])
-      else expect(off[i], `bar ${i}`).toBeNull()
+    const sets = BARS.map((b, i) => (b.c < 94 ? i : -1)).filter((i) => i >= 0)
+    expect(sets[sets.length - 1]).toBeLessThan(N - 250)            // the newest set lies outside the last window
+    for (let i = 0; i < N; i++) {
+      if (i < sets[0]) expect(off[i], `bar ${i}`).toBeNull()       // set before this chart: not known here
+      else expect(off[i], `bar ${i}`).toBe(listed[i])
     }
-    expect(codes('var set on a rare bar, seeded na')).toEqual(['var-origin:bars'])
+    expect(codes('var set on a rare bar')).toEqual([])
+    expect(codes('var set on a rare bar, seeded na')).toEqual([])
   })
 
-  it('CONTROL — a set inside every window is served on every bar past the warm-up, naming nothing', () => {
+  it('CONTROL — a set inside every window is served from its first set, naming nothing; an ema by hand keeps its warm-up', () => {
+    const off = col('var set on a frequent bar')
+    let high = null                                                // `if close > open: lh := high`, by hand
+    expect(off).toEqual(BARS.map((b) => { if (b.c > b.o) high = b.h; return high }))
+    expect(nulls('var set on a frequent bar')).toBeLessThan(10)
     expect(codes('var set on a frequent bar')).toEqual([])
-    expect(nulls('var set on a frequent bar')).toBe(250)
     expect(codes('an ema by hand')).toEqual([])
     expect(nulls('an ema by hand')).toBe(250)
   })

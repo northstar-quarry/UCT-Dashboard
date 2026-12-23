@@ -143,7 +143,7 @@ describe('⭐⭐ `str.tostring` is text in a run that does NOT draw its own obje
   // ⭐ TC (2026-11-16): `format.mintick` is now printed at the binding's tick (`tcTextColour.test.js`), so the
   // control asks a format no capture settles on this lane: a `%` pattern (`format.percent`'s family).
   it('⛔ CONTROL — a format this lane does not print exactly still refuses by name', () => {
-    expect(refusalOf(`${HEAD5}${STATE}plot(str.tostring(x, "#.#%") == "1" ? 1 : 0)\n`).guard)
+    expect(refusalOf(`${HEAD5}${STATE}plot(str.tostring(x, "0.0E0") == "1" ? 1 : 0)\n`).guard)
       .toBe('runtime:call-text-state')
   })
 })

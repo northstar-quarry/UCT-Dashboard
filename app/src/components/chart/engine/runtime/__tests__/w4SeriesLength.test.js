@@ -345,8 +345,8 @@ describe('⭐⭐ W34-I6c v4: served where the v4 reference declares `series[inte
     expect(r.guard).toBe('runtime:history-dynamic-offset')
     expect(build(`plot(highestbars(high, ${LEN}))\n`, 4, { objectDoor: true }).ok).toBe(false)
   })
-  it('the one-argument v4 form `highestbars(length)` keeps its refusal by name (not served here)', () => {
-    expect(refusal(`plot(highestbars(${LEN}))\n`, 4).guard).toBe('resolve:window')
+  it('⭐ the one-argument v4 form `highestbars(length)` is `highestbars(high, length)` (engine 135)', () => {
+    same(run(`plot(highestbars(${LEN}))\n`, 4).outs[0], run(`plot(highestbars(high, ${LEN}))\n`, 4).outs[0], 'the short form')
   })
   it('⭐ serving v4 leaves no refusal in the census counters', () => {
     const b = build(`plot(highestbars(high, ${LEN}))\n`, 4)
