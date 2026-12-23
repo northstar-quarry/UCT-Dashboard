@@ -24,8 +24,8 @@
    "id": "OF3",
    "mutant": "the drawing build still refuses every such function",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(",
-   "to": "conditionalHistoryGuard(",
+   "from": "|| !(ownFunctionRuns(name) || perRunFnServable(n, scope)))) return false",
+   "to": "|| true)) return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "vw-cond-own-function"
   },
