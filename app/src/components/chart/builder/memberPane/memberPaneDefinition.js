@@ -2290,9 +2290,11 @@ export function hostInstallRefusalOf(doc, rows = []) {
   // ⭐ e95 unit 2b — the install measured the trees at the knobs' defaults (`nativeRegistry.validateAstLane`)
   const atDefaults = defaultBoundDocument(doc)
   const boundTreeOf = (key) => (key === null ? atDefaults.compute.ast : atDefaults.compute.trees[key])
+  let docBudget = null // one answer for the document: asked once, not once per plot
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(doc.compute) }; return docBudget.is }
   for (const [key] of trees) {
     let b = null
-    try { b = checkBudget(boundTreeOf(key), documentBudget(doc.compute)) } catch { b = null }
+    try { b = checkBudget(boundTreeOf(key), budgetOfDocument()) } catch { b = null }
     if (!b || b.ok || !BUDGET_PLAIN[b.guard]) continue
     const capKey = BUDGET_CAP_OF[b.guard]
     const row = (rows || []).find((r) => r && r.key === key) || (key === null ? (rows || [])[0] : null)
