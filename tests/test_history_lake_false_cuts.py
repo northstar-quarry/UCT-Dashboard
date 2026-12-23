@@ -399,10 +399,11 @@ def test_the_pc_records_its_identity_inputs_for_the_cloud_writer(tmp_path, monke
     assert json.loads(sent["identity.json"]) == {"mode": "dry", "liquid": None, "inputs": I.inputs_sha256()}
 
 
-def test_ids_that_disagree_with_one_cik_unknown_are_a_doubt_or_a_dated_handover():
-    """(after #6233) One CIK unknown, another FIGI, another name, under DARK_DAYS: never silently kept. A change the
-    vendor dates at the gap is a HOLDER proof; otherwise a DOUBT that needs a verdict. An INDEX record still says
-    nothing; the same FIGI, both CIKs unknown, or a record listed after its day is not this case."""
+def test_ids_that_disagree_with_one_cik_unknown_are_a_doubt_even_with_a_dated_listing():
+    """(after #6233) One CIK unknown, another FIGI, another name, under DARK_DAYS: never silently kept, and never cut by
+    itself: a DOUBT that needs a verdict, even where the vendor dates a listing at the gap (review of #6291, F1: STNC
+    moved trusts and is the same fund). An INDEX record still says nothing; the same FIGI, both CIKs unknown, a record
+    listed after its day, or a gap of DARK_DAYS+ (F3) is not this case."""
     idx = {"STNC": doc("STNC", ("2021-03-15", "2024-03-01"), ("2024-04-03", "2026-12-21"))}
     rec = {"ticker": "STNC", "status": "ok", "name": "Hennessy Sustainable ETF", "cik": "0000891944",
            "composite_figi": "BBG01MD4C5Q0", "events": []}
@@ -412,7 +413,14 @@ def test_ids_that_disagree_with_one_cik_unknown_are_a_doubt_or_a_dated_handover(
     assert plan(idx, [rec], h, doubts) == {}
     assert doubts["STNC"]["kind"] == "unknown-cik" and I.needs_verdict(doubts) == ["STNC"]
     dated = {"STNC": dict(h["STNC"], current={"list_date": "2024-04-03"})}      # the vendor dates a listing AT the gap
-    assert plan(idx, [rec], dated)["STNC"]["proof"] == "holder"
+    d1 = {}
+    assert plan(idx, [rec], dated, d1) == {} and d1["STNC"]["kind"] == "unknown-cik"
+    # (F3) the limit is the clause's own, not the caller's `dark` set: a 150+ day gap with STNC left out of `dark`
+    far = {"STNC": doc("STNC", ("2021-03-15", "2024-03-01"), ("2024-08-01", "2026-12-21"))}
+    runs = I.current_runs(far, [rec])
+    d4 = {}
+    assert I.plan([rec], have=far.keys(), holders=h, runs=runs, keep={}, dark=set(), doubts=d4) == {}
+    assert (d4.get("STNC") or {}).get("kind") != "unknown-cik"
     for change in ({"type": "INDEX"}, {"composite_figi": rec["composite_figi"]}, {"cik": "0000891944"},
                    {"list_date": "2025-01-01"}, {"composite_figi": None}):
         d2 = {}
@@ -427,8 +435,8 @@ def test_ids_that_disagree_with_one_cik_unknown_are_a_doubt_or_a_dated_handover(
 
 
 def test_the_cloud_writer_applies_a_proven_plan_only_from_its_own_holder_and_keep_files(tmp_path, monkeypatch):
-    """(after #6233) ref/identity.json carries the PC's holder / keep hashes; the cloud writer runs DRY when they are
-    not its checkout's (a merge between the two runs, or a PC on older code)."""
+    """(after #6233) ref/identity.json carries the PC's holder / keep hashes; when a PROVEN reference's are not the
+    checkout's (a merge between the two runs, or a PC on older code) the cloud writer skips (IdentitySkip)."""
     import cloud_daily as CD
     import publish as P
     lake = {"TRIP": doc("TRIP", ("2003-09-10", "2004-11-30"), ("2011-03-23", "2026-12-21"))}
@@ -448,15 +456,14 @@ def test_the_cloud_writer_applies_a_proven_plan_only_from_its_own_holder_and_kee
     said = []
     same = CD.identity_plans(lake, events, State(P.identity_ref("1", {})), log=said.append)
     assert same["TRIP"]["proof"] == "dark" and not any("REFUSED" in m for m in said)
+    import pytest
     for inputs in (dict(I.inputs_sha256(), keep="0" * 64), dict(I.inputs_sha256(), holders=None), {}):
-        said.clear()
-        assert CD.identity_plans(lake, events, State(P.identity_ref("1", {}, inputs)), log=said.append) == {}
-        assert any("REFUSED the proven plan" in m for m in said), inputs
+        with pytest.raises(CD.IdentitySkip, match="differ"):           # (review of #6291, F2) never dry over a proven lake
+            CD.identity_plans(lake, events, State(P.identity_ref("1", {}, inputs)), log=said.append)
     legacy = json.dumps({"mode": "1", "liquid": {}}).encode()                       # a PC on #6233's code
-    assert CD.identity_plans(lake, events, State(legacy), log=said.append) == {}
-    said.clear()
-    CD.identity_plans(lake, events, State(P.identity_ref("dry", None, {})), log=said.append)
-    assert not any("REFUSED" in m for m in said)                                    # dry: nothing to refuse
+    with pytest.raises(CD.IdentitySkip):
+        CD.read_identity_ref(State(legacy))
+    assert CD.identity_plans(lake, events, State(P.identity_ref("dry", None, {})), log=said.append) == {}   # dry
 
 
 def test_the_input_hash_ignores_line_endings(tmp_path, monkeypatch):
@@ -472,3 +479,11 @@ def test_the_input_hash_ignores_line_endings(tmp_path, monkeypatch):
     assert I.inputs_sha256()["keep"] != first["keep"]
     monkeypatch.setattr(I, "KEEP_FILE", tmp_path / "missing.json")
     assert I.inputs_sha256()["keep"] is None
+    # the same content with its keys in another order hashes the same (sort_keys: a rewrite may reorder them)
+    c, e = tmp_path / "c.json", tmp_path / "e.json"
+    c.write_text('{"b": 1, "a": {"y": 2, "x": 3}}', encoding="utf-8")
+    e.write_text('{"a": {"x": 3, "y": 2}, "b": 1}', encoding="utf-8")
+    monkeypatch.setattr(I, "KEEP_FILE", c)
+    first = I.inputs_sha256()["keep"]
+    monkeypatch.setattr(I, "KEEP_FILE", e)
+    assert I.inputs_sha256()["keep"] == first

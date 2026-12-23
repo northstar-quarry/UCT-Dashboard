@@ -474,15 +474,15 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
         return "holder"
     elif says is None and T in dark:
         return "dark"
-    elif says is None and _ids_differ_one_cik_unknown(h, record):
+    elif (says is None and run["first"] - run["last"] < DARK_DAYS * 86400
+          and _ids_differ_one_cik_unknown(h, record)):
         # (2026-12-23, after #6233) ONE CIK unknown, the FIGIs differ and the names do not match, a gap under
-        # DARK_DAYS: the record cannot say, but nothing says continuity either. A handover the vendor dates AT the gap
-        # is a HOLDER proof; otherwise a recorded DOUBT that needs a verdict (never silently kept)
-        anchor = since if since is not None else (h.get("current") or {}).get("list_date")
-        if _near(anchor, run["first"]):
-            return "holder"
+        # DARK_DAYS: the record cannot say, but nothing says continuity either: a recorded DOUBT that needs a verdict
+        # (never silently kept). NEVER a cut by itself, even where the vendor dates a listing AT the gap (review of
+        # #6291, F1): a fund moved into another trust (STNC, PRAY) gets a new FIGI, a new name and a dated listing, and
+        # is the same fund. The date proves the LISTING changed, not the company
         why, kind = ("one CIK unknown, another FIGI and another name, a "
-                     f"{round((run['first'] - run['last']) / 86400)}-day gap the vendor dates no change at"), "unknown-cik"
+                     f"{round((run['first'] - run['last']) / 86400)}-day gap"), "unknown-cik"
     if why is not None and doubts is not None:
         hc, cc = _cik(h.get("cik")), _cik(record.get("cik"))
         doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "why": why, "kind": kind,

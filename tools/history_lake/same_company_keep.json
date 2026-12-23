@@ -1720,7 +1720,7 @@
    "dark_days": 33,
    "holder": "FIS Biblically Responsible Risk Managed ETF",
    "holder_cik": null,
-   "holder_type": null,
+   "holder_type": "ETF",
    "current": "FIS Christian Stock Fund",
    "current_cik": "1848758",
    "basis": "unknown-CIK gate (2026-12-23, after #6233): one CIK unknown, another FIGI, 33 dark days; FIS Biblically Responsible Risk Managed ETF renamed FIS Christian Stock Fund (the same fund, moved into another trust: a new FIGI): KEEP, as the rule already kept it"
@@ -2149,7 +2149,7 @@
    "dark_days": 22,
    "holder": "Stance Equity ESG Large Cap Core ETF",
    "holder_cik": null,
-   "holder_type": null,
+   "holder_type": "ETF",
    "current": "Hennessy Funds Trust Hennessy Sustainable ETF",
    "current_cik": "891944",
    "basis": "unknown-CIK gate (2026-12-23, after #6233): one CIK unknown, another FIGI, 22 dark days; Stance Equity ESG Large Cap Core ETF reorganised into Hennessy Funds Trust as Hennessy Sustainable ETF (the same fund, adviser change: a new FIGI): KEEP, as the rule already kept it"

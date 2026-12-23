@@ -146,12 +146,14 @@ def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     # DARK alone cuts nothing (review of #5858): a symbol nobody asked the vendor about is left as it is
     assert full(RECORDS, idx) == {}
     assert "MMA" not in full(RECORDS, idx, holders={"B": HOLDERS["B"]}, dark={"MMA"})
-    # a FIGI alone never names another entity by itself (2026-12-23, QQQ: a FIGI changes with a ticker change). With
-    # one CIK missing it is a HOLDER proof only where the vendor dates a change AT the gap (B's 2025-05-09 event;
-    # after #6233); undated, a DOUBT needing a verdict (test_history_lake_false_cuts), never a silent keep or a cut
+    # a FIGI alone never names another entity (2026-12-23, QQQ: a FIGI changes with a ticker change): with a CIK
+    # missing, the record cannot say, and B, dark 104 days, is not cut, even with the vendor's event dated AT the gap
+    # (review of #6291, F1); it is a DOUBT that needs a verdict (after #6233), and an INDEX record not even that
     figi_only = {"asof": "2025-01-24", "cik": None, "composite_figi": "BBG000BCSCB1"}
-    assert full(RECORDS, idx, holders={"B": figi_only})["B"]["proof"] == "holder"
-    assert "B" not in full(RECORDS, idx, holders={"B": dict(figi_only, type="INDEX")})
+    d = {}
+    assert "B" not in full(RECORDS, idx, holders={"B": figi_only}, doubts=d) and d["B"]["kind"] == "unknown-cik"
+    d = {}
+    assert "B" not in full(RECORDS, idx, holders={"B": dict(figi_only, type="INDEX")}, doubts=d) and "B" not in d
     # a noisy record is never planned, whatever the proofs say
     # (2026-12-22: a noisy record's EVENTS are never read; its symbol is judged on the bars and the holder record alone
     # when its bars are recent. A's stopped in 2012: never judged.)
