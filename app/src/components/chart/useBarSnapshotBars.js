@@ -416,7 +416,18 @@ export function useBarSnapshotBars({
   // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
   // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
   // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
-  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
+  // ⚡⚡ (2026-12-23, R1) a change that draws nothing renders nothing (useBarSnapshot drawnEqual), but only while THIS render's
+  // own reads beside the snapshot agree: the last commit showed the snapshot's rows (no hold, no refusal: `bars` handed),
+  // and the request in flight (`isValidating`, the LIVE badge's pending) and the edge's proof (edgeSettled: the chosen rows,
+  // the forming flag, the provisional edge) read now as they read then. Anything else: the change renders, as before.
+  const _skipStateRef = useRef(null)
+  const _skipGate = useCallback(() => {
+    const st = _skipStateRef.current
+    if (!st || st.key !== key || !st.showing) return false
+    if ((store.network.inflight(key) > 0) !== st.validating) return false
+    return edgeSettled(key, { showExtended }) === st.edge
+  }, [key, store, showExtended])
+  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base', skipGate: _skipGate })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
     if (_wantDepth > (snap.depth || 0) && snap.status !== STATUS.UNAVAILABLE) {
@@ -1203,6 +1214,13 @@ export function useBarSnapshotBars({
   const retry = useLatestCallback(() => _revalidate({ again: true }))
   barsMutateRef.current = mutate
   const isValidating = key ? store.network.inflight(key) > 0 : false
+  // (R1 `_skipGate`: what this commit drew from beside its snapshot; written after the commit, never in the render)
+  const _skipShowing = !!key && !!snap && Array.isArray(bars) && bars.length > 0
+  useLayoutEffect(() => {
+    let edge = null
+    try { edge = key ? edgeSettled(key, { showExtended }) : null } catch { edge = Symbol('unread') }
+    _skipStateRef.current = { key, showing: _skipShowing, validating: isValidating, edge }
+  })
   const _histMutateRef = useRef(null)
   _histMutateRef.current = mutate
 

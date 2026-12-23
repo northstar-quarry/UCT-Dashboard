@@ -173,8 +173,16 @@ export function olderRowsOnly(shown, next) {
   return true
 }
 
-export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all' } = {}) {
+export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all', skipGate = null } = {}) {
   const s = store ?? getBarStore()
+  // ⛔⛔ (R1, review of its first run: useBarSnapshotBars.wmSavedCopy T8 stayed HELD, a blank chart, when the device's newer
+  // copy of the same candles landed) THE CHART'S RENDER READS MORE THAN ITS SNAPSHOT: holds and refusals, the request in
+  // flight, the edge's proof. `skipGate` (the chart's own: useBarSnapshotBars) says whether its LAST COMMIT drew the
+  // snapshot as is and nothing it reads beside the snapshot moved since; only then may a change that draws the same be
+  // skipped. No gate: the snapshot is all the reader renders from.
+  const gateRef = useRef(skipGate)
+  gateRef.current = skipGate
+  const _gateOk = () => { const g = gateRef.current; if (!g) return true; try { return g() === true } catch { return false } }
   // wake 'base': re-render only on BASE changes (the registry's split notify); the snapshot
   // returned is the one as of the last base change — a developing-bar tick never re-renders.
   const base = wake === 'base'
@@ -221,7 +229,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
           const next = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
           // ⚡⚡ (R1) a change that draws nothing renders nothing: not a transition, no state bump; `get` keeps returning
           // the shown snapshot for it (the same predicate, so React's own re-read agrees)
-          if (next !== sh.snap && _drawnEqualSafe(sh.snap, next)) { _olderStats.skipped += 1; return }
+          if (next !== sh.snap && _gateOk() && _drawnEqualSafe(sh.snap, next)) { _olderStats.skipped += 1; return }
           older = olderRowsOnly(sh.snap, next)
           quiet = !older && base && redrawsNothing(sh.snap, next)
         } catch { older = false; quiet = false }
@@ -303,7 +311,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     // ⚡⚡ (R1) THE SHOWN CHART KEEPS ITS SNAPSHOT WHILE THE STORE'S DRAWS THE SAME (drawnEqual): a new identity of the same
     // drawing is never a render. Only a SHOWN chart of the SAME key (a key change, a hidden layer and its show read the
     // store as before); the first change that draws differently is returned, and renders, as ever.
-    if (sh && sh.key === key && now !== sh.snap && !(layer && boardHiddenNow(layer)) && _drawnEqualSafe(sh.snap, now)) return sh.snap
+    if (sh && sh.key === key && now !== sh.snap && !(layer && boardHiddenNow(layer)) && _gateOk() && _drawnEqualSafe(sh.snap, now)) return sh.snap
     return now
   }, [s, key, base, layer])
   const snap = useSyncExternalStore(sub, get, get)

@@ -27,7 +27,8 @@ import { etUnix } from './__fixtures__/seededSeries'
 import { BoardVisibilityContext, createBoardVisibility } from '../../components/chart/boardVisibility'
 
 const K5 = keyOf({ sym: 'ONER', tf: '5' })
-const KETH = keyOf({ sym: 'ONER', tf: '5', session: 'eth' })
+// (the same symbol and timeframe, another key: a window of the series ending at a date)
+const KETH = keyOf({ sym: 'ONER', tf: '5', window: { to: 1_765_000_000 } })
 const t = (min) => etUnix('2026-11-10', min)
 const ctx = { nowMs: t(600) * 1000, streamLive: true }
 const bar = (m, v) => ({ t: t(m), o: 10, h: 11, l: 9, c: 10.5, v })
@@ -95,7 +96,7 @@ describe('drawnEqual (R1)', () => {
   })
   it('another key, nothing: no; the same snapshot: yes', () => {
     const s0 = local()
-    // (the same symbol, timeframe and rows, another key: its extended-hours series; only the key tells them apart)
+    // (the same symbol, timeframe and rows, another key: only the key tells them apart)
     const other = { ...s0, key: KETH }
     expect(other.key, 'NON-VACUITY: another key').not.toBe(s0.key)
     expect(drawnEqual(s0, other)).toBe(false)
