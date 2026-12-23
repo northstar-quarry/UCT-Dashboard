@@ -21,7 +21,6 @@ import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { onNativeKeyCommand, setNativeKeyCommands } from '../../lib/nativeBridge'
 import { MQ } from '../../styles/breakpoints'
 import { motion } from './motionLoader'
-import { idleWarmRoutes } from '../../routePrefetch'
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
@@ -34,11 +33,6 @@ export const APP_TABS = Object.freeze([
   { key: 'community', to: '/community', label: 'Community', icon: 'community', match: ['/community'] },
   { key: 'flow', to: '/options-flow', label: 'Options Flow', icon: 'flow', match: ['/options-flow'] },
 ])
-
-/** The tabs warmed while the phone is idle after the first paint (lane SP): the next pages a member opens from Today.
- *  Not Charts: its chunk carries the chart engine (~2.8 MB compressed), which the charts work owns; a press on the
- *  Charts tab still warms it. Exported for its test. */
-export const IDLE_WARM_TABS = Object.freeze(['journal', 'flow', 'community'])
 
 const owns = (pathname, prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
 
@@ -112,16 +106,6 @@ export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
     })
     return () => { offKeys(); offNative() }
   }, [signedIn])
-  // ⚡ The first tap on a tab finds its page already loaded: once signed in on the touch tier (the bar is CSS-hidden
-  // on a desktop, so a desktop warms nothing), the likely next tabs are fetched one by one while the phone is idle.
-  // Once per mount; routePrefetch.js skips Save-Data and 2g and waits while the app is hidden.
-  const idleKey = signedIn ? tabs.filter((t) => IDLE_WARM_TABS.includes(t.key) && !owns(pathname, t.to)).map((t) => t.to).join('|') : ''
-  const idleStop = useRef(null)
-  useEffect(() => {
-    if (!idleKey || idleStop.current || !touchTier()) return
-    idleStop.current = idleWarmRoutes(idleKey.split('|'))
-  }, [idleKey])
-  useEffect(() => () => { idleStop.current?.() }, [])
   const menuKey = signedIn ? tabs.map((t) => t.label).join('|') : ''
   useEffect(() => {
     setNativeKeyCommands(menuKey ? keyMenuFor(menuKey.split('|').map((label) => ({ label }))) : [])

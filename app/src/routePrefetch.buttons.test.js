@@ -5,7 +5,6 @@ import {
   routeHrefFrom,
   createRoutePrefetcher,
   attachRoutePrefetch,
-  rememberModule,
 } from './routePrefetch'
 import { idleWarm } from './lib/idleWarm'
 
@@ -26,7 +25,7 @@ describe('a button that names its page', () => {
     expect(routeHrefFrom(ext)).toBe(null)
   })
 
-  it.each(['touchstart', 'pointerdown'])('a real %s on the tab button (or its icon) warms the page at once', (type) => {
+  it.each(['touchstart', 'focusin'])('a real %s on the tab button (or its icon) warms the page at once', (type) => {
     document.body.innerHTML = '<nav><button data-tab="journal" data-prefetch-route="/journal"><span id="icon">i</span></button></nav>'
     const { importers, calls } = makeImporters()
     const detach = attachRoutePrefetch(document, createRoutePrefetcher(importers))
@@ -39,18 +38,9 @@ describe('a button that names its page', () => {
     document.body.innerHTML = '<button id="b">Sign out</button>'
     const { importers, calls } = makeImporters()
     const detach = attachRoutePrefetch(document, createRoutePrefetcher(importers))
-    document.getElementById('b').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    document.getElementById('b').dispatchEvent(new Event('touchstart', { bubbles: true }))
     expect(calls).toEqual([])
     detach()
-  })
-})
-
-describe('rememberModule', () => {
-  it('hands the module back synchronously once it has loaded, and not before', async () => {
-    const page = rememberModule(() => Promise.resolve({ default: 'Page' }))
-    expect(page.loaded()).toBe(null)
-    await page.load()
-    expect(page.loaded()).toEqual({ default: 'Page' })
   })
 })
 

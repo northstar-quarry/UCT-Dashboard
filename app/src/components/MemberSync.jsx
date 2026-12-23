@@ -10,11 +10,14 @@ import { useSWRConfig } from 'swr'
 import { useAuth } from '../context/AuthContext'
 import { startMemberSync } from '../lib/memberSync'
 import DisplayPrefsHost from './a11y/DisplayPrefsHost'
+import { startIdleTabWarm } from '../lib/idleWarm'
 
 export default function MemberSync() {
   const { user, loading } = useAuth()
   const { cache } = useSWRConfig()
   const id = !loading && user ? user.id : null
   useEffect(() => (id == null ? undefined : startMemberSync({ cache })), [id, cache])
+  // Lane SP: the likely next tabs warm while the phone is idle (lib/idleWarm.js), riding this leaf for the byte budget.
+  useEffect(() => (id == null ? undefined : startIdleTabWarm()), [id])
   return <DisplayPrefsHost />
 }
