@@ -761,6 +761,18 @@
       },
       "liftWhen": "the reason TradingView answers this script otherwise is found and built, then a runtime-on re-grade to MATCH on hist-check-213-rddt-1d-2026-12-23",
       "addedBy": "engine 144 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "ema-92150-vwap-macd-rsi-pro-v6",
+      "sha256": "2ae6fcd93ed7b52b4eccd0a2b6906835dca42d56bea2fbed9dd9cb18d0f1925b",
+      "source": "corpus/committed/ema-92150-vwap-macd-rsi-pro-v6__014bfba33d.pine",
+      "reason": "its status table is drawn on `barstate.islastconfirmedhistory`. After the close, while after-hours trading runs, TradingView's daily bar is not confirmed yet and the table is the bar before's; here the bar is confirmed at the close, so one cell (the RSI) shows the newest bar's number for those hours",
+      "evidence": {
+        "capture": "ema-92150-vwap-macd-rsi-pro-v6-rddt-1d-2026-11-17",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the bar states follow TradingView's own clock after the close (the `vendor` barstate mode, waiting for the measured moment a daily bar is confirmed), then a runtime-on re-grade to MATCH on ema-92150-vwap-macd-rsi-pro-v6-rddt-1d-2026-11-17",
+      "addedBy": "engine 145 (2026-12-23): opened by the varip row; a graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     }
   ]
 }
