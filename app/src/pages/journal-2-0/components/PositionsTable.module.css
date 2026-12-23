@@ -354,4 +354,4 @@
 :global([data-jboard-part]) .actionsCell { gap: 0; }
 :global([data-jboard-part]) .actionBtn { padding: 3px 7px; border-color: transparent; background: transparent; color: var(--text-muted); }
 :global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.08); color: var(--text-bright); }
-:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--loss); }
+:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error); }

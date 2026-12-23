@@ -65,7 +65,8 @@
 .board:not([data-glide]) > .grid, .board:not([data-glide]) .cell { transition: none !important; }
 /* The corners a widget is resized by: a light mark, shown on the widget under the pointer (a Charts board's corners). */
 .cell > :global(.react-resizable-handle) { width: 16px; height: 16px; background-image: none; opacity: 0; transition: opacity 0.12s ease; z-index: 3; }
-.cell > :global(.react-resizable-handle)::after { width: 7px; height: 7px; border-color: #a9a59b; }
+/* The Charts page's rule for these corners forces its gold on every grid once its stylesheet has loaded: forced back here. */
+.cell.cell.cell > :global(.react-resizable-handle)::after { width: 7px !important; height: 7px !important; border-color: #a9a59b !important; }
 .cell:hover > :global(.react-resizable-handle), .board[data-edit] .cell > :global(.react-resizable-handle) { opacity: 1; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stackItem { display: flex; min-width: 0; }
@@ -113,13 +114,6 @@
 /* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
 .wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
-/* A phone's table: a figure is never cut in two. The names and the headings wrap; if it still does not fit, it scrolls. */
-@media (max-width: 640px) {
-  .wInner.wInner table { table-layout: auto; }
-  .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
-  .wInner.wInner th:not(:first-child) { padding-left: 4px; padding-right: 4px; }
-  .wInner > :has(> table) { overflow-x: auto; }
-}
 /* What a widget says about its figures, on one line while it fits. */
 .wFoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; }
 .wFoot:empty { display: none; }
@@ -477,6 +471,11 @@
 /* The chat's first-time tip takes the board's line, not gold (which means chosen). */
 .part :global([data-hint-placement='in-flow']) { border-color: #383b41 !important; }
 @media (max-width: 640px) {
+  /* A table's figure is never cut in two. The names and the headings wrap; if it still does not fit, it scrolls. */
+  .wInner.wInner table { table-layout: auto; }
+  .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+  .wInner.wInner th:not(:first-child) { padding-left: 4px; padding-right: 4px; }
+  .wInner > [data-testid='built-table-view'] { overflow-x: auto; }
   .part[data-part='coach-chat'] { height: min(68vh, 600px); }
   /* no room beside the mic for a tip about it */
   .part :global([data-hint-placement='in-flow']) { display: none !important; }

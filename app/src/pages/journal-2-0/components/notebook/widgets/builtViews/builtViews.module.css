@@ -806,7 +806,7 @@
 .drillList:has(> .drillTrade) {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
-  gap: 0 10px;
+  gap: 0 var(--jb-s-10);
 }
 .drillTrade:last-child {
   border-bottom: 0;
@@ -814,7 +814,7 @@
 .drillName {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--jb-s-6);
   text-decoration: none !important;
   white-space: nowrap;
 }

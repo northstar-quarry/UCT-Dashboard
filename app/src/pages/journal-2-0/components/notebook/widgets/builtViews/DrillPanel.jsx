@@ -153,7 +153,7 @@ function DrillBody({ params, state, onLink, board = false }) {
             const link = rowLink(sourceKey, r)
             if (lines) {
               return <TradeLine key={`d${i}`} r={r} link={link} onOpen={e => follow(e, link)} showSetup={showSetup}
-                chart={!onlySym && symbolOf(sourceKey, r) ? <a className={styles.drillIcon} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} title="Open on Charts" onClick={toChart(r.symbol)}><UIcon name="equity" size={13} gold={false} /></a> : null} />
+                chart={!onlySym && symbolOf(sourceKey, r) ? <a className={styles.drillIcon} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} title="Open on Charts" onClick={toChart(r.symbol)}><UIcon name="equity" size={16} gold={false} /></a> : null} />
             }
             return (
               <li key={`d${i}`} className={styles.drillRowItem}>
@@ -295,7 +295,7 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       <div className={styles.drillTop}>
         <span className={styles.drillTitle}>{title}</span>
         {board
-          ? <button ref={closeRef} type="button" className={styles.drillX} aria-label="Close" onClick={() => closeCb.current?.(true)}><UIcon name="x" size={14} gold={false} /></button>
+          ? <button ref={closeRef} type="button" className={styles.drillX} aria-label="Close" onClick={() => closeCb.current?.(true)}><UIcon name="x" size={16} gold={false} /></button>
           : <button ref={closeRef} type="button" className={s.btn} onClick={() => closeCb.current?.(true)}>Close</button>}
       </div>
       {body}
