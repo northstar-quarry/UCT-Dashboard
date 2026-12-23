@@ -211,7 +211,7 @@
 @media (max-width: 1024px), (hover: none) {
   .frame[data-widget-embed-view='chart']:not(.annotating) .toolbar {
     position: static;
-    margin: 6px 8px 4px;
+    margin: var(--space-sm) var(--space-sm) var(--space-xs);
   }
 }
 /* While drawing, keep the frame visibly in-mode and its Done button findable. */
