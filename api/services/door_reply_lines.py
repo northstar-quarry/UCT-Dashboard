@@ -167,7 +167,7 @@ def choose(cands: Sequence[Mapping[str, Any]], writer_offers: bool) -> Tuple[Lis
     kept: List[Mapping[str, Any]] = []
     said: List[str] = []
     if must:
-        said.append(must[0]["text"] if len(must) == 1 else joined([c["text"] for c in must]))
+        said.append(_TICKS.sub(r"\1", must[0]["text"] if len(must) == 1 else joined([c["text"] for c in must])))
         kept += must
     elif know:
         said.append(plain(know[0]["text"]))

@@ -24,8 +24,8 @@
    "id": "OL-3",
    "mutant": "two must-say facts: only the first is said",
    "file": "api/services/door_reply_lines.py",
-   "from": "        said.append(must[0][\"text\"] if len(must) == 1 else joined([c[\"text\"] for c in must]))",
-   "to": "        said.append(must[0][\"text\"])",
+   "from": "        said.append(_TICKS.sub(r\"\\1\", must[0][\"text\"] if len(must) == 1 else joined([c[\"text\"] for c in must])))",
+   "to": "        said.append(_TICKS.sub(r\"\\1\", must[0][\"text\"]))",
    "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_two_must_say_facts_are_joined\"",
    "expectRed": "failed"
   },
