@@ -184,6 +184,8 @@ def _sql_readers_of_tweet_tickers() -> set[str]:
 MENTION_LISTERS = {
     "api/services/wisdom/evals/context.py":
         "eval tooling that prints every ticker a tweet names — a mention list, like feed()",
+    "api/services/tweet_scorecard.py":
+        "counts whether a post names any stock at all; it never says which stock a post is about",
 }
 
 

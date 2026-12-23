@@ -659,9 +659,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-52-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -673,9 +673,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-53-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -687,9 +687,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-54-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -701,9 +701,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-55-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -715,9 +715,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-58-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -729,9 +729,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-59-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"

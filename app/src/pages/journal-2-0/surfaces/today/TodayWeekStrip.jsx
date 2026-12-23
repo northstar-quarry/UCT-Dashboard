@@ -115,7 +115,7 @@ export default function TodayWeekStrip() {
               data-testid="week-cell"
               className={`${styles.cell} ${isToday ? styles.cellToday : ''}`}
               onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
-              aria-label={`${dows[i]} ${dayNum}${showPnl ? (privacy ? ', P&L hidden' : `, ${fmtSignedDollar(s.pnlDollar)}`) : ', no trades'}`}
+              aria-label={`${dows[i]} ${dayNum}${showPnl ? (privacy ? ', P&L hidden' : `, ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(s.pnlDollar)}`) : ', no trades'}`}
             >
               <span className={styles.dow}>{dows[i]}</span>
               <span className={styles.dayNum}>{dayNum}</span>

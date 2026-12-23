@@ -1,19 +1,19 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1262,
-   "admitted": 1014,
-   "runtimeLane": 429,
-   "hostLane": 362,
-   "refused": 223,
-   "coreOnly": 67
+   "scripts": 1270,
+   "admitted": 1022,
+   "runtimeLane": 440,
+   "hostLane": 366,
+   "refused": 216,
+   "coreOnly": 72
   },
   "committed": {
    "scripts": 266,
    "admitted": 207,
-   "runtimeLane": 73,
+   "runtimeLane": 75,
    "hostLane": 66,
-   "refused": 68,
+   "refused": 66,
    "coreOnly": 4
   },
   "reference": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1262,
+  "capture": 1270,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -932,7 +932,7 @@
   {
    "capture": "auto-trendline-dojiemoji-rddt-1d-2026-10-02",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "MATCH",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -958,7 +958,7 @@
   {
    "capture": "auto-trendline-dojiemoji-spy-1d-2026-10-03",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "MATCH",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -983,8 +983,8 @@
   },
   {
    "capture": "blackflag-fts-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -997,8 +997,8 @@
   },
   {
    "capture": "blackflag-fts-spy-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -2891,7 +2891,7 @@
   },
   {
    "capture": "hist-check-42-rddt-1d-2026-12-22",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -3145,6 +3145,63 @@
    ]
   },
   {
+   "capture": "hist-check-63-rddt-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "realtime-state",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-63-spy-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "realtime-state",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-64-rddt-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-65-rddt-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-66-rddt-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "method-call",
+    "reassign",
+    "udt"
+   ]
+  },
+  {
    "capture": "hist-check-7-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -3272,6 +3329,33 @@
     "reassign",
     "ternary",
     "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-80-rddt-1d-2026-12-22",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-81-rddt-1d-2026-12-22",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-82-rddt-1d-2026-12-22",
+   "lane": "host",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
    ]
   },
   {
@@ -8751,7 +8835,7 @@
   },
   {
    "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -8778,7 +8862,7 @@
   },
   {
    "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-17",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -8805,7 +8889,7 @@
   },
   {
    "capture": "support-and-resistance-logistic-regression-flux-charts-spy-1d-2026-11-17",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -10834,8 +10918,8 @@
   },
   {
    "capture": "vw-bi-weekofyear-spy-1d-2026-11-19",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core"
@@ -16020,7 +16104,7 @@
    "key": "committed:72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt",
    "lane": null,
    "guard": "pine:statement",
-   "declined": "runtime:statement",
+   "declined": "runtime:strategy-value",
    "caps": [
     "compound-assign",
     "conditional-ta",
@@ -16331,7 +16415,7 @@
    "key": "committed:one-indicator-multiple-max-40-checked-symbols-and-quotinfinitequot-num__015bb66e64",
    "lane": null,
    "guard": "pine:no-output",
-   "declined": "runtime:function",
+   "declined": "runtime:request",
    "caps": [
     "compound-assign",
     "conditional-ta",
@@ -16763,8 +16847,8 @@
   {
    "key": "reference:angled-volume-profile-feeblev3__Z9Gy9K2ptd",
    "lane": null,
-   "guard": "pine:builtin",
-   "declined": "pine:builtin",
+   "guard": "pine:window",
+   "declined": "runtime:history-dynamic-offset",
    "caps": [
     "conditional-ta",
     "core",
@@ -19508,7 +19592,7 @@
    "key": "reference:session-liquidity__96d8d1599c",
    "lane": null,
    "guard": "pine:no-output",
-   "declined": "pine:builtin",
+   "declined": "pine:input-kind",
    "caps": [
     "conditional-ta",
     "core",
@@ -20457,7 +20541,7 @@
    "key": "reference:volume-profile-free-pro-by-rrb__a7xsrJkK2R",
    "lane": null,
    "guard": "pine:reassign",
-   "declined": "pine:builtin",
+   "declined": "runtime:withheld-all",
    "caps": [
     "core",
     "fn-multi",
@@ -22455,7 +22539,7 @@
   },
   {
    "key": "committed:blackflag-fts__GdkmXaTINI",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "core",
     "fn-multi",
@@ -24709,7 +24793,7 @@
   },
   {
    "key": "committed:support-and-resistance-logistic-regression-flux-charts__9d844269d6",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -25445,60 +25529,7 @@
   }
  ],
  "stops": [],
- "hostDiverge": [
-  {
-   "capture": "auto-trendline-dojiemoji-rddt-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:collection",
-    "obj:delete",
-    "obj:line",
-    "reassign",
-    "switch",
-    "ternary",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "auto-trendline-dojiemoji-spy-1d-2026-10-03",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:collection",
-    "obj:delete",
-    "obj:line",
-    "reassign",
-    "switch",
-    "ternary",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
-   ]
-  }
- ],
+ "hostDiverge": [],
  "refusedByName": [],
  "matchToDiverge": [],
  "substitutedToDiverge": []

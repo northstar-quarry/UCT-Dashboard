@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
 
@@ -48,11 +48,10 @@ def compile_available(user: dict = Depends(require_paid)):
     return {"available": True, "used": used, "cap": nl_compile.daily_cap()}
 
 
-@router.post("/api/screener/compile", dependencies=[Depends(_armed)])
-def compile_screen(body: CompileIn, user: dict = Depends(require_paid)):
+def _metered(uid, ask):
+    """One plain-English request on the member's day, then the population's. A refusal and a failure charge nothing."""
     from api.services import ai_population_cap
     from api.services.screener import nl_compile
-    uid = user["id"]
     if not nl_compile.take(uid):
         raise HTTPException(status_code=429, detail=nl_compile.CAP_SENTENCE)
     refusal = ai_population_cap.admit("screener_nl")
@@ -60,7 +59,7 @@ def compile_screen(body: CompileIn, user: dict = Depends(require_paid)):
         nl_compile.give_back(uid)
         raise HTTPException(status_code=429, detail=refusal)
     try:
-        return nl_compile.compile_english(body.text)
+        return ask()
     except nl_compile.CompileError as e:
         nl_compile.give_back(uid)
         raise HTTPException(status_code=400, detail=str(e))
@@ -68,3 +67,47 @@ def compile_screen(body: CompileIn, user: dict = Depends(require_paid)):
         nl_compile.give_back(uid)
         log.warning("screener compile: provider failure (%s)", type(e).__name__)
         raise HTTPException(status_code=503, detail=UNAVAILABLE_SENTENCE)
+
+
+@router.post("/api/screener/compile", dependencies=[Depends(_armed)])
+def compile_screen(body: CompileIn, user: dict = Depends(require_paid)):
+    from api.services.screener import nl_compile
+    return _metered(user["id"], lambda: nl_compile.compile_english(body.text))
+
+
+class OpenScreen(BaseModel):
+    name: str = Field("", max_length=120)
+    filters: list[dict] = Field([], max_length=60)
+    logic: dict | None = None
+    sort: dict | None = None
+    rank: dict | None = None
+    columns: list[str] | None = Field(None, max_length=60)
+
+
+class OfferedWidget(BaseModel):
+    type: str = Field(..., max_length=40)
+    name: str = Field(..., max_length=60)
+    about: str = Field("", max_length=240)
+
+
+class CreateIn(BaseModel):
+    text: str
+    screen: OpenScreen | None = None
+    widgets: list[OfferedWidget] = Field([], max_length=60)
+
+
+def _boards_armed(user: dict = Depends(require_paid)) -> None:
+    # The page's own reading of the flag: while it is `admin`, an admin sees the boards and Create with them.
+    from api.routers import auth
+    if not auth._screener_flags(is_admin=user.get("role") == "admin")["screener_workspace_enabled"]:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@router.post("/api/screener/create", dependencies=[Depends(_armed), Depends(_boards_armed)])
+def create_from_words(body: CreateIn, user: dict = Depends(require_paid)):
+    """One sentence -> a plan for the Screener's board (`nl_create`): a screen, columns, a widget or a formula. It changes
+    nothing; the page shows the plan and the member places it. Spends the same daily allowance as `/compile`."""
+    from api.services.screener import nl_create
+    return _metered(user["id"], lambda: nl_create.create(
+        body.text, screen=body.screen.model_dump() if body.screen else None,
+        widgets=[w.model_dump() for w in body.widgets], user_id=user["id"]))

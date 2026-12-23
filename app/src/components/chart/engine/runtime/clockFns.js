@@ -300,41 +300,58 @@ export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
   return NaN
 }
 
-const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 })
+const MONTH_NAMES = Object.freeze(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
+  'october', 'november', 'december'])
+/** The number of a month written as its three letters or in full, any case, or 0. */
+const monthOf = (word) => {
+  const w = word.toLowerCase()
+  return MONTH_NAMES.findIndex((n) => n === w || n.slice(0, 3) === w) + 1
+}
 
-/** Pine's `timestamp(dateString)`: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or
- *  ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00, no zone is GMT+0
- *  (the reference, which says this form diverges from the exchange default).
- *  Returns UNIX milliseconds, or null when the text is not one of those shapes. */
+/** A zone written after a date: `Z`/`UTC`/`GMT`/`UT`, `±hhmm`, `±hh:mm`, `±h`, optionally
+ *  prefixed `GMT`/`UTC` (`GMT+10`, `UTC-5`). Minutes EAST of UTC, or null. */
+export function zoneMinutes(z) {
+  if (z === undefined || z === null || z === '') return 0
+  const t = String(z).trim()
+  if (/^(?:Z|UTC|GMT|UT)$/i.test(t)) return 0
+  const m = /^(?:(?:GMT|UTC)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(t)
+  if (!m) return null
+  const h = Number(m[2])
+  const mi = m[3] ? Number(m[3]) : 0
+  if (h > 14 || mi > 59) return null
+  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)
+}
+
+const ISO_TEXT = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(\S.*))?$/i
+const DAY_FIRST = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+const MONTH_FIRST = /^([A-Za-z]{3,9})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+
+/** ⭐ Pine's `timestamp(dateString)` — UNIX milliseconds, or null for a text this cannot read EXACTLY. The ONE reader: the
+ *  run's `timestamp("…")` and a time input's default (`runtimeInputs.js`) ask it.
+ *  The reference: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00,
+ *  and no zone is GMT+0, not the exchange's.
+ *  ⭐⭐ ENGINE 141 (`hist-check-64`, NYSE:RDDT 1D, eleven texts through `timestamp` and five through `input.time`): ISO with a
+ *  space and any offset (`+0000`, ` GMT+2`), `UTC-5` read as written (east is +), an hour of one digit, a month in full, in
+ *  capitals (`11 OCT 2010`) or standing first (`Jan 01 2018`). `hist-check-65`: a day the month does not have ("2025-06-31")
+ *  is counted on into the next one (1 July). ⛔ ONE day past the end only: what 31 February is was not read, so it is null. */
 export function dateStringMs(text) {
-  const s = String(text).trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(s)
-  let y, mo, d, h = 0, mi = 0, sec = 0, tz
-  if (m) {
-    [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
-  } else {
-    m = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(GMT|UTC|Z|[+-]\d{4}))?$/.exec(s)
-    if (!m) return null
-    const mon = MONTHS[m[2].toLowerCase()]
-    if (!mon) return null
-    ;[d, mo, y] = [Number(m[1]), mon, Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
+  if (typeof text !== 'string') return null
+  const s = text.trim()
+  let m = ISO_TEXT.exec(s)
+  let y, mo, d
+  if (m) [y, mo, d] = [+m[1], +m[2], +m[3]]
+  else {
+    m = DAY_FIRST.exec(s)
+    if (m) [y, mo, d] = [+m[3], monthOf(m[2]), +m[1]]
+    else {
+      m = MONTH_FIRST.exec(s)
+      if (!m) return null
+      ;[y, mo, d] = [+m[3], monthOf(m[1]), +m[2]]
+    }
   }
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
-  let offset = 0
-  if (tz && tz !== 'Z' && tz !== 'GMT' && tz !== 'UTC') {
-    const t = /^([+-])(\d{2}):?(\d{2})$/.exec(tz)
-    if (!t) return null
-    offset = (t[1] === '-' ? -1 : 1) * (Number(t[2]) * 60 + Number(t[3]))
-  }
-  const wall = wallAsUtc(y, mo, d, h, mi, sec)
-  const back = new Date(wall)
-  // ⛔ A DATE THAT DOES NOT EXIST ("2021-02-30") is not normalised here: the
-  // reference gives this form a fixed text, and reading it leniently would answer
-  // for a different day than the one written.
-  if (back.getUTCMonth() + 1 !== mo || back.getUTCDate() !== d) return null
-  return wall - offset * 60000
+  const [h, mi, sec] = [m[4], m[5], m[6]].map((v) => (v === undefined ? 0 : +v))
+  const zone = zoneMinutes(m[7])
+  if (zone === null || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
+  if (d > new Date(wallAsUtc(y, mo + 1, 0, 0, 0, 0)).getUTCDate() + 1) return null
+  return wallAsUtc(y, mo, d, h, mi, sec) - zone * 60000
 }

@@ -69,6 +69,10 @@
 .renew:disabled { opacity: 0.5; cursor: default; }
 /* Edit (two panes only) is a link styled as the Delete button beside it. */
 a.del { display: inline-flex; align-items: center; text-decoration: none; }
+/* Lane AL (round 3, #3): indicator alerts. An "On" switch wears the gold of what is current; an off alert says so. */
+.onOn { border-color: color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent); color: var(--text-bright, #e8e6df); }
+.offTag { color: var(--text-muted, #9a9890); }
+.fault { display: block; margin-top: 2px; font-size: 12px; color: var(--danger-ink, #f87171); }
 
 /* The row the docked stock page shows (two panes, lane R2): a gold edge, the house "current" mark. */
 .shown { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); box-shadow: inset 3px 0 0 var(--ut-gold, #c9a84c); }

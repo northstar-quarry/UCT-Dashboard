@@ -754,7 +754,28 @@
  *  saved indicator's alert or scan on daily rows keyed by a date) withhold `time`, `hour` and a session window by name, in both engines:
  *  they read a confident "outside the window". Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js,
  *  ast/periodAnchorParity.test.js and its Python twin. (F) A LEVEL THAT IS TAKEN AWAY ONLY WHERE IT IS CROSSED (`if not na(top) and ta.crossover(close, top)` … `top := na`, the structure breaks of Smart Money Concepts) keeps the fast lane: `ast/levelCross.js` proves from the script's own lines that the call reads the same by bars and by runs, and hands every other shape to the run (`levelCross.test.js`; all 650 objects of the SPY capture and all of RDDT's keep TradingView's own ids). (G) WHERE THE CLOCK READINGS ARE SERVED (`interpret.js::dayClockGateNode`, `ast_interpret.py::is_day_clock_gate`): everywhere `time("D")` is, withheld by name on a chart that trades around the clock and on an overnight bar, in both lanes and in the run. */
-export const SCRIPT_ENGINE_VERSION = 139
+/** 140 = (pine/bounded-state-reads) TWO CHANGES. (A) FORMULA LANE: A NAME THAT GROWS TOO LARGE TO WRITE OUT REFUSES BY NAME. A read
+ *  of a name is replaced by its formula, so flags and `var`s that read each other through nested `if`s double at every link: one
+ *  published market-structure script ran 86 s and broke with the host's own `RangeError`. Past 100,000 terms
+ *  (`pine.js::PINE_WRITTEN_OUT_MAX`) the name is `pine:budget`, found once and remembered, and the script is offered to the bar-by-bar
+ *  run, which writes nothing out. No committed script reaches the bound. (B) BOTH LANES: UNDER A CALL WITH A MEMORY A WARM-UP'S DOUBT
+ *  ENDS WHERE THE MEMORY DOES. Off the listing `ta.valuewhen(bar_index > 1, x, 99)` was withheld on every bar; it is certain once 100
+ *  certain bars follow the last uncertain one, `ta.barssince` from a certain true (`interpret.js::barIndexMask`, the rule of
+ *  `witnessMask`; Python twin `ast_interpret.bar_index_mask`). Moves one committed script on daily bars: artemis-oscillator-pro's
+ *  table draws its last cell. No document moves. Rails: builder/memberPane/writtenOutBound.test.js, engine/ast/barIndexShift.test.js,
+ *  tests/test_ast_bar_index_shift_parity.py. */
+/** 141 = (pine/small-builtins) TWO WRONG NUMBERS, AND SPELLINGS WITH ONE ANSWER. (A) `array.min(a, nth)` / `array.max(a, nth)` were drawn as the
+ *  plain smallest and largest outside the run: they are the nth. (B) Two functions of one name with different bodies answered every call
+ *  with the later one in the run: refused by name at the call. (C) Read now, each equal to its written-out form: `math.max` / `math.min` of
+ *  any number of values, `round(x, precision)`, `second`, `weekofyear`, `str.contains`, `str.tonumber`, `math.phi`, `ta.variance`, v3
+ *  `interval`, v4 `offset(x, n)`, `swma`, the casts `color(x)` and `string(x)`. (D) A function that ends in a drawing hands it back; one that
+ *  ends in a loop or a call without a value may be called for what it does. `ta.change(x)` of an untyped parameter is a difference where
+ *  every call passes a number. (E) Read on TradingView (hist-check-63 to 69): a time input's default and `timestamp` in eleven more spellings,
+ *  the 31st of a month of 30 days as the 1st of the next, `array.sort(…, sort_field)` over objects, an `nth` past the values as the last one,
+ *  a length of 0 that stops the script only where it runs, and on a daily chart requests at "2D", "3D", "15D", "3W", "2M" with `time` and
+ *  `time_close` of every long period. What no reading settles is refused by name (capture-queue-2026-12-23-small-builtins.md). Rails:
+ *  runtime/__tests__/smallBuiltins.test.js, smallBuiltinReadings.test.js, requestPeriodCaptures.test.js. */
+export const SCRIPT_ENGINE_VERSION = 141
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

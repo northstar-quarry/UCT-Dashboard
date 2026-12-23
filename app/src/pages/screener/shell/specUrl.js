@@ -3,6 +3,8 @@
 // The `screen=` share-token param (screenShareLink.js) is a DIFFERENT door:
 // it carries a saved screen's token; `s=` carries this session's working spec.
 export const SPEC_PARAM = 's'
+//: The address-space door for a member's own saved screen (`S:<id>` resolves here).
+export const SAVED_SCREEN_PARAM = 'savedScreen'
 export const DEFAULT_SORT = { key: 'uct_composite', dir: 'desc' }
 export const DEFAULT_VIEW = 'overview'
 

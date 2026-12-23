@@ -71,7 +71,7 @@ describe('PortfolioAttentionBanner', () => {
     // rendered "now").
     const nvdaCard = screen.getByTestId('attention-card-NVDA')
     expect(nvdaCard).toHaveTextContent('Moving +5.2% today')
-    expect(nvdaCard).toHaveTextContent('2026-09-05')
+    expect(nvdaCard).toHaveTextContent('Sep 5')
     expect(nvdaCard).toHaveTextContent('Reports in 2 days')
     expect(nvdaCard).toHaveTextContent('Rating 92')
     expect(nvdaCard).toHaveTextContent('RS 88')

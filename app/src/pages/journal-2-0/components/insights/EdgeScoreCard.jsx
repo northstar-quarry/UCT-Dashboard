@@ -34,6 +34,8 @@ import useScope from '../../hooks/useScope'
 import { scopeToSearchParams } from '../../../../lib/journal-2-0/scope'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderEdgeCardPng } from '../../lib/edgeCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import styles from './EdgeScoreCard.module.css'
 
@@ -69,6 +71,7 @@ export default function EdgeScoreCard({ edge }) {
   // The `tradePng` flag is the shared "shareable images" gate (trade-card +
   // edge-card PNG). Copy-link is ALWAYS available; only the image actions gate.
   const pngEnabled = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   // null = idle · 'ok' = copied · 'fail' = clipboard unavailable/blocked
   const [copied, setCopied] = useState(null)
   const timerRef = useRef(null)
@@ -89,7 +92,7 @@ export default function EdgeScoreCard({ edge }) {
   const hasComponents = c.winRate != null || c.tradeCount != null
   // Only offer the image actions once there's a real score to share — the honest
   // null state hides them (cleaner than exporting a "not enough data" card).
-  const showImageActions = pngEnabled && hasScore
+  const showImageActions = pngEnabled && hasScore && !privacy
 
   const onCopy = useCallback(async () => {
     const url = buildShareUrl(scope)
@@ -159,6 +162,7 @@ export default function EdgeScoreCard({ edge }) {
             <UIcon name={copied === 'ok' ? 'check' : 'link'} size={14} gold={false} />
             <span>{copied === 'ok' ? 'Copied!' : 'Copy link'}</span>
           </button>
+          {pngEnabled && hasScore && privacy && <PrivacyShareNote />}
           {showImageActions && (
             <>
               <button

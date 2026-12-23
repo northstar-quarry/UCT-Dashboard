@@ -18,6 +18,9 @@ export const isGridLayout = id => /^\d+x\d+$/.test(String(id || '')) && parseLay
 export const DEFAULT_GRID_LAYOUT = '3x3'
 // One column of two on a phone: /charts' own "Stacked" preset.
 export const PHONE_GRID_LAYOUT = '2x1'
+// As many charts as fit a box whole (a chart is never under 200 px high, and its title row stands above it); at most
+// the nine a page has always opened with.
+export const fitLayout = (w, h) => makeLayout(Math.min(3, h / 235), Math.min(3, w / 300)).id
 
 const EMPTY = []
 const NO_SYNC = { crosshair: false, timeRange: false }
@@ -25,7 +28,7 @@ const noop = () => {}
 
 export default function useScreenerGrid({
   rows = EMPTY, hasMore = false, onLoadMore, layoutId = DEFAULT_GRID_LAYOUT, onLayout, resetKey,
-  sync = NO_SYNC, onSync,
+  sync = NO_SYNC, onSync, to = null,
 } = {}) {
   const layout = parseLayoutId(layoutId)
   const n = layout.cellCount
@@ -39,6 +42,13 @@ export default function useScreenerGrid({
   if (heldKey !== resetKey) { setHeldKey(resetKey); setStart(0) }
   const page = Math.floor(Math.min(start, Math.max(0, loaded - 1)) / n)
   const first = page * n
+  // `to`: a stock picked elsewhere. When it changes, the page that holds it is turned to; a refresh never turns one.
+  const [heldTo, setHeldTo] = useState(null)
+  if (to !== heldTo) {
+    setHeldTo(to)
+    const i = to ? rows.findIndex(r => r.ticker === to) : -1
+    if (i >= 0 && (i < first || i >= first + n)) setStart(i)
+  }
 
   // Per-slot overrides, positional like /charts' fillCells: a slot's timeframe and style stay with
   // the slot as the pages turn; a ticker typed into a slot holds only for the page it was typed on.

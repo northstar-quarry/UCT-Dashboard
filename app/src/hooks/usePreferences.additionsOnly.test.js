@@ -235,6 +235,11 @@ const BASELINE_OPAQUE = {
   // (pages/journal-2-0/board/boardModel.js), the constants the read and the tests import, so each key
   // has ONE spelling. Not computed. The server validates their shape (journal_two/board_prefs.py).
   'pages/journal-2-0/board/useJournalBoards.js': 2,
+  // The Screener workspace's boards (2026-12-22, dark behind screener_workspace_enabled), the shape above again: one
+  // write for the desktop boards and one for the tablet's, through `WORKSPACE_PREF = 'screener_workspace'` and
+  // `WORKSPACE_PREF_TABLET = 'screener_workspace_tablet'` (pages/screener/workspace/boardModel.js), the constants the
+  // read and the tests import. Not computed. The server validates their shape (screener/workspace_prefs.py).
+  'pages/screener/workspace/useScreenerWorkspace.js': 2,
   // ⭐ DECLARED AFTER THE FACT (sweep, 2026-09-24). The screener redesign
   // (a7176a764, PR #157, 2026-09-20) added column presets written through the
   // exported constant `PRESETS_KEY = 'screener_column_presets'` — a NEW key, one

@@ -1,5 +1,5 @@
+import { light as hapticLight } from './haptics'
 import { useRef, useCallback } from 'react'
-import { haptic } from '../../lib/nativeBridge'
 
 /* useLongPress — unified long-press (touch) + right-click (desktop) handler.
  *
@@ -35,8 +35,7 @@ function makeBindings(state, getHandler, getOpts) {
   }
   const fire = (ev) => {
     state.fired = true
-    try { navigator.vibrate?.(10) } catch { /* noop */ }
-    haptic('light')   // the iOS/Android app (Safari has no navigator.vibrate); a no-op elsewhere
+    hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
     getHandler()?.(ev)
   }
   const onPointerDown = (e) => {
