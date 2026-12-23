@@ -59,12 +59,12 @@ CATEGORIES: dict[str, dict] = {
     "scan_alerts":      {"default": True,  "label": "Setup, indicator and S7 alerts", "ts": True, "priority": 10, "ttl": 15 * 60},
     "catalysts":        {"default": True,  "label": "Watchlist catalysts", "ts": False, "priority": 10, "ttl": 2 * 3600},
     "calendar":         {"default": True,  "label": "Earnings and economic calendar", "ts": False, "priority": 10, "ttl": 2 * 3600},
-    "morning_wire":     {"default": True,  "label": "Morning Wire published", "ts": False, "priority": 10, "ttl": 6 * 3600, "has_sender": False},
-    "uct20":            {"default": True,  "label": "UCT 20 changes", "ts": False, "priority": 10, "ttl": 6 * 3600, "has_sender": False},
+    "morning_wire":     {"default": True,  "label": "Morning Wire published", "ts": False, "priority": 10, "ttl": 6 * 3600},
+    "uct20":            {"default": True,  "label": "UCT 20 changes", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "market_regime":    {"default": True,  "label": "Breadth and exposure shifts", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "awareness":        {"default": True,  "label": "Compass noticed", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "study_reminders":  {"default": True,  "label": "Study reminders", "ts": False, "priority": 5, "ttl": 24 * 3600},
-    "community":        {"default": False, "label": "Community replies and mentions", "ts": False, "priority": 5, "ttl": 24 * 3600, "has_sender": False},
+    "community":        {"default": False, "label": "Community replies and mentions", "ts": False, "priority": 5, "ttl": 24 * 3600},
     "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600},
 }
 DEFAULT_CATEGORY = "scan_alerts"
@@ -76,7 +76,14 @@ def has_sender(category: str) -> bool:
     switch that cannot fire (App Store 2.3.1; top-tier audit round 2, R-6). Absent means True. The sender's own PR
     flips its category's flag to True (or deletes the key) in the same change that wires the send."""
     meta = CATEGORIES.get(category)
-    return bool(meta) and meta.get("has_sender", True) is not False
+    if not meta or meta.get("has_sender", True) is False:
+        return False
+    # Lane P: Morning Wire, UCT 20 and Community are sent by `push_senders`. Its kill switch turning one off also takes
+    # the switch out of Settings, so the sender and the switch answer to ONE authority.
+    from api.services import push_senders
+    if category in push_senders.CATEGORIES:
+        return push_senders.has_sender(category)
+    return True
 
 
 def offered_categories() -> dict[str, dict]:

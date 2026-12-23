@@ -27,7 +27,7 @@
   border: 0.5px solid var(--border, rgba(255, 255, 255, 0.12));
   color: var(--text-muted, #a9a59b);
 }
-.session[data-session='LIVE'] { color: var(--m-up, var(--gain)); border-color: currentColor; }
+.session[data-session='LIVE'] { color: var(--m-up-ink, var(--success-ink)); border-color: currentColor; }
 .hello {
   margin: 4px 0 0;
   font-size: 26px;
@@ -151,8 +151,10 @@
 .sym { font-weight: 650; font-size: 15px; flex: 1; color: var(--text, #ededed); }
 .px { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text, #ededed); }
 .chg { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 72px; text-align: right; color: var(--text-muted, #a9a59b); }
-.up { color: var(--m-up, var(--gain)); }
-.down { color: var(--m-down, var(--loss)); }
+/* TEXT inks, never the candle hues (top-tier audit round 2 §3): raw --loss read 4.18:1 on this card in dark, under
+   WCAG AA's 4.5:1 for small text; --m-down-ink reads 6.05:1. Rail: styles/touchQuoteInk.test.js. */
+.up { color: var(--m-up-ink, var(--success-ink)); }
+.down { color: var(--m-down-ink, var(--danger-ink)); }
 /* A quote the stream reports stale is dimmed (top-tier audit #5): no flash, it simply reads as old until it ticks. */
 .row[data-stale] .px, .row[data-stale] .chg { opacity: 0.45; }
 .skeleton { height: 64px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }

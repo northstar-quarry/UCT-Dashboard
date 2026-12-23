@@ -552,28 +552,42 @@ class TestRoutes:
         assert client.put("/api/app/push/prefs", json={"categories": {"nope": True}}).status_code == 400
 
     # Top-tier audit round 2, R-6 (App Store 2.3.1): a switch for a notification nothing sends is not offered. Lane P
-    # (the push senders) flips each category's `has_sender` to True in the PR that wires its send.
-    NO_SENDER_YET = {"morning_wire", "uct20", "community"}
+    # wired the three that had no sender (api/services/push_senders.py), so every switch is offered now, and a sender's
+    # kill switch takes its switch out again: the switch and the sender answer to one authority.
+    LANE_P = {"morning_wire", "uct20", "community"}
 
-    def test_switches_with_no_sender_are_not_offered(self, client, monkeypatch):
+    def _offered(self, client):
+        return {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
+
+    def test_every_switch_has_a_sender_now(self, client, monkeypatch):
         _arm(monkeypatch)
-        offered = {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
-        assert offered and not offered & self.NO_SENDER_YET
-        assert offered == set(ap.CATEGORIES) - self.NO_SENDER_YET
-        assert not {c["id"] for c in client.get("/api/app/push/config").json()["categories"]} & self.NO_SENDER_YET
+        for k in ("MORNING_WIRE_PUSH_ENABLED", "UCT20_PUSH_ENABLED", "COMMUNITY_PUSH_ENABLED"):
+            monkeypatch.delenv(k, raising=False)
+        assert self._offered(client) == set(ap.CATEGORIES)
+        assert {c["id"] for c in client.get("/api/app/push/config").json()["categories"]} >= self.LANE_P
+
+    def test_a_senders_kill_switch_takes_its_switch_out_of_settings(self, client, monkeypatch):
+        _arm(monkeypatch)
+        monkeypatch.setenv("UCT20_PUSH_ENABLED", "0")
+        offered = self._offered(client)
+        assert "uct20" not in offered and {"morning_wire", "community"} <= offered
+        assert "uct20" not in {c["id"] for c in client.get("/api/app/push/config").json()["categories"]}
         put = client.put("/api/app/push/prefs", json={"categories": {"catalysts": False}}).json()
-        assert not {c["id"] for c in put["available"]} & self.NO_SENDER_YET
+        assert "uct20" not in {c["id"] for c in put["available"]}
 
-    def test_a_category_whose_sender_lands_is_offered_again(self, client, monkeypatch):
+    def test_a_category_flagged_without_a_sender_is_not_offered(self, client, monkeypatch):
         _arm(monkeypatch)
-        monkeypatch.setitem(ap.CATEGORIES, "uct20", {**ap.CATEGORIES["uct20"], "has_sender": True})
-        offered = {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
-        assert "uct20" in offered and "morning_wire" not in offered
+        monkeypatch.setitem(ap.CATEGORIES, "catalysts", {**ap.CATEGORIES["catalysts"], "has_sender": False})
+        offered = self._offered(client)
+        assert "catalysts" not in offered and "price_alerts" in offered
 
-    def test_has_sender_reads_absent_as_true_and_unknown_as_false(self):
+    def test_has_sender_reads_absent_as_true_and_unknown_as_false(self, monkeypatch):
+        monkeypatch.delenv("MORNING_WIRE_PUSH_ENABLED", raising=False)
         assert ap.has_sender("price_alerts") is True
-        assert ap.has_sender("morning_wire") is False
+        assert ap.has_sender("morning_wire") is True
         assert ap.has_sender("nope") is False
+        monkeypatch.setenv("MORNING_WIRE_PUSH_ENABLED", "off")
+        assert ap.has_sender("morning_wire") is False
 
     def test_test_route_queues(self, client, monkeypatch):
         _arm(monkeypatch)
