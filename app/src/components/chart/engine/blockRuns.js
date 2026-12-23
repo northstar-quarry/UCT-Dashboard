@@ -61,13 +61,16 @@ export const BLOCK_RUNS_GUARD = 'pine:block'
  * restates it. `__tests__/e96BlockRunsWords.test.js` runs the gate on each shape the sentence
  * names, and the generator test runs the studio's two probes through the member's own path.
  */
-export const BLOCK_RUNS_ADMITS = 'a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm) only where '
-  + 'that block runs on every bar from the chart\'s first bar until, at most, it stops for good: the arms of a '
-  + '`switch` (or an `if`) over a setting, where the chosen arm runs on every bar and the others on none (for '
-  + 'example `ma = switch kind` with `"EMA" => ta.ema(close, len)` and `=> ta.sma(close, len)` arms, `kind` an '
-  + '`input.string`). A block that skips a bar and runs again later, as an `if` on a price condition such as '
-  + `\`if close > close[1]\` does, is refused by name (\`${BLOCK_RUNS_GUARD}\`): its call would see only the bars `
-  + 'its block ran on'
+export const BLOCK_RUNS_ADMITS = 'a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm, or a function '
+  + 'called from one). A block that runs on every bar from the chart\'s first bar until, at most, it stops for good is '
+  + 'drawn on every chart: the arms of a `switch` (or an `if`) over a setting, where the chosen arm runs on every bar '
+  + 'and the others on none (for example `ma = switch kind` with `"EMA" => ta.ema(close, len)` and '
+  + '`=> ta.sma(close, len)` arms, `kind` an `input.string`). A block that skips a bar and runs again later, as an `if` '
+  + 'on a price condition such as `if close > close[1]` does, counts its call over only the bars it ran on, as '
+  + 'TradingView does: that value is drawn on a daily or weekly chart whose bars start at the symbol\'s first bar, and '
+  + 'on any other chart (every intraday chart, and one whose bars start later) it is withheld by name '
+  + `(\`${BLOCK_RUNS_GUARD}\`). Still refused: a \`ta.*\` call inside a loop, \`ta.sar\` or \`ta.vwap\` in a block that `
+  + 'skips bars, and the history of an expression in such a block (`(close + open)[1]`)'
 
 const stampOf = (def) => {
   const br = def && def.meta && def.meta.blockRuns

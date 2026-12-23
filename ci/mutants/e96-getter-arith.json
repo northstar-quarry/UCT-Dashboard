@@ -138,8 +138,8 @@
       "id": "W2",
       "mutant": "the gate's sentence stops naming the refused shape",
       "file": "app/src/components/chart/engine/blockRuns.js",
-      "from": "  + '`input.string`). A block that skips a bar and runs again later, as an `if` on a price condition such as '",
-      "to": "  + '`input.string`). A block, as an `if` on a price condition such as '",
+      "from": "  + '`=> ta.sma(close, len)` arms, `kind` an `input.string`). A block that skips a bar and runs again later, as an `if` '",
+      "to": "  + '`=> ta.sma(close, len)` arms, `kind` an `input.string`). A block, as an `if` '",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/e96BlockRunsWords.test.js",
       "expectRed": "skips a bar and runs again later"
     },

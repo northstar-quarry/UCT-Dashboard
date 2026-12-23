@@ -245,6 +245,29 @@ def test_conditional_ta_is_worded_by_the_gate_never_typed():
     assert "inside an `if` block at the top level" not in pa.document()
 
 
+#: ⭐⭐ ENGINE 133 (2026-12-22): a call in a block that skips bars counts only the bars its block ran on, as TradingView
+#: does, on a chart whose bars start at the symbol's first bar (the door moves such a script to the per-bar run:
+#: `memberPaneDefinition.js::routeByCost`); on every other chart the formula form is drawn and that value withheld
+#: (`ordinaryForm.js::chartWantsOrdinaryForm`). The sentence said "is refused", and the writer avoided a shape it may write.
+def test_engine_133_the_gate_sentence_says_where_a_block_that_skips_bars_is_drawn():
+    gate = REF["capabilityWords"]["conditional-ta"]
+    # what the writer may now write, and the value it gives
+    assert "a function called from one" in gate
+    assert "counts its call over only the bars it ran on, as TradingView does" in gate
+    # the one condition: the charts whose bars start at the listing are the ones the listing run is served on
+    listing = (ROOT / "app" / "src" / "components" / "chart" / "engine" / "listingSeed.js").read_text(encoding="utf-8")
+    assert "export const LISTING_SERVED_TFS = Object.freeze(['D', 'W'])" in listing
+    assert "drawn on a daily or weekly chart whose bars start at the symbol's first bar" in gate
+    assert "every intraday chart" in gate and "it is withheld by name (`pine:block`)" in gate
+    # what is still refused in 133
+    for still in ("a `ta.*` call inside a loop", "`ta.sar`", "`ta.vwap`", "`(close + open)[1]`"):
+        assert still in gate, still
+    # ⛔ no sentence the assistant reads calls the skipping block refused any more
+    assert "is refused by name" not in gate
+    shows = next(e["shows"] for e in REF["examples"] if e["id"] == "average-by-type")
+    assert "is refused" not in shows and "counts only the bars it ran on" in shows
+
+
 def test_CONTROL_a_reference_that_does_not_word_a_gate_worded_capability_leaves_it_unworded():
     ref = copy.deepcopy(REF)
     ref.pop("capabilityWords", None)

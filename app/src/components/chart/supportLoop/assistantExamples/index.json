@@ -70,7 +70,7 @@
   {
    "id": "average-by-type",
    "title": "A moving average whose type is a setting",
-   "shows": "ta.* calls in the arms of a switch over an input.string: the chosen arm runs on every bar, so each call sees every bar (a block that skips bars and runs again, such as an if on a price condition, is refused)",
+   "shows": "ta.* calls in the arms of a switch over an input.string: the chosen arm runs on every bar, so each call sees every bar and is drawn on every chart (an if on a price condition skips bars: its call counts only the bars it ran on, drawn only on a chart that starts at the symbol's first bar)",
    "file": "average-by-type.pine"
   },
   {
