@@ -175,7 +175,7 @@ def breadth_live_diag(request: Request):
     except Exception as e:
         return {"enabled": True, "error": repr(e)}
     keys = ("ok", "reason", "session_live", "market_open", "session_date", "levels_as_of",
-            "anchored", "anchored_to", "degraded", "bars_coverage", "counts_anchored",
+            "anchored", "anchored_to", "degraded", "bars_coverage", "list_drift", "counts_anchored",
             "anchor_withheld", "measured", "universe_size", "universe_date", "snapshot_size",
             "traded_share", "as_of")
     return {k: p.get(k) for k in keys}
@@ -1759,6 +1759,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
     # collector has written describes a day that already has an authoritative
     # answer; and requiring `anchored` means every sample in a path shares one
     # basis, so the line cannot step when coverage drifts mid-session.
+    if persist:
+        from api.services import breadth_alerts
+        breadth_alerts.check_live(payload)
     try:
         from api.services import breadth_intraday
         if (persist and payload.get("session_live") and payload.get("anchored")

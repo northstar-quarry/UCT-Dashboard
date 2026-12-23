@@ -82,12 +82,12 @@ describe('a length settled before the first bar is the number it settles to', ()
     const r = run(5, [...PRESET, 'int n = na', "if p == 'Slow'", '    n := 5', 'plot(ta.ema(close, n))', ...STATE], 'D')
     expect(r.ok).toBe(false)
   })
-  it('in a request that cannot be served, the reason given is not the length', () => {
-    const r = run(5, ['k = input.int(5)', 'z(src, n) =>', '    a = ta.sma(src, n)', '    b = ta.stdev(src, n, true)', '    (src - a) / b',
-      'plot(request.security(syminfo.tickerid, "W", z(close, k)))', ...STATE], 'D')
-    expect(r.ok).toBe(false)
-    expect(r.reason).toMatch(/runs once over the bars/)
-    expect(r.reason).not.toMatch(/ring width/)
+  it('in a request that deviates by the sample or not, it is that length too (served since engine 142)', () => {
+    const got = values(5, ['k = input.int(5)', 'z(src, n) =>', '    a = ta.sma(src, n)', '    b = ta.stdev(src, n, true)', '    (src - a) / b',
+      'plot(request.security(syminfo.tickerid, "W", z(close, k)))'], 'D')
+    const want = values(5, ['plot(request.security(syminfo.tickerid, "W", (close - ta.sma(close, 5)) / ta.stdev(close, 5)))'], 'D')
+    expect(want.filter(Number.isFinite).length).toBeGreaterThan(5)
+    got.forEach((x, i) => (Number.isNaN(want[i]) ? expect(x).toBeNaN() : expect(x).toBeCloseTo(want[i], 9)))
   })
   it('a length the bars decide is no such length', () => {
     const r = run(5, ['int n = na', 'if close > open', '    n := 5', 'g(x, len) => ta.ema(x, len)', 'plot(g(close, n))', ...STATE], 'D')

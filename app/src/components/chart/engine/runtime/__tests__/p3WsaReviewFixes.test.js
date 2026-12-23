@@ -148,7 +148,7 @@ describe('H2 — the v6 `for` guard: every way a pass can move the loop', () => 
     expect(b.refusal.guard).toMatch(/runtime:loop|runtime:function-global-state/)
   })
   it('⛔⛔ (d) a bound whose call keeps `var` state runs every pass in v6', () => {
-    const src = `${v6}tick() =>\n    var int c = 0\n    c += 1\n    3\nint n = 0\nfor i = 0 to tick()\n    n += 1\nplot(n)\n`
+    const src = `${v6}tick() =>\n    var int c = 0\n    c += 1\n    c > 99 ? 2 : 3\nint n = 0\nfor i = 0 to tick()\n    n += 1\nplot(n)\n`
     const r = refusalOf(src)
     expect(r.guard).toBe('runtime:loop')
   })

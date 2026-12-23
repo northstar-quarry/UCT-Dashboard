@@ -160,24 +160,27 @@ export default function PeriodSortResults({ start, end, color, settingsOverride 
         : 'No results.'
   const scanCriteria = useMemo(() => (group
     ? [`Every ${GROUP_UNIT[group]}`, start && end ? `Mean % change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by mean % change']
-    : ['Every US Common Stock', start && end ? `% Change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by % change over the period']), [group, start, end])
+    : [filterSet ? `The stocks of ${titlePrefix || 'one list'}` : 'Every US Common Stock', start && end ? `% Change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by % change over the period']), [group, start, end, filterSet, titlePrefix])
 
   const ds = data?.start ?? start, de = data?.end ?? end
   const titleBase = group ? (GROUP_LABEL[group] || 'Groups') : (titlePrefix || 'Custom-Period Sort')
   const title = `${titleBase} (${fmtYmd(ds)} – ${fmtYmd(de)})`
   const unit = group ? GROUP_UNIT[group] : 'stock'
-  // TERM-047: the backend's four-count receipt (dark: absent -> renders nothing).
+  const short = !group && !!filterSet && symbols.length > 0 && symbols.length < filterSet.size
+  // TERM-047: the backend's four-count receipt (dark: absent -> renders nothing). It counts the whole market, so it is
+  // not shown under one list.
   const scanFooter = (
     <>
     <div className={styles.scanFooter}>
-      <span className={styles.scanCount}>{symbols.length.toLocaleString()} {symbols.length === 1 ? unit : `${unit}s`}</span>
+      {data && <span className={styles.scanCount}>{symbols.length.toLocaleString()}{short ? ` of ${filterSet.size.toLocaleString()}` : ''} {symbols.length === 1 && !short ? unit : `${unit}s`}</span>}
+      {short && <span className={styles.scanUpdated}>· the rest could not be ranked</span>}
       {data?.partial && <span className={styles.scanUpdated}>· surviving universe</span>}
       {data?.as_of && <span className={styles.scanUpdated}>· {fmtScanTime(data.as_of)} ET</span>}
       <button type="button" className={styles.scanRefresh} onClick={() => { refresh() }} title="Refresh" aria-label="Refresh">
         <UIcon name="refresh" size={12} gold={false} className={isValidating ? styles.scanRefreshSpin : undefined} />
       </button>
     </div>
-    <CoverageLine coverage={data?.coverage ?? null} density="widget" />
+    <div className={styles.scanReceipt}><CoverageLine coverage={filterSet ? null : data?.coverage ?? null} density="widget" /></div>
     </>
   )
 

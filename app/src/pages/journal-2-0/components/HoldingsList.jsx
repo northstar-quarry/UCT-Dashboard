@@ -207,7 +207,7 @@ function EquityRow({ row, spark, thesisChip }) {
         </div>
         <div className={styles.right}>
           <span className={`${styles.pill} ${pillTone} ${flashCls}`}>
-            {row.price == null ? '—' : money(row.price)}
+            {row.price == null ? '—' : /* privacy: price */ money(row.price)}
           </span>
           <span className={styles.today}>
             {row.changePct == null

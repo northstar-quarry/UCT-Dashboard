@@ -110,9 +110,13 @@ describe('⭐⭐ every lane draws TradingView\'s doubles', () => {
     expect(bitsEqual(hostColumn(v6('plot(ta.rma(close, 3))')), want)).toBe(true)
     expect(bitsEqual(runtimeColumn(v6('float x = na', 'x := close', 'plot(ta.rma(x, 3))')), want)).toBe(true)
   })
-  it('⛔ CONTROL: `ta.ema` is untouched (its last bit is not measured): still the exponential spelling', () => {
+  it('`ta.ema` steps from the last value by alpha times the distance to the new one (hist-check-121 a1)', () => {
     const k = 2 / (14 + 1)
-    const want = reference(RDDT.map((b) => b.c), 14, (prev, v) => prev * (1 - k) + v * k)
+    const close = RDDT.map((b) => b.c)
+    // its first value is the exactly rounded sum over n: hundredths, so the whole numbers add without rounding
+    const seed = close.slice(0, 14).reduce((a, c) => a + Math.round(c * 100), 0) / 100 / 14
+    const want = close.map(() => NaN)
+    for (let i = 13; i < close.length; i += 1) want[i] = i === 13 ? seed : want[i - 1] + k * (close[i] - want[i - 1])
     expect(bitsEqual(hostColumn(v6('plot(ta.ema(close, 14))')), want)).toBe(true)
   })
 })

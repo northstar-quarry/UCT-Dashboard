@@ -38,6 +38,27 @@ export function cachePrivacy(on) {
   } catch { /* storage refused (private window): the account's preference still applies once it loads */ }
 }
 
+/** A money string for a place the CSS mask cannot reach (a toast, a live-region sentence, a `title`, a list built
+ *  as text): the mask while privacy mode shows, else the string. Read at the moment it is called, so it is for text
+ *  made on demand (a toast, a panel opened now); a figure that stays on screen uses `data-private`. */
+export const hideIfPrivate = (text) => (privacyShowing() ? PRIVACY_MASK : text)
+
+// A dollar figure inside a sentence: an optional sign, `$`, digits with commas, optional cents and a k/M suffix.
+const DOLLARS = /[-+\u2212]?\$\d[\d,]*(?:\.\d+)?[kKmM]?/g
+
+/** A sentence split into its dollar figures and the words between them: [{ text, money }]. Pure. */
+export function splitDollars(text) {
+  const parts = []
+  let at = 0
+  for (const m of String(text).matchAll(DOLLARS)) {
+    if (m.index > at) parts.push({ text: text.slice(at, m.index), money: false })
+    parts.push({ text: m[0], money: true })
+    at = m.index + m[0].length
+  }
+  if (at < String(text).length) parts.push({ text: String(text).slice(at), money: false })
+  return parts
+}
+
 /** Is the page masked right now (the attribute is the one truth on screen). */
 export function privacyShowing() {
   return typeof document !== 'undefined' && document.documentElement?.dataset?.privacy === 'on'

@@ -1,0 +1,12 @@
+//@version=5
+indicator("Hist Check 97")
+// an unread value that changes something else: its list grows, its count moves
+var a = array.new_float()
+var int c = 0
+add(v) =>
+    array.push(a, v)
+    array.size(a)
+u1 = add(close)
+u2 = array.shift(array.from(1.0, 2.0))
+u3 = array.size(a) > 5 ? array.pop(a) : na
+plot(array.size(a), "a1")

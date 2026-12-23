@@ -35,10 +35,10 @@ export function BoardCols({ mode, hasPlace, logos, spark }) {
   return null
 }
 
-const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, mode, caption, tag, place, hasPlace, leadValue = null, leadTop = false, spark, logos, showSpark, seen }) {
+const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, mode, caption, tag, place, hasPlace, leadValue = null, leadTop = false, spark, logos, showSpark, seen, idBase = 'focus' }) {
   const lead = leadValue != null ? { value: leadValue, top: leadTop } : null
   const base = {
-    id: `focus-opt-${r.ticker}`, role: 'option', 'aria-selected': sel, 'data-index': i, 'data-testid': `focus-row-${r.ticker}`,
+    id: `${idBase}-opt-${r.ticker}`, role: 'option', 'aria-selected': sel, 'data-index': i, 'data-testid': `focus-row-${r.ticker}`,
     'data-seen': seen && !sel ? '' : undefined, onClick: () => onSelect(i), ...(hubProps || {}),
   }
   const radar = <span className={`${onRadar ? focus.dotOn : focus.dotOff} ${s.cRadar}`} {...(onRadar ? { 'aria-label': 'On your radar', role: 'img' } : { 'aria-hidden': true })} />
@@ -86,7 +86,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
     <div {...base} className={`${s.row} ${s.rLine} ${selCls}`}>
       {radar}{hasPlace && <span className={s.cPlace}>{place != null ? place.toLocaleString('en-US') : ''}</span>}{logo}
       <span className={s.cTicker}>{r.ticker}</span>
-      <span className={s.cSetup} title={caption || undefined}>{short}{tag && <span className={s.softTag}>{tag}</span>}</span>
+      <span className={s.cSetup} title={caption || undefined}><span className={s.cSetupText}>{short}</span>{tag && <span className={s.softTag}>{tag}</span>}</span>
       {showSpark && sparkEl(48, 16)}
       {rs}<span className={`${s.cChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span><span className={s.cPrice}>{fmtPrice(price)}</span>
     </div>

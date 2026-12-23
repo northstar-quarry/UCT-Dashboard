@@ -116,7 +116,23 @@ VENDOR_ZONE = "America/New_York"
 #: the provisional live one sooner. FMP's own bars still lag about two minutes.
 INTRADAY_TTL_S = 20
 #: At most this many intraday series are kept in memory (the rest stay on disk).
-INTRADAY_MEM_MAX = 8
+INTRADAY_MEM_MAX = 16
+#: ⭐ (2026-12-23) A refresh of a held intraday copy reads only the New York days from its newest bar to today
+#: (`_tail_window`), not FMP's default depth: a 1-minute refresh was 633 KB every 20 s for each viewed pair (4,252 rows;
+#: today alone is at most ~200 KB, 13 KB on 15m, 3 KB on 1h) and took twice as long. The default depth is still read
+#: this often while a pair is viewed, so a row FMP restated or filled late is picked up.
+DEEP_REREAD_S = 3600
+#: The tail read starts at the day of the newest held bar less this (a bar just before midnight is read again).
+TAIL_BACK_S = 900
+#: ⭐⭐ (2026-12-23, measured signed in) THE FIRST ANSWER IS COMPLETE. A pair nobody was viewing answered from its disk
+#: copy and the refresh landed 0.7-1.6 s later: the first daily chart had no candle for yesterday or today, the first
+#: 1-minute chart a hole of 4-7 minutes. The bars route now waits up to this long (on the event loop, no thread held:
+#: `routers/crypto.first_answer`) while `catching_up` says so, then answers once more. A chart that holds a copy of its
+#: own has already drawn it, so the wait is never a blank chart for it.
+FIRST_ANSWER_WAIT_S = 0.9
+#: A held copy younger than this is not "behind" (a viewed pair is re-read every `INTRADAY_TTL_S`, and its live
+#: prices carry the bars since): only a copy nobody kept fresh is worth a wait.
+BEHIND_S = 60
 #: The listed pairs are read again this often, and not sooner than `LIST_RETRY_S` after a miss.
 LIST_TTL_S = 86400
 LIST_RETRY_S = 600
@@ -160,8 +176,9 @@ _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
 _inflight: set = set()
-# Two workers: one cold daily build (several pages) never holds up every viewed pair's minute refresh.
-_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
+# Four workers (2 until 2026-12-23): a board of several coins opened at once queued behind two, and its last charts
+# were completed 0.6 s after its first. The jobs wait on the vendor, and FMP's shared token budget still bounds them.
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
 
 _listed: Dict[str, dict] = {}         # pair -> {name, base, quote}: FMP's list (XXXUSD rows only)
 _list_state: Dict[str, Any] = {"saved_at": None, "loaded": False, "failed_at": None, "inflight": False}
@@ -203,6 +220,30 @@ def pair_info(symbol) -> Optional[dict]:
         return None
     return {"fmp": s, "name": row["name"], "base": row["base"], "quote": row["quote"],
             "history_start": None}
+
+
+def stock_facts(kind: str, symbol) -> Optional[dict]:
+    """A pair's answer to a question only a stock has (its profile, listing day, earnings / split / dividend markers,
+    ratings), or None for anything that is not a pair (the caller's own path, unchanged).
+
+    ⭐⭐ (2026-12-23, measured on a never-viewed coin's first daily chart: 3-7 s on screen, the bars themselves 0.35 s) A
+    chart asks these of every symbol. For a coin each went to Yahoo, FMP and Finnhub for a stock called "BALUSD", 0.3-4 s
+    apiece, found nothing, and, because an empty answer is never kept, was asked again on the next view (the listing day
+    every 65 s while the coin was open). They held the browser's connections and the server's reference lane while the
+    candles waited. The answer is known here, final, with no vendor call."""
+    if not is_pair(symbol):
+        return None
+    pair = normalize(symbol)
+    if kind == "meta":
+        return {"name": _info(pair)["name"], "sector": None, "industry": None, "exchange": None, "theme": None}
+    if kind == "ipo":                             # final: the chart stops asking (useTickerIpo polls a non-final one)
+        return {"symbol": pair, "list_date": None, "first_trade_date": None, "first_trade_final": True}
+    if kind == "markers":
+        return {"earnings": [], "splits": [], "dividends": []}
+    if kind == "snapshot":                        # the route's own empty shape
+        return {"sym": pair, "name": _info(pair)["name"], "sector": None, "industry": None, "composite": None,
+                "components": {}, "checkup": [], "method": None, "metrics": {}}
+    raise ValueError(f"stock_facts: unknown kind {kind!r}")
 
 
 def _info(pair: str) -> dict:
@@ -676,6 +717,39 @@ def _load_disk(pair: str) -> Optional[dict]:
     return _load_disk_key(pair)
 
 
+#: A wick this many times beyond its own body AND both neighbours is a bad print, not a trade anyone can have made.
+LONE_PRINT_X = 10.0
+#: UTC days whose extremes were real, however far: ETH's flash crash on Coinbase (2017-06-21) and the market-wide
+#: crash of 2025-10-10. Nothing on them is trimmed.
+_REAL_CRASH_DAYS = frozenset(("2017-06-21", "2025-10-10"))
+
+
+def _trim_lone_prints(series: List[dict]) -> List[dict]:
+    """The series with a lone impossible wick cut back to its neighbours. The body is never touched, nor the first
+    or the newest bar (a neighbour is missing, and the newest may still be moving).
+
+    ⭐ (2026-12-23) Stocks have this guard (`bars_sanitize._clamp_wicks`); coins had none, and one candle flattened the
+    whole chart: ONEUSD's 2026-11-18 high is 55 times its body, YGGUSD's 2026-02-10 low a 54th.
+    ⛔ NOT the stock guard's 1.4: on coins those wicks are mostly real (INJ 14.75, KNC, IOTX, KAVA, TRB: the same high
+    on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows."""
+    out = None
+    for i in range(1, len(series) - 1):
+        b = series[i]
+        hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
+        if b["h"] < hi * LONE_PRINT_X and b["l"] * LONE_PRINT_X > lo:
+            continue
+        hi, lo = max(hi, series[i - 1]["h"], series[i + 1]["h"]), min(lo, series[i - 1]["l"], series[i + 1]["l"])
+        fix = {}
+        if b["h"] >= hi * LONE_PRINT_X:
+            fix["h"] = hi
+        if b["l"] * LONE_PRINT_X <= lo:
+            fix["l"] = lo
+        if fix and _date_of(b["t"]).isoformat() not in _REAL_CRASH_DAYS:
+            out = out if out is not None else list(series)
+            out[i] = {**b, **fix}
+    return series if out is None else out
+
+
 def _load_disk_key(key: str) -> Optional[dict]:
     pair = key
     try:
@@ -688,6 +762,10 @@ def _load_disk_key(key: str) -> Optional[dict]:
         return None
     if not isinstance(entry, dict) or not isinstance(entry.get("series"), list) or not entry["series"]:
         return None
+    try:
+        entry["series"] = _trim_lone_prints(entry["series"])       # a copy saved before the guard
+    except (KeyError, TypeError):
+        return None                                                # rows that are not bars: no copy
     return entry
 
 
@@ -701,7 +779,9 @@ def _save_disk_key(key: str, entry: dict) -> None:
         os.makedirs(_DISK_DIR, exist_ok=True)
         tmp = _key_path(key) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(entry, fh, separators=(",", ":"))
+            # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
+            # against 12, on every refresh and every preload job); the bytes are the same.
+            fh.write(json.dumps(entry, separators=(",", ":")))
         os.replace(tmp, _key_path(key))
     except Exception as e:                        # noqa: BLE001 - memory still holds it
         logger.warning("[crypto_bars] disk save failed %s: %s", pair, type(e).__name__)
@@ -735,6 +815,7 @@ def _refresh(pair: str) -> bool:
         logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable daily series; "
                        "%s", pair, "the stored copy stays" if _entry(pair) else "nothing is stored")
         return False
+    entry["series"] = _trim_lone_prints(entry["series"])
     with _lock:
         _held[pair] = entry
     _save_disk(pair, entry)
@@ -885,19 +966,46 @@ def _ientry(pair: str, tf: str) -> Optional[dict]:
 
 
 def _istore(key: str, entry: dict) -> None:
+    entry["series"] = _trim_lone_prints(entry["series"])
     with _lock:
         _held[key] = entry
         _note_use(key)
     _save_disk_key(key, entry)
 
 
+def _tail_window(tf: str, series: List[dict], now: float) -> Tuple[Optional[str], Optional[str]]:
+    """(from, to) New York days that join the held series to now, or (None, None): nothing held, or its newest bar
+    is further back than one window (`INTRADAY[tf][3]` days) and the default depth is the read to make."""
+    if not series:
+        return None, None
+    newest = int(series[-1]["t"])
+    if now - newest > INTRADAY[tf][3] * DAY_S:
+        return None, None
+    z = _zone()
+    return (_dt.datetime.fromtimestamp(newest - TAIL_BACK_S, z).date().isoformat(),
+            _dt.datetime.fromtimestamp(now, z).date().isoformat())
+
+
 def _refresh_intraday(pair: str, tf: str) -> bool:
-    """The newest bars (FMP's default depth) merged onto the held series."""
+    """The newest bars merged onto the held series: the days since its newest bar (`_tail_window`), or FMP's default
+    depth when nothing usable is held and once every `DEEP_REREAD_S` while the pair is viewed.
+    ⛔ A copy that is BEHIND always reads the tail first, whatever is due: a member is waiting on it (`catching_up`)
+    and the deep read is slower than that wait. The deep read then runs on the next refresh, on a current copy, which
+    nobody waits for. `deep_at` moves only when the default depth was really read (None: never, so it is due)."""
     key = _ikey(pair, tf)
     now = _now()
+    deep_at = now
     try:
         held = _ientry(pair, tf)
-        new = _read_intraday(pair, tf)
+        held_deep, saved = _num((held or {}).get("deep_at")), _num((held or {}).get("saved_at"))
+        deep_due = held_deep is None or now - held_deep >= DEEP_REREAD_S
+        behind = saved is None or now - saved > BEHIND_S
+        frm = to = None
+        if behind or not deep_due:
+            frm, to = _tail_window(tf, (held or {}).get("series") or [], now)
+            if frm is not None:
+                deep_at = held_deep
+        new = _read_intraday(pair, tf, frm, to)
         series = None if new is None else _merge_tail((held or {}).get("series") or [], new,
                                                       INTRADAY[tf][2])
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
@@ -907,7 +1015,7 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
         _failed_at[key] = now
         logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable bars", key)
         return False
-    _istore(key, {"saved_at": now, "series": series})
+    _istore(key, {"saved_at": now, "deep_at": deep_at, "series": series})
     _failed_at.pop(key, None)
     return True
 
@@ -940,7 +1048,7 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
         tail = {b["t"]: b for b in latest.get("series") or []}
         merged = [b for b in merged if b["t"] not in tail] + [tail[t] for t in sorted(tail)]
         merged.sort(key=lambda b: b["t"])
-    _istore(key, {"saved_at": (latest or held).get("saved_at"), "series": merged[-cap:]})
+    _istore(key, {**(latest or held), "series": merged[-cap:]})
     return True
 
 
@@ -1113,19 +1221,17 @@ def preload_intraday(pair: str, tf: str) -> str:
         series = (held or {}).get("series") or []
         frm = to = None
         if series:
-            newest = int(series[-1]["t"])
-            if now - newest <= INTRADAY[tf][3] * DAY_S:
-                z = _zone()
-                frm = _dt.datetime.fromtimestamp(newest, z).date().isoformat()
-                to = _dt.datetime.fromtimestamp(now, z).date().isoformat()
-            else:
+            frm, to = _tail_window(tf, series, now)
+            if frm is None:
                 series = []                       # too far behind: start again at the default depth
         new = _read_intraday(pair, tf, frm, to)
         merged = None if new is None else _merge_tail(series, new, INTRADAY[tf][2])
         if not merged:
             _failed_at[key] = now
             return "failed"
-        entry = {"saved_at": now, "series": merged}
+        # when the default depth was last read is kept (a top-up is not one): a member's refresh knows when it is due
+        entry = {"saved_at": now, "deep_at": now if frm is None else (held or {}).get("deep_at"),
+                 "series": _trim_lone_prints(merged)}
         _save_disk_key(key, entry)
         with _lock:
             if key in _held:
@@ -1152,6 +1258,7 @@ def preload_daily(pair: str) -> str:
         if not entry:
             _failed_at[pair] = now
             return "failed"
+        entry["series"] = _trim_lone_prints(entry["series"])
         _save_disk(pair, entry)
         with _lock:
             if pair in _held:
@@ -1267,6 +1374,28 @@ def _aggregate(series: List[dict], tf: str) -> List[dict]:
     return out
 
 
+#: Days one bucket of a daily timeframe can span.
+_BUCKET_DAYS = {"D": 1, "W": 7, "M": 31}
+
+
+def _rows_for(series: List[dict], tf: str, limit: int, since_s: Optional[str]) -> List[dict]:
+    """The newest daily rows that can reach an answer of `limit` `tf` bars after `since_s` (None: no `since=`); the
+    rest are never summed or labelled. ⭐ (2026-12-23) A daily chart asks every few seconds and is sent one or two bars;
+    all 5,127 of Bitcoin's days were walked for it (8.6 ms of the web process each time, 12.9 ms weekly).
+    One bucket more than asked is kept, so a first bucket cut in the middle is never one that is served."""
+    span = _BUCKET_DAYS[tf]
+    keep = (limit + 1) * span
+    if since_s is not None:
+        first = _utc_midnight(_dt.date.fromisoformat(since_s)) - 2 * span * DAY_S
+        n = 0
+        for b in reversed(series):
+            if b["t"] < first or n >= keep:
+                break
+            n += 1
+        keep = max(n, 2 * span)                   # the newest bucket is always read (it is described in the answer)
+    return series[-keep:] if len(series) > keep else series
+
+
 def _withhold_ended_partial(series: List[dict], saved_at, now: float) -> List[dict]:
     """`series` without a newest daily bar that was still forming when the copy was stored and
     whose day has ended since: its close is a print from mid-day, and the settled bar comes
@@ -1363,17 +1492,17 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
         daily, prov_from = _live_fold_daily(pair, daily, now)
     if to_s is not None:
         daily = [b for b in daily if b["t"] < to_s]
-    buckets = _aggregate(daily, tf_s)
-    bounds = bucket_bounds(tf_s, buckets[-1]["t"]) if buckets else None
-    out = [{**b, "t": _label(tf_s, b["t"])} for b in buckets]
-    newest = out[-1] if out else None
     since_s = _parse_since(since)
-    if since_s is not None:
-        out = [b for b in out if b["t"] > since_s]
     try:
         limit = max(1, int(bars))
     except (TypeError, ValueError):
         limit = 200
+    buckets = _aggregate(_rows_for(daily, tf_s, limit, since_s), tf_s)
+    bounds = bucket_bounds(tf_s, buckets[-1]["t"]) if buckets else None
+    out = [{**b, "t": _label(tf_s, b["t"])} for b in buckets]
+    newest = out[-1] if out else None
+    if since_s is not None:
+        out = [b for b in out if b["t"] > since_s]
     if len(out) > limit:
         out = out[-limit:]
     forming = bool(bounds and bounds[0] <= now < bounds[1])
@@ -1389,6 +1518,35 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
                      entry["series"][-1].get("c") if entry.get("series") else None)
         _refreshing_cadence(body, pair)
     return 200, body
+
+
+def catching_up(symbol, tf, to=None) -> bool:
+    """Is a better answer than the one just served about to land? True while this pair's refresh runs and the copy
+    held is BEHIND (none at all, or older than `BEHIND_S` with a bar ended since it was stored), or while the pair's
+    first live price is on its way (the forming candle is drawn from it). Memory only: no disk, no vendor, starts
+    nothing. A scroll-back read (`to=`) never waits. Never raises."""
+    try:
+        if _parse_to(to) is not None:
+            return False
+        pair, now = normalize(symbol), _now()
+        if tf in INTRADAY:
+            key, step = _ikey(pair, tf), INTRADAY[tf][1]
+        elif tf in DAILY_TFS:
+            key, step = pair, DAY_S
+        else:
+            return False
+        with _lock:
+            running = key in _inflight
+            entry = _held.get(key)
+        if entry is None:
+            return running
+        saved = _num(entry.get("saved_at"))
+        if running and (saved is None or (now - saved > BEHIND_S and int(saved) // step < int(now) // step)):
+            return True
+        from api.services import crypto_fmp_live
+        return crypto_fmp_live.first_price_due(pair)
+    except Exception:                             # noqa: BLE001 - no wait, the answer already served stands
+        return False
 
 
 #: (2026-12-06, production) While a viewed pair's stale copy is being re-read, the chart asks again this soon.

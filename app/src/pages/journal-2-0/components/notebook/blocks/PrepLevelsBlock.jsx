@@ -25,7 +25,7 @@ export default function PrepLevelsBlock(props) {
         return (
           <>
             <ul className={styles.list} aria-label="Setups on your board">
-              {cards.map((c) => <li key={`${c.noteId}:${c.symbol}`}>{cardLine(c)}</li>)}
+              {cards.map((c) => <li key={`${c.noteId}:${c.symbol}`}>{/* privacy: price levels */ cardLine(c)}</li>)}
             </ul>
             {typeof s.total === 'number' && s.total > cards.length && (
               <p className={styles.muted}>{`Showing ${cards.length} of your ${s.total} setups.`}</p>

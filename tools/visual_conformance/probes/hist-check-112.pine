@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 112", overlay = true)
+// a line kept by a function that is called inside another one more than once
+cut(k) => line.delete(line.new(bar_index - 1, k, bar_index, k)[1])
+g(float v) =>
+    var float s = 0.0
+    s := s + v
+    s
+c(m) =>
+    q = close + m
+    cut(q)
+    cut(-q)
+    g(m)
+if close > 0
+    c(1)
+if close > 0
+    c(2)
+plot(c(3), "a1")
+plot(c(4), "a2")

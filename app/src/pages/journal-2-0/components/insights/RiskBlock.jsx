@@ -121,11 +121,11 @@ export default function RiskBlock({ risk }) {
       {/* Drawdown pair — red-toned money */}
       <div className={styles.ddRow}>
         <div className={styles.ddBlock}>
-          <span className={styles.ddValue}>{ddMoney(dd.maxDrawdownDollar)}</span>
+          <span data-private className={styles.ddValue}>{ddMoney(dd.maxDrawdownDollar)}</span>
           <span className={styles.statLabel}>Max drawdown · peak to trough</span>
         </div>
         <div className={styles.ddBlock}>
-          <span className={styles.ddValueSecondary}>{ddMoney(dd.currentDrawdownDollar)}</span>
+          <span data-private className={styles.ddValueSecondary}>{ddMoney(dd.currentDrawdownDollar)}</span>
           <span className={styles.statLabel}>Current drawdown</span>
         </div>
       </div>
