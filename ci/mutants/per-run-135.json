@@ -131,8 +131,8 @@
       "id": "OH4",
       "mutant": "both arms of a choice are read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          return openReads > before || readsMatrix",
-      "to": "          return readsMatrix",
+      "from": "          return acts || openReads > before || readsMatrix(node.yes",
+      "to": "          return acts || readsMatrix(node.yes",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     }
