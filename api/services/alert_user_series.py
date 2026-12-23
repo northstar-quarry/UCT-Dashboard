@@ -1757,7 +1757,7 @@ def _wire_time(t: Any, tf: str) -> Optional[float]:
     return indicator_compute.bar_open_instant(t, str(tf))
 
 
-def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float) -> tuple:
+def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float, sym: Any = None) -> tuple:
     """``(wire_bars, k)``: the CLOSED bars ``bars[:k + 1]`` with ``t`` stated as the
     instant the runtime reads (`_wire_time`), and ``k`` the newest closed bar (``-1``:
     none). RAISES `RuntimeBarsRefused` (``runtime:server-integrity``) when a bar's time
@@ -1765,7 +1765,7 @@ def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float) ->
     from api.services import indicator_alert_evaluator as ev
     from api.services import pine_runtime_client as prc
     rows = list(bars or [])
-    k = ev.closed_bar_index(rows, str(tf or ""), now)
+    k = ev.closed_bar_index(rows, str(tf or ""), now, sym)
     out = []
     prev = None
     for i, b in enumerate(rows[:k + 1]):
@@ -1795,7 +1795,7 @@ def runtime_run_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float, sym
         start, from_listing = 0, True
     else:
         start, from_listing = max(0, len(rows) - runtime_curtain(tf)), False
-    wire, k = runtime_wire_bars(rows[start:], tf, now)
+    wire, k = runtime_wire_bars(rows[start:], tf, now, sym)
     if k < 0 or not wire:
         return wire, -1, start, False
     return wire, start + k, start, from_listing
