@@ -107,6 +107,8 @@ import {
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, timeframeText } from '../runtime/text.js'
+import { withoutUnread } from './pineUnread.js'
+import { separateCallPaths, MAX_CALL_PATHS } from '../runtime/callPaths.js'
 import { compileTimeFormat, timeFormatWhy, DEFAULT_TIME_FORMAT } from '../runtime/dateText.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
@@ -1059,7 +1061,7 @@ const CONVERSION_NAMES = Object.freeze(new Set(['int', 'float', 'bool']))
  *  charges the same quantity while running — `limits.js`'s own header argues why
  *  both halves are required: a static estimate cannot see a data-dependent bound,
  *  and a running counter alone lets a hopeless program start. */
-const MAX_HISTORY_SLOTS = 512
+const MAX_HISTORY_SLOTS = 2048   // (512 until 2026-12-23: a function's rings are counted once per path of calls now)
 /** (engine 135) A top-level name whose definition, written out in place, passes this many nodes is worked out once a bar. */
 const MAX_WRITTEN_OUT = 4000
 /** ⭐⭐ RT3 — the deepest ring a BOUNDED dynamic offset may size. Pine's own
@@ -2212,6 +2214,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⛔ Not at the C18 object door: it keeps master's answer.
   // (Landing note: runs after the I6a join; the two are disjoint, since `switch` is v4+.)
   if (!atObjectDoor) stmts = v2SelfReferenceStatements(stmts, version)
+  // ⭐⭐ (2026-12-23) a value nothing reads is never computed, as TradingView compiles it (`pineUnread.js`)
+  if (!atObjectDoor) stmts = withoutUnread(stmts, version)
   // ⭐⭐ B3 (s22) — a script function that reads a chart series at an offset, called inside a block:
   // at //@version=2 and 3 its read is CARRY (`pine.js::legacyCarryStatements`: the series becomes a body
   // local, whose per-call-site history holds on the bars the call does not run; s22 v3, s23 v2); at v1
@@ -5014,7 +5018,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const src = () => (o.src ? val(o.src) : chart(high ? 'high' : 'low'))
     const m = [o.kind, o.kind === 'pivot' ? (high ? 1 : -1) : o.shift]
     const second = o.kind === 'pivot' ? val(o.left) : o.second ? val(o.second) : o.kind === 'vwma' ? chart('volume') : num(0)
-    const held = () => carried2Call(pushCarried2({ fn: 'openWindow', n: MBB_LIMIT, name: `${o.key}(…, a length read per bar)`, m }), src(), second, val(o.len))
+    const held = () => carried2Call(pushCarried2({ fn: 'openWindow', n: MAX_BARS_BACK_CEILING, name: `${o.key}(…, a length read per bar)`, m }), src(), second, val(o.len))
     if (o.kind !== 'back') return held()
     const moved = binary('-', src(), held())
     return o.key === 'ta.roc' ? binary('/', binary('*', num(100), moved), held()) : moved
@@ -13966,7 +13970,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // the refusal was a probe, not an outcome: take back what `note` counted for it
             if (dynFamilyBefore === undefined) delete diagnostics.families['runtime:history-dynamic-offset']
             else diagnostics.families['runtime:history-dynamic-offset'] = dynFamilyBefore
-            n = MBB_LIMIT
+            // ⭐ (2026-12-23) a declared `max_bars_back` does not shorten a WINDOW: `max_bars_back = 20` beside
+            // `ta.highest(close, 50)` read per bar draws the 50 bars' high on TradingView (`hist-check-118`)
+            n = MAX_BARS_BACK_CEILING
             lenExpr = lowerExpr(given[1], scope)
           }
           if (n < 1) {
@@ -15557,6 +15563,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (statementCommaParts(line)) return splitStatementCommas([line])
     const eq = findTop(t, (x) => isPunct(x, '=') || isPunct(x, ':=') || isCompoundTok(x))
     return eq > 0 ? [line] : null
+  }
+  /** The script function these tokens call and nothing else (`cut(k)`), when it is one that returns nothing; else null. */
+  const valuelessCallee = (t) => {
+    let node = null
+    try { node = parseWholeExpression(t) } catch { return null }
+    const fn = node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
+    return fn && fn.valueless ? fn : null
+  }
+  /** Is this one-line function body a single call that returns nothing: a list or map write, a log, a drawing's `delete` /
+   *  `set_…`, in either spelling? (`label.new(…)` has a value: `isVoidObjectMethodStmt` asks the call's own table.) */
+  const endsWithoutValue = (t, scope) => {
+    let node = null
+    try { node = parseWholeExpression(t) } catch { return false }
+    if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || LOG_FNS.has(node.name))) return true
+    if (valuelessCallee(t)) return true
+    if (objectsInRun && node && node.type === 'call' && Object.hasOwn(OBJECT_OPS, node.name) && OBJECT_OPS[node.name].returns === 'void') return true
+    return isVoidObjectMethodStmt({ header: t, sub: [] }, scope) || voidReceiverCallOf(t, scope) !== null
   }
   /** W4-T15: does this block hold a `break` or `continue` at any depth? A loop with
    *  one has no captured "last evaluated expression", so it is not given a value. */
@@ -19573,7 +19596,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // W4-T15: A ONE-LINE BODY THAT IS A BINDING OR COMMA STATEMENTS
       // (`f(x) => a = x * 2`, `ma(x) => a = 0., a := x + 1, a * 2`) is read as the
       // same statement list an indented body is, by this reader only.
-      const inlineLines = arrow !== toks.length - 1 && !atObjectDoor ? oneLineBodyOf(toks.slice(arrow + 1)) : null
+      // ⭐ (2026-12-23) AND SO IS ONE THAT IS A SINGLE CALL WITH NO VALUE (`cut(k) => line.delete(line.new(…)[1])`,
+      // `add(v) => array.push(a, v)`). ⚰️ Read as a value, the delete left the run one value short per call ("the program
+      // left -7 value(s) on the stack", three-linear-regression-channels), and the push was refused.
+      const inlineToks = arrow !== toks.length - 1 && !atObjectDoor ? toks.slice(arrow + 1) : null
+      const inlineLines = inlineToks
+        ? oneLineBodyOf(inlineToks) || (endsWithoutValue(inlineToks, fnScope) ? [{ header: inlineToks, body: [], sub: [] }] : null)
+        : null
       if (arrow === toks.length - 1 || inlineLines) {
         const lines = inlineLines || st.sub || []
         if (!lines.length) {
@@ -19637,9 +19666,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // compiled VALUELESS: every statement lowered, its result `na`, and a
           // call that READS the result refused by name at the call site. Called
           // on a line of its own, the result is discarded and nothing is lost.
-          body = lowerStmts(lines, fnScope)
+          body = lowerStmts(lines, fnScope, false, !atObjectDoor)
           record.valueless = true
-          record.valuelessEnd = endsInLoop(lines) ? null
+          const helper = atObjectDoor ? null : valuelessCallee(lines[lines.length - 1].header || [])
+          record.valuelessEnd = endsInLoop(lines) ? null : helper ? helper.valuelessEnd
             : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing' : lastWord)
           result = naValue()
         } else if (chainAt >= 0 || (!atObjectDoor && ((lastWord === 'switch' && !sw) || loopEndServed || bodyNeedsBlockValue(lines, fnScope)))) {
@@ -19723,10 +19753,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // that READS the result refused by name at the call site. Asked AFTER the body before it is lowered,
             // so a receiver declared in the body has its type (`receiverCallOf`, the one resolver).
             const voidEnd = !atObjectDoor && walrus <= 0 && eq <= 0 ? voidReceiverCallOf(lt, fnScope) : null
-            if (voidEnd !== null) {
+            // ⭐ (2026-12-23) and one that ends in a call of a script function that returns nothing itself (`two(k)` whose
+            // last line is `cut(-k)`, three-linear-regression-channels): the same rule, one call further out
+            const helper = voidEnd === null && !atObjectDoor ? valuelessCallee(lt) : null
+            if (voidEnd !== null || helper) {
               body = body.concat(lowerStmts([last], fnScope, false, true))
               record.valueless = true
-              record.valuelessEnd = voidEnd
+              record.valuelessEnd = helper ? helper.valuelessEnd : voidEnd
               result = naValue()
             } else try {
               const lastNode = parseWholeExpression(lt)
@@ -21156,9 +21189,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // been read. Main persists occupy the bottom of the array; each call site then
   // takes its own block — which is what makes two calls to one helper two
   // independent `var`s (§6/§7).
+  // ⭐⭐⭐ (2026-12-23) …and a function called inside another one has a block for every PATH that reaches it
+  // (`callPaths.js`), at the C18 object door too: what it drew there was wrong, and the reading that says so is a drawing's
+  if (!separateCallPaths(functions, callSites, EXPR.CALL, (f) => f.persistCount > 0
+    || [f.historyLocals, f.windowLocals, f.carriedLocals, f.carried2Locals].some((l) => (l || []).length > 0))) {
+    return fail(new RuntimeRefusal('runtime:statement', 'this script reaches its functions by more than '
+      + `${MAX_CALL_PATHS} different paths of calls, and each path keeps values of its own`, null), diagnostics)
+  }
   {
     let base = countFor(null, SLOT.PERSIST)
     for (const cs of callSites) {
+      cs.persistBase = 0
+      if (cs.idle) continue
       cs.persistBase = base
       base += functions[cs.fn].persistCount
     }
@@ -21179,7 +21221,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let hbase = history.length
     for (const cs of callSites) {
       const fn = functions[cs.fn]
-      const locals = fn.historyLocals || []
+      const locals = cs.idle ? [] : fn.historyLocals || []
       cs.historyBase = hbase
       for (const h of locals) {
         history.push({
@@ -21204,7 +21246,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       for (const w of windowsMain) windows.push({ ...w, site: null })
       for (let i = 0; i < callSites.length; i += 1) {
         const cs = callSites[i]
-        const locals = functions[cs.fn].windowLocals || []
+        const locals = cs.idle ? [] : functions[cs.fn].windowLocals || []
         cs.windowBase = wbase
         for (const w of locals) windows.push({ ...w, site: i })
         wbase += locals.length
@@ -21224,7 +21266,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       for (const c of carriedMain) carried.push({ ...c, site: null })
       for (let i = 0; i < callSites.length; i += 1) {
         const cs = callSites[i]
-        const locals = functions[cs.fn].carriedLocals || []
+        const locals = cs.idle ? [] : functions[cs.fn].carriedLocals || []
         cs.carriedBase = cbase
         for (const c of locals) carried.push({ ...c, site: i })
         cbase += locals.length
@@ -21239,7 +21281,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let c2base = carried2Main.length
       for (let i = 0; i < callSites.length; i += 1) {
         const cs = callSites[i]
-        const locals = functions[cs.fn].carried2Locals || []
+        const locals = cs.idle ? [] : functions[cs.fn].carried2Locals || []
         cs.carried2Base = c2base
         for (const c of locals) carried2Main.push({ ...c, site: i })
         c2base += locals.length

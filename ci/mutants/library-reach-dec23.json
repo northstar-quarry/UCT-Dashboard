@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CP-1",
+   "mutant": "every path of calls shares the first one's entries (the memory as it was)",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "  if (callSites.length < 2) return true",
+   "to": "  return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-2",
+   "mutant": "a path two levels down is not followed",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "    for (const s of [...mine].reverse()) work.push(start + s - lo)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-3",
+   "mutant": "the run ignores where a path's entries start",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "          const site = program.callSites[callBase + b]",
+   "to": "          const site = program.callSites[b]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-4",
+   "mutant": "a return leaves the inner path's place standing",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "          callBase = frCallBase[depth]",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two inner calls of each keep four"
+  },
+  {
+   "id": "CP-5",
+   "mutant": "a number that belongs to another function is not left idle",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "callSites.push(mine.includes(s) ? { fn, at } : { fn, at, idle: true })",
+   "to": "callSites.push({ fn, at })",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "is left idle"
+  },
+  {
+   "id": "CP-6",
+   "mutant": "the table grows without a limit",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "    if (start + hi - lo + 1 > MAX_CALL_PATHS) return false",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "more paths than the table holds"
+  },
+  {
+   "id": "CP-7",
+   "mutant": "what a call may write is read off the first path",
+   "file": "app/src/components/chart/engine/runtime/taintCfg.js",
+   "from": "const t = (site.callBase || 0) + c",
+   "to": "const t = c",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "what a call may write is found through its path"
+  },
+  {
+   "id": "UV-1",
+   "mutant": "an unread value is computed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  if (!atObjectDoor) stmts = withoutUnread(stmts, version)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "stop the run only when read"
+  },
+  {
+   "id": "UV-2",
+   "mutant": "an unread call is dropped whatever it does",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "if (!changesNothing(String(toks[i].value))) return null",
+   "to": "if (false) return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "a call that changes something is made"
+  },
+  {
+   "id": "UV-3",
+   "mutant": "a function's last line is dropped when nobody reads its name",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "keepLast && i === list.length - 1 ? null : droppable(st)",
+   "to": "droppable(st)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the last line of a function is its result"
+  },
+  {
+   "id": "UV-4",
+   "mutant": "Pine 4 drops too",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "!(version >= 5)",
+   "to": "!(version >= 4)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "Pine 4 and older"
+  },
+  {
+   "id": "UV-5",
+   "mutant": "an emptied branch loses its place",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "sub: sub.length ? sub : [nothing(st.sub[0])] })",
+   "to": "sub })",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "a branch left empty keeps its place"
+  },
+  {
+   "id": "UV-6",
+   "mutant": "a list read at na stops Pine 5",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "new Set([4, 5, 6])",
+   "to": "new Set([4, 6])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the write changes nothing and the read is"
+  },
+  {
+   "id": "UV-7",
+   "mutant": "a list write at na stops",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))",
+   "to": "const NA_WRITE_VERSIONS = Object.freeze(new Set([]))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the write changes nothing and the read is"
+  },
+  {
+   "id": "UV-8",
+   "mutant": "rows that tie going down keep their order",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "way === 'ascending' ? up : up.reverse()",
+   "to": "way === 'ascending' ? up : m.cells.slice().sort((x, y) => y[c] - x[c])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "are reversed going down"
+  },
+  {
+   "id": "UV-9",
+   "mutant": "a one-line function that returns nothing is read as a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(endsWithoutValue(inlineToks, fnScope) ? [{ header: inlineToks, body: [], sub: [] }] : null)",
+   "to": "null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "leaves one line, however often"
+  },
+  {
+   "id": "IV-1",
+   "mutant": "nz hands an infinity on",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  nz: (x, y) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? y : x),",
+   "to": "  nz: (x, y) => (Number.isNaN(x) ? y : x),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValue.test.js",
+   "expectRed": "every plot but the three named"
+  },
+  {
+   "id": "IV-2",
+   "mutant": "na does not see an infinity",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  na: (x) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? 1 : 0),",
+   "to": "  na: (x) => (Number.isNaN(x) ? 1 : 0),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValue.test.js",
+   "expectRed": "is missing to both"
+  },
+  {
+   "id": "IV-3",
+   "mutant": "the server's nz hands an infinity on",
+   "file": "api/services/ast_interpret.py",
+   "from": "    return y if math.isnan(x) or math.isinf(x) else x",
+   "to": "    return y if math.isnan(x) else x",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k infinite_value",
+   "expectRed": "test_na_and_nz_read_an_infinite_value_as_missing"
+  },
+  {
+   "id": "IV-4",
+   "mutant": "the server's na does not see one",
+   "file": "api/services/ast_interpret.py",
+   "from": "    return 1.0 if math.isnan(x) or math.isinf(x) else 0.0",
+   "to": "    return 1.0 if math.isnan(x) else 0.0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k infinite_value",
+   "expectRed": "test_na_and_nz_read_an_infinite_value_as_missing"
+  },
+  {
+   "id": "WL-1",
+   "mutant": "a declared look-back shortens a window",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            n = MAX_BARS_BACK_CEILING\n            lenExpr",
+   "to": "            n = MBB_LIMIT\n            lenExpr",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
+   "expectRed": "hist-check-118"
+  },
+  {
+   "id": "WL-2",
+   "mutant": "a declared look-back shortens a line fitted over a window",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "pushCarried2({ fn: 'openWindow', n: MAX_BARS_BACK_CEILING,",
+   "to": "pushCarried2({ fn: 'openWindow', n: MBB_LIMIT,",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
+   "expectRed": "hist-check-118"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+//@version=6
+indicator("Hist Check 92")
+// which of two rows with the same key comes first when a table of numbers is sorted
+key(int j) => (j * 7 + 3) % 4
+make(int rows) =>
+    m = matrix.new<float>(rows, 2, 0)
+    for j = 0 to rows - 1
+        m.set(j, 0, key(j))
+        m.set(j, 1, j)
+    m
+at(matrix<float> m) => m.get(bar_index % m.rows(), 1)
+up(int rows) =>
+    m = make(rows)
+    m.sort(0, order.ascending)
+    at(m)
+down(int rows) =>
+    m = make(rows)
+    m.sort(0, order.descending)
+    at(m)
+place(int rows, bool asc) =>
+    a = array.new<float>()
+    for j = 0 to rows - 1
+        a.push(key(j))
+    s = asc ? a.sort_indices(order.ascending) : a.sort_indices(order.descending)
+    s.get(bar_index % rows)
+plot(up(6), "a1")
+plot(down(6), "a2")
+plot(up(40), "a3")
+plot(down(40), "a4")
+plot(up(100), "a5")
+plot(down(100), "a6")
+plot(place(6, true), "b1")
+plot(place(6, false), "b2")
+plot(place(100, true), "b3")
+plot(place(100, false), "b4")

@@ -184,11 +184,14 @@ const at = (arr, i, what, budget) => {
  *     value of that capture grades MATCH. ⚠️ There the value it reads colours an `na` point, so that capture
  *     proves "no stop" more than it proves the value; `vw-udt-na-index-v6.pine` (queue row UDT-N1) asks the
  *     v6 value directly.
- *  ⛔ Only `array.get`, only an `na` index (a fraction or an index out of range keeps the stop), only v4 and v6
- *  (v5 is not witnessed), and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
-const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 6]))
+ *   · v5: `hist-check-90-rddt-1d-2026-12-23` (692 bars, the index `na` on every other one): `array.get` reads `na`,
+ *     and `array.set` at that index CHANGES NOTHING, and the script runs on; v6 the same (`hist-check-110`).
+ *  ⛔ Only an `na` index (a fraction or an index out of range keeps the stop); `array.set` only in v5 and v6, the
+ *  versions witnessed; and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
+const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))
 const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) && !!budget
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
+const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
 
 /** The per-element default for `array.new<T>(size)` with no initial value.
  *
@@ -1191,6 +1194,7 @@ const ARRAY_FNS_RAW = Object.freeze({
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
+      if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
       guardSliceWrite(a[0], 'array.set')[at(a[0], a[1], 'array.set', budget)] = a[2]
     },
   },

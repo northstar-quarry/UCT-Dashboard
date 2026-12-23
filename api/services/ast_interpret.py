@@ -2260,14 +2260,14 @@ def _guarded_ceil(x: float) -> float:
 def _guarded_na(x: float) -> float:
     """⭐ ONE OF THE TWO ENTRIES THAT DO NOT PROPAGATE NaN. It INSPECTS
     not-computable rather than carrying it -- see `_functions_na`."""
-    return 1.0 if math.isnan(x) else 0.0
+    return 1.0 if math.isnan(x) or math.isinf(x) else 0.0
 
 
 def _guarded_nz(x: float, y: float) -> float:
     """⭐ THE OTHER ONE. It REPLACES not-computable with a value the user named
     explicitly; there is no one-argument form, because a default zero is the
     invisible half of the defect `_functions_na` describes."""
-    return y if math.isnan(x) else x
+    return y if math.isnan(x) or math.isinf(x) else x   # (an infinity is `na` to both: `POINTWISE.nz`, hist-check-113)
 
 
 def _fn_abs(series: Sequence[float]) -> List[float]:

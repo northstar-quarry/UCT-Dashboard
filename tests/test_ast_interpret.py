@@ -1884,3 +1884,14 @@ def test_the_scan_lane_ADMITS_a_cumFrom_comparison_and_NAMES_it_when_it_cannot_a
     # …and the CONTROL: on real instants it resolves, so the report above is the
     # bars' fault and not a name that can never answer.
     assert ast_interpret.unresolved_inputs(tree, {}, _CUM_BARS, -1) == []
+
+
+def test_na_and_nz_read_an_infinite_value_as_missing():
+    """⭐ hist-check-113 (v5) and hist-check-114 (v6): with `up = close / 0`, TradingView's `na(up)` is true and
+    `nz(up, 5)` is 5. The same two scalars in JavaScript (`infiniteValue.test.js`) answer the same."""
+    for x in (math.inf, -math.inf, math.nan):
+        assert ast_interpret._guarded_na(x) == 1.0
+        assert ast_interpret._guarded_nz(x, 5.0) == 5.0
+    for x in (0.0, -3.0, 1e308):
+        assert ast_interpret._guarded_na(x) == 0.0
+        assert ast_interpret._guarded_nz(x, 5.0) == x

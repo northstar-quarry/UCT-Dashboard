@@ -3471,8 +3471,11 @@ const POINTWISE = Object.freeze({
   // ⭐⭐ THE TWO THAT DO NOT PROPAGATE, AND THEY ARE THE ONLY TWO. `na` INSPECTS
   // not-computable and `nz` REPLACES it — see `_functions_na` for why a table
   // built entirely around NaN meaning "we do not know" declares them anyway.
-  na: (x) => (Number.isNaN(x) ? 1 : 0),
-  nz: (x, y) => (Number.isNaN(x) ? y : x),
+  // ⭐ (2026-12-23) AN INFINITE VALUE IS `na` TO BOTH. MEASURED (`hist-check-113` v5, `hist-check-114` v6): with
+  // `up = close / 0`, `up > 100` is true and `1 / up` is 0, while `na(up)` is true and `nz(up, 5)` is 5; so is
+  // `nz(1 / 0)`, an overflow and `math.log(0)`. A column never held one (`toColumn`); a value inside a function did.
+  na: (x) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? 1 : 0),
+  nz: (x, y) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? y : x),
   // ⭐ ENGINE 56 (A3) — the marker is its value on every bar; WHICH bars a member is not
   // shown is `boolNaMask`'s, over the whole tree (see `boolNaWithheld` in the table).
   boolNaWithheld: (x, _flag) => x,

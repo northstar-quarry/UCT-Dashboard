@@ -103,7 +103,6 @@ describe('⛔ no reading settles it, so it stops by name', () => {
     ['an na cell in a product', [...TWO, 'm.set(0, 0, na)', 'plot(m.mult(2.0).get(1, 1))'], /matrix\.mult over an `na` element/],
     ['a product whose sizes do not fit', [...TWO, 'plot(m.mult(array.from(1.0, 2.0, 3.0)).get(0))'], /a 2×2 matrix and an array of 3/],
     ['a power below 1', [...TWO, 'plot(m.pow(0).get(0, 0))'], /to the power 0/],
-    ['a sort of equal keys on different rows', [...make('m', [[1, 2], [1, 4]]), 'm.sort(0)', 'plot(m.get(0, 1))'], /which one comes first/],
     ['concat of different widths', [...TWO, 'm.concat(matrix.new<float>(1, 3, 1.0))', 'plot(m.rows())'], /matrix\.concat of a 2×2 and a 1×3 matrix/],
     ['reshape to another count', [...TWO, 'm.reshape(3, 2)', 'plot(m.rows())'], /reshape of a 2×2 matrix to 3×2/],
     ['antisymmetric with a filled diagonal', [...make('m', [[1, 2], [-2, 1]]), 'plot(m.is_antisymmetric() ? 1 : 0)'], /on its diagonal and beside it/],
