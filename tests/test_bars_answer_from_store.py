@@ -127,10 +127,13 @@ def test_in_market_hours_a_big_write_goes_in_short_slices_and_never_rewrites_a_t
 
 
 def test_CONTROL_outside_market_hours_the_write_is_one_put_as_before(real_store, monkeypatch):
+    """(2026-12-22) only with BARS_WRITE_SLICE_ALL_HOURS=0: by default the write slices at every hour
+    (tests/test_bars_write_lock_slices.py)."""
     old_days, in_days, new_days = _days(35, 4, 27)
     rows = [b for d in old_days + in_days + new_days for b in _day_rows(d)]
     calls, bumps = _record_puts(monkeypatch)
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", False)
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)
     bars_fetch._put_bars_bounded("ONE", "15", rows)
     assert [len(ts) for ts, _ in calls] == [len(rows)] and calls[0][1] is False and bumps == []
 

@@ -7,6 +7,8 @@
 // Same page at every width (the browser, the desktop app, the iPhone/iPad app, Android): a list, 44 px rows on touch.
 // Lane R1 (2026-12-22): the full list (`include_moves=true`), so a % move alert set on a phone is here too, and each
 // row says its options ("every time", "until Dec 29") in the phone sheet's words (lib/alertKinds.js).
+// Lane R1 #2: an alert whose expiry passed before it went off is listed as EXPIRED (never silently gone, and never
+// "went off"), with a one-tap Renew: the same alert again with a fresh expiry, and the expired row cleared.
 // ⭐ Two panes in a landscape tablet window (lane R2, the iPad): a row opens that stock's page DOCKED on the right
 // (TickerHubSheet, MQ.dockPane), the row stays marked as the one shown, ↑/↓ walk the rows and show each in turn, and
 // Edit opens the alert on its chart as a row does everywhere else.
@@ -16,7 +18,9 @@ import { useSWRConfig } from 'swr'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import { deletePriceAlert } from '../hooks/priceAlertEdits'
-import { ALL_ALERTS_KEY, isMoveAlert, fmtPct, optionTags } from '../lib/alertKinds'
+import { createPriceAlert } from '../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../lib/priceAlert'
+import { ALL_ALERTS_KEY, alertState, expiredOn, isMoveAlert, fmtPct, optionTags, renewBody } from '../lib/alertKinds'
 import SendToPhone from '../components/SendToPhone'
 import PullToRefresh from '../components/PullToRefresh'
 import { useTickerHub } from '../components/mobile/TickerHubContext'
@@ -41,19 +45,29 @@ const day = (iso) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
 }
 
-/** Armed first (newest first), then the ones that went off (most recent first). Pure. */
-export function splitAlerts(rows) {
+/** Armed first (newest first), then the ones that went off (most recent first), then the expired ones (the most
+ *  recently ended first). Pure but for the clock an expiry is read against. */
+export function splitAlerts(rows, now = new Date()) {
   const list = Array.isArray(rows) ? rows.filter((r) => r && r.id && r.sym) : []
   const at = (r) => Date.parse(r.triggered_at || r.created_at || '') || 0
+  const ended = (r) => Date.parse(r.expires_at || '') || 0
+  const of = (state) => list.filter((r) => alertState(r, now) === state)
   return {
-    armed: list.filter((r) => r.is_active).sort((a, b) => at(b) - at(a)),
-    fired: list.filter((r) => !r.is_active).sort((a, b) => at(b) - at(a)),
+    armed: of('armed').sort((a, b) => at(b) - at(a)),
+    fired: of('fired').sort((a, b) => at(b) - at(a)),
+    expired: of('expired').sort((a, b) => ended(b) - ended(a)),
   }
 }
 
-export function describeRow(r) {
+export function describeRow(r, now = new Date()) {
   const side = r.direction === 'below' ? 'below' : 'above'
   const on = day(r.triggered_at)
+  if (alertState(r, now) === 'expired') {
+    const what = isMoveAlert(r)
+      ? `${side === 'above' ? 'up' : 'down'} ${fmtPct(r.target_price)} on the day`
+      : `${side} ${money(r.target_price)}`
+    return `Expired${expiredOn(r) ? ` ${expiredOn(r)}` : ''} before it went off: ${what}`
+  }
   if (isMoveAlert(r)) {
     // ⛔ target_price is the PERCENT here, never a dollar amount.
     const move = `${side === 'above' ? 'up' : 'down'} ${fmtPct(r.target_price)} on the day`
@@ -65,7 +79,7 @@ export function describeRow(r) {
   return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r.target_price)}${on ? ` on ${on}` : ''}`
 }
 
-function Row({ r, onRemove, busy, docked, shown, onShow }) {
+function Row({ r, onRemove, onRenew, busy, docked, shown, onShow }) {
   const sym = String(r.sym).toUpperCase()
   const chart = chartsLinkPath({ symbol: sym, alert: r.id })
   return (
@@ -83,6 +97,10 @@ function Row({ r, onRemove, busy, docked, shown, onShow }) {
       )}
       {/* Send to my phone (Lane P, X8): this alert on its chart, on the member's own phone (nothing on a phone). */}
       <SendToPhone alert={{ symbol: sym, id: r.id }} iconOnly label={`Send the ${sym} alert to my phone`} />
+      {onRenew && (
+        <button type="button" className={styles.renew} onClick={() => onRenew(r)} disabled={busy}
+          aria-label={`Renew the ${sym} alert`}>Renew</button>
+      )}
       <button type="button" className={styles.del} onClick={() => onRemove(r.id)} disabled={busy}
         aria-label={`Delete the ${sym} alert at ${isMoveAlert(r) ? fmtPct(r.target_price) : money(r.target_price)}`}>Delete</button>
     </li>
@@ -94,14 +112,14 @@ export default function AlertsCenter() {
   // /alerts from a notification), so the 60 s tick halves on touch and stops while the app is hidden; the wrapper
   // keeps the app-global revalidateOnFocus off. A delete re-reads at once (`mutate`), so nothing waits on the tick.
   const { data, error, mutate } = useMobileSWR(ALERTS_LIST_KEY, fetcher, { refreshInterval: 60000 })
-  const { armed, fired } = useMemo(() => splitAlerts(data), [data])
+  const { armed, fired, expired } = useMemo(() => splitAlerts(data), [data])
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
   const docked = useMediaQuery(MQ.dockPane)
   const { sym: hubSym, openTicker } = useTickerHub()
   // The row whose stock the docked panel shows: the first one with that symbol (two alerts can name one stock).
   const shownId = docked && hubSym
-    ? [...armed, ...fired].find((r) => String(r.sym).toUpperCase() === hubSym)?.id
+    ? [...armed, ...fired, ...expired].find((r) => String(r.sym).toUpperCase() === hubSym)?.id
     : null
   const pageRef = useRef(null)
   // ↑/↓ on a row move to the next or previous row (and, in two panes, show it), Home/End to the first and last. An
@@ -126,6 +144,18 @@ export default function AlertsCenter() {
     mutate()
   }
 
+  // Renew an expired alert: the same alert again with a fresh expiry; the expired row is cleared once it is set.
+  async function onRenew(r) {
+    setBusy(r.id)
+    setNote(null)
+    const refused = alertRefusal(await createPriceAlert(renewBody(r)))
+    if (refused) { setBusy(null); setNote(refused); return }
+    await deletePriceAlert(r.id)
+    setBusy(null)
+    setNote(`Renewed: ${String(r.sym).toUpperCase()}.`)
+    mutate()
+  }
+
   // Pull to refresh on a phone (lane A1): this list and the bell's feed, both re-read in place, never a page reload.
   const { mutate: mutateKey } = useSWRConfig()
   const refresh = () => Promise.all([mutate(), mutateKey(isBellFeedKey)])
@@ -138,7 +168,7 @@ export default function AlertsCenter() {
       {note && <p className={styles.note} role="status">{note}</p>}
       {error && !data && <p className={styles.note} role="status">Could not load your alerts. Try again in a moment.</p>}
       {!error && !data && <p className={styles.sub} role="status">Loading…</p>}
-      {data && armed.length + fired.length === 0 && (
+      {data && armed.length + fired.length + expired.length === 0 && (
         <p className={styles.empty}>No price alerts yet. Set one from any chart.</p>
       )}
       {armed.length > 0 && (
@@ -155,6 +185,15 @@ export default function AlertsCenter() {
           <h2 id="alerts-fired" className={styles.h2}>Went off ({fired.length})</h2>
           <ul className={styles.list}>
             {fired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id}
+              docked={docked} shown={shownId === r.id} onShow={openTicker} />)}
+          </ul>
+        </section>
+      )}
+      {expired.length > 0 && (
+        <section aria-labelledby="alerts-expired">
+          <h2 id="alerts-expired" className={styles.h2}>Expired ({expired.length})</h2>
+          <ul className={styles.list}>
+            {expired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} onRenew={onRenew} busy={busy === r.id}
               docked={docked} shown={shownId === r.id} onShow={openTicker} />)}
           </ul>
         </section>

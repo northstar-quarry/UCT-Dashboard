@@ -385,19 +385,72 @@ def _trigger_alert(alert_id: str) -> dict | None:
         conn.close()
 
 
-def expire_due(now_iso: str | None = None) -> int:
+#: The bell row type of an expiry notice (Lane R1, 2026-12-22). Its own type, never `price_alert`: it is not a fire,
+#: and every reader that counts or acts on fires keys on that type.
+EXPIRED_TYPE = "price_alert_expired"
+
+
+def expire_due(now_iso: str | None = None, *, notify: bool = True) -> int:
     """Switch off every armed alert whose expiry has passed, unfired (`triggered_at` stays NULL: it never went off).
-    Returns how many. One UPDATE; run at the start of each check so an expired alert can never fire."""
+    Returns how many. Run at the start of each check so an expired alert can never fire.
+
+    Lane R1 (2026-12-22): the member is TOLD, quietly: one bell row per alert, "Alert expired: NVDA above 189.00"
+    (`expiry_notice`). No push, no email, no Discord, and the bell neither chimes nor toasts it (`data.quiet`,
+    components/AlertBell.jsx). ⛔ EXACTLY ONCE: /api/live-prices and price_alert_evaluator both run this, so each row
+    is switched off by its own compare-and-set on `is_active = 1`, and only the checker whose UPDATE flipped the row
+    writes its notice. A notice that fails is logged and never stops the sweep (the alert is off either way)."""
     now_iso = now_iso or datetime.now(timezone.utc).isoformat()
     conn = get_connection()
+    gone: list[dict] = []
     try:
-        cur = conn.execute(
-            "UPDATE watchlist_alerts SET is_active = 0 "
-            "WHERE is_active = 1 AND expires_at IS NOT NULL AND expires_at <= ?", (now_iso,))
+        due = conn.execute(
+            "SELECT * FROM watchlist_alerts "
+            "WHERE is_active = 1 AND expires_at IS NOT NULL AND expires_at <= ?", (now_iso,)).fetchall()
+        for row in due:
+            cur = conn.execute("UPDATE watchlist_alerts SET is_active = 0 WHERE id = ? AND is_active = 1",
+                               (row["id"],))
+            if cur.rowcount == 1:
+                gone.append(dict(row))
         conn.commit()
-        return cur.rowcount
     finally:
         conn.close()
+    if notify:
+        for alert in gone:
+            try:
+                expiry_notice(alert)
+            except Exception as e:  # noqa: BLE001 - the notice is a courtesy; the alert is already off
+                _logger.warning("alert expiry notice failed (%s: %s)", type(e).__name__, e)
+    return len(gone)
+
+
+def expiry_text(alert: dict) -> str:
+    """"NVDA above 189.00" / "NVDA up 5% on the day": what the alert was watching, in the bell's words."""
+    sym = str(alert.get("sym") or "").upper()
+    side = "above" if alert.get("direction") == "above" else "below"
+    try:
+        level = float(alert.get("target_price"))
+    except (TypeError, ValueError):
+        return sym
+    if alert.get("alert_type") == PCT_MOVE:
+        pct = f"{level:g}"
+        return f"{sym} {'up' if side == 'above' else 'down'} {pct}% on the day"
+    return f"{sym} {side} {price_text(sym, level).lstrip('$')}"
+
+
+def expiry_notice(alert: dict) -> dict:
+    """The one bell row that says an alert expired before it went off. In-app only (`add_alert` with the member's
+    id: their bell and its durable copy, never Discord); no push and no email are sent from here. It opens the
+    alert's own card on its chart (`/charts?sym=..&alert=<id>`), where Renew sets it again."""
+    sym = str(alert.get("sym") or "").upper()
+    url = view_urls.chart_url(sym, alert_id=alert.get("id")) or f"/research/{sym}"
+    return add_alert(
+        EXPIRED_TYPE,
+        f"Alert expired: {expiry_text(alert)}",
+        "It ended before it went off. Renew it from your alerts.",
+        severity="info",
+        data={"symbol": sym, "research_url": url, "alert_id": alert.get("id"), "quiet": True},
+        user_id=alert["user_id"],
+    )
 
 
 def _clear_wait(alert_id: str) -> None:

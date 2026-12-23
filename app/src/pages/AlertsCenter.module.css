@@ -32,6 +32,20 @@
   cursor: pointer;
 }
 .del:disabled { opacity: 0.5; cursor: default; }
+/* Lane R1 #2: Renew an expired alert — the one gold touch on the row, because it is the thing to do next. */
+.renew {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 12%, transparent);
+  color: var(--text-bright, #e8e6df);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.renew:disabled { opacity: 0.5; cursor: default; }
 /* Edit (two panes only) is a link styled as the Delete button beside it. */
 a.del { display: inline-flex; align-items: center; text-decoration: none; }
 
@@ -47,5 +61,5 @@ a.del { display: inline-flex; align-items: center; text-decoration: none; }
 @media (max-width: 1024px) {
   .page { padding: 16px var(--m-gutter, 16px) 24px; }
   .open { min-height: var(--tap-min, 44px); align-items: center; }
-  .del { min-height: var(--tap-min, 44px); }
+  .del, .renew { min-height: var(--tap-min, 44px); }
 }
