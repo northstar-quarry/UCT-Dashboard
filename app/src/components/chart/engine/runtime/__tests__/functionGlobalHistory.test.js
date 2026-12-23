@@ -102,14 +102,13 @@ describe('⭐ F2 — the frame copy is the value at the call, per call site', ()
     expect(b).toEqual(BARS.map((_, i) => (i % 3 !== 0 ? null : (i === 0 ? null : 3))))
   })
 
-  it('a block of the body the call site settles (an input) is served; one whose test varies stops by name (W08)', () => {
+  it('a block of the body the call site settles (an input) is served; one whose test varies reads the previous call\'s (W08)', () => {
     expect(outs('show = input.bool(true)\nvar float g = 0.0\ng += 1\nf() =>\n    float r = na\n    if show\n'
       + '        r := g[1]\n    r\nplot(f())\n')[0]).toEqual([null, ...BARS.slice(1).map((_, i) => i + 1)])
-    // the region rule (HIST-S3): drawn as on every bar and CHECKED as it runs, so a block that skips a bar stops
-    // the run, naming the read, rather than answer what W08 has not read yet
+    // ⭐ (engine 133, ⚰️ stopped by name) a block that skips bars reads the previous CALL's value (`hist-check-1` / `-2` E10)
     expect(BARS.some((b) => !(b.c > b.o)) && BARS.some((b) => b.c > b.o)).toBe(true)
-    expect(() => outs('var float g = 0.0\ng += 1\nf() =>\n    float r = na\n    if close > open\n        r := g[1]\n'
-      + '    r\nplot(f())\n')).toThrow(/history of the global `g`, read in a block of a function body/)
+    expect(outs('var float g = 0.0\ng += 1\nf() =>\n    float r = na\n    if close > open\n        r := g[1]\n'
+      + '    r\nplot(f())\n')[0]).toEqual(BARS.map((b, i) => (b.c > b.o && i > 0 ? i : null)))
   })
 
   it('a window over the copy reads the global AT THE CALL (the root\'s window, called every bar)', () => {

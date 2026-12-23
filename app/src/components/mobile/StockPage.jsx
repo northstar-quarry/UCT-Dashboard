@@ -14,7 +14,7 @@
  */
 import { useCallback, useRef, useState } from 'react'
 import ChartPane from '../chart/pane/ChartPane'
-import { RANGE_TABS, activeRange, planRange } from '../chart/rangeTabs'
+import { RANGE_TABS, activeRange, loadStockPageRange, planRange, saveStockPageRange, rangeTf } from '../chart/rangeTabs'
 import { quoteSessionLine } from '../../lib/quoteSession'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
@@ -27,6 +27,7 @@ import LockScreenWatchRow from '../../pages/charts/mobile/LockScreenWatchRow'
 import DockEarnings from '../../pages/charts/widgets/DockEarnings'
 import DockNews from '../../pages/charts/widgets/DockNews'
 import dock from '../../pages/charts/widgets/ChartDetailDock.module.css'
+import { quoteMove } from '../../lib/presentation/quoteFormat'
 import { FUND_KEY, FULL_KEY, fmtPrice, keyStats } from './stockPageModel'
 import styles from './StockPage.module.css'
 
@@ -34,24 +35,24 @@ import styles from './StockPage.module.css'
 const FUND_OPTS = { refreshInterval: 600000, dedupingInterval: 60000, revalidateOnFocus: false }
 const FULL_OPTS = { refreshInterval: 0, dedupingInterval: 300000, revalidateOnFocus: false }
 
-const signed = (v, digits = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(digits)}`
+// The day's move reads as one line from the shared quote formatter; its colour follows the same rounding (an
+// unchanged session is grey, never green).
+const TONE_CLASS = { up: styles.up, down: styles.down, flat: styles.flat, none: '' }
 
 /** Pre-market / After hours / Overnight / Market closed, with that session's own print when it has one. The slot is
  *  always laid out (one line), so the chart under it never moves when the market clock or the price lands. */
 export function SessionLine({ sym, row }) {
   const market = useMarketOpen()
   const line = quoteSessionLine(row, market, sym)
+  const move = line && line.change != null && line.changePct != null
+    ? quoteMove({ change: line.change, pct: line.changePct, price: line.price }) : null
   return (
     <div className={styles.session} data-stock-session={line?.key || 'regular'}>
       {line ? (
         <>
           <span className={styles.sessionLabel}>{line.label}</span>
           {line.price != null && <span className={styles.sessionPrice}>{fmtPrice(line.price)}</span>}
-          {line.change != null && line.changePct != null && (
-            <span className={line.change >= 0 ? styles.up : styles.down}>
-              {signed(line.change)} ({signed(line.changePct)}%)
-            </span>
-          )}
+          {move && <span className={TONE_CLASS[move.tone]}>{move.text}</span>}
         </>
       ) : <span aria-hidden="true">{' '}</span>}
     </div>
@@ -80,18 +81,23 @@ export function RangeTabs({ active, onPick }) {
   )
 }
 
-/** Session line, the chart and its range tabs. Opens on the daily chart with no range lit (what the hub showed
- *  before); a range tab frames its window on the interval already drawn at once, or on the switch to its interval,
- *  the phone chart's own path (MobileChartsApp pickRange): never a default frame first and the range after it. */
+/** Session line, the chart and its range tabs. A range tab frames its window on the interval already drawn at once, or
+ *  on the switch to its interval, the phone chart's own path (MobileChartsApp pickRange): never a default frame first
+ *  and the range after it.
+ *  Lane R1 #3: the last range picked is remembered on this device (`STOCK_PAGE_RANGE_KEY`, the phone chart's own
+ *  loadRange/saveRange, under the stock page's own key), and the page opens on it: that range's interval from the
+ *  FIRST paint (read before mount, never a daily chart first), with its tab lit, exactly as the phone chart opens on
+ *  its remembered range. Nothing remembered = the daily chart with no range lit, as before. */
 export function StockChartBlock({ sym, row, chartProps }) {
-  const [tf, setTf] = useState('D')
-  const [rangeKey, setRangeKey] = useState(null)
+  const [rangeKey, setRangeKey] = useState(() => loadStockPageRange())
+  const [tf, setTf] = useState(() => rangeTf(rangeKey) || 'D')
   const rangeFrameRef = useRef(null)
   const dateNavRef = useRef(null)
   const onDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
   const pickRange = (key) => {
     const plan = planRange(key, tf)
     if (!plan) return
+    saveStockPageRange(plan.key)
     setRangeKey(plan.key)
     if (!plan.switchTf) {
       dateNavRef.current?.frameRange?.(plan.key)

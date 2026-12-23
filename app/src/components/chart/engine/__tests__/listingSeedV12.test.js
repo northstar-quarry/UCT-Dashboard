@@ -150,7 +150,7 @@ describe('3 — v4 from the listing: still served, byte-identical', () => {
 })
 
 describe('4 — v1 off the listing', () => {
-  // ⭐ (engine 131, 2026-12-22) `x = close > open ? x[1] : close` is RESET by every bar that is not up: from the first one
+  // ⭐ (engine 134, 2026-12-22) `x = close > open ? x[1] : close` is RESET by every bar that is not up: from the first one
   // on the chart (bar 5) the value is Pine's whatever came before the chart, and the same under both seed rules. It is
   // drawn there now. On bars 0-4 nothing on the chart decides it: still withheld. (It drew nothing in the 40-bar warm-up.)
   it('host lane: no key; the Pine value from the first reset on, nothing before it', () => {

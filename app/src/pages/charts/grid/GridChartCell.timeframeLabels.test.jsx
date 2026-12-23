@@ -16,14 +16,18 @@ import { dirname, join } from 'node:path'
 import TF_LABELS from '../../../components/chart/engine/ast/timeframeLabels.json'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const SOURCE = readFileSync(join(HERE, 'GridChartCell.jsx'), 'utf-8')
+const CELL = readFileSync(join(HERE, 'GridChartCell.jsx'), 'utf-8')
+// (2026-12-22) the cell's header is the shared CellChartHeader: both files are held to the rule
+const HEADER = readFileSync(join(HERE, '../../../components/chart/pane/CellChartHeader.jsx'), 'utf-8')
+const SOURCE = CELL + HEADER
 
 describe('D2 §4-CP3 — GridChartCell.jsx reads the declared timeframe map', () => {
   // (owner 2026-12-19) the cell's timeframe row IS the main chart's (ChartTfBar), labelled by the main chart's own
   // `tfLabel`, which words every one of the eight codes exactly as the generated map does (pinned below).
   it('labels its timeframes with the main chart\'s labeller, not a map of its own', () => {
-    expect(SOURCE).toMatch(/import \{[^}]*\btfLabel\b[^}]*\} from ['"]\.\.\/\.\.\/\.\.\/components\/chart\/timeframes['"]/)
-    expect(SOURCE).toMatch(/<ChartTfBar\b/)
+    expect(CELL).toMatch(/<CellChartHeader\b/)
+    expect(HEADER).toMatch(/import \{[^}]*\btfLabel\b[^}]*\} from ['"]\.\.\/timeframes['"]/)
+    expect(HEADER).toMatch(/<ChartTfBar\b/)
   })
 
   it('the main chart\'s labeller words the eight declared codes exactly as the generated map', async () => {

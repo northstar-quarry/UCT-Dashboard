@@ -15,26 +15,6 @@ import { notebookFlag } from './offline/notebookFlags'
 export const CHART_PLAN_FLAG = 'notebook_chart_plan_enabled'
 export const chartPlanEnabled = () => notebookFlag(CHART_PLAN_FLAG) === true
 
-// ⭐ `ownChartSettings` is loaded ON FIRST STAMP, never statically. It merges
-// through chartDefaults → nativeRegistry → the whole Pine engine, and a static
-// import here put that engine on the Notebook's first open (NotebookTab →
-// NoteEditorPage → here) and on every Journal page (AddPositionModal → here),
-// where the promotion gate's first-open byte budget is measured. Nothing on
-// those routes needs the engine until a chart is inserted, and the stamp is
-// fire-and-forget into editor storage — so a lazy import costs nothing a member
-// can see. `entryExcludesChartEngine.test.js` rails the Notebook's closure.
-let _ownChart = null
-let _ownChartLoad = null
-function loadOwnChartSettings() {
-  if (!_ownChartLoad) {
-    _ownChartLoad = import('../../../components/chart/pane/ownChartSettings').then(
-      (mod) => { _ownChart = mod; return mod },
-      (err) => { _ownChartLoad = null; throw err }, // a failed load is retried next stamp
-    )
-  }
-  return _ownChartLoad
-}
-
 // The embed document schema, v1 (see the plan doc: "expensive to change
 // later"). Every stored notebook doc carries these attrs verbatim.
 export const WIDGET_EMBED_VERSION = 1
@@ -122,34 +102,6 @@ export function buildWidgetEmbedAttrs(widgetId, capture = {}, extra = {}) {
     // registry's fixed line cannot; an explicit non-empty `extra.searchText` wins.
     searchText: typeof extra.searchText === 'string' && extra.searchText ? extra.searchText : paramsPlainText(widgetId, params),
   }
-}
-
-/** Stamp the user's RESOLVED own-chart settings onto editor storage — the
- *  blob SlashMenu's /chart, /mtf and /compare commands freeze into typed
- *  inserts. Resolution rides ownChartSettings.js (named default widget →
- *  board scan → chart_settings seed → defaults) — the SAME order ChartPane
- *  renders by, so a typed insert and a widget-door capture can never look
- *  different. ⛔ Never stamp the bare chart_settings seed: it is only what an
- *  untouched widget starts from, and stamping it is how journal charts lost
- *  the user's MAs/legend/colors (chart-parity round). NoteEditorPage calls
- *  this whenever prefs land/change; never throws (storage not ready → the
- *  insert falls back to unset settings). The first stamp waits for the lazy
- *  settings module (see the loader above); once it is loaded every stamp is
- *  synchronous again. Stamps waiting on that first load share ONE promise, so
- *  they apply in call order and the newest prefs win (railed). Returns a
- *  promise that settles when this stamp is applied; it never rejects. */
-export function stampChartSettings(editor, prefs) {
-  if (!editor) return Promise.resolve()
-  const apply = (mod) => {
-    try {
-      editor.storage.uctJournalWidgets = {
-        ...(editor.storage.uctJournalWidgets || {}),
-        chartSettings: mod.resolveOwnChartMergedSettings(prefs || {}),
-      }
-    } catch { /* storage not ready — the insert falls back to unset settings */ }
-  }
-  if (_ownChart) { apply(_ownChart); return Promise.resolve() }
-  return loadOwnChartSettings().then(apply, () => { /* retried on the next stamp */ })
 }
 
 // Slash-command timeframe tokens → the tf codes the bars API speaks.
@@ -559,27 +511,26 @@ export function widgetSlotNode(widgetId, capture = {}, extra = {}) {
  *  kind: 'chart' (one snapshot) · 'mtf' (D/60/15 stack, top-down) ·
  *  'compare' (half-width before/after pair — before anchored at day, after
  *  the ONE explicit rolling window, its caption says so).
- *  `settings` is the caller's frozen blob (editor storage stamp); day rides
+ *  No settings: a note chart draws with the member's MAIN chart's (ChartEmbed, 2026-12-22). `day` rides
  *  params.to; a missing day lets buildWidgetEmbedAttrs stamp the insert
  *  moment (frozen means anchored). Returns an array ready for
  *  insertContent(...).caretAfterWidgetEmbed(). */
-export function chartInsertNodes(kind, args, settings) {
-  const frozen = settings ? { settings } : {}
+export function chartInsertNodes(kind, args) {
   const anchored = args.day ? { to: args.day } : {}
   if (kind === 'mtf') {
     const tfs = Array.isArray(args.tfs) && args.tfs.length ? args.tfs : MTF_STACK_TFS
     return tfs.map((tf) => widgetSlotNode('chart', {
-      symbol: args.symbol, tf, ...anchored, ...frozen,
+      symbol: args.symbol, tf, ...anchored,
     }))
   }
   if (kind === 'compare') {
     return [
-      widgetSlotNode('chart', { symbol: args.symbol, tf: args.tf, to: args.day, ...frozen },
+      widgetSlotNode('chart', { symbol: args.symbol, tf: args.tf, to: args.day },
         { layout: { width: 'half' }, caption: `before · ${args.day}` }),
       // to: null = the EXPLICIT rolling-window opt-out (buildWidgetEmbedAttrs
       // stamps the insert moment on undefined) — "after · now" is the one
       // embed whose caption promises it tracks now.
-      widgetSlotNode('chart', { symbol: args.symbol, tf: args.tf, to: null, ...frozen },
+      widgetSlotNode('chart', { symbol: args.symbol, tf: args.tf, to: null },
         { layout: { width: 'half' }, caption: 'after · now' }),
     ]
   }
@@ -591,15 +542,15 @@ export function chartInsertNodes(kind, args, settings) {
     const to = args.day || Math.floor(Date.now() / 1000)
     const tf = args.tf || 'D'
     return [
-      widgetSlotNode('chart', { symbol: args.symbol, tf, to, ...frozen },
+      widgetSlotNode('chart', { symbol: args.symbol, tf, to },
         { layout: { width: 'half' }, caption: `${args.symbol} · vs ${bench}` }),
-      widgetSlotNode('chart', { symbol: bench, tf, to, ...frozen },
+      widgetSlotNode('chart', { symbol: bench, tf, to },
         { layout: { width: 'half' }, caption: `vs ${bench}${args.label ? ` · ${args.label}` : ''}` }),
     ]
   }
   if (kind === 'chart') {
     return [widgetSlotNode('chart', {
-      symbol: args.symbol, tf: args.tf || 'D', ...anchored, ...frozen,
+      symbol: args.symbol, tf: args.tf || 'D', ...anchored,
     })]
   }
   // Fail CLOSED: an unknown kind returns nothing rather than a mislabeled

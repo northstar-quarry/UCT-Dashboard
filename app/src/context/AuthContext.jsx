@@ -76,6 +76,9 @@ export function AuthProvider({ children }) {
   const [optionsVolSurfaceEnabled, setOptionsVolSurfaceEnabled] = useState(false)
   const [optionsBacktestEnabled, setOptionsBacktestEnabled] = useState(false)
   const [seasonalityEnabled, setSeasonalityEnabled] = useState(false)
+  // Lane R2: /me's `onboarding` -- a NEW member's account that has not seen the phone app's first-run cards
+  // (api/routers/auth.py _onboarding_due; components/mobile/AppOnboarding.jsx). False until the server says true.
+  const [onboardingDue, setOnboardingDue] = useState(false)
   const [filingBlacklineEnabled, setFilingBlacklineEnabled] = useState(false)
   // COV-02/03: the Screener's Options view. Present in the payload ONLY when on.
   const [optionsScreenerEnabled, setOptionsScreenerEnabled] = useState(false)
@@ -195,6 +198,7 @@ export function AuthProvider({ children }) {
     ['options_vol_surface_enabled', (d) => d.options_vol_surface_enabled === true, setOptionsVolSurfaceEnabled],
     ['options_backtest_enabled', (d) => d.options_backtest_enabled === true, setOptionsBacktestEnabled],
     ['seasonality_enabled', (d) => d.seasonality_enabled === true, setSeasonalityEnabled],
+    ['onboarding', (d) => d.onboarding === true, setOnboardingDue],
     // COV-04: the key rides the payload ONLY when on; absent reads as false.
     ['filing_blackline_enabled', (d) => d.filing_blackline_enabled === true, setFilingBlacklineEnabled],
     // COV-02/03: same form -- the key rides the payload ONLY when on; absent reads as false.
@@ -637,7 +641,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )

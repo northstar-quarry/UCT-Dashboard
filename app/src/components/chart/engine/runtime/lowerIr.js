@@ -611,7 +611,8 @@ export function lowerIrProgram(ir, opts = {}) {
       switch (s.kind) {
         case STMT.DECLARE: {
           const slot = slotAddr(s.slot)
-          if (slot.kind === SLOT.PERSIST) {
+          // ⭐ a block's own name whose past is read (`carry`): given its value on every run, kept over a skipped one
+          if (slot.kind === SLOT.PERSIST && slot.carry !== true) {
             // ⭐⭐ `var x = e` — THE INITIALISER IS JUMPED OVER once the slot is
             // initialised, so it is not merely stored once, it is not EVALUATED
             // again. C3B's `var table t = table.new(…)` bug is why that
@@ -623,7 +624,7 @@ export function lowerIrProgram(ir, opts = {}) {
             patch(guard, 2, here())
           } else {
             expr(s.value)
-            emit(OP.STORE_LOCAL, slot.index)
+            emit(slot.kind === SLOT.PERSIST ? OP.STORE_PERSIST : OP.STORE_LOCAL, slot.index)
           }
           break
         }

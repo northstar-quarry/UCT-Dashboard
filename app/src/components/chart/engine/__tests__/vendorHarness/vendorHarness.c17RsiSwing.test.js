@@ -80,7 +80,7 @@ describe('C17 — rsi-swing-indicator: every object drawn is TradingView\'s', ()
     const vLines = [...cap.objects.records.lines].sort((a, b) => a.id - b.id)
     const labels = run.live.filter((o) => o.family === 'label')
     const lines = run.live.filter((o) => o.family === 'line')
-    // one swing more than before engine 131 (6 + 7): a `var` whose last reset is on the loaded bars is known
+    // one swing more than before engine 134 (6 + 7): a `var` whose last reset is on the loaded bars is known
     expect(labels).toHaveLength(7)
     expect(lines).toHaveLength(8)
 

@@ -296,6 +296,8 @@ _DIRECT_USER_TABLES = (
     "app_push_devices",
     "app_push_prefs",
     "app_push_settings",
+    #   * the Community notification throttle's sends to the member, kept an hour (push_senders.py, Lane E2).
+    "push_community_sends",
     #   * the phone app's "stay signed in" credentials and their one-time codes
     #     (device_login.py, iOS PR-10). Also cascade with the users row (FK), listed for the sweep.
     "app_device_credentials",

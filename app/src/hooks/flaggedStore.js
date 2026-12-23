@@ -112,8 +112,12 @@ export function ackFlagOps(sent) {
 /**
  * The server's answer is the truth; lay the still-pending ops on top and make that the cache. Order is kept: the
  * symbols already in this browser's copy keep their positions, new ones append in the server's order.
+ *
+ * Lane R1 #5: `serverOrder` = the account's list has an order the member made ("Edit order", any server
+ * `sort_order` above 0). Then the SERVER's order is the list's order (so a reorder on one device reaches every
+ * device), with pending adds after it. Without it, nothing changes.
  */
-export function applyServerFlagged(serverSyms, ownerId) {
+export function applyServerFlagged(serverSyms, ownerId, { serverOrder = false } = {}) {
   const { ops } = readPending()
   const want = new Set((serverSyms || []).map(norm).filter(Boolean))
   const adoptPending = ownerId != null && _adoptPendingFor === String(ownerId)
@@ -124,9 +128,11 @@ export function applyServerFlagged(serverSyms, ownerId) {
   }
   const out = []
   const seen = new Set()
-  for (const s of readFlagged()) {
-    const k = norm(s)
-    if (want.has(k) && !seen.has(k)) { out.push(s); seen.add(k) }
+  if (!serverOrder || _reorderInFlight) {
+    for (const s of readFlagged()) {
+      const k = norm(s)
+      if (want.has(k) && !seen.has(k)) { out.push(s); seen.add(k) }
+    }
   }
   for (const s of (serverSyms || [])) {
     const k = norm(s)
@@ -163,8 +169,31 @@ export function adoptLegacyCache(userId) {
   if (userId != null) safeSetItem(FLAGGED_OWNER_KEY, String(userId))
 }
 
+// A reorder this page made and has not heard back about: a sync answer that lands meanwhile carries the OLD order, so
+// it must not put the rows back where they were (it keeps this browser's order instead).
+let _reorderInFlight = 0
+
+/** The member's own order for the SAME set (Edit order). False, and nothing written, when `arr` is not the set held:
+ *  an order is never a way to add or remove a flag. */
+export function reorderFlaggedCache(arr) {
+  const prev = readFlagged()
+  const next = Array.isArray(arr) ? arr : []
+  const a = new Set(prev.map(norm))
+  const b = new Set(next.map(norm))
+  if (a.size !== b.size || next.length !== prev.length || [...b].some((s) => !a.has(s))) return false
+  writeCache(next)
+  return true
+}
+
+/** Hold the page's order against sync answers while a reorder write is out. Returns the release. */
+export function holdFlaggedOrder() {
+  _reorderInFlight += 1
+  let done = false
+  return () => { if (!done) { done = true; _reorderInFlight = Math.max(0, _reorderInFlight - 1) } }
+}
+
 /** Tests only. */
-export function __resetFlaggedStoreForTests() { _adoptPendingFor = null }
+export function __resetFlaggedStoreForTests() { _adoptPendingFor = null; _reorderInFlight = 0 }
 
 export function flaggedOwner() {
   return localStorage.getItem(FLAGGED_OWNER_KEY)

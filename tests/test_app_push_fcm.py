@@ -419,7 +419,7 @@ class TestDispatch:
         monkeypatch.setattr(ap, "_get_executor", lambda: pytest.fail("flag off queued an app job"))
         assert ap.dispatch("u1", "T", "B") is False
         seen = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None: seen.append(uid) or True)
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None: seen.append(uid) or True)
         assert pf.dispatch("u1", "T", "B") is True and seen == ["u1"]
 
     def test_fanout_sends_android_and_keeps_web_push(self, monkeypatch, google):

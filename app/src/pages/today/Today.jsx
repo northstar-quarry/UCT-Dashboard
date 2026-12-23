@@ -28,6 +28,7 @@ import MoversSidebar from '../../components/MoversSidebar'
 import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
+import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import {
@@ -35,6 +36,8 @@ import {
 } from './todayLayout'
 import styles from './Today.module.css'
 import { wireLead } from './wireLead'
+import { quoteNumber, quotePercent, quotePrice, quoteSpoken, quoteTone } from '../../lib/presentation/quoteFormat'
+import { etHour, etLongDate } from '../../lib/presentation/marketTime'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -43,20 +46,23 @@ export const PICKUP_WAIT_MAX_MS = 1500
 const SESSION_LABEL = { PREMARKET: 'Pre-market', LIVE: 'Market open', CLOSED: 'Market closed', WEEKEND: 'Weekend' }
 
 function greeting(now = new Date()) {
-  const h = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/New_York' }).format(now))
+  const h = etHour(now)
   if (h < 12) return 'Good morning'
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
-const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
-const fmtPx = (v) => (v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2))
+// lib/presentation/quoteFormat, the one quote formatter of every phone screen: "1,234.56" (this card dropped the cents
+// at 1,000 and above: "1,235"), "0.0045" (was "0.00"), "+1.23%" / "0.00%" in grey.
+const fmtPx = (v) => quotePrice(v)
+const QUOTE_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
 /** What VoiceOver / TalkBack reads for a quote row: "NVDA, 181.20, up 2.30 percent" (", delayed" when stale). */
 export function quoteLabel(sym, px, chg, stale = false) {
   const parts = [sym]
   if (px != null) parts.push(fmtPx(px))
-  if (chg != null) parts.push(chg === 0 ? 'unchanged' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`)
+  const move = quoteSpoken(chg)
+  if (move) parts.push(move)
   if (stale) parts.push('delayed')
   return parts.join(', ')
 }
@@ -85,10 +91,11 @@ function Card({ w, children, onCustomize }) {
 }
 
 function WireWidget() {
-  const { data, error } = useSWR('/api/rundown', jsonFetcher, { revalidateOnFocus: true })
+  const { data, error, mutate } = useSWR('/api/rundown', jsonFetcher, { revalidateOnFocus: true })
   const lead = useMemo(() => wireLead(data?.html), [data?.html])
   const picks = useMemo(() => topPickSyms(data?.html).slice(0, 8), [data?.html])
-  if (error) return <p className={styles.muted}>The Wire could not be read right now.</p>
+  // A failed read says so, with Retry (the app's one section-error block; top-tier audit round 2, Lane E2).
+  if (error) return <ErrorState compact testId="today-wire-error" message="The Wire could not be read right now." onRetry={() => mutate()} />
   // (QA pass 4 round 2) the placeholder is the Wire card's own height, not the 64 px every card shared: the first two
   // cards replacing short placeholders moved the page 0.13 on a first launch (phone profile)
   if (!data) return <div className={`${styles.skeleton} ${styles.skeletonWire}`} aria-busy="true" />
@@ -112,12 +119,14 @@ function AlertsWidget() {
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   // AlertBell's own key: one request between them, and the bell's poll keeps this fresh.
-  const { data, error } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
+  const { data, error, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
   // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
-  const { data: watching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
+  const { data: watching, mutate: mutateWatching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
   const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
-  if (error && !active.length) return <p className={styles.muted}>Alerts could not be read right now.</p>
+  if (error && !active.length) {
+    return <ErrorState compact testId="today-alerts-error" message="Your alerts could not be read right now." onRetry={() => Promise.all([mutate(), mutateWatching()])} />
+  }
   if (!data && !watching) return <div className={`${styles.skeleton} ${styles.skeletonAlerts}`} aria-busy="true" />
   if (!fired.length && !active.length) {
     return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
@@ -171,9 +180,7 @@ function AlertsWidget() {
 
 /** "Crosses above $150.00" for a stored price alert. */
 export function alertLevelText(x) {
-  const n = Number(x?.target_price)
-  const price = Number.isFinite(n)
-    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}` : ''
+  const price = quotePrice(quoteNumber(x?.target_price), { dollar: true, absent: '' })
   return `Crosses ${x?.direction === 'above' ? 'above' : 'below'} ${price}`.trim()
 }
 
@@ -195,7 +202,7 @@ function QuoteRows({ syms, empty }) {
               aria-label={quoteLabel(s, num(q?.price), chg, stale)} data-stale={stale ? '' : undefined}>
               <span className={styles.sym}>{s}</span>
               <span className={styles.px}>{fmtPx(num(q?.price))}</span>
-              <span className={`${styles.chg} ${chg == null ? '' : chg >= 0 ? styles.up : styles.down}`}>{fmtPct(chg)}</span>
+              <span className={`${styles.chg} ${QUOTE_TONE[quoteTone(chg)]}`}>{quotePercent(chg)}</span>
             </button>
           </li>
         )
@@ -224,12 +231,16 @@ function WatchlistWidget() {
   const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
   // The app shell's own key and fetcher: LogoPrewarm already polls it at the app root, so this shares that one
   // cache entry and adds no request and no polling site of its own.
-  const { data: lists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
+  const { data: lists, error: listsError, mutate: mutateLists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
     revalidateOnFocus: false,
   })
   const list = useMemo(() => primaryWatchlist(lists), [lists])
   const listSyms = useMemo(() => (list ? list.syms.slice(0, 8) : []), [list])
   if (flaggedSyms.length) return <QuoteRows syms={flaggedSyms} empty={FLAG_HINT} />
+  // A failed read is said, with Retry: it held the placeholder for ever.
+  if (auth?.user && lists === undefined && listsError) {
+    return <ErrorState compact testId="today-watchlist-error" message="Your watchlists could not be read right now." onRetry={() => mutateLists()} />
+  }
   if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
   if (!list) return <QuoteRows syms={[]} empty={FLAG_HINT} />
   return (
@@ -241,14 +252,14 @@ function WatchlistWidget() {
 }
 
 function Uct20Widget() {
-  const { data, error } = useSWR('/api/leadership', jsonFetcher, { revalidateOnFocus: true })
+  const { data, error, mutate } = useSWR('/api/leadership', jsonFetcher, { revalidateOnFocus: true })
   const { data: port } = useSWR('/api/uct20/portfolio', jsonFetcher, { revalidateOnFocus: false })
   const stocks = Array.isArray(data) ? data : Array.isArray(data?.stocks) ? data.stocks : []
   const syms = useMemo(() => stocks.slice(0, 6).map((r) => r.ticker ?? r.sym ?? r.symbol).filter(Boolean), [stocks])
   const wireDate = typeof data?.last_updated === 'string' ? data.last_updated.slice(0, 10) : null
   const added = wireDate ? (port?.open_positions ?? []).filter((p) => p.entry_date === wireDate).map((p) => p.symbol) : []
   const dropped = wireDate ? [...new Set((port?.trades ?? []).filter((t) => t.exit_date === wireDate).map((t) => t.symbol))] : []
-  if (error) return <p className={styles.muted}>The UCT 20 could not be read right now.</p>
+  if (error) return <ErrorState compact testId="today-uct20-error" message="The UCT 20 could not be read right now." onRetry={() => mutate()} />
   if (!data) return <div className={styles.skeleton} aria-busy="true" />
   return (
     <div>
@@ -340,7 +351,7 @@ export default function Today() {
 
   const first = (auth?.user?.display_name || '').trim().split(' ')[0]
   const widgets = visibleWidgets(layout)
-  const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date())
+  const today = etLongDate(new Date())
 
   return (
     <div className={styles.page} data-today>

@@ -2924,7 +2924,7 @@ export function createNetwork({
           // quiet gate that follows runs on that clock too. None once a caller waits on the load)
           const turn = () => (lakeAwaited.has(key) ? null
             : Promise.race([nextTask(), new Promise((resolve) => { setTimer(resolve, 0) })]))
-          try { await turn(); await preIngestLocal(got.bars, cur, turn) } catch { /* built in the dispatch instead */ }
+          try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
         })
         .then((got) => (typedLoad && !own ? quiet().then(() => got)

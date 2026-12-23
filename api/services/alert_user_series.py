@@ -1181,16 +1181,19 @@ def _make_value_fn(def_id: str, plot_key: str,
         ⛔ ONE reader, for the column AND for every check of its gates, so a gate is
         never asked under opts the plot itself was not computed with."""
         daily = daily_of(params)
+        months, late = month_days(bars, tf, sym)
+        if late is not None:
+            return None
         if not supplied_syms and not data_syms and not daily:
-            return lane_opts
+            return dict(lane_opts, **months) if months else lane_opts
         if not tf:
             return None
-        frames = {}
+        frames = dict(months)
         if daily:
             frame, why = daily_frame(bars, tf, sym, params)
             if why is not None:
                 return None
-            frames = {"tf": tf, "frames": {_lane.DAILY_READ: frame}}
+            frames.update(tf=tf, frames={_lane.DAILY_READ: frame})
         # ⭐ L3 (review round 2) — `bars or []`: the evaluator's fetch may hand back None
         want = min(_SYMBOL_MAX_BARS, len(bars or []) + int(getattr(fn, "lookback", 0) or 0))
         here = [t for t in supplied_syms if not daily or t in daily[2]]
@@ -1214,6 +1217,19 @@ def _make_value_fn(def_id: str, plot_key: str,
                 return None
             symbols.update(got)
         return dict(lane_opts, symbols=symbols, **frames)
+
+    month_syms = _lane.month_read_symbols(tree)
+
+    def month_days(bars: list, tf: Optional[str], sym: Optional[str]) -> tuple:
+        """(2026-12-22) The days a month read (``tf(x, 'M')``) on a WEEKLY alert is computed on, as the chart's is: ``(opts, None)``,
+        or ``({}, (code, sentence))`` while the newest finished week is not confirmed whole."""
+        if not month_syms or not sym or str(tf or "").strip().upper() != "W":
+            return {}, None
+        days = _days_inside_supply(sym, bars, "W")
+        try:
+            return {"tf": "W", "monthDays": {"bars": days(""), "symbols": {t: days(t) for t in month_syms if t}}}, None
+        except _lane.TableRefusal as exc:
+            return {}, (exc.guard, str(exc))
 
     def live_others(tf: Optional[str], sym: Optional[str], params: Optional[Mapping]) -> tuple:
         """(2026-12-22) The other symbols whose bars of TODAY this plot reads at these settings: at the alert's own timeframe,
@@ -1257,7 +1273,7 @@ def _make_value_fn(def_id: str, plot_key: str,
 
     def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
         """``(code, sentence)`` when this plot's daily reads have nothing to be computed on here, or None."""
-        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else None
+        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else month_days(bars, tf, sym)[1]
 
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
@@ -1382,6 +1398,10 @@ def _make_value_fn(def_id: str, plot_key: str,
     fn.reads_daily = (tuple(t for t in _lane.daily_read_symbols(tree) if t not in data_syms)
                       if reads_daily else None)         # type: ignore[attr-defined]
     column.reads_daily = fn.reads_daily                 # type: ignore[attr-defined]
+    # (2026-12-22) it reads months: a weekly alert hands it the timeframe and the symbol (`call_series`), and
+    # `alert_bars_freshness` keeps those daily series confirmed
+    fn.reads_months = column.reads_months = (           # type: ignore[attr-defined]
+        tuple(t for t in month_syms if t) if month_syms else None)
     fn.daily_why = daily_why                            # type: ignore[attr-defined]
     # ⭐ THE TREE'S OWN DECLARED HISTORY, CARRIED ON THE ADMITTED OBJECT. The
     # evaluator sizes its bar fetch from this BEFORE it fetches, and a second
@@ -1757,7 +1777,7 @@ def _wire_time(t: Any, tf: str) -> Optional[float]:
     return indicator_compute.bar_open_instant(t, str(tf))
 
 
-def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float) -> tuple:
+def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float, sym: Any = None) -> tuple:
     """``(wire_bars, k)``: the CLOSED bars ``bars[:k + 1]`` with ``t`` stated as the
     instant the runtime reads (`_wire_time`), and ``k`` the newest closed bar (``-1``:
     none). RAISES `RuntimeBarsRefused` (``runtime:server-integrity``) when a bar's time
@@ -1765,7 +1785,7 @@ def runtime_wire_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float) ->
     from api.services import indicator_alert_evaluator as ev
     from api.services import pine_runtime_client as prc
     rows = list(bars or [])
-    k = ev.closed_bar_index(rows, str(tf or ""), now)
+    k = ev.closed_bar_index(rows, str(tf or ""), now, sym)
     out = []
     prev = None
     for i, b in enumerate(rows[:k + 1]):
@@ -1795,7 +1815,7 @@ def runtime_run_bars(bars: Sequence[Mapping[str, Any]], tf: str, now: float, sym
         start, from_listing = 0, True
     else:
         start, from_listing = max(0, len(rows) - runtime_curtain(tf)), False
-    wire, k = runtime_wire_bars(rows[start:], tf, now)
+    wire, k = runtime_wire_bars(rows[start:], tf, now, sym)
     if k < 0 or not wire:
         return wire, -1, start, False
     return wire, start + k, start, from_listing
@@ -1944,18 +1964,27 @@ def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[st
 
 
 def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list,
-                         tf: Optional[str], sym: Optional[str] = None, own: Optional[str] = None) -> Optional[dict]:
+                         tf: Optional[str], sym: Optional[str] = None, own: Optional[str] = None,
+                         days: Optional[Callable[[str], Any]] = None) -> Optional[dict]:
     """The ``reads`` a run is handed (``script_server_lane.run``): each read computed on THESE bars at the alert's own
     timeframe, the first time the script asks for it. None when the script declares none. ``own``: the alert's own symbol where
-    ``sym`` is not stated."""
+    ``sym`` is not stated. ``days``: (2026-12-22) a symbol's daily bars ('' the run's own), for a monthly read on a weekly run
+    (``ssl.months_on_weeks``); where they are not held its weeks are grouped, for every bar, and ``notes`` says so."""
     if not read_fns:
         return None
     from api.services import script_server_lane as ssl
+    code = str(tf or "").strip().upper()
+    if days is None and code in ("W", "M") and (sym or own):
+        # ⭐⭐ (2026-12-22) the days inside a weekly or monthly alert's bars, ('' its own symbol), taken once a run
+        days = _days_inside_supply(sym or own, bars, code)
     symbols, timeframes = ssl.script_reads(definition)
 
     later: dict = {}
     walks: dict = {}                        # symbol -> its daily bars as each bar walks them (``_daily_raw_read``)
     live: list = []                         # (2026-12-22) the other symbols whose bars of today the run read
+    notes: list = []                        # (2026-12-22) how a read was answered, where that is not the usual way
+    held: dict = {}
+    day_frame: dict = {}                    # (2026-12-22) the daily bars its weeks and months are computed on, once a run
 
     def read(key: str) -> dict:
         k_own = ssl.parse_read_key(key)
@@ -1969,6 +1998,25 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
                     return {"guard": why[0], "message": why[1]}
         if k_own and k_own.get("raw"):
             return _daily_raw_read(k_own, read_fns, bars, tf, sym, walks)
+        if k_own and k_own["tf"] == "W" and str(tf or "").strip().upper() == "M" and k_own["base"] in read_fns:
+            # (2026-12-22) refused by name in the chart's words: ⚰️ this lane read blanks here, so an alert was silent, unsaid
+            return {"guard": "interpret:timeframe", "message": "'W' is not above 'M' \u2014 a higher-timeframe read can only look UP "
+                    "from the bars it was handed, and 'W' cannot be resampled out of 'M'"}
+        if (k_own and k_own["tf"] == "M" and str(tf or "").strip().upper() == "W" and not k_own.get("inside")
+                and k_own["base"] in read_fns):
+            from api.services.ast_interpret import TableRefusal
+            who = k_own["sym"]
+            try:
+                if who not in held:
+                    rows = list((days(who) if days is not None else None) or [])
+                    held[who] = ssl.months_on_weeks(rows, list(bars or [])) if rows else None
+                if held[who]:
+                    return {"v": held[who]("close" if k_own.get("start") else k_own["field"], k_own["back"], k_own.get("start") is True)}
+            except TableRefusal as exc:
+                return {"guard": exc.guard or ssl.GUARD_RUN, "message": str(exc)[:300]}
+            said = ssl.MONTHS_FROM_WEEKS_NOTE.format(who=who or sym or own or "this symbol")
+            if said not in notes:
+                notes.append(said)
         if k_own and k_own.get("start"):
             # (2026-12-22) the start of the finished week or month whose values the same read gives, as the chart reads it
             return _period_start_read(k_own, read_fns, bars, tf, sym)
@@ -1977,9 +2025,21 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
             got = _periods_inside_read(k_own, bars, tf, sym)
             if got is not None:
                 return got
+        if k_own and k_own.get("intrabars") and k_own["base"] in read_fns and code in ("D", "W", "M"):
+            # ⭐⭐ (2026-12-22) `bar.intrabars('D')`: the days inside each bar, as the chart hands them (``ssl.intrabar_column``)
+            from api.services.ast_interpret import TableRefusal
+            try:
+                rows = [] if code == "D" else list((days("") if days is not None else None) or [])
+            except TableRefusal as exc:
+                return {"guard": exc.guard or ssl.GUARD_RUN, "message": str(exc)[:300]}
+            if code != "D" and not rows:
+                from api.services.alert_daily_supply import NO_BARS
+                return {"guard": NO_BARS, "message": "UCT holds no daily bars of %s, which this indicator reads inside each "
+                                                     "bar" % (sym or own or "this symbol")}
+            return {"v": ssl.intrabar_column(list(bars or []), rows, code, k_own["field"])}
         if (k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and not k_own.get("inside")
                 and k_own["base"] in read_fns):
-            got = _weeks_on_days_read(k_own, bars, tf, sym)
+            got = _weeks_on_days_read(k_own, bars, tf, sym, day_frame)
             if got is not None:
                 return got
         if k_own and ssl.own_timeframe_read(k_own["tf"], tf):
@@ -2014,7 +2074,7 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
         if len(col) != len(bars):
             return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
         return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
-    return {"symbols": symbols, "timeframes": timeframes, "read": read, "live": live}
+    return {"symbols": symbols, "timeframes": timeframes, "read": read, "live": live, "notes": notes}
 
 
 def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
@@ -2050,30 +2110,52 @@ def _period_start_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: 
     up, below a day on the symbol's daily bars."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
-    from api.services import alert_daily_supply
     if k["base"] not in read_fns:
         return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the start of a period is read without declaring the timeframe '{k['tf']}'"}
     frame = None
     if _lane.is_below_a_day(tf) and sym:
-        frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
-        frame = None if why is not None else frame
+        frame, why = _finished_periods_frame(sym, bars)
+        if why is not None:
+            return {"guard": why[0], "message": why[1]}
     try:
         return {"v": ssl.period_starts(k["tf"], k["back"], list(bars or []), tf, frame)}
     except _lane.TableRefusal as exc:
         return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
 
 
-def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:
+def _finished_periods_frame(sym: str, bars: list) -> tuple:
+    """``(frame, None)``: the symbol's finished daily bars plus ONE row for the alert's newest day, for a read of the last
+    FINISHED week or month below a day. ⚰️ (2026-12-22) without that row the newest day, the only one an alert judges, had no
+    value at all. Its prices are the day before's, and a finished period never reads them. ``(None, why)`` while the newest
+    day held is not confirmed finished; ``(None, None)``: no daily bars held."""
+    from api.services import alert_daily_supply
+    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    if why is not None:
+        return None, (None if why[0] == alert_daily_supply.NO_BARS else why)
+    rows, day = list(frame.get("bars") or []), alert_daily_supply.day_of(bars[-1].get("t")) if bars else None
+    if not rows:
+        return None, None
+    if day and (alert_daily_supply.day_of(rows[-1].get("t")) or day) < day:
+        rows.append({**rows[-1], "t": day})
+    return {**frame, "bars": rows}, None
+
+
+def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str],
+                        held: Optional[dict] = None) -> Optional[dict]:
     """⭐⭐ (2026-12-20) a weekly or monthly read on an intraday alert, on the symbol's daily bars
     (``script_server_lane.weeks_on_days``), as the chart reads it; None (the resampled read, as before) where this run holds
-    no daily bars."""
+    no daily bars. ``held``: one run's own dict, so its daily bars are read once (the read-ahead asks about thirty times)."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
-    from api.services import alert_daily_supply
     if not _lane.is_below_a_day(tf) or not sym:
         return None
-    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
-    if why is not None or not frame.get("bars"):
+    held = {} if held is None else held
+    if sym not in held:
+        held[sym] = _finished_periods_frame(sym, bars)
+    frame, why = held[sym]
+    if why is not None:
+        return {"guard": why[0], "message": why[1]}
+    if frame is None:
         return None
     try:
         return {"v": ssl.weeks_on_days(k["tf"], k["field"], k["back"], frame["bars"], list(bars or []), tf,
@@ -2129,9 +2211,9 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     read_fns = _script_read_fns(def_id, definition)
     data_fns = _script_data_fns(def_id, definition)                  # ⭐⭐ (2026-12-01) its UCT data reads
     rows = list(bars or [])
+    supply = _script_reads_supply(definition, read_fns, rows, tf, sym)
     try:
-        probe = ssl.run(source, rows, script_inputs_for(definition, params),
-                        _script_reads_supply(definition, read_fns, rows, tf, sym),
+        probe = ssl.run(source, rows, script_inputs_for(definition, params), supply,
                         _script_data_supply(data_fns, rows, tf, None), ticker=sym)
     except ssl.ScriptRefused as exc:
         said = ssl.ALERT_TOO_MUCH_WORK if exc.guard == ssl.GUARD_DEADLINE else exc.sentence
@@ -2148,7 +2230,7 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     if not out:
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
     return out, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_start_note(
-        source, rows, probe, definition, params, read_fns, data_fns, tf, sym)) if n) or None
+        source, rows, probe, definition, params, read_fns, data_fns, tf, sym), *((supply or {}).get("notes") or [])) if n) or None
 
 
 def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], definition: Mapping[str, Any], params: Any,
@@ -2168,6 +2250,24 @@ def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], defini
     except ssl.ScriptRefused:
         return None
     return ssl.STARTS_NOTE if ssl.depends_on_start(probe, later) else None
+
+
+def _days_inside_supply(ticker: str, bars: list, tf: str) -> Callable[[str], list]:
+    """``days(who)`` over ``alert_daily_supply.days_inside``: [] where the store holds no daily bars of that symbol, and
+    ``TableRefusal`` by name while its newest finished week is not confirmed whole."""
+    from api.services import alert_daily_supply
+    from api.services.ast_interpret import TableRefusal
+    held: dict = {}
+
+    def days(who: str) -> list:
+        name = who or ticker
+        if name not in held:
+            held[name] = alert_daily_supply.days_inside(name, list(bars or []), tf)
+        rows, why = held[name]
+        if why is not None and why[0] != alert_daily_supply.NO_BARS:
+            raise TableRefusal(*why)
+        return rows
+    return days
 
 
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
@@ -2252,8 +2352,18 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     fn.column = column                                  # type: ignore[attr-defined]
     def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
         """Why a declared daily read cannot be computed here (``(code, sentence)``), or None."""
-        return next((why for f in read_fns.values() if f.reads_daily is not None
-                     for why in [f.daily_why(bars, {}, tf, sym)] if why), None)
+        code = str(tf or "").strip().upper()
+        if code in ("D", "W", "M"):
+            # (2026-12-22) on bars of a day or longer 'D' is the days inside each bar (`bar.intrabars`), or the bars
+            # themselves: only days not in hand withhold it. A `bar.tf('D')` there is refused when it is read
+            if code == "D" or not sym or not any(f.reads_daily is not None for f in read_fns.values()):
+                return None
+            from api.services import alert_daily_supply
+            return alert_daily_supply.days_inside(sym, list(bars or []), code)[1]
+        why = next((why for f in read_fns.values() if f.reads_daily is not None
+                    for why in [f.daily_why(bars, {}, tf, sym)] if why), None)
+        # (2026-12-22) a week or month below a day is computed on the days too: withheld by name until they are confirmed
+        return why or (_finished_periods_frame(sym, bars)[1] if fn.reads_periods and sym and tf else None)
 
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
@@ -2268,6 +2378,14 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     daily = [f.reads_daily for f in read_fns.values() if f.reads_daily is not None]
     fn.reads_daily = tuple(sorted({t for d in daily for t in d})) if daily else None  # type: ignore[attr-defined]
     column.reads_daily = fn.reads_daily                 # type: ignore[attr-defined]
+    # (2026-12-22) it reads months: on a weekly alert that takes the timeframe, the symbol and the days inside each week
+    fn.reads_months = column.reads_months = (           # type: ignore[attr-defined]
+        tuple(s for s in declared_syms if s) if "M" in ssl.script_reads(script_document_at(definition, None))[1] else None)
+    # (2026-12-22) it reads weeks or months: below a day that takes the timeframe, the symbol and the symbol's daily bars. A
+    # timeframe SETTING may name either.
+    fn.reads_periods = column.reads_periods = (         # type: ignore[attr-defined]
+        bool({"W", "M"} & set(ssl.script_reads(script_document_at(definition, None))[1]))
+        or any(isinstance(x, Mapping) and x.get("scriptRead") == "timeframe" for x in (definition.get("inputs") or [])))
     fn.block_runs_refusal = lambda *a, **k: None        # type: ignore[attr-defined]
     # ⭐⭐ gap #1: a script that reads another symbol is handed the alert's timeframe (`call_series`)
     fn.reads_symbols = declared_syms                    # type: ignore[attr-defined]
@@ -2467,6 +2585,12 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
     own = {"ticker": sym} if getattr(f, "takes_ticker", False) else {}
     if getattr(f, "reads_data", None) or getattr(f, "reads_daily", None) is not None:
         return f(bars, params, tf=tf, sym=sym, **own)
+    if getattr(f, "reads_months", None) is not None and str(tf or "").strip().upper() == "W":
+        return f(bars, params, tf=tf, sym=sym, **own)
+    if getattr(f, "reads_periods", False) and tf:
+        from api.services.ast_interpret import is_below_a_day
+        if is_below_a_day(tf):
+            return f(bars, params, tf=tf, sym=sym, **own)
     if getattr(f, "reads_symbols", None):
         from api.services import alert_other_symbols
         if alert_other_symbols.enabled():

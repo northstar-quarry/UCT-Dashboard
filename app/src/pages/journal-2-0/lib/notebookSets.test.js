@@ -95,8 +95,7 @@ describe('chart sets insert ordinary chart embeds', () => {
   afterEach(() => { editor?.destroy(); editor = null })
 
   it('chart_set_inserts_n_chart_embeds_in_order', () => {
-    const settings = { theme: 'oled' }
-    const nodes = chartSetNodes(SEMIS, settings)
+    const nodes = chartSetNodes(SEMIS)
     expect(nodes).toHaveLength(3)
     expect(nodes.map((n) => [n.type, n.attrs.widgetId, n.attrs.mode, n.attrs.params.symbol, n.attrs.params.tf]))
       .toEqual([
@@ -104,13 +103,12 @@ describe('chart sets insert ordinary chart embeds', () => {
         ['widgetEmbed', 'chart', 'snapshot', 'AMD', '60'],
         ['widgetEmbed', 'chart', 'snapshot', 'AVGO', '15'],
       ])
-    expect(nodes.every((n) => n.attrs.params.settings?.theme === 'oled')).toBe(true)
+    expect(nodes.some((n) => n.attrs.params.settings)).toBe(false)   // the look is the main chart's, never stored
 
     // Through the / menu row, into a real editor: one transaction, the typed command gone, order kept.
     const el = document.createElement('div')
     document.body.appendChild(el)
     editor = new Editor({ element: el, extensions: buildExtensions(), content: '<p>/set semis</p><p>tail</p>' })
-    editor.storage.uctJournalWidgets = { ...(editor.storage.uctJournalWidgets || {}), chartSettings: settings }
     const [row] = chartSetRows('set semis', { sets: [SEMIS], presets: [] }, 'mine')
     expect(row.title).toBe('Set — Semis')
     let transactions = 0

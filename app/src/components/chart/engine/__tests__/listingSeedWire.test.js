@@ -30,7 +30,7 @@ const BARS = Array.from({ length: N }, (_, i) => {
   return { t: isoDay(i), o: c, h: c + 1, l: c - 1, c, v: 1000 + i }
 })
 // A `var` that latches on bar 3 and holds: Pine draws it on every bar from 0. Off the listing it is known from that latch on
-// (engine 131: a reset on the loaded bars, however far back); on bars 0-2 it holds what came before the chart.
+// (engine 134: a reset on the loaded bars, however far back); on bars 0-2 it holds what came before the chart.
 const LATCH = 3
 const SRC = [
   '//@version=5',

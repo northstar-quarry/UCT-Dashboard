@@ -52,10 +52,11 @@ export function holdsPreview(token) { return !!holder && holder.token === token 
 /**
  * Install `definition` (already under `STUDIO_PREVIEW_DEF_ID`, semantics-stamped) and show it
  * on the chart through `onPreview`. `edit` = the stored definition this previews in place of
- * (`{defId}`), `base` its opened version, `calcTf` the requested calculation timeframe.
+ * (`{defId}`), `base` its opened version, `calcTf` the requested calculation timeframe. `replaces` (a defId, with no
+ * `edit`): the saved definition whose instances step aside while this one is drawn.
  * @returns true when the preview is drawn; false (and nothing drawn) when the registry refuses it.
  */
-export function installPreview({ definition, edit = null, base = null, calcTf = null, settings, registry, onPreview, shapeEdit = null }) {
+export function installPreview({ definition, edit = null, base = null, calcTf = null, settings, registry, onPreview, shapeEdit = null, replaces = null }) {
   if (!definition) {
     registry.uninstallUserDefinition(STUDIO_PREVIEW_DEF_ID)
     onPreview?.(null)
@@ -74,6 +75,11 @@ export function installPreview({ definition, edit = null, base = null, calcTf = 
     const plain = previewInstanceLike(settings, edit.defId, registry)
     const like = typeof shapeEdit === 'function' ? shapeEdit(plain, { base, working: definition, settings, registry }) : plain
     onPreview?.(withCalcFrame(like, calcTf), { replaces: edit.defId })
+  } else if (typeof replaces === 'string' && replaces) {
+    // ⭐⭐ (2026-12-22) ANOTHER INDICATOR THAT TAKES A SAVED ONE'S PLACE (a script written to replace the formula being
+    // edited, `authoringState.scriptTakesBench`): drawn as its own new instance (its settings are not the saved one's),
+    // while the saved one's instances step aside in the read view (`chartPreview.withPreviewInstance`), never both
+    onPreview?.(withCalcFrame(previewInstanceFor(settings, registry), calcTf), { replaces })
   } else onPreview?.(withCalcFrame(previewInstanceFor(settings, registry), calcTf))
   return true
 }

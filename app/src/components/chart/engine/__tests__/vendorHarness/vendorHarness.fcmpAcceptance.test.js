@@ -87,8 +87,15 @@ for (const lane of Object.keys(LANES)) {
         expect([d.ok, d.lane || 'host'], id).toEqual([true, 'host'])
       }
     })
-    it.each(REFUSED)('%s is refused by name (arrays), and so graded by its rails instead', (id) => {
+    // ⭐ (engine 133) with the runtime pane on these scripts are drawn, and every row agrees; production refuses them by name
+    it.each(REFUSED)('%s: refused by name (arrays) with the runtime pane dark, every row MATCH with it on', (id) => {
       const v = grade(load(id), lane)
+      if (lane === 'runtime-on') {
+        expect(v.verdict, v.reason).toBe('MATCH')
+        expect(v.plots.length).toBeGreaterThan(10)
+        for (const p of v.plots) expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
+        return
+      }
       expect(v.verdict).toBe('INCONCLUSIVE')
       expect(v.reason).toMatch(/pine:collection/)
     })

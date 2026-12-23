@@ -319,13 +319,15 @@ describe('⛔ C47 — what the call-site rule does NOT serve', () => {
     expect(ok.refusal, ok.refusal && ok.refusal.message).toBeUndefined()
   }, 60000)
 
-  it('⛔ artemis as written still stops, on its NEXT wall: a windowed builtin over a series this lane computes', () => {
+  it('⛔ artemis as written: the value build stops at its first drawing; the drawing build at intraday bars we have not measured', () => {
     const cap = load()
     const built = buildRuntimeIr(cap.source.text, { bars: toProductBars(cap), ...OPTS })
     expect(built.ok).toBe(false)
-    expect(built.refusal.guard).toBe('runtime:call-windowed-state')
-    expect(built.refusal.line).toBe(281)
-    expect(String(built.refusal.message)).toContain('ta.percentile_linear_interpolation')
+    // ⭐ (engine 133) ⚰️ `ta.percentile_linear_interpolation` over a series this lane computes (281) was the wall
+    expect(built.refusal.guard).toBe('runtime:object-op')
+    expect(built.refusal.line).toBe(391)
+    const drawing = buildRuntimeIr(cap.source.text, { bars: toProductBars(cap), ...OPTS, objectsInRun: true })
+    expect(drawing.refusal && [drawing.refusal.guard, drawing.refusal.line]).toEqual(['lower-tf:store-unmeasured', 525])
     expect(built.diagnostics.specialisedCalls).toBe(4)
   }, 60000)
 
@@ -412,6 +414,6 @@ describe('C47 — measured: the KNN vote against INSTRUCTIONS_PER_BAR', () => {
     expect([20, 80]).toContain(knnVal)
     // the count the task asked for: the worst bar of the whole run
     expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(200000)   // inside even the pre-2026-12-10 ceiling
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(4944)
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(5139)   // (4944 until engine 133: the averages of a skipped branch keep their own runs)
   }, 120000)
 })

@@ -32,6 +32,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { runtimeClockOpts } from '../../ast/pineRuntimeClock.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { probeRuntimeProgram } from '../runtimeColumns.js'
 import { runGuardOf, runRefusalOf } from './condHistoryOutcome.js'
 
@@ -152,9 +153,10 @@ describe('R3 — a `?:` arm keeps the call site\'s history (W4-A1, vw-arm-histor
 
 describe('R4 — a block that does not run on every bar', () => {
   const blockHead = `${head}${slotX}float y = na\n`
-  it('the two-argument form: drawn only while the block runs on every bar, stopped by name at the first skip', () => {
-    expect(runGuardOf(`${blockHead}if close > open\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
-      .toBe('runtime:conditional-history')
+  it('⭐ (engine 133, ⚰️ stopped by name) the two-argument form: k BARS back, a skipped bar holding the last run\'s value', () => {
+    const bars = barsOf(RDDT)
+    const [got] = run(`${blockHead}if close > open\n    y := ta.change(x, 2)\nplot(y)\n`)
+    expect(offBars(perRun('ta.change(close, 2)', bars.map((b) => b.c > b.o), bars), got).slice(0, 3)).toEqual([])
   }, T)
   // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) the one-argument form in a v6 block is the previous RUN's value, captured (`condHistoryClaims.json`,
   // `ta.change`, one argument, block): served in both builds now (the drawing build serves what the plot build does)

@@ -401,7 +401,7 @@ describe('own-chart surface — deterministic resolution (charts_default_chart_w
     expect(result.current.ownChartSource).toEqual({ background: '#w3' })
   })
 
-  test('charts_default_chart_widget names a widget with NO settings — falls through to the scan rather than forcing an empty win', () => {
+  test('charts_default_chart_widget names a chart with NO settings — the choice stands, and every surface draws the seed that chart draws', () => {
     mockPrefs = {
       chart_settings: { background: '#111' },
       charts_default_chart_widget: 'w1',
@@ -413,7 +413,8 @@ describe('own-chart surface — deterministic resolution (charts_default_chart_w
       },
     }
     const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
-    expect(result.current.ownChartSource).toEqual({ background: '#w2wins' })
+    expect(result.current.ownChartSource).toBeNull()
+    expect(result.current.cs.background).toBe('#111')
   })
 
   test('charts_default_chart_widget names an id that matches no chart widget — falls through to the scan', () => {

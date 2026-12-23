@@ -366,6 +366,8 @@ export function beginObjects(program, ctx) {
   // (`slots`; `vw-forin-collections` Z01: `array.size(array.new_label(3))` is 3).
   const colls = new Map((program.colls || []).map((c) => [c.id, Array(c.slots || 0).fill(null)]))
   const collCap = new Map((program.colls || []).map((c) => [c.id, c.cap]))
+  /** ⭐ PERF — how many more slots each list can be given before its LIVE objects could reach the cap (`push`). */
+  const collRoom = new Map()
 
   /** ⭐⭐ C17 — REGISTER TAINT: WHAT A WITHHELD OP WOULD HAVE WRITTEN IS UNKNOWN.
    *
@@ -2185,10 +2187,19 @@ export function beginObjects(program, ctx) {
           // a dead or `na` slot holds no object (C16 keeps deleted handles in
           // their arrays, above), and counting them would refuse a script whose
           // drawing never holds more than a handful of boxes at a time.
-          if (arr.length >= collCap.get(op.coll)
-            && arr.filter((id) => id !== null && live.has(id)).length >= collCap.get(op.coll)) {
-            fail(`collection ${op.coll} exceeded its cap of ${collCap.get(op.coll)} (bar ${bar})`)
-            break
+          // ⭐ PERF — COUNTED ONLY WHERE THE ANSWER CAN BE YES. One slot written adds at most one live object, so a count
+          // of `held` settles the next `cap - held - 1` writes too. ⚰️ `trend-targets-algoalpha` puts two fills a bar in a
+          // list it never empties and draws ten things: every push counted up to 17,000 slots, 3 of its 3.6 seconds.
+          if (arr.length < collCap.get(op.coll)) collRoom.delete(op.coll)
+          else if (collRoom.get(op.coll) > 0) collRoom.set(op.coll, collRoom.get(op.coll) - 1)
+          else {
+            let held = 0
+            for (const id of arr) if (id !== null && live.has(id)) held += 1
+            if (held >= collCap.get(op.coll)) {
+              fail(`collection ${op.coll} exceeded its cap of ${collCap.get(op.coll)} (bar ${bar})`)
+              break
+            }
+            collRoom.set(op.coll, collCap.get(op.coll) - held - 1)
           }
           // ⛔ PINE'S OWN CEILING ON AN ARRAY'S LENGTH — past it Pine stops the
           // script with a runtime error, so this stops too rather than growing.
@@ -2212,6 +2223,7 @@ export function beginObjects(program, ctx) {
           // ⭐ C16 — `array.set(bs, i, na)` stores `na`, exactly as `push` above.
           if (arr && Number.isInteger(i) && i >= 0 && i < arr.length) {
             arr[i] = inst
+            if (collRoom.has(op.coll)) collRoom.set(op.coll, collRoom.get(op.coll) - 1)   // a slot written, as a push
             collSlotTaint.get(op.coll)[i] = taintSeen && refTainted(op.value)
           }
           break
@@ -2436,7 +2448,7 @@ export function beginObjects(program, ctx) {
   // shown (a partly drawn family keeps the translation's "incomplete" note). A
   // family already withheld by name above keeps its own sentence.
   const drawnFams = new Set(ordered.map((o) => o.family))
-  // ⭐⭐ (engine 131) A TABLE WITH NOT ONE CELL IN IT, because whether the script writes them is itself unknown (`if
+  // ⭐⭐ (engine 134) A TABLE WITH NOT ONE CELL IN IT, because whether the script writes them is itself unknown (`if
   // g.size() > 0` over a list begun before this chart's bars), IS NO TABLE TO THE MEMBER: an empty frame was drawn and
   // nothing was said. ⛔ Only when no cell of any table is shown, and never beside the sentence that counts its cells.
   const tables = ordered.filter((o) => o.family === 'table')

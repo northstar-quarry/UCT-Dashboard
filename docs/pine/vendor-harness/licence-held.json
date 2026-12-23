@@ -295,6 +295,21 @@
    "recordLicence": "not stated",
    "recordStorage": "local-only",
    "admittedBy": "e855f62cdb"
+  },
+  {
+   "path": "tests/fixtures/vendor/harness/swiftedge-auction-volume-profile-rddt-1d-2026-12-22.json",
+   "fileSha256": "c60b09a37f00091edb4805652cdf065adbcccbc70b2b3ae901f701fac4f6b503",
+   "kind": "capture",
+   "captureId": "swiftedge-rddt-1d-2026-12-22",
+   "sourceSha256": "18b6197048db8805d25882fddae2763da9c4145a88e3c8532db9028a9a085366",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "storedAt": "maps-2026-12-22/captures/swiftedge-auction-volume-profile-rddt-1d-2026-12-22.json",
+   "licenceInSource": "NONE-IN-SOURCE",
+   "record": "docs/pine/census-full/population.json",
+   "recordLicence": "not stated",
+   "recordStorage": "local-only",
+   "admittedBy": "never committed"
   }
  ]
 }

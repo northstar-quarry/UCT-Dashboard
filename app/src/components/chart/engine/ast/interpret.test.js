@@ -1206,9 +1206,16 @@ describe('the interpreter is PURE', () => {
     // ⭐⭐ Q-CLOSURE (2026-11-21) — `lib/marketClock/sessionCalendar.js` (the NYSE's full closures and the dataset's
     // horizon, read by `sessionKeying`'s S2) is an EIGHTH edge that widens nothing either: it is `tradingViewSession.js`'s
     // one edge, scanned below with its own allowlist and its own imports pinned.
+    // ⭐ "closes only" (2026-12-22) — `../lowerTfProven.js` (which series a read below the chart may be made of) is a
+    // NINTH edge, admitted the way the others were: scanned below with the same allowlist, importing the table's parser.
     expect(got.imports.sort())
       .toEqual(['../../../../lib/marketClock/sessionCalendar.js', '../../../../lib/marketClock/tradingViewSession.js',
-        '../../indicators.js', '../pineCompare.js', './barIndexShift.js', './budget.js', './parse.js', './sentence.js'])
+        '../../indicators.js', '../lowerTfProven.js', '../pineCompare.js', './barIndexShift.js', './budget.js', './parse.js', './sentence.js'])
+    const provenSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'lowerTfProven.js'), 'utf8')
+    expect(provenSrc.length).toBeGreaterThan(2000)
+    const provenScan = scan(acorn.parse(provenSrc, { ecmaVersion: 2023, sourceType: 'module' }))
+    expect(provenScan.findings, 'lowerTfProven.js reached something outside pure arithmetic').toEqual([])
+    expect(provenScan.imports).toEqual(['./ast/parse.js'])
     const cmpSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'pineCompare.js'), 'utf8')
     expect(cmpSrc.length).toBeGreaterThan(2000)
     const cmpScan = scan(acorn.parse(cmpSrc, { ecmaVersion: 2023, sourceType: 'module' }))

@@ -187,7 +187,7 @@ describe('supertrend from the listing (S6 builtin `supertrend`)', () => {
     const plain = ST_SRC.replace(/barstate\.isfirst \? na : /g, '')
     const onPlain = doorColumns(plain)
     const off = doorColumns(plain, RDDT, { ...CTX, historyFromListing: false })
-    // engine 131: the first bars drawn are 213 (Up) and 227 (Down); before, none under bar 400
+    // engine 134: the first bars drawn are 213 (Up) and 227 (Down); before, none under bar 400
     expect([0, 1].map((k) => firstDrawn(off.cols[k]))).toEqual([213, 227])
     expect([0, 1].map((k) => drawn(off.cols[k]))).toEqual([208, 245])
     for (let k = 0; k < 2; k += 1) {

@@ -1,6 +1,6 @@
 // app/src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js
 //
-// ⭐⭐ (engine 131) ONE VALUE, FOUR PLACES: a plot, a label's text, a table's cell and a line's coordinate show the same
+// ⭐⭐ (engine 134) ONE VALUE, FOUR PLACES: a plot, a label's text, a table's cell and a line's coordinate show the same
 // number, or none of them shows one and the member is told why.
 //
 // ⚰️ The drawing lane read the document's `var` declaration and never handed it to the evaluation, so on a chart that

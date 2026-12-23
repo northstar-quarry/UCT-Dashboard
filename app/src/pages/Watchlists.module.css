@@ -312,6 +312,9 @@
   font-family: var(--font-sans); font-size: calc(11px * var(--wl-font-scale, 1)); font-weight: 600;
   color: var(--wl-price, var(--text-bright));
   white-space: nowrap; overflow: hidden;
+  /* Fixed-width digits: these cells (DCR, $ volume, RVOL, ATR, the library's live columns) tick like the price
+     column does, and Instrument Sans's digits are proportional, so a ticking value shifted sideways. */
+  font-variant-numeric: tabular-nums;
 }
 /* Sector / Industry / Theme — left-aligned text, ellipsized (full value on hover). */
 .textCell {

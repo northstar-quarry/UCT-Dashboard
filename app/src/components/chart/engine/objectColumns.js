@@ -233,7 +233,7 @@ const sameValue = (a, b) => a === b || (a !== a && b !== b)
  *  `memos` is keyed by the probed length, then by the probe value (one memo per
  *  value, `probeValuesOf`), because a memoised column is only valid for the
  *  series and the prefix it was computed over. */
-/** ⭐⭐ (engine 131) A CHECK THAT COULD NOT FINISH IS RECORDED BY NAME. Each mask below withholds a whole series when its own
+/** ⭐⭐ (engine 134) A CHECK THAT COULD NOT FINISH IS RECORDED BY NAME. Each mask below withholds a whole series when its own
  *  evaluation throws, and said nothing: ⚰️ `trend-duration-forecast` lost 24 right labels to a node budget with no reason
  *  anywhere. `iopts.maskFailed` puts it with the pass's `refusals`: the node, the guard, and which check it was. */
 const noteMask = (iopts, check, err) => {
@@ -429,6 +429,30 @@ function withholdBlockRuns(program, pass, evaluate) {
   }
 }
 
+/** ⭐⭐ ENGINE 133 — A SETTING IS ONE NUMBER FOR THE WHOLE PASS, SO IT IS READ AS THAT NUMBER, NOT AS A SERIES.
+ *
+ *  A tree names the member's settings (`show_flag and high > low * (1 + tol / 100)`), and the series budget counts every
+ *  name it reads. ⚰️ Since a drawing-only script keeps its settings (#5732), all-chart-patterns-theeccentrictrader named
+ *  two conditions of 9 "series" against a cap of 8: both were refused, and 6 of its 100 lines and 10 of its 56 labels were
+ *  gone, on RDDT and SPY. Settled here, after the bind-time fold (which wants the name for a window), the tree is the one
+ *  the script had with its setting typed in, at whatever value the member chose. No cap moves. */
+function settledInputs(inputs) {
+  const value = new Map(Object.entries(inputs || {}).filter(([, v]) => typeof v === 'number' && Number.isFinite(v)))
+  if (!value.size) return (tree) => tree
+  const seen = new WeakMap()
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return n
+    if (n.type === 'series' && value.has(n.name)) return { type: 'num', value: value.get(n.name) }
+    if (!Array.isArray(n.args)) return n
+    if (seen.has(n)) return seen.get(n)
+    const args = n.args.map(walk)
+    const out = args.some((a, i) => a !== n.args[i]) ? { ...n, args } : n
+    seen.set(n, out)
+    return out
+  }
+  return walk
+}
+
 /** ⭐⭐ C45 — what the pass tells `interpret` about `bar_index`: off the listing, in
  *  a document that means Pine's (`nativeRegistry.barIndexAbsoluteFor`), a tree
  *  that IS a bar index keeps its column — a drawing's x-coordinate is exactly
@@ -437,7 +461,7 @@ function withholdBlockRuns(program, pass, evaluate) {
 const barIndexOpts = (opts) => (opts.barIndexAbsolute === true && opts.historyFromListing !== true
   ? { barIndexAbsolute: true, barIndexUse: 'position' } : null)
 
-/** ⭐⭐ (engine 131) THE `var` DECLARATION, HANDED TO THE EVALUATION. `varOriginAbsolute` was read here and never passed on,
+/** ⭐⭐ (engine 134) THE `var` DECLARATION, HANDED TO THE EVALUATION. `varOriginAbsolute` was read here and never passed on,
  *  so off the listing a drawing used the close 250 bars back as "the first bar's" with no word, where the plot of the same
  *  value was withheld by name (`interpret.js::varOriginMask`). One rule for a plot and the drawing beside it
  *  (`drawingsFirstBarValues.test.js`).
@@ -446,7 +470,7 @@ const barIndexOpts = (opts) => (opts.barIndexAbsolute === true && opts.historyFr
  *  over the committed scripts on daily, 60m and 5m: 150 of 166 it removed). */
 const varOriginOpts = (opts) => (opts.varOriginAbsolute === true ? { varOriginAbsolute: true, varOriginOnly: true } : null)
 
-/** ⭐ (engine 131) THE NOTE SAID ONLY WHERE A DRAWING ASKED FOR ONE OF ITS BARS: it withholds the first bars this chart
+/** ⭐ (engine 134) THE NOTE SAID ONLY WHERE A DRAWING ASKED FOR ONE OF ITS BARS: it withholds the first bars this chart
  *  holds, and a label made on the newest bar reads none of them. */
 const ASKED_NOTES = [VAR_ORIGIN_BARS]
 
@@ -773,7 +797,8 @@ function objectReaderOf(definition, bars, opts = {}) {
   // which refuses loudly and names the field — the behaviour R-K deliberately
   // chose over half-resolving a bare string.
   const bindConsts = bindConstsFor({ tf: opts.tf, inputs, symbol: opts.symbol })
-  const fold = (tree) => foldBound(tree, bindConsts)
+  const settle = settledInputs(inputs)
+  const fold = (tree) => settle(foldBound(tree, bindConsts))
   // ⭐⭐ C15 — A SYMBOL'S TEXT IN AN OBJECT (`table.cell(t, 3, 11, syminfo.ticker)`)
   // is settled from the SAME map, so a cell and the fold beside it cannot read two
   // different symbols. Only TEXT entries: the map also holds numbers.

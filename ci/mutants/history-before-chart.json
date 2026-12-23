@@ -168,8 +168,8 @@
    "id": "PH8",
    "mutant": "Python: FINDING 3 reverted (the sym arm keeps the chart's listing for the other symbol)",
    "file": "api/services/ast_interpret.py",
-   "from": "                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None)),",
-   "to": "                          scalars=scalars, opts=dict(opts or {})),",
+   "from": "                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, **(",
+   "to": "                          scalars=scalars, opts=dict(opts or {}, **(",
    "rail": "python -m pytest tests/test_pine_history_before_chart.py -q -p no:cacheprovider",
    "expectRed": "FINDING-3 sym('SPY', barindex)"
   },

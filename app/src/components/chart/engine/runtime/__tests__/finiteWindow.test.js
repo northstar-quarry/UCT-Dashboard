@@ -449,9 +449,9 @@ describe('⛔⛔ what 2F-2B does NOT admit — the families stay apart', () => {
     expect(FINITE_WINDOW.cum).toBeUndefined()
     // ⭐ W4 T10 — and then the runtime lane BUILT it: `CARRIED.cumPine`, held to the
     // columnar `cumCol` in `w4StateKernels.test.js`. It is still not a FINITE window.
-    // The specimen of "a builtin this lane has no entry for" is now `ta.cog`.
+    // The specimen of "a builtin this lane has no entry for" is now a name Pine does not have (⚰️ `ta.cog` until engine 133).
     expect(buildRuntimeIr(`${head}var x = 0.0\nx := close\nplot(ta.cum(x))\n`, { bars: BARS, inputs: {} }).ok).toBe(true)
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cog(x, 5))\n`).guard)
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 5))\n`).guard)
       .toBe('runtime:call-undeclared-builtin-state')
   })
 
@@ -491,10 +491,10 @@ plot(ta.dmiplusleg(x, 105))
     // ⚰️ THE SPECIMEN WAS `ta.cum` AND HAD TO CHANGE, which is the point rather
     // than housekeeping: `cum` became a DECLARED table entry, so a probe pointed at
     // it stopped testing "undeclared" and started asserting the opposite of the
-    // truth while still reading as a general claim. `ta.cog` is genuinely absent
+    // truth while still reading as a general claim. `ta.nosuch` is genuinely absent (⚰️ `ta.cog` until engine 133 served it)
     // from the table — verified by driving it, not by assuming
     // (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cog(x, 3))\n`).guard)
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`).guard)
       .toBe('runtime:call-undeclared-builtin-state')
   })
   it('⭐ a window over an EXPRESSION is GIVEN its own series at a root statement', () => {

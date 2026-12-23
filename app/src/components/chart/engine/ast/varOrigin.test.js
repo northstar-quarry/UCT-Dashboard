@@ -78,7 +78,7 @@ describe('⭐ a `var` that keeps its first value: withheld whole off the listing
 })
 
 describe('⭐ a `var` set on some bars and held on the others: known from a set on these bars, withheld before one', () => {
-  it('a rare set: known from the first set on these bars to the newest one, however far back it is (engine 131)', () => {
+  it('a rare set: known from the first set on these bars to the newest one, however far back it is (engine 134)', () => {
     const off = col('var set on a rare bar')
     const listed = col('var set on a rare bar', 'from the listing')
     const sets = BARS.map((b, i) => (b.c < 94 ? i : -1)).filter((i) => i >= 0)
