@@ -3454,6 +3454,8 @@ const MUTATORS = Object.freeze(new Set([':=', '+=', '-=', '*=', '/=', '%=']))
 const IDENT_START = /[A-Za-z_]/
 const IDENT_PART = /[A-Za-z0-9_]/
 const DIGIT = /[0-9]/
+/** What a backslash and a letter stand for in Pine text; any other letter stands for itself. */
+const ESCAPED = { n: '\n', t: '\t' }
 
 /**
  * Source → a flat token list, the per-line indent, and the `//@version=` a Pine
@@ -3847,7 +3849,11 @@ export function lexPine(src) {
 
     // string
     if (ch === '"' || ch === "'") {
-      let j = i + 1
+      // ⭐ ENGINE 145 — TEXT IN TRIPLE QUOTES (`"""…"""`, `'''…'''`; Pine v6) is kept as it is written: line breaks,
+      // indents, `//` and single quotes in it are text; the escapes below work in it. READ: `hist-check-204` t1..t12.
+      const close = text[i + 1] === ch && text[i + 2] === ch ? ch + ch + ch : ch
+      const ends = (k) => (close.length === 1 ? text[k] === ch : text.startsWith(close, k))
+      let j = i + close.length
       let out = ''
       // ⭐⭐ A PINE STRING MAY SPAN LINES, and this lexer used to stop at the
       // first newline and then call the result unterminated. Measured on the
@@ -3862,7 +3868,7 @@ export function lexPine(src) {
       let newlines = 0
       let lastBreak = -1
       const eat = (k) => { if (text[k] === '\n') { newlines += 1; lastBreak = k } }
-      while (j < text.length && text[j] !== ch) {
+      while (j < text.length && !ends(j)) {
         // ⭐⭐ `\n` IS A NEWLINE, NOT THE LETTER `n`. This branch used to keep
         // whatever followed the backslash, which is right for `\\`, `\"` and
         // `\'` and wrong for the one escape the corpus writes most (380 of 389
@@ -3870,20 +3876,21 @@ export function lexPine(src) {
         // TradingView the same day: `position-size-calculator` builds its label
         // from `"\n Account Balance : " + …` and the vendor's label text carries
         // real line breaks, where ours read `n Account Balance : 1000n Risk…`.
-        // ⛔ ONLY `n`. Pine's other escapes are not evidenced by any capture, and
+        // ⭐ `\t` IS A TAB (engine 145, `hist-check-204` t6; it printed the letter `t`).
+        // ⛔ ONLY THESE TWO. Pine's other escapes are not evidenced by any capture, and
         // a letter mapped to a control character on a guess is a text the author
         // did not write.
-        if (text[j] === '\\' && j + 1 < text.length) { eat(j + 1); out += text[j + 1] === 'n' ? '\n' : text[j + 1]; j += 2; continue }
+        if (text[j] === '\\' && j + 1 < text.length) { eat(j + 1); out += ESCAPED[text[j + 1]] || text[j + 1]; j += 2; continue }
         eat(j)
         out += text[j]
         j += 1
       }
-      if (j >= text.length || text[j] !== ch) {
+      if (j >= text.length) {
         throw new PineRefusal('pine:character', REFUSALS['pine:character'],
           at(i, line, col, ch))
       }
       tokens.push({ kind: 'string', value: out, line, column: col, index: i })
-      i = j + 1
+      i = j + close.length
       // ⭐ the token carries the line the string OPENED on; the counter moves on
       if (newlines) { line += newlines; lineStart = lastBreak + 1 }
       continue

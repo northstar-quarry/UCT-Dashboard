@@ -212,6 +212,14 @@ def strip_code(src):
             while i < n and src[i] != "\n":
                 i += 1
             continue
+        if c in "\"'" and src.startswith(c * 3, i):  # text in triple quotes (Pine v6) runs over lines
+            j = i + 3
+            while j < n and not src.startswith(c * 3, j):
+                j += 2 if src[j] == "\\" else 1
+            strings.append(src[i + 3:j])
+            out.append(c + c)
+            i = j + 3
+            continue
         if c in "\"'":
             q, j, buf = c, i + 1, []
             while j < n and src[j] != q and src[j] != "\n":

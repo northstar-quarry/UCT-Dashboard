@@ -2747,7 +2747,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         return { kind: 'user', fn: r.fn, call: { type: 'call', name: r.fn, tok: node.tok, args: [recvArg, ...rest] } }
       }
-    } else if (definedNames.has(method)) return null
+    }
     if (method === 'copy' && !rest.length && recvTy && recvTy.kind === 'udt') {
       return recordCopyOf(recv, recvTy.name, scope, node.tok)
     }
@@ -2762,9 +2762,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** Does a script's own method of this name take this receiver (the typed shadowing rule)?
    *  Without a scope, or at the door, master's answer: any defined name shadows. */
+  const hidesMember = (m) => definedNames.has(m) && (atObjectDoor || methodDecls.has(m))
   const userMethodShadows = (method, recv, scope) => {
     if (!definedNames.has(method)) return false
-    if (!receiverTypesServed || !scope || !methodDecls.has(method) || plainFnNames.has(method)) return true
+    if (!receiverTypesServed || !scope) return true
+    // ⭐ ENGINE 145 — ONLY A FUNCTION DECLARED `method` CAN BE CALLED AS `x.name(…)`. `cell(c, r, s) => t.cell(c, r, s)`: the
+    // helper's own name does not hide the table's `cell`. READ: `hist-check-205` a1..a4.
+    if (!methodDecls.has(method)) return false
+    if (plainFnNames.has(method)) return true
     const recvTy = exprType(recv, scope)
     if (!recvTy) return true
     const sigs = methodSigsOf(method)
@@ -3728,7 +3733,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const untypedParamArrayCall = (rslot, node) => {
     if (!untypedParams.has(rslot) || !node || node.type !== 'call') return false
-    const rew = methodFormCall(node, () => 'array', (m) => definedNames.has(m))
+    const rew = methodFormCall(node, () => 'array', hidesMember)
     return !!(rew && heldArray(rew.node.name))
   }
   const newSlot = (name, persistent, index) => {
@@ -5536,8 +5541,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  whether the question being asked looks past them (`drawnByHost`, below). */
   const twinSlots = new Set()
   let pastTwinSlots = false
+  /** ⭐ ENGINE 145 — is this name bound to a formula that reads an enum (`src = mode == Src.wicks ? high : close`)? A column
+   *  holds none, so what reads the name is worked out bar by bar too (`hist-check-216` e). */
+  const enumReadsInFlight = new Set()
+  const boundToEnum = (nm, scope) => {
+    const b = env.get(nm)
+    if (!b || b.kind !== 'expr' || enumReadsInFlight.has(nm)) return false
+    const reads = (n) => {
+      if (!n || typeof n !== 'object') return false
+      if (Array.isArray(n)) return n.some(reads)
+      if (n.type === 'name') return enumOf(n, scope) !== null || boundToEnum(n.name, scope)
+      return enumOf(n, scope) !== null || Object.keys(n).some((k) => k !== 'tok' && reads(n[k]))
+    }
+    enumReadsInFlight.add(nm)
+    try { return reads(b.node) } finally { enumReadsInFlight.delete(nm) }
+  }
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
+    if (node.type === 'name' && enumDecls.size && !atObjectDoor && scope.lookup(node.name) === null && boundToEnum(node.name, scope)) return true
     // ⭐ engine 83 (WS-C M5) — a constant offset past the columnar lane's lookback cap is read here
     if (node.type === 'offset' && constantOffsetPastLookbackCap(node, scope)) return true
     // ⭐⭐ RS RATING L12 PR 2 (U-DAILY) — A DAILY READ ABOVE AN INTRADAY CHART IS THE RUN'S REQUEST, NEVER A
@@ -7502,7 +7523,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const userCallTy = (name, argTys) => {
     const src = fnSourceByName.get(name)
     if (!src || (methodDecls.get(name) || 0) > 1) return null
-    const key = `${name}|${argTys.map(tyKey).join(',')}`
+    const key = `${name}${wantPart === null ? '' : `[${wantPart}]`}|${argTys.map(tyKey).join(',')}`
     if (fnResultTys.has(key)) return fnResultTys.get(key)
     if (fnInferring.has(name)) return null
     fnInferring.add(name)
@@ -7519,7 +7540,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       else {
         const rest = src.toks.slice(src.arrow + 1)
         const lines = oneLineBodyOf(rest)
-        out = lines ? listTyIn(lines, root, tenv) : exprTypeIn(parseWholeExpression(rest), root, tenv)
+        out = lines ? listTyIn(lines, root, tenv) : wantPart !== null && isPunct(rest[0], '[') ? partTyIn(rest, root, tenv)
+          : exprTypeIn(parseWholeExpression(rest), root, tenv)
       }
     } catch (e) {
       // ⛔ only a parse refusal means "cannot tell"; anything else is a bug and is raised
@@ -7528,6 +7550,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } finally { fnInferring.delete(name) }
     fnResultTys.set(key, out)
     return out
+  }
+  /** ⭐ ENGINE 145 — which value of a function that returns several is being typed (`[tangent, slope]`), or null. */
+  let wantPart = null
+  /** The type of the wanted value of a written tuple: `t` is its tokens, brackets and all. */
+  const partTyIn = (t, scope, tenv) => {
+    const k = wantPart
+    const part = isPunct(t[t.length - 1], ']') ? (partsOf(t.slice(1, -1)) || [])[k] : null
+    wantPart = null
+    try { return part && part.length ? exprTypeIn(parseWholeExpression(part), scope, tenv) : null } finally { wantPart = k }
+  }
+  /** The type of each of the `n` values a call hands back, `null` where it cannot be told (`hist-check-205` b, `-206` c). */
+  const partTysOf = (node, n, scope, tenv = null) => {
+    const none = new Array(n).fill(null)
+    if (atObjectDoor || !node || node.type !== 'call') return none
+    const before = wantPart
+    try {
+      wantPart = null
+      let name = node.name
+      let tys = null
+      if (fnSourceByName.get(name)) tys = userArgTys(name, node.args, scope, tenv, 0)
+      else {
+        const rc = tenv ? null : receiverCallOf(node, scope)
+        if (rc && rc.kind === 'user') { name = rc.fn; tys = userArgTys(name, rc.call.args, scope, tenv, 0) }
+      }
+      if (!tys) return none
+      return none.map((_, k) => { wantPart = k; return userCallTy(name, tys) })
+    } catch (e) {
+      if (!(e instanceof PineRefusal || e instanceof RuntimeRefusal)) throw e
+      return none
+    } finally { wantPart = before }
   }
   /** The argument types of a user call, in declared parameter order: `pre` are the
    *  already-typed leading arguments (a method's receiver), a named argument goes
@@ -7597,7 +7649,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const tys = userArgTys(r.fn, args, scope, tenv, depth, [recvTy])
         return tys ? userCallTy(r.fn, tys) : null
       }
-    } else if (definedNames.has(method)) {
+    } else if (atObjectDoor && definedNames.has(method)) {
       if (!bindableMethod(method)) return null
       const tys = userArgTys(method, args, scope, tenv, depth, [recvTy])
       return tys ? userCallTy(method, tys) : null
@@ -7684,9 +7736,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const lines = splitStatementCommas(lines0)
     if (!lines || !lines.length) return null
     const h = lastStatementAt(lines)
+    const part = wantPart
+    wantPart = null                    // (only the last line is the function's own value)
+    try { bindTysIn(lines, h, scope, tenv) } finally { wantPart = part }
+    return lineTyIn(lines, h, scope, tenv)
+  }
+  /** The types of the names the lines before line `h` bind, written into `tenv`. */
+  const bindTysIn = (lines, h, scope, tenv) => {
     for (let k = 0; k < h; k += 1) {
       const t = lines[k].header || []
       const kw = blockKeywordOf(lines[k])
+      const close = isPunct(t[0], '[') ? t.findIndex((x) => isPunct(x, ']')) : -1
+      if (!atObjectDoor && close > 0 && isPunct(t[close + 1], '=') && t[close + 2] && blockKeywordOf({ header: t.slice(close + 2) }) !== 'if'
+          && t[close + 2].value !== 'switch') {
+        const names = t.slice(1, close).filter((x) => x.kind === 'ident').map((x) => String(x.value))
+        const tys = partTysOf(parseWholeExpression(t.slice(close + 2)), names.length, scope, tenv)
+        names.forEach((nm, j) => tenv.set(nm, tys[j] === NA_TY ? null : tys[j]))
+        continue
+      }
       // (engine 116) a `for i = a to b` line is a loop, not a binding of `i`: read as one, its "right-hand side" (`a to b`)
       // did not parse, and the whole function's result was untyped (a helper that fills a list in a loop and hands it back)
       if (kw === 'else' || kw === 'for' || kw === 'while' || !isBindingHeader(t) || isPunct(t[0], '[')) continue
@@ -7697,7 +7764,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const v = rhsTyIn(lines, k, eq + 1, scope, tenv)
       tenv.set(String(nt.value), bindingTy(declaredTyAt(t, eq), v === NA_TY ? null : v))
     }
-    return lineTyIn(lines, h, scope, tenv)
   }
   /** What one line yields: an `if` chain, a `switch`, a binding (the value it
    *  bound), a loop (`null`: not typed here), or an expression. */
@@ -7707,7 +7773,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (w === 'if') return ifChainTyIn(lines, h, scope, tenv)
     if (w === 'switch') return switchTyIn(lines[h].sub, scope, tenv)
     if (w === 'for' || w === 'while') return null
-    if (isPunct(t[0], '[')) return null
+    if (isPunct(t[0], '[')) return wantPart !== null ? partTyIn(t, scope, tenv) : null
     const walrus = findTop(t, (x) => isPunct(x, ':='))
     if (walrus > 0) return rhsTyIn(lines, h, walrus + 1, scope, tenv)
     if (findTop(t, isCompoundTok) > 0) return null
@@ -10807,6 +10873,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return mbbDyn(histSlotDyn(varSlot, h, lowerExpr(e, scope), depth))
   }
 
+  /** The first `name.field` in this expression whose name is a slot of the script, or null. */
+  const fieldOfHeldIn = (e, scope) => {
+    if (!e || typeof e !== 'object') return null
+    if (Array.isArray(e)) { for (const x of e) { const f = fieldOfHeldIn(x, scope); if (f) return f } return null }
+    if (e.type === 'name') return String(e.name).includes('.') && scope.lookup(String(e.name).split('.')[0]) !== null ? String(e.name) : null
+    for (const k of Object.keys(e)) if (k !== 'tok') { const f = fieldOfHeldIn(e[k], scope); if (f) return f }
+    return null
+  }
   /** ⭐ Fold ONE parsed expression to a compile-time whole number, or refuse.
    *
    *  Shared by history offsets (`x[n]`) and finite-window lengths
@@ -10888,8 +10962,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // and still gets the sentence that says so — the control for that is in
       // `constantLengthRefusal.test.js` and it is what keeps the rule above
       // intact.
-      const unresolved = err && err.guard === 'pine:undefined' ? err.pineName : null
-      if (unresolved && scope && scope.lookup(unresolved) !== null) {
+      // ⭐ ENGINE 145: or it names a field of a record the scope holds (`cv[bar_index - s.x]`), read as an unknown
+      // built-in out here (`hist-check-216` a)
+      const unresolved = err && err.guard === 'pine:undefined' ? err.pineName
+        : err && err.guard === 'pine:builtin' && scope && !atObjectDoor ? fieldOfHeldIn(e, scope) : null
+      if (unresolved && scope && scope.lookup(unresolved.split('.')[0]) !== null) {
         note('runtime:history-dynamic-offset')
         // ⚠️ `what` IS DELIBERATELY NOT APPENDED HERE. Every caller's noun ends
         // "… is only known while the bar is running, so the ring it needs cannot be
@@ -13759,7 +13836,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const rslot = uf && !userMethodShadows(uf.method, recvNode, scope) ? lookupReadable(uf.recv, scope) : null
           // ⭐ C18 — an UNTYPED parameter reached by an ARRAY member only.
           if (rslot !== null && rslot !== undefined && untypedParamArrayCall(rslot, node)) {
-            return admitArrayCall(methodFormCall(node, () => 'array', (m) => definedNames.has(m)).node,
+            return admitArrayCall(methodFormCall(node, () => 'array', hidesMember).node,
               scope, false)
           }
           if (rslot !== null && rslot !== undefined && slotIsCollection(rslot)) {
@@ -15650,9 +15727,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return eq > 0 ? [line] : null
   }
   /** The script function these tokens call and nothing else (`cut(k)`), when it is one that returns nothing; else null. */
-  const valuelessCallee = (t) => {
+  const valuelessCallee = (t, scope = null) => {
     let node = null
     try { node = parseWholeExpression(t) } catch { return null }
+    // ⭐ ENGINE 145: or a script's method, on its receiver (`p.draw()`)
+    if (node && scope && !atObjectDoor && !(node.type === 'call' && fnByName.has(node.name))) {
+      try {
+        const rc = receiverCallOf(node, scope)
+        if (rc && rc.kind === 'user') node = rc.call
+      } catch { return null }
+    }
     const fn = node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
     return fn && fn.valueless ? fn : null
   }
@@ -15662,7 +15746,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let node = null
     try { node = parseWholeExpression(t) } catch { return false }
     if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || LOG_FNS.has(node.name))) return true
-    if (valuelessCallee(t)) return true
+    if (valuelessCallee(t, scope)) return true
     if (objectsInRun && node && node.type === 'call' && Object.hasOwn(OBJECT_OPS, node.name) && OBJECT_OPS[node.name].returns === 'void') return true
     return isVoidObjectMethodStmt({ header: t, sub: [] }, scope) || voidReceiverCallOf(t, scope) !== null
   }
@@ -15860,8 +15944,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ A CALL TO A USER FUNCTION may be valueless itself (it ends in a loop or a
     // void call): then the branch is too, by the same rule.
     const w = ht[0] && ht[0].kind === 'ident' ? String(ht[0].value) : null
-    if (w && isPunct(ht[1], '(') && isUserFn(w)) {
-      const callNode = parseWholeExpression(ht)
+    // ⭐ ENGINE 145: or a script's method, on its receiver (`self.clr()`), which may end by writing a field: hist-check-206 a
+    let callNode = null
+    if (w && isPunct(ht[1], '(') && isUserFn(w)) callNode = parseWholeExpression(ht)
+    else if (w && !atObjectDoor && ht.some((x, i) => isPunct(ht[i + 1], '(') && x.kind === 'ident' && methodDecls.has(String(x.value).split('.').pop()))) {
+      const rc = receiverCallOf(parseWholeExpression(ht), scope)
+      if (rc && rc.kind === 'user') callNode = rc.call
+    }
+    if (callNode) {
       if (callNode && callNode.type === 'call') {
         tallyPaintLeaf(sink, callNode, scope)
         const lowered = inArm(body, () => lowerExpr(callNode, scope, { multi: true, effect: true }))
@@ -16110,7 +16200,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const markAll = (toks) => { for (const tk of toks || []) { const n = useOf(tk); if (n) valueUse.add(n) } }
       const BLOCK_WORDS = new Set(['if', 'else', 'switch', 'for', 'while'])
       const walk = (list, valueTail) => {
-        const L = list || []
+        // ⭐ ENGINE 145: `title(a), title(b)` on one line are two calls, each on a line of its own (`hist-check-206` d2)
+        const L = !atObjectDoor ? splitStatementCommas(list) : list || []
         const tailFrom = valueTail && L.length ? lastStatementAt(L) : L.length
         // ⛔ (review r1 B1) an `else` / `else if` line CONTINUES the chain its head opened: when
         // the head binds the chain (`y = if …`) or sits in value position, every arm's tail is
@@ -17168,7 +17259,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  was written here and REMOVED: mutation M4 deleted it and every rail stayed
    *  green, because the fold already did its job. ⛔ A line holding a `=>` is a
    *  definition or a `switch` arm and is left whole, as is a line with an empty
-   *  segment (`a, , b`, a trailing comma): not a statement list this reader can
+   *  segment in it (`a, , b`): not a statement list this reader can
    *  name, so it keeps whatever refusal it had. */
   const SEGMENT_OPENERS = new Set(['if', 'else', 'switch', 'for', 'while'])
   const statementCommaParts = (st) => {
@@ -17186,7 +17277,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       else if (depth === 0 && x.value === ',') { parts.push(t.slice(start, k)); start = k + 1 }
     }
     if (!parts.length) return null
-    parts.push(t.slice(start))
+    // ⭐ ENGINE 145: a comma at the end of the line closes its last statement and starts none (`hist-check-206` d3, d4)
+    if (atObjectDoor || start < t.length) parts.push(t.slice(start))
     if (!parts.every((p) => p.length)) return null
     // ⛔ A BLOCK OPENS ONLY IN THE LAST SEGMENT (`pine.js::commaStatementSplit`'s
     // rule): a block beneath `d := switch , e = 1` has no honest owner, so the
@@ -17588,14 +17680,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // …and handing the element to a function that changes a list held in one of its fields (at
     // any depth of its calls): the element is a reference, so that is a write through `x` too.
     // ⭐ IMP-1: a function that only writes the element's FIELDS is served (`fieldWritesServed`).
-    if (forInHandsOn(st.sub, elem, { ...rule, fieldWritesServed: true })) {
+    // ⭐ ENGINE 145: both rules below are about a held list that could BE the walked one. When no list an element
+    // holds, at any depth, has the walked list's type, none can be, and the change is a plain change through a
+    // reference. READ: `hist-check-202` e1 (a list in the item), e2 (a record in it), f1 / f2 (a function, a method).
+    const mayHoldWalked = forInElemHolds(srcTy.elem, tyKey(srcTy))
+    if (mayHoldWalked && forInHandsOn(st.sub, elem, { ...rule, fieldWritesServed: true })) {
       refuse(`the body hands the element \`${elem}\` to a function that may write through it, not yet captured (W6-F1)`)
     }
     // ⛔ (review N1 / N1b r2) …while walking records that hold a list, a change is served ONLY on
     // a list PROVABLY INDEPENDENT of the walked elements; anything else (the element's own lists,
     // an alias in any form, a function result, a field read, a list a record could hold) refuses
     // by name. ONE rule: `forInRule.js::heldListReach`.
-    const held = forInElemHoldsList(srcTy.elem) ? heldListReach(st.sub, elem, { ...rule, stmts, src }) : null
+    const held = mayHoldWalked && forInElemHoldsList(srcTy.elem) ? heldListReach(st.sub, elem, { ...rule, stmts, src }) : null
     if (held) refuse(forInHeldListRefusal(elem, held.via))
     // ⛔ …and a change by anything else to a list that MAY be the walked one under another name
     // (an alias holds the same array): another list of the same type, one this lane cannot
@@ -17604,7 +17700,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // (`var line[] tmp = array.new_line(n)` inside the loop).
     if (!family) {
       const fresh = forInFreshLocals(st.sub)
-      for (const t of forInUnwitnessedTargets(st.sub, rule)) {
+      for (const t of forInUnwitnessedTargets(st.sub, { ...rule, notWalked: (f) => fieldNeverHas(f, tyKey(srcTy)) })) {
         if (t === src || (t !== null && fresh.has(t) && !forInWrites(st.sub, t))) continue
         const ty = t === null ? null : exprType({ type: 'name', name: t, tok: first }, scope)
         if (!ty || tyKey(ty) === tyKey(srcTy)) {
@@ -17619,13 +17715,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // write is refused as what it is, a script TradingView refuses; the same refusal stands, its reason
     // changes. ⛔ Only the shape read (the one-variable form's element); the index of `for [i, x] in a`
     // and a write THROUGH the element (a field) keep the W6-F1 sentence.
-    if (idx === null && elem !== null && forInWrites(st.sub, elem, true)) {
+    // ⭐ ENGINE 145: the element of `for [i, x] in a` is refused by TradingView in the same words (the reading of
+    // `hist-check-202` first held `v := v + i` and `z := P.new(..)`; all three lines were refused).
+    if (elem !== null && forInWrites(st.sub, elem, true)) {
       refuse(`the body assigns the loop variable \`${elem}\`, and TradingView does not compile that ("Variable `
         + `"${elem}" cannot be mutable")`)
     }
-    // ⛔ W6-F1 — a write to the loop variable, or through it (a field of the element).
-    for (const v of [elem, idx]) {
-      if (v !== null && forInWrites(st.sub, v)) refuse(`the body writes the loop variable \`${v}\` or through it, not yet captured (W6-F1)`)
+    // ⛔ W6-F1 — a write to the index. ⭐ ENGINE 145: a write to a FIELD of the element changes the record the list
+    // holds, which is what the element is (`hist-check-202` a1, a2, c1, g1, h1: seen by the next loop, by another list
+    // holding it, with an index, in a branch, and by a loop inside the loop).
+    if (idx !== null && forInWrites(st.sub, idx)) refuse(`the body writes the loop variable \`${idx}\`, not yet captured (W6-F1)`)
+    if (elem !== null && !(srcTy.elem && srcTy.elem.kind === 'udt') && forInWrites(st.sub, elem)) {
+      refuse(`the body writes through the loop variable \`${elem}\`, not yet captured (W6-F1)`)
     }
     lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'array.get', size: 'array.size' })
   }
@@ -17774,6 +17875,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           } else if (m && COLLECTION_MUTATORS.has(m.method) && !FOR_IN_LIVE_WITNESSED_RUNTIME.has(m.method) && !rule.isDefined(m.method)) {
             target = m.recv
           }
+          // ⭐ ENGINE 145: a list that is a record's field (`dr.lines.concat(..)`) has the type its record writes down,
+          // in a called function too (`hist-check-216` h)
+          const dotted = target ? target.lastIndexOf('.') : -1
+          if (dotted > 0 && inFn && rule.notWalked && rule.notWalked(target.slice(dotted + 1))) target = undefined
           if (target !== undefined) out.add(inFn ? null : target)
           const fn = rule.fnDefs.has(v) ? v : (m && rule.fnDefs.has(m.method) ? m.method : null)
           if (fn && !seen.has(fn)) { seen.add(fn); scanList(rule.fnDefs.get(fn).body, true) }
@@ -17866,6 +17971,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!fty) return true
       if (fty.kind === 'array' || fty.kind === 'matrix' || fty.kind === 'map') return true
       return forInElemHoldsList(fty, seen)
+    })
+  }
+  /** Can a value of type `ty` hold, at any depth, a value whose type is `key` (`tyKey`)? A field this lane cannot
+   *  type counts as yes. */
+  const forInElemHolds = (ty, key, seen = new Set()) => {
+    if (!ty) return true
+    if (tyKey(ty) === key) return true
+    if (ty.kind === 'array' || ty.kind === 'matrix' || ty.kind === 'map') return forInElemHolds(ty.elem, key, seen)
+    if (ty.kind !== 'udt' || seen.has(ty.name)) return false
+    seen.add(ty.name)
+    const rec = udtTypes.get(ty.name)
+    // (`polyline` and `chart.point` are words this lane keeps no descriptor for: neither holds a list of records)
+    const plain = (w) => /^(polyline|chart\.point)$/.test(String(w))
+    return !rec || rec.fields.some((f) => !plain(f.type) && !(f.typeArgs && f.typeArgs.length && f.typeArgs.every(plain))
+      && forInElemHolds(tyOfTypeWord(f.type, f.typeArgs, { udtTypes, enums: enumDecls }), key, seen))
+  }
+  /** Is `field` a field some record of this script has, and is it never a value of the type `key` (`tyKey`)? */
+  const fieldNeverHas = (field, key) => {
+    const all = [...udtTypes.values()].flatMap((r) => r.fields.filter((f) => f.name === field))
+    return !atObjectDoor && all.length > 0 && all.every((f) => {
+      const ty = tyOfTypeWord(f.type, f.typeArgs, { udtTypes, enums: enumDecls })
+      return !!ty && tyKey(ty) !== key
     })
   }
   /** Does the user function `fn` (or any user function it calls) write a FIELD (`p.f := …`) or
@@ -18585,14 +18712,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const slotsOut = nameToks.map((nt) => scope.declare(nt.value, newSlot(nt.value, false)))
         // ⭐ U-LOOP — `[a, b] = f(…)` over a function that hands back its own slots (`[top, btm]`): each name
         // holds what that slot holds, so a COLLECTION keeps its type through the destructuring (the values
-        // ARE those slots' values; a collection is the same object). Nothing else is typed: ⛔ a record (a user
-        // type) element stays as it was, because what a record reads is the object lane's ground.
+        // ARE those slots' values; a collection is the same object). ⭐ ENGINE 145: and so does a RECORD (a user
+        // type), which is the same object too. READ: `hist-check-205` b1..b4.
         if (!atObjectDoor && lowered && lowered.kind === EXPR.CALL) {
           const res = functions[lowered.fn] ? functions[lowered.fn].result : null
           if (res && res.kind === EXPR.TUPLE && Array.isArray(res.elements) && res.elements.length === slotsOut.length) {
+            let told = null             // the types the function's own lines say, asked once, where its slots do not
             res.elements.forEach((el, k) => {
-              const ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
-              if (ty && isCollectionTy(ty)) setSlotTy(slotsOut[k], plainTy(ty))
+              let ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
+              if (!ty) { told = told || partTysOf(rhs, slotsOut.length, scope); ty = told[k] === NA_TY ? null : told[k] }
+              if (ty && (isCollectionTy(ty) || ty.kind === 'udt')) setSlotTy(slotsOut[k], plainTy(ty))
             })
           }
         }
@@ -19358,7 +19487,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (rslot !== null && rslot !== undefined
               && untypedParamArrayCall(rslot, parseWholeExpression(toks))) {
             out.push(arrayStmt(methodFormCall(parseWholeExpression(toks),
-              () => 'array', (m) => definedNames.has(m)).node, scope))
+              () => 'array', hidesMember).node, scope))
             continue
           }
           if (rslot !== null && slotIsCollection(rslot)) {
@@ -19803,7 +19932,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // argument is a fixed text (`frameConsts`), the arm that text selects is
         // the body's value and no other arm is lowered — Pine's own rule for a
         // `simple string`: the value is fixed for the call site, so the arm is.
-        const sw = lastWord === 'switch' ? simpleSwitchShape(lines[lines.length - 1], fnScope, toks, arrow) : null
+        const shaped = lastWord === 'switch' ? simpleSwitchShape(lines[lines.length - 1], fnScope, toks, arrow) : null
+        const sw = shaped && !(frameSeries !== null && frameSeries.has(shaped.slot)) ? shaped : null
         const swText = sw && frameConsts && typeof frameConsts.get(sw.slot) === 'string' ? frameConsts.get(sw.slot) : null
         if (sw && swText !== null) {
           body = lowerStmts(lines.slice(0, -1), fnScope)
@@ -19836,7 +19966,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // on a line of its own, the result is discarded and nothing is lost.
           body = lowerStmts(lines, fnScope, false, !atObjectDoor)
           record.valueless = true
-          const helper = atObjectDoor ? null : valuelessCallee(lines[lines.length - 1].header || [])
+          const helper = atObjectDoor ? null : valuelessCallee(lines[lines.length - 1].header || [], fnScope)
           record.valuelessEnd = endsInLoop(lines) ? null : helper ? helper.valuelessEnd
             : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing' : lastWord)
           result = naValue()
@@ -19929,7 +20059,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             const voidEnd = !atObjectDoor && walrus <= 0 && eq <= 0 ? voidReceiverCallOf(lt, fnScope) : null
             // ⭐ (2026-12-23) and one that ends in a call of a script function that returns nothing itself (`two(k)` whose
             // last line is `cut(-k)`, three-linear-regression-channels): the same rule, one call further out
-            const helper = voidEnd === null && !atObjectDoor ? valuelessCallee(lt) : null
+            const helper = voidEnd === null && !atObjectDoor ? valuelessCallee(lt, fnScope) : null
             if (voidEnd !== null || helper) {
               body = body.concat(lowerStmts([last], fnScope, false, true))
               record.valueless = true
@@ -20269,8 +20399,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  @returns {boolean} true = read per bar; false = the caller's refusal stands; throws the DY1 refusal */
   const seriesParamOf = (node, p, arg, q, blocked, err, scope) => {
     if (atObjectDoor || inRequestValue) return false
-    if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') return false
-    if (err.condParam === true || err.simpleSwitch === true) return false
+    // ⭐ ENGINE 145: a text that selects a `switch` arm may change every bar too; the copy then runs the `switch`
+    // as any other block with a value (`simpleSwitchShape` below). READ: `hist-check-205` d1..d4.
+    if (!(err && err.simpleSwitch === true)) {
+      if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') return false
+      if (err.condParam === true) return false
+    }
     if (q === 'simple' || q === 'const') return false
     if (typeof blocked === 'string') {
       const bs = scope ? scope.lookup(blocked) : null

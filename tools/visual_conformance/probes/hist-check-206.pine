@@ -1,0 +1,72 @@
+//@version=6
+indicator("Hist Check 206", overlay = false)
+// a: a branch ending in a method that ends by writing a field
+type S
+    int n = 0
+    bool on = true
+method clr(S self) =>
+    self.n += 1
+    self.on := false
+method go(S self, bool e) =>
+    if not e
+        self.clr()
+    else
+        if close > open
+            self.n += 10
+        self.on := true
+var S s = S.new()
+s.go(close > close[1])
+plot(s.n, "a1 count", display = display.data_window)
+plot(s.on ? 1 : 0, "a2 on", display = display.data_window)
+// c: records handed back in a tuple, from a branch, a helper and a method
+sl(int a, float p, array<chart.point> pts) =>
+    if pts.size() > 2 and close > open
+        int mid = pts.size() - 2
+        chart.point t = pts.get(mid)
+        float x = t.index - a
+        [t, x]
+    else
+        [pts.first(), -(pts.last().price - pts.first().price)]
+f(int a, float p) =>
+    array<chart.point> pts = array.from(chart.point.from_index(a, p), chart.point.from_index(a + 1, p + 1), chart.point.from_index(a + 2, p + 3))
+    [t, w] = sl(a, p, pts)
+    int back = t.index - a
+    back * 1000 + t.price + w / 10
+plot(f(bar_index, close), "c1 tuple of a branch", display = display.data_window)
+type Q
+    int k = 0
+two(array<chart.point> p) => [p.first(), p.last()]
+three(array<chart.point> p) =>
+    two(p)
+method ends(Q q, array<chart.point> p) =>
+    q.k += 1
+    three(p)
+var Q q = Q.new()
+g(int a, float p) =>
+    array<chart.point> pts = array.from(chart.point.from_index(a, p), chart.point.from_index(a + 1, p + 1))
+    [x, y] = q.ends(pts)
+    [y, x]
+[u, w] = g(bar_index, close)
+plot(u.price * 2 - w.price, "c2 handed on", display = display.data_window)
+plot(u.index - w.index + q.k * 10, "c3 handed on", display = display.data_window)
+// d: several calls on one line, and a comma at the end of a line
+var array<string> t = array.new<string>()
+title(bool on, string x) =>
+    if on
+        t.push(x), t.push("k")
+if bar_index % 3 == 0
+    title(true, "a"),
+    title(close > open, "bb")
+    if close > close[1]
+        title(true, "c")
+    else 
+        title(true, "dd"), title(close > open  , "e"  ), 
+        title(false, "f"), title(true,  "ggg")
+while t.size() > 40
+    t.shift()
+plot(t.size(), "d1 size", display = display.data_window)
+plot(str.length(t.join("")), "d2 length", display = display.data_window)
+int v = 0
+v += 1, v *= 2,
+v += close > open ? 1 : 0
+plot(v, "d3 trailing comma", display = display.data_window)

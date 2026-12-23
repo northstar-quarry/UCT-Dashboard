@@ -1,0 +1,103 @@
+//@version=6
+indicator("Hist Check 205", overlay = true, max_labels_count = 60)
+type R
+    string kind
+    float v
+    label lb
+type piv
+    float now = na
+    int at = na
+    float before = na
+// a: a plain function named like a member
+var table t = table.new(position.top_right, 3, 3)
+cell(int c, int r, string s, color bg) =>
+    t.cell(c, r, s, bgcolor = bg)
+size(float x) =>
+    x * 2
+push(float x) =>
+    x + 1
+var array<float> xs = array.new<float>()
+if close > open
+    xs.push(close)
+if xs.size() > 9
+    xs.shift()
+if barstate.islast
+    cell(0, 0, "a", color.red)
+    cell(1, 1, "b", color.blue)
+plot(xs.size(), "a1 the member", display = display.data_window)
+plot(size(close), "a2 the function", display = display.data_window)
+plot(push(xs.size()), "a3 both", display = display.data_window)
+// b: records handed back in a tuple
+turn(float src, bool up) =>
+    var piv p = piv.new(na, na, na)
+    bool hit = up ? src > nz(src[1]) and src > nz(src[2]) : src < nz(src[1]) and src < nz(src[2])
+    if hit
+        p := piv.new(src, bar_index, p.now)
+    [p, hit]
+[hi, isHi] = turn(high, true)
+[lo, isLo] = turn(low, false)
+plot(hi.at > lo.at ? 1 : 0, "b1 which is later", display = display.data_window)
+plot(nz(hi.now) - nz(lo.now), "b2 their values", display = display.data_window)
+plot(nz(hi.before) + nz(lo.before), "b3 the ones before", display = display.data_window)
+if isHi and not isLo
+    hi.now := hi.now + 0.5
+plot(nz(hi.now), "b4 written after", display = display.data_window)
+// c: a method ending in a drawing, handed on
+method draw(R r) =>
+    if na(r.lb)
+        r.lb := label.new(bar_index, high, r.kind)
+    r.lb.set_text(r.kind + str.tostring(r.v))
+    r.lb.set_x(bar_index)
+method build(R r) =>
+    r.v += 1
+    r.draw()
+again(R r) =>
+    r.build()
+var array<R> rs = array.from(R.new("A", 1.0), R.new("B", 2.0), R.new("C", 3.0))
+if bar_index % 3 == 0
+    again(rs.get(0))
+    rs.get(1).build()
+for r in rs
+    if bar_index % 5 == 0
+        r.build()
+plot(rs.get(0).v + rs.get(1).v * 100 + rs.get(2).v * 10000, "c1 how often", display = display.data_window)
+// d: a text of the bar selects the arm
+pick(string k, int n) =>
+    switch k
+        "A" => high[n]
+        "B" => ta.sma(low, 4)
+        => close[n]
+s1 = 0.0
+for r in rs
+    s1 += r.kind == "A" ? 1 : 0
+plot(s1, "d0", display = display.data_window)
+string now = close > open ? "A" : close < open[1] ? "B" : "C"
+plot(pick(now, 0), "d1 an arm by the bar", display = display.data_window)
+plot(pick(now, 2), "d2 with a past", display = display.data_window)
+plot(pick("B", 1), "d3 fixed", display = display.data_window)
+two(string k) =>
+    switch k
+        "A" => high
+        "B" => low
+s2 = 0.0
+for i = 0 to 2
+    R r = rs.get(i)
+    s2 += nz(two(r.kind), 7)
+plot(s2, "d4 in a loop", display = display.data_window)
+// e: a helper that changes a list of the item
+type D
+    array<float> v
+    int n
+track(D d) =>
+    d.v.push(close)
+    if d.v.size() > 4
+        d.v.shift()
+    d.n += 1
+var array<D> ds = array.from(D.new(array.new<float>(), 0), D.new(array.from(1.0, 2.0), 5))
+for d in ds
+    if d.n % 3 != 1 or close > open
+        track(d)
+    else
+        d.n += 1
+plot(ds.get(0).v.sum() + ds.get(1).v.sum() * 2, "e1 the lists", display = display.data_window)
+plot(ds.get(0).n + ds.get(1).n * 1000, "e2 the counts", display = display.data_window)
