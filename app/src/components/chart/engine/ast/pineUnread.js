@@ -35,6 +35,8 @@ const baseOf = (t) => String(t.value).split('.')[0]
 /** A one-line binding whose removal could change nothing but the name it binds: `{ name, reads }`, else null. */
 function droppable(st) {
   const toks = st.header || []
+  // ⛔ a `varip` is not measured: it stays
+  if (toks.length && toks[0].value === 'varip') return null
   if ((st.sub && st.sub.length) || !toks.length || toks[0].kind !== 'ident' || BLOCK_WORDS.has(toks[0].value)) return null
   let depth = 0
   let op = -1
@@ -83,21 +85,28 @@ export function withoutUnread(stmts, version) {
   const found = new Map()            // statement -> { name, reads }
   const alive = new Set()
   const given = namesGiven(stmts)
-  // `keepLast`: the list's last line is its value (a function's body, or any block inside one)
-  const walk = (list, keepLast) => {
+  const enums = new Set(stmts.filter((st) => st.header && st.header[0] && st.header[0].value === 'enum' && st.header[1]).map((st) => String(st.header[1].value)))
+  // `keepLast`: the list's last line is its value (a function's body, or any block inside one).
+  // `own`: inside a function, the names that function gives
+  const walk = (list, keepLast, own) => {
     list.forEach((st, i) => {
       let d = keepLast && i === list.length - 1 ? null : droppable(st)
       // ⛔ nor does a write to a name no line gives (`x := 1` alone)
       if (d && !d.declares && !given.has(d.name)) d = null
+      // ⛔ nor a function's write to a name of the script's (`g := x` in `f(x) =>`), nor an enum's member given to another
+      // type (`float m = E.a`): a line that reads an enum stays, and its types are checked
+      if (d && !d.declares && own && !own.has(d.name)) d = null
+      if (d && d.reads.some((r) => enums.has(r))) d = null
       if (d) found.set(st, d)
       else for (const t of st.header || []) if (t.kind === 'ident') alive.add(baseOf(t))
       if (st.sub && st.sub.length) {
         const w = st.header && st.header[0] ? st.header[0].value : null
-        walk(st.sub, keepLast || !(w === 'if' || w === 'else'))
+        const fn = !own && (st.header || []).some((t) => isP(t, '=>'))
+        walk(st.sub, keepLast || !(w === 'if' || w === 'else'), fn ? namesGiven([st]) : own)
       }
     })
   }
-  walk(stmts, false)
+  walk(stmts, false, null)
   if (!found.size) return stmts
   for (let grew = true; grew;) {
     grew = false

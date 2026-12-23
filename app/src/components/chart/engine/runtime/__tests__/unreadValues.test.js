@@ -62,6 +62,20 @@ describe('a value nothing reads is never computed', () => {
     expect(kept('x += 1\nplot(close)')).toHaveLength(2)
     expect(build('x := close\nplot(close)', 6).refusal.guard).toBe('runtime:unbound')
   })
+  it('a function writing a name of the script stays and is refused; writing its own is dropped', () => {
+    const f = (first) => `var g = 0.0\nf(x) =>\n    ${first}\n    x\nplot(f(close))`
+    expect(kept(f('g := x'))).toContain('g := x')
+    expect(build(f('g := x'), 6).ok).toBe(false)
+    expect(kept(f('h = x\n    h := x + 1'))).not.toContain('h := x + 1')
+  })
+  it('an enum member given to another type stays, and is refused', () => {
+    const src = 'enum E\n    a\n    b\nfloat m = E.a\nplot(close)'
+    expect(kept(src)).toContain('float m = E.a')
+    expect(build(src, 6).ok).toBe(false)
+  })
+  it('a `varip` is not measured: it stays', () => {
+    expect(kept('varip u = close\nvar w = close\nplot(close)')).toEqual(['varip u = close', 'plot ( close )'])
+  })
   it('a value that only reads itself is not read', () => {
     expect(kept('var float s = 0.0\ns := s + close\ns += 1\nplot(close)')).toEqual(['plot ( close )'])
   })
