@@ -97,6 +97,13 @@
      4.05:1 on Midnight Navy's hover; #e87878 (same hue, lightness lifted) reads 4.61:1 worst
      (Nord --bg-hover). --loss itself is untouched: it also colours chart candles. */
   --danger-ink: #e87878; /* 4.61:1 worst across dark + the 12 dark catalog themes */
+  /* --error / --error-ink: the ERROR colour (a failed save, an invalid field, a destructive button), split from the
+     DOWN colour (--loss / --danger-ink) so the member's up/down pick never repaints an error: with "Red up / green
+     down" a down move is green, an error is still red (styles/upDownPalettes.test.js). Literals on purpose: a
+     `var(--loss)` here would follow the palette, which is the bug this split removes. Same values as the default
+     --loss / --danger-ink, so nothing changes for a member on green/red. */
+  --error: #df4646;
+  --error-ink: #e87878;
   --success-ink: var(--gain); /* dark: 5.20:1 worst, already clears 4.5:1 */
   --field-edge: #6a6f7c; /* dark: 3.28:1 worst vs bg/bg-surface/bg-elevated */
   /* --on-loss / --on-gain: TEXT drawn ON a --loss / --gain FILL (a BULL/BEAR badge). The fill
@@ -141,7 +148,7 @@
   --text-dim: var(--text-muted);
   --text-faint: var(--text-muted);
   --color-text: var(--text);
-  --color-danger: var(--loss);
+  --color-danger: var(--error);
   --color-warning: var(--warn);
   --color-success: var(--gain);
   --bg-base: var(--bg);
@@ -848,6 +855,8 @@
      bg-elevated (bg and bg-elevated are both #ffffff in this theme). */
   --danger-ink: var(--loss);
   --success-ink: #1a703f;
+  --error: #b12f2f;
+  --error-ink: #b12f2f;
   --field-edge: #7e8790;
   --on-loss: #ffffff;
   --on-gain: #ffffff;
@@ -1158,8 +1167,8 @@ body {
    The candle hues are the "Blue / Orange" chart theme's own (chartThemes.js), so a member who also picks that chart
    theme sees one pair everywhere. The TEXT inks are lifted a step: every one clears 4.5:1 on --bg, --bg-surface,
    --bg-elevated, --bg-hover and the Signature card in every dark theme, and on the light family's surfaces
-   (styles/upDownPalettes.test.js). ⛔ --loss is also the error colour (--color-danger), so errors read orange here:
-   still the warning hue, never green (which is why "red up / green down" is not offered). */
+   (styles/upDownPalettes.test.js). Errors do NOT follow: --color-danger reads --error / --error-ink (the :root block),
+   which no palette touches, so an error is red under every pick, "Red up / green down" included. */
 :root[data-updown="blue-orange"] {
   --gain: #2f9bff;
   --gain-bg: #2f9bff15;
@@ -1181,6 +1190,33 @@ body {
   --loss-border: #a3510038;
   --success-ink: #1a56b0;
   --danger-ink: #9a4c00;
+  --on-gain: #ffffff;
+  --on-loss: #ffffff;
+}
+
+/* Red up / green down (mainland China, Japan, Korea, Taiwan): the default pair swapped, the same hexes, so each ink
+   keeps the contrast it already proved as the other ink. */
+:root[data-updown="red-green"] {
+  --gain: #df4646;
+  --gain-bg: #df464615;
+  --gain-border: #df464635;
+  --loss: #2faf68;
+  --loss-bg: #2faf6815;
+  --loss-border: #2faf6835;
+  --success-ink: #e87878;
+  --danger-ink: #2faf68;
+  --on-gain: #000000;
+  --on-loss: #000000;
+}
+:root[data-updown="red-green"][data-theme="light"] {
+  --gain: #b12f2f;
+  --gain-bg: #b12f2f14;
+  --gain-border: #b12f2f38;
+  --loss: #1c7a45;
+  --loss-bg: #1c7a4514;
+  --loss-border: #1c7a4538;
+  --success-ink: #b12f2f;
+  --danger-ink: #1a703f;
   --on-gain: #ffffff;
   --on-loss: #ffffff;
 }
