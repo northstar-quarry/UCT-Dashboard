@@ -61,6 +61,7 @@ import {
 // contract and `budget.test.js` proves it from a graph whose ENTRY is that file.
 import { assertBudget, REFUSALS as BUDGET_REFUSALS } from './budget.js'
 import { TRADINGVIEW_CLOSURES_FROM, TRADINGVIEW_UNAPPLIED_CLOSURES } from '../../../../lib/marketClock/tradingViewSession.js'
+import { isRequestLongPeriod, longPeriodBucket, requestedBarMoments } from '../requestPeriods.js'
 // ⭐⭐ Q-CLOSURE — the NYSE's full closures and the dataset's horizon (`sessionKeying`'s S2), read off the one calendar
 import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
 import { EXACT_CMP, PINE_CMP, compareRange, compareNarrow, pineGt, pineLt, pineLe } from '../pineCompare.js'
@@ -782,7 +783,8 @@ export function tfBucket(iso, code) {
   if (code === 'W') return isoWeekKey(iso)
   // ⭐ C47 — the calendar quarter: months 1–3, 4–6, 7–9, 10–12 (see
   // `TF_LIVE_RESAMPLABLE` for the two captures that witness it).
-  if (code === '3M') return `${iso.slice(0, 4)}-Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}`
+  // ⭐⭐⭐ ENGINE 138 — with the half, the year, 4 / 5 / 10 sessions and the fortnight a request may name (`requestPeriods.js`)
+  if (isRequestLongPeriod(code)) return longPeriodBucket(iso, code)
   return iso.slice(0, 7)                             // YYYY-MM
 }
 
@@ -10984,8 +10986,8 @@ export function tfLiveReads(isos, code, at) {
  *  ⛔ NOTHING HERE IS A SECOND RULE: every decision is a call into a function the host lane
  *  draws with. `opts`: `tf`, `newestBarIsForming`, `historyFromListing`, `chartClockSink`
  *  (receives each withheld code and its sentence).
- *  @returns {{runBars: object[], index: number[], withheld: Float64Array}} */
-export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, opts = {} }) {
+ *  @returns {{runBars: object[], index: number[], withheld: Float64Array, moments?: {open: Float64Array, close: Float64Array}}} */
+export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, gapsOn = false, moments = false, opts = {} }) {
   const n = Array.isArray(chartBars) ? chartBars.length : 0
   const src = Array.isArray(srcBars) ? srcBars : []
   let runBars = src
@@ -11036,7 +11038,16 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   ].filter(Boolean)
   const withheld = new Float64Array(n)
   for (const m of masks) for (let i = 0; i < n; i++) if (m[i]) withheld[i] = 1
-  return { runBars, index, withheld }
+  // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` (`hist-check-74`, 692 of 692 bars): a value stands only on the chart bar where it
+  // is new, the period's last one with look-ahead off and its first with it on; every other bar is `na`. ⛔ The newest bar
+  // of a chart still moving is not in the capture, so it is withheld.
+  if (gapsOn) {
+    for (let i = n - 1; i > 0; i--) if (index[i] === index[i - 1]) index[i] = -1
+    if (n && !(opts && opts.newestBarIsForming === false)) withheld[n - 1] = 1
+  }
+  // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of each requested bar, where the request reads them (`requestedBarMoments`)
+  const when = moments ? requestedBarMoments(code !== null ? runBars.map((b) => b.t) : barDays(runBars), code === null ? 'D' : code) : null
+  return { runBars, index, withheld, ...(when ? { moments: when } : {}) }
 }
 
 /** Withhold (`NaN`) the bars `symAlignmentMask` names — see there. A COPY: the

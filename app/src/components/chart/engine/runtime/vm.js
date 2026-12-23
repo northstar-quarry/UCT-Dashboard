@@ -25,7 +25,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
@@ -169,7 +169,8 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  weekly read it lagged the bar that closes the week.
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
-/** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order). */
+/** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
+ *  two moments of a requested bar (engine 138: `REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
 const _bareFields = new WeakMap()
 let _bareFieldPickOff = false
@@ -191,7 +192,7 @@ export function bareFieldsOf(program, entry, results) {
   if (pc >= 0 && Number.isInteger(results) && results >= 1) {
     const reads = []
     while (pc < max && at(pc, 0) === OP.READ_SERIES) { reads.push(at(pc, 1)); pc += 1 }
-    let ok = reads.length === results && reads.every((s) => s >= 0 && s < REQUEST_SERIES_KEYS.length)
+    let ok = reads.length === results && reads.every((s) => s >= 0 && s < REQUEST_SERIES_NAMES.length)
     for (let k = results - 1; ok && k >= 0; k -= 1) {
       ok = pc < max && at(pc, 0) === OP.EMIT && at(pc, 1) === k
       pc += 1
@@ -212,6 +213,8 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     : otherBars
   const bars = supply.runBars
   const n = bars.length
+  // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
+  const moments = supply.moments ? [supply.moments.open, supply.moments.close] : null
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -229,11 +232,12 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     const out = []
     for (let k = 0; k < results; k += 1) {
       const key = REQUEST_SERIES_KEYS[fields[k]]
+      const at = key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
       const col = new Float64Array(ctx.bars).fill(NaN)
       for (let i = 0; i < ctx.bars; i += 1) {
         const j = supply.index[i]
         if (j >= 0 && j < n) {
-          const v = +bars[j][key]
+          const v = at ? at[j] : +bars[j][key]
           col[i] = Number.isFinite(v) ? v : NaN
         }
       }
@@ -244,10 +248,11 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
   const sub = execute(program, {
     bars: n,
-    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v')],
+    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [])],
     columns: ctx.columns,
     confirmed: true,
-    barTimes: bars.map((b) => b.t),
+    // (a clock field reads the moment the requested bar opens: `dayofweek` of a week is its first session's)
+    barTimes: moments ? Array.from(moments[0], (ms) => ms / 1000) : bars.map((b) => b.t),
     requestBars: plain ? ctx.requestBars : undefined,
   }, undefined, {
     entry: site.entry, budget, requested, requestCache, requestDepth, now,

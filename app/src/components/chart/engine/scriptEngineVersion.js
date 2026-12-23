@@ -734,6 +734,14 @@
  *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
  *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
  *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
+/** 138 = (pine/requests-look-ahead) RUNTIME LANE: WHICH BARS A REQUEST READS, on six readings of 2026-12-22 (`hist-check-60`, `-61` on
+ *  RDDT and SPY, `-62`, `-74`, `-75`). (A) The timeframe may be any text settled before the first bar: a parameter each call fixes, lines
+ *  that choose it (`if` / `switch`), a field of a settings object, joined text, `timeframe.from_seconds`; look-ahead with it. What is not
+ *  one text is refused by its own reason. (B) On a daily chart "3M", "6M", "12M" and "4D", "5D", "10D", "2W" are read (`requestPeriods.js`:
+ *  calendar periods; sessions, and weeks from the first Monday, counted from each January). (C) `time` and `time_close` of a requested bar;
+ *  `gaps = barmerge.gaps_on`; `calc_bars_count` of a period above the chart's own. (D) A name declared in a block ends with the block. Still
+ *  refused by name: other lengths, `time` of the long periods, gaps and `calc_bars_count` at or below the chart's own period. Rails:
+ *  runtime/__tests__/{requestPeriodCaptures,requestSettledNames,requestSettledFunctions,blockNames}.test.js. */
 /** 139 = (pine/clock-and-records) SESSION CLOCKS, THE PAST OF A RECORD'S FIELD, AND WHAT A DRAWING PRINTS FROM A CALL IN A BLOCK, on eighteen
  *  readings of 2026-12-22/23 (`hist-check-51` ... `-76`, docs/pine/evidence/2026-12-23-clock-and-records/EVIDENCE.md). (A) `time` and
  *  `time_close` with any number of minutes, a window, several windows, days, a zone that keeps daylight saving, `session.regular` /

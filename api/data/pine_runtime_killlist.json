@@ -20,7 +20,8 @@
     "engine 92 follow-up (2026-11-21, coordinator pre-approval): the engine-92 snapshot regen's reach rails name 11 probe sources, killed by source hash (REACH stop: vw-bi-asin, vw-bt-toradians, vw-cf-const-fold, vw-lastbar-forming; admit:request-other: vw-req-w-closure-day; DRAW-1: the six vw-tf-* table probes). All 11 are UCT probes; no member-side source (census or production library store) carries their shas. KEPT, on standing evidence (coordinator ruling B1): htf-candle-footprint-cartel-console, whose named captures now read MATCH on the runtime-on lane by the v1 objects grade while the field-by-field grade DIVERGEs (a label 2.66 off); its entry declares evidence.standing = objectsV2 (rail: _kill_standing_holds). rs-rating-fred6724's four named runtime-on differences no longer DIVERGE at engine 92 and are removed from SERVED_BY_OWN_SHA (ruling B2); the rail now holds every runtime-on DIVERGE of the allowlisted sha to be named.",
     "Lifted (2026-12-18, owner ruling in session): volatility-coil-edge-bullbyte. Both RDDT captures grade MATCH runtime-on at engine 115 (all 5 items, the Signal Bar BG paint it was killed for included). Its liftWhen also named the SPY capture, whose run is withheld by name (runtime:history-start) and draws nothing, so it grades INCONCLUSIVE and can never read MATCH; the owner lifted it on the two RDDT captures.",
     "Lifted (engine 133, 2026-12-22, on its own liftWhen): momentum-based-zigzag. A call in a v5 arm keeps a history of its own runs (docs/pine/evidence/2026-12-22-history-per-run), its 25 labels are drawn, and momentum-based-zigzag-rddt-1d-2026-11-14 re-grades MATCH runtime-on. vw-fn-global-window-v5 (our probe): a global read inside a function that skips bars is the value at the call, and both its captures re-grade MATCH runtime-on; production stays INCONCLUSIVE, the host lane refusing it by name, so members see the run.",
-    "Lifted (engine 135, 2026-12-23, on its own liftWhen): vw-w3-str-repeat-length, whose table the run now draws (a text joined in a loop), re-grades MATCH runtime-on. vw-format-percent: the run prints `format.percent`, and its capture re-grades MATCH runtime-on. Killed (engine 135): vw-w4-arm-runs and vw-request-htf-forming, two UCT probes the run now draws, each differing only on bars still forming when its capture was taken."
+    "Lifted (engine 135, 2026-12-23, on its own liftWhen): vw-w3-str-repeat-length, whose table the run now draws (a text joined in a loop), re-grades MATCH runtime-on. vw-format-percent: the run prints `format.percent`, and its capture re-grades MATCH runtime-on. Killed (engine 135): vw-w4-arm-runs and vw-request-htf-forming, two UCT probes the run now draws, each differing only on bars still forming when its capture was taken.",
+    "Killed (engine 138, 2026-12-23): mtf-key-levels-support-and-resistance, which the run now draws (its look-ahead requests of a day, a week, a month and a year). Both captures agree on every plotted value and on the count, texts and colours of its lines, labels and table; the one difference is the colour of the newest bar, chosen by the calendar day of `timenow`: the captures were taken on a Saturday, and the engine answers `timenow` with the newest bar's time."
   ],
   "scripts": [
     {
@@ -635,6 +636,20 @@
       },
       "liftWhen": "the forming-period reads graded against a capture whose own bars and requested bars were read at one moment, MATCH runtime-on",
       "addedBy": "engine 135 (2026-12-23): the REACH stop rule and the admit:request-other rule, drawn by the runtime lane under admission"
+    },
+    {
+      "slug": "mtf-key-levels-support-and-resistance",
+      "sha256": "efede30e465ae8830025a864dbbe228722d1fd4548916f1abdcc83413edd0ea5",
+      "source": "corpus/committed/mtf-key-levels-support-and-resistance__29f470a089.pine",
+      "reason": "the D-VWAP plot is coloured only on a bar of today's date (`timenow`); on a chart opened on a day without a session TradingView leaves the newest bar uncoloured and the engine colours it, because it answers `timenow` with the newest bar's time (RDDT and SPY daily)",
+      "evidence": {
+        "capture": "mtf-key-levels-support-and-resistance-rddt-1d-2026-11-14",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on the newest bar's colour only, 4 of 5 items agree; the host lane INCONCLUSIVE"
+      },
+      "liftWhen": "`timenow` answered with the moment of the reading, then a runtime-on re-grade to MATCH on both captures",
+      "addedBy": "engine 138 (2026-12-23): the DRAW-1 and admit:request-other rules, drawn by the runtime lane under admission"
     }
   ]
 }
