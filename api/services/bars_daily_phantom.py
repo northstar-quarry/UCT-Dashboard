@@ -150,10 +150,9 @@ def flat(row: tuple) -> bool:
 
 
 def _equals(a: Dict[str, tuple], row: tuple) -> frozenset:
-    """The tickers of grouped answer `a` whose bar equals the stored row (daily_tail_proof.same_bar)."""
+    """The tickers of grouped answer `a` whose bar equals the stored row (daily_tail_proof.same_bars)."""
     from api.services import daily_tail_proof as dtp
-    y = dict(zip("ohlcv", row[1:6]))
-    return frozenset(t for t, b in a.items() if dtp.same_bar(b, y))
+    return frozenset(dtp.same_bars(a, dict(zip("ohlcv", row[1:6]))))
 
 
 def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]], stored: Callable[[int], Dict[str, tuple]],
