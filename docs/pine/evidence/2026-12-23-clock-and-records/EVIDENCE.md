@@ -45,5 +45,16 @@ Rule 12 was already followed by the bar-by-bar engine and by neither the fast on
 - `bars_back` below zero (a bar still to come): read on `-51` c2 to c4, not served.
 - `time("W", window)`; `time("W")` and `time_close("W")` below a day where the first session's opening is not settled (`-51` b12, `-72` t13).
 - `bars_back` on the first bars of an intraday chart: TradingView knows the bars before the first one it loaded, and we do not (`-51` c1, `-72` t14, t15).
-- 2, 3 and 5 days, 2 and 3 weeks and 24 months in `timeframe.change`.
+- 2, 3 and 5 days, 2 and 3 weeks and 24 months, in `time`, `time_close` and `timeframe.change`. The rule is known, see below; not served yet.
+- `"1H"` and `"4H"`: TradingView stops the script itself, *Cannot parse resolution '1H'* (`-78`, an error and no reading). An hour is `"60"`.
 - In a block, the past of a field that the same top-level statement writes.
+
+## Periods of several days, weeks and months (`-77`, RDDT 1D and 15, 1,974 bars, 0 against the rule)
+
+For whoever builds them. They are not counted from the first bar of the chart.
+
+- **`"nD"`** groups the exchange's own trading days, counted from the first one of the calendar YEAR (holidays skipped), and starts again each January.
+- **`"nW"`** groups weeks counted from the year's first MONDAY. The days before it belong to the last week of the year before.
+- **`"nM"`** groups calendar months from January.
+- `time` answers the opening of the period's first trading day, also when that day is older than the symbol. A window of times is about the hours of
+  one day and leaves the grouping alone.

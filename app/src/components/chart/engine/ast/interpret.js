@@ -7710,6 +7710,11 @@ export const SESSION_CLOCK_LEAVES = Object.freeze(['time', 'hour', 'minute', 'ti
  *  under `tf` / `tf_live` / `sym` — and the base periods of its gated requests
  *  (`requestBaseOf`), which are walked THROUGH: the request's own tree may read a
  *  clock of its own. */
+/** Days between two times, `(time - time[1]) / 86400`: the `time` in it is a DATE. A formula made for daily rows reads it
+ *  and falls back by itself where a bar holds none (`post_earnings_adr_recipe.json`); every other clock read asks the
+ *  time of day (`scan.ofDay`). */
+const countsDays = (node) => node.type === 'op' && node.name === '/' && !!node.args && !!node.args[1] && node.args[1].value === 86400
+
 function scanChartClock(tree) {
   const anchors = []
   const closes = []
@@ -7717,17 +7722,20 @@ function scanChartClock(tree) {
   const sixties = []
   const folds = []
   const leaves = []
+  let ofDay = false
   const ranges = []
   // ⭐ U-BUILTIN T-D — the `time("D")` anchor and the `time("D", session)` gate
   const days = []
   const dayGates = []
   let nested = false
-  const stack = [[tree, false]]
+  const stack = [[tree, false, false]]
   const seen = new Set()
+  const seenAsDate = new Set()   // (one node object can stand in both places)
   while (stack.length) {
-    const [node, under] = stack.pop()
-    if (!node || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
+    const [node, under, date] = stack.pop()
+    const met = date ? seenAsDate : seen
+    if (!node || typeof node !== 'object' || met.has(node)) continue
+    met.add(node)
     if (isDayAnchor(node)) {
       if (under) nested = true
       days.push(node)
@@ -7741,6 +7749,7 @@ function scanChartClock(tree) {
     // a time-of-day leaf (`SESSION_CLOCK_LEAVES`) — read, never descended into
     if (node.type === 'series' && SESSION_CLOCK_LEAVES.includes(node.name)) {
       leaves.push(node)
+      if (!date || node.name !== 'time') ofDay = true
       continue
     }
     if (isPeriodAnchor(node)) {
@@ -7773,9 +7782,10 @@ function scanChartClock(tree) {
     // C41: an `ltf` child runs on the symbol's INTRADAY series, another clock, so a
     // chart-clock node under one is nested exactly as it is under a request.
     const into = under || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === LTF
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
+    const asDate = date || countsDays(node)
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, asDate])
   }
-  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates }
+  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates, ofDay }
 }
 
 /** One clock leaf (or small clock tree) over the chart's own bars, as a column. */
@@ -7886,7 +7896,7 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // ⭐ ENGINE 139 — bars that hold no time of day (a date number; a date and no timeframe stated, as a saved pane's alert
   // reads them) leave `time` and `hour` blank, and `na(time(timeframe.period, "0930-1600"))` read a confident "outside" on
   // every bar: said by name. One bar settles it: the unit gate reads the key's kind, the same on every bar.
-  const noClock = scan.leaves.length > 0 && Array.isArray(bars) && bars.length > 0
+  const noClock = scan.ofDay && Array.isArray(bars) && bars.length > 0
     && Number.isNaN(clockColumn(ccLeaf('hour'), bars.slice(0, 1), inputs, budget, scalars, opts)[0])
   if (!clocked && !scan.folds.length && !dayLeaves && !ranged && !noClock) return null
   const why = []

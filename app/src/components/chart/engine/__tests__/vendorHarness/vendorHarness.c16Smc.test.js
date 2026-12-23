@@ -30,20 +30,17 @@
 // distinct x positions it holds, so our x positions must map onto TradingView's ranks one-to-one
 // and in order: a box whose left or right edge were a bar off would break that map.
 //
-// ⭐ ENGINE 139: the picture is the one a member gets, the script's bar-by-bar run included. Its
-// structure breaks (`not na(last_ph_s) and ta.crossover(close, last_ph_s)`) call `ta.crossover` on
-// some bars only, which the formula lane no longer draws; the run draws all of it.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+// ⭐ ENGINE 139: the chart starts at the listing, as RDDT's does, so nothing is held back for a warm-up. Its structure
+// breaks (`not na(last_ph_s) and ta.crossover(close, last_ph_s)`) call `ta.crossover` on some bars only; the level goes
+// `na` only where it is crossed, so the fast lane's answer is the call's own (`ast/levelCross.js`).
+import { describe, it, expect } from 'vitest'
 import path from 'node:path'
 
 import { loadCapture } from './harness'
 import { runOurSide, toProductBars } from './ourSide'
-import { translatePine } from '../../ast/pine.js'
-import { runHalfOf } from '../../runtime/runtimeObjects.js'
-import { paste, openDoor, closeDoor } from '../../runtime/__tests__/memberDoorRun.js'
-
-beforeAll(openDoor)
-afterAll(closeDoor)
+import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefinition'
+import { objectReaderFor } from '../../objectColumns'
+import { evaluateObjects } from '../../objectRuntime'
 
 const FILE = path.resolve(process.cwd(), '..',
   'tests/fixtures/vendor/harness/institutional-smc-order-flow-matrix-pro-rddt-1d-2026-09-28.json')
@@ -54,10 +51,16 @@ const capture = () => {
 }
 
 function memberRun(cap) {
-  const run = paste(cap.source.text, { bars: toProductBars(cap) })
-  expect(run.ok, run.reason).toBe(true)
-  expect(runHalfOf(run.cols).state).toBe('served')
-  return { d: run, run: run.objects }
+  const bars = toProductBars(cap)
+  const d = memberPaneDefinition({ source: cap.source.text, id: 'u_c16_smc', name: 'smc' })
+  expect(d.ok, d.reason).toBe(true)
+  const reader = objectReaderFor(d.definition, bars, {
+    tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, newestBarIsForming: cap.newestBarIsForming ?? null, historyFromListing: true,
+  })
+  const run = evaluateObjects(reader.program, {
+    barCount: bars.length, readNode: reader.readNode, readTime: reader.readTime, readUnknown: reader.readUnknown,
+  })
+  return { d, run }
 }
 
 /** One record per object: family, id, the numbers the capture keeps, caption. */
@@ -85,10 +88,9 @@ describe('C16 — institutional-smc: the order-block zones TradingView holds', (
     expect(cap.objects.records.boxes.map((b) => b.t)).toEqual(['Order Block', 'Order Block'])
   })
 
-  it('⭐ the formula lane drops the four structure-break creates and nothing else (the zones stay), and says so by handing them to the run', () => {
+  it('⭐ the member door converts the zone logic WHOLE — nothing dropped', () => {
     const { d } = memberRun(cap)
-    expect(d.def.objects.ops.length).toBeGreaterThan(0)
-    expect(translatePine(cap.source.text, { strict: true, objects: true }).objectDiagnostics.dropReasons).toEqual({ 'create:line': 2, 'create:label': 2 })
+    expect(d.translation.objectDiagnostics.dropReasons).toEqual({})
   }, 60000)
 
   it('⭐ the harness grades the boxes family AGREE: 2 held, as TradingView holds', () => {

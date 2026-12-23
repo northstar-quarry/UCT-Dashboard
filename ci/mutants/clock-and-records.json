@@ -198,6 +198,96 @@
    "to": "        pass\n    if not clocked:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
    "expectRed": "na(D rth) 139"
+  },
+  {
+   "id": "CR23",
+   "mutant": "a formula that reads only the date is withheld on daily rows",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "!!node.args[1] && node.args[1].value === 86400",
+   "to": "!!node.args[1] && node.args[1].value === 86401",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"time of day\"",
+   "expectRed": "is a date"
+  },
+  {
+   "id": "CR24",
+   "mutant": "the server withholds a formula that reads only the date",
+   "file": "api/services/ast_interpret.py",
+   "from": "and isinstance(args[1], dict) and args[1].get(\"value\") == 86400)",
+   "to": "and isinstance(args[1], dict) and args[1].get(\"value\") == 86401)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py -k post_earnings_adr",
+   "expectRed": "post_earnings_adr"
+  },
+  {
+   "id": "LC1",
+   "mutant": "a level cleared anywhere is taken for one cleared where it is crossed",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "if (value === 'na') return lines[h].no === no || (here.on !== null && guard.parts.some((c) => text(c) === here.on))",
+   "to": "if (value === 'na') return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "cleared somewhere else too"
+  },
+  {
+   "id": "LC2",
+   "mutant": "a level set below the test is accepted",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "      if (w.i > at.get(no)) return false      // set",
+   "to": "      // set",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "set below the test"
+  },
+  {
+   "id": "LC3",
+   "mutant": "the level need not be asked for `na`",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": " || !here.parts.some((c) => text(c) === `not na ( ${level} )`)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "no `na` test of the level"
+  },
+  {
+   "id": "LC4",
+   "mutant": "an `or` counts as one more `and`",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "t.value === 'or' || t.value === '?'",
+   "to": "t.value === '?'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "one side of an `or`"
+  },
+  {
+   "id": "LC5",
+   "mutant": "a left side that changes from bar to bar is accepted",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "parts.filter((n) => !bindTimeConstantTree(n)).length === 1 && this.levelsOf",
+   "to": "this.levelsOf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "changes from bar to bar"
+  },
+  {
+   "id": "LC6",
+   "mutant": "a deeper block counts as the `if` itself",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "toks.length !== 3 || toks[0].column !== 5) return false",
+   "to": "toks.length !== 3) return false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "a block inside the `if`"
+  },
+  {
+   "id": "LC7",
+   "mutant": "the proof is never asked",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (mapped === '&&' && this.levelOnlyCrossedAway(node, left)) return\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "cleared inside its own `if`"
+  },
+  {
+   "id": "LC8",
+   "mutant": "a two-sided cross is accepted",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "new Set(['ta.crossover', 'ta.crossunder'])",
+   "to": "new Set(['ta.crossover', 'ta.crossunder', 'ta.cross'])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "a two-sided"
   }
  ]
 }

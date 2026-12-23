@@ -9106,6 +9106,13 @@ def _chart_clock_regime_of(bars: List[dict], inputs, budget, scalars, opts) -> d
     return chart_clock_regime(tf, dow, hour, minute)
 
 
+def _counts_days(node: dict) -> bool:
+    """``(time - time[1]) / 86400``: the ``time`` in it is a DATE (``interpret.js::countsDays``)."""
+    args = node.get("args")
+    return (node.get("type") == "op" and node.get("name") == "/" and isinstance(args, list) and len(args) > 1
+            and isinstance(args[1], dict) and args[1].get("value") == 86400)
+
+
 def _scan_chart_clock(tree: Any):
     anchors: List[dict] = []
     closes: List[dict] = []
@@ -9118,13 +9125,14 @@ def _scan_chart_clock(tree: Any):
     days: List[dict] = []
     day_gates: List[dict] = []
     nested = False
-    stack = [(tree, False)]
+    of_day = False
+    stack = [(tree, False, False)]
     seen = set()
     while stack:
-        node, under = stack.pop()
-        if not isinstance(node, dict) or id(node) in seen:
+        node, under, date = stack.pop()
+        if not isinstance(node, dict) or (id(node), date) in seen:
             continue
-        seen.add(id(node))
+        seen.add((id(node), date))
         if is_day_anchor(node):
             nested = nested or under
             days.append(node)
@@ -9136,6 +9144,7 @@ def _scan_chart_clock(tree: Any):
         # a time-of-day leaf (``SESSION_CLOCK_LEAVES``) -- read, never descended into
         if node.get("type") == "series" and node.get("name") in SESSION_CLOCK_LEAVES:
             leaves.append(node)
+            of_day = of_day or not date or node["name"] != "time"
             continue
         if is_period_anchor(node):
             nested = nested or under
@@ -9165,11 +9174,12 @@ def _scan_chart_clock(tree: Any):
         # C41 (`interpret.js::scanChartClock`): an `ltf` child runs on the symbol's
         # intraday series, another clock -- nested exactly as under a request
         into = under or node.get("type") in ("tf", "tf_live", "tf_merge", "sym", "ltf")
+        dated = date or _counts_days(node)
         args = node.get("args")
         if isinstance(args, list):
             for a in args:
-                stack.append((a, into))
-    return anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates
+                stack.append((a, into, dated))
+    return anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates, of_day
 
 
 def _date_keyed(bars) -> bool:
@@ -9189,7 +9199,7 @@ def _name_chart_clock(opts, codes) -> None:
 def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opts) -> Optional[dict]:
     """``interpret.js::chartClockWhole`` -- the whole-series decision, made before
     anything is evaluated: ``None`` when the tree holds no chart-clock node."""
-    anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates = _scan_chart_clock(tree)
+    anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates, of_day = _scan_chart_clock(tree)
     clocked = bool(anchors or closes or owns or sixties or days or day_gates)
     tf = (opts or {}).get("tf")
     # 2026-10-31 -- a time-of-day leaf is asked about on a DAILY chart only, the one
@@ -9201,7 +9211,7 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     ranged = bool(ranges) and isinstance(tf, str) and tf != ""
     # ENGINE 139 -- bars that hold no time of day leave ``time`` and ``hour`` blank: said by name
     # (``interpret.js::chartClockWhole``, ``noClock``)
-    no_clock = bool(leaves) and bool(bars) and math.isnan(
+    no_clock = of_day and bool(bars) and math.isnan(
         _clock_column(_cc_leaf("hour"), bars[:1], inputs, budget, scalars, opts)[0])
     if not clocked and not folds and not day_leaves and not ranged and not no_clock:
         return None

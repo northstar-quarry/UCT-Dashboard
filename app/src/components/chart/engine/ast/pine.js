@@ -201,6 +201,7 @@ import { LEGACY_PARAM_IDS } from './paramIdLegacy.js'
 import { linkLibraries, remapLibraryLocation } from './pineLibraries.js'
 import { versionAt, LIBRARY_VERSION } from './pineLibraryVersion.js'
 import { PINNED_SCRIPT_KEYS } from './paramIdPinned.js'
+import { levelCrossFacts, levelCrossOf } from './levelCross.js'
 import { strategyTaintSinks, STRATEGY_TAINT_ROW_SINKS, STRATEGY_TAINT_SCRIPT_SINKS } from './strategyTaint.js'
 
 // --------------------------------------------------------------------------- //
@@ -9396,6 +9397,7 @@ export class Resolver {
      *  this Resolver without one: a call to a script function is then not read as
      *  a history call, and only `ta.*` stamps. */
     this.historyFnsOf = typeof opts.historyFns === 'function' ? opts.historyFns : null
+    this.levelsOf = typeof opts.levels === 'function' ? opts.levels : null
     /** ⭐ 2026-09-28 (owner ruling 1) — A RECORDER, `null` for every walk but one.
      *  `constantColourSelector` sets a Set here while it asks whether a colour
      *  conditional's selector is a translation-time constant, and `resolveInput`
@@ -13490,10 +13492,22 @@ export class Resolver {
     if (bindTimeConstantTree(left) || (this.onceOnBarZero && this.onceOnBarZero())) return
     const call = armHistoryCallOf(node.right, this.historyFnsOf ? this.historyFnsOf() : null)
     if (!call) return
+    if (mapped === '&&' && this.levelOnlyCrossedAway(node, left)) return
     const why = armRunsWhy(call, node.tok, node.op)
     if (this.refuseCondCalls && (!call.written || (mapped === '&&' && holdsToTheLastBar(node.left)))) return
     if (this.refuseCondCalls) throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${why}`, locate(node.tok))
     stampArmRuns(out, [{ negate: mapped === '||', what: 'that right side', logicRight: true, why }])
+  }
+
+  /** (engine 139) `not na(level) and ta.crossover(close, level)` where the level becomes `na` only when it is crossed: the bar's answer is the
+   *  run's (`levelCross.js`). The rest of the left side must never change, and the price must hold no history of its own. */
+  levelOnlyCrossedAway(node, left) {
+    const x = levelCrossOf(node)
+    if (!x || !this.levelsOf || armHistoryCallOf(x.price, this.historyFnsOf ? this.historyFnsOf() : null)) return false
+    const parts = []
+    const open = (n) => { if (n && n.type === 'op' && n.name === '&&') n.args.forEach(open); else parts.push(n) }
+    open(left)
+    return parts.filter((n) => !bindTimeConstantTree(n)).length === 1 && this.levelsOf().same(x.line, x.cross, x.level)
   }
 
   /** ⭐⭐ C48 — RUN A READ THE WAY IT ALWAYS RAN, FOR ITS PARAMETER MINT ALONE.
@@ -31485,6 +31499,8 @@ function translatePineResult(source, opts = {}) {
    *  (`callHistoryFunctions`), read on first use; a drawing function is judged
    *  where the object reader inlines it. Unreadable → none (the fold then marks
    *  what it always did). */
+  let levelsMemo
+  const levelsOf = () => (levelsMemo = levelsMemo || levelCrossFacts(lexPine(source).tokens))
   let historyFnsMemo
   const historyFnsOf = () => {
     if (historyFnsMemo === undefined) {
@@ -33106,6 +33122,7 @@ function translatePineResult(source, opts = {}) {
         partialReadCache, knobArmRefusals, withheldKnobs, paramSwitchSpend,
         // ⭐⭐ C45 — the arm reader asks which script functions read their own history
         historyFns: historyFnsOf,
+        levels: levelsOf,
         strict: opts.strict === true, screen: !isHostLane(opts), pineVersion: version, pineScript: true, pineV1,
         noteSink: (code, message, tok) => notes.push(noteOf(code, message, tok)),
         // ⭐ THE BUDGET REACHES EVERY RESOLVER OR IT PROTECTS NONE. The object
@@ -34034,6 +34051,7 @@ function translatePineResult(source, opts = {}) {
           partialReadCache: objectPartialReadCache,
           objectPass: true,
           historyFns: historyFnsOf,
+          levels: levelsOf,
           methodDefs: objectMethodDefs,
           windowAmbiguity: objectWindowAmbiguity,
           strict: opts.strict === true, screen: !isHostLane(opts), pineVersion: version, pineScript: true, pineV1,

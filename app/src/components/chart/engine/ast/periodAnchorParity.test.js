@@ -407,6 +407,22 @@ describe('⭐ ENGINE 139 — bars that hold no time of day', () => {
     }
     expect(new Set(byName.get('na(D rth) 139 · weekdays · D · pine').expected)).toEqual(new Set([222]))
   })
+
+  it('CONTROL — `time / 86400` is a date, not a time of day: a formula with its own answer for such a bar keeps it', () => {
+    const s = (name) => ({ type: 'series', name })
+    const n = (value) => ({ type: 'num', value })
+    const op = (name, ...args) => ({ type: 'op', name, args })
+    const call = (name, ...args) => ({ type: 'call', name, args })
+    const ints = PARITY.cases.find((c) => c.name === 'na(hour) · date ints · D (the scan sweep)')
+    const ask = (ast) => evaluate(ast, PARITY.bars[ints.bars], ints.opts)
+    const date = ask(op('?:', call('na', op('/', op('-', s('time'), { type: 'offset', value: 1, args: [s('time')] }), n(86400))), n(7), n(8)))
+    expect(date.codes).toEqual([])
+    expect(new Set(date.expected)).toEqual(new Set([7]))
+    // any other use of it asks the hour
+    for (const f of [op('/', s('time'), n(3600)), op('%', s('time'), n(86400)), op('*', s('time'), n(1000)), op('/', op('-', s('time'), s('hour')), n(86400))]) {
+      expect(ask(op('?:', call('na', f), n(7), n(8))).codes).toEqual(['time-clock:unreadable'])
+    }
+  })
 })
 
 describe('C36 · parity with the Python lane — one fixture, both lanes', () => {
