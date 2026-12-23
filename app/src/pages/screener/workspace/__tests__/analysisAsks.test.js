@@ -1,10 +1,11 @@
 // The widgets that draw a list, without the drawing: what each one asks, what a press leaves on the list, what the
 // Create box sets one to, and where things go in the pictures.
 import { describe, expect, test } from 'vitest'
-import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
-import { askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayWidget, shownBy, yesPart } from '../analysis/asks'
+import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
+import { dayNames, stretchesOf } from '../analysis/days'
+import { askDays, askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayWidget, shownBy, yesPart } from '../analysis/asks'
 import { isSigned, midLabel, readFields, sayTick, sayValue, wordOf } from '../analysis/fields'
-import { axisOf, placeNames, squarify, ticksOf, wideOf } from '../analysis/geometry'
+import { axisOf, placeEnd, placeNames, squarify, ticksOf, wideOf, wordsWide } from '../analysis/geometry'
 
 const F = (key, type, over = {}) => ({ key, column: key, label: key, type, category: 'tech', presets: [], ...over })
 const CANDLES = F('candle_type', 'enum', { column: 'candle_matches', label: 'Candle', presets: [{ label: 'Hammer', op: 'contains', value: ',hammer,' }, { label: 'Doji', op: 'contains', value: ',doji,' }] })
@@ -35,6 +36,13 @@ describe('what is asked', () => {
     expect(shownBy(NUMBERS, { figures: Array(9).fill({ stat: 'count' }) }).figures).toHaveLength(6)
     expect(shownBy(HEAT, { by: 'none', size: 'none' })).toMatchObject({ by: null, size: null, tint: 'chg_pct_1d' })
     expect(shownBy(COMPARE, { with: 'x' })).toEqual({ with: null })
+    expect(shownBy(DAYS, { look: 40, show: 'bars' })).toEqual({ look: 63, show: null })
+    expect(shownBy(DAYS, { look: 252, show: 'moves' })).toEqual({ look: 252, show: 'moves' })
+  })
+  test('the past days of a screen: its rules and its cut, never its order or what is on show of it', () => {
+    const spec = { filters: [{ key: 'price' }], logic: 'x', rank: { top_n: 50 }, sort: { key: 'price' }, columns: ['price'], only: [{ key: 'sector' }] }
+    expect(askDays(spec, 21)).toEqual({ kind: 'days', spec: { filters: [{ key: 'price' }], logic: 'x', rank: { top_n: 50 } }, days: 21 })
+    expect(Object.keys(askDays({ filters: [], logic: null, rank: null }, 21).spec)).toEqual(['filters'])
   })
   test('groups by a statistic come largest first; a picture that cannot hold all asks for the largest', () => {
     expect(askGroups({}, { by: 'sector', stat: 'avg', field: 'price' })).toMatchObject({ stat: 'avg', field: 'price', order: 'value' })
@@ -142,6 +150,12 @@ describe('what the Create box sets a widget to', () => {
     expect(set(COMPARE, { named: [GAPS, FIFTY] })).toEqual([{ of: GAPS, with: FIFTY }, 'Next to UCT 50'])
     expect(set(COMPARE, { named: [FIFTY] }, FIFTY)).toEqual([{ with: FIFTY }, 'Next to UCT 50'])
   })
+  test('past days: the length that holds the days asked for, and whether it is about the ones that moved', () => {
+    const set = plan => optionsFrom(DAYS, plan, null, fields)
+    expect([2, 21, 42, 63, 66, 75, 126, 245, 900].map(n => set({ past_days: n }).look)).toEqual([21, 21, 63, 63, 63, 126, 126, 252, 252])
+    expect(set({ past_days: 0 })).toEqual({})
+    expect(set({ past_days: 21, changes: true })).toEqual({ look: 21, show: 'moves' })
+  })
   test('a statistic of a field it is not for is dropped, and another widget takes none', () => {
     expect(optionsFrom(NUMBERS, { measures: [{ stat: 'avg', field: 'sector' }, { stat: 'share', field: 'price' }, { stat: 'avg', field: 'gone' }] }, null, fields)).toEqual({})
     expect(optionsFrom('news', { fields: ['price'] }, GAPS, fields)).toBeNull()
@@ -197,6 +211,26 @@ describe('where things go', () => {
     expect(axisOf([97, 98, 99], 0, 400, 5).ticks).toEqual([97, 98, 99]) // no 97.5 for a rank
     expect(axisOf([97.2, 98, 99], 0, 400, 5).ticks).toContain(97.5)
     expect(axisOf([96, 96], 0, 100, 5).at(96)).toBeCloseTo(50, 6)
+  })
+  const on = (...dates) => dates.map(d => ({ d }))
+  const labels = (days, over) => dayNames(days, { at: i => 40 * (i + 0.5), wide: t => t.length * 6, left: 0, right: 40 * days.length, ...over }).map(n => [n.i, n.text])
+  test('days are named by the month they start, January by its year; a few of them by the week', () => {
+    const long = [...Array(20)].map((_, i) => ({ d: `2026-11-${String(i + 5).padStart(2, '0')}` }))
+    expect(labels([...long, ...on('2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-31', '2027-01-04', '2027-01-05')])).toEqual([[21, 'Dec'], [30, '2027']])
+    expect(labels(on('2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-29'))).toEqual([[2, 'Dec 21'], [4, 'Dec 29']])
+    // One that would touch the last one, or run over the edge, is left out.
+    expect(labels(on('2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-29'), { at: i => 12 * (i + 0.5) + 20 })).toEqual([[2, 'Dec 21']])
+    expect(labels(on('2026-12-18', '2026-12-21'), { right: 62 })).toEqual([])
+  })
+  test('days before the archive grew are never in one middle with the ones after', () => {
+    const days = [10, 12, 14, 10, 12, 90, null, 91, 92, 93, 94].map((n, i) => ({ n, ...(i === 5 ? { cut: 3550 } : {}) }))
+    expect(stretchesOf(days, d => d.n)).toEqual([{ from: 0, to: 4, median: 12 }, { from: 5, to: 10, median: 92 }])
+    expect(stretchesOf(days.slice(0, 4), d => d.n)[0].median).toBeNull() // too few to have a middle
+    expect(stretchesOf([{ n: 4 }, { n: 1 }, { n: 3 }, { n: 2 }, { n: 5 }, { n: 6 }], d => d.n)[0].median).toBe(3.5)
+  })
+  test('the name of a line stays inside the picture', () => {
+    expect([placeEnd(100, 'Median 54', 200).anchor, placeEnd(5, 'Median 54', 200), placeEnd(198, 'Median 54', 200)]).toEqual(['middle', { x: 4, anchor: 'start' }, { x: 196, anchor: 'end' }])
+    expect(wordsWide('Median 54', 11)).toBeGreaterThan(wordsWide('Median', 11))
   })
   test('tiles fill the box, in proportion, without one over another', () => {
     const got = squarify([6, 6, 4, 3, 2, 2, 1, 0].map(size => ({ size })), 10, 20, 600, 400)

@@ -5,7 +5,7 @@
  * Phase 1 / Step 2: Month view live. Year + Week land in Step 7.
  */
 
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import useJ2Calendar from '../hooks/useJ2Calendar'
 import { useFeatureFlag } from '../featureFlags'
@@ -24,6 +24,8 @@ import MonthView from '../components/calendar/MonthView'
 import YearView from '../components/calendar/YearView'
 import WeekView from '../components/calendar/WeekView'
 import { todayET } from '../lib/calendar'
+import { BoardPartContext } from '../lib/tabHotkey'
+import MenuButton from '../board/MenuButton'
 import styles from './CalendarTab.module.css'
 
 const MODE_STORAGE_KEY = 'uct.j2.calendar.mode'
@@ -104,6 +106,7 @@ export default function CalendarTab() {
   const hasTrades = !!(totals && totals.tradeCount > 0)
   const showFirstRun = !isLoading && !error && !hasTrades
 
+  const onBoard = useContext(BoardPartContext)
   return (
     <div className={styles.wrap}>
       <ScopeBar surface="calendar" dateApplies={false} />
@@ -120,9 +123,10 @@ export default function CalendarTab() {
         basis={effectiveBasis}
         showBasisToggle={isBroker}
         onBasisChange={(b) => setPref('j2_calendar_pnl_basis', b)}
+        tools={onBoard && view === 'month' ? <MonthCardActions menu off={!hasTrades} year={year} month={month} days={days} totals={totals} /> : null}
       />
 
-      {view === 'month' && hasTrades && (
+      {!onBoard && view === 'month' && hasTrades && (
         <MonthCardActions year={year} month={month} days={days} totals={totals} />
       )}
 
@@ -150,7 +154,7 @@ export default function CalendarTab() {
       )}
 
       {isLoading && days.length === 0 && (
-        <p className={styles.hint}>Loading calendar…</p>
+        <p className={onBoard ? 'sr-only' : styles.hint} role={onBoard ? 'status' : undefined}>Loading calendar…</p>
       )}
     </div>
   )
@@ -162,13 +166,13 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
 
 /** Save/Copy image for the month-recap card — same tradePng kill flag as the
  *  whole PNG-export family; inline error, never a crash. */
-function MonthCardActions({ year, month, days, totals }) {
+function MonthCardActions({ year, month, days, totals, menu = false, off = false }) {
   const flagOn = useFeatureFlag('tradePng')
   const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   if (!flagOn) return null
-  if (privacy) return <div className={styles.monthCardRow}><PrivacyShareNote /></div>
+  if (privacy && !menu) return <div className={styles.monthCardRow}><PrivacyShareNote /></div>
   const label = `${MONTH_NAMES[(month || 1) - 1]} ${year}`
 
   const run = async (deliver) => {
@@ -184,17 +188,33 @@ function MonthCardActions({ year, month, days, totals }) {
     }
   }
 
+  const save = () => run((b) => downloadBlob(b, `month-${year}-${String(month).padStart(2, '0')}.png`))
+  const copy = () => run(async (b) => {
+    const ok = await copyBlobToClipboard(b)
+    if (!ok) setErr('Copy isn’t supported in this browser — use Save.')
+  })
+  // On a board the two are in a menu at the end of the controls, always there, so the month never moves for them.
+  if (menu) {
+    const why = privacy ? ' (off in privacy mode)' : ''
+    return (
+      <>
+        {err && <span className={styles.monthCardErr} role="alert">{err}</span>}
+        <MenuButton label={`Picture of ${label}`} title="Picture of this month" icon="camera" testId="month-picture-menu" items={[
+          { label: `Save image${why}`, icon: 'download', off: busy || off || privacy, run: save },
+          { label: `Copy image${why}`, icon: 'copy', off: busy || off || privacy, run: copy },
+        ]} />
+      </>
+    )
+  }
+
   return (
     <div className={styles.monthCardRow}>
       <button type="button" className={styles.monthCardBtn} disabled={busy}
-        onClick={() => run((b) => downloadBlob(b, `month-${year}-${String(month).padStart(2, '0')}.png`))}>
+        onClick={save}>
         Save image
       </button>
       <button type="button" className={styles.monthCardBtn} disabled={busy}
-        onClick={() => run(async (b) => {
-          const ok = await copyBlobToClipboard(b)
-          if (!ok) setErr('Copy isn’t supported in this browser — use Save.')
-        })}>
+        onClick={copy}>
         Copy image
       </button>
       {err && <span className={styles.monthCardErr} role="alert">{err}</span>}

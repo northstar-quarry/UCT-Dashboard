@@ -85,6 +85,8 @@
 @container screener-results (max-width: 340px) { .wFoot > :global(span:first-child) { display: none; } }
 @container screener-results (max-width: 270px) { .rLine .cRs, .rLine .cPlace { display: none; } .wFoot { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } }
 @container screener-results (max-width: 225px) { .rLine .cPrice, .rCompact .cPrice { display: none; } }
+/* on a phone its end stands clear of the voice button's corner */
+@media (max-width: 640px) { .wFoot { padding-right: 76px; } }
 /* cards */
 .cardRow { display: flex; flex-direction: column; gap: 7px; margin: 8px 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--scr-raised); cursor: pointer; }
 .cardRow:hover { background: var(--scr-selected); }

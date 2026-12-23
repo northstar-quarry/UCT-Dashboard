@@ -8,7 +8,6 @@ import { useInTerminalPanel } from '../components/terminal'
 import styles from './Screener.module.css'
 import focusMenus from './screener/focus/FocusMenus.module.css'
 import { AuthContext } from '../context/AuthContext'
-import OptionsScreener from './screener/options/OptionsScreener'
 import HowToChecklist from '../components/howTo/HowToChecklist'
 import { useIsPhone, useIsTablet } from '../hooks/useBreakpoint'
 import { useScreenerWorkspaceFlag } from './screener/workspace/workspaceFlag'
@@ -19,6 +18,10 @@ const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
 // Through doors of their own: this chunk would otherwise carry the names of all their files, and a phone loads it.
 const ScannerShell = lazy(() => import('./screener/shell/door').then(m => m.open()))
 const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
+// The Options tab is one press away from most visits, and most never press it: it loads as the pointer reaches the tab.
+const loadOptions = () => import('./screener/options/OptionsScreener')
+const OptionsScreener = lazy(loadOptions)
+const PhoneWorkspace = lazy(() => import('./screener/workspace/phone/door').then(m => m.open()))
 
 // ── ScannerShell error fallback — defense-in-depth (the stress-sweep's
 // blank-root finding traced to the SPA's static asset delivery, not a React
@@ -107,9 +110,9 @@ export default function Screener({ embedded = false }) {
   const focusOn = auth?.screenerFocusLayoutEnabled === true && !embedded && !inPanel
     && (!isPhone || auth?.screenerFocusPhoneEnabled === true)
 
-  // The boards of widgets (SCREENER_WORKSPACE_ENABLED). They take the Focus layout's place on a desktop and a
-  // tablet; a phone keeps the phone page. A tablet has boards of its own, so turning it into one starts afresh.
-  const workspaceOn = useScreenerWorkspaceFlag() && focusOn && !isPhone
+  // The boards of widgets (SCREENER_WORKSPACE_ENABLED) take the Focus layout's place. A tablet and a phone have boards
+  // of their own, so turning into one starts afresh.
+  const workspaceOn = useScreenerWorkspaceFlag() && focusOn
   const tier = useIsTablet() ? 'tablet' : null
 
   const containerCls = `${styles.containerFull} ${embedded ? styles.pageEmbedded : ''}`.trim()
@@ -120,7 +123,7 @@ export default function Screener({ embedded = false }) {
   const modeTabs = optionsOn ? (
     <div role="tablist" aria-label="Screener mode" className={focusMenus.modeTabs}>
       {[['stocks', 'Stocks'], ['options', 'Options']].map(([k, label]) => (
-        <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={focusMenus.modeTab}>{label}</button>
+        <button key={k} type="button" role="tab" aria-selected={mode === k} onPointerEnter={k === 'options' ? () => { loadOptions().catch(() => {}) } : undefined} onClick={() => setMode(k)} className={focusMenus.modeTab}>{label}</button>
       ))}
     </div>
   ) : null
@@ -151,7 +154,11 @@ export default function Screener({ embedded = false }) {
         <HowToChecklist surface={showOptions ? 'screener.options' : 'screener.stocks'} />
       )}
 
-      {showOptions && <OptionsScreener />}
+      {showOptions && (
+        <ErrorBoundary key={shellKey} fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}>
+          <Suspense fallback={<SkeletonTable rows={12} cols={6} />}><OptionsScreener /></Suspense>
+        </ErrorBoundary>
+      )}
 
       {!showOptions && (
         <ErrorBoundary
@@ -159,7 +166,7 @@ export default function Screener({ embedded = false }) {
           fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}
         >
           <Suspense fallback={<SkeletonTable rows={12} cols={6} />}>
-            {workspaceOn ? <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} />
+            {workspaceOn ? (isPhone ? <PhoneWorkspace modeTabs={modeTabs} /> : <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} />)
               : focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
           </Suspense>
         </ErrorBoundary>

@@ -1,6 +1,7 @@
 // What a widget that draws a list knows: which list it is about, what a press on its picture does, the answer to what it
 // asks, and how much room it has (Frame.jsx draws the rest).
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { isAppVisible } from '../../../../lib/deskVisibility'
 import { useWorkspace } from '../../../charts/WorkspaceContext'
 import { GROUPS as SCREEN_GROUPS, groupOf } from '../../focus/screenGroups'
 import useSavedScreens from '../../hooks/useSavedScreens'
@@ -36,7 +37,7 @@ export function useScreens() {
 }
 
 export function useAbout({ type, id, color, opts }) {
-  const { bus, places, addResults } = useScreenerBoard()
+  const { bus, places, addResults, phone } = useScreenerBoard()
   const { groupSyms, setGroupSym } = useWorkspace()
   const listId = useBus(bus, b => b.lead(color))
   const list = useBus(bus, b => b.get(listId))
@@ -60,10 +61,18 @@ export function useAbout({ type, id, color, opts }) {
     bus.show(listId, id, lit && JSON.stringify(lit.mark) === JSON.stringify(part.mark) ? null : part)
   }, [id, own, list, listId, same, lit, bus, color, addResults])
   const whole = useCallback(() => bus.show(listId, id), [bus, listId, id])
+  // The day the list is on, when it is this screen's list, and a way to put it on another (null: today).
+  const onIt = !!list && (!own || (list.current?.id === own.id && list.current.kind === own.kind && !list.edited))
+  const goDay = useCallback(day => {
+    const item = own && { id: own.id, name: own.name, kind: own.kind }
+    if (!list) { addResults(color, own ? { spec: own.spec, screen: { ...item, spec: own.spec }, ...(day ? { asOf: day } : {}) } : null); return }
+    if (onIt) list.acts.day(day)
+    else list.acts.place({ spec: own.spec, item: { ...item, exact: true }, day })
+  }, [own, list, onIt, color, addResults])
   const linked = groupSyms?.[color] || null
   return {
-    id, color, fields, screens, spec, own, list, lit, press, whole, stock: linked || places.get(listId) || null, setStock: t => setGroupSym(color, t),
-    name: own ? own.name : list?.screenName || null, day: own ? null : list?.day || null, noFields: !!error && !meta, retryFields: retry,
+    id, color, fields, screens, spec, own, list, lit, press, whole, stock: linked || places.get(listId) || null, setStock: t => { setGroupSym(color, t); phone?.stock(t) },
+    name: own ? own.name : list?.screenName || null, day: own ? null : list?.day || null, onDay: onIt ? list.day || null : null, goDay, narrowed: !own && parts.length > 0, noFields: !!error && !meta, retryFields: retry,
     addList: () => addResults(color), set: useMemo(() => shownBy(type, opts), [type, opts]),
   }
 }
@@ -73,6 +82,19 @@ export function useAnswer(ask) {
   const { askAbout } = useScreenerBoard()
   const { result, answeredSpec, isLoading, error } = useScreenerScan(ask, { ask: askAbout, together: true, leading: true, refreshMs: LIVE_REFRESH_MS })
   return { answer: result, asked: answeredSpec, late: !!result && JSON.stringify(answeredSpec) !== JSON.stringify(ask), waiting: isLoading, error }
+}
+
+// While days are still being counted the page asks again this often; after that, now and then for a day that has ended since.
+const COUNTING_MS = 900, NEXT_DAY_MS = 10 * 60_000
+/** The past days of a screen (askDays), asked again until every one is counted. `forget`: a count that failed is an answer
+ *  too, and the board would show it again instead of asking. */
+export function useDays(ask) {
+  const { askAbout } = useScreenerBoard()
+  const [every, setEvery] = useState(0)
+  const { result, answeredSpec, isLoading, error } = useScreenerScan(ask, { ask: askAbout, together: true, leading: true, refreshMs: every, isLive: isAppVisible })
+  const next = !result || result.failed ? 0 : result.left > 0 ? COUNTING_MS : NEXT_DAY_MS
+  if (next !== every) setEvery(next)
+  return { answer: result, asked: answeredSpec, late: !!result && JSON.stringify(answeredSpec) !== JSON.stringify(ask), waiting: isLoading, error, forget: () => askAbout.kept.delete(JSON.stringify(ask)) }
 }
 
 /** How big the picture may be, and how large the widget's text is set: { width, height, text }, null until it is known. */

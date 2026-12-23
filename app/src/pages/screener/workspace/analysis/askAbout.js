@@ -17,4 +17,14 @@ async function askThem(asks) {
   return answers
 }
 
-export const createAsker = (over = {}) => createScanBatcher({ one: null, many: askThem, max: ASKS_MAX, ...over })
+/** A screen's past days (POST /api/screener/days) are counted apart from the rest, so they are asked for apart. */
+async function askDays({ spec, days }) {
+  const r = await fetch('/api/screener/days', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, days }) })
+  if (!r.ok) throw Object.assign(new Error(`days ${r.status}`), { status: r.status })
+  return r.json()
+}
+
+export function createAsker(over = {}) {
+  const about = createScanBatcher({ one: null, many: askThem, max: ASKS_MAX, ...over })
+  return Object.assign(ask => (ask.kind === 'days' ? askDays(ask) : about(ask)), { kept: about.kept })
+}

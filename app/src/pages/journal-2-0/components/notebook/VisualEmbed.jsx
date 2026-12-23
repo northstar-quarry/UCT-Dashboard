@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
 import { chartLookTheme } from '../../../charts/matchChartLook'
 import { basicLookStyle } from '../../../charts/density/basicLookStyle'
@@ -6,37 +6,15 @@ import { AXIS_MARKS, SESSION_OPEN_MIN, SESSION_CLOSE_MIN, fmtAxis, fmtPanel, mon
 import { signedPremium } from '../../../optionsAnalytics/optionsFormat'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 import styles from './VisualEmbed.module.css'
+import { dayText, toneClass, useSize } from './visualParts'
+import { CotMap, Crowded, HistoryMap, IndexTiles, Similar } from './VisualStudies'
 
-/** The picture cards (charts/widgets/captures/visualCapture.js builds them): one frame, one drawing per view, on the
- *  canvas of the member's main chart. Every figure is as captured; nothing here asks for data. */
+/** The picture cards (charts/widgets/captures/visualCapture.js and visualStudies.js build them): one frame, one drawing
+ *  per view, on the canvas of the member's main chart. Every figure is as captured; nothing here asks for data. */
 
-const dayText = (iso, opts = { month: 'short', day: 'numeric', year: 'numeric' }) => {
-  const d = new Date(`${iso}T12:00:00`)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', opts)
-}
 const clock12 = (t) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''))
   return m ? `${((+m[1] + 11) % 12) + 1}:${m[2]} ${+m[1] < 12 ? 'AM' : 'PM'}` : String(t || '')
-}
-const toneClass = (t) => (t === 'gain' ? styles.gain : t === 'loss' ? styles.loss : '')
-
-function useSize() {
-  const ref = useRef(null)
-  const [size, setSize] = useState({ w: 320, h: 120 })
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return undefined
-    const read = () => setSize((s) => {
-      const w = Math.round(el.clientWidth) || s.w, h = Math.round(el.clientHeight) || s.h
-      return s.w === w && s.h === h ? s : { w, h }
-    })
-    read()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, size]
 }
 
 // ── Breadth heat ribbon ──
@@ -123,6 +101,11 @@ export function clockMarks(times, max) {
   }
   return [0, ms.length - 1]
 }
+/** A mark's label: the round time it stands for, not the minute of the nearest point kept (11:00, never 10:59). */
+const markText = (t) => {
+  const [h, m] = String(t).split(':').map(Number), near = Math.round((h * 60 + m) / 5) * 5
+  return clock12(Math.abs(near - h * 60 - m) > 1 ? t : `${Math.floor(near / 60)}:${String(near % 60).padStart(2, '0')}`)
+}
 function Tide({ data }) {
   const [ref, { w, h }] = useSize()
   const pts = data.pts || []
@@ -153,7 +136,7 @@ function Tide({ data }) {
           <g data-tone="gain"><path d={g.call} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[1])} r="3" className={styles.dot} />}</g>
           <g data-tone="loss"><path d={g.put} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[2])} r="3" className={styles.dot} />}</g>
           {g.marks.map((i) => (
-            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{w > 420 ? clock12(pts[i][0]) : clock12(pts[i][0]).slice(0, -3)}</text>
+            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{w > 420 ? markText(pts[i][0]) : markText(pts[i][0]).slice(0, -3)}</text>
           ))}
         </svg>
       </div>
@@ -191,20 +174,21 @@ function Week({ data }) {
   )
 }
 
-const VIEWS = { ribbon: Ribbon, today: Today, tide: Tide, week: Week }
+const VIEWS = { ribbon: Ribbon, today: Today, tide: Tide, week: Week, cotmap: CotMap, crowded: Crowded, map: HistoryMap, similar: Similar, indexes: IndexTiles }
+const DAY = { week: 'Week of ', cotmap: 'Report of ', crowded: 'As of ', map: 'Through ' }
 
 export default function VisualEmbed({ attrs, height = 320 }) {
   const p = attrs?.params || {}
   const { cs } = useChartSurfaceSettings()
   const style = useMemo(() => {
     const t = chartLookTheme(cs)
-    return basicLookStyle({ bgMode: t.bgGradient ? 'gradient' : 'solid', bg: t.bg, ...(t.bgGradient ? { bgGradient: t.bgGradient } : {}) })
+    return { '--canvas': t.bgGradient?.top || t.bg, ...basicLookStyle({ bgMode: t.bgGradient ? 'gradient' : 'solid', bg: t.bg, ...(t.bgGradient ? { bgGradient: t.bgGradient } : {}) }) }
   }, [cs])
   const View = VIEWS[p.view]
-  const day = p.view === 'week' ? `Week of ${dayText(p.day)}` : dayText(p.day)
+  const day = `${DAY[p.view] || ''}${dayText(p.day)}`
   return (
-    // The outer box is what the narrow layouts measure. A height the member dragged is kept; otherwise the week is as
-    // tall as its days, and a phone gives the six Breadth charts the room they need (VisualEmbed.module.css).
+    // The outer box is what the narrow layouts measure. A height the member dragged is kept, except that
+    // the week (and each card made of rows) is never shorter than what it holds; a phone gives the six Breadth charts the room they need (VisualEmbed.module.css).
     <div className={styles.box} role="figure" aria-label={embedAutoCaption(attrs)}>
     <div className={styles.root} style={{ '--h': `${height}px`, ...style }} data-visual={p.view} data-sized={attrs?.layout?.height === height || undefined}>
       <div className={styles.head}>
@@ -212,7 +196,7 @@ export default function VisualEmbed({ attrs, height = 320 }) {
         <span className={styles.when}>{day}{p.clock ? ` · ${/^\d{1,2}:\d{2}$/.test(p.clock) ? clock12(p.clock) : p.clock} ET` : ''}</span>
         <span className={styles.brand}>UCT</span>
       </div>
-      {View && p.data ? <View data={p.data} id={String(attrs?.embedId || p.view).replace(/\W/g, '')} /> : <p className={styles.note}>This picture could not be drawn.</p>}
+      {View && p.data ? <View data={p.data} day={p.day} id={String(attrs?.embedId || p.view).replace(/\W/g, '')} /> : <p className={styles.note}>This picture could not be drawn.</p>}
     </div>
     </div>
   )

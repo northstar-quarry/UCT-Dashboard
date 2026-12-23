@@ -1,6 +1,6 @@
 // "Columns" on a table's line of controls: the columns shown, in order, then every other one under its group.
 // A change shows in the table at once; there is nothing to apply.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
@@ -31,7 +31,7 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
   const [q, setQ] = useState('')
   const root = useRef(null), search = useRef(null)
   const close = useRef(onClose)
-  useEffect(() => { close.current = onClose })
+  useLayoutEffect(() => { close.current = onClose })
   useEffect(() => {
     search.current?.focus()
     const doc = root.current.ownerDocument

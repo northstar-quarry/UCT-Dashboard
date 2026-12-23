@@ -10,9 +10,10 @@ HOW
   * ONE daemon thread (wrapped by `bars_cpu_pin.bg`, like every crypto_bars spawn), started by
     the web LEADER only, `BOOT_DELAY_S` after boot (`api/main.py` `_BOOT_QUIET_S["crypto_preload"]`:
     after the reconnect burst). Off (`CRYPTO_BARS_ENABLED` unset/0): it only sleeps.
-  * The cycle walks the pairs biggest first, and for each the timeframes `D 1 5 15 30 60`. A job
+  * The cycle walks every pair's daily, then the pairs biggest first with the timeframes `1 5 15 30 60`. A job
     that is not due costs nothing (a file time read): daily is due when its disk copy is older than
-    `DAILY_EVERY_S` (once a day), intraday when older than `INTRADAY_EVERY_S`; a series a member
+    `DAILY_EVERY_S` or from before yesterday's bar was final, intraday when older than `INTRADAY_EVERY_S`
+    (`INTRADAY_RECORDED_EVERY_S` while `crypto_recorder` has its prices since); a series a member
     is viewing (fresh in memory) or one whose member refresh is running is skipped.
   * AT MOST ONE JOB EVERY `TICK_S` (1.2 s). 150 pairs x 5 intraday timeframes = 750 jobs, so a full
     intraday cycle takes about 15 minutes; each intraday job is ONE FMP read covering only the New
@@ -47,8 +48,18 @@ IDLE_S = 30.0
 DAILY_EVERY_S = 20 * 3600
 #: An intraday copy older than this is topped up (the cycle itself takes ~15 minutes).
 INTRADAY_EVERY_S = 10 * 60
+#: ⭐ (2026-12-23) ... and this old when its price has been RECORDED without a hole since (`crypto_recorder`): the first
+#: answer builds the bars since from the record, so the copy may be older, and two thirds of these reads are not made
+#: (a 1-minute top-up is up to 200 KB). Well inside `crypto_fmp_live.TICK_KEEP_S`.
+INTRADAY_RECORDED_EVERY_S = 30 * 60
+#: ... and only this old when the record is running but has a hole a bar of it can hide in (a restart that took long).
+INTRADAY_HOLE_EVERY_S = 3 * 60
+#: Yesterday's daily bar is final this long after 00:00 UTC: a daily copy from before then is read again.
+DAY_FINAL_AFTER_S = 10 * 60
 #: A series held in memory saved within this long is being viewed: the member path owns it.
 VIEWED_FRESH_S = 120
+#: Between two files read back into memory after a restart (`warm_packed`: ~900 files, about a minute in all).
+WARM_PAUSE_S = 0.05
 #: No job while fewer than this share of the FMP bucket is free.
 HEADROOM = 0.5
 #: The order of a pair's timeframes in the cycle.
@@ -63,7 +74,7 @@ _stop = threading.Event()
 _state: Dict[str, object] = {"started": False, "cycle": 0, "position": 0, "jobs_in_cycle": 0,
                              "done": 0, "failed": 0, "busy": 0, "deferred_headroom": 0,
                              "cycle_started_at": None, "last_cycle_s": None, "last_job_at": None,
-                             "last_job": None, "source": None}
+                             "last_job": None, "source": None, "day_final": None, "packed": 0}
 
 
 def pairs() -> Tuple[List[str], str]:
@@ -92,7 +103,22 @@ def _due(pair: str, tf: str, now: float) -> bool:
     if crypto_bars.held_fresh(pair, tf, VIEWED_FRESH_S if tf != "D" else crypto_bars.TTL_S):
         return False
     at = crypto_bars.disk_saved_at(pair, tf)
-    return at is None or now - at >= every
+    if at is None:
+        return True
+    if tf == "D":
+        return now - at >= every or at < _day_final(now)
+    from api.services import crypto_recorder
+    if crypto_recorder.recording(now):
+        hole = max(45.0, 0.8 * crypto_bars.INTRADAY[tf][1])
+        whole = crypto_recorder.covered(pair, at - crypto_bars.VENDOR_LAG_S, hole, now)
+        every = INTRADAY_RECORDED_EVERY_S if whole else INTRADAY_HOLE_EVERY_S
+    return now - at >= every
+
+
+def _day_final(now: float) -> float:
+    """The last moment yesterday's daily bar became final: a copy written before it holds a day cut short."""
+    at = int(now) - int(now) % 86400 + DAY_FINAL_AFTER_S
+    return at if now >= at else at - 86400
 
 
 def next_job(jobs: List[Tuple[str, str]], start: int, now: float) -> Optional[int]:
@@ -125,7 +151,8 @@ def step(jobs: Optional[List[Tuple[str, str]]] = None) -> str:
     now = _now()
     if jobs is None:
         ps, source = pairs()
-        jobs = [(p, tf) for p in ps for tf in TFS]
+        # every coin's daily first (one small read each): after 00:00 UTC yesterday's bar is final in minutes
+        jobs = [(p, "D") for p in ps] + [(p, tf) for p in ps for tf in TFS if tf != "D"]
         with _lock:
             _state["source"] = source
     with _lock:
@@ -133,6 +160,8 @@ def step(jobs: Optional[List[Tuple[str, str]]] = None) -> str:
         pos = int(_state["position"])
         if _state["cycle_started_at"] is None:
             _state["cycle_started_at"] = now
+        if _state["day_final"] != _day_final(now):          # a new UTC day: the dailies come first again
+            _state["day_final"], pos = _day_final(now), 0
     i = next_job(jobs, pos, now)
     if i is None:                                 # the end of the cycle: start the next one
         with _lock:
@@ -159,7 +188,30 @@ def step(jobs: Optional[List[Tuple[str, str]]] = None) -> str:
     return got
 
 
+def warm_packed(pause_s: float = WARM_PAUSE_S) -> int:
+    """After a restart: every copy on disk packed into memory (`crypto_bars.warm_packed`), one file at a time with a
+    pause, biggest coins first. How many files it read."""
+    from api import crypto_bars
+    if not crypto_bars.enabled():
+        return 0
+    n = 0
+    for p in pairs()[0]:
+        for tf in TFS:
+            if _stop.is_set():
+                return n
+            if crypto_bars.warm_packed(p, tf):
+                n += 1
+                _sleep(pause_s)
+    with _lock:
+        _state["packed"] = n
+    return n
+
+
 def _loop() -> None:
+    try:
+        warm_packed()
+    except Exception as e:                        # noqa: BLE001 - the files answer meanwhile
+        logger.warning("[crypto_preload] warm raised %s", type(e).__name__)
     while not _stop.is_set():
         try:
             got = step()
@@ -195,4 +247,5 @@ def _reset_for_tests() -> None:
     with _lock:
         _state.update({"started": False, "cycle": 0, "position": 0, "jobs_in_cycle": 0, "done": 0,
                        "failed": 0, "busy": 0, "deferred_headroom": 0, "cycle_started_at": None,
-                       "last_cycle_s": None, "last_job_at": None, "last_job": None, "source": None})
+                       "last_cycle_s": None, "last_job_at": None, "last_job": None, "source": None,
+                       "day_final": None, "packed": 0})
