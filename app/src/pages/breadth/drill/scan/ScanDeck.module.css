@@ -312,10 +312,6 @@ span.metric:hover { background-color: transparent; }
    `.cellHead` does. A press on it (not on a button) selects the card. */
 .scanHead { flex: 0 0 auto; min-width: 0; border: none; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--border); cursor: pointer; }
 .scanHead [data-chrome="chart-head"] { cursor: inherit; }
-.scanHeadMeta {
-  min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--widget-text, var(--text-muted)); font-weight: 500;
-}
 /* The header's icon button (Enlarge / Back), the multi chart cell's maximize look. */
 .cellIconBtn {
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; flex-shrink: 0;

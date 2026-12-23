@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 17", overlay = false)
+up = close > open
+var float x = 0.0
+x := x + close
+var int k = 0
+k := up ? 0 : k + 1
+plot(x[math.abs(close - open)], "frac")

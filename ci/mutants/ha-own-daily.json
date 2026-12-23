@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "HA-OWN (feat/ha-own-daily): `request.security(ticker.heikinashi(<this chart's symbol>), <the chart's own daily timeframe>, x)` (and v1-v4 `security(heikinashi(...), period, x)`) is served on the runtime lane over Heikin-Ashi rows built from the chart's own (requestSupply.js::heikinAshiRows), graded on every bar of vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11 (#4882) H01-H05. Every formula, gate and route, broken once, must turn its rail red.",
+ "about": "HA-OWN (feat/ha-own-daily): `request.security(ticker.heikinashi(<this chart's symbol>), <the chart's own daily timeframe>, x)` (and v1-v4 `security(heikinashi(...), period, x)`) is served on the runtime lane over Heikin-Ashi rows built from the chart's own (requestSupply.js::heikinAshiRows), graded on every bar of vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11 (#4882) H01-H05. Every formula, gate and route, broken once, must turn its rail red. R2 left at engine 135: look-ahead is on by default in Pine v1 and v2 for every request, so there is no refusal to keep.",
  "mutants": [
   {
    "id": "H1",
@@ -109,15 +109,6 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
    "expectRed": "v3 spelling"
-  },
-  {
-   "id": "R2",
-   "mutant": "a v1 / v2 `security` over Heikin-Ashi keeps the look-ahead-default refusal",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          || ((pineVersion === 1 || pineVersion === 2) && chartTypeRequest(node)))) {",
-   "to": "          )) {",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
-   "expectRed": "v2"
   },
   {
    "id": "R3",

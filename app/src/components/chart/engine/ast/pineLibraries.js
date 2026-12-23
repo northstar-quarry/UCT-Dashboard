@@ -428,7 +428,10 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
           const v = String(t.value)
           const parts = v.split('.')
           if (!t.member) {
-            if (byName.has(parts[0]) && !isLocalRef(locals, parts[0], i)) queue.push(parts[0])
+            // ⭐ ENGINE 135 — `haopen(haopen)`: a name followed by `(` is the library's FUNCTION, whatever local or
+            // parameter shares it (Pine cannot call a value)
+            const called = parts.length === 1 && isPunct(all[i + 1], '(') && byName.get(v)?.some((x) => x.kind === 'fn')
+            if (byName.has(parts[0]) && (called || !isLocalRef(locals, parts[0], i))) queue.push(parts[0])
             if (unit.nested.has(parts[0]) && parts[1]) {
               const al = parts[0]
               if (!nestedNeeds.has(al)) nestedNeeds.set(al, new Set())
@@ -519,8 +522,9 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
           const head = parts[0]
           const next = stmtToks[i + 1]
           const namedArg = depth > 0 && isPunct(next, '=')
-          if (!namedArg && !fields.has(i) && !isLocalRef(locals, head, i)) {
-            if (parts.length === 1 && fns.has(head) && isPunct(next, '(')) c.value = mangle(unit, head)
+          const called = parts.length === 1 && fns.has(head) && isPunct(next, '(') // ENGINE 135: see `reach`
+          if (!namedArg && !fields.has(i) && (called || !isLocalRef(locals, head, i))) {
+            if (called) c.value = mangle(unit, head)
             else if (typesAndEnums.has(head)) c.value = [mangle(unit, head), ...parts.slice(1)].join('.')
             else if (values.has(head) && !isPunct(next, '(')) c.value = [mangleValue(unit, head), ...parts.slice(1)].join('.')
             else if (unit.nested.has(head) && parts[1] && unit.nested.get(head).unit) {

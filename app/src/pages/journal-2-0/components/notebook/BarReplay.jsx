@@ -1,12 +1,11 @@
 /**
- * BarReplay — bar-by-bar playback of ONE symbol's bars, in its own tiny chart (wave 13 lane
- * 13H-2, generalised from TradeReplay.jsx, which is now a thin caller of this file).
+ * BarReplay — bar-by-bar playback of ONE symbol's bars (wave 13 lane 13H-2, generalised from TradeReplay.jsx, which is
+ * now a thin caller of this file).
  *
- * ⛔ DELIBERATELY ITS OWN lightweight-charts INSTANCE inside a modal — NEVER a mode of
- * StockChart: that file's single-writer invariant governs six developing-bar writers and a
- * replay writer would be a seventh (`singleWriterIndex.test.js` would go red BY NAME). This
- * chart is created on open, destroyed on close, touches no shared stream/cache state, and reads
- * bars from the SAME `/api/bars` rail every chart uses. There is ONE replay engine; the two
+ * The chart is the member's MAIN chart (ReplayChart.jsx: settings, indicators, volume and header; owner go 2026-12-22).
+ * This file owns the bars, the position and the clock, and hands the chart the bars revealed so far. ⛔ It never writes a
+ * bar into a chart: StockChart's single-writer rule (`singleWriterIndex.test.js`) is about the developing bar, and
+ * nothing here is live. Bars come from the SAME `/api/bars` rail every chart uses. There is ONE replay engine; the two
  * callers differ only in WHAT they window and WHAT they mark:
  *
  *   * TradeReplay — a closed trade: window around entry..exit, entry/exit markers, running P&L.
@@ -21,6 +20,7 @@
  *   priceLines [{price, color, title}] fixed horizontal lines (entry/exit, plan levels)
  *   markersAt(idx, bars) -> markers    what to mark once playback has revealed `idx` bars
  *   statusAt(idx, bars) -> {label, value, tone}   the status row (tone: 'pos' | 'neg' | null)
+ *   moments [unix s]                   when the replayed thing happened (a trade's entry and exit)
  *   autoplay                           start playing on open (TradeReplay) or wait (a note)
  *
  * LANE FIN-A11Y (review R4, I-4): the window is the shared `Sheet`, not a hand-built
@@ -31,18 +31,34 @@
  * the icons are `UIcon`, and playback never starts by itself under reduced motion.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  createChart, CandlestickSeries, createSeriesMarkers, LineStyle, ColorType,
-} from 'lightweight-charts'
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
 import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
-import { chartTypeCanvasEntry } from '../../../../components/chart/pane/headerChrome'
+import { drawnInRth, isRthBar } from '../../../../components/chart/barTime'
+import { resolveShowExtended } from '../../../../utils/viewSession'
+import { lazyLeaf } from '../../lib/lazyChunk'
+import { reportError } from '../../../../lib/errorBeacon'
 import styles from './BarReplay.module.css'
+
+// The chart engine loads when a replay opens, never with the page that offers one.
+const ReplayChart = lazyLeaf(() => import('./ReplayChart'))
+
+// A chart that cannot load costs the member the chart, never the note or trade page behind it.
+class ChartCatch extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error, info) { reportError(error, { kind: 'boundary', componentStack: info?.componentStack }) }
+  render() {
+    return this.state.failed
+      ? <p className={styles.err} role="alert">The chart couldn’t load. Reload the page to try again.</p>
+      : this.props.children
+  }
+}
 
 export const SPEEDS = [1, 2, 4, 8]
 const BASE_MS = 350          // per bar at 1×
+const WARMUP = 400           // bars before the window, so a 200-bar average is right on the window's first bar
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => {
@@ -62,40 +78,15 @@ const reducedMotion = () => typeof window !== 'undefined'
   && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/**
- * The chart's colours: the member's MAIN chart (owner 2026-12-19: every chart location looks like the main chart widget;
- * this one had been missed until 12-22, drawn in the site theme's colours). `cs` is what the canvas draws with
- * (useChartSurfaceSettings `canvasCs`) and `theme` the /charts theme. This is the Notebook's OWN lightweight-charts
- * instance (see the header), so it takes the look by value: canvas, text, grid and candles; no indicators.
- * The accent (a price line with no colour of its own) stays the site's.
- */
-export function replayChartColors(cs, theme) {
-  const tokens = typeof window !== 'undefined' && typeof getComputedStyle === 'function'
-    ? getComputedStyle(document.documentElement) : null
-  const entry = chartTypeCanvasEntry(cs, theme)
-  const k = cs.candles
-  const gradient = theme !== 'sunrise' && cs.bgMode === 'gradient' && cs.bgGradient
-  return {
-    background: gradient
-      ? { type: ColorType.VerticalGradient, topColor: cs.bgGradient.top, bottomColor: cs.bgGradient.bottom }
-      : { type: ColorType.Solid, color: entry.canvas },
-    text: theme === 'sunrise' ? entry.chrome.text : cs.textColor,
-    fontSize: cs.textSize || 11,
-    grid: cs.grid.color,
-    gridVisible: cs.grid.visible !== false,
-    border: entry.divider || cs.grid.color,
-    up: k.upColor, down: k.downColor,
-    upWick: k.upWick || k.upColor, downWick: k.downWick || k.downColor,
-    accent: (tokens?.getPropertyValue('--accent') || '').trim() || '#c9a84c',
-  }
-}
-
-const toRow = (b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })
+// A canvas cannot paint `var(--accent)`: the token's value, for a line with no colour of its own.
+const accentColor = () => (typeof window !== 'undefined'
+  ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() : '') || '#c9a84c'
 
 export default function BarReplay({
   symbol, tf, title, tfNote, windowBars, priceLines = [], markersAt = null, statusAt = null,
-  autoplay = true, onClose,
+  autoplay = true, moments = null, onClose,
 }) {
+  const [all, setAll] = useState(null)       // every bar the rail answered
   const [bars, setBars] = useState(null)
   const [startIdx, setStartIdx] = useState(0)
   const [error, setError] = useState(null)
@@ -103,21 +94,49 @@ export default function BarReplay({
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(2)
 
-  const { canvasCs, theme } = useChartSurfaceSettings()
-  const lookKey = JSON.stringify(replayChartColors(canvasCs, theme))
-
-  const chartElRef = useRef(null)
-  const chartRef = useRef(null)
-  const seriesRef = useRef(null)
-  const markersRef = useRef(null)
-  const revealedRef = useRef(0)
-  const idxRef = useRef(idx)
-  idxRef.current = idx
   // The window function is the caller's; read it through a ref so a caller passing a fresh
   // closure each render does not refetch.
   const windowRef = useRef(windowBars)
   windowRef.current = windowBars
   const linesKey = JSON.stringify(priceLines || [])
+  const [lead, setLead] = useState([])       // the bars before the window (WARMUP)
+
+  // ⛔ THE STEPS ARE THE BARS THE CHART DRAWS. On a regular-hours chart the after-hours bars are not drawn, so a replay
+  // that kept them stepped through hours of nothing (seen 2026-12-22, a 5-minute replay from the close). The member's own
+  // hours setting decides, live (their RTH / EXT switch is in the replay's header), unless the trade itself was made
+  // outside regular hours: then its bars must show.
+  // One reader for both: the chart draws from `ownChartSource` and writes through `write`, so a press on its RTH / EXT
+  // moves the steps in the same render. Two readers disagreed until the save landed.
+  const { canvasCs, ownChartSource, write } = useChartSurfaceSettings()
+  const outside = tf !== 'D' && tf !== 'W' && tf !== 'M' && (moments || []).some((s) => Number.isFinite(s) && !isRthBar(s))
+  const extended = outside || resolveShowExtended(canvasCs, null)
+  const extendedRef = useRef(extended)
+  extendedRef.current = extended
+
+  // Cut the window out of the bars the chart draws, and set the position WITH them, in one render. `keepAt` (a bar time)
+  // holds the member's place when the hours change under a running replay.
+  const place = (rows, keepAt = null) => {
+    const drawn = extendedRef.current ? rows : rows.filter(drawnInRth)
+    const w = windowRef.current ? windowRef.current(drawn) : { bars: drawn, startIdx: 0 }
+    if (w?.error) { setError(w.error); return }
+    const start = Math.max(0, Math.min(w.startIdx || 0, w.bars.length))
+    const at = w.bars.length ? drawn.indexOf(w.bars[0]) : 0
+    setError(null)
+    setStartIdx(start)
+    setIdx(keepAt == null ? start : Math.max(start, w.bars.filter((b) => barTs(b.t) <= keepAt).length))
+    setLead(at > 0 ? drawn.slice(Math.max(0, at - WARMUP), at) : [])
+    setBars(w.bars)
+  }
+  const placeRef = useRef(place)
+  placeRef.current = place
+  const nowAtRef = useRef(null)
+  nowAtRef.current = bars && idx > 0 ? barTs(bars[idx - 1].t) : null
+  const placedForRef = useRef(null)
+  useEffect(() => {
+    if (!all || placedForRef.current === extended) return
+    placedForRef.current = extended
+    placeRef.current(all, nowAtRef.current)
+  }, [all, extended])
 
   // ── Fetch + window the bars ─────────────────────────────────────────────
   useEffect(() => {
@@ -125,99 +144,33 @@ export default function BarReplay({
     fetcher(`/api/bars/${encodeURIComponent(symbol)}?tf=${tf}&bars=5000`)
       .then((d) => {
         if (dead) return
-        const all = Array.isArray(d?.bars) ? d.bars : []
-        const w = windowRef.current ? windowRef.current(all) : { bars: all, startIdx: 0 }
-        if (w?.error) { setError(w.error); return }
+        const rows = Array.isArray(d?.bars) ? d.bars : []
         // ⛔ (2026-12-21) The position is set WITH the bars, in one render. It used to be set by the chart effect
         // below, a passive effect that ran a commit later: in between, the controls were live at idx 0 (the caller's
         // status already read "At the note"), and a Step pressed in that gap was then overwritten by the effect's
         // setIdx(startIdx). ChartPlanPanel.asOfDay.test.jsx lost its step that way in loaded full-suite runs
         // (49175754772, 48422326410), at different pinned hours: a race, not the clock.
-        const start = Math.max(0, Math.min(w.startIdx || 0, w.bars.length))
-        setStartIdx(start)
-        setIdx(start)
-        setBars(w.bars)
+        placedForRef.current = extendedRef.current
+        placeRef.current(rows)
+        setPlaying(!!autoplay && !reducedMotion())
+        setAll(rows)
       })
       .catch(() => { if (!dead) setError('Couldn’t load bars.') })
     return () => { dead = true }
-  }, [symbol, tf])
+  }, [symbol, tf])   // eslint-disable-line react-hooks/exhaustive-deps -- autoplay is read once, when the bars land
 
-  // ── Chart lifecycle (create on bars-ready, destroy on close) ────────────
-  useEffect(() => {
-    if (!bars || !chartElRef.current) return undefined
-    const c = JSON.parse(lookKey)
-    const chart = createChart(chartElRef.current, {
-      layout: {
-        background: c.background,
-        textColor: c.text, fontSize: c.fontSize,
-      },
-      grid: {
-        vertLines: { color: c.grid, visible: c.gridVisible },
-        horzLines: { color: c.grid, visible: c.gridVisible },
-      },
-      timeScale: { borderColor: c.border, rightOffset: 4 },
-      rightPriceScale: { borderColor: c.border },
-      height: 320,
-    })
-    const series = chart.addSeries(CandlestickSeries, {
-      upColor: c.up, downColor: c.down,
-      wickUpColor: c.upWick, wickDownColor: c.downWick,
-      borderVisible: false,
-    })
-    chartRef.current = chart
-    seriesRef.current = series
-    markersRef.current = createSeriesMarkers(series, [])
-    // Fix the visible range to the WHOLE window up front so playback never re-zooms under
-    // the member.
-    series.setData(bars.map(toRow))
-    chart.timeScale().setVisibleRange({ from: bars[0].t, to: bars[bars.length - 1].t })
-    // then show only what is revealed (the start index on open; whatever the member had reached if the chart is
-    // rebuilt). Never setIdx here: that would undo a step taken before this effect ran.
-    series.setData(bars.slice(0, idxRef.current).map(toRow))
-    revealedRef.current = idxRef.current
-    setPlaying(!!autoplay && !reducedMotion())
-    return () => {
-      chart.remove()
-      chartRef.current = null
-      seriesRef.current = null
-      markersRef.current = null
-    }
-  }, [bars, startIdx, autoplay, lookKey])
-
-  // ── Price lines, applied IN PLACE: a caller's levels can arrive after the bars (a note's
-  // plan is read by the server), and recreating the chart for them would throw away the
-  // member's replay position. ─────────────────────────────────────────────────────────────
-  const priceLineRefs = useRef([])
-  useEffect(() => {
-    const series = seriesRef.current
-    if (!series) return
-    for (const pl of priceLineRefs.current) series.removePriceLine?.(pl)
-    priceLineRefs.current = []
-    for (const line of JSON.parse(linesKey)) {
-      if (!Number.isFinite(line?.price)) continue
-      priceLineRefs.current.push(series.createPriceLine({
-        price: line.price, color: line.color || JSON.parse(lookKey).accent, lineStyle: LineStyle.Dashed,
-        lineWidth: 1, title: line.title || '',
-      }))
-    }
-  }, [linesKey, bars, lookKey])
-
-  // ── Apply reveal state to the chart (append fast-path, setData on scrub) ─
-  useEffect(() => {
-    const series = seriesRef.current
-    if (!series || !bars) return
-    if (idx === revealedRef.current + 1) {
-      series.update(toRow(bars[idx - 1]))
-    } else if (idx !== revealedRef.current) {
-      series.setData(bars.slice(0, idx).map(toRow))
-    }
-    revealedRef.current = idx
-  }, [idx, bars])
-
-  useEffect(() => {
-    if (!markersRef.current || !bars) return
-    markersRef.current.setMarkers(markersAt ? markersAt(idx, bars) : [])
-  }, [idx, bars, markersAt, lookKey])
+  // ── What the chart draws: the bars revealed so far, the caller's marks and its lines ──
+  const shown = useMemo(() => (bars ? [...lead, ...bars.slice(0, idx)] : null), [lead, bars, idx])
+  // ⛔ only marks whose bar is revealed: the chart pins a later one to its newest bar, so scrubbing back dragged it along
+  const marks = useMemo(() => {
+    if (!bars || !markersAt) return null
+    const now = idx > 0 ? barTs(bars[idx - 1].t) : -Infinity
+    return markersAt(idx, bars).filter((m) => barTs(m.time) <= now)
+  }, [bars, idx, markersAt])
+  // keyed on the VALUES: a caller hands a fresh array each render
+  const lines = useMemo(() => JSON.parse(linesKey).filter((l) => Number.isFinite(l?.price)).map((l) => ({
+    price: l.price, color: l.color || accentColor(), lineStyle: 2 /* dashed */, lineWidth: 1, title: l.title || '',
+  })), [linesKey])
 
   // ── Playback clock ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -243,7 +196,7 @@ export default function BarReplay({
         <div className={styles.head}>
           <h3 className={styles.title}>
             {title}
-            {tfNote && <span className={styles.tfNote}>{tfNote}</span>}
+            {tfNote && <span className={styles.tfNote}>{tfNote}{outside ? ', after hours included' : ''}</span>}
           </h3>
           <button type="button" className={styles.close} onClick={onClose} aria-label="Close replay">
             <UIcon name="x" size={16} gold={false} />
@@ -253,7 +206,15 @@ export default function BarReplay({
         {error && <p className={styles.err} role="alert">{error}</p>}
         {!error && !bars && <p className={styles.hint}>Loading bars…</p>}
 
-        <div ref={chartElRef} className={styles.chart} />
+        <div className={styles.chart}>
+          {shown?.length > 0 && (
+            <ChartCatch>
+            <Suspense fallback={null}>
+              <ReplayChart symbol={symbol} tf={tf} stored={ownChartSource} onStore={write} bars={shown} extended={outside ? true : null} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
+            </Suspense>
+            </ChartCatch>
+          )}
+        </div>
 
         {bars && (
           <>

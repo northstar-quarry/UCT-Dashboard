@@ -39,7 +39,7 @@ const anchorScript = (def = 'Session') => [...H,
   '    "Session" => timeframe.change("D")',
   '    "Week" => timeframe.change("W")',
   '    "Month" => timeframe.change("M")',
-  '    "Quarter" => timeframe.change("3M")',
+  '    "Quarter" => timeframe.change("24M")', // (engine 135 reads "3M"; "24M" is refused by name)
   '    => false',
   'plot(ta.vwap(hlc3, isNew), "VWAP")'].join('\n')
 const plainScript = (anchorExpr) => [...H, `plot(ta.vwap(hlc3, ${anchorExpr}), "VWAP")`].join('\n')

@@ -143,8 +143,8 @@ describe('str.format_time: New York, literal pattern', () => {
 })
 
 describe('CONTROL: unserved str.* still refuses by name', () => {
-  it('str.match', () => {
-    expect(refusalOf(cond('"abcd"', 'str.match(s, "b+") == "b"')).message).toMatch(/str\.match/)
+  it('str.format_time with a pattern the run chooses (engine 135 serves `str.match`)', () => {
+    expect(refusalOf(cond('"abcd"', 'str.format_time(time, s) == "b"')).message).toMatch(/str\.format_time/)
   })
 })
 

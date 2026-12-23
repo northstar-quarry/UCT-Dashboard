@@ -48,7 +48,10 @@ const PLAIN = Object.freeze({
   'runtime:call-conversion-state': 'it converts a value it works out bar by bar in a way UCT does not compute there yet',
   'runtime:array': 'it uses an array, matrix or map operation UCT does not compute yet',
   'runtime:loop': 'it has a loop UCT does not run yet',
-  'runtime:request-with-state': 'it asks for another symbol’s or timeframe’s data with a value it works out bar by bar',
+  // ENGINE 135 (#6128): a request of a value the script builds up runs the lines that build it on the requested bars
+  // (`pineRuntimeFrontend.js` "A REQUEST OF A VALUE THE SCRIPT BUILDS UP", `requestBuiltUp.test.js`); the code is
+  // left only where those lines cannot be run there, so the sentence names that, not the request itself
+  'runtime:request-with-state': 'it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars',
 })
 
 /** The formula lane's clause for a request whose symbol or timeframe came in through a function's parameter

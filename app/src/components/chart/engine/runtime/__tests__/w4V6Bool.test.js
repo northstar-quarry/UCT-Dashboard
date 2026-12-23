@@ -42,22 +42,21 @@ const refusalOf = (src) => {
   return b.refusal
 }
 
-describe('W4-T14 — Q-A3 GATE: the shipped lane keeps the named refusal for a typed bool block', () => {
-  it('an `if` with no else, arm a comparison: refused by name (not served false)', () => {
+// ⭐⭐ ENGINE 135 — Q-A3 IS ANSWERED: a v6 bool block that matches nothing is `false` (`docs/pine/evidence/2026-12-22-history-per-run/
+// EVIDENCE.md`, `hist-check-41` / `-43`). These two held the refusal that stood until it was read.
+describe('W4-T14 — the shipped lane serves a typed bool block that matches nothing as false', () => {
+  it('an `if` with no else, arm a comparison', () => {
     serveOpt = {}
-    const r = refusalOf(`${v6}b = if close > 103
+    expect(run(`${v6}b = if close > 103
     close > open
-${PROBE}`)
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+${PROBE}`)).toEqual(FALSE_THEN_TRUE)
   })
-  it('a `switch` with no default, bool arms: refused by name', () => {
+  it('a `switch` with no default, bool arms: the same as its `if`', () => {
     serveOpt = {}
-    const r = refusalOf(`${v6}b = switch
+    expect(run(`${v6}b = switch
     close > 105 => true
-${PROBE}`)
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+${PROBE}`)).toEqual(run(`${v6}b = close > 105
+${PROBE}`))
   })
   it('the typing machinery is present: with the gate lifted (test-only opt) the same source is served false', () => {
     serveOpt = { w4t14ServeUnmatchedFalse: true }

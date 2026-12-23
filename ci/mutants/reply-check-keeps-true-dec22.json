@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The reply check keeps what is true (2026-12-22, rig challenge-X045, capability-N041, picture-D004, challenge-X051, picture-P008): the checker's text says what the legend and a marker's text really show and changes a sentence only when the code contradicts it; a true legend sentence the check took out leaves the draft as written; the picture line reads every sentence of the reply for the word that its numbers were assumed, and a drawing cap takes only its own clause out of the count. Every rule, broken once, must turn its rail red; the controls (a value the legend does not read, a denial, a cap, numbers stated as facts) must stay green.",
+ "mutants": [
+  {
+   "id": "KT-1",
+   "mutant": "a true legend sentence the check took out is never noticed",
+   "file": "api/services/script_reply.py",
+   "from": "    if got[\"reply\"] and reply_voice_disclose.keeps_true_on() and dropped_legend_reading(draft, got[\"reply\"], code):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_true_legend_sentence\"",
+   "expectRed": "test_THE_FINDING_a_true_legend_sentence"
+  },
+  {
+   "id": "KT-2",
+   "mutant": "a value the legend does not read is taken for one it reads",
+   "file": "api/services/script_reply.py",
+   "from": "        if not _LEGEND_VALUE.search(str(code or \"\")) or _LEGEND_WORD.search(str(checked or \"\")):",
+   "to": "        if _LEGEND_WORD.search(str(checked or \"\")):",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_CONTROL_a_false_legend_claim\"",
+   "expectRed": "test_CONTROL_a_false_legend_claim"
+  },
+  {
+   "id": "KT-3",
+   "mutant": "a draft that denies the legend, or only asks, is kept as a claim",
+   "file": "api/services/script_reply.py",
+   "from": "        return any(_LEGEND_WORD.search(s) and not _DENIED.search(s) and not s.strip().endswith(\"?\")",
+   "to": "        return any(_LEGEND_WORD.search(s) and True",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_CONTROL_a_denial_a_question\"",
+   "expectRed": "test_CONTROL_a_denial_a_question"
+  },
+  {
+   "id": "KT-4",
+   "mutant": "a checked reply that still names the legend is thrown away",
+   "file": "api/services/script_reply.py",
+   "from": "        if not _LEGEND_VALUE.search(str(code or \"\")) or _LEGEND_WORD.search(str(checked or \"\")):",
+   "to": "        if not _LEGEND_VALUE.search(str(code or \"\")):",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_CONTROL_a_checked_reply_that_still_names\"",
+   "expectRed": "test_CONTROL_a_checked_reply_that_still_names"
+  },
+  {
+   "id": "KT-5",
+   "mutant": "the checker is told again that the legend shows only the name",
+   "file": "api/services/script_reply.py",
+   "from": "    \"declared with `legend: true`, under its label. Do not say any other value or count is shown in the legend or on \"",
+   "to": "    \"under its label. Do not say any other value or count is shown in the legend or on \"",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_THE_TEXT_says\"",
+   "expectRed": "test_THE_TEXT_says"
+  },
+  {
+   "id": "KT-6",
+   "mutant": "the checker is told again to remove what it cannot tell",
+   "file": "api/services/script_reply.py",
+   "from": "    \"shows, what was assumed, how a timeframe is read) stays as written.\\n\"",
+   "to": "    \"shows, what was assumed, how a timeframe is read) is removed.\\n\"",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_THE_TEXT_changes\"",
+   "expectRed": "test_THE_TEXT_changes"
+  },
+  {
+   "id": "KT-7",
+   "mutant": "the kill switch no longer restores the check's own answer",
+   "file": "api/services/reply_voice_disclose.py",
+   "from": "    return (os.environ.get(KEEPS_TRUE_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_the_kill_switch_restores\"",
+   "expectRed": "test_the_kill_switch_restores"
+  },
+  {
+   "id": "KT-8",
+   "mutant": "a sentence that says the numbers were assumed is unread when it names a cap",
+   "file": "api/services/reply_voice_disclose.py",
+   "from": "            own = \" \".join(mine)",
+   "to": "            own = \" \".join(s for s in mine if not _CAP_SENTENCE.search(s))",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_reply_that_says\"",
+   "expectRed": "test_THE_FINDING_a_reply_that_says"
+  },
+  {
+   "id": "KT-9",
+   "mutant": "a cap in a list of settings takes the whole list out of the count",
+   "file": "api/services/reply_voice_disclose.py",
+   "from": "            counted = \" \".join(_without_caps(s) for s in mine)",
+   "to": "            counted = \" \".join(s for s in mine if not _CAP_SENTENCE.search(s))",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_cap_in_a_list\"",
+   "expectRed": "test_THE_FINDING_a_cap_in_a_list"
+  },
+  {
+   "id": "KT-10",
+   "mutant": "a cap's own list going on is counted as numbers read from the picture",
+   "file": "api/services/reply_voice_disclose.py",
+   "from": "        elif in_cap and re.match(r\"\\s*\\d\", clause):",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_reply_check_keeps_true.py -q -p no:cacheprovider -k \"test_CONTROL_a_drawing_cap\"",
+   "expectRed": "test_CONTROL_a_drawing_cap"
+  }
+ ]
+}

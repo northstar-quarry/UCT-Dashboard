@@ -15,8 +15,8 @@
    "id": "A2",
    "mutant": "an argument that is not fixed for the whole run is taken as fixed",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      if (is === null) return\n      fixed.set(p, arg)",
-   "to": "      fixed.set(p, arg)",
+   "from": "      if (is === null) { asValue(); return }\n      fixed.set(p, arg)",
+   "to": "      if (false) { asValue(); return }\n      fixed.set(p, arg)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
    "expectRed": "a chart price handed in as the value"
   },

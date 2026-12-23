@@ -249,6 +249,18 @@
       ]
     },
     {
+      "key": "charts_default_chart_widget",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Main chart",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
       "key": "charts_density",
       "store": "server-preference",
       "scope": "cross-device",

@@ -6,7 +6,8 @@ import { anyLabelFor as indicatorLabelFor } from '../../../components/chart/indi
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import { ChartHostOverlayContext } from '../widgets/chartHostOverlay'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
-import { locateOwnChartSettings } from '../../../components/chart/pane/ownChartSettings'
+import { locateOwnChartSettings, resolveOwnChartSettingsSource } from '../../../components/chart/pane/ownChartSettings'
+import { writeMainChartSettings } from '../../../components/chart/pane/mainChartWriter'
 import usePreferences from '../../../hooks/usePreferences'
 import WidgetHost from '../WidgetHost'
 import { useWorkspace } from '../WorkspaceContext'
@@ -70,7 +71,7 @@ const MENU_LABEL = labelMap('menu')
 export function chartWidgetIndex(widgets, defaultWidgetRaw = null) {
   const list = widgets || []
   const own = locateOwnChartSettings({ widgets: list }, defaultWidgetRaw)
-  const i = own ? list.findIndex((w) => w?.id === own.widgetId) : -1
+  const i = own ? list.findIndex((w) => w?.type === 'chart' && w.id === own.widgetId) : -1
   return i >= 0 ? i : list.findIndex((w) => w?.type === 'chart')
 }
 
@@ -110,7 +111,7 @@ export default function MobileChartsApp({
   onEnterMultiChart,  // P14b: ChartsWorkspace's `() => mc.enterGrid()` — row hidden when absent
   onOpenVersionHistory, // P14b: ChartsWorkspace's openVersionHistory (TERM-051 board versions)
 }) {
-  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef } = useWorkspace()
+  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef, chooseMainChart } = useWorkspace()
   // P14b: the Compare Symbols panel, opened from the Tools sheet (see the chart-API
   // registration below for how it reaches this chart).
   const [compareOpen, setCompareOpen] = useState(false)
@@ -197,7 +198,7 @@ export default function MobileChartsApp({
   // sheets flip with the exact palette the strip/toolbar use.
   const sheetTheme = chartsTheme === 'sunrise' ? 'uctSunSheet' : ''
 
-  const { prefs: defaultWidgetPrefs } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
+  const { prefs: defaultWidgetPrefs, setPref, setPrefMerged } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
   const chartIdx = chartWidgetIndex(widgets, defaultWidgetPrefs.charts_default_chart_widget)
   // App defect D4 (2026-12-19): a saved board with no chart (removed on desktop) opened the Charts tab on "No chart in
   // this layout yet." The Charts tab IS a chart, so once the member's board has loaded (`layoutReady`) a board with no
@@ -280,11 +281,21 @@ export default function MobileChartsApp({
   const opts = chartWidget?.opts || null
 
   // Settings ride the SAME per-widget blob the desktop main tab edits.
-  const stored = opts?.settings || null
+  // ⛔ Unless the member's MAIN chart is one of that widget's tabs, or sits in another widget's tab ("Use as my main
+  // chart"): then its settings live there, and are read and written there, as every other surface does. Only on the
+  // /charts board (it alone hands `chooseMainChart`): the scanner's phone chart is handed the main chart by its host.
+  const mainRaw = defaultWidgetPrefs.charts_default_chart_widget
+  const mainInTab = useMemo(() => {
+    if (!chooseMainChart) return false
+    const at = locateOwnChartSettings({ widgets: widgets || [] }, mainRaw)
+    return !!at && (at.tabIndex != null || !!at.wtabId)
+  }, [widgets, mainRaw, chooseMainChart])
+  const stored = (mainInTab ? resolveOwnChartSettingsSource({ widgets }, mainRaw) : opts?.settings) || null
   const handleStore = useCallback((next) => {
+    if (mainInTab) { writeMainChartSettings(next, { keyed: defaultWidgetPrefs, setPref, setPrefMerged }); return }
     if (!chartWidget) return
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), settings: next })
-  }, [chartWidget, onOptsChange])
+  }, [chartWidget, onOptsChange, mainInTab, defaultWidgetPrefs, setPref, setPrefMerged])
   // Resolved settings for the sheets (chart type, MA slots). Same memoized
   // resolution ChartPane runs internally — the duplicate call costs nothing.
   const { cs, write } = useChartSurfaceSettings({ stored, onStore: handleStore, chartsTheme })

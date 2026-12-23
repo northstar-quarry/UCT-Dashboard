@@ -30,6 +30,7 @@ import crypto from 'node:crypto'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun } from './perRunOracle.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const EVIDENCE = JSON.parse(fs.readFileSync(path.join(REPO, 'docs/pine/evidence/2026-11-15-w3n-d1/evidence.json'), 'utf8'))
@@ -123,16 +124,19 @@ describe('L4d — W3N-D1d: a block local\'s `[1]` read by a drawing is the previ
   })
 })
 
-describe('L4d — only the witnessed kinds, and only in an `if` block of the main body', () => {
-  const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
+describe('L4d — a label placed at a call\'s value in an `if` block, or in an arm, stands at the runs\' value', () => {
+  const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true, max_labels_count = 500)', ...lines].join('\n')
   const refusal = (...lines) => { const b = build(SRC(...lines), BARS); return b.ok ? null : b.refusal.guard }
+  // ⭐ (engine 133) ⚰️ `ta.wma` and `ta.change(close, 11)` were refused here: TradingView's rule is captured (`hist-check-3`, `-4`)
   it.each([
-    ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
-    ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
-    ['ta.change at a length no capture shows', ['if close > open', '    label.new(bar_index, ta.change(close, 11), "x")']],
-    ['ta.wma in a `?:` arm', ['label.new(bar_index, close > open ? ta.wma(close, 3) : na, "x")']],
-  ])('%s refuses runtime:conditional-history', (_n, body) => {
-    expect(refusal(...body)).toBe(R4)
+    ['ta.wma(close, 3)', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
+    ['ta.change(close, 11)', ['if close > open', '    label.new(bar_index, ta.change(close, 11), "x")']],
+    ['ta.wma(close, 3)', ['label.new(bar_index, close > open ? ta.wma(close, 3) : na, "x")']],
+  ])('%s: %j', (text, body) => {
+    const w = perRun(text, BARS.map((b) => b.c > b.o), BARS)
+    const got = labelsOf(SRC(...body), BARS).filter(([, y]) => y !== null)
+    expect(got.length).toBeGreaterThan(100)
+    expect(got.filter(([x, y]) => !(Math.abs(y - w[x]) <= 1e-9 * Math.max(1, Math.abs(y)))).slice(0, 3)).toEqual([])
   })
   it.each([
     ['ta.sma', 'ta.sma(close, 3)'], ['ta.ema', 'ta.ema(close, 3)'], ['ta.rma', 'ta.rma(close, 4)'], ['sma inside arithmetic', 'ta.sma(close, 3) + 1'],
