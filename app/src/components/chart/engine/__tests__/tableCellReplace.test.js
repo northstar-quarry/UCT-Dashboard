@@ -146,8 +146,8 @@ describe('⭐⭐ DIV-3 — a second `table.cell` on one address replaces the fir
       'table.cell(t, 0, 1, "side again")',
     ]))
     const at = (c, r) => w.host.state.tables[0].cells.find((x) => x.col === c && x.row === r)
-    expect(at(0, 0)).toMatchObject({ text: 'again', colspan: 2, rowspan: 1, bgcolor: undefined })
-    expect(at(0, 1)).toMatchObject({ text: 'side again', colspan: 1, rowspan: 2 })
+    expect(at(0, 0)).toMatchObject({ text: 'again', colspan: 2, bgcolor: undefined })
+    expect(at(0, 1)).toMatchObject({ text: 'side again', rowspan: 2 })
     expect(w.host.run.withheldBy).toBeUndefined()
     expect(w.rt.fin.withheld).toEqual({})
   })

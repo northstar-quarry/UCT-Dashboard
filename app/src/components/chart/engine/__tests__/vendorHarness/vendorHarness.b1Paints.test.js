@@ -266,6 +266,9 @@ describe('B1 — paints graded against the captures that record them', () => {
     'hist-check-103-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
     'hist-check-104-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
     'hist-check-105-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
+    // 2026-12-23 (engine 145, the evidence for maps and `varip`): the run draws both, the fast engine neither
+    'inside-barscandles-codecraftedtrading-4ff943-rddt-1d-2026-12-23.json': ['refused pine:no-output'],
+    'opening-auction-ledger-joat-6fa75b-rddt-1d-2026-12-23.json': ['refused pine:state'],
   }
   const supplyLine = (s) => (s.kind === 'warm'
     ? (s.replayed ? `supply warm ${s.file} ${s.bars} listing=${s.historyFromListing ? 'on' : 'off'}`

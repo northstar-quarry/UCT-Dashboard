@@ -24,6 +24,16 @@
 //     in the list changed through its fields is no change to the list (h2). A value that makes a drawing is an effect of
 //     its own (227 b3).
 //
+//   · WHAT THE LOOP IS FOR (`hist-check-238` to `-245`). It is skipped only in a loop that hands on something read later: a
+//     name of its outside given a value (244 a2, a3), a second list or a record it changes (a9, a10), or its own value
+//     (a17). A loop that only draws makes the change (a1, a5 to a8, a11 to a14), as does one whose outside name nobody
+//     reads (a4) or, where the list is read by place, one whose outside name has nothing to do with it (a15).
+//   · READING A DRAWING (`line.get_y1`, itself or in a script function) in a condition the change stands under, in an arm
+//     above it, in the header of its loop or in its own arguments makes it (240 a6 to a8, a15, a16; 242 a12, a13, a24 to
+//     a26); in another `if`, in an arm below, through a name or as a `switch`'s subject it does not (240 a9; 242 a21 to
+//     a23, a27). No other call in the condition does (242 a11, a14 to a20), nor anything drawn elsewhere in the loop
+//     (240 a1 to a5, a10 to a14, a17 to a19; 242 a1 to a10).
+//
 // Outside a loop nothing could tell such a change was skipped, so only changes inside one are looked at.
 //
 // ⛔ NARROW ON PURPOSE: where a list comes from has to be plain from the lines that name it. Anything else is changed as
@@ -38,6 +48,8 @@ const OPENS = new Set(['(', '[', '{'])
 const CLOSES = new Set([')', ']', '}'])
 /** A value that MAKES a drawing is an effect of its own (`-227` b3): the change that holds one is made. */
 const DRAWS = /^(line|label|box|table|linefill|polyline)\./
+/** Read as a method (`ln.get_y1()`), whatever it is called on. */
+const GETS = /\.get_(x|x1|x2|y|y1|y2|text|price|left|right|top|bottom|line1|line2)$/
 const MAKES = /^(array\.(new(_[a-z]+)?|from)|map\.new|matrix\.new)$/
 /** A copy counts as the list it was copied from (233 c1). */
 const SAME = /^(array|map|matrix)\.(copy|slice)$/
@@ -79,6 +91,7 @@ const identOf = (t) => (t && t.kind === 'ident' ? String(t.value) : null)
 const plain = (v) => v !== null && !v.includes('.')
 
 const rootOf = (v) => (v === null ? null : v.split('.')[0])
+const GIVES = [':=', '+=', '-=', '*=', '/=', '%=']
 /** Is `w` a member that only reads `list` (`list.get`, `list.size`)? */
 const readsOf = (w, list, defs) => {
   const member = w.slice(w.lastIndexOf('.') + 1)
@@ -198,6 +211,7 @@ export function withoutUnseenChanges(stmts, version) {
   const lines = []
   // `closes`: the last line of this list is the value of an `if` or of a `switch` arm
   const walk = (list, owner, loops, closes, blocks) => {
+    let arms = []
     for (const [n, st] of (list || []).entries()) {
       const toks = st.header || []
       const isDef = owner === null && !!definitionHeader(toks, h)
@@ -207,8 +221,11 @@ export function withoutUnseenChanges(stmts, version) {
       // the part that closes the line: what stands after an arm's arrow, or after the last comma
       const cut = lastTop(toks, arrow)
       const last = arrow >= 0 || (closes && n === list.length - 1)
-      lines.push({ st, toks, act: last ? toks.slice(cut + 1) : [], cut, owner: own, loops, blocks, word, at: lines.length })
+      // `arms`: the `if` and `else if` lines this `else` stands under
+      if (word !== 'else') arms = []
+      lines.push({ st, toks, act: last ? toks.slice(cut + 1) : [], cut, owner: own, loops, blocks, word, arms, at: lines.length })
       const line = lines[lines.length - 1]
+      arms = [...arms, line]
       const loop = word === 'for' || word === 'while' || toks.some((t, i) => i > 0 && (t.value === 'for' || t.value === 'while') && t.kind === 'ident')
       if (st.sub && st.sub.length) walk(st.sub, own, loop && !isDef ? [...loops, line] : isDef ? [] : loops,
         !loop && !isDef && (word === 'if' || word === 'else' || arrow >= 0), isDef ? [] : [...blocks, line])
@@ -321,6 +338,58 @@ export function withoutUnseenChanges(stmts, version) {
     return [...group].every(given) ? group : null
   }
 
+  /** Does this read, make or change a drawing, itself or through a script function? */
+  const drawers = new Set()
+  const draws = (toks) => toks.some((t, i) => identOf(t) !== null && isP(toks[i + 1], '(')
+    && (DRAWS.test(identOf(t)) || GETS.test(identOf(t)) || drawers.has(identOf(t))))
+  for (let size = -1; size !== drawers.size;) {
+    size = drawers.size
+    for (const l of lines) {
+      if (!l.owner || !draws(l.st === l.owner ? l.toks.slice(topAt(l.toks, ['=>']) + 1) : l.toks)) continue
+      const n = identOf(l.owner.header[0])
+      drawers.add(n === 'method' ? identOf(l.owner.header[1]) : n)
+    }
+  }
+  /** What the innermost loop of `line` hands on that a line outside it reads and that comes from the list. */
+  const handsOn = (line, group) => {
+    const loop = line.loops[line.loops.length - 1]
+    if (loop.word !== 'for' && loop.word !== 'while') return true
+    const inside = lines.filter((l) => l.loops.includes(loop))
+    const own = new Set(loop.word === 'for' ? loop.toks.slice(1, Math.max(1, loop.toks.findIndex((t) => t.value === 'in' || t.value === '=')))
+      .map(identOf).filter(Boolean) : [])
+    const gives = []
+    for (const l of inside) {
+      if (isChange.has(l) && changedList(l.act, defs) !== null && group.has(rootOf(changedList(l.act, defs)))) continue
+      const op = topAt(l.toks, GIVES)
+      const made = op < 0 ? topAt(l.toks, ['=']) : -1
+      const list = op < 0 && made < 0 ? changedList(l.toks.slice(l.cut + 1), defs) : null
+      const target = op > 0 ? rootOf(identOf(l.toks[op - 1])) : made > 0 ? identOf(l.toks[made - 1]) : list && rootOf(list)
+      if (!target) continue
+      if (made > 0) own.add(target)
+      gives.push({ target, l, from: list ? l.toks : l.toks.slice((op > 0 ? op : made) + 1) })
+    }
+    // what comes from the list: every name whose value or whose condition reads it, or reads such a name
+    const from = new Set(group)
+    const uses = (toks) => toks.some((t) => from.has(rootOf(identOf(t))))
+    const all = loop.toks.some((t) => identOf(t) === 'in') && uses(loop.toks)
+    for (let size = 0; !all && size !== from.size;) {
+      size = from.size
+      for (const g of gives) if (uses(g.from) || g.l.blocks.some((b) => b.loops.includes(loop) && uses(b.toks))) from.add(g.target)
+    }
+    return gives.some(({ target }) => {
+      if (own.has(target) || group.has(target) || !(all || from.has(target))) return false
+      const by = line.owner === null ? readersOf(new Set([target])) : new Set()
+      return by === null || lines.some((l) => {
+        if (l === loop || l.loops.includes(loop) || l.owner !== line.owner) return false
+        const op = topAt(l.toks, ['=', ':='])
+        return l.toks.some((t, i) => i !== op - 1 && (rootOf(identOf(t)) === target || by.has(identOf(t))))
+      })
+    })
+  }
+  /** Is a drawing read on the way to this change? */
+  const pastADrawing = (line) => [line.loops[line.loops.length - 1], ...line.blocks]
+    .some((l) => (l.word !== 'switch' && draws(l.toks)) || l.arms.some((a) => draws(a.toks))) || draws(line.toks)
+
   const gone = new Set()
   for (const { line, lists } of changes) {
     const groups = lists.map((n) => namesOf(rootOf(n), line))
@@ -333,7 +402,7 @@ export function withoutUnseenChanges(stmts, version) {
     const later = lines.some((l) => l.at > line.at && l.owner === line.owner && !isChange.has(l) && sees(l))
     const again = line.loops.some((l) => !(l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')) && sees(l))
       || line.blocks.some((l) => l.word === 'else' && sees(l))
-    if (!later && !again) gone.add(line.st)
+    if (!later && !again && !pastADrawing(line) && handsOn(line, group)) gone.add(line.st)
   }
   if (!gone.size) return stmts
   const cutOf = new Map(lines.map((l) => [l.st, l.cut]))

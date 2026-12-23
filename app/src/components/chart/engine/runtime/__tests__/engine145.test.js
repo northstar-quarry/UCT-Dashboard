@@ -85,6 +85,41 @@ describe('a change no later line reads is not made', () => {
     expect(cap.study.plots.length).toBeGreaterThan(10)
     expect(off).toEqual([])
   })
+  // each of these holds cells the run does not build yet, refused by name; every other cell is played alone, on every bar
+  const NOT_BUILT = { a7: [238, 239], a17: [240, 241, 244, 245], a15: [242, 243], a20: [242, 243], f: [244, 245], h: [244, 245] }
+  it.each([238, 239, 240, 241, 242, 243, 244, 245])('hist-check-%i: what the loop is for, and a drawing read on the way, cell by cell', (n) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
+    const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
+    const read = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const lines = cap.source.text.split(/\r?\n/)
+    const first = lines.findIndex((l) => /^(\w+\[\] )?a1 = /.test(l))
+    const isPlot = (l) => /^plot\(/.test(l || '')
+    const cells = [[]]
+    lines.slice(first).forEach((l, i, all) => {
+      cells[cells.length - 1].push(l)
+      if (isPlot(l) && !isPlot(all[i + 1])) cells.push([])
+    })
+    const off = []
+    const notBuilt = []
+    let played = 0
+    for (const cell of cells.filter((c) => c.some(isPlot))) {
+      const titles = cell.filter(isPlot).map((l) => /"(\w+)"\)$/.exec(l)[1])
+      const built = buildRuntimeIr([...lines.slice(0, first), ...cell].join('\n'), { bars, inputs: {}, ...RUN })
+      if (!built.ok) { notBuilt.push(titles[titles.length - 1]); continue }
+      const program = lowerIrProgram(built.ir, { historyFromListing: true })
+      const { outputs } = execute(program, { bars: bars.length, columns: program.columns, confirmed: true,
+        series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k]))) })
+      titles.forEach((title, k) => {
+        played += 1
+        const at = cap.plotValues.fields.indexOf(cap.study.plots.find((p) => p.title === title).id)
+        const bad = bars.findIndex((b, i) => read.has(b.t) && Math.abs((read.get(b.t)[at] ?? NaN) - outputs[k][i]) > 1e-9)
+        if (bad >= 0) off.push(`${title} bar ${bad}: ${read.get(bars[bad].t)[at]} not ${outputs[k][bad]}`)
+      })
+    }
+    expect(off).toEqual([])
+    expect(notBuilt.sort()).toEqual(Object.keys(NOT_BUILT).filter((t) => NOT_BUILT[t].includes(n)).sort())
+    expect(played).toBeGreaterThan(12)
+  })
   const walk = (body, after = '', make = 'a = array.from(1.0, 2.0, 3.0)') => `${make}\nfloat r = 0\nfor v in a\n${body}\n${after}\nplot(r)`
   const SET = '    r := r * 10 + v\n    if v == 1\n        a.set(1, 7)'
   it.each([5, 6])('version %i: a `set` and a `push` in the walk, read afterwards or not', (v) => {
