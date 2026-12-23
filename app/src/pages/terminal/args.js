@@ -272,6 +272,15 @@ export const FUND_METRIC_WORDS = Object.freeze({
 })
 export const FUND_MAX_METRICS = 12
 export const FUND_MAX_PEERS = 3
+// METR (2026-12-23): copies of the panel's words (functions.metricHistory.test.js pins them to panels/metricHistoryWords.js)
+export const METR_WORDS = new Set(('RSRANK SECTORRS MANSFIELD CLENOW HIGH52 LOW52 EMA21 SMA50 SMA200 ATREXT RSI14 CHG1M CHG3M CHG6M CHG1Y ' +
+  'PATTERN UCT EPSRATING GROWTHRATING SMRRATING VALUERATING ACCDIS SPONSOR ATRPCT ADR HV20 HV60 RVOL UPDOWN ' +
+  'DOLLARVOL MKTBETA UPCAPTURE DOWNCAPTURE MARKETCAP PE FWDPE PEGRATIO PS PBOOK PFCF EVEBITDA EVSALES FCFYIELD ' +
+  'YIELD EPSGROWTH SALESGROWTH EPS5Y SALES5Y EPSNEXTY EPSNEXT5Y GROSSM OPM NETM ROE ROA ROIC INCOMEQUALITY ' +
+  'TURNOVER PAYOUT SHARECHANGE DEBT CURRENTRATIO SURPRISE BEATS DRIFT IMPLIED REVISIONS UPSIDE INSTITUTIONS ' +
+  'FUNDADDS INSIDERS INSIDERBUYS INSIDERVALUE SHORT DAYSTOCOVER IVRANK IVPCT PREMIUM1D PREMIUM5D BULLPCT ' +
+  'FACTORMARKET FACTORSIZE FACTORGROWTH FACTORMOMENTUM FACTORR2').split(' '))
+export const METR_MAX_PEERS = 4
 // GRPS (2026-11-21): copies of the panel model's words (functions.groupStats.test.js pins each to its owner)
 export const GROUPS_KIND_WORDS = Object.freeze({ SECTOR: 'sector', SECTORS: 'sector', INDUSTRY: 'industry', INDUSTRIES: 'industry' })
 export const GROUPS_VIEW_WORDS = Object.freeze({
@@ -950,6 +959,29 @@ export const ARG_KINDS = {
         out.push(s)
       }
       return out
+    },
+    describe: (v) => `compared with ${v.join(', ')}`,
+  },
+  // ── METR (2026-12-23): one Screener metric over time ──
+  /** METR's metric word, as typed; the panel turns it into the Screener column. */
+  metrMetric: {
+    takes: 'a metric (PE, RSRANK, IVRANK, MARKETCAP, SHORT; the panel lists them all)',
+    parse: (tok) => { const k = String(tok ?? '').trim().toUpperCase(); return METR_WORDS.has(k) ? k : null },
+    describe: (v) => `metric ${v}`,
+  },
+  /** METR's group line: the median of the stock's industry or sector. */
+  metrGroup: {
+    takes: 'INDUSTRY or SECTOR (the median of its companies)',
+    parse: (tok) => ({ INDUSTRY: 'industry', SECTOR: 'sector' }[String(tok ?? '').trim().toUpperCase()] || null),
+    describe: (v) => `against its ${v}`,
+  },
+  /** METR's compared tickers: a REST kind, as fundPeers. */
+  metrPeers: {
+    takes: 'up to four tickers to compare (NVDA METR PE AMD AVGO)',
+    parse: (tok) => {
+      const words = String(tok ?? '').trim().split(/\s+/).filter(Boolean)
+      const out = words.map((w) => (!w.startsWith('$') && METR_WORDS.has(w.toUpperCase()) ? null : ARG_KINDS.symbol.parse(w)))
+      return !out.length || out.length > METR_MAX_PEERS || out.includes(null) || new Set(out).size !== out.length ? null : out
     },
     describe: (v) => `compared with ${v.join(', ')}`,
   },
