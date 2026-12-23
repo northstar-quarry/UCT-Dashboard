@@ -2278,7 +2278,7 @@
   position: absolute; top: 0; bottom: 0; z-index: 2;
   display: flex; align-items: center; justify-content: center;
   min-height: var(--tap-min, 44px); padding: 0; border: none;
-  background: var(--loss); color: var(--text-bright, #f8f7f3); font: inherit; font-size: 13px; font-weight: 700;
+  background: var(--loss); color: var(--on-loss); font: inherit; font-size: 13px; font-weight: 700;
 }
 .changeCell[data-chg-cycle] { cursor: pointer; }
 .swipeUndo {
