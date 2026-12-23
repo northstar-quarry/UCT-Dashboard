@@ -63,3 +63,5 @@ def test_it_reads_both_stores_and_survives_a_missing_headline_store(monkeypatch,
     c.commit()
     c.close()
     assert sc.scorecard(7)["accounts"][0]["beat_tx"] == 1
+    assert [sc.scorecard(d)["accounts"][0]["posts"] for d in (7, 30, 999)] == [1, 2, 2]
+    assert sc.scorecard(999)["days"] == 30
