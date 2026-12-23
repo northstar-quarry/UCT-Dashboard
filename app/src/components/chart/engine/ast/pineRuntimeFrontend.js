@@ -2914,23 +2914,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** The lowered built-in `na(x)`: `irBuiltin('na', [x])`, the pointwise table function by that name. */
   const isNaBuiltin = (e) => !!e && e.kind === EXPR.BUILTIN && e.fn === 'na'
-  /** The element type word a collection slot was CREATED with (`map.new<string, bool>()`'s `bool`, `array.new<T>`,
-   *  `array.new_bool`), read off its creating statement in any function, or null. A slot bound without a written type
-   *  (`m = map.new<string, bool>()`) carries no element type of its own; its creating call does (`typeArg`). */
-  const createdElemWordOf = (slot) => {
-    let word = null
-    const visit = (n, d = 0) => {
-      if (word !== null || !n || typeof n !== 'object' || d > 64 || ArrayBuffer.isView(n)) return
-      if (Array.isArray(n)) { for (const x of n) visit(x, d + 1); return }
-      if ((n.kind === STMT.DECLARE || n.kind === STMT.ASSIGN) && n.slot === slot && n.value && n.value.kind === EXPR.ARRAY) {
-        const m = /^(array|matrix|map)\.new(?:_([a-z]+))?$/.exec(String(n.value.fn))
-        if (m) { const parts = String(n.value.typeArg || m[2] || '').split(','); word = parts[parts.length - 1].trim() || null; return }
-      }
-      for (const x of Object.values(n)) if (x && typeof x === 'object') visit(x, d + 1)
-    }
-    for (const f of functions) { visit(f && f.body); if (word !== null) break }
-    return word
-  }
   // ⭐⭐ the version island (bool na): the operator a v5 library writes inside a v6 script is judged under v5
   // (`versionAt` at its token, `tok`), so its `na` bool is asked as a v5 script's is
   const boolNaOnThisLane = (op, l, r, at, pineL = null, pineR = null, tok = null) => {
@@ -3594,36 +3577,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (owner === null || !guardOuter || inRequestValue) return null
     return guardOuter.lookup(name)
   }
-  /** ⭐⭐ U-FGS (libraries chain, 2026-11-19) — THE GLOBALS WHOSE VALUE MOVES: declared `var` / `varip` at the
-   *  root, or written with `:=` / a compound operator anywhere outside a function body (a function cannot assign
-   *  a global). These are the ones a function body may read with history (`g[k]`, a window, `ta.change`), and
-   *  vw-udt-fn-global-history (committed, NYSE:RDDT 1D 2026-11-16) states what Pine reads there: the global's
-   *  value AT THE CALL (G03: the value before a later `:=` on the same bar), with history per CALL SITE (G05: on
-   *  a function called every other bar, `g[1]` is the previous CALL's value, not the previous bar's). G01, G04
-   *  and G06 agree. ⛔ A global bound ONCE (`h = close > open ? close : open`) is not in this set: whether its
-   *  past inside a function is the previous call's or the previous bar's is capture rows W13 / W14
-   *  (`vw-fn-global-window`), and until they are read it keeps its refusal. */
-  const mutableRootGlobals = (() => {
-    const out = new Set()
-    for (const s of stmts || []) {
-      const h = s.header || []
-      if (h.length > 1 && h[0].kind === 'ident' && h[0].value === 'method') continue
-      if (h.length > 1 && isPunct(h[1], '(') && findTop(h, (x) => isPunct(x, '=>')) > 0) continue
-      const eq = findTop(h, (x) => isPunct(x, '='))
-      if (eq > 0 && h.slice(0, eq).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip'))) {
-        const n = h[eq - 1]
-        if (n && n.kind === 'ident' && !String(n.value).includes('.')) out.add(String(n.value))
-      }
-      const all = [...h, ...(s.body || [])]
-      for (let i = 0; i + 1 < all.length; i += 1) {
-        const tk = all[i]
-        const nx = all[i + 1]
-        if (tk.kind === 'ident' && !tk.member && !String(tk.value).includes('.')
-            && nx.kind === 'punct' && REASSIGN_OPS.has(nx.value)) out.add(String(tk.value))
-      }
-    }
-    return out
-  })()
   /** ⭐⭐ U-FGS F2 — THE FRAME'S OWN COPY OF A MUTABLE GLOBAL, taken AT THE CALL: a frame-local slot (so its ring
    *  is allocated per function and materialised per CALL SITE, `fnHistorySlotFor`), declared by the body's
    *  first statement from the main frame's slot (`readGlobal`, C11). A global read inside a function is then
@@ -19668,7 +19621,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // per bar (`frameSeries`), one more parameter each time the copy names one, never past the
     // parameter count. Anything else keeps the refusal it had.
     const series = new Set()
-    const seriesOk = (p, err) => seriesParamOf(node, p, args[params.indexOf(p)], quals.get(p), blockedBy.get(p), err, scope, at)
+    const seriesOk = (p, err) => seriesParamOf(node, p, args[params.indexOf(p)], quals.get(p), blockedBy.get(p), err, scope)
     // ⭐⭐ A4 — and a parameter that decides a branch holding history, whose argument here is read per
     // bar (`checkedParamOf`): the copy draws that branch while it runs on every call and stops by
     // name at the first call it skips (`frameChecked`, HIST-S3's check)
@@ -19752,7 +19705,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  answer there). A division is what the language computes (`hist-check-11` / `-12`: two written whole numbers are cut
    *  before v6, anything else keeps its fraction), and a fractional offset is cut where it is read.
    *  @returns {boolean} true = read per bar; false = the caller's refusal stands; throws the DY1 refusal */
-  const seriesParamOf = (node, p, arg, q, blocked, err, scope, at) => {
+  const seriesParamOf = (node, p, arg, q, blocked, err, scope) => {
     if (atObjectDoor || inRequestValue) return false
     if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') return false
     if (err.condParam === true || err.simpleSwitch === true) return false

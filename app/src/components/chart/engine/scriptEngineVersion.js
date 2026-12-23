@@ -714,7 +714,7 @@
  *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
  *  (all-chart-patterns lost 6 of 100 lines). MEMBER DOOR: a script the formula lane blanks part of because a block skips bars
  *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). DRAWINGS: a v6 `box.new`
- *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: maps and matrices. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: matrices (maps wait for more readings). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
  *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
 export const SCRIPT_ENGINE_VERSION = 133
 

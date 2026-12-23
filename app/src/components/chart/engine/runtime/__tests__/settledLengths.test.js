@@ -87,6 +87,13 @@ describe('a length settled before the first bar is the number it settles to', ()
     const r = run(5, [...PRESET, 'int n = na', "if p == 'Slow'", '    n := 5', 'plot(ta.ema(close, n))', ...STATE], 'D')
     expect(r.ok).toBe(false)
   })
+  it('in a request that cannot be served, the reason given is not the length', () => {
+    const r = run(5, ['k = input.int(5)', 'z(src, n) =>', '    a = ta.sma(src, n)', '    b = ta.stdev(src, n, true)', '    (src - a) / b',
+      'plot(request.security(syminfo.tickerid, "W", z(close, k)))', ...STATE], 'D')
+    expect(r.ok).toBe(false)
+    expect(r.reason).toMatch(/runs once over the bars/)
+    expect(r.reason).not.toMatch(/ring width/)
+  })
   it('a length the bars decide is no such length', () => {
     const r = run(5, ['int n = na', 'if close > open', '    n := 5', 'g(x, len) => ta.ema(x, len)', 'plot(g(close, n))', ...STATE], 'D')
     expect(r.ok).toBe(false)
@@ -115,6 +122,12 @@ describe('a text chosen by a setting', () => {
     const more = ['h = 0.0', 'h := is_new(r) ? high : max(h[1], high)', 'plot(h)']
     const pick = ["p = input(defval='Week', title='x', options=['Day', 'Week'])", "r = p == 'Day' ? 'D' : 'W'"]
     expect(values(4, [...f, ...pick, ...more], 'D')).toEqual(values(4, [...f, "r = 'W'", ...more], 'D'))
+  })
+  it.each([['Day', 'D'], ['Week', 'W']])('and in a function that asks the timeframe, set to %s', (setting, tf) => {
+    const f = ['turns(res) =>', '    var float held = na', '    t = time(res)', '    if na(t[1]) or t != t[1]', '        held := open', '    held']
+    const got = values(5, [...f, `p = input.string('${setting}', options=['Day', 'Week'])`, "plot(turns(p == 'Day' ? 'D' : 'W'))", ...STATE], 'D')
+    expect(got).toEqual(values(5, [...f, `plot(turns("${tf}"))`], 'D'))
+    expect(got).not.toEqual(values(5, [...f, `plot(turns("${tf === 'D' ? 'W' : 'D'}"))`], 'D'))
   })
   it('and joined to another inside a function', () => {
     const f = ['f(string s, string d) =>', '    x = s + ":" + d', '    not na(time(timeframe.period, x))']
