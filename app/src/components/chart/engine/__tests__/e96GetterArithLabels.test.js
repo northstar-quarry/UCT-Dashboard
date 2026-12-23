@@ -178,7 +178,7 @@ describe('B — a local is written where it stands: a later setter does not move
   it('`*`, `/` and a unary minus are the same operators, in a local and inline', () => {
     const src = withText('str.tostring(half, "#.00") + " " + str.tostring(-(line.get_y2(ln) * 2) / 4, "#.00")',
       'float half = (line.get_y2(ln) - line.get_y1(ln)) / 2')
-    expect(drawn(src).labels).toEqual([`${fmt2((CLOSE - LOW5) / 2)} ${fmt2(-(CLOSE * 2) / 4)}`])
+    expect(drawn(src).labels).toEqual([`${fmt2((CLOSE - LOW5) / 2).replace(/^0\./, '.')} ${fmt2(-(CLOSE * 2) / 4)}`])
   })
 })
 

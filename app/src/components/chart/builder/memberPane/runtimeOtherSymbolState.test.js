@@ -10,7 +10,7 @@
 // the newest bar withheld unless known closed; any other gap refused or waited on BY NAME).
 // Now the runtime document carries the host translation's `meta.otherSymbols`, the chart fetches by it
 // (`otherSymbols.js::fetchableOtherSymbols`), and the run reads it.
-// ⛔ What is not witnessed stays refused by name: a request whose ARGUMENT is mutable state (`runtime:request-with-state`).
+// ⭐ ENGINE 135 — a request whose ARGUMENT is a value the script builds up runs the lines that build it on SPY's bars.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -91,7 +91,7 @@ describe('`var` state over another symbol, on its own pane', () => {
     expect(() => computeRuntimeColumns(d.definition, BARS, none)).toThrow(/SPY/)
   })
 
-  it('⛔ CONTROL: a request whose argument is mutable state is still refused by name', () => {
+  it('⭐ a request whose argument is a value the script builds up counts SPY\'s own bars, never the chart\'s', () => {
     const d = door(`//@version=6
 indicator("state in")
 var float acc = 0
@@ -99,8 +99,11 @@ acc := acc + (close > close[1] ? 1 : 0)
 s = request.security("AMEX:SPY", timeframe.period, acc)
 plot(s)
 `)
-    expect(d.ok).toBe(false)
-    expect(d.runtimeDeclined && d.runtimeDeclined.code).toBe('runtime:request-with-state')
+    expect(d.ok, JSON.stringify(d.runtimeDeclined || d.reason)).toBe(true)
+    const got = Array.from(computeRuntimeColumns(d.definition, BARS, CTX)[Object.keys(d.definition.compute.outputs)[0]])
+    let ups = 0
+    expect(got).toEqual(SPY_C.map((c, i) => { if (i > 0 && c > SPY_C[i - 1]) ups += 1; return ups }))
+    expect(got[got.length - 1]).not.toBe(BARS.length - 1)   // the chart's own closes rise on every bar
   })
 
   it('⛔ CONTROL: a formula (non-runtime) document with a recorded spelling but no Pine origin fetches by its trees only', () => {

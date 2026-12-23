@@ -164,7 +164,7 @@ export function formatNumberWhy(n, fmt) {
  * is WITHHELD (`pineTextFormat.js::formatPatternedNumber`, F3).
  */
 export function formatNumber(n, fmt) {
-  if (!Number.isFinite(n)) return 'NaN'
+  if (!Number.isFinite(n)) return fmt === 'percent' ? 'NaN%' : 'NaN' // (`hist-check-40` row 2)
   if (typeof fmt !== 'string' || !fmt) {
     // ⭐⭐ C43 — Pine's default is TEN DECIMALS, trailing zeros trimmed
     // (`#.##########`), MEASURED on `vw-int-array-avg-spy-1d-2026-09-30` and

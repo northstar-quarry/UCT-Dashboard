@@ -714,7 +714,7 @@
  *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
  *  (all-chart-patterns lost 6 of 100 lines). MEMBER DOOR: a script the formula lane blanks part of because a block skips bars
  *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). DRAWINGS: a v6 `box.new`
- *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: maps and matrices. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: matrices (maps wait for more readings). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
  *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
 /** 134 = (pine/drawings-first-bar-values) A VALUE BEGUN BEFORE THE CHART IS TRADINGVIEW'S NUMBER OR NOTHING, IN A DRAWING AS IN A
  *  PLOT. The drawing lane never handed the document's `var` declaration to the evaluation: off the listing `var float f =
@@ -725,7 +725,16 @@
  *  with no cell in it says why; a check that runs out records its guard and node (`refusals`) where it said nothing. No
  *  document moves. Rails: engine/__tests__/{drawingsFirstBarValues,drawingsOneStore}.test.js,
  *  engine/ast/varHeldFromReset.test.js, tests/test_ast_var_held_from_reset.py. */
-export const SCRIPT_ENGINE_VERSION = 134
+/** 135 = (pine/arms-and-loops) RUNTIME LANE: CHOICES, LOOPS, LENGTHS AND REQUESTS AS TRADINGVIEW RUNS THEM, on fifty readings of 2026-12-22
+ *  (`hist-check-10` ... `-50`, docs/pine/evidence/2026-12-22-history-per-run/EVIDENCE.md). (A) An arm of `?:`, `and` / `or`, a `switch` and
+ *  a loop pass run only when chosen, and a built-in in one keeps the runs it had; an own function in an arm acts only on the bars it is
+ *  chosen; VWAP, `valuewhen` and `fixnan` there too. (B) A look-back or length worked out on the bar: read where Pine reads it, stopped
+ *  with TradingView's reason where TradingView stops. (C) `request.security` of a value the script builds up (a `var`, a loop, lists, maps,
+ *  records) runs the lines that build it on the requested bars; look-ahead is on by default in v1 and v2. (D) A v6 `bool` block that
+ *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
+ *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
+ *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
+export const SCRIPT_ENGINE_VERSION = 135
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

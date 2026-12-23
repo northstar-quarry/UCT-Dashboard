@@ -148,8 +148,9 @@ describe('B1 — paints graded against the captures that record them', () => {
     'atr-trend-bands-misu-rddt-1d-2026-11-15.json': ['refused pine:library-denied'],
     'bolingger-bands-inside-bar-boxes-rddt-1d-2026-11-14.json': ['refused pine:reassign'],
     'bollinger-band-width-percentile-rddt-1d-2026-11-14.json': ['refused pine:collection'],
-    'camarilla-rddt-1d-2026-11-14.json': ['refused pine:window'],
-    'camarilla-spy-1d-2026-11-14.json': ['refused pine:window'],
+    // ⭐ ENGINE 135 draws both (`pine:window` until then: its lengths come from an input chosen with `?:`)
+    'camarilla-rddt-1d-2026-11-14.json': ['supply bar0 warmup=0', 'plot_31 withheld', 'plot_43 withheld'],
+    'camarilla-spy-1d-2026-11-14.json': ['supply bar0 warmup=0', 'plot_31 withheld', 'plot_43 withheld'],
     'cvd-cumulative-volume-delta-candles-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'cvd-cumulative-volume-delta-candles-spy-1d-2026-11-15.json': ['refused pine:module'],
     'cvd-cumulative-volume-delta-chart-rddt-1d-2026-11-15.json': ['refused pine:module'],

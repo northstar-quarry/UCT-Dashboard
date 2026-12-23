@@ -141,7 +141,7 @@ describe('🔴 the half-window the advice names is the one the manifest declares
     // describe and nothing about Hull to say. Without this control the Hull
     // paragraph could be appended to every fractional window and the test above
     // would not notice.
-    const r = refusalFor('n = input.int(10)\nplot(ta.lowest(close, n / 3))')
+    const r = refusalFor('n = input.int(10)\nplot(ta.hma(close, n / 3))')
     expect(r.guard).toBe('pine:window')
     expect(r.message).toContain('reduces to 3.33')
     expect(r.message).not.toContain('_functions_hull')

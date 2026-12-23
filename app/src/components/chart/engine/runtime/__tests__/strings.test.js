@@ -142,9 +142,9 @@ describe('a string reaches a runtime slot', () => {
       'string s = "a,b"\n'
       + 'if close > open\n'
       + '    s := "c,d"\n'
-      + 'string t = str.match(s, "a")\n'
+      + 'string t = str.format("{0,choice,0#a}", s)\n'
       + 'plot(t == "a" ? 1 : 0)\n')
-    expect(r.message).toMatch(/str\.match/)
+    expect(r.message).toMatch(/str\.format/)
   })
 
   it('a text comparison with NO mutable side still runs', () => {

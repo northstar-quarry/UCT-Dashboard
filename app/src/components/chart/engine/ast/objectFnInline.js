@@ -1793,8 +1793,9 @@ export function callHistoryFunctions(defs, h, callOwned = EMPTY_SET) {
     for (let i = 0; i + 2 < toks.length; i += 1) {
       const tk = toks[i]
       const next = toks[i + 1]
-      if (tk.kind === 'ident' && !tk.member && owned.has(String(tk.value))
-        && next.kind === 'punct' && next.value === '[' && next.line === tk.line
+      // (`(x + 1)[1]`: what the call computed, so the call's own past — `hist-check-10` `a_exp`)
+      const read = tk.kind === 'ident' ? !tk.member && owned.has(String(tk.value)) : tk.kind === 'punct' && tk.value === ')'
+      if (read && next.kind === 'punct' && next.value === '[' && next.line === tk.line
         && !(toks[i + 2].kind === 'punct' && toks[i + 2].value === ']')) return true
     }
     return false
@@ -1845,8 +1846,9 @@ const ROOT_REASSIGN_OPS = new Set([':=', '+=', '-=', '*=', '/=', '%='])
  *  stood at the function's PREVIOUS CALL, not on the previous bar: on a function called on even bars only, TradingView
  *  draws 1, 3, 5 where the bar before would be 2, 4, 6. So such a read is the call's own history, and a call that does
  *  not run on every bar is refused by name (`pine:block`) as a `ta.*` in the body already is.
- *  ⛔ Not a chart series (`volume[1]` in a function is the bar before: vw-call-site-history H06), and not a global bound
- *  once (rows W13 / W14, not captured). */
+ *  ⭐⭐ ENGINE 135 — and a global bound ONCE (`g = close * 2`): `hist-check-41` C1, `f() => g[1]` called on up bars only is
+ *  `g` at the call before, on all 692 bars. ⚰️ It was read as the bar before, and nothing said so.
+ *  ⛔ Not a chart series (`volume[1]` in a function is the bar before: vw-call-site-history H06). */
 export function mutableRootGlobalsFor(stmts, h) {
   const out = new Set()
   if (!stmts || !h) return out
@@ -1859,6 +1861,11 @@ export function mutableRootGlobalsFor(stmts, h) {
       if (eq > 0 && t.slice(0, eq).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip'))) {
         const n = t[eq - 1]
         if (n && n.kind === 'ident' && !String(n.value).includes('.')) out.add(String(n.value))
+      }
+      // `g = …`, `float g = …` and `[a, b] = …`, at the root
+      if (eq > 0 && list === stmts) {
+        const names = h.isPunct(t[0], '[') ? t.slice(1, eq) : [t[eq - 1]]
+        for (const n of names) if (n && n.kind === 'ident' && !n.member && !String(n.value).includes('.')) out.add(String(n.value))
       }
       for (let i = 0; i + 1 < t.length; i += 1) {
         const tk = t[i]
