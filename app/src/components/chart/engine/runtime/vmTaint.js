@@ -100,6 +100,7 @@ export function executeTainted(program, ctx, limits, opts) {
   budget.peak('HISTORY_VALUES', histTotal)
   const objectOps = program.objectOps || []
   const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
+    || [program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   let committed = 0
   const scopeRings = scope ? scope.rings : null
