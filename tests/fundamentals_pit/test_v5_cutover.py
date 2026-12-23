@@ -529,6 +529,31 @@ def test_daily_batch_verifies_a_day_only_when_its_filings_are_terminal(env):
     assert rec["horizon"]["daily_index_verified_through"] == "2026-09-25"
 
 
+def test_a_day_held_open_never_stops_the_later_days_being_read(env):
+    """A filing SEC has published no facts for holds the marker back for up to 120 days. The days after it are still
+    read, `max_days` new ones a batch, each once."""
+    live = L.connect_live(env["p"])
+    L.meta_set(live, "daily_index_verified_through", "2026-09-25")
+    asked = []
+
+    def days(d, **k):
+        asked.append(d)
+        return [{"form": "10-Q", "cik": CIK, "filed": "20260928", "accn": "0001234567-26-000077"}] if d == dt.date(2026, 9, 28) else []
+    now = dt.datetime(2026, 10, 30, 12, tzinfo=dt.timezone.utc).timestamp()
+    for want in (("2026-09-28", "2026-10-09"), ("2026-10-12", "2026-10-23"), ("2026-10-26", "2026-10-29")):
+        asked.clear()
+        PL.discover(live, "daily", now=now, days_fn=days)
+        assert PL.advance_verified_through(live) == "2026-09-25"         # the open filing still holds the marker
+        assert (asked[0].isoformat(), asked[-1].isoformat()) == want and len(asked) <= 10
+    asked.clear()
+    PL.discover(live, "daily", now=now, days_fn=days)
+    assert asked == []
+    with live:
+        live.execute("UPDATE v5_queue SET state='ARRIVED' WHERE accn='0001234567-26-000077'")
+    assert PL.advance_verified_through(live) == "2026-10-29"             # and everything read is verified at once
+    live.close()
+
+
 def test_hold_parks_every_batch(env):
     open(env["p"]["hold"], "w").write("x")
     assert PL.run_batch("cycle", target=env["t"], p=env["p"])["state"] == "HOLD"

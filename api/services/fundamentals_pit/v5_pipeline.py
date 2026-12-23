@@ -237,9 +237,10 @@ def discover(conn, kind: str, *, now: float, entries=None, get=None, days_fn=Non
         yday = dt.datetime.fromtimestamp(now, ET).date() - dt.timedelta(days=1)
         pending = L.meta_get(conn, "daily_pending", {})
         read = []
-        for day in DISC.business_days(last, yday)[:max_days]:
-            if day.isoformat() in pending:
-                continue
+        # `max_days` bounds the days READ, not the days looked at. MEASURED 2026-12-23: one filing whose facts SEC had
+        # not published kept the marker at 2026-09-25 (by design), the first ten days after it were all read already,
+        # and so no daily index after 2026-10-09 was ever read.
+        for day in [d for d in DISC.business_days(last, yday) if d.isoformat() not in pending][:max_days]:
             idx = (days_fn or DISC.daily_index)(day, **({"get": get} if get else {}))
             if idx is None:
                 later = [d for d in DISC.business_days(day, yday)]
