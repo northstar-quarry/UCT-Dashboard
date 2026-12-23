@@ -4,9 +4,15 @@
 //   RB2 each answer equals the plain `read` of the same key (rows, build, times stamped: r <= s <= o <= e <= p)
 //   RB3 (negative) a plain `read` is answered as it always was (its own message, no `replies`)
 //   RB4 a read that fails (no such symbol) answers null in the batch and never holds the others
+//   RB5 (review of #6215) a read marked `now` (the name typed now) is answered ALONE, as a plain answer, at once: never in
+//       the siblings' `replies`; (negative) the unmarked ones still go together
+//   RB6 createReplyBatcher: a `now` reply is posted in the call, no straggler wait armed for it; a read that never settles
+//       (stuck) holds nobody: its siblings leave at the straggler timer; (negative) all settled: one message, no timer
+//   RB7 a batched read is the SAME leader request as the plain read (one builder: `ext: false` reaches it, which a hand copy
+//       of the fields could drop): its answer equals the plain read's, and differs from the `ext` read's (non-vacuity)
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { createWorkerCore } from './workerCore'
+import { createWorkerCore, createReplyBatcher, BATCH_STRAGGLER_MS } from './workerCore'
 import { memoryIO } from './io'
 import { seedPackOf, synthBars } from './testing/fixtures'
 
@@ -87,6 +93,61 @@ describe('a board batch in the worker', () => {
     const reps = A.posted.slice(before).flatMap((m) => m.replies || [])
     expect(reps.find((r) => r.id === 'X0')?.res).toBeNull()
     expect(reps.find((r) => r.id === 'X1')?.res?.t?.length).toBe(300)
+    A.core.close()
+  })
+})
+
+describe('review of #6215', () => {
+  it('RB5 a now read is answered alone at once; the others together', async () => {
+    const A = tab()
+    await A.ingest()
+    const before = A.posted.length
+    await A.core.onMessage({ op: 'readBatch', id: 'B3', reads: [
+      { op: 'read', id: 'N0', sym: 'AAA', tf: '5', urgent: true, now: true },
+      { op: 'read', id: 'N1', sym: 'BBB', tf: '5', urgent: true }, { op: 'read', id: 'N2', sym: 'CCC', tf: '5', urgent: true }] })
+    await settle(10)
+    const after = A.posted.slice(before)
+    const alone = after.find((m) => m.id === 'N0')
+    expect(alone?.ok, 'the now read is its own plain answer').toBe(true)
+    expect(alone.res?.t?.length).toBe(300)
+    const reps = after.filter((m) => m.type === 'replies')
+    expect(reps.flatMap((m) => m.replies.map((r) => r.id)).sort()).toEqual(['N1', 'N2'])
+    expect(reps.length, 'the others in one message').toBe(1)
+    A.core.close()
+  })
+
+  it('RB6 the batcher: now at once; a stuck read holds nobody; all settled is one message', () => {
+    const posted = []
+    const timers = []
+    const mk = (n) => createReplyBatcher({ post: (m) => posted.push(m), n, setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length }, clearTimer: () => {} })
+    const s1 = mk(3)
+    s1({ id: 'T', ok: true, res: null }, true)
+    expect(posted.map((m) => m.id), 'posted in the call').toEqual(['T'])
+    expect(timers.length, 'no wait armed for it').toBe(0)
+    s1({ id: 'A', ok: true, res: null })                 // C never settles (stuck)
+    expect(timers.length).toBe(1)
+    expect(timers[0].ms).toBe(BATCH_STRAGGLER_MS)
+    timers[0].fn()
+    expect(posted.slice(1).map((m) => m.id ?? m.type)).toEqual(['A'])
+    posted.length = 0; timers.length = 0
+    const s2 = mk(2)
+    s2({ id: 'A', ok: true, res: null }); s2({ id: 'B', ok: true, res: null })
+    expect(posted.length).toBe(1)
+    expect(posted[0].replies.map((r) => r.id)).toEqual(['A', 'B'])
+  })
+
+  it('RB7 a batched read is the plain read\'s request (ext:false reaches it)', async () => {
+    const A = tab()
+    await A.ingest()
+    const plainNoExt = plain((await A.send({ op: 'read', sym: 'AAA', tf: '5', urgent: true, ext: false })).res)
+    const plainExt = plain((await A.send({ op: 'read', sym: 'AAA', tf: '5', urgent: true })).res)
+    expect(plainNoExt, 'NON-VACUITY: ext changes the answer').not.toEqual(plainExt)
+    const before = A.posted.length
+    await A.core.onMessage({ op: 'readBatch', id: 'B4', reads: [{ op: 'read', id: 'E0', sym: 'AAA', tf: '5', urgent: true, ext: false },
+      { op: 'read', id: 'E1', sym: 'BBB', tf: '5', urgent: true }] })
+    await settle(10)
+    const r = A.posted.slice(before).flatMap((m) => m.replies || (m.id ? [m] : [])).find((x) => x.id === 'E0')
+    expect(plain(r.res)).toEqual(plainNoExt)
     A.core.close()
   })
 })

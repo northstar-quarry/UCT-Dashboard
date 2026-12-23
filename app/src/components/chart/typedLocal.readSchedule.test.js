@@ -3,10 +3,13 @@
 //   TL1 the typed lane tells what is typed now: a text's top is on the path of the next key, the name typed through and the
 //       text's other completions are not; end() closes the session (nothing waits after it)
 //   TL2 a text's reads run inside one batch (batchOpen while the lane asks them)
+//   TL4 (review of #6215, the React microtask case) report() run inside a render flush: the top's warm is asked in the
+//       batch's SYNCHRONOUS phase (its read leaves at the end of the batch's fn, in this task), before a microtask queued
+//       ahead of report (a React sync re-render) runs
 //   TL3 the host's group reads for a typed name (primeTypedIntent) run inside one batch; (negative) with no board, nothing
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createTypedLocal } from './typedLocal'
-import { answerMayWait, batchOpen, _resetReadSchedule } from '../../data/deviceStore/readSchedule'
+import { answerMayWait, batchOpen, batchPhase, _resetReadSchedule } from '../../data/deviceStore/readSchedule'
 import { primeTypedIntent } from '../../pages/charts/widgets/typedIntentPrime'
 import { registerMember, chartGroupKey } from '../../hooks/handoffGroups'
 
@@ -43,6 +46,24 @@ describe('the typed lane tells the device client what is typed now', () => {
     expect(batchOpen(), 'open for the microtask turns of the task').toBe(true)
     for (let i = 0; i < 40; i++) await Promise.resolve()
     expect(batchOpen(), '...then closed').toBe(false)
+  })
+})
+
+describe('TL4 the React microtask case', () => {
+  it('TL4 the top is asked in the sync phase of the keystroke\'s task, before a queued render', async () => {
+    const log = []
+    let rendered = null
+    const t = createTypedLocal({
+      deviceWarm: (s, tf) => { log.push({ s, tf, phase: batchPhase() }); return Promise.resolve(true) },
+      devicePaints: () => false, publish: () => true, settleMs: 80, timers: { set: () => 1, clear: () => {} },
+      deviceAhead: () => Promise.resolve(true),
+    })
+    queueMicrotask(() => { rendered = log.length })   // React's sync re-render, queued in the keystroke's task
+    t.report(['NVDA', 'NVDL'], ctx)
+    const top = log.find((x) => x.s === 'NVDA')
+    expect(top?.phase, 'the top\'s warm in the sync phase').toBe('sync')
+    await Promise.resolve()
+    expect(rendered, 'asked before the render ran').toBeGreaterThan(0)
   })
 })
 

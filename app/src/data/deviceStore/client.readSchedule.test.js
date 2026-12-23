@@ -17,11 +17,19 @@
 //   RS5 dispose hands every held answer over (its copy, not null)
 //   RS6 the key '0' (readSchedule false): no batch, nothing held
 //   RS7 a null from another chart's lane does not end the typing session
+//   RS9 (review of #6215, MED) the reads a batch's `fn` asks SYNCHRONOUSLY leave in one message at its end, in the same task:
+//       before a microtask queued inside `fn` (a React sync render) runs; reads that hop leave in a second message
+//   RS10 in the batch's tail the name typed NOW is never batched: its read leaves in the call; (negative) other names wait
+//   RS11 a batched read of the name typed now says `now` (the worker answers it alone, at once); (negative) others do not
+//   RS12 a batched read the worker never answers times out to null on its own; its siblings are answered
+//   RS13 a worker error with reads still in the batch answers them null and posts nothing
+//   RS14 a FRESH urgent read of a name already off the path is never held (an ask in earnest)
+//   RS15 a typing session nobody told anything for TYPED_STALE_MS is over: nothing waits for it
 //   RS8 a read that says `handNow` (a cache fill: prefetch.deviceAhead) is handed over the moment it lands, a name typed
 //       through included; (negative) the same name's plain read is held
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createDeviceClient } from './client'
-import { batchDeviceReads, noteTypedNames, _resetReadSchedule } from './readSchedule'
+import { batchDeviceReads, noteTypedNames, _resetReadSchedule, _setReadScheduleClock } from './readSchedule'
 
 const COLS = (c = 1) => ({ t: new Float64Array([1, 2, 3]), o: new Float64Array([c, c, c]), h: new Float64Array([c, c, c]),
   l: new Float64Array([c, c, c]), c: new Float64Array([c, c, c]), v: new Float64Array([9, 9, 9]), build: 'b' })
@@ -203,8 +211,7 @@ describe('RS4-RS7', () => {
   it('RS5 dispose hands every held answer over, its copy (never null)', async () => {
     const { w, c } = boot()
     noteTypedNames({ top: 'T' }); noteTypedNames({ top: 'TS' })
-    noteTypedNames({ top: 'T' })
-    const p = c.getBars('TS', 'D', { urgent: true })
+    const p = c.getBars('TS', 'D', { urgent: true })    // asked while TS was the top
     noteTypedNames({ top: 'TSLA' })
     w.answer('TS', 'D', COLS(3))
     expect(await stateOf(p)).toBe('pending')
@@ -250,5 +257,89 @@ describe('RS4-RS7', () => {
     const q = c.getBars('AMDX', 'D', { urgent: true })
     w.answer('AMDX', 'D')
     expect(typeof (await stateOf(q)), 'the session ended: nothing waits').toBe('object')
+  })
+})
+
+describe('RS9-RS15 (review of #6215)', () => {
+  it('RS9 sync reads leave at the end of fn, before a microtask fn queued; hopped reads in a second message', async () => {
+    const { w, c } = boot()
+    let seenByRender = -1
+    batchDeviceReads(() => {
+      queueMicrotask(() => { seenByRender = w.posted.length })   // a React sync render queued in the keystroke's task
+      for (const tf of TFS) c.getBars('NVDA', tf, { urgent: true })
+      Promise.resolve().then(() => { c.getBars('AMD', '5', { urgent: true }); c.getBars('AMD', 'D', { urgent: true }) })
+    })
+    expect(w.posted.map((m) => m.op), 'posted in the task, before any microtask').toEqual(['readBatch'])
+    expect(w.posted[0].reads.length).toBe(6)
+    await hops(20)
+    expect(seenByRender, 'the queued render ran after the post').toBe(1)
+    expect(w.posted.map((m) => m.op)).toEqual(['readBatch', 'readBatch'])
+    expect(w.posted[1].reads.map((m) => m.sym)).toEqual(['AMD', 'AMD'])
+  })
+
+  it('RS10 in the tail the top read leaves in the call; (negative) the others wait for the tail', async () => {
+    const { w, c } = boot()
+    noteTypedNames({ top: 'NVDA' })
+    let atCall = -1
+    batchDeviceReads(() => {
+      Promise.resolve().then(() => { c.getBars('NVDA', '5', { urgent: true }); atCall = w.posted.length })
+      Promise.resolve().then(() => { c.getBars('AMD', '5', { urgent: true }); c.getBars('AMD', 'D', { urgent: true }) })
+    })
+    await hops(20)
+    expect(atCall).toBe(1)
+    expect(w.posted[0]).toMatchObject({ op: 'read', sym: 'NVDA' })
+    expect(w.posted[1].op).toBe('readBatch')
+    expect(w.posted[1].reads.map((m) => m.sym)).toEqual(['AMD', 'AMD'])
+  })
+
+  it('RS11 a batched top read says now; (negative) the others do not', () => {
+    const { w, c } = boot()
+    noteTypedNames({ top: 'NVDA' })
+    batchDeviceReads(() => { c.getBars('NVDA', '5', { urgent: true }); c.getBars('AMD', '5', { urgent: true }) })
+    const r = w.posted[0].reads
+    expect(r.find((m) => m.sym === 'NVDA').now).toBe(true)
+    expect(r.find((m) => m.sym === 'AMD').now).toBeUndefined()
+  })
+
+  it('RS12 a batched read never answered times out to null; its siblings are answered', async () => {
+    const { w, c } = boot({ readTimeoutMs: 5 })
+    let ps
+    batchDeviceReads(() => { ps = ['A', 'B', 'C'].map((s) => c.getBars(s, 'D', { urgent: true })) })
+    w.onmessage({ data: { type: 'replies', replies: ['A', 'B'].map((s) => w.reply(s, 'D', COLS(2))) } })
+    await new Promise((r) => setTimeout(r, 30))
+    const got = await Promise.all(ps)
+    expect(got.map((g) => g?.c?.[0] ?? null)).toEqual([2, 2, null])
+    expect(c.readTimeouts()).toBe(1)
+  })
+
+  it('RS13 a worker error with reads still in the batch answers them null and posts nothing', async () => {
+    const { w, c } = boot()
+    let ps
+    batchDeviceReads(() => {
+      ps = ['A', 'B'].map((s) => c.getBars(s, 'D', { urgent: true }))
+      w.onerror()
+    })
+    expect(await Promise.all(ps)).toEqual([null, null])
+    expect(w.posted.some((m) => m.op === 'readBatch' || m.op === 'read')).toBe(false)
+  })
+
+  it('RS14 a fresh urgent read of a name already off the path is never held', async () => {
+    const { w, c } = boot()
+    noteTypedNames({ top: 'AAP' }); noteTypedNames({ top: 'AAPL' })
+    const p = c.getBars('AAP', 'D', { urgent: true })     // asked after AAP was typed through: somebody's ask in earnest
+    w.answer('AAP', 'D')
+    expect(typeof (await stateOf(p))).toBe('object')
+  })
+
+  it('RS15 a stale typing session holds nothing', async () => {
+    let t = 0
+    _setReadScheduleClock(() => t)
+    const { w, c } = boot()
+    noteTypedNames({ top: 'AAP' })
+    const p = c.getBars('AAP', 'D', { urgent: true })
+    noteTypedNames({ top: 'AAPL' })
+    t = 10_001
+    w.answer('AAP', 'D')
+    expect(typeof (await stateOf(p))).toBe('object')
   })
 })

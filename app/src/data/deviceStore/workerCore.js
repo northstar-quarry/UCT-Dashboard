@@ -164,6 +164,45 @@ export function transferablesOf(res) {
 }
 
 /**
+ * ⭐ (2026-12-23, readBatch) THE ANSWERS OF ONE BATCH OF `n` READS, as they settle: `settled(reply, now)`. The ones that settle
+ * together go in ONE `{type:'replies', replies}` message: posted the moment the last one settles, or BATCH_STRAGGLER_MS after
+ * the first of those still waiting settled (a read still out then, a piece from the edge, follows in a later message). A reply
+ * with `now` (review of #6215: the name typed now) is posted ALONE at once, as a plain answer, never held for its siblings.
+ * A clone that fails for a `replies` message posts each answer on its own instead (nothing is lost).
+ */
+export function createReplyBatcher({ post, n, setTimer = null, clearTimer = null, stragglerMs = BATCH_STRAGGLER_MS }) {
+  let left = n
+  const ready = []
+  let timer = null
+  const later = setTimer || ((fn, ms) => setTimeout(fn, ms))
+  const cancel = clearTimer || ((h) => clearTimeout(h))
+  const one = (r) => {
+    try { post({ id: r.id, ok: r.ok, res: r.res ?? null, ...(r.tm ? { tm: r.tm } : {}), ...(r.error ? { error: r.error } : {}) }, transferablesOf(r.res)) } catch {
+      try { post({ id: r.id, ok: r.ok, res: r.res ?? null, ...(r.tm ? { tm: r.tm } : {}) }) } catch { try { post({ id: r.id, ok: false, error: 'post' }) } catch { /* gone */ } }
+    }
+  }
+  const flush = () => {
+    if (timer != null) { try { cancel(timer) } catch { /* gone */ } timer = null }
+    if (!ready.length) return
+    const replies = ready.splice(0)
+    if (replies.length === 1) { one(replies[0]); return }
+    const tr = new Set()
+    for (const r of replies) for (const b of transferablesOf(r.res)) tr.add(b)
+    try { post({ type: 'replies', replies }, [...tr]) } catch {
+      // (a clone that failed for one answer must not lose the others: each goes again on its own, untransferred)
+      for (const r of replies) { try { post({ id: r.id, ok: r.ok, res: r.res, tm: r.tm }) } catch { try { post({ id: r.id, ok: false, error: 'post' }) } catch { /* gone */ } } }
+    }
+  }
+  return (rep, now = false) => {
+    left--
+    if (now === true) one(rep)
+    else ready.push(rep)
+    if (left <= 0) { flush(); return }
+    if (ready.length && timer == null) timer = later(flush, stragglerMs)
+  }
+}
+
+/**
  * @param {object} o
  * @param {(msg:object, transfer?:ArrayBuffer[]) => void} o.post   to this worker's page
  * @param {object|null} o.locks
@@ -841,6 +880,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     onEvent: (ev) => post({ type: 'event', event: ev }),
   })
 
+  /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
+   *  (review of #6215: a field a page read gains reaches the batched read too). */
+  function _reqOf(msg, op) {
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+      ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
+  }
+
   /**
    * ⭐ (2026-12-23, ./readSchedule) A BOARD'S READS IN ONE MESSAGE: `{op:'readBatch', reads: [read message, ...]}`, each a page
    * read with its own id, lane and times. Each is served EXACTLY as its own `read` message would be (the same request to the
@@ -850,38 +896,18 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    */
   function _readBatch(msg, r0) {
     const reads = Array.isArray(msg?.reads) ? msg.reads.filter((m) => m && m.id != null) : []
-    let left = reads.length
-    if (!left) return
-    const ready = []
-    let timer = null
-    const later = setTimer || ((fn, ms) => setTimeout(fn, ms))
-    const cancel = clearTimer || ((h) => clearTimeout(h))
-    const flush = () => {
-      if (timer != null) { try { cancel(timer) } catch { /* gone */ } timer = null }
-      if (!ready.length) return
-      const replies = ready.splice(0)
-      const tr = new Set()
-      for (const r of replies) for (const b of transferablesOf(r.res)) tr.add(b)
-      try { post({ type: 'replies', replies }, [...tr]) } catch {
-        // (a clone that failed for one answer must not lose the others: each goes again on its own, untransferred)
-        for (const r of replies) { try { post({ id: r.id, ok: r.ok, res: r.res, tm: r.tm }) } catch { try { post({ id: r.id, ok: false, error: 'post' }) } catch { /* gone */ } } }
-      }
-    }
-    const settled = (rep) => {
-      ready.push(rep)
-      left--
-      if (!left) { flush(); return }
-      if (timer == null) timer = later(flush, BATCH_STRAGGLER_MS)
-    }
+    if (!reads.length) return
+    const settled = createReplyBatcher({ post, n: reads.length, setTimer, clearTimer })
     for (const m of reads) {
       const tm = { r: r0 }
-      const req = { op: 'read', sym: m.sym, tf: m.tf, ...(m.ext === false ? { ext: false } : {}), ...(m.urgent === true ? { urgent: true } : {}),
-        ...(m.piece === true ? { piece: true } : {}), ...(Number.isFinite(m.skew) ? { skew: m.skew, skewTab: tabId } : {}) }
+      const req = _reqOf(m, 'read')
       timeOf.set(req, tm)
       let p
       try { p = Promise.resolve(xt.request(req)) } catch (e) { p = Promise.reject(e) }
-      p.then((res) => { tm.p = stamp(); settled({ id: m.id, ok: true, res: res ?? null, tm }) },
-        (e) => settled({ id: m.id, ok: false, error: String(e?.message || e) }))
+      // (`now`: the name the member is typing now, client.js: answered alone, at once, never after its siblings)
+      const now1 = m.now === true
+      p.then((res) => { tm.p = stamp(); settled({ id: m.id, ok: true, res: res ?? null, tm }, now1) },
+        (e) => settled({ id: m.id, ok: false, error: String(e?.message || e) }, now1))
     }
   }
 
@@ -897,8 +923,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (op === 'readBatch') { _readBatch(msg, tm.r); return }
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const req = { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
-            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
+          const req = _reqOf(msg, op)
           timeOf.set(req, tm)
           const res = await xt.request(req)
           tm.p = stamp()

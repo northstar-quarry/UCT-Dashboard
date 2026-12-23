@@ -24,7 +24,14 @@ export const BATCH_TURNS = 4
 /** ...and at most this many in all, however many keep joining. */
 export const BATCH_TURNS_MAX = 32
 
+/** ⛔ (review of #6215) A typing session nobody has told anything for this long is over (a lane that died without `end()`, a
+ *  tab left mid-search): nothing waits for it any longer. */
+export const TYPED_STALE_MS = 10_000
+
 let _open = 0                 // batchDeviceReads calls whose batch is still open
+let _sync = false             // the outermost batchDeviceReads `fn` is running now (the batch's synchronous phase)
+const _defaultClock = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
+let _clock = _defaultClock
 let _turns = 0                // microtask turns since the last read joined
 let _total = 0
 const _flushers = new Set()   // the device clients' flush callbacks (one per client: tests make many)
@@ -35,6 +42,14 @@ const _up = (s) => (s ? String(s).toUpperCase() : '')
 
 /** Is a batch open now (client.js: an urgent read waits in it instead of leaving at once)? */
 export function batchOpen() { return _open > 0 }
+
+/**
+ * ⭐ (review of #6215, MED) WHICH PHASE: 'sync' while the batch's `fn` runs (its reads leave in ONE message at its end, in the
+ * same task, before any microtask queued meanwhile: a React render cannot get in front of them), 'tail' for the microtask
+ * turns after it (reads that reached the client through a hop: they leave when the tail closes, so the name typed NOW never
+ * waits there: client.js posts its read at once, isTypedTop), null when no batch is open.
+ */
+export function batchPhase() { return _open > 0 ? (_sync ? 'sync' : 'tail') : null }
 
 /** A read joined the open batch: it stays open BATCH_TURNS more turns (client.js calls this). */
 export function noteBatchJoin() { _turns = 0 }
@@ -65,8 +80,14 @@ export function batchDeviceReads(fn) {
   const first = _open === 0
   _open++
   if (first) { _turns = 0; _total = 0 }
+  if (first) _sync = true
   try { return fn() } finally {
-    if (first) queueMicrotask(_turn)
+    if (first) {
+      _sync = false
+      // the reads `fn` asked synchronously leave NOW, in this task, as one message (each client's flush); the tail stays open
+      for (const f of [..._flushers]) { try { f() } catch { /* one client's flush never stops another's */ } }
+      queueMicrotask(_turn)
+    }
   }
 }
 
@@ -91,7 +112,7 @@ export function noteTypedNames(t, owner = null) {
     if (ahead) seen.add(ahead)
     for (const s of others) seen.add(s)
     if (seen.size > 256) seen.delete(seen.values().next().value)
-    _typed = { top, others, ahead, seen, owner }
+    _typed = { top, others, ahead, seen, owner, at: _clock() }
   }
   for (const f of [..._typedListeners]) { try { f() } catch { /* a hint only */ } }
 }
@@ -104,15 +125,35 @@ export function onTypedNames(fn) { _typedListeners.add(fn); return () => _typedL
  * session (`seen`: a top it had, or a completion it listed) that is NOT what it is on now (its top, or its guess).
  */
 export function answerMayWait(sym) {
-  const t = _typed
+  const t = _live()
   if (!t) return false
   const S = _up(sym)
   if (!S || S === t.top || S === t.ahead) return false
   return t.seen.has(S)
 }
 
+/** The typing session, or null when there is none or it went stale (TYPED_STALE_MS: then it is ended here). */
+function _live() {
+  const t = _typed
+  if (!t) return null
+  let age = 0
+  try { age = _clock() - t.at } catch { age = 0 }
+  if (!(age < TYPED_STALE_MS)) { _typed = null; return null }
+  return t
+}
+
+/** (review of #6215) Is `sym` the name the member is typing NOW (the text's top)? Its urgent reads never wait in a batch's
+ *  tail (client.js), and the worker answers each of them alone, at once (`now`: workerCore _readBatch). */
+export function isTypedTop(sym) {
+  const t = _live()
+  return !!t && !!t.top && _up(sym) === t.top
+}
+
+/** Tests only: the clock the session's staleness is read on. */
+export function _setReadScheduleClock(fn) { _clock = typeof fn === 'function' ? fn : _clock }
+
 /** Tests only. */
 export function _resetReadSchedule() {
-  _open = 0; _turns = 0; _total = 0; _typed = null
+  _open = 0; _turns = 0; _total = 0; _typed = null; _sync = false; _clock = _defaultClock
   _flushers.clear(); _typedListeners.clear()
 }

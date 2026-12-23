@@ -137,7 +137,7 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
-import { batchOpen, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames } from './readSchedule'
+import { batchPhase, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames, isTypedTop } from './readSchedule'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -682,10 +682,22 @@ export function createDeviceClient({
       let k = null
       try { k = skew() } catch { k = null }
       const out = { ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }
-      // ⭐ (2026-12-23, ./readSchedule) an URGENT read asked while a board's batch is open waits for the batch (_flushBatch)
+      // ⭐ (2026-12-23, ./readSchedule) an URGENT read asked while a board's batch is open waits for the batch (_flushBatch):
+      // in its synchronous phase (it leaves at the end of the batch's `fn`, in this task), or in its tail for any name but
+      // the one typed NOW, whose read never waits for later turns (review of #6215: leaves at once, as before)
       let batched = false
-      try { batched = schedOn && msg?.op === 'read' && msg.urgent === true && batchOpen() } catch { batched = false }
-      if (batched) { batchQ.push(out); try { noteBatchJoin() } catch { /* the batch closes on its own count */ } return }
+      let top = false
+      try {
+        const phase = schedOn && msg?.op === 'read' && msg.urgent === true ? batchPhase() : null
+        top = phase != null && isTypedTop(msg.sym)
+        batched = phase === 'sync' || (phase === 'tail' && !top)
+      } catch { batched = false }
+      if (batched) {
+        // (the name typed now is answered alone, at once, never after its siblings: workerCore _readBatch `now`)
+        batchQ.push(top ? { ...out, now: true } : out)
+        try { noteBatchJoin() } catch { /* the batch closes on its own count */ }
+        return
+      }
       try { w.postMessage(out) } catch { pending.delete(id); done(null) }
     })
   }
@@ -929,7 +941,11 @@ export function createDeviceClient({
         if (urgent === true || handNow === true) { const rs = readSt.get(k); if (rs) rs.hot = true; heldAnswers.get(k)?.release(true) }
         return running
       }
-      const st = { dropped: false, p: null, hot: handNow === true }
+      // (review of #6215) a FRESH urgent read of a name already off the path is somebody's ask in earnest (not the typed lane's
+      // read of what was then its top): never held
+      let offPath = false
+      if (urgent === true) { try { offPath = answerMayWait(sym) } catch { offPath = false } }
+      const st = { dropped: false, p: null, hot: handNow === true || offPath }
       const S = String(sym).toUpperCase()
       const p = _read(k, S, tf, urgent === true, st).then((res) => {
         let out = null

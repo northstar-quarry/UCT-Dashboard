@@ -25,6 +25,7 @@ import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 import { serverNow } from '../../lib/serverClock'
+import { batchPhase } from './readSchedule'
 
 const _TFS = new Set(SERVED_TFS)
 const _PACK = new Set(PACK_TFS)
@@ -213,6 +214,13 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const opts = HN ? { ...(opts0 || {}), ...HN } : opts0
       const T = String(tf)
       if (!packTfs.has(T)) {
+        // (review of #6215) inside a board's batch's synchronous phase a client already running is asked IN THIS CALL (the read
+        // goes in the batch's own message, posted in this task); everywhere else, and a client not loaded yet, as before
+        let c0 = null
+        try { c0 = batchPhase() === 'sync' ? current() : null } catch { c0 = null }
+        if (c0) {
+          try { return Promise.resolve(opts ? c0.getBars(sym, T, opts) : c0.getBars(sym, T)).then((cols) => _hit(cols, eth), () => null) } catch { return Promise.resolve(null) }
+        }
         return Promise.resolve(current() || load())
           .then((c) => (c ? (opts ? c.getBars(sym, T, opts) : c.getBars(sym, T)) : null))
           .then((cols) => _hit(cols, eth), () => null)
