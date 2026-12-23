@@ -31,7 +31,8 @@ import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
 import { ENUM_NA_SENTENCE, ENUM_DROPS } from '../enumNaRule.js'
 import { pointSizeWord } from '../objectPointSizes.js'
-import { writeCell, spanned, CELL_WRITE, MERGED_HEAD_REWRITE, MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells.js'
+import { fresh } from './slices.js'
+import { writeCell, spanned, CELL_WRITE } from '../objectCells.js'
 
 /** Pine's absent colour (`color = na`): fully transparent — the host lane's
  *  `NA_OBJECT_COLOUR` (`pine.js`). */
@@ -418,7 +419,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
       case 'points': {
         if (isNa(raw)) return []
         if (!Array.isArray(raw)) throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes an array of chart.point`)
-        return raw.map((p) => {
+        return fresh(raw).map((p) => {
           if (isNa(p)) return { index: NaN, time: NaN, price: NaN }
           if (!isUdtRecord(p) || p.type !== 'chart.point') {
             throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes an array of chart.point`)
@@ -654,16 +655,13 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         // ⭐⭐ DIV-3 r1 — ONE RULE, BOTH LANES (`objectCells.js::writeCell`): a whole
         // `table.cell` REPLACES the cell (unpassed properties take their defaults
         // again), a `cell_set_*` patches one property, and a `table.cell` on a
-        // merged head withholds the tables by name — the reference does not say
-        // what it does to the span. ⚰️ This lane dropped the span; the host lane
-        // kept it.
+        // merged head keeps the merge (engine 145, `hist-check-220`).
         const wrote = spec.kind === 'cell'
           ? writeCell(inst.cells.get(key), CELL_WRITE.REPLACE,
             (base) => assign(name, base, spec.params.slice(3), args.slice(3), 'table'))
           : writeCell(inst.cells.get(key), CELL_WRITE.PATCH,
             (base) => assign(name, base, [spec.prop], [args[3]], 'table'))
-        if (wrote.withhold === MERGED_HEAD_REWRITE) withhold('table', MERGED_HEAD_REWRITE_SENTENCE)
-        inst.cells.set(key, wrote.cell)
+        inst.cells.set(key, wrote)
         stats.updated += 1
         return undefined
       }

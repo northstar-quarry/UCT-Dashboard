@@ -23,13 +23,7 @@
 // `objectCells.js::writeCell` — and both lanes call it; every case below runs BOTH
 // lanes and asserts they draw the same cells.
 //
-// ⛔⛔ WHAT IS NOT DECIDED, WITHHELD BY NAME: a `table.cell` on a MERGED head cell.
-// The reference lists the properties `table.cell` overwrites; the span
-// `table.merge_cells` set is not one of them, and nothing says whether a later
-// `table.cell` keeps or undoes it. The host lane kept it, the runtime lane dropped
-// it — two guesses. Both lanes now withhold the tables under `MERGED_HEAD_REWRITE`
-// with a member sentence, until the queued probes settle it
-// (`docs/pine/capture-queue-2026-11-09-div3-merged-head.md`, Q-DIV3-1 / Q-DIV3-2).
+// ⭐⭐ ENGINE 145 — and on a MERGED head the merge stays, read on TradingView (`hist-check-220`, `-221`).
 import { describe, it, expect } from 'vitest'
 import { translatePine } from '../ast/pine'
 import { bindObjectProgram } from '../ast/objectProgram'
@@ -39,7 +33,6 @@ import { toRenderState } from '../objectRenderState'
 import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../runtime/lowerIr.js'
 import { execute } from '../runtime/vm.js'
-import { MERGED_HEAD_REWRITE, MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells.js'
 
 const N = 30
 const BARS = Array.from({ length: N }, (_, i) => ({
@@ -143,22 +136,20 @@ describe('⭐⭐ DIV-3 — a second `table.cell` on one address replaces the fir
     expect(cells.find((x) => x.col === 1 && x.row === 0).props).toEqual({ text: 'y' })
   })
 
-  it('⛔⛔ WITHHELD BY NAME — a `table.cell` on a MERGED head: neither lane serves a guessed span', () => {
-    const src = script([
+  it('⭐⭐ on a MERGED head: the new text, the other properties back to their defaults, and the merge as it was', () => {
+    const w = bothLanes(script([
       'table.cell(t, 0, 0, "head", bgcolor = #445566)',
       'table.merge_cells(t, 0, 0, 1, 0)',
       'table.cell(t, 0, 0, "again")',
-    ])
-    const host = wire(src)
-    expect(host.run.live.filter((o) => o.family === 'table')).toEqual([])
-    expect(host.run.withheld).toEqual({ table: 1 })
-    expect(host.run.withheldBy).toEqual({ [MERGED_HEAD_REWRITE]: ['table'] })
-    expect(host.run.withheldWhy).toEqual({ table: MERGED_HEAD_REWRITE_SENTENCE })
-    const rt = runtimeWire(src)
-    expect(rt.fin.live.filter((o) => o.family === 'table')).toEqual([])
-    expect(rt.fin.withheld).toEqual({ table: MERGED_HEAD_REWRITE_SENTENCE })
-    // the member sentence is plain words: no guard id, no code
-    expect(MERGED_HEAD_REWRITE_SENTENCE).not.toMatch(/[`_]|table\.cell|merge_cells/)
+      'table.cell(t, 0, 1, "side")',
+      'table.merge_cells(t, 0, 1, 0, 2)',
+      'table.cell(t, 0, 1, "side again")',
+    ]))
+    const at = (c, r) => w.host.state.tables[0].cells.find((x) => x.col === c && x.row === r)
+    expect(at(0, 0)).toMatchObject({ text: 'again', colspan: 2, rowspan: 1, bgcolor: undefined })
+    expect(at(0, 1)).toMatchObject({ text: 'side again', colspan: 1, rowspan: 2 })
+    expect(w.host.run.withheldBy).toBeUndefined()
+    expect(w.rt.fin.withheld).toEqual({})
   })
 
   it('⛔ CONTROL — merge FIRST, then write the head ONCE: drawn, span served, both lanes', () => {

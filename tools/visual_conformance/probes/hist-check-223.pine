@@ -1,0 +1,86 @@
+//@version=6
+indicator("Hist Check 223", overlay = false)
+enc(array<float> a) =>
+    float r = a.size()
+    for [i, v] in a
+        r := r * 10 + (na(v) ? 9 : v)
+    r
+six() => array.from(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+walk(int k) =>
+    array<float> a = six()
+    array<float> s = a.slice(1, 4)
+    float r = 0
+    int n = 0
+    for v in s
+        r := r * 10 + v
+        n += 1
+        if n == 1
+            switch k
+                1 => s.set(1, 7)
+                2 => a.set(2, 7)
+                3 => s.push(7)
+                4 => a.push(7)
+                5 => a.insert(2, 7)
+                6 => s.insert(1, 7)
+                7 => a.unshift(7)
+                8 => s.set(2, 7)
+                9 => a.set(3, 7)
+    r + enc(s) / 100000
+walk2(int k) =>
+    array<float> a = six()
+    array<float> s = a.slice(1, 4)
+    float r = 0
+    for [i, v] in s
+        r := r * 10 + v
+        if i == 0
+            switch k
+                1 => s.set(1, 7)
+                2 => a.set(2, 7)
+                3 => s.push(7)
+    r
+walk3(int k) =>
+    array<float> a = six()
+    array<float> s = a.slice(1, 4)
+    float r = 0
+    int n = 0
+    for v in a
+        r := r * 10 + v
+        n += 1
+        if n == 1
+            switch k
+                1 => s.set(1, 7)
+                2 => a.set(2, 7)
+                3 => s.push(7)
+    r
+plot(walk(1), "k1")
+plot(walk(2), "k2")
+plot(walk(3), "k3")
+plot(walk(4), "k4")
+plot(walk(5), "k5")
+plot(walk(6), "k6")
+plot(walk(7), "k7")
+plot(walk(8), "k8")
+plot(walk(9), "k9")
+plot(walk2(1), "l1")
+plot(walk2(2), "l2")
+plot(walk2(3), "l3")
+plot(walk3(1), "m1")
+plot(walk3(2), "m2")
+plot(walk3(3), "m3")
+// n: the list gets shorter and longer again
+n1 = array.from(1.0, 2.0, 3.0, 4.0)
+n2 = n1.slice(1, 4)
+x = n1.pop()
+n1.push(8)
+plot(enc(n2), "n1")
+n1.push(7)
+plot(enc(n2), "n2")
+n2.push(5)
+plot(enc(n2), "n3")
+plot(enc(n1), "n4")
+n3 = six()
+n4 = n3.slice(2, 2)
+plot(n4.size(), "n5")
+n4.push(8)
+plot(enc(n3), "n6")
+plot(enc(n4), "n7")

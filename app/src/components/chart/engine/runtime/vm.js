@@ -31,6 +31,7 @@ import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -1542,6 +1543,7 @@ export function execute(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             // ⭐⭐ the version island: a v5 library's collection call inside a v6 program is judged under v5 for
@@ -1551,6 +1553,7 @@ export function execute(program, ctx, limits, opts) {
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.

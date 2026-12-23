@@ -108,6 +108,7 @@ import {
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, timeframeText } from '../runtime/text.js'
 import { withoutUnread } from './pineUnread.js'
+import { withoutUnseenChanges } from './pineUnseenChange.js'
 import { separateCallPaths, MAX_CALL_PATHS } from '../runtime/callPaths.js'
 import { compileTimeFormat, timeFormatWhy, DEFAULT_TIME_FORMAT } from '../runtime/dateText.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS } from '../runtime/clockFns.js'
@@ -158,7 +159,7 @@ import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
 import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
-import { pointFieldsOf } from './pineObjects.js'
+import { pointFieldsOf, POINT_OVERLOADS } from './pineObjects.js'
 
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
@@ -697,6 +698,42 @@ const ARRAY_NS = /^(array|matrix|map)\./
 // as `typeArgs`, so the run is two idents and the element type is read off
 // `tok.typeArgs` rather than re-parsed. One normalisation, both lanes.
 
+/** ⭐⭐ ENGINE 145 — AN INPUT'S `active =` SAYS WHETHER ITS SETTING IS GREYED OUT, NEVER WHAT IT IS WORTH (Pine v6, July 2025).
+ *  The host lane reads it for the settings panel (`pine.js::resolveInputActives`); the run takes the value alone, so the
+ *  argument is left out here and the test in it (`mode == Mode.CUSTOM`) is asked of nothing. Same list when there is none. */
+export function withoutInputActive(stmts) {
+  if (!Array.isArray(stmts)) return stmts
+  const clean = (toks) => {
+    let out = null
+    for (let i = 0; i < toks.length; i += 1) {
+      if (toks[i].kind !== 'ident' || !/^input(\.\w+)?$/.test(toks[i].value) || !isPunct(toks[i + 1], '(')) continue
+      let depth = 0
+      for (let j = i + 1; j < toks.length; j += 1) {
+        const t = toks[j]
+        if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
+        else if (isPunct(t, ')') || isPunct(t, ']')) { depth -= 1; if (!depth) break } else if (depth === 1 && isPunct(t, ',')
+          && toks[j + 1] && toks[j + 1].kind === 'ident' && toks[j + 1].value === 'active' && isPunct(toks[j + 2], '=')) {
+          let k = j + 3
+          for (let d = 0; k < toks.length; k += 1) {
+            if (isPunct(toks[k], '(') || isPunct(toks[k], '[')) d += 1
+            else if (isPunct(toks[k], ')') || isPunct(toks[k], ']')) { if (!d) break; d -= 1 } else if (!d && isPunct(toks[k], ',')) break
+          }
+          out = out || new Set()
+          for (let x = j; x < k; x += 1) out.add(toks[x])
+          j = k - 1
+        }
+      }
+    }
+    return out ? toks.filter((t) => !out.has(t)) : toks
+  }
+  const next = stmts.map((st) => {
+    const header = st.header ? clean(st.header) : st.header
+    const sub = st.sub && st.sub.length ? withoutInputActive(st.sub) : st.sub
+    return header === st.header && sub === st.sub ? st : { ...st, header, sub }
+  })
+  return next.every((s, i) => s === stmts[i]) ? stmts : next
+}
+
 /** Pine's own type words, which may precede a field name. ⭐ A field's type may
  *  also be ANOTHER user type (`orderBlockInfo info`), so this list is not a
  *  whitelist — it is only used to tell a QUALIFIER from the field name. */
@@ -729,10 +766,14 @@ function readTypeFields(toks) {
     if (idents.length < 2) continue
     const nameTok = idents[idents.length - 1]
     const typeTok = idents[idents.length - 2]
+    // ⭐⭐ ENGINE 145 — `line[] lines` IS `array<line> lines`, in a type's field as in a parameter (`foldBracketParamTypes`).
+    // ⚰️ It was read as one `line`, so a push to the field, or a walk of it, was refused.
+    const at = head.indexOf(typeTok)
+    const list = isPunct(head[at + 1], '[') && isPunct(head[at + 2], ']') && head[at + 3] === nameTok
     out.push({
       name: nameTok.value,
-      type: typeTok.value,
-      typeArgs: Array.isArray(typeTok.typeArgs) ? typeTok.typeArgs.slice() : null,
+      type: list ? 'array' : typeTok.value,
+      typeArgs: list ? [String(typeTok.value)] : Array.isArray(typeTok.typeArgs) ? typeTok.typeArgs.slice() : null,
       def: eq > 0 ? run.slice(eq + 1) : null,
       tok: nameTok,
     })
@@ -2215,7 +2256,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // (Landing note: runs after the I6a join; the two are disjoint, since `switch` is v4+.)
   if (!atObjectDoor) stmts = v2SelfReferenceStatements(stmts, version)
   // ⭐⭐ (2026-12-23) a value nothing reads is never computed, as TradingView compiles it (`pineUnread.js`)
+  if (!atObjectDoor) stmts = withoutInputActive(stmts)
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnread(stmts, version)
+  // ⭐⭐ ENGINE 145 — nor is a change to a list that no later line reads made (`pineUnseenChange.js`)
+  if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnseenChanges(stmts, version)
+  /** Where each name is given a new value for the last time, down the page (`:=`, `+=` …): the token's place in the text. */
+  const lastWriteAt = new Map()
+  const noteWrites = (list) => {
+    for (const st of list || []) {
+      const h = st.header || []
+      for (let i = 1; i < h.length; i += 1) {
+        if (h[i].kind === 'punct' && h[i].value.length === 2 && h[i].value.endsWith('=') && (h[i].value === ':=' || MUTATOR_OPS.has(h[i].value[0])) && h[i - 1].kind === 'ident') {
+          lastWriteAt.set(h[i - 1].value, Math.max(lastWriteAt.get(h[i - 1].value) ?? -1, h[i].index))
+        }
+      }
+      noteWrites(st.sub)
+    }
+  }
+  if (!atObjectDoor) noteWrites(stmts)
   // ⭐⭐ B3 (s22) — a script function that reads a chart series at an offset, called inside a block:
   // at //@version=2 and 3 its read is CARRY (`pine.js::legacyCarryStatements`: the series becomes a body
   // local, whose per-call-site history holds on the bars the call does not run; s22 v3, s23 v2); at v1
@@ -6439,46 +6497,69 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (spec) return spec.kind === 'set' ? setterPineParams(spec.family, fn.slice(spec.family.length + 1)) : null
     return method && /^set_/.test(method) ? setterPineParamsOfAny(method, ANY_METHODS[method]) : null
   }
-  /** `line.new(p1, p2, …)` with `chart.point` arguments → the coordinate overload's arguments, or the list unchanged
-   *  when the first two are not points. A point given as anything but a NAME, or an `xloc` that is not a constant
-   *  `xloc.bar_index` / `xloc.bar_time`, refuses by name at build (never a stop mid-run). */
-  const linePointOverload = (given, tok, scope) => {
+  /** `line.new(p1, p2, …)`, `label.new(p, …)`, `box.new(p1, p2, …)` with `chart.point` arguments → the coordinate
+   *  overload's arguments, or the list unchanged when no point stands where one can. The shapes are the page's own table
+   *  (`pineObjects.js::POINT_OVERLOADS`, `vw-p2-chart-point`). ⭐ ENGINE 145: labels and boxes too, and a point given as
+   *  an expression, when reading it twice is the same as reading it once (an element of a list, a field, a point made
+   *  there). Any other expression, or an `xloc` that is not a constant, refuses by name at build (never a stop mid-run). */
+  const POINT_READS = new Set(['get', 'first', 'last'])
+  const pointFieldNode = (v, field, tok) => {
+    if (v.type === 'name') return { type: 'name', name: `${v.name}.${field}`, tok: v.tok || tok }
+    const made = pointFieldsOf(v)
+    if (made) return made[field]
+    const reads = (v.type === 'method' && POINT_READS.has(v.name))
+      || (v.type === 'call' && (/^array\.(get|first|last)$/.test(String(v.name))
+        || POINT_READS.has((splitMethodName(String(v.name)) || {}).method)))
+      || v.type === 'member'
+    return reads ? { type: 'member', recv: v, name: field, tok: v.tok || tok } : null
+  }
+  const pointOverload = (fn, given, tok, scope) => {
+    const family = fn.replace(/\.new$/, '')
+    const shape = POINT_OVERLOADS[family]
     const valueOf = (a) => (a && a.value !== undefined ? a.value : a)
-    const named = (nm) => given.find((a) => a && a.name === nm)
-    const positional = given.filter((a) => a && !a.name)
-    const first = named('first_point') || positional[0]
-    const second = named('second_point') || positional[1]
+    const pointNames = shape.points.map((q) => q[0])
     const isPoint = (a) => {
       const v = valueOf(a)
       if (!v) return false
-      try { return udtTypeOf(v, scope) === CHART_POINT_TYPE } catch { return false }
+      try {
+        if (udtTypeOf(v, scope) === CHART_POINT_TYPE) return true
+        const ty = atObjectDoor ? null : exprType(v, scope)
+        return !!ty && ty.kind === 'udt' && ty.name === CHART_POINT_TYPE
+      } catch { return false }
     }
-    if (!first || !second || !isPoint(first)) return given
-    if (!isPoint(second)) refuseObject('line.new', 'its first point is a `chart.point` and its second is not', tok)
-    for (const a of [first, second]) {
-      const v = valueOf(a)
-      if (!v || v.type !== 'name' || /\./.test(String(v.name))) {
-        refuseObject('line.new', 'a `chart.point` given as an expression, not a name, is not one this lane carries', tok)
-      }
+    const positional = given.filter((a) => a && !a.name)
+    if (!given.some((a) => a && a.name && pointNames.includes(a.name)) && !(positional[0] && isPoint(positional[0]))) return given
+    const order = [...pointNames, ...shape.rest]
+    const by = new Map()
+    positional.forEach((a, k) => {
+      if (!order[k]) refuseObject(fn, `more arguments than the ${order.length} it takes`, tok)
+      by.set(order[k], a)
+    })
+    for (const a of given) {
+      if (!a || !a.name) continue
+      if (!order.includes(a.name)) refuseObject(fn, `an argument \`${a.name}\` beside a \`chart.point\``, tok)
+      if (by.has(a.name)) refuseObject(fn, `\`${a.name}\` is given twice`, tok)
+      by.set(a.name, a)
     }
-    // the tail is what is left positionally once the two points are taken (either may have been named)
-    const posRest = positional.filter((a) => a !== first && a !== second)
-    const xlocArg = named('xloc') || posRest[0]
-    const xv = xlocArg ? valueOf(xlocArg) : null
+    const xv = by.has('xloc') ? valueOf(by.get('xloc')) : null
     let xField = 'index'
     if (xv) {
       if (xv.type === 'name' && xv.name === 'xloc.bar_time') xField = 'time'
       else if (!(xv.type === 'name' && xv.name === 'xloc.bar_index')) {
-        refuseObject('line.new', 'a `chart.point` line whose `xloc` is not written as `xloc.bar_index` or `xloc.bar_time`', tok)
+        refuseObject(fn, 'a `chart.point` drawing whose `xloc` is not written as `xloc.bar_index` or `xloc.bar_time`', tok)
       }
     }
-    const field = (a, f) => ({ name: null, value: { type: 'name', name: `${valueOf(a).name}.${f}`, tok: valueOf(a).tok || tok } })
-    const rest = []
-    // the point overload's positional tail (`xloc, extend, color, style, width, force_overlay`) is the coordinate
-    // overload's from its fifth parameter, so it is appended positionally after the four coordinates
-    for (const a of posRest) rest.push(a)
-    const namedRest = given.filter((a) => a && a.name && a.name !== 'first_point' && a.name !== 'second_point')
-    return [field(first, xField), field(first, 'price'), field(second, xField), field(second, 'price'), ...rest, ...namedRest]
+    const out = []
+    for (const [param, xProp, yProp] of shape.points) {
+      const a = by.get(param)
+      if (!a || !isPoint(a)) refuseObject(fn, `its \`${param}\` is not a \`chart.point\``, tok)
+      const v = valueOf(a)
+      const x = pointFieldNode(v, xField, tok)
+      if (!x) refuseObject(fn, 'a `chart.point` worked out by an expression this lane would have to read twice', tok)
+      out.push({ name: xProp, value: x }, { name: yProp, value: pointFieldNode(v, 'price', tok) })
+    }
+    for (const k of shape.rest) if (by.has(k)) out.push({ name: k, value: valueOf(by.get(k)) })
+    return out
   }
   const lowerObjectCall = (fn, argList, tok, scope, recvNode = null) => {
     // RT5: this lane evaluates BOTH arms of `?:` every bar; Pine runs only the
@@ -6505,7 +6586,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // Pine reference's `chart.point` overload — is the coordinate overload over the points' fields: `index` (or `time`
     // under `xloc.bar_time`) and `price`. ⚰️ MEASURED (census, `triangle-pattern-breakout-indicator`): the points
     // reached `x1` as records and the run stopped on its last bar ("`line.new`: `x1` takes a number"), nothing drawn.
-    if (fn === 'line.new' && !recvNode) given = linePointOverload(given, tok, scope)
+    if (!recvNode && Object.hasOwn(POINT_OVERLOADS, fn.replace(/\.new$/, '')) && fn.endsWith('.new')) given = pointOverload(fn, given, tok, scope)
     const slotsOf = new Array(params.length).fill(null)
     let pos = 0
     let namedSeen = false
@@ -6579,6 +6660,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // record receiver reaches its own field — neither is a drawing.
     const rs = lookupReadable(uf.recv, scope)
     if (rs !== null && rs !== undefined && (slotIsCollection(rs) || slotUdt(rs))) return null
+    // ⭐ ENGINE 145 — the same for a list held in a record's field (`ln.pts.clear()`)
+    if (!atObjectDoor && uf.recv.includes('.')) {
+      const held = exprType({ type: 'name', name: uf.recv, tok: node.tok }, scope)
+      if (held && held !== NA_TY && (isCollectionTy(held) || held.kind === 'udt')) return null
+    }
     // ⭐ ENGINE 135 — `wipe(l) => l.clear()`: a parameter with no written type is a list where every call hands it one
     // (the two names a drawing and a list share are `clear` and `copy`)
     if ((uf.method === 'clear' || uf.method === 'copy') && untypedParams.has(rs) && handedLists(uf.recv)) return null
@@ -6625,6 +6711,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const a of node.args || []) if (holdsPathDrawCall(a && a.value !== undefined ? a.value : a, scope, depth + 1)) return true
     return false
   }
+  /** Is this arithmetic, a `math.*` call or a place or price read off a drawing: a number, whatever drawings it reads? */
+  const numberOverDrawings = (node) => !!node && (node.type === 'binary' ? /^[-+*/%]$/.test(node.op)
+    : node.type === 'call' && !definedNames.has(node.name) && /^(math\.\w+|line\.get_(x1|x2|y1|y2|price)|label\.get_(x|y)|box\.get_(left|right|top|bottom))$/.test(node.name))
   const holdsRunObject = (node, depth = 0, scope = null) => {
     if (!objectsInRun || !node || typeof node !== 'object' || depth > 24) return false
     if (holdsObjectCall(node)) return true
@@ -13183,7 +13272,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if ((node.name === 'int' || node.name === 'float') && !definedNames.has(node.name)
             && (node.args || []).length === 1 && !node.args[0].name
             && !holdsText(node.args[0].value, scope) && !holdsArray(node.args[0].value, scope)
-            && !holdsColour(node.args[0].value, scope) && !holdsRunObject(node.args[0].value)) {
+            && !holdsColour(node.args[0].value, scope)
+            // ⭐ ENGINE 145 — a place or a price read off a drawing is a number (`int(math.avg(box.get_left(b), box.get_right(b)))`)
+            && (!holdsRunObject(node.args[0].value) || (!atObjectDoor && numberOverDrawings(node.args[0].value)))) {
           objectDoorRefuses('`' + node.name + '(…)` over a value the run computes', locate(node.tok))
           const x = lowerExpr(node.args[0].value, scope, opts)
           if (node.name === 'float') return x
@@ -14261,6 +14352,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             return binary('-', read(hoisted.slot),
               histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, n, at), n))
           }
+          // ⭐⭐⭐ ENGINE 145 — THE VALUE IT WAS HANDED. A name written again further down (`market := nz(market[1])`,
+          // `ta.change(market)`, `market := flip ? -1 : market`) is read as it stands at the call, today and `n` bars ago,
+          // like every other built-in reads it: `hist-check-229` / `-230` a1, a2. ⚰️ We took today's from the call and
+          // the past from the bar's end, which answers 0 for ever in that shape (market-structure-break-order-block drew
+          // 25 breaks where TradingView draws 7).
+          if (!atObjectDoor && (lastWriteAt.get(srcNode.name) ?? -1) > (node.tok && Number.isInteger(node.tok.index) ? node.tok.index : Infinity)) {
+            const held = hoistCommittedSeries(srcNode, scope, node.name)
+            if (held) {
+              const back = owner !== null ? fnHistorySlotFor(owner, held.slot, n, at) : historySlotFor(held.slot, n, at)
+              return binary('-', read(held.slot), histSlot(held.slot, back, n))
+            }
+          }
           let varSlot = scope.lookup(srcNode.name)
           // ⭐⭐ U-FGS F2 — a mutable global inside a function body: its value at the call, per call site
           if (varSlot === null) {
@@ -14397,6 +14500,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             throw new RuntimeRefusal('runtime:statement',
               `\`time\` takes a timeframe, a session and an optional timezone, `
               + `given ${given.length}`, at)
+          }
+          // ⭐⭐ ENGINE 145 — a session or a time zone chosen by a setting is fixed before bar 0: read, then asked again
+          if (!atObjectDoor && node.args.every((a) => a && !a.name)) {
+            const settled = given.map((g, i) => (i === 0 ? g : settledArg(g, scope)))
+            if (settled.some((g, i) => g !== given[i])) {
+              return lowerExpr({ ...node, args: node.args.map((a, i) => ({ ...a, value: settled[i] })) }, scope, opts)
+            }
           }
           const tf = given[0]
           if (!(tf && tf.type === 'name' && tf.name === 'timeframe.period')) {
@@ -17593,7 +17703,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // (`market-structure-break-order-block-rddt-1d-2026-11-14`) holds 7: a divergence in that script's
   // `market` state outside the walk (queue row Q-IMP-H, capture-queue-2026-11-16-imp.md). Flip it
   // when that row is settled.
-  const FOR_IN_HELPER_SERVED = false
+  const FOR_IN_HELPER_SERVED = true
   const lowerForIn = (st, toks, first, scope, out) => {
     const refuse = (why) => {
       note('runtime:loop')
@@ -21063,6 +21173,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const r = fixedTextOf(node.right, scope, depth + 1)
       return r === null ? null : l + r
     }
+    // ⭐⭐ ENGINE 145 — the title of an enum setting (`str.tostring(zone)`), which the script's author wrote
+    if (!atObjectDoor && node.type === 'call' && node.name === 'str.tostring' && !definedNames.has(node.name) && (node.args || []).length === 1) {
+      const key = fixedEnumOf(argNode(node.args[0]), scope, depth + 1)
+      return key === null ? null : key.slice(key.lastIndexOf('\u0001') + 1)
+    }
     // ⭐⭐ ENGINE 135 — `res = period == "Day" ? "D" : "W"`: a choice between texts whose test is settled before bar 0
     if (!atObjectDoor && node.type === 'ternary') {
       const v = settledTestOf(node.test, scope, depth + 1)
@@ -21070,12 +21185,41 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return null
   }
+  /** The enum member (`enumValueKey`) an expression is on every bar, or null: a member, a setting, a name bound once to one. */
+  const fixedEnumOf = (node, scope, depth = 0) => {
+    if (!enumDecls.size || !node || depth > 24) return null
+    const m = enumMemberOf(node)
+    if (m) return !m.decl.bad && m.decl.members.has(m.field) ? enumValueKey(m.decl.name, m.field, m.decl.members.get(m.field)) : null
+    if (node.type === 'call' && node.name === 'input.enum') return lowerInputEnum(node, scope).value
+    if (node.type !== 'name' || lookupReadable(node.name, scope) !== null) return null
+    const b = env.get(node.name)
+    return b && b.kind === 'expr' ? fixedEnumOf(b.node, scope, depth + 1) : null
+  }
+  /** An argument that has to be known before bar 0, with every settled choice in it taken: a fixed text as the text, and
+   *  `zone == tz.exch ? syminfo.timezone : …` as the side it takes. Anything else comes back as it is. */
+  const settledArg = (node, scope, depth = 0) => {
+    const text = fixedTextOf(node, scope)
+    if (text !== null) return { type: 'string', value: text, tok: node.tok }
+    if (!node || depth > 24) return node
+    if (node.type === 'name' && lookupReadable(node.name, scope) === null) {
+      const b = env.get(node.name)
+      return b && b.kind === 'expr' ? settledArg(b.node, scope, depth + 1) : node
+    }
+    if (node.type !== 'ternary') return node
+    const v = settledTestOf(node.test, scope, depth + 1)
+    return v === null ? node : settledArg(v !== 0 ? node.yes : node.no, scope, depth + 1)
+  }
   /** What a test is on every bar, when it is settled before bar 0: every fixed text in it is read first, by this lane's own
    *  reader (the resolver would answer a text setting from the author's default). Else `null`. */
   const settledTestOf = (node, scope, depth) => {
     const sub = (x, d) => {
       if (!x || typeof x !== 'object' || d > 24) return x
       if (Array.isArray(x)) return x.map((y) => sub(y, d + 1))
+      if (x.type === 'binary' && (x.op === '==' || x.op === '!=')) {
+        const l = fixedEnumOf(x.left, scope, depth + 1)
+        const r = l === null ? null : fixedEnumOf(x.right, scope, depth + 1)
+        if (r !== null) return { type: 'number', value: (l === r) === (x.op === '==') ? 1 : 0, tok: x.tok }
+      }
       if (x.type === 'name' || (x.type === 'call' && textInputHere(x))) {
         const text = fixedTextOf(x, scope, depth + 1)
         return text === null ? x : { type: 'string', value: text, tok: x.tok }

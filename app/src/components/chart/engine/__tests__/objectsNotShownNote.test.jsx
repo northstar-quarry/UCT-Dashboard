@@ -29,7 +29,6 @@ import { mergeChartSettings } from '../../chartDefaults'
 import { createFakeChart } from './fakeChart'
 import { enterMemberDoor, toProductBars, HARNESS_DEF_ID } from './vendorHarness/ourSide'
 import { objectRenderDropsFor, resetObjectRenderDrops } from '../objectRenderNotice'
-import { MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells'
 import { NOT_SHOWN, notShownSentence, withRenderDrops, STOPPED_KEY, plainStopReason, stoppedRunSentence, runtimeWithheldWhy } from '../ast/objectLoss'
 import { runtimeColumnsFor } from '../runtime/runtimeColumns'
 import { __permitRuntimePaneForTests } from '../runtimePaneGate'
@@ -231,12 +230,11 @@ describe('⭐⭐ OZ — the RUNTIME lane says why a family it withheld is shown 
     m.binder.teardown()
   })
 
-  it('⭐ a merged-head rewrite says the same sentence the host lane says', () => {
+  it('⭐ a merged head written again is drawn, and nothing is said about it (engine 145)', () => {
     const m = mount(RT_MERGED, { fromListing: true })
     expect(m.def.compute.objects).toBe(true)
-    expect(m.last.tables).toEqual([])
-    expect(objectRenderDropsFor(m.id).why).toEqual({ table: MERGED_HEAD_REWRITE_SENTENCE })
-    expect(m.text).toContain(MERGED_HEAD_REWRITE_SENTENCE)
+    expect(m.last.tables.length).toBe(1)
+    expect(m.text).not.toContain('not shown')
     m.binder.teardown()
   })
 
