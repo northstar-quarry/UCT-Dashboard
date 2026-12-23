@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { paste, openDoor, closeDoor } from './memberDoorRun.js'
+import { translatePine } from '../../ast/pine.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
@@ -155,6 +156,9 @@ describe('the fast lane', () => {
   it('and its past on the bar before, a fixed number included', () => {
     expect(wrongBars(first('var k = 0.0\nk := close\nplot(k[1])'), day.map((b, i) => (i ? day[i - 1].c : NaN)))).toEqual([])
     expect(wrongBars(first('var k = 0.0\nk := 3\nplot(nz(k[1]) + close)'), day.map((b, i) => (i ? 3 : 0) + b.c))).toEqual([])
+    // the text it is stored as reads back (`3[1]` read as a 3 and a list, and the plot was refused)
+    const [out] = translatePine(V6('k = 3\nplot(k[1] + close)')).outputs
+    expect([out.refusal, out.formula]).toEqual([null, '(3)[1] + close'])
   })
   it('one that keeps its value on some bars is as it was', () => {
     let k = NaN
