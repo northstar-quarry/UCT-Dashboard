@@ -622,6 +622,12 @@ RAW_FALLS_READ = {
 }
 
 
+# An offering whose own prospectus states a multiple of the count in force, read by hand because its text has no quantity the
+# parser takes: cik -> [(public day, accession, shares before, shares after)]. Counts dated before it are withheld from
+# that day until a newer one (the REGISTERED_ISSUANCE rule, for these).
+ISSUANCE_READ = {2004489: [(date(2026, 10, 8), "0001493152-26-046355", 1582111, 7582111)]}     # BMGL, plus 6.0M warrants
+
+
 def price_shows_no_split(gap: dict, cik: int, days: list, closes: dict) -> bool:
     """The real price rules this suspected FORWARD split out: between the two counts no session fell by even the square
     root of its factor. A REVERSE one (a count that fell) is never lifted here: it can be a wrong count."""
@@ -1637,6 +1643,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                                                     offer_days) if st.kind != "ADR" else None
                         if late is not None:
                             events.append((late, R.REVERSE_SPLIT_RECOUNT))
+                events += [(d_, R.ISSUANCE_EXCEEDS_STATE, d_) for d_, _a, _b, _n in ISSUANCE_READ.get(int(cik), [])]
                 counts_ = sorted((ch.obs.as_of, ch.obs.value) for ch in checked if ch.usable and "REDUNDANT" not in ch.flags)
                 events += unlisted_split_events(cdays_all, ccloses, ref_c[1], counts_)
                 if st.kind == "ADR":

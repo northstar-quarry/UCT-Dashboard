@@ -140,3 +140,9 @@ def test_a_symbol_taken_from_another_company_is_dated():
     assert Bd.renamed_on(supn, indv, 1625297) == date(2026, 11, 3) and Bd.renamed_on(indv, supn, 1625297) is None
     assert Bd.symbol_taken_on(supn, indv, 1625297, o + [date(2026, 11, 5)], p) is None                       # both still trade
     assert Bd.symbol_taken_on(supn, indv, 1625297, o, [date(2026, 11, 3)]) is None                           # nothing to cut
+
+
+def test_a_hand_read_offering_states_a_multiple_of_the_count_in_force():
+    for rows in Bd.ISSUANCE_READ.values():
+        for _day, accn, before, after in rows:
+            assert after >= 3 * before and len(accn) == 20
