@@ -293,7 +293,6 @@ describe('⭐ array.mode: the most frequent value, the smallest of a tie', () =>
 describe('⛔ KEPT REFUSED BY NAME at build, until a capture settles them (W6-A1)', () => {
   it.each([
     ['array.percentile_linear_interpolation', 'array.percentile_linear_interpolation(a, 50)'],
-    ['array.standardize', 'array.sum(array.standardize(a))'],
     ['array.percentrank', 'array.percentrank(a, 0)'],
   ])('%s', (name, expr) => {
     const built = build(`${OHLC}plot(${expr})`)

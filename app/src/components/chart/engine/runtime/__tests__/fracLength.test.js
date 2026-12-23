@@ -67,10 +67,18 @@ describe('⛔ what no capture proves still refuses', () => {
   }
   it.each([
     [6, 'ta.stdev(close, len / 2)'], [6, 'ta.lowest(close, len / 2)'], [4, 'rma(close, len / 2)'], [6, 'ta.sma(close, len * 0.5)'],
-    [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, len / 2 * 3)'], [6, 'ta.sma(close, (len + 1) / 2 / 2)'], [6, 'ta.sma(close, 1 / len)'], [6, 'close[-len / 2]'],
+    [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, len / 2 * 3)'], [6, 'ta.sma(close, (len + 1) / 2 / 2)'], [6, 'ta.sma(close, 1 / len)'],
   ])('Pine v%s: %s', (version, call) => { expect(guard(version, call)).toEqual([true, true]) })
   it.each([[6, 'ta.sma(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
     expect(guard(version, call)).toEqual([false, false])
+  })
+  // ⚰️ refused at build; a look-back below the current bar stops the run, as TradingView's RE10008 does (`hist-check-14`)
+  it('Pine v6: x[-len / 2] stops the run by name', () => {
+    expect(guard(6, 'close[-len / 2]')).toEqual([true, false])
+    const bars = Array.from({ length: 20 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 1, h: 2, l: 1, c: 1 + i, v: 1 }))
+    const b = buildRuntimeIr('//@version=6\nindicator("t")\nlen = input(9)\nvar float x = 0.0\nx := nz(x[1]) + close\nplot(x[-len / 2])\n', { bars, inputs: {} })
+    const p = lowerIrProgram(b.ir)
+    expect(() => execute(p, { bars: 20, series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((z) => z[k]))), columns: p.columns, confirmed: true })).toThrow(/negative|below/i)
   })
   it('the cut is toward zero and never below the least length', () => {
     const num = (value) => ({ type: 'num', value }); const op = (name, ...args) => ({ type: 'op', name, args })

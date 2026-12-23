@@ -280,10 +280,9 @@ plot(a)
     // undeclared name today, verified by driving it — and it will need the same
     // treatment the day it lands (⭐ engine 133: it landed, so the row names no builtin at all) (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
     ['an UNDECLARED builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`, 'runtime:call-undeclared-builtin-state'],
-    ['a TEXT builtin fed by state', `${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0}", x)))\n`, 'runtime:call-text-state'],
-    // ⚰️ C18 — `int(x)` and `float(x)` over state now LOWER (truncation, and the
-    // identity — Pine's documented casts); `bool(x)` is the conversion still refused.
-    ['a CONVERSION fed by state', `${head}var x = 0.0\nx := close / 3\nplot(bool(x) ? 1 : 0)\n`, 'runtime:call-conversion-state'],
+    ['a TEXT builtin fed by state', `${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0,date,yyyy}", x)))\n`, 'runtime:call-text-state'],
+    // ⚰️ C18 — `int(x)` and `float(x)` over state LOWER (truncation, and the identity — Pine's documented casts); engine 135
+    // serves `bool(x)` too (`hist-check-34`).
     // ⚰️ R1 (2026-10-02): `strategy("s")` now compiles (C50 carried into this
     // lane, `runtimeStrategy.test.js`). The declaration still refused is a library.
     ['a library', `//@version=5\nlibrary("s")\nplot(close)\n`, 'runtime:declaration'],

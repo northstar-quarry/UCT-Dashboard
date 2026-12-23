@@ -1054,6 +1054,8 @@ const CONVERSION_NAMES = Object.freeze(new Set(['int', 'float', 'bool']))
  *  both halves are required: a static estimate cannot see a data-dependent bound,
  *  and a running counter alone lets a hopeless program start. */
 const MAX_HISTORY_SLOTS = 512
+/** (engine 135) A top-level name whose definition, written out in place, passes this many nodes is worked out once a bar. */
+const MAX_WRITTEN_OUT = 4000
 /** ⭐⭐ RT3 — the deepest ring a BOUNDED dynamic offset may size. Pine's own
  *  ceiling: `max_bars_back` cannot exceed 5000, so a history reference deeper
  *  than this is an error in Pine itself, never a number this lane would owe. */
@@ -2791,6 +2793,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // The resolver's environment holds ONLY pure bindings. A mutable name never
   // enters it — that is what keeps the two lanes from disagreeing about a name.
   const env = new Map()
+  /** (engine 135) How many nodes `value` has with every macro it reads written out in place. Remembered per binding, so a
+   *  chain of any length is measured in one step a line. */
+  const writtenOut = new WeakMap()
+  const writtenOutSize = (value) => {
+    let n = 0
+    const stack = [value]
+    while (stack.length && n <= MAX_WRITTEN_OUT) {
+      const x = stack.pop()
+      if (!x || typeof x !== 'object') continue
+      if (Array.isArray(x)) { for (const c of x) stack.push(c); continue }
+      if (x.type) n += 1
+      if (x.type === 'name' && env.has(x.name)) {
+        const b = env.get(x.name)
+        if (b && b.kind === 'expr' && !b.frame && b.node !== value) {
+          if (!writtenOut.has(b)) writtenOut.set(b, writtenOutSize(b.node))
+          n += writtenOut.get(b)
+        }
+      }
+      for (const k of Object.keys(x)) if (k !== 'tok' && k !== 'at' && x[k] && typeof x[k] === 'object') stack.push(x[k])
+    }
+    return n
+  }
   // ⭐ PHASE 3 WS-D — `var NAME = <literal>` nothing reassigns, folded into input arguments
   // (`runtimeInputs.js::constantVarsOf`): an input default that reads one reads a constant.
   const inputConsts = atObjectDoor ? new Map() : constantVarsOf(stmts)
@@ -3384,7 +3408,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const carried = []
   const functions = []
   /** every name the script reads the past of (`x[…]`), by its text */
-  const pastReadNames = new Set([...String(source).matchAll(/([A-Za-z_]\w*)\s*\[/g)].map((m) => m[1]))
+  const pastReadNames = new Set([...String(source).matchAll(/\b([A-Za-z_]\w*)\s*\[/g)].map((m) => m[1]))
   /** ⭐⭐ the version island: function index -> the Pine version its definition is judged under, for a
    *  definition spliced from a library in another version (`versionAt`); every other function is absent. */
   const islandFnVersion = new Map()
@@ -5647,6 +5671,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const holdsText = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 24) return false
     if (node.type === 'string') return true
+    if (node.type === 'offset') return !atObjectDoor && holdsText(node.arg, scope, depth + 1) // (engine 135) a text's past is text
     if (node.type === 'name') {
       const slot = lookupReadable(node.name, scope)
       if (slot !== null) return isTextTy(slotTy(slot))
@@ -6451,6 +6476,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || ''))) {
         refuseObject(fn, 'a `chart.point` coordinate is not one this lane carries', tok)
       }
+      if (enumOf(v, scope) !== null) enumBad.add(v) // a drawing takes no enum value: `str.tostring(e)` is its text
       slotsOf[at] = lowerExpr(v, scope)
     }
     // ⭐⭐ the version island (object defaults, island PR 3): a `label.new` / `box.new` / `table.cell` a v5 library
@@ -6491,11 +6517,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // record receiver reaches its own field — neither is a drawing.
     const rs = lookupReadable(uf.recv, scope)
     if (rs !== null && rs !== undefined && (slotIsCollection(rs) || slotUdt(rs))) return null
+    // ⭐ ENGINE 135 — `wipe(l) => l.clear()`: a parameter with no written type is a list where every call hands it one
+    // (the two names a drawing and a list share are `clear` and `copy`)
+    if ((uf.method === 'clear' || uf.method === 'copy') && untypedParams.has(rs) && handedLists(uf.recv)) return null
     if (/^(line|label|box|table|linefill|polyline|array|matrix|map|str|math|ta|request|color|chart)$/.test(uf.recv)) return null
     const fam = drawingFamilyOfName(uf.recv, scope)
     const recv = { type: 'name', name: uf.recv, tok: node.tok }
     if (fam && Object.hasOwn(OBJECT_OPS, `${fam}.${uf.method}`)) return { fn: `${fam}.${uf.method}`, recv }
     return { fn: `any.${uf.method}`, recv }
+  }
+  const handedLists = (name) => {
+    const given = valuesGiven(curTypeScope(), name).map(([toks]) => exprType(nodeOfToks(toks), root))
+    return given.length > 0 && given.every((ty) => ty && ty !== NA_TY && isCollectionTy(ty))
   }
   /** `recv.method(…)` on a NON-name receiver (a `method` node). */
   const objectMethodTarget = (node, scope = null) => {
@@ -7095,6 +7128,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return null
   }
+  const namesEnumMember = (node, depth = 0) => {
+    if (!enumDecls.size || !node || typeof node !== 'object' || depth > 32) return false
+    if (enumMemberOf(node)) return true
+    return ['left', 'right', 'test', 'yes', 'no', 'arg', 'recv', 'value'].some((k) => namesEnumMember(node[k], depth + 1))
+      || (node.args || []).some((a) => namesEnumMember(argNode(a), depth + 1))
+  }
   const ENUM_CARRIERS = new Set(['name', 'call', 'method', 'member', 'offset', 'ternary'])
   /** Does an enum value stand anywhere in this subtree? (It keeps the subtree off
    *  the columnar route, which holds no enum and would refuse it as an unknown name.) */
@@ -7285,7 +7324,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!e) return init
     if (init && init.kind !== 'array') return e.kind === init.kind ? e : init // a matrix or a map, with its cell type
     if (!init) return isCollectionTy(e) || e.kind === 'udt' || e.kind === 'drawing' ? e : null
-    return e.kind === 'array' && e.elem && e.elem.kind === 'udt' ? makeTy('array', { elem: e.elem }) : init
+    return e.kind === 'array' && e.elem && (e.elem.kind === 'udt' || e.elem.kind === 'enum') ? makeTy('array', { elem: e.elem }) : init
   }
   const bindSlotTy = (slot, value, scope, toks, eq) => {
     setSlotTy(slot, bindingTy(declaredTyAt(toks, eq), receiverInitTy(value, scope)))
@@ -7463,6 +7502,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A name's type: `na`; a binding of the body being inferred (`tenv`); a slot
    *  (`slotTy`, T3a's descriptor); a field path, step by step through each field's
    *  WRITTEN type; an `env` macro. */
+  const beingTyped = new Set()
   const nameTyIn = (name, scope, tenv, depth) => {
     if (name === 'na') return NA_TY
     if (tenv && tenv.has(name)) return tenv.get(name)
@@ -7481,7 +7521,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return ty
     }
     const b = env.get(name)
-    if (b && b.kind === 'expr') return exprTypeIn(b.node, tenv ? root : scope, null, depth + 1)
+    if (b && b.kind === 'expr') {
+      // (engine 135) `math = math.max(a, b)`: inside its own definition the word is the built-in, not the name being
+      // typed. Followed back into itself, the reader asked the same question four ways at each of 48 levels.
+      if (beingTyped.has(b)) return null
+      beingTyped.add(b)
+      try { return exprTypeIn(b.node, tenv ? root : scope, null, depth + 1) } finally { beingTyped.delete(b) }
+    }
     return null
   }
 
@@ -10981,7 +11027,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⛔ a reader of text or of a number takes no enum value (TradingView does not compile it): the lane's own text key
         // must never be printed
         const readers = node.type === 'binary' && node.op !== '==' && node.op !== '!=' ? [node.left, node.right]
-          : node.type === 'unary' ? [node.arg]
+          : node.type === 'unary' ? [node.arg] : node.type === 'ternary' ? [node.test]
             : node.type === 'call' && ENUM_NOT_READ_BY.test(String(node.name)) && !isUserFn(String(node.name)) ? (node.args || []).map(argNode) : []
         for (const x of readers) if (x && enumOf(x, scope) !== null) enumBad.add(x)
       } else {
@@ -11209,7 +11255,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const colourHere = !atObjectDoor && e && e.guard === 'pine:colour-value' && touchesColour(node, scope)
         // ⛔⛔ FTD — and a subtree reading another symbol (`columnOf` declines it: no `opts.symbols` on this lane)
         const otherSymbolHere = e && e.guard === OTHER_SYMBOL_COLUMN
-        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere && !otherSymbolHere) throw e
+        // ⭐ ENGINE 135 — and one that names an enum's member (`m.get(Side.up)`): that lane holds no enum
+        if (!(laneHasNoText && (touchesText(node, scope) || namesEnumMember(node))) && !clockHere && !colourHere && !otherSymbolHere) throw e
       }
     }
 
@@ -11937,8 +11984,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // into a slot of its own (`hoistCommittedSeries`, the rewrite `(a + b)[1]` takes) and read
         // from that slot's ring, exactly as a variable's past is. ⛔ Where no sink can take it the
         // refusal names the colour, never a column guess.
-        if (!atObjectDoor && holdsColour(node.arg, scope)) {
-          const hoisted = hoistCommittedSeries(node.arg, scope, 'colour history')
+        // ⭐ ENGINE 135 — and so is an enum's (`now[1]`, `hist-check-35`) and a text's.
+        const wordHistory = !atObjectDoor && !holdsColour(node.arg, scope) && (enumOf(node.arg, scope) !== null || holdsText(node.arg, scope))
+        if (!atObjectDoor && (wordHistory || holdsColour(node.arg, scope))) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, wordHistory ? 'text history' : 'colour history')
+          if (!hoisted && wordHistory) {
+            note('runtime:history-expression')
+            throw new RuntimeRefusal('runtime:history-expression', null, offAt)
+          }
           if (!hoisted) {
             note('runtime:colour')
             throw new RuntimeRefusal('runtime:colour',
@@ -14312,6 +14365,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw new RuntimeRefusal('runtime:statement',
         `\`${callName}()\` was handed text — a plot draws numbers`, at)
     }
+    if (enumOf(arg0, scope) !== null) throw enumRefusal(`${describeEnumNode(arg0)} is an enum value, and a plot draws numbers`, at)
     // ⛔⛔ EVERY OUTPUT CALL DECLARES WHICH KIND IT TAKES, and both directions
     // are refused. A colour is a packed integer, so without this `plot(color.red)`
     // would compile and draw the line at y = 5,394,687 — a number a member would
@@ -18129,8 +18183,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         // ⭐⭐⭐ ENGINE 133 — in code that runs on some bars, a name whose past is read, or whose value is a stepped built-in,
         // is worked out where it is written, once each run: expanded at each read it would step on the READER's runs
+        // ⭐ (engine 135) and a top-level name whose definition WRITTEN OUT is enormous (`a2 = c ? a1 + x : a1`, then
+        // `a3 = c ? a2 + y : a2`, …: each line reads the one before twice, so the text doubles every line and a chain of 25
+        // took minutes to build) is worked out once a bar and read, which is the same value
         const ownSeries = !mutable && ((perRunHere(nameTok) && (pastReadNames.has(nameTok.value) || lexCondHistory(value)))
           || armSeries(value, scope))
+          || (condDepth === 0 && writtenOutSize(value) > MAX_WRITTEN_OUT)
         if (!ownSeries && !mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
           && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`

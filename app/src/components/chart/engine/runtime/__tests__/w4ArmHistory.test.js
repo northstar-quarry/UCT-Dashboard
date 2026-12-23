@@ -236,8 +236,14 @@ describe('3 — an arm keeps the history of the bars it is taken on: TradingView
     const every = perRun(call, UP.map(() => true), BARS)
     expect(offBars(every, w, UP).length).toBeGreaterThan(100)
   })
+  // ⚰️ engine 135 — `ta.sma(…)[1]` in an arm steps with the statement, not with the arm (`hist-check-33` `armroot`)
+  it('`ta.sma(close[1] + close, 3)[1]` in an arm is every bar\'s average, one bar back', () => {
+    const every = perRun('ta.sma(close, 3)', UP.map(() => true), BARS)
+    both(ARM('ta.sma(close, 3)[1]'), BARS.map((b, i) => (!UP[i] ? b.c : i ? every[i - 1] : NaN)))
+    expect(guardOf(ARM('ta.sma(close[1] + close, 3)[1]'))).toBeNull()
+  })
   it.each([
-    ['ta.sum(close, 5)', 'H1'], ['ta.sma(close[1] + close, 3)[1]', 'H9'],
+    ['ta.sum(close, 5)', 'H1'],
   ])('⛔ `%s` in an arm (%s): stopped by name at the first bar the arm skips (HIST-S3)', (call) => {
     expect(guardOf(ARM(call)), call).toBe(R4)
   })

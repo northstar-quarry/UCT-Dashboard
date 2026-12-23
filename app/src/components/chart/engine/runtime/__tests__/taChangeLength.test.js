@@ -168,9 +168,11 @@ describe('R4 — a block that does not run on every bar', () => {
       { bars: barsOf(RDDT), inputs: {}, objectsInRun: true, ...runtimeClockOpts(false) })
     expect(b.ok).toBe(true)
   })
-  it('in a loop: refused by name (several steps a bar)', () => {
-    expect(runGuardOf(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
-      .toBe('runtime:conditional-history')
+  // ⚰️ refused by name until engine 135: one value a bar (`hist-check-10`), so three passes read what one does
+  it('in a loop: the change over the bars, whatever the number of passes', () => {
+    const [y] = run(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`)
+    const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
+    expect(differ(RDDT, y, hand)).toEqual([])
   }, T)
   it('a block on an INPUT runs on every bar or on none: served, x - x[3] (backquant\'s shape)', () => {
     const [y] = run(`${blockHead}mode = input.string("on", "mode", ["on", "off"])\nif mode == "on"\n    y := ta.change(x, 3)\nplot(y)\n`)
