@@ -158,9 +158,9 @@ async function setUp() {
   return { M, key, view, syncRenders, settleRenders, done: () => { S.rec = false; cleanup(); M.store.registry.release(key) } }
 }
 const candleSets = () => S.log.filter((e) => String(e[0]).startsWith('candle#') && (e[1] === 'setData' || e[1] === 'update'))
-const answer = (M, key, bars) => {
+const answer = (M, key, bars, extra = {}) => {
   const s = M.store.registry.getBaseSnapshot(key)
-  M.store.registry.dispatch(key, { type: 'rest-full', key, gen: s.gen, payload: { ticker: 'BBB', tf: 'D', bars, newest_bar_is_forming: false } })
+  M.store.registry.dispatch(key, { type: 'rest-full', key, gen: s.gen, payload: { ticker: 'BBB', tf: 'D', bars, newest_bar_is_forming: false, ...extra } })
 }
 
 describe('one render per chart per switch (OR1-OR3)', () => {
@@ -175,7 +175,8 @@ describe('one render per chart per switch (OR1-OR3)', () => {
       const k0 = h.M.stats().skipped
       const sc = S.scRenders
       const logged = candleSets().length
-      await act(async () => { answer(h.M, h.key, BARS.BBB.map((b) => ({ ...b }))) })
+      // (a new server revision of the same rows: `seriesRev` is the store's bookkeeping, every drawn field the same)
+      await act(async () => { answer(h.M, h.key, BARS.BBB.map((b) => ({ ...b })), { series_rev: 777 }) })
       await wait(300)
       const after = h.M.store.registry.getBaseSnapshot(h.key)
       expect(after, 'NON-VACUITY: the store holds a new snapshot').not.toBe(before)

@@ -89,15 +89,18 @@ describe('a base change that redraws nothing is not rendered in the frame’s ta
     expect(drawn?.length, 'NON-VACUITY: the local copy is drawn').toBe(fiveMin(9, 30, 13, 10).length)
     const base0 = st.getBaseSnapshot(K)
     const q0 = olderRowsStats().quiet
+    const k0 = olderRowsStats().skipped
     await act(async () => { final(et(13, 0)); final(et(13, 5)); final(et(13, 10)) })
     const base1 = st.getBaseSnapshot(K)
     expect(base1.bars, 'NON-VACUITY: each final re-sourced its row').not.toBe(base0.bars)
     expect(base1.bars.filter((x) => x.src === 'final').length).toBe(3)
-    expect(olderRowsStats().quiet - q0, 'each change was scheduled as a transition').toBe(3)
+    // ⚡⚡ (2026-12-23, R1) no developing bar moved either: each final DRAWS NOTHING new (useBarSnapshot drawnEqual), so it
+    // renders nothing at all (it was a transition; before that a synchronous render each)
+    expect(olderRowsStats().skipped - k0, 'each change skipped: no render').toBe(3)
+    expect(olderRowsStats().quiet - q0, 'and never scheduled as a transition').toBe(0)
     const now = view.result.current.bars
-    expect(now, 'the transition rendered the store’s bars of now').toBe(legacyBars(base1))
-    expect(now).not.toBe(drawn)
-    expect(barsContentEqual(now, drawn), 'the same candles, bar for bar').toBe(true)
+    expect(now, 'the chart keeps the bars it drew').toBe(drawn)
+    expect(barsContentEqual(legacyBars(base1), drawn), 'which are the store’s candles of now, bar for bar').toBe(true)
     view.unmount()
   })
 

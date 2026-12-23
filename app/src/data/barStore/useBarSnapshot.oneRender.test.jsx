@@ -14,7 +14,7 @@
 //   R5 cost: drawnEqual of a 20k-row pair walks once, then answers from the memo in < 1 ms
 // Mutation proof (each red, run remotely, file restored byte-equal): the skip ignoring the key check -> R3; drawnEqual
 // ignoring the compared fields -> R1 fields; ignoring the closed rows' values -> R1 rows, R2 correction; ignoring the
-// developing bar's values -> R1 developing; the `get` skip removed (cb skip kept) -> R2 'returns the shown snapshot';
+// developing bar's values -> R1 developing; the `get` skip removed (cb skip kept) -> R2 'a render for another reason';
 // the cb skip removed -> R2 'skipped counted'.
 import { describe, it, expect } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -107,7 +107,7 @@ describe('through the hook (R2, R3)', () => {
     const s0 = local()
     const st = fakeStore(s0)
     let renders = 0
-    const { result } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base' }) })
+    const { result, rerender } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base' }) })
     expect(result.current).toBe(s0)
     const r0 = renders
     const k0 = olderRowsStats().skipped
@@ -116,6 +116,10 @@ describe('through the hook (R2, R3)', () => {
     expect(olderRowsStats().skipped - k0, 'skipped counted').toBe(1)
     expect(renders - r0, 'a change that draws nothing renders nothing').toBe(0)
     expect(result.current, 'returns the shown snapshot').toBe(s0)
+    // ...and a render that comes anyway (the parent's) reads the shown snapshot too: never a new identity of the same drawing
+    rerender()
+    expect(result.current, 'a render for another reason keeps the shown snapshot').toBe(s0)
+    renders = r0
     // ...a correction of a drawn bar: rendered at once, the store's snapshot of now
     const s2 = reduce(s1, final(585, 4242), ctx)
     expect(s2.bars.find((b) => b.t === t(585)).v, 'NON-VACUITY: the correction landed').toBe(4242)
