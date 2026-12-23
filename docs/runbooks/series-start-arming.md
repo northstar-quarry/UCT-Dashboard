@@ -89,12 +89,15 @@ bars-api `[series-start] (dry)` lines.
 - **Never set the switch in a pod shell** (`railway ssh`, a one-off): any read there writes that service's
   high-water for good. The probe above is safe: it only speaks HTTP to the running server.
 - Never lower or delete a high-water file by hand.
-- **Never take the publish guard for an identity check** (2026-12-23, QQQ). `publish.refuse_lost_history` compares
-  only five witnesses (SPY, QQQ, AAPL, MSFT, META): it caught the false QQQ cut because QQQ is a witness, and would
-  never see any other false cut. Read the publish's `identity: N symbols ...` line against the table instead.
-- **Never regenerate the table over a local index a refused PROVEN publish wrote.** The publish writes
-  `D:/uct-history/publish/v1/index` BEFORE the guard runs, so a refused run leaves cut indexes there, and
-  `series_start.py table` keeps every cut an index already carries. Regenerate after the next clean daily run.
+- **Never take the witness check for an identity check** (2026-12-23, QQQ). `publish.refuse_lost_history` compares
+  only five witnesses (SPY, QQQ, AAPL, MSFT, META). The identity net is the LIQUID-NAME GUARD
+  (`publish.refuse_unreviewed_liquid_cuts`, under `LAKE_IDENTITY_PROVEN=1`): a HOLDER / DARK cut of a top-1,000 symbol
+  by dollar volume (the newest 5 raw minute files, `--liquid-raw`) without a reviewed `"verdict": "cut"` in
+  `tools/history_lake/same_company_keep.json` stops the publish, naming it. Review it, add the verdict (or a KEEP),
+  ship, and the next daily run publishes. Below the top 1,000, read the `identity: N symbols ...` line against the table.
+- **Never regenerate the table over a local index a refused PROVEN publish wrote before 2026-12-23** (the guards now run
+  before anything is written; a run on older code wrote `D:/uct-history/publish/v1/index` first, and
+  `series_start.py table` keeps every cut an index already carries). Regenerate after the next clean daily run.
 - **The recovery knob `BARS_SERIES_START_HW_MIN` is a ratchet.** It is for a lost or new volume only: set it to the
   highest `series_start_term` any service answered, **read from a probe or a contract, never typed from memory**.
   The term served from it is written to the file for good: removing the knob does not undo it. The code holds the

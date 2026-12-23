@@ -200,6 +200,13 @@ def test_publish_reads_the_switch_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.delenv(P.PROVEN_ENV, raising=False)
     assert P.main(argv) == 0 and seen["MMA"] == lake()["MMA"]                  # dry: the index as built
     monkeypatch.setenv(P.PROVEN_ENV, "1")
+    seen.clear()
+    assert P.main(argv) == 2 and seen == {}              # (2026-12-23) "1" needs the liquid-name guard's input
+    import gzip
+    (tmp_path / "raw" / "2026").mkdir(parents=True)
+    with gzip.open(tmp_path / "raw" / "2026" / "2026-12-22.csv.gz", "wt", encoding="utf-8") as f:
+        f.write("ticker,volume,open,close,high,low,window_start,transactions\nSPY,10,1,500,1,1,0,1\n")
+    argv += ["--liquid-raw", str(tmp_path / "raw")]
     assert P.main(argv) == 0 and sorted(seen["MMA"]["series"]["1"]) == ["2024-03", "2024-04"]
     assert seen["RGA"] == lake()["RGA"] and seen["WEN"] == lake()["WEN"]
 

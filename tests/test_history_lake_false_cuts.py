@@ -150,3 +150,71 @@ def test_the_shipped_table_keeps_the_true_reuses_and_drops_the_audited_false_cut
 def test_the_shipped_holder_file_carries_qqqs_round_trip():
     h = I.load_holders()["QQQ"]
     assert any(v.get("sym") == "QQQQ" and I._cik(v.get("cik")) == "1067839" for v in h.get("via") or ())
+
+
+# ---- the publish guards (2026-12-23): a refused run writes nothing; an unreviewed cut of a liquid name stops it ----
+
+def _raw(tmp_path, rows, day="2026-12-22"):
+    import gzip
+    d = tmp_path / "raw" / day[:4]
+    d.mkdir(parents=True, exist_ok=True)
+    with gzip.open(d / f"{day}.csv.gz", "wt", encoding="utf-8") as f:
+        f.write("ticker,volume,open,close,high,low,window_start,transactions\n")
+        for t, v, c in rows:
+            f.write(f"{t},{v},1,{c},1,1,0,1\n")
+    return tmp_path / "raw"
+
+
+def test_the_liquid_ranking_is_dollar_volume_over_the_newest_days(tmp_path):
+    import publish as P
+    _raw(tmp_path, [("OLD", 10 ** 9, 100)], day="2026-12-01")              # outside the newest LIQUID_DAYS
+    for i, day in enumerate(("2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22")):
+        raw = _raw(tmp_path, [("QQQ", 1000, 500), ("CZR", 1000, 40), ("TINY", 1, 1)], day=day)
+    assert P.liquid_symbols(raw, top=2) == {"QQQ": 1, "CZR": 2}
+    import pytest
+    with pytest.raises(P.BuildError):
+        P.liquid_symbols(tmp_path / "nothing")                               # fails closed
+
+
+def test_an_unreviewed_cut_of_a_liquid_name_stops_the_publish_and_a_reviewed_one_passes():
+    import publish as P
+    import pytest
+    plans = {"QQQ": {"since": "2011-03-23", "cut": True, "segments": [], "proof": "holder"},
+             "CZR": {"since": "2020-07-21", "cut": True, "segments": [], "proof": "holder"},
+             "META": {"since": "2022-06-09", "cut": False, "segments": [{"sym": "FB"}]},          # events: not judged
+             "MMA": {"since": "2024-03-28", "cut": True, "segments": []},           # an events cut: not judged
+             "AAA": {"since": "2020-09-09", "cut": True, "segments": [], "proof": "dark"}}         # not liquid
+    liquid = {"QQQ": 3, "CZR": 400, "META": 7, "MMA": 9}
+    keep = {"CZR": {"asof": "2020-07-17", "verdict": "cut"}}
+    with pytest.raises(P.BuildError) as e:
+        P.refuse_unreviewed_liquid_cuts(plans, liquid, keep)
+    assert "QQQ(#3)" in str(e.value) and "CZR" not in str(e.value) and "\n" not in str(e.value)
+    P.refuse_unreviewed_liquid_cuts({t: p for t, p in plans.items() if t != "QQQ"}, liquid, keep)   # passes
+    with pytest.raises(P.BuildError):                                       # a KEEP entry is not a cut verdict
+        P.refuse_unreviewed_liquid_cuts(plans, liquid, dict(keep, QQQ={"asof": "2004-11-30"}))
+
+
+def test_a_refused_publish_writes_no_local_index(tmp_path, monkeypatch):
+    import publish as P
+    monkeypatch.setattr(P, "collect_packs", lambda roots: {("1", "2024-03"): Path("x")})
+    monkeypatch.setattr(P, "build_indexes", lambda packs, **k: qqq_lake())
+    monkeypatch.setattr(P, "s3_client_from_env", lambda: object())
+    written = []
+    monkeypatch.setattr(P, "write_indexes", lambda indexes, out: written.append(out) or len(indexes))
+
+    def refuse(*a, **k):
+        raise P.BuildError("QQQ's live index names 29 pieces the new one does not")
+    monkeypatch.setattr(P, "refuse_lost_history", refuse)
+    argv = ["--from", str(tmp_path), "--out", str(tmp_path / "o"), "--upload", "--bucket", "b"]
+    assert P.main(argv) == 2 and written == []
+    monkeypatch.setattr(P, "refuse_lost_history", lambda *a, **k: None)
+    monkeypatch.setattr(P, "upload", lambda *a, **k: None)
+    assert P.main(argv) == 0 and written == [tmp_path / "o"]
+
+
+def test_the_shipped_verdicts_cover_every_liquid_cut_the_audit_found():
+    """The 73 cuts of top-1,000 names the 2026-12-23 audit read are reviewed cut verdicts, and the 7 owner calls are
+    recorded as cuts (the owner's ruling, 2026-12-23)."""
+    keep = I.load_keep()
+    for t in "ANT MRNA SHOP APP V IBIT NOW ARM LIN B S CRTO HZN Q CEG FOX DOLE VXX GRN NRGU NRGD".split():
+        assert (keep.get(t) or {}).get("verdict") == "cut", t

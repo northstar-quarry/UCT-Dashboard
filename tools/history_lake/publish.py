@@ -432,6 +432,48 @@ def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> 
 PROVEN_ENV = "LAKE_IDENTITY_PROVEN"
 
 
+#: THE LIQUID-NAME GUARD (2026-12-23, QQQ). Under LAKE_IDENTITY_PROVEN=1 a HOLDER / DARK cut of one of the LIQUID_TOP
+#: most traded symbols (mean dollar volume over the newest LIQUID_DAYS raw minute files, `liquid_symbols`) must carry a
+#: reviewed `"verdict": "cut"` in identity.KEEP_FILE, or the publish stops before anything is written. The witness
+#: check (`refuse_lost_history`) sees five symbols; QQQ was caught only because it is one of them.
+LIQUID_TOP = 1000
+LIQUID_DAYS = 5
+
+
+def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:
+    """{symbol: rank} of the `top` symbols by mean dollar volume (volume x close per minute bar) over the newest `days`
+    vendor minute files under `raw_dir` (YYYY/DATE.csv.gz: ticker,volume,open,close,...). FAILS CLOSED: no file, or
+    one that cannot be read, raises (an unguarded proven publish is the failure this exists for)."""
+    import gzip
+    files = sorted(Path(raw_dir).glob("*/*.csv.gz"))[-days:]
+    if not files:
+        raise BuildError(f"no raw minute files under {raw_dir}: the liquid-name guard cannot rank symbols")
+    dv: Dict[str, float] = {}
+    for path in files:
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                head = next(f).strip().split(",")
+                iv, ic = head.index("volume"), head.index("close")
+                for line in f:
+                    a = line.rstrip("\n").split(",")
+                    dv[a[0]] = dv.get(a[0], 0.0) + float(a[iv]) * float(a[ic])
+        except (OSError, ValueError, StopIteration, IndexError) as exc:
+            raise BuildError(f"{path} could not be read for the liquid-name guard ({type(exc).__name__})") from None
+    ranked = sorted(dv, key=lambda t: -dv[t])[:top]
+    return {t: i + 1 for i, t in enumerate(ranked)}
+
+
+def refuse_unreviewed_liquid_cuts(plans: Dict[str, dict], liquid: Dict[str, int], keep: Dict[str, dict]) -> None:
+    """Raises, naming them on ONE line, when a HOLDER / DARK cut (`"proof"`) falls on a liquid symbol with no reviewed
+    cut verdict (keep entry with `"verdict": "cut"`). The events' own cuts are not judged here."""
+    bad = sorted((liquid[t], t) for t, p in plans.items()
+                 if p.get("proof") and p.get("cut") and t in liquid and (keep.get(t) or {}).get("verdict") != "cut")
+    if bad:
+        raise BuildError(f"identity: {len(bad)} unreviewed cut(s) of liquid symbols (top {LIQUID_TOP} by dollar "
+                         "volume) need a reviewed verdict in tools/history_lake/same_company_keep.json: "
+                         + " ".join(f"{t}(#{r})" for r, t in bad))
+
+
 def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print) -> Dict[str, dict]:
     """The identity plans this publish applies. The events' own cuts and stitches always; the cuts only DARK or
     HOLDER prove (identity.py) under `mode` "1". Under "dry" (and anything unknown) they are listed on ONE line,
@@ -468,6 +510,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--ticker-events", type=Path,
                     help="ref/ticker_events.jsonl: cut reused tickers, stitch renamed companies (identity.py)")
     ap.add_argument("--no-check", action="store_true", help="skip reading every piece header")
+    ap.add_argument("--liquid-raw", type=Path, default=None,
+                    help="the vendor minute files (raw/): ranks symbols for the liquid-name guard; needed when "
+                         f"{PROVEN_ENV}=1")
     ap.add_argument("--check-since", type=float, default=None,
                     help="epoch seconds: check only the packs written at or after this (the rest were checked when written)")
     ap.add_argument("--upload", action="store_true")
@@ -508,20 +553,27 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{stamp_indexes(indexes, rows, args.as_of):,} symbols with splits")
         if args.ticker_events:
             # after the splits: the split tables follow the same windows as the pieces
-            plans = proven_plans(indexes, identity.load_records(args.ticker_events), os.environ.get(PROVEN_ENV))
+            mode = os.environ.get(PROVEN_ENV)
+            plans = proven_plans(indexes, identity.load_records(args.ticker_events), mode)
+            if str(mode or "").strip().lower() == "1":
+                if args.liquid_raw is None:
+                    raise BuildError(f"{PROVEN_ENV}=1 needs --liquid-raw (the liquid-name guard)")
+                refuse_unreviewed_liquid_cuts(plans, liquid_symbols(args.liquid_raw), identity.load_keep())
             st = identity.apply(indexes, plans)
             print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched "
                   f"({st['entries_added']:,} entries added, {st['entries_dropped']:,} dropped)")
+        if args.upload:
+            if not args.bucket:
+                raise BuildError("--upload needs --bucket")
+            client = client or s3_client_from_env()
+            # BEFORE anything is written (2026-12-23: the refused QQQ run had already written its cut indexes to
+            # --out). The packs read from the bucket's trailers count as read: every index names them
+            refuse_lost_history(client, args.bucket, args.prefix, list(packs) + [(s, p) for s, p, _e in remote], indexes)
         if args.out:
             print(f"{write_indexes(indexes, args.out):,} indexes written")
         if args.explode:
             print(f"{explode(packs, indexes, args.explode):,} pieces exploded")
         if args.upload:
-            if not args.bucket:
-                raise BuildError("--upload needs --bucket")
-            client = client or s3_client_from_env()
-            # the packs read from the bucket's trailers count as read: every index names them
-            refuse_lost_history(client, args.bucket, args.prefix, list(packs) + [(s, p) for s, p, _e in remote], indexes)
 
             def put_file(key, path, ctype):
                 client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})

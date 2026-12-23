@@ -473,7 +473,7 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         pub += ["--no-check"]           # nothing rebuilt: every pack was checked when it was written
     events = root / "ref" / "ticker_events.jsonl"
     if events.exists():                 # reused tickers cut, renamed companies stitched (identity.py)
-        pub += ["--ticker-events", str(events)]
+        pub += ["--ticker-events", str(events), "--liquid-raw", str(root / "raw")]
     if state is not None:
         # publish.py renews the lease right before the packs and again before the indexes (fail closed): the
         # publish heavy lock can wait hours, and nothing here may write the lake on a lease that lapsed.
