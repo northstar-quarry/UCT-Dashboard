@@ -344,6 +344,22 @@ export default function MobileChartsApp({
     if (!chartWidget || code === tf) return
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), tf: code })
   }, [chartWidget, tf, onOptsChange])
+  // The timeframe sheet's "+ Custom interval": the desktop's ChartPane.addCustomTf on the phone (save the code into
+  // header.customTimeframes, then switch to it), so a phone-built interval joins the list every surface reads.
+  // ⛔ ONE write when the settings live on this widget: settings and timeframe both ride `chartWidget.opts`, and two
+  // back-to-back onOptsChange calls built from the same opts would let the second drop the first's new list.
+  const customTfs = useMemo(() => (Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []), [cs])
+  const addCustomTf = useCallback((code) => {
+    if (!chartWidget || !code) return
+    const next = customTfs.includes(code) ? null
+      : { ...cs, header: { ...(cs?.header || {}), customTimeframes: [...customTfs, code] }, preset: 'custom' }
+    if (next && !mainInTab) {
+      onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), settings: next, ...(code !== tf ? { tf: code } : {}) })
+      return
+    }
+    if (next) write(next)
+    handleTf(code)
+  }, [chartWidget, customTfs, cs, mainInTab, onOptsChange, tf, write, handleTf])
 
   // ── Range tabs (top-tier audit #7): 1D 1W 1M 3M YTD 1Y 5Y All ─────────────
   // A range is an interval plus a window (components/chart/rangeTabs.js). On the interval already drawn the loaded
@@ -827,7 +843,8 @@ export default function MobileChartsApp({
         onClose={closeSheet}
         tf={tf}
         onTf={handleTf}
-        customTfs={Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []}
+        customTfs={customTfs}
+        onAddCustom={addCustomTf}
         className={sheetTheme}
       />
       <MobileChartTypeSheet
