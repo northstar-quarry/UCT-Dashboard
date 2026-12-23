@@ -26,7 +26,7 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy } from '../pineTextFormat.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, messageDateText } from '../pineTextFormat.js'
 import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
@@ -131,6 +131,27 @@ const toNumber = (s) => {
       + 'blank that is not a space: how TradingView reads that text is not measured, so no number is given for it')
   }
   return DECIMAL.test(t) ? Number(t) : NaN
+}
+
+// ⭐⭐ ENGINE 135 — `str.repeat(s, n, separator)` and `str.match(s, regex)`: the first match, "" when there is none
+// (`hist-check-40` rows 32-33). A pattern is Java's; what JavaScript reads another way (possessive counts, atomic groups,
+// flags inside, `\\p{…}`, class arithmetic) stops the run by name.
+const REPEAT_MOST = 4096
+function repeatText(s, n, sep) {
+  if (!Number.isInteger(n) || n < 0) throw new PineRuntimeError(`\`str.repeat\` takes a whole number of copies from 0, got ${n}`)
+  if (n * (s.length + sep.length) > REPEAT_MOST * 4) throw new PineRuntimeError('`str.repeat` makes a text longer than TradingView holds')
+  return n === 0 ? '' : s + (sep + s).repeat(n - 1)
+}
+function matchText(s, regex) {
+  const flag = /^\(\?([is]+)\)/.exec(regex)
+  const body = flag ? regex.slice(flag[0].length) : regex
+  if (/[*+?}]\+|\(\?>|\(\?[a-z-]+[):]|\\[pPQEAzZGhHvVRX]|&&|\[[^\]]*\[/.test(body)) {
+    throw new PineRuntimeError(`\`str.match\`: the pattern "${regex}" uses a form this engine does not read as TradingView does`)
+  }
+  let re
+  try { re = new RegExp(body, flag ? [...new Set(flag[1])].join('') : '') } catch { throw new PineRuntimeError(`\`str.match\`: "${regex}" is not a pattern`) }
+  const m = re.exec(s)
+  return m ? m[0] : ''
 }
 
 // ⭐ `str.pos`: 0-based index of the FIRST occurrence, `na` when absent.
@@ -265,6 +286,8 @@ export const TEXT_FNS = Object.freeze({
   },
   'str.tonumber': { args: ['string'], returns: 'number', fn: toNumber, afterDoor: true },
   'str.pos': { args: ['string', 'string'], returns: 'number', fn: posOf, afterDoor: true },
+  'str.repeat': { args: ['string', 'number', 'string'], returns: 'string', fn: repeatText, afterDoor: true, variants: { 2: 'str.repeat/plain' } },
+  'str.match': { args: ['string', 'string'], returns: 'string', fn: matchText, afterDoor: true },
   // ⭐⭐ ENGINE 135 — a number of seconds as a timeframe's text (`timeframeText`)
   'timeframe.from_seconds': { args: ['number'], returns: 'string', fn: timeframeText, afterDoor: true },
 })
@@ -278,6 +301,7 @@ export const WS_TEXT_FNS = Object.freeze({
   'str.replace/first': {
     args: ['string', 'string', 'string'], returns: 'string', fn: (s, t, r) => replaceNth(s, t, r, 0),
   },
+  'str.repeat/plain': { args: ['string', 'number'], returns: 'string', fn: (s, n) => repeatText(s, n, '') },
   'str.format_time/ny': { args: ['number', 'string'], returns: 'string', fn: formatTimeNy },
   // ⭐⭐ ENGINE 135 — `timeframe.in_seconds(tf)` of a text the run works out; the front end hands the chart's own
   // seconds beside it, which is what `""` answers (`hist-check-24`)
@@ -294,8 +318,7 @@ export const WS_TEXT_FNS = Object.freeze({
  *
  * ⭐ ONE FORMATTER: `objectRuntime.formatNumber`, the host object lane's own
  * (`#`/`0` patterns; no format = ten decimals trimmed, C43). A text argument is
- * itself. ⛔ The format must be a literal `#`/`0` pattern — the front end refuses
- * `format.mintick` / `format.percent` / a pattern with a comma by name.
+ * itself.
  */
 export const RUN_TEXT_FNS = Object.freeze({
   'str.tostring': {
@@ -318,6 +341,15 @@ export const RUN_TEXT_FNS = Object.freeze({
       return s
     },
   },
+  // `{N,date,…}` (`hist-check-39`, `-40`): UTC
+  'str.format/date': {
+    args: ['number', 'string'], returns: 'string',
+    fn: (v, f) => {
+      const s = messageDateText(v, f)
+      if (s === null) throw new PineRuntimeError(`\`str.format\` of a date: ${v} is not a time TradingView was asked to print`)
+      return s
+    },
+  },
   // `color.r/g/b/t` of a colour the run holds (`hist-check-36`)
   'color.channel/run': {
     args: ['number', 'number'], returns: 'number',
@@ -337,6 +369,18 @@ export const RUN_TEXT_FNS = Object.freeze({
     args: ['any', 'string'],
     returns: 'string',
     fn: (v, f) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v, f) : ''),
+  },
+  // ⭐⭐ ENGINE 135 — a format the run chooses (`dp == 0 ? "#" : "#.##"`, `big ? format.volume : "#"`; `hist-check-40` row 57);
+  // the third is the symbol's tick, for `format.mintick`
+  'str.tostring/any': {
+    args: ['any', 'string', 'string'],
+    returns: 'string',
+    fn: (v, f, tick) => {
+      if (typeof v === 'string') return enumTitleOf(v)
+      if (typeof v !== 'number') return ''
+      if (f === '') throw new PineRuntimeError('`str.tostring` with an empty format: TradingView was not asked what that prints')
+      return f === 'mintick' ? runTickText(v, tick) : runNumberText(v, f)
+    },
   },
   // ⭐⭐ TC — `str.tostring(x, format.mintick)`: the binding's own tick TEXT (the front end hands
   // `syminfo.mintick`'s witnessed decimal text, `bind.js::SYMBOL_TICK_SIZE`, or '' where the

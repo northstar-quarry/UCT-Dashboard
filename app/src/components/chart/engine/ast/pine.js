@@ -24196,13 +24196,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   const messageFormatWhyText = (why) => {
     const m = /^format:(element|number-pattern):(.*)$/.exec(String(why))
     if (m && m[1] === 'element') {
-      if (m[2] === 'number') return 'has a `{N,number}` element with no pattern — the published default is `{N}`\'s `#,###.###`, and whether the bare `number` form prints the same is unmeasured'
-      if (m[2] === 'date' || m[2] === 'time') return `has a \`{N,${m[2]},…}\` element: a UTC date or time the reference formats by a pattern no capture has measured`
+      if (m[2] === 'date' || m[2] === 'time') return `has a \`{N,${m[2]},…}\` element, a date this reader does not print; the bar-by-bar run does`
       return `has a \`{N,${m[2]}}\` element this reader does not hold`
     }
-    if (m) return `has a number pattern \`${m[2]}\` no capture or published example pins (\`#.##\` is read; \`percent\` stays refused until capture Q-W3-3 matches)`
+    if (m) return `has a number pattern this reader does not hold: \`${m[2]}\``
     const plain = {
-      'format:quote': 'has an apostrophe, MessageFormat\'s quote character',
       'format:brace': 'has an unbalanced brace',
       'format:index': 'names an argument it was not given',
       'format:arguments': 'is called with a named argument or no pattern',
@@ -24470,6 +24468,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  ⭐ ONE GUARD, NOT THREE. All three numeric mint sites route through here,
    *  so the rule is stated once and a fourth mint site cannot quietly skip it
    *  (`lesson_a_guard_repeated_is_a_guard_unproved`). */
+  /** In raw-tree mode the node is the script's own: a comparison, an `and` / `or` / `not`, or a name for one. */
+  const writtenTest = (n, depth = 0) => {
+    if (!n || depth > 8) return false
+    if (n.type === 'binary') return ['>', '<', '>=', '<=', '==', '!=', 'and', 'or'].includes(n.op)
+    if (n.type === 'unary') return n.op === 'not'
+    const bound = n.type === 'name' && scopeEnv && typeof scopeEnv.get === 'function' ? scopeEnv.get(n.name) : null
+    return !!(bound && bound.kind === 'expr' && writtenTest(bound.node, depth + 1))
+  }
   const numNode = (ast, fmt, implicit = false) => {
     if (enumLeaves) return null
     // ⭐⭐ CBC-FMT (F11) — A NUMBER NOBODY STRINGIFIED, IN A TEXT SLOT, IS A COMPILE ERROR on
@@ -24482,6 +24488,18 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       textRefuse('pine:type', 'a number stands where Pine takes text (a label, box or cell `text` is a '
         + 'series string, and TradingView does not compile a number there): `str.tostring(…)` makes it text')
       return null
+    }
+    // ⭐⭐⭐ ENGINE 135 — A `bool` PRINTS `true` / `false` (`hist-check-25`, `-39`). ⚰️ This lane printed it `1` / `0`, in a
+    // `str.tostring` and in a `str.format`. A test between two values is never `na` in a text (`hist-check-25`); a `bool` that
+    // is carried (a choice, a past, a state) may be, and prints `NaN` then: that one is the run's to print.
+    if (ast && (rawTrees ? writtenTest(ast) : !isBoolLiteralNode(ast) && isBoolishTree(ast))) {
+      const plain = rawTrees ? makeResolver(scopeEnv).pineVersion >= 5 : ast.type === 'op' && ast.name !== '?:' && (makeResolver(scopeEnv).pineVersion >= 5 || ['&&', '||', '!'].includes(ast.name))
+      if (!plain || fmt || (implicit && messageNumber && messageNumber.fmt)) {
+        textRefuse('pine:text-value', 'a true/false value printed where it may be `na`, or through a number format')
+        return null
+      }
+      const cond = internTree(ast)
+      return cond && { t: 'if', cond, then: { t: 'lit', s: 'true' }, else: { t: 'lit', s: 'false' } }
     }
     const ref = internTree(ast)
     if (!ref) return null
@@ -24911,6 +24929,19 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return textNodeOf(bound.seed, bound.seedEnv, depth + 1, null, bound.seedEnv)
   }
 
+  /** Is this expression text, as written: a written text, a text call, a symbol's or the chart's own text, or a name or a choice of one? */
+  const joinsText = (node, scope, depth = 0) => {
+    if (!node || depth > 24) return false
+    if (node.type === 'string') return true
+    if (node.type === 'binary') return node.op === '+' && (joinsText(node.left, scope, depth + 1) || joinsText(node.right, scope, depth + 1))
+    if (node.type === 'ternary') return joinsText(node.yes, scope, depth + 1) || joinsText(node.no, scope, depth + 1)
+    if (node.type === 'call') return node.name === 'tostring' || node.name === 'input.string' || node.name === 'input.timeframe' || node.name === 'input.session' || /^str\.(?!length|contains|pos|startswith|endswith|tonumber)/.test(String(node.name))
+    if (node.type !== 'name') return false
+    if (own(BUILTIN_SYMBOL_SCOPED, node.name) || OWN_TF_NAMES.has(node.name)) return true
+    const bound = scope && typeof scope.get === 'function' ? scope.get(node.name) : null
+    if (bound && bound.kind === 'state') return STRING_VAR_SEEDS.has(bound.seed)
+    return !!(bound && bound.kind === 'expr' && bound.node && bound.node !== node && joinsText(bound.node, bound.env || scope, depth + 1))
+  }
   const textNodeOf = (node, scope, depth = 0, inline = null, envAt = null) => {
     if (!node) return null
     // ⛔ C42 — a call the object reader marked in a block that runs once (see
@@ -24967,6 +24998,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       return null
     }
     if (node.type === 'string') return { t: 'lit', s: String(node.value) }
+    if (node.type === 'number' && node.tok && node.tok.kind === 'ident') return { t: 'lit', s: Number(node.value) ? 'true' : 'false' }
     if (node.type === 'number') return numNode({ type: 'num', value: Number(node.value) }, undefined, true)
     if (node.type === 'call' && (node.name === 'str.tostring' || node.name === 'tostring')) {
       // ⭐ `str.tostring` of a string is that string — so of `syminfo.ticker`, the
@@ -25033,6 +25065,15 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
             diagnostics.textFormatFolded[kind] = (diagnostics.textFormatFolded[kind] || 0) + 1
             node = { ...node, args: node.args.map((a, k) => (k === 1 ? { ...a, value } : a)) }
           }
+        }
+      }
+      // ⭐⭐ ENGINE 135 — `format.percent` and `format.price` ARE the texts "percent" and "price" on TradingView, read like any other
+      // written format (`hist-check-39`, `-40`: 33.333 is "33.33%", 1234.5 is "price1235")
+      {
+        const named = node.args && node.args[1] && node.args[1].value
+        if (named && named.type === 'name' && (named.name === 'format.percent' || named.name === 'format.price')) {
+          const written = { type: 'string', value: named.name.slice('format.'.length), tok: named.tok }
+          node = { ...node, args: node.args.map((a, k) => (k === 1 ? { ...a, value: written } : a)) }
         }
       }
       const stateFmt = node.args && node.args[1] ? node.args[1].value : null
@@ -25110,6 +25151,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const viaBinding = textNodeOf(node.binding.node, node.binding.env || scope, depth + 1, inline,
         node.binding.env || envAt)
       if (viaBinding) return viaBinding
+    }
+    // ⭐⭐⭐ ENGINE 135 — a SUM handed to `str.format` is one number: `str.format("{0}", 0.1 + 0.2)` is "0.3" (`hist-check-40` row
+    // 56). ⚰️ Every `+` was read as joined text, so it printed "0.10.2".
+    if (node.type === 'binary' && node.op === '+' && messageNumber && !joinsText(node, scope)) {
+      return numNode(canonicalOf(node, inline, envAt), undefined, true)
     }
     if (node.type === 'binary' && node.op === '+') {
       const a = textNodeOf(node.left, scope, depth + 1, inline, envAt)

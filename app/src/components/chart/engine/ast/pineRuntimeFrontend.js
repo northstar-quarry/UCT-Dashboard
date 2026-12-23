@@ -5692,6 +5692,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // same reason `ownTimeframeOf` consults one first: `period = "60"` is a
       // legal v2/v3 line and means hourly.
       if (node.name === 'timeframe.main_period') return true
+      if (!atObjectDoor && isNamedFormat(node, scope)) return true // `format.volume` is the text "volume"
       return OWN_TF_NAMES.has(node.name) && !legacyPeriodUndeclared(node.name, pineVersion)
     }
     // ⛔ A `str.*` THAT RETURNS A STRING IS TEXT; one that returns a NUMBER is
@@ -7707,6 +7708,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   /** ⭐⭐ ENGINE 135 — is this value a `bool`, as far as this lane can tell? `str.tostring` prints one `true` / `false`.
    *  The type reader answers first; what it leaves open is asked of every value the script gives the name (`boolGiven`). */
+  /** `format.percent` and its kin, the texts they are on TradingView ("percent"); a name the script gave a value of its own is not one. */
+  const isNamedFormat = (node, scope) => !!(node && node.type === 'name' && Object.hasOwn(PINE_NAMED_FORMATS, node.name)
+    && !env.has(node.name) && !(scope && scope.lookup(node.name) !== null))
+  /** ⭐⭐ ENGINE 135 — a `bool` as text: `true` / `false`, and `NaN` where it is `na`. A v6 `bool` is never `na`, and a comparison
+   *  with an `na` side is `false` in v5 too (`hist-check-25`): only a value a v5 library or script holds as `na` is (`hist-check-26`). */
+  const boolText = (node, scope) => {
+    const shown = lowerExpr(node, scope)
+    return textCall('str.tostring/bool', [shown, num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind !== EXPR.COLUMN ? 1 : 0)])
+  }
   const isBoolValue = (node, scope) => {
     const ty = exprType(node, scope)
     return ty && ty !== NA_TY ? ty.kind === 'bool' : boolGiven(node, curTypeScope())
@@ -11560,6 +11570,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           objectOpsLowered += 1
           return objectCall(node.name, [], 'array')
         }
+        if (!atObjectDoor && isNamedFormat(node, scope)) return str(node.name.slice('format.'.length))
         if (inRequestValue && PRICE.has(node.name)) return series(node.name)
         // ⭐⭐ ENGINE 135 — `bar_index` in a request is the number of the REQUESTED bar (`hist-check-38` `i1`: RDDT's first week
         // is 0). It counts from the symbol's first bar, so the supply asks that this chart reaches the listing (`fromListing`)
@@ -12927,18 +12938,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // that only a drawing reads is never lowered where the host's object
         // program draws (that statement is skipped), so nothing it draws moves.
         // ⭐⭐ ENGINE 135 — `str.format` with a written pattern: the drawing lane's own reader and number form
-        // (`compileMessagePattern`, `formatMessageNumber`), so a text reads the same in either lane; a number that lane
-        // withholds stops the run by name.
+        // (`compileMessagePattern`, `formatMessageNumber`), so a text reads the same in either lane; and here a `bool`
+        // (`true`, `NaN` where it is `na`) and a date, in UTC (`hist-check-39`, `-40`).
         if (!atObjectDoor && node.name === 'str.format' && !isUserFn('str.format')) {
           const given = (node.args || []).map(argNode)
           const pattern = given[0] ? fixedFormatOf(given[0], scope) : null
           const text = given[0] && given[0].type === 'string' ? String(given[0].value) : pattern && typeof pattern.text === 'string' ? pattern.text : null
-          const read = text === null ? { ok: false, why: 'format:pattern-not-fixed' } : compileMessagePattern(text, given.length - 1)
+          const read = text === null ? { ok: false, why: 'format:pattern-not-fixed' } : compileMessagePattern(text, given.length - 1, { dates: true })
           if (!read.ok) throw new RuntimeRefusal('runtime:call-text-state', `\`str.format\`: this pattern is not read (${read.why})`, locate(node.tok))
           return read.parts.map((p) => {
             if (p.lit !== undefined) return str(p.lit)
             const x = given[p.arg + 1]
-            if (isBoolValue(x, scope)) throw new RuntimeRefusal('runtime:call-text-state', '`str.format` of a `bool`: TradingView was not asked how it spells one', locate(node.tok))
+            if (p.date !== undefined) return textCall('str.format/date', [lowerExpr(x, scope), str(p.date)])
+            if (isBoolValue(x, scope)) {
+              if (p.fmt) throw new RuntimeRefusal('runtime:call-text-state', '`str.format` of a `bool` with a number pattern', locate(node.tok))
+              return boolText(x, scope)
+            }
             return textCall('str.format/part', [lowerExpr(x, scope), str(p.fmt || '')])
           }).reduce((a, b) => (a ? concat(a, b) : b), null) || str('')
         }
@@ -12956,11 +12971,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             if (given.length === 2) {
               throw new RuntimeRefusal('runtime:call-text-state', '`str.tostring` of a `bool` takes no format', locate(node.tok))
             }
-            const shownBool = lowerExpr(v0, scope)
-            // a v6 `bool` is never `na`, and a comparison with an `na` side is `false` in v5 too (`hist-check-25`): only a
-            // value a v5 library or a v5 script holds as `na` prints `NaN` (`hist-check-26`)
-            const mayBeNa = (pineVersion < 6 || islandFnVersion.size > 0) && shownBool.kind !== EXPR.COLUMN
-            return textCall('str.tostring/bool', [shownBool, num(mayBeNa ? 1 : 0)])
+            return boolText(v0, scope)
           }
           // ⭐⭐ ENGINE 135 — a list prints `[1, 2.5, 3]`, a matrix one such row to a line, with the call's number pattern in each
           // place (`hist-check-24`, `-33`, `-34`). ⚰️ A collection printed nothing at all.
@@ -12999,28 +13010,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/mintick', [lowerExpr(v0, scope), str(tick)])
             }
-            // ⭐⭐ CENSUS-RT-TEXT — `format.volume`: the host lane's one volume formatter (`text.js`,
-            // `str.tostring/volume`), which prints only the renderings captures pin and stops the run by
-            // name elsewhere. ⛔ Only Pine's own `format.volume` (a script binding of the name keeps the refusal).
-            if (!atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'
-                && scope.lookup('format.volume') === null && !env.has('format.volume')) {
-              return textCall('str.tostring/volume', [lowerExpr(v0, scope)])
+            // ⭐ TC — a written pattern, `format.percent` and `format.volume` among them (they ARE the texts "percent" and
+            // "volume"), goes to the one formatter (`formatNumber` → `formatPatternedNumber`), admitted where that grammar reads
+            // the WHOLE pattern (`tostringPatternOf`); a value it withholds stops the run by name (`runNumberText`).
+            if (!atObjectDoor && isNamedFormat(f, scope)) f = { type: 'string', value: f.name.slice('format.'.length), tok: f.tok }
+            const written = f && f.type === 'string' ? String(f.value) : null
+            if (!atObjectDoor && written !== null && tostringPatternOf(written) !== null && !/^[#0]*(\.[#0]*)?$/.test(written)) {
+              return textCall('str.tostring/fmt', [lowerExpr(v0, scope), str(written)])
             }
-            // ⭐ TC — a LITERAL pattern with text around it or grouping commas (`"#.# △"`,
-            // `"#,###.##"`) is read by the same one formatter (`formatNumber` →
-            // `formatPatternedNumber`, the host lane's F3 reading; CBC-FMT F9 grouping by three):
-            // admitted where that grammar reads the WHOLE pattern (`tostringPatternOf`), and a
-            // value it withholds stops the run by name (`runNumberText`). Any other format keeps
-            // the refusal below.
-            if (!atObjectDoor && f && f.type === 'string' && tostringPatternOf(String(f.value)) !== null
-                && !/^[#0]*(\.[#0]*)?$/.test(String(f.value))) {
-              return textCall('str.tostring/fmt', [lowerExpr(v0, scope), str(String(f.value))])
+            // ⭐⭐ ENGINE 135 — a format the run chooses (`hist-check-40` row 57), the tick beside it for `format.mintick`
+            if (!atObjectDoor && f && written === null && holdsText(f, scope)) {
+              const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
+              return textCall('str.tostring/any', [lowerExpr(v0, scope), lowerExpr(f, scope), str(tick)])
             }
-            if (!f || f.type !== 'string' || !/^[#0]*(\.[#0]*)?$/.test(String(f.value)) || String(f.value) === '') {
+            if (written === null || written === '' || !/^[#0]*(\.[#0]*)?$/.test(written)) {
               throw new RuntimeRefusal('runtime:call-text-state',
-                '`str.tostring` with a format other than a written `#`/`0` pattern (with text around it or '
-                + 'grouping by three) or `format.mintick` (a `%` or `‰` pattern, `format.percent`, `format.volume`, '
-                + 'a format computed while the bar runs) is not one this lane prints exactly', locate(node.tok))
+                '`str.tostring` with a format this lane does not read: an empty one, one with a quote, an exponent or digits '
+                + 'after its closing words, or one it cannot prove is a text', locate(node.tok))
             }
             return textCall('str.tostring/fmt', [lowerExpr(v0, scope), str(String(f.value))])
           }
