@@ -308,11 +308,9 @@ function TickerHubBody({ sym, onClose }) {
         {/* Inline alert form */}
         {alertOpen && (
           <div className={styles.alertForm}>
-            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}>
-              {!alertDir && <option value="">Above or below?</option>}
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </Select>
+            {/* no side yet ('': an `auto` request whose live price never came) offers "Side" until one is picked */}
+            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}
+              options={[...alertDir ? [] : [{ value: '', label: 'Side' }], { value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }]} />
             <Input aria-label="Alert price"
               className={styles.alertInput}
               type="number"
@@ -325,7 +323,7 @@ function TickerHubBody({ sym, onClose }) {
             <button
               type="button"
               className={styles.alertSet}
-              disabled={!alertDir || !alertPrice || parseFloat(alertPrice) <= 0}
+              disabled={!alertDir || !(parseFloat(alertPrice) > 0)}
               onClick={submitAlert}
             >Set</button>
           </div>
