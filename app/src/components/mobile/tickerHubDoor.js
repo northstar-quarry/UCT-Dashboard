@@ -8,13 +8,16 @@ import { lazyDoor } from '../lazyDoor'
 export const hubDoor = lazyDoor(() => import('./TickerHubBody'))
 export function preloadTickerHub() { return hubDoor.preload() }
 
-/** Starts the load once the page is idle; returns the cancel. */
+/** Starts the load once the page has had three seconds to paint and is idle; returns the cancel. */
 export function preloadWhenIdle() {
+  let idle = null
   const load = () => { preloadTickerHub().catch(() => {}) }   // offline: the panel's own retry answers
-  if (typeof requestIdleCallback === 'function') {
-    const id = requestIdleCallback(load, { timeout: 10000 })
-    return () => cancelIdleCallback(id)
+  const timer = setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(load, { timeout: 10000 })
+    else load()   // Safari has no requestIdleCallback
+  }, 3000)
+  return () => {
+    clearTimeout(timer)
+    if (idle != null) cancelIdleCallback(idle)
   }
-  const id = setTimeout(load, 3000)   // Safari has no requestIdleCallback
-  return () => clearTimeout(id)
 }

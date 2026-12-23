@@ -63,6 +63,8 @@ test('with no ticker open, the contents load once the page is idle, not on mount
   load.next = () => Promise.resolve({ default: Body })
   mount()
   await flush()
+  expect(idle).toBeUndefined()   // not while the page is still painting
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
   expect(load.calls).toBe(0)
   idle()
   await flush()
