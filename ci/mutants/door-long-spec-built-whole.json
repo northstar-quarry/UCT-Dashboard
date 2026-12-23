@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) a long, exact spec is told to build every part in a budget one call can return; a shorter ask, an edit, a core-only retry, a short clock and the kill switch keep the notes as before; a cut answer is never shipped and a long spec's repair may defer.",
+ "mutants": [
+  {
+   "id": "LS-1",
+   "mutant": "the kill switch is ignored",
+   "file": "api/services/long_spec.py",
+   "from": "not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "not in ()",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_the_kill_switch\"",
+   "expectRed": "test_CONTROL_the_kill_switch"
+  },
+  {
+   "id": "LS-2",
+   "mutant": "an ask of any length is a long spec",
+   "file": "api/services/long_spec.py",
+   "from": "return len(message.strip()) >= LONG_SPEC_CHARS and not",
+   "to": "return bool(message.strip()) and not",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_ask\"",
+   "expectRed": "test_CONTROL_every_other_ask"
+  },
+  {
+   "id": "LS-3",
+   "mutant": "a short clock still builds whole",
+   "file": "api/services/long_spec.py",
+   "from": "float(seconds)) >= LONG_SPEC_MIN_CALL_S",
+   "to": "float(seconds)) >= 0",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_a_call_with_a_short_clock\"",
+   "expectRed": "test_CONTROL_a_call_with_a_short_clock"
+  },
+  {
+   "id": "LS-4",
+   "mutant": "the JavaScript writer is never handed the long spec's note",
+   "file": "api/services/script_js_conversation.py",
+   "from": "out[0][\"content\"] += long_spec.budget_text(message, prior,",
+   "to": "out[0][\"content\"] += output_budget.budget_text(message, prior,",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_the_javascript_writer_reads_it\"",
+   "expectRed": "test_the_javascript_writer_reads_it"
+  },
+  {
+   "id": "LS-5",
+   "mutant": "a long spec's cut answer is repaired without the way to defer",
+   "file": "api/services/long_spec.py",
+   "from": "return cut + CUT_LATER_LINE if cut and is_long(message, prior, picture) else cut",
+   "to": "return cut",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_a_long_spec_s_cut_answer\"",
+   "expectRed": "test_a_long_spec_s_cut_answer"
+  },
+  {
+   "id": "LS-6",
+   "mutant": "a core-only retry is told to build the whole spec",
+   "file": "api/services/long_spec.py",
+   "from": "if not core_only and fits(message, prior, picture):",
+   "to": "if fits(message, prior, picture):",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_ask\"",
+   "expectRed": "test_CONTROL_every_other_ask"
+  },
+  {
+   "id": "LS-7",
+   "mutant": "a long follow-up on a working script is treated as a new long spec",
+   "file": "api/services/long_spec.py",
+   "from": "if not on() or prior or picture or not isinstance(message, str):",
+   "to": "if not on() or picture or not isinstance(message, str):",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_ask\"",
+   "expectRed": "test_CONTROL_every_other_ask"
+  },
+  {
+   "id": "LS-8",
+   "mutant": "the budget ignores the call's clock",
+   "file": "api/services/long_spec.py",
+   "from": "tokens = min(asked, wall * LONG_TOKENS_PER_S * share, _call_cap() * share)",
+   "to": "tokens = min(asked, _call_cap() * share)",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_the_budget_is_sized\"",
+   "expectRed": "test_the_budget_is_sized"
+  },
+  {
+   "id": "LS-9",
+   "mutant": "an answer cut at the output cap is shipped",
+   "file": "api/services/script_js_conversation.py",
+   "from": "cut = _long.cut_line(_scut.cut_problem(msg, \"program\"), message, prior, picture)",
+   "to": "cut = None",
+   "rail": "python -m pytest tests/test_door_long_spec_built_whole.py -q -p no:cacheprovider -k \"test_a_long_spec_cut_on_every_call\"",
+   "expectRed": "test_a_long_spec_cut_on_every_call"
+  }
+ ]
+}

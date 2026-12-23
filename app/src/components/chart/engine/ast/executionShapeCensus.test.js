@@ -364,7 +364,8 @@ describe('⭐⭐ what each shape is worth on the corpus', () => {
     // `windowComposite` member, not a carried one. It is pinned BY NAME so the claim stays
     // exact: a second script that does not reach `carried` turns this red, and so does this
     // one reaching `carried` or ceasing to be blocked.
-    const KNOWN_WINDOW_COMPOSITE_ONLY = { 'oos1/long_tail__08-vix-term-structure.pine': 'windowComposite' }
+    // ⭐ (engine 133) and `ta.percentrank` over a mutable variable is executed: the exception is gone.
+    const KNOWN_WINDOW_COMPOSITE_ONLY = {}
     const notCarried = Object.entries(report.members)
       .filter(([k]) => !k.split('+').includes('carried'))
       .flatMap(([k, v]) => v.map((f) => [f, k]))

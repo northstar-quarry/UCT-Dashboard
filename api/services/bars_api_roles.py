@@ -317,6 +317,8 @@ class LeaderOnlyLock:
         self._held_usage = None               # the holder's `thread_usage()` at its acquisition (the held line's split)
         self._tl = threading.local()
         self._last_line: dict = {}            # kind -> [last emit (clock), suppressed since]
+        self._waiting = 0                     # threads blocked in an acquisition right now (`waiters`, `give_way`)
+        self._waiting_lk = threading.Lock()
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
         leader_only(self._what)
@@ -338,13 +340,54 @@ class LeaderOnlyLock:
                 return ok
             self.release()                    # a live push arrived meanwhile: it goes first
 
+    def _take(self, blocking: bool, timeout: float) -> bool:
+        """The acquisition itself. A thread that has to WAIT for it is counted in `waiters` while it waits (an
+        uncontended acquisition is never counted, and costs one try)."""
+        if self._lk.acquire(False):
+            return True
+        if not blocking:
+            return False
+        with self._waiting_lk:
+            self._waiting += 1
+        try:
+            return self._lk.acquire(True, timeout)
+        finally:
+            with self._waiting_lk:
+                self._waiting -= 1
+
+    def watched(self) -> bool:
+        """Does this lock keep its holders' times (`watch_ms`): `thread_held_s` / `thread_wait_s` count."""
+        return self._watch_s is not None
+
+    def waiters(self) -> int:
+        """How many threads are blocked waiting for the lock right now."""
+        return self._waiting
+
+    def give_way(self, max_s: float = 0.05) -> float:
+        """⭐ BETWEEN TWO SLICES OF A LONG WRITE (2026-12-22; the caller does NOT hold the lock): while another thread
+        waits for the lock and nobody has taken it yet, wait (at most `max_s`) for that thread to take it, so the next
+        slice queues behind it. A `threading.Lock` is not fair: a writer that releases it and takes it again at once
+        wins it back before the waiting thread even wakes, and a sliced writer would hold the lock all the same. With
+        nobody waiting it returns at once (an idle store pays nothing). Returns the seconds it waited; never raises."""
+        try:
+            if self._waiting <= 0:
+                return 0.0
+            t0 = time.perf_counter()
+            while self._waiting > 0 and not self._lk.locked():
+                if time.perf_counter() - t0 >= max_s:
+                    break
+                time.sleep(0.0005)
+            return time.perf_counter() - t0
+        except Exception:  # noqa: BLE001 - a give-way never stops the writer
+            return 0.0
+
     def _acquire_once(self, blocking: bool, timeout: float) -> bool:
         if self._watch_s is None:
-            return self._lk.acquire(blocking, timeout)
+            return self._take(blocking, timeout)
         tag = _lock_caller_tag()
         prior = self._holder
         t0 = time.perf_counter()
-        ok = self._lk.acquire(blocking, timeout)
+        ok = self._take(blocking, timeout)
         try:
             now = time.perf_counter()
             waited = now - t0
@@ -917,6 +960,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_backfill
             return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
                                      "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/regraft":
+            # bars_api_main's route in a FOLLOWER forwards here: the job and its status are the leader's
+            from api.services import bars_regraft
+            return self._reply(200, bars_regraft.status())
         if path == "/internal/split-repair":
             from api.services import split_repair_sweep
             return self._reply(200, split_repair_sweep.status())
@@ -964,6 +1011,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path == "/internal/regraft":
+            from api.services import bars_regraft
+            return self._reply(*bars_regraft.start(payload, poll="/internal/regraft"))
         if path == "/internal/reseal-backfill/trim-changes":
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_backfill

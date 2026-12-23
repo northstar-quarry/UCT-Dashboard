@@ -23,6 +23,8 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
+import { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY, monthsFromWeeksSentence, monthsFromDaySentence } from './monthsOnWeeks.js'
+export { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY }
 import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
@@ -276,6 +278,7 @@ export function readSupply(def, bars, ctx, computeFor) {
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
+    + Object.entries((ctx && ctx.intrabarSymbols) || {}).map(([s, r]) => `|ib:${s}:${r.length}:${r.length ? `${r[r.length - 1].t}:${r[r.length - 1].c}` : ''}`).join('')
     + (daily || (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M'))
       ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
@@ -350,11 +353,57 @@ export function readSupply(def, bars, ctx, computeFor) {
     const dated = (rows) => rows.map((row) => { const at = periodStartMs(row && isoDay(row.t), tf); return { ...row, o: at, h: at, l: at, c: at } })
     if (frame && typeof frame.place === 'function') return weeksOnDays(tf, 'close', back, dated(frame.bars))
     if (isBelowADay(ctx && ctx.tf)) return { v: new Array(bars.length).fill(null) }      // no days held: no date, never a guess
+    const days = onWeeks && tf === 'M' ? monthsOnDays('', 'close', back, dated) : null
+    if (days) return days
     const own = ownTimeframeRead(tf, ctx && ctx.tf)
     const cols = computeFor(readDefinition(def, '', own ? '' : tf, 'close', back, false), dated(bars), {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the start of the period ${tf} could not be computed` }
     return cols.v && cols.v.length === bars.length ? { v: Array.from(cols.v, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
+  // ⭐⭐⭐ (2026-12-22, found with set x X051) A MONTHLY READ ON A WEEKLY CHART IS THE CALENDAR MONTH, as TradingView's is: computed
+  // on the symbol's DAILY bars exactly as on a daily chart, and each week shows what its last day shows there. ⚰️ It grouped
+  // the chart's own weeks, so a month ran from Friday to Friday. Where a symbol's days are not held at all, the weeks are
+  // grouped as before for EVERY bar of that read and the indicator says so; weeks older than the held days are left blank
+  // and that is said: one read never mixes the two. Server twin: script_server_lane.months_on_weeks.
+  const notes = []
+  const note = (code, reason) => { if (!notes.some((n) => n.code === code && n.reason === reason)) notes.push({ code, reason }) }
+  const onWeeks = String(ctx && ctx.tf).toUpperCase() === 'W'
+  // ⭐ Each field is computed ONCE a run: a day shows its month's one value, and k months back is what the k-th month before
+  // shows (the read-ahead asks about thirty of them, each over the whole daily history when computed one by one)
+  const daysOf = new Map()
+  const monthsShown = new Map()
+  const monthsOnDays = (sym, field, back, dated) => {
+    const rows = sym ? ((ctx && ctx.intrabarSymbols) || {})[sym] : ib
+    const who = sym || (ctx && ctx.sym) || 'this symbol'
+    if (!rows || !rows.length) { note(MONTHS_FROM_WEEKS, monthsFromWeeksSentence(who)); return null }
+    if (!daysOf.has(sym)) {
+      const last = new Map(), monthOf = [], ends = []        // a week's last day; each day's month, counted; each month's last day
+      let seen = null
+      rows.forEach((row, j) => {
+        const iso = row && isoDay(row.t)
+        if (iso) {
+          last.set(PERIOD_KEY.W(iso), j)
+          if (PERIOD_KEY.M(iso) !== seen) { seen = PERIOD_KEY.M(iso); ends.push(j) }
+          ends[ends.length - 1] = j
+        }
+        monthOf.push(ends.length - 1)
+      })
+      daysOf.set(sym, { monthOf, ends, at: bars.map((b) => { const iso = b && isoDay(b.t); return iso && last.has(PERIOD_KEY.W(iso)) ? last.get(PERIOD_KEY.W(iso)) : -1 }) })
+    }
+    const { at, monthOf, ends } = daysOf.get(sym)
+    if (at.length && at[0] < 0 && at.some((j) => j >= 0)) note(MONTHS_FROM_DAY, monthsFromDaySentence(who, isoDay(rows[0].t)))
+    const key = `${sym}|${field}|${dated ? 1 : 0}`
+    const shift = (v) => ({ v: at.map((j) => (j >= 0 && monthOf[j] >= back && Number.isFinite(v[monthOf[j] - back]) ? v[monthOf[j] - back] : null)) })
+    if (monthsShown.has(key)) return shift(monthsShown.get(key))
+    const cols = computeFor(readDefinition(def, '', 'M', field, 0, false), dated ? dated(rows) : rows, {}, { ...(ctx || {}), tf: 'D',
+      hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined, intrabarSymbols: undefined, historyFromListing: undefined, listingStart: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || 'the read M could not be computed' }
+    const c = cols.v
+    if (!c || c.length !== rows.length) return { guard: 'script:runtime', message: 'the read M could not be computed on this chart' }
+    monthsShown.set(key, ends.map((j) => c[j]))
+    return shift(monthsShown.get(key))
   }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
@@ -415,6 +464,10 @@ export function readSupply(def, bars, ctx, computeFor) {
     // IS THE CHART'S OWN BARS, as Pine's request.security at the chart's timeframe is (and Deepvue's `resolve` of '1D' on a
     // daily chart): `bar.tfTa('D', 'atr', 14)` on a daily chart is that chart's 14-day ATR, never a refusal. One program
     // then reads daily values on every chart, its own timeframe included (`ownTimeframeRead`).
+    if (onWeeks && tf === 'M' && !inside) {
+      const w = monthsOnDays(sym, field, back, null)
+      if (w) return w
+    }
     const own = ownTimeframeRead(tf, ctx && ctx.tf)
     const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back, !own && inside === true), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
@@ -423,7 +476,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (!c || c.length !== bars.length) return { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
     return { v: Array.from(c, (v) => (Number.isFinite(v) ? v : null)) }
   }
-  return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing }
+  return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing, notes }
 }
 
 /** ⭐⭐ (2026-12-19) Is a declared timeframe read the chart's own timeframe (`'D'` on a daily chart, `'W'` on a weekly)?
@@ -669,8 +722,9 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     const gapBlank = !!(r.meta && r.meta.gapBlank === true) && !noData.includes(EARNINGS_GAP_READ)
     const blank = gapBlank ? [...noData, EARNINGS_GAP_READ] : noData
     const off = gapBlank ? { ...unserved, [EARNINGS_GAP_READ]: OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME } : unserved
-    if (blank.length || breadth.length) {
-      withOtherSymbolReport(entry.columns, { served: breadth, refused: blank.map((t) => (off[t]
+    const notes = reads.notes || []
+    if (blank.length || breadth.length || notes.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: blank.map((t) => (off[t]
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
         : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }

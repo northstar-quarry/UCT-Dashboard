@@ -95,7 +95,7 @@ describe("⭐ C11c — pro-trading-art draws TradingView's double tops and botto
     const { cap, run, oLines, oLabels } = runPta(false)
     const vLines = cap.objects.records.lines
     const vLabels = cap.objects.records.labels
-    // TradingView's first bottom (189.02, its third triplet) too, since engine 131: it is drawn or not by a comparison
+    // TradingView's first bottom (189.02, its third triplet) too, since engine 134: it is drawn or not by a comparison
     // with the bottom before it, which came before anything this chart can know. Every other one is drawn.
     const known = (_, i) => i !== 0 && i !== 2
     const wantLines = vLines.filter(known)

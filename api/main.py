@@ -2288,6 +2288,11 @@ def _alert_if_nightly_short(stats: dict) -> None:
 # started at or after today's 03:00 ET.
 #: The 03:00 build took 44 minutes on 2026-10-16; three hours covers a slow night.
 NIGHTLY_WATCHDOG_HOUR_ET = 6
+# ⭐ AND ONCE MORE AT 09:25 ET, WHEN IT PAGES (2026-12-22). The 06:00 check is a warning, and
+# `chart_health_alerts` posts only criticals: that day no build saved a row, the resume window
+# closed at 09:20 with every row a session old, and nobody was told. At 06:00 the resume job can
+# still finish the build; at 09:25 nothing will before the open.
+NIGHTLY_LAST_CALL_ET = (9, 25)
 
 
 def _nightly_missing(last, now=None):
@@ -2303,8 +2308,10 @@ def _nightly_missing(last, now=None):
     return f"the newest finished build started {when}"
 
 
-def _check_nightly_finished() -> None:
-    """The watchdog job. Never raises."""
+def _check_nightly_finished(now=None) -> None:
+    """The watchdog job: a warning at 06:00 ET, a page from NIGHTLY_LAST_CALL_ET on. Never raises."""
+    now = now or datetime.now(_ET)
+    last_call = (now.hour, now.minute) >= NIGHTLY_LAST_CALL_ET
     try:
         from api.services.screener import snapshot_builder, snapshot_db
         last = snapshot_db.last_build_run()
@@ -2322,9 +2329,10 @@ def _check_nightly_finished() -> None:
         from api.services import chart_health_alerts
         day = datetime.now(_ET).strftime("%Y-%m-%d")
         chart_health_alerts.emit(
-            f"screener_nightly_missing:{day}", "warning",
+            f"screener_nightly_missing:{day}", "critical" if last_call else "warning",
             f"The screener's 03:00 nightly rebuild has not finished by "
-            f"{NIGHTLY_WATCHDOG_HOUR_ET:02d}:00 ET ({why}). Until a full build "
+            f"{'%02d:%02d' % (NIGHTLY_LAST_CALL_ET if last_call else (NIGHTLY_WATCHDOG_HOUR_ET, 0))} ET "
+            f"({why}). Until a full build "
             "finishes, members screen on the previous build's prices, ratings and volume.",
             {"last_build": {k: (last or {}).get(k) for k in
                             ("id", "started_at", "finished_at", "targets", "built")}},
@@ -3299,8 +3307,12 @@ def register_screener_jobs(scheduler):
     # The watchdog for a nightly that never finished (see `_nightly_missing`). Its
     # grace and coalesce are set for the reason given at the scan sweep below: a
     # once-a-day job missed by a restart is a whole day missed, silently.
+    from apscheduler.triggers.combining import OrTrigger
     scheduler.add_job(_check_nightly_finished,
-                      trigger=CronTrigger(hour=NIGHTLY_WATCHDOG_HOUR_ET, minute=0, timezone=_ET),
+                      trigger=OrTrigger([
+                          CronTrigger(hour=NIGHTLY_WATCHDOG_HOUR_ET, minute=0, timezone=_ET),
+                          CronTrigger(day_of_week="mon-fri", hour=NIGHTLY_LAST_CALL_ET[0],
+                                      minute=NIGHTLY_LAST_CALL_ET[1], timezone=_ET)]),
                       id="screener_nightly_watchdog", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=3600)
     # Finishes a nightly a restart killed (see `_run_snapshot_resume`). Every five
@@ -9682,7 +9694,10 @@ async def lifespan(app: FastAPI):
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
         _tw_poll_on = False
-        if os.environ.get("TWITTERAPI_IO_ENABLED", "").lower() in ("1", "true", "yes"):
+        # TWITTERAPI_IO_ENABLED is the old vendor's switch: 0 still turns the poller off, but unset now means "on when
+        # SocialData has its key", so removing the dead vendor's variables cannot silently stop the tape.
+        from api.services import twitterapi_io as _tw_io
+        if _tw_io.polling_enabled():
             _tw_poll_on = True
             from api.services.tweet_poller import poll_all_accounts as _tw_poll, poll_each_minute as _tw_poll_minute
 
@@ -12249,6 +12264,21 @@ async def lifespan(app: FastAPI):
             print("[startup] group fundamentals and breadth registered (evening ticks 20:20-23:50 ET, boot +10 min)")
         except Exception as e:
             print(f"[startup] group fundamentals and breadth registration failed (non-fatal): {e}")
+        # THE TERMINAL'S SLOW PANELS, KEPT FRESH OVERNIGHT (2026-12-22): RATES, AUCT, MNA, IDXC, DVD, EEHSC, MKTH, ERNSC and
+        # SETH rebuilt only when a member opened them, so the next visitor could read month-old figures. One panel is asked
+        # every ten minutes of the night, chosen by the clock (a restart loses nobody's turn); each module's own rule decides
+        # whether anything is built, on its own thread (api/services/terminal_refresh.py). Rail: tests/test_terminal_refresh.py.
+        _boot_mark("terminal-refresh")
+        try:
+            from api.services import terminal_refresh as _term_refresh
+            _scheduler.add_job(_term_refresh.tick,
+                               trigger=CronTrigger(hour=_term_refresh.CRON_HOURS_ET, minute=_term_refresh.CRON_MINUTES,
+                                                   timezone=_ET),
+                               id="terminal_refresh_night", max_instances=1, coalesce=True,
+                               misfire_grace_time=300, replace_existing=True)
+            print("[startup] Terminal overnight refresh registered (every 10 min, 20:20-06:50 ET, one panel a tick)")
+        except Exception as e:
+            print(f"[startup] Terminal overnight refresh registration failed (non-fatal): {e}")
     else:
         print("[startup] APScheduler skipped -- lock held by another uvicorn worker (multi-worker mode)")
 
@@ -13530,6 +13560,8 @@ from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark
 app.include_router(web_push_router.router)
 from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
 app.include_router(app_push_router.router)
+from api.routers import notification_kinds as notification_kinds_router  # noqa: E402  (Lane E2: the kinds switches on web + desktop)
+app.include_router(notification_kinds_router.router)
 from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)

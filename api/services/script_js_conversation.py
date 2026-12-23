@@ -1733,8 +1733,11 @@ def _tf_minutes(code: Any) -> Optional[int]:
     return int(c) if c.isdigit() and int(c) > 0 else None
 
 
-#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`)
-_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]""")
+#: ⭐⭐ (2026-12-22, set x X051) a period's return counted back (`bar.ta.periodReturn('M', 1)`): from the days inside each bar on a
+#: weekly or monthly chart, so 'D' is declared on every chart (`prelude.js::__periodBack`)
+_PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
+#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`), itself or through a helper that does
+_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
 
 
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
@@ -1815,6 +1818,8 @@ def with_listed_reads(source: Any) -> Any:
             if code[m.start():m.start() + 3] == "bar" and m.group(1).upper() not in have and known(m.group(1)):
                 have.add(m.group(1).upper())
                 missing.append(m.group(1))
+        if key == "timeframes" and "D" not in have and any(code.startswith("periodReturn", m.start()) for m in _PERIOD_BACK_RX.finditer(no_comments)):
+            missing.append("D")
         if not missing:
             continue
         ids = ", ".join(f"'{x}'" for x in missing)
@@ -2128,8 +2133,9 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
-                                                   picture=bool(picture))   # (diag fc76b4b A, 262168a)
+    from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
+    out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
+                                               picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
@@ -2841,7 +2847,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
-            cut = _scut.cut_problem(msg, "program")
+            from api.services import long_spec as _long   # (2026-12-22) a long spec's cut answer may leave parts for later
+            cut = _long.cut_line(_scut.cut_problem(msg, "program"), message, prior, picture)
             if cut is not None:
                 declined = answered = False
                 problem = cut

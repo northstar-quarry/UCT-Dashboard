@@ -666,6 +666,8 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     const noArrays = { ...ALLOWLIST.capabilities, 'collections:array': { admitted: false } }
     expect(build({ allowlist: { ...ALLOWLIST, capabilities: noArrays } }).arrays).toEqual([])
     expect(ref.arrays).toEqual(expect.arrayContaining(['array.push', 'array.new_float', 'array.size']))
+    // matrices are admitted (2026-12-22) and not offered to the assistant yet (`pine_authoring.NOT_FOR_THE_ASSISTANT`)
+    expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
     expect(ref.arrays.some((x) => x.startsWith('map.') || x.startsWith('matrix.') || x.includes(' '))).toBe(false)
   }, 300_000)
 

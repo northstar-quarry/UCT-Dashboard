@@ -1,4 +1,6 @@
 """What the catalyst engine reads off X about a moving stock (2026-12-22): the story, not the spam."""
+import time
+
 import pytest
 
 from api.services import twitterapi_io as tio
@@ -83,3 +85,46 @@ def test_the_engine_reads_it_and_one_failing_stock_does_not_stop_the_next(monkey
     rows = [{"ticker": "BAD", "gap_pct": 12.0}, {"ticker": "HTZ", "gap_pct": 12.0}]
     engine._enrich_with_twitter_search(rows)
     assert "tweets" not in rows[0] and rows[1]["tweets"][0]["via"] == "search" and rows[1]["tweet_mention_count"] == 1
+
+
+def _found(i, handle, followers=5000, at=None):
+    return {"id": str(i), "author_handle": handle, "author_followers": followers, "like_count": 4, "retweet_count": 3,
+            "created_at": int(time.time()) if at is None else at, "text": "never stored"}
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    from api.services import tweet_store
+    monkeypatch.setattr(tweet_store, "_DB_PATH", str(tmp_path / "t.db"))
+    tweet_store._init_db()
+    return tweet_store
+
+
+def test_an_account_is_suggested_once_it_explained_three_stocks(store):
+    store.add_account("Followed")
+    for i, (h, sym) in enumerate([("Scout", "AAA"), ("scout", "BBB"), ("Scout", "CCC"), ("Scout", "CCC"),
+                                  ("Fan", "AAA"), ("Fan", "AAA"), ("Fan", "BBB"),
+                                  ("followed", "AAA"), ("followed", "BBB"), ("followed", "CCC")]):
+        store.record_found_authors([_found(i, h)], sym)
+    store.record_found_authors([_found(0, "Scout")], "ZZZ")              # the same post again, for another stock
+    got = store.suggested_accounts()
+    assert [(a["handle"].lower(), a["stocks"], a["posts"], a["avg_reactions"]) for a in got] == [("scout", 3, 4, 10)]
+    assert set(got[0]["tickers"]) == {"AAA", "BBB", "CCC"}
+
+
+def test_old_finds_stop_counting_and_are_deleted(store):
+    old = int(time.time()) - 31 * 86400
+    for i, sym in enumerate(["AAA", "BBB", "CCC"]):
+        store.record_found_authors([_found(i, "Scout", at=old)], sym)
+    assert store.suggested_accounts() == [] and store.delete_found_authors_older_than(30) == 3
+
+
+def test_a_search_records_its_useful_authors_and_a_store_fault_does_not_cost_the_answer(asked, store, monkeypatch):
+    asked[1]["why"] = [_t(1, "$HTZ squeeze"), _t(2, "$HTZ to the moon", likes=1)]       # the second is not kept
+    ss.posts_about("HTZ")
+    import contextlib
+    with contextlib.closing(store._connect()) as c:
+        n = c.execute("SELECT COUNT(*) FROM tweet_found_authors WHERE ticker = 'HTZ'").fetchone()[0]
+    ss._cache.clear()
+    monkeypatch.setattr(store, "record_found_authors", lambda *a: 1 / 0)
+    assert len(ss.posts_about("HTZ")) == n == 1

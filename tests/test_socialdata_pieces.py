@@ -304,3 +304,11 @@ def test_the_spend_file_lives_on_the_volume_only():
     assert tio.WEB_DAILY_USD <= 1.0
     path = socialdata.Budget(1.0, None).path
     assert path is None or os.path.isdir(os.path.dirname(path))
+
+
+@pytest.mark.parametrize("flag, key, on", [("1", "", True), ("0", "k", False), ("", "k", True), (None, "k", True), (None, "", False)])
+def test_removing_the_old_vendors_switch_does_not_stop_the_poller(monkeypatch, flag, key, on):
+    monkeypatch.setenv("SOCIALDATA_API_KEY", key)
+    monkeypatch.delenv("SOCIALDATA_PIECES", raising=False)
+    monkeypatch.delenv("TWITTERAPI_IO_ENABLED", raising=False) if flag is None else monkeypatch.setenv("TWITTERAPI_IO_ENABLED", flag)
+    assert tio.polling_enabled() is on

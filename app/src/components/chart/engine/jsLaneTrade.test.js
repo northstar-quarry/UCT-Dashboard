@@ -373,3 +373,79 @@ describe('bar.trade: an exit at the open comes before a level the same bar reach
     expect(col(r, 'pct')[2]).toBe(2); expect(col(r, 'why')[2]).toBe(2)
   })
 })
+
+// ⭐⭐ (2026-12-22, set x X034 "charge 0.1% commission per side and 0.2% slippage on every fill and show net and gross results
+// next to each other") the gross column came from a second book the script kept by hand, which measured the drawdown and the
+// average its own way, so the two columns did not describe the same trades. ONE book, both numbers.
+describe('bar.trade: net and gross from one book', () => {
+  // the first describe's five trades (-5, +7, -5, +3, -1 before costs), and one still open at the last bar
+  const KEYS = ['trades', 'winRate', 'avgPct', 'totalPct', 'profitFactor', 'maxDrawdownPct', 'bestPct', 'worstPct', 'avgBars', 'equity']
+  const S = (costs, more = '') => `indicator({ pane: 'own', outputs: { one: { type: 'value' }, oneGross: { type: 'value' },
+    ${KEYS.map((k) => `n_${k}: { type: 'value' }, g_${k}: { type: 'value' }`).join(', ')} },
+    compute(bar) {
+      const i = bar.index, t = bar.trade
+      ${costs}
+      if (i === 1) t.enter('long', { stop: 95, target: 110 })
+      if (i === 4) t.enter('long', { stop: 95, target: 105 })
+      if (i === 6) t.enter('short', { stop: 105, target: 90 })
+      if (i === 8) t.enter('long')
+      if (i === 9) t.exit()
+      if (i === 10) t.enter('long', { stop: 90 })
+      if (i === 11) t.move({ stop: 99 })
+      ${more}
+      const s = t.stats(), last = t.last, out = { one: last ? last.pct : null, oneGross: last ? last.grossPct : null }
+      for (const k of ${JSON.stringify(KEYS)}) { out['n_' + k] = s[k]; out['g_' + k] = s.gross[k] }
+      return out } })`
+  const COST = 't.costs({ commissionPct: 0.1, slippagePct: 0.2 })'
+  const last = (r, k) => col(r, k).at(-1)
+  const near = (x) => Math.round(x * 1e6) / 1e6
+  it('⭐ THE CASE: each trade before and after its 0.6% of costs, and every measure of both', () => {
+    const r = runScript(Q, S(COST), { bars: BARS }), G = [-5, 7, -5, 3, -1], N = G.map((x) => x - 0.6)
+    expect(col(r, 'oneGross').filter((v) => v !== null)).toEqual(G)
+    expect(col(r, 'one').filter((v) => v !== null)).toEqual(N.map(near))
+    for (const [pre, xs] of [['g_', G], ['n_', N]]) {                       // by hand, the same way for both
+      const up = xs.filter((x) => x > 0), sum = (a) => a.reduce((p, q) => p + q, 0)
+      let eq = 1, peak = 1, dd = 0
+      for (const x of xs) { eq *= 1 + x / 100; peak = Math.max(peak, eq); dd = Math.max(dd, 100 * (1 - eq / peak)) }
+      expect(last(r, `${pre}trades`)).toBe(5)
+      expect(last(r, `${pre}winRate`)).toBe(40)
+      expect(last(r, `${pre}avgPct`)).toBeCloseTo(sum(xs) / 5, 5)
+      expect(last(r, `${pre}totalPct`)).toBeCloseTo(100 * (eq - 1), 5)
+      expect(last(r, `${pre}profitFactor`)).toBeCloseTo(sum(up) / -sum(xs.filter((x) => x <= 0)), 5)
+      expect(last(r, `${pre}maxDrawdownPct`)).toBeCloseTo(dd, 5)
+      expect(last(r, `${pre}bestPct`)).toBeCloseTo(Math.max(...xs), 5)
+      expect(last(r, `${pre}equity`)).toBeCloseTo(100 * eq, 5)
+    }
+    expect(last(r, 'g_avgBars')).toBe(last(r, 'n_avgBars'))
+  })
+  it('CONTROL: with no costs the two sides are the same, and the net side is what it was', () => {
+    const r = runScript(Q, S(''), { bars: BARS })
+    for (const k of KEYS) expect(col(r, `g_${k}`), k).toEqual(col(r, `n_${k}`))
+    expect(col(r, 'n_totalPct')).toEqual(col(runScript(Q, SRC, { bars: BARS }), 'tot'))
+  })
+  it('an open trade is marked at the close on both, and the gross curve carries no cost', () => {
+    const r = runScript(Q, S(COST), { bars: BARS })
+    expect(col(r, 'g_equity')[2]).toBeCloseTo(102, 6)                      // entered at 100, this close is 102
+    expect(col(r, 'n_equity')[2]).toBeCloseTo(102, 6)                      // a cost comes off when the trade closes
+    expect(col(r, 'g_equity')[3]).toBeCloseTo(95, 6)
+    expect(col(r, 'n_equity')[3]).toBeCloseTo(94.4, 6)
+  })
+  it('an exit at the open that takes back a stop reached later takes it back from both', () => {
+    // bar 3 opens at 102 and later falls to the 95 stop: the script sells at that open, +2%, and the -5% never happened
+    const r = runScript(Q, S(COST, 'if (i === 3) t.exit({ price: bar.open })'), { bars: BARS })
+    expect(col(r, 'oneGross')[3]).toBeCloseTo(2, 6)
+    expect(col(r, 'g_equity')[3]).toBeCloseTo(102, 6)
+    expect(col(r, 'n_equity')[3]).toBeCloseTo(101.4, 6)
+  })
+  it('stats() kept from an earlier bar still says what it said there', () => {
+    const src = `indicator({ pane: 'own', outputs: { a: { type: 'value' }, b: { type: 'value' } }, compute(bar) {
+      const t = bar.trade, i = bar.index; t.costs({ commissionPct: 0.1 })
+      if (i === 1) t.enter('long', { stop: 95 })
+      if (i === 4) t.enter('long', { stop: 95, target: 105 })
+      if (i === 3) bar.state.kept = t.stats()
+      return { a: bar.state.kept ? bar.state.kept.gross.trades : null, b: bar.state.kept ? bar.state.kept.gross.equity : null } } })`
+    const r = runScript(Q, src, { bars: BARS })
+    expect(last(r, 'a')).toBe(1)
+    expect(last(r, 'b')).toBeCloseTo(95, 6)
+  })
+})

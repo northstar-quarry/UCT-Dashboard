@@ -1,6 +1,6 @@
 // app/src/components/chart/engine/ast/varHeldFromReset.test.js
 //
-// ⭐⭐⭐ (engine 131, coordinator ruling 2026-12-22) A `var` WHOSE LAST RESET LIES ON THE LOADED CHART IS KNOWN, however far back
+// ⭐⭐⭐ (engine 134, coordinator ruling 2026-12-22) A `var` WHOSE LAST RESET LIES ON THE LOADED CHART IS KNOWN, however far back
 // that is. The proof is the reset itself: from it on, nothing carried from before it reaches the value. A write that keeps
 // part of the old value (`x := x + 1`, `math.max(x, high)`) is not one, and what the reset wrote, and every event since,
 // must itself be settled on these bars.
@@ -92,7 +92,7 @@ const run = (ast, bars, opts) => {
 
 if (WRITE) {
   writeFileSync(FIXTURE, `${JSON.stringify({
-    _: 'Engine 131: a `var` whose last reset is on the loaded bars. Written by app/src/components/chart/engine/ast/varHeldFromReset.test.js '
+    _: 'Engine 134: a `var` whose last reset is on the loaded bars. Written by app/src/components/chart/engine/ast/varHeldFromReset.test.js '
       + '(VAR_HELD_PARITY_WRITE=1), read by it and by tests/test_ast_var_held_from_reset.py. `runs[cut]` is the JS lane\'s answer over the last `cut` bars.',
     bars: BARS, opts: OFF,
     cases: Object.entries(CASES).map(([name, [pine, , update]]) => {

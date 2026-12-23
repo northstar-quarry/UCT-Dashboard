@@ -1,6 +1,6 @@
 // app/src/components/chart/engine/__tests__/drawingsOneStore.test.js
 //
-// ⭐⭐ (engine 131) ONE PASS OF THE DRAWING LANE WORKS A VALUE OUT ONCE, AND A CHECK THAT COULD NOT FINISH SAYS SO.
+// ⭐⭐ (engine 134) ONE PASS OF THE DRAWING LANE WORKS A VALUE OUT ONCE, AND A CHECK THAT COULD NOT FINISH SAYS SO.
 //
 // ⚰️ Each mask call had its own empty store of the values held from a reset, so it priced their formulas from zero:
 // `trend-duration-forecast` measured 129 to 133 nodes against the 128 cap, the error was swallowed, and off the listing
@@ -67,7 +67,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs(); broken.check = null })
 
-describe('engine 131: one store a pass', () => {
+describe('engine 134: one store a pass', () => {
   it('⭐ trend-duration-forecast off the listing draws what TradingView drew on the same bars', () => {
     const { reader, run, state } = drawn(TREND, SPY.slice(-800))
     const tv = CAPTURE.objects.records
@@ -96,7 +96,7 @@ describe('engine 131: one store a pass', () => {
   })
 })
 
-describe('engine 131: a check that could not finish is recorded by name', () => {
+describe('engine 134: a check that could not finish is recorded by name', () => {
   const bars = SPY.slice(-300)
   it.each([['withheld-reads', TREND, 'trees'], ['lower-timeframe', TREND, 'trees'], ['seed-probe', TREND, 'trees'],
     ['switched-state', TREND, 'trees'], ['withheld-reads', ARTEMIS, 'graph']])('⭐ %s (%s, %s)', (check, file, form) => {

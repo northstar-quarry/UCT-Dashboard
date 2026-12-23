@@ -46,7 +46,7 @@ describe('a running value whose window is shorter than the way back to its resta
     expect(resetWindowsReport(cols)[0]).toMatchObject({ barsShort: 460 - 456, restarts: 1 })
   })
   it('changes no value', () => {
-    // the reading alone, with nothing that reports on it. (Until engine 131 a Pine document stood in for it here.)
+    // the reading alone, with nothing that reports on it. (Until engine 134 a Pine document stood in for it here.)
     const bare = interpret(parseFormula(YTD(100)).ast, BARS, {}, undefined, undefined, { tf: 'D' })
     expect(Array.from(run(YTD(100)).a)).toEqual(Array.from(bare))
   })

@@ -46,6 +46,31 @@ series_start.py; `holder_says`). A symbol is cut at the day its run began (`sinc
 The SAME company keeps its history however long it was away (review of #5858: HTZ, CBL, BTU, DAL, DG, SFD came
 back under their own symbols after 150+ days; DARK alone would have cut them).
 
+THE RUN STARTS WHERE THE BARS SAY (2026-12-22, coverage audit C:/uct-runs/builders/series-start-coverage-1222.md).
+The vendor's event date can come AFTER the current company's real first day (BEZ: events 2026-06-03, bars back
+2026-02-11 after a gap from 2011-01-27; AMC, ANET; CRTO's 2026-07-29 is a redomicile of a company trading since 2013),
+and a check that looks only just before that date sees a stretch of the CURRENT run, never the long gap: 282 long-dark
+symbols were never asked about. So the HOLDER / DARK proofs measure from the BARS (`run_start`): the current run
+begins at the first own bar after the LAST stretch of RUN_GAP_DAYS (21) days or more with no bars that starts before
+the event day. The 21-day gap only PICKS the run; it proves nothing (a thin name quiet for 25 days is still asked
+about, and kept when its record names itself). The cut day of a HOLDER / DARK cut is the run's first day, or the event
+day when that falls inside the dark stretch itself (a when-issued date: the same rows either way). A listing date is
+never the cut day (CRTO). The events' own cuts keep the event day: they are dated by the claim.
+A symbol with NO usable events record (none, or noise) is judged on its prior-holder record alone, against the ids the
+holder read stored for it (`current`) or the noisy record's own ids, when its bars reach the last RECENT_DAYS.
+IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner policy, review of #6041). A new CIK alone never proves a reuse: the
+vendor's ids change on a holding-company swap, a re-IPO after an LBO (SSNC, HLT, JRVR), a second-step conversion (LSBK)
+or a fund family's rename, while the business and its chart carry on. So a record that names the SAME BUSINESS
+(`_name_norm`: the whole name less its legal-form and share-class words; "Armada Acquisition II" is not "... III") is
+DOUBT (`holder_says` -> DOUBT): never cut, listed (`plan(..., doubts=)`), and the nightly check names it until it is
+reviewed. The same goes for the same ids, a name that starts alike and no share type (CHTR, GSAT). And a HOLDER
+proof over a SHORT gap (under DARK_DAYS) stands only where the vendor dates a change at that gap (the run starts within
+RUN_GAP_DAYS of the event day, or, with no events record, of the current listing's `list_date`): a fund quiet for 23
+days whose ids changed years later (FPXE, UJB, PBTP) is doubt, not a reuse dated to the quiet stretch.
+A reviewed same-company return is listed in `same_company_keep.json` (KEEP_FILE) with its evidence (kept; the check
+stops naming it); a reviewed different business behind the same ids is listed there with `"verdict": "cut"` (CAPS: a
+biotech shell that became a building-products distributor) and cut at its run.
+
 NEVER CUT ON DOUBT: no usable record (`current_since` None: 25,001 lake symbols, the delisted ones), bars that
 run up to the run's first day (2,211: the vendor dates a rename, a reverse split or a holding-company change of
 the SAME security there: WEN 2011, RL 2011, GEVO 2018; and the rare same-day handover, AA 2016, which these
@@ -73,6 +98,14 @@ DARK_DAYS = 150
 #: The vendor's events begin on its own archive floor (2003-09-10): a run dated there says nothing a dated window
 #: could use (symbol_since.py). The lake holds no bar before that floor, so the proofs below need no such bound.
 MIN_SINCE = "2003-10-01"
+#: A stretch this long with no bars ends a run (api/services/listing_break.GAP_DAYS: pinned by test). It only says where
+#: the current run STARTS: a cut still needs a proof (HOLDER, DARK, the events).
+RUN_GAP_DAYS = 21
+#: A symbol with no usable events record is judged only when its bars reach this many days before the lake's newest
+#: bar (a year: one that stops trading does not leave the table the next month).
+RECENT_DAYS = 365
+#: The reviewed same-company returns (series_coverage.py; never a cut: a reviewed list of what is KEPT).
+KEEP_FILE = Path(__file__).resolve().parent / "same_company_keep.json"
 #: The series whose entries say where a symbol's bars are (the finest pieces first: a month, a quarter, a year).
 _SPAN_SERIES = ("1", "5", "15", "30", "60", "60e")
 #: The separator of a stitched entry's key, `<period>~<symbol>` (a period never holds it).
@@ -158,13 +191,33 @@ def load_holders(path: Optional[Path] = None) -> Dict[str, dict]:
 _COMPANY_TYPES = frozenset(("CS", "ADRC", "OS"))
 
 
+#: `holder_says`: the record names the current business (its name) under other ids, or under ids that cannot prove it.
+DOUBT = "doubt"
+
+
+#: Words a vendor name carries that say nothing of WHICH business it is (legal form, share class, listing noise).
+_NAME_NOISE = frozenset("""inc incorporated corp corporation co company ltd limited plc the holdings holding hldgs hldg
+group grp common stock stk com shares share shs ordinary new de del llc lp sa nv ag se and units unit american
+depositary depository ads adr adrs sponsored""".split())
+
+
+def _name_norm(name) -> str:
+    """The business a vendor name names: lower case, no parenthetical, no share class, no legal-form words, the rest
+    joined ("SS & C TECHNOLOGIES INC" and "SS&C Technologies Holdings, Inc." are both "ssctechnologies"; "Armada
+    Acquisition Corp. II" and "... III" differ). Empty when nothing is left."""
+    s = re.sub(r"\([^)]*\)", " ", str(name or "").lower()).replace("&", "").replace("'", "")
+    s = re.sub(r"\b(class|cl)[\s-]+[a-z]\b", " ", s)
+    return "".join(w for w in re.split(r"[^a-z0-9]+", s) if w and w not in _NAME_NOISE)
+
+
 def _name_key(name) -> str:
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:5]
 
 
-def holder_says(h: Optional[dict], record: dict) -> Optional[bool]:
+def holder_says(h: Optional[dict], record: dict):
     """What a prior-holder record says of `record`'s company: False (ANOTHER company held the symbol), True (the
-    SAME company did), None (it cannot say).
+    SAME company did), DOUBT (the same NAME, but ids that cannot prove it: other ids, or the same ids with no share
+    type; never cut), None (it cannot say).
     ⛔ THE SAME IDS ARE NOT YET THE SAME COMPANY (2026-12-22, measured on the 59 long-dark symbols whose ids
     matched). The vendor's CURRENT record of a recycled symbol can carry the earlier holder's CIK and FIGI (INT:
     "Corgi INTC 2x Daily ETF" under World Fuel Services' ids; SIX, HLTH, GOGL the same), its as-of read answers a
@@ -174,13 +227,21 @@ def holder_says(h: Optional[dict], record: dict) -> Optional[bool]:
     if h is None:
         return None
     same = _same_company((h.get("cik") or None, h.get("composite_figi") or None), _who(record))
-    if same is not True:
-        return same
     key = _name_key(h.get("name"))
-    if (h.get("type") in _COMPANY_TYPES and len(key) == 5 and key == _name_key(record.get("name"))
-            and not str(h.get("list_date") or "") > h["asof"]):
-        return True
-    return None
+    starts_alike = len(key) == 5 and key == _name_key(record.get("name"))
+    norm = _name_norm(h.get("name"))
+    same_name = len(norm) >= 3 and norm == _name_norm(record.get("name"))
+    if not str(h.get("list_date") or "") <= h["asof"] and h.get("list_date"):
+        # not listed by that day: the vendor answered with a later record (INT's dirt): it says nothing of the name
+        return False if same is False and not same_name else None
+    if same is True and starts_alike and h.get("type") in _COMPANY_TYPES:
+        return True                 # the company's own shares, the same ids, the same name
+    if same_name:
+        return DOUBT                # the same business by its name, ids that cannot prove another (review of #6041)
+    if same is True and starts_alike and not h.get("type"):
+        return DOUBT                # the same ids, a name that starts alike, no share type (CHTR, GSAT)
+    # the same ids under a fund's, a note's or a preferred's type: the issuer's CIK, not the security (IBCB): no say
+    return False if same is False else None
 
 
 def _own_spans(doc: dict) -> List[tuple]:
@@ -193,42 +254,151 @@ def _own_spans(doc: dict) -> List[tuple]:
     return []
 
 
-def dark_symbols(indexes: Dict[str, dict], records: Iterable[dict], days: int = DARK_DAYS) -> Dict[str, dict]:
-    """{symbol: {"last": epoch of its last bar before the run, "first": epoch of the run's first bar or None}} for
-    every symbol with a usable run start (`current_since`) that holds bars before the run and NONE in the `days`
-    before the run's first bar. An entry that spans the run's first day hides where
-    its bars stop: the symbol is not dark (never cut on doubt)."""
-    out: Dict[str, dict] = {}
+def run_start(doc: dict, since: Optional[str] = None, gap_days: int = RUN_GAP_DAYS) -> Optional[dict]:
+    """{"last": epoch of the last own bar before the current run, "first": epoch of the run's first bar} from the BARS:
+    the run after the LAST stretch of `gap_days` or more with no bars that begins before `since` (the vendor's event
+    day; None: the newest run). None when there is no such stretch (nothing before the run to judge). Only the symbol's
+    OWN entries count (a stitched one is another symbol's piece)."""
+    bound = et_midnight(since) if since else None
+    best, hi = None, None
+    for first, last in _own_spans(doc):
+        if hi is not None and first - hi >= gap_days * 86400 and (bound is None or hi < bound):
+            best = {"last": hi, "first": first}
+        hi = last if hi is None else max(hi, last)
+    return best
+
+
+def current_runs(indexes: Dict[str, dict], records: Iterable[dict], gap_days: int = RUN_GAP_DAYS,
+                 recent_days: int = RECENT_DAYS) -> Dict[str, dict]:
+    """{symbol: {"last", "first", "events": bool}} for every lake symbol whose current run follows `gap_days` or more
+    with no bars (`run_start`). A symbol with a usable events record: the run that holds its event day. One without:
+    its newest run, if its bars reach `recent_days` before the lake's newest bar ("events": False)."""
+    since = {}
     for r in records:
-        t, since = r.get("ticker"), current_since(r)
-        doc = indexes.get(t)
-        if doc is None or since is None:
-            continue
-        vf = et_midnight(since)
-        spans = _own_spans(doc)
-        before = [last for first, last in spans if first < vf]
-        if not before or max(before) >= vf:
-            continue
-        after = [first for first, _last in spans if first >= vf]
-        first = min(after) if after else None
-        if (first if first is not None else vf) - max(before) >= days * 86400:
-            out[t] = {"last": max(before), "first": first}
+        s = current_since(r)
+        if s is not None:
+            since[r.get("ticker")] = s
+    newest = 0
+    for doc in indexes.values():
+        for _f, last in _own_spans(doc)[-1:]:
+            newest = max(newest, last)
+    floor = newest - recent_days * 86400
+    out: Dict[str, dict] = {}
+    for t, doc in indexes.items():
+        if t in since:
+            run = run_start(doc, since[t], gap_days)
+        else:
+            spans = _own_spans(doc)
+            run = run_start(doc, None, gap_days) if spans and max(l for _f, l in spans) >= floor else None
+        if run is not None:
+            out[t] = dict(run, events=t in since)
     return out
 
 
+def dark_symbols(indexes: Dict[str, dict], records: Iterable[dict], days: int = DARK_DAYS,
+                 runs: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
+    """{symbol: {"last": epoch of its last bar before the run, "first": epoch of the run's first bar}} for every symbol
+    whose current run (`current_runs`, from the BARS) follows `days` or more with no bars."""
+    runs = current_runs(indexes, records) if runs is None else runs
+    return {t: {"last": r["last"], "first": r["first"]} for t, r in runs.items()
+            if r["first"] - r["last"] >= days * 86400}
+
+
+def load_keep(path: Optional[Path] = None) -> Dict[str, dict]:
+    """{symbol: {"asof", "holder", ..., "verdict"?}}: the reviewed returns (same_company_keep.json): kept, or with
+    `"verdict": "cut"` a different business behind the same ids. {} when missing."""
+    try:
+        doc = json.loads(Path(path or KEEP_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): v for k, v in (doc.get("keep") or {}).items() if isinstance(v, dict) and isinstance(v.get("asof"), str)}
+
+
+def et_day_of(epoch: int) -> str:
+    return _dt.datetime.fromtimestamp(int(epoch), NY).strftime("%Y-%m-%d")
+
+
+def _near(day: Optional[str], epoch: int) -> bool:
+    """`day` (YYYY-MM-DD) lies within RUN_GAP_DAYS of the bar at `epoch`."""
+    if not (isinstance(day, str) and len(day) == 10):
+        return False
+    return abs(et_midnight(day) - et_midnight(et_day_of(epoch))) <= RUN_GAP_DAYS * 86400
+
+
+def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dict], dark: set,
+            keep: Dict[str, dict], since: Optional[str] = None, doubts: Optional[dict] = None) -> Optional[str]:
+    """"holder" | "dark" | None: what a prior-holder record proves of the run the BARS start. The record must be of
+    the day of the last bar before THAT run (a record of another day asked about another stretch). A reviewed
+    same-company return (`keep`, same day) is never cut by them; a reviewed different business (`"verdict": "cut"`)
+    is. `since`: the vendor's event day (None: no events record). A doubt is written into `doubts` {symbol: why}."""
+    if h is None or run is None or h.get("asof") != et_day_of(run["last"]):
+        return None
+    k = keep.get(T)
+    if k is not None and k.get("asof") == h["asof"]:
+        return "holder" if k.get("verdict") == "cut" else None
+    if record is None:
+        record = h.get("current") or {}
+        if not (record.get("cik") or record.get("composite_figi")):
+            return None                     # no events record and no current one to compare with: never on doubt
+    says = holder_says(h, record)
+    why, kind = None, "short-gap"
+    if says == DOUBT:
+        why = "the same name under ids that cannot prove another company"
+        hn = _name_norm(h.get("name"))
+        kind = "same-name" if len(hn) >= 3 and hn == _name_norm(record.get("name")) else "same-ids"
+    elif says is False and run["first"] - run["last"] < DARK_DAYS * 86400:
+        # a short gap proves a handover only where the vendor dates a change AT it
+        anchor = since if since is not None else (h.get("current") or {}).get("list_date")
+        if _near(anchor, run["first"]):
+            return "holder"
+        why = f"other ids, but a {round((run['first'] - run['last']) / 86400)}-day gap the vendor dates no change at"
+    elif says is False:
+        return "holder"
+    elif says is None and T in dark:
+        return "dark"
+    if why is not None and doubts is not None:
+        hc, cc = _cik(h.get("cik")), _cik(record.get("cik"))
+        doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "why": why, "kind": kind,
+                     "dark_days": round((run["first"] - run["last"]) / 86400), "holder": h.get("name"),
+                     "holder_cik": hc, "current": record.get("name"), "current_cik": cc,
+                     "same_cik": bool(hc and cc and hc == cc)}
+    return None
+
+
+def _cik(v) -> Optional[str]:
+    s = str(v or "").strip().lstrip("0")
+    return s or None
+
+
+def needs_verdict(doubts: Dict[str, dict]) -> List[str]:
+    """(re-review of #6041) The doubts a table may not ship over: the same business by its name under a NEW CIK (or
+    one side's CIK unknown: nothing shows it is the same) after a long-dark gap (DARK_DAYS+). About 1 in 3 of them is a collision (a short brand name; an acquirer that
+    took the name: COHR, SUN), so each needs a reviewed keep-list verdict (keep, or "verdict": "cut")."""
+    return sorted(t for t, d in doubts.items()
+                  if d.get("kind") == "same-name" and not d.get("same_cik") and (d.get("dark_days") or 0) >= DARK_DAYS)
+
+
 def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
-         holders: Optional[Dict[str, dict]] = None, dark: Optional[Iterable[str]] = None) -> Dict[str, dict]:
+         holders: Optional[Dict[str, dict]] = None, dark: Optional[Iterable[str]] = None,
+         runs: Optional[Dict[str, dict]] = None, keep: Optional[Dict[str, dict]] = None,
+         doubts: Optional[dict] = None) -> Dict[str, dict]:
     """{symbol: {"since": date, "cut": bool, "segments": [{"sym", "from", "until"}, ...oldest first]}}
     for the symbols with anything to change. `have`: the lake's symbols (others are skipped).
     `holders` (`load_holders`) and `dark` (`dark_symbols`): the proofs of an earlier holder the events cannot name
     (`holder_says`); a cut one of them proves carries `"proof": "holder" | "dark"`. A symbol with no holder record
-    was never asked about and is never cut by either."""
+    was never asked about and is never cut by either. `runs` (`current_runs`): where each symbol's current run starts
+    per its BARS; the HOLDER / DARK proofs read only a run there (no `runs`: none). `keep` (`load_keep`): the reviewed
+    same-company returns, never cut by them. `doubts` (a dict, filled): the symbols a record could not settle."""
     have = set(have) if have is not None else None
     holders = holders or {}
     dark = set(dark) if dark is not None else set()
+    runs = runs or {}
+    keep = keep or {}
     claims: Dict[str, list] = {}                     # symbol -> [(date, who, record ticker)]
     parsed = []
+    by_ticker: Dict[str, dict] = {}
     for r in records:
+        by_ticker.setdefault(r.get("ticker"), r)
         ev = _events(r)
         if not ev:
             continue
@@ -237,10 +407,12 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
             claims.setdefault(s, []).append((d, _who(r), r["ticker"]))
 
     out: Dict[str, dict] = {}
+    planned = set()
     for r, ev in parsed:
         me, T = _who(r), r["ticker"]
         if ev[-1][1] != T:                           # its newest event is not its own ticker: noise
             continue
+        planned.add(T)
         if have is not None and T not in have:
             continue
         i = len(ev) - 1
@@ -249,13 +421,23 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         since = ev[i][0]
         cut = any(d < since and t != T and _same_company(w, me) is False for d, w, t in claims.get(T, ()))
         proof = None
-        h = holders.get(T)
-        if not cut and h is not None and h["asof"] < since:
-            says = holder_says(h, r)
-            if says is False:
-                cut, proof = True, "holder"
-            elif says is None and T in dark:
-                cut, proof = True, "dark"
+        run = runs.get(T)
+        if not cut:
+            proof = _proven(T, r, holders.get(T), run, dark, keep, since=since, doubts=doubts)
+        cut_day = since
+        if proof:
+            cut = True
+            # the run's first day; the event day when it falls inside the dark stretch (a when-issued date: the same
+            # rows either way, and the day the table already says)
+            if not (run["last"] < et_midnight(since) <= run["first"]):
+                cut_day = et_day_of(run["first"])
+            k = keep.get(T) or {}
+            if (proof == "holder" and k.get("verdict") == "cut" and k.get("since") == since
+                    and et_midnight(since) > run["first"]):
+                # (round 3 of #6041, CZR) a reviewed cut whose current company begins at the vendor's own event day
+                # INSIDE the run (an acquirer that took the name without a gap): cut there. Only that day: an entry
+                # cannot name any other
+                cut_day = since
 
         segments: List[dict] = []
         until, j = since, i - 1
@@ -273,10 +455,21 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
                 break
             segments.append({"sym": sym, "from": start, "until": until})
             until, j = start, k - 1
+        if proof and segments and cut_day != since:
+            # a stitched window would end at the event day and overlap the run the bars start earlier: doubt
+            proof, cut = None, False
+            cut_day = since
         if cut or segments:
-            out[T] = {"since": since, "cut": cut, "segments": segments[::-1]}
+            out[T] = {"since": cut_day, "cut": cut, "segments": segments[::-1]}
             if proof:
                 out[T]["proof"] = proof
+    # no usable events record (none, or noise): judged on the prior-holder record alone, at the run the bars start
+    for T, run in runs.items():
+        if T in planned or run.get("events") or (have is not None and T not in have):
+            continue
+        proof = _proven(T, by_ticker.get(T), holders.get(T), run, dark, keep, doubts=doubts)
+        if proof:
+            out[T] = {"since": et_day_of(run["first"]), "cut": True, "segments": [], "proof": proof}
     return dict(sorted(out.items()))
 
 

@@ -250,8 +250,8 @@ plot(a)
     // ⚰️ P3 WS-B executes `ta.hma` and `ta.rsi` over state (and serves
     // `str.tostring` in every run): the specimens are `ta.bbw`, `ta.cci` and
     // `str.format`, still refused under the same three guards.
-    ['a WINDOW-COMPOSITE builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`, 'runtime:call-windowed-state'],
-    ['a SHIPPED-IMPL stateful builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.cci(x, 5))\n`, 'runtime:call-windowed-state'],
+    // ⚰️ (engine 133) `ta.bbw` (a composite) and `ta.cci` (a shipped implementation) stood here: both are executed now
+    ['a WINDOWED builtin with no reading over state', `${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`, 'runtime:call-windowed-state'],
     // ⚰️⚰️ `math.max` OVER STATE REFUSED HERE UNTIL 2F-1, WHICH EXECUTES IT, and
     // the replacement case is worth reading because the first attempt was WRONG.
     // It moved to `ta.cum` and asserted `call-windowed-state` — "cumulative needs
@@ -281,8 +281,8 @@ plot(a)
     // are one mistake: a specimen chosen for what it happened to be that day,
     // asserted as if it were a claim about the CATEGORY. `ta.cog` is the
     // undeclared name today, verified by driving it — and it will need the same
-    // treatment the day it lands (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
-    ['an UNDECLARED builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.cog(x, 3))\n`, 'runtime:call-undeclared-builtin-state'],
+    // treatment the day it lands (⭐ engine 133: it landed, so the row names no builtin at all) (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
+    ['an UNDECLARED builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`, 'runtime:call-undeclared-builtin-state'],
     ['a TEXT builtin fed by state', `${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0}", x)))\n`, 'runtime:call-text-state'],
     // ⚰️ C18 — `int(x)` and `float(x)` over state now LOWER (truncation, and the
     // identity — Pine's documented casts); `bool(x)` is the conversion still refused.

@@ -4,7 +4,7 @@
 // quote wherever it is. rowSpokenLabel.test.js runs both on the same quotes, so the two cannot drift apart.
 // Only what the row knows: a price or change that is not known yet is left out, never read as "0".
 
-const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { maximumFractionDigits: 0 }) : p.toFixed(2))
+import { quotePrice, quoteSpoken } from '../../lib/presentation/quoteFormat'
 
 /**
  * @param {{sym: string, price?: number|null, changePct?: number|null, flagged?: boolean,
@@ -18,11 +18,10 @@ export function rowSpokenLabel({ sym, price = null, changePct = null, flagged = 
   const parts = [s]
   const p = Number(price)
   const hasPrice = price != null && Number.isFinite(p) && p > 0
-  if (hasPrice) parts.push(fmtPrice(p))
-  const c = Number(changePct)
-  if (changePct != null && Number.isFinite(c)) {
-    parts.push(c === 0 ? 'unchanged' : `${c > 0 ? 'up' : 'down'} ${Math.abs(c).toFixed(2)} percent`)
-  }
+  // lib/presentation/quoteFormat: the price as the row shows it, and the one spoken phrasing of a change.
+  if (hasPrice) parts.push(quotePrice(p))
+  const move = quoteSpoken(changePct)
+  if (move) parts.push(move)
   if (stale && hasPrice) parts.push('delayed')
   if (flagged) parts.push('flagged')
   return parts.join(', ')

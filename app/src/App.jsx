@@ -540,7 +540,7 @@ export default function App() {
                 Rails: `journal-2-0/shareTarget.contract.test.js`. */}
             <Route path="/journal/share" element={<ShareTargetPage />} />
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
-            <Route path="/signup" element={<PreLaunchGate><Signup /></PreLaunchGate>} />
+            <Route path="/signup" element={<NoSaleInApp><PreLaunchGate><Signup /></PreLaunchGate></NoSaleInApp>} />
             <Route path="/subscribe" element={<NoSaleInApp inApp={<NoAccessInApp />}><PreLaunchGate><Subscribe /></PreLaunchGate></NoSaleInApp>} />
             <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
             <Route path="/reset-password" element={<ResetPassword />} />

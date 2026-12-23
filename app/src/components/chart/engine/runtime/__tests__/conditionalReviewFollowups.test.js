@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { runGuardOf } from './condHistoryOutcome.js'
 
 const mkBars = (n) => Array.from({ length: n }, (_, i) => ({
@@ -25,10 +26,10 @@ const BARS = mkBars(60)
 const seriesOf = (bars) => ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k])))
 const built = (src, bars = BARS) => buildRuntimeIr(src, { bars, inputs: {} })
 const refusalOf = (src, bars) => { const b = built(src, bars); return b.ok ? null : b.refusal }
-function run(src, bars = BARS) {
+function run(src, bars = BARS, listing = false) {
   const b = built(src, bars)
   if (!b.ok) throw new Error(`refused ${b.refusal.guard}: ${b.refusal.message}`)
-  const program = lowerIrProgram(b.ir)
+  const program = lowerIrProgram(b.ir, { historyFromListing: listing })
   return execute(program, { bars: bars.length, series: seriesOf(bars), columns: program.columns, confirmed: true })
     .outputs.map((o) => Array.from(o))
 }
@@ -37,17 +38,23 @@ const R4 = 'runtime:conditional-history'
 // ⭐ HIST-S3 — never drawn per run: the build's refusal guard, else the guard the run stopped with
 // at the first skip (`callSiteRuns`). These bars' `close > open` varies, so each is R4 either way.
 const guardOf = (src, bars = BARS) => runGuardOf(src, { bars })
+// ⭐ (engine 133) TradingView's rule for code that skips bars, written a second time (`perRunOracle.js`)
+const UP = BARS.map((b) => b.c > b.o)
+const inArm = (text, ran = UP) => { const w = perRun(text, ran, BARS); return BARS.map((_, i) => (ran[i] ? w[i] : UP[i] ? BARS[i].c : 0)) }
+const answers = (src, want) => {
+  expect(offBars(want, run(src)[0]).slice(0, 3), src).toEqual([])
+  expect(want.filter((v) => Number.isFinite(v) && v !== 0).length, `${src}: nothing compared`).toBeGreaterThan(5)
+}
 
 describe('H1 — a held (parameter-specialised) function in an arm', () => {
   const fn = 'f(mode) =>\n    float base = na\n    if mode == "ATR"\n        base := ta.atr(3)\n    else\n        base := high - low\n    nz(base)\n'
-  it('is refused in a `?:` arm, with a literal or an input argument, and on the right of v6 `and`', () => {
-    for (const tail of [
-      'y = close > open ? f("ATR") : 0.0\nplot(y)\n',
-      'm = input.string("ATR", "m")\ny = close > open ? f(m) : 0.0\nplot(y)\n',
-      'plot(close > open and f("ATR") > 1 ? 1 : 0)\n',
-    ]) {
-      expect(guardOf(v6(fn + tail)), tail).toBe(R4)
-    }
+  it('⭐ (engine 133, ⚰️ refused) in a `?:` arm it is the arm\'s own runs\'; on the right of v6 `and` it is refused by name', () => {
+    const atr = inArm('nz(ta.atr(3))')
+    for (const [tail, want] of [
+      ['y = close > open ? f("ATR") : 0.0\nplot(y)\n', atr],
+      ['m = input.string("ATR", "m")\ny = close > open ? f(m) : 0.0\nplot(y)\n', atr],
+    ]) answers(v6(fn + tail), want)
+    expect(guardOf(v6(`${fn}plot(close > open and f("ATR") > 1 ? 1 : 0)\n`))).toBe(R4)
   })
   it('CONTROL: called on every bar it is still served', () => {
     expect(refusalOf(v6(`${fn}plot(f("ATR"))\n`))).toBeNull()
@@ -65,7 +72,7 @@ describe('H1 — a held (parameter-specialised) function in an arm', () => {
 describe('H2 — a function whose state is a `var`, in an arm', () => {
   // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) a counter and an accumulator in a `?:` arm count the RUNS of that call, as TradingView does
   // (`vw-cond-own-function-v5` / `-v6` row A5, `count(x)`; graded in ownFunctionInABranch.test.js): served there now.
-  it('a counter and an accumulator in a `?:` arm are served (captured), and refused on the right of v6 `and` (not captured)', () => {
+  it('a counter and an accumulator in a `?:` arm are served (captured), and refused on the right of v6 `and`', () => {
     for (const src of [
       'f() =>\n    var float c = 0.0\n    c += 1\n    c\ny = close > open ? f() : 0.0\nplot(y)\n',
       'g(x) =>\n    var float s = 0.0\n    s := s + x\n    s\nplot(close > open ? g(close) : 0.0)\n',
@@ -75,27 +82,34 @@ describe('H2 — a function whose state is a `var`, in an arm', () => {
     const and = 'f() =>\n    var float c = 0.0\n    c += 1\n    c > 3\nplot(close > open and f() ? 1 : 0)\n'
     expect(guardOf(v6(and)), and).toBe(R4)
   })
-  // (2026-12-12, feat/own-functions-in-a-branch) only what a capture graded through a function is served in an arm
-  it('an own function whose one line is an uncaptured built-in (barssince, valuewhen) is refused in an arm', () => {
+  it('⭐ (engine 133, ⚰️ refused) an own function of one built-in, in an arm: the call\'s own runs\'', () => {
     for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)', 'f(x) => ta.crossover(x, open) ? 1.0 : 0.0']) {
-      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+      const text = body.slice(body.indexOf('=>') + 3).replace(/\bx\b/g, 'close')
+      const w = inArm(text)
+      // (from the listing: off it, a crossing on the call's first run is not known, and is blank)
+      expect(offBars(w, run(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`), BARS, true)[0]).slice(0, 3), body).toEqual([])
     }
   })
-  it('an own function with a branch inside its body is refused in an arm (no capture shows one)', () => {
+  it('⭐ (engine 133, ⚰️ refused) an own function with a branch inside its body, in an arm', () => {
     for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := ta.sma(x, 3)\n    r', 'f(x) =>\n    var float n = 0.0\n    if x > open\n        n += 1\n    n']) {
-      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+      let n = 0
+      const want = body.includes('ta.sma') ? inArm('ta.sma(close, 3)') : UP.map((u) => { if (u) n += 1; return u ? n : 0 })
+      answers(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`), want)
     }
   })
   // ⛔ (2026-12-12, engine 113) and in an `if` BLOCK, exactly as in the arm: master served these there with no capture
   const inBlock = (body) => v6(`${body}\nfloat b = na\nif close > open\n    b := f(close)\nplot(b)\n`)
-  it('in an if block too: an own function of one uncaptured built-in (barssince, valuewhen) is refused', () => {
+  it('⭐ (engine 133, ⚰️ refused) in an if block too: an own function of one built-in', () => {
     for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)']) {
-      expect(guardOf(inBlock(body)), body).toBe(R4)
+      const text = body.slice(body.indexOf('=>') + 3).replace(/\bx\b/g, 'close')
+      expect(offBars(perRun(text, UP, BARS), run(inBlock(body))[0]).slice(0, 3), body).toEqual([])
     }
   })
-  it('in an if block too: an own function that branches inside and keeps history is refused', () => {
+  it('⭐ (engine 133, ⚰️ refused) in an if block too: an own function that branches inside and keeps history', () => {
     for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := ta.sma(x, 3)\n    r', 'f(x) =>\n    var float n = 0.0\n    if x > open\n        n += 1\n    n']) {
-      expect(guardOf(inBlock(body)), body).toBe(R4)
+      let n = 0
+      const want = body.includes('ta.sma') ? perRun('ta.sma(close, 3)', UP, BARS) : UP.map((u) => { if (u) n += 1; return u ? n : NaN })
+      expect(offBars(want, run(inBlock(body))[0]).slice(0, 3), body).toEqual([])
     }
   })
   it('CONTROL: in an if block, a branch with no history, and the captured shapes, are still served', () => {
@@ -184,11 +198,11 @@ describe('H1b — the held-body scan is an ALLOWLIST: any non-pointwise call or 
     // a call the resolver has no answer for counts too (fail closed)
     'ta.percentrank(close, 3)', 'ta.correlation(close, open, 3)', 'ta.mfi(hlc3, 3)']
   const v4Leaks = ['change(close)', 'atr(3)', 'rsi(close, 3)', 'mom(close, 2)', 'roc(close, 2)', 'cci(close, 3)']
-  it.each(v6Leaks)('v6 `%s` in a held branch, called from an arm, is refused', (expr) => {
-    expect(guardOf(held(expr))).toBe(R4)
+  it.each(v6Leaks)('v6 `%s` in a held branch, called from an arm: the arm\'s own runs\' (⚰️ refused until engine 133)', (expr) => {
+    expect(offBars(inArm(`nz(${expr})`), run(held(expr))[0]).slice(0, 3)).toEqual([])
   })
-  it.each(v4Leaks)('v4 `%s` in a held branch, called from an arm, is refused', (expr) => {
-    expect(guardOf(held(expr, 4))).toBe(R4)
+  it.each(v4Leaks)('v4 `%s` in a held branch, called from an arm: the arm\'s own runs\' (⚰️ refused until engine 133)', (expr) => {
+    expect(offBars(inArm(`nz(${expr})`), run(held(expr, 4))[0]).slice(0, 3)).toEqual([])
   })
   it('CONTROL: the v4 `tr` VARIABLE is the chart series (its `close[1]` is the chart one, as C06 / H06 witness), not call-site state', () => {
     const b = built(held('tr', 4))
