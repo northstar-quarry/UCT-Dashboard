@@ -58,6 +58,30 @@ describe('time_tradingday is midnight UTC of the day the bar closes on', () => {
   })
 })
 
+describe('a bar of the extended session closes one bar length after it opens, a month on its last session', () => {
+  const read = (suffix) => JSON.parse(fs.readFileSync(path.join(ROOT, `tests/fixtures/vendor/harness/hist-check-88-${suffix}-2026-12-23.json`), 'utf8'))
+  it.each([['rddt-15-ext', '15'], ['rddt-30-ext', '30'], ['rddt-60-ext', '60'], ['spy-1m', 'M']])('hist-check-88-%s: time_close and time_tradingday', (suffix, tf) => {
+    const cap = read(suffix)
+    const bars = barsOf(cap)
+    const col = (i) => cap.plotValues.rows.map((row) => row[cap.plotValues.fields.indexOf(`plot_${i}`)])
+    const r = paste(`${head}plot(time_close, "c")\nplot(time_tradingday, "d")`, { bars, tf })
+    expect(r.ok, r.reason).toBe(true)
+    // before 2000 the calendar of the months (their first and last sessions) is not asserted
+    const from = tf === 'M' ? bars.findIndex((b) => b.t > 946684800) : 0
+    for (const [ours, theirs] of [[r.plots[0], col(0)], [r.plots[1], col(4)]]) {
+      const off = ours.map((v, i) => (i >= from && v !== theirs[i] ? [new Date(bars[i].t * 1000).toISOString(), v, theirs[i]] : null)).filter(Boolean)
+      expect(off).toEqual([])
+    }
+  })
+  it('on our own hourly grid the 09:00 bar ends where the 09:30 one opens', () => {
+    const at = (list) => paste(`${head}plot(time_close)`, { bars: list.map((x) => ({ t: Date.parse(`2026-12-22T${x}:00-05:00`) / 1000, o: 1, h: 2, l: 1, c: 2, v: 9 })), tf: '60' })
+      .plots[0].map((v) => (Number.isFinite(v) ? new Date(v - 5 * 3600000).toISOString().slice(11, 16) : null))
+    expect(at(['08:00', '09:00', '09:30', '10:00', '11:00', '16:00'])).toEqual(['09:00', '09:30', '10:00', '11:00', '12:00', '17:00'])
+    expect(at(['08:00', '09:00', '10:00', '11:00'])).toEqual(['09:00', '10:00', '11:00', '12:00'])
+    expect(at(['08:00', '09:00'])).toEqual(['09:00', null])
+  })
+})
+
 describe('the pattern and the zone', () => {
   const bars = walk(3, 5)
   const drawn = (body) => {

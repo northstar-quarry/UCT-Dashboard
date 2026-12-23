@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-23) str.format_time in every zone and letter as TradingView prints them, and time_tradingday.",
+ "about": "(2026-12-23) str.format_time in every zone and letter as TradingView prints them, time_tradingday, and the close of an extended-hours bar.",
  "mutants": [
   {
    "id": "DT-1",
@@ -91,6 +91,42 @@
    "to": "            yes: nm('time_close'), no: nm('time_close') }",
    "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
    "expectRed": "a week is its last session"
+  },
+  {
+   "id": "XC-1",
+   "mutant": "an extended bar has no close",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "      } else if (minuteOfDay >= 240 && minuteOfDay < (closeMinute < 960 ? 1020 : 1200)) {",
+   "to": "      } else if (false) {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "hist-check-88-rddt-15-ext"
+  },
+  {
+   "id": "XC-2",
+   "mutant": "the 09:00 hour runs past our 09:30 bar",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "close = opens930 ? t + 1800 :",
+   "to": "close = opens930 ? t + 3600 :",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "on our own hourly grid the 09:00 bar ends"
+  },
+  {
+   "id": "XC-3",
+   "mutant": "an extended bar has no close (server)",
+   "file": "api/services/indicator_compute.py",
+   "from": "            elif 240 <= minute_of_day < (1020 if close_minute < 960 else 1200):",
+   "to": "            elif False:",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_ast_clock_parity.py",
+   "expectRed": "test_TIME_CLOSE_and_TIMEFRAME_CHANGE_match_the_other_lane_on_every_close_case"
+  },
+  {
+   "id": "XC-4",
+   "mutant": "the 09:00 hour runs past our 09:30 bar (server)",
+   "file": "api/services/indicator_compute.py",
+   "from": "close = t + 1800 if opens_930 else",
+   "to": "close = t + 3600 if opens_930 else",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_ast_clock_parity.py",
+   "expectRed": "test_TIME_CLOSE_and_TIMEFRAME_CHANGE_match_the_other_lane_on_every_close_case"
   }
  ]
 }

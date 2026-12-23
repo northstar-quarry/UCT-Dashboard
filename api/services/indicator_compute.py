@@ -2260,10 +2260,13 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     day_close: List[MaybeNum] = [None] * n
     # The one bar whose close depends on the GRID: 09:30 on a 60-minute chart.
     grid60 = None
+    opens_930 = False
     if tf == "60":
         on_hour = on_half = False
         for t in opens:
             dt = _et_from_ts(t, zone)
+            if dt.hour == 9 and dt.minute == 30:
+                opens_930 = True
             if dt.isoweekday() > 5 or dt.hour < 10 or dt.hour > 15:
                 continue
             m60 = int((t - int(t // 3600) * 3600) // 60)
@@ -2367,6 +2370,13 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
                         close = min(t + span, session_close)
                 else:
                     close = min(t + span, session_close)
+            elif 240 <= minute_of_day < (1020 if close_minute < 960 else 1200):
+                # (2026-12-23) a bar of the extended session closes one bar length after it opens (``hist-check-88``); the
+                # 09:00 hour ends at 09:30 on our grid, which opens a bar there. Mirrors ``computeClock``.
+                if tf == "60" and minute_of_day == 540:
+                    close = t + 1800 if opens_930 else (None if grid60 is None else t + span)
+                else:
+                    close = t + span
         elif tf == "D":
             close = session_close
             dclose = session_close
