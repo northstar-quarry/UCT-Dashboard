@@ -20,7 +20,13 @@ import NotebookHubSection from '../hub/sections/NotebookHubSection'
 import HomeHubSection from '../hub/sections/HomeHubSection'
 import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
-import MoreSheet from './mobile/MoreSheet'
+// Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
+// It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
+// warmed once the browser is idle after first paint, and again on the More tab's press, so the first tap finds it loaded
+// and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
+import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
+const moreDoor = lazyDoor(() => import('./mobile/MoreSheet'))
+const warmMore = () => { moreDoor.preload().catch(() => {}) }
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
@@ -184,7 +190,10 @@ export default function Layout({ children }) {
   // mobile More sheet (a transient menu) closes on a change of page (adjusted in render)
   const [morePageKey, setMorePageKey] = useState(pageKey)
   if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
-  const openMore = () => setMoreOpen(true)
+  const openMore = () => { warmMore(); setMoreOpen(true) }
+  // Each opening gets a fresh boundary, so a chunk that failed to load (offline) is tried again on the next tap.
+  const [moreTry, setMoreTry] = useState(0)
+  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreTry((n) => n + 1); setMoreOpen((v) => !v) }
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
   // slice) open the SAME palette the Ctrl/Cmd+K hotkey does — CommandPalette
@@ -199,6 +208,13 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
+  // The More sheet's idle warm (see moreDoor above): touch only, where the tab bar and the phone chart's Menu live.
+  useEffect(() => {
+    if (!isTouch || moreDoor.loaded()) return undefined
+    const ric = typeof window !== 'undefined' && window.requestIdleCallback
+    const id = ric ? ric(warmMore, { timeout: 3000 }) : setTimeout(warmMore, 1500)
+    return () => (ric ? window.cancelIdleCallback?.(id) : clearTimeout(id))
+  }, [isTouch])
   // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
   const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
@@ -385,8 +401,12 @@ export default function Layout({ children }) {
           </HubProvider>
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
-          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} onSearch={openPalette} />
-          <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+          <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
+          {(moreOpen || moreDoor.loaded()) && (
+            <DoorBoundary key={moreTry} door={moreDoor} fallback={() => null}>
+              <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
+            </DoorBoundary>
+          )}
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
           <Suspense fallback={null}><ContinuityHost /></Suspense>
