@@ -3627,6 +3627,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if deep:
                 v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
                 reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
+                from api.services import door_in_view_repair   # (2026-12-23) what is in view is the deep run's too
+                v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
         if reach:

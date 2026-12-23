@@ -37,6 +37,7 @@ from api.services import door_reply_facts                    # (2026-12-22) the 
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
+from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -2659,6 +2660,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     said = f"{said} {note}".strip()
             # ⭐⭐ (2026-12-22) nothing it draws is on the bars a member sees on open: the reply opens with that fact
             said = door_in_view.lead(said, verdict, trace["js"])
+            # (2026-12-23) a cause the in-view repair names, still there on the build that ships: said, never silence
+            said = door_in_view_repair.with_said(said, verdict, source, message, asked_before, trace["js"])
             # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
             moved = door_followup_kept.said_line(verdict.facts) if prior else None
             if moved and moved not in said:
@@ -3059,6 +3062,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
                 must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
                         and dconv.another_call_fits("js_repair"))
+                # ⭐⭐ (2026-12-23) drawings off the first view by a cause the program's own code names (removed on a
+                # break, a level latched at the start of history): `door_in_view_repair`
+                in_view = door_in_view_repair.findings(verdict.facts, source, message, asked_before)
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
@@ -3066,8 +3072,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
-                    messages = _with_repair(messages, tool_use_id, answer,
-                                            door_self_verify.repair_note(verdict.facts, found))
+                    note = door_self_verify.repair_note(verdict.facts, found)
+                    also = door_in_view_repair.repair_note(verdict.facts, in_view)
+                    if also:                           # the same one call says both
+                        trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
+                        note = f"{note} {also}"
+                    messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
@@ -3086,6 +3096,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
+                # ⭐⭐ (2026-12-23, rig drives of #5987: the sentence fired and the chart was still empty) ONE repair for
+                # drawings off the first view by a cause the program's code names, whenever a call fits the turn; this
+                # program is the fallback, and if the repair does not move them the build ships with the sentence
+                if (in_view and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    note = door_in_view_repair.repair_note(verdict.facts, in_view)
+                    if note:
+                        verify_repaired = True
+                        fallback = (answer, reply, source)
+                        trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
+                        messages = _with_repair(messages, tool_use_id, answer, note)
+                        continue
                 # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
                 # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
                 # while a call is left and the turn has room; this program is the fallback, and it says so if it ships

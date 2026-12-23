@@ -95,12 +95,17 @@ _PLURALS = {"label": "labels", "box": "boxes", "line": "lines", "polyline": "pat
 RECORDER_JS = r"""
 (function () {
   if (typeof __draw !== "object" || !__draw || globalThis.__uctDrew) return;
-  var R = { wrote: {}, off: {} };
+  var R = { wrote: {}, off: {}, made: {} };
   Object.defineProperty(globalThis, "__uctDrew", { value: R, enumerable: false });
   ["label", "box", "line", "polyline", "table"].forEach(function (k) {
     var f = __draw[k];
     if (typeof f !== "function") return;
-    __draw[k] = function () { var r = f.apply(this, arguments); R.wrote[k] = __i; return r; };
+    __draw[k] = function (id) {
+      var key = typeof id === "number" ? String(id) : id, was = __objs.get(key);
+      var r = f.apply(this, arguments); R.wrote[k] = __i;
+      if (!was || was.kind !== k) R.made[k] = (R.made[k] || 0) + 1;
+      return r;
+    };
   });
   var rm = __draw.remove;
   if (typeof rm === "function") {
@@ -154,8 +159,10 @@ def recorded(ctx: Any) -> Optional[Dict[str, Dict[str, int]]]:
         got = json.loads(ctx.eval("JSON.stringify(typeof __uctDrew === 'object' ? __uctDrew : null)"))
         if not isinstance(got, dict):
             return None
+        from api.services import door_in_view_repair   # (2026-12-23) how many it made: only for its check
+        parts = ("wrote", "off") + (("made",) if door_in_view_repair.on() else ())
         return {part: {str(k): int(v) for k, v in (got.get(part) or {}).items() if isinstance(v, (int, float))}
-                for part in ("wrote", "off")}
+                for part in parts}
     except Exception:                                  # noqa: BLE001
         return None
 
@@ -449,6 +456,8 @@ def with_fact(facts: Any, tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any,
     try:
         out = {k: v for k, v in dict(facts).items() if k != FACT}
         got = fact(tf, bars, meta, columns, drawings)
+        from api.services import door_in_view_repair   # (2026-12-23) how many it made, and how many are in view
+        out = door_in_view_repair.with_check(out, tf, bars, meta, drawings)
         return {**out, FACT: got} if got else out
     except Exception:                                  # noqa: BLE001
         return facts

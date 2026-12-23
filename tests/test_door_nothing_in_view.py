@@ -307,7 +307,8 @@ def test_only_the_doors_check_keeps_the_record_an_alert_or_scan_run_is_as_it_was
         div.watch()
         return ssl.run(RETIRED, ROWS)
     kept = contextvars.Context().run(watched)
-    assert kept["drawings"]["drew"] == {"wrote": {"line": 759}, "off": {"line": 760}} and kept["drawings"][div.STAND] == []
+    assert kept["drawings"]["drew"] == {"wrote": {"line": 759}, "off": {"line": 760}, "made": {"line": 1}}
+    assert kept["drawings"][div.STAND] == []
     assert {k: v for k, v in kept.items() if k != "drawings"} == {k: v for k, v in plain.items() if k != "drawings"}
 
 
