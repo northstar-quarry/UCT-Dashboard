@@ -2859,6 +2859,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["vague_new_build"] = True
                 messages = _with_repair(messages, tool_use_id, answer, VAGUE_REPAIR)
                 continue
+            # ⭐⭐ (2026-12-23, rig edit_followup-D004) a follow-up that edits a line the program's own switch leaves off
+            # starts that switch on, kept only when nothing else the program draws moves; the reply says which
+            if problem is None and not answered and not declined and prior and isinstance(source, str):
+                from api.services import door_edit_shows_output   # noqa: PLC0415 -- read where it is used
+                shown, reply, why = door_edit_shows_output.applied(prior.get("source"), source, message, reply,
+                                                                   REPLY_MAX_CHARS)
+                if why:
+                    trace["js"][door_edit_shows_output.ROUTE if why == "shown" else "edited_output_off"] = why
+                    source = answer["source"] = shown
             # ⭐⭐ (2026-12-13, rank 4) a first build's one literal other symbol becomes a "Benchmark" setting, with no call,
             # kept only when the rewritten program passes the same check
             if problem is None and not answered and not declined and prior is None:

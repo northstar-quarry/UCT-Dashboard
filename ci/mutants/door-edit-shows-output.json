@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Rig edit_followup-D004 (2026-12-23): a follow-up that edits a line the program's own switch leaves off starts that switch on, only when the run proves nothing else moves, never when the member asks for it hidden, and the reply says what is true. Each rule, broken once, turns the rail red.",
+ "mutants": [
+  {
+   "id": "ES1",
+   "mutant": "the switch is turned on even when another part of the program moves with it",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "or not _same_run(after, base, shown):",
+   "to": "or False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES2",
+   "mutant": "a line this turn turned off is switched back on",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "            if out not in _meta(was, \"outputs\") or _shows(was, out, {}):\n",
+   "to": "            if out not in _meta(was, \"outputs\"):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES9",
+   "mutant": "a line added this turn behind the switch is turned on",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "            if out not in _meta(was, \"outputs\") or _shows(was, out, {}):\n",
+   "to": "            if _shows(was, out, {}) if out in _meta(was, \"outputs\") else False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES10",
+   "mutant": "a switch that also brings on an untouched part is turned on",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "        if edited and len(edited) == brought:\n",
+   "to": "        if edited:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES3",
+   "mutant": "an edit of another part turns the switch on too",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "            if moved:\n",
+   "to": "            if True:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES4",
+   "mutant": "a member who asks for the line hidden gets it shown",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "    if isinstance(message, str) and _KEEP_OFF.search(message):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES5",
+   "mutant": "the reply keeps saying the line is off after it was turned on",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "                if not ((mentions(s) or _OFFISH.search(s))",
+   "to": "                if not (False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES6",
+   "mutant": "a reply that reads as shown is not told the line is off",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "            return _sc.said_with_line(reply, \" \".join(lines), cap)\n        others",
+   "to": "            return reply\n        others",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES7",
+   "mutant": "the switch off is ignored",
+   "file": "api/services/door_edit_shows_output.py",
+   "from": "        if not on():\n            return source, reply, None\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ES8",
+   "mutant": "the turn never calls it",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                shown, reply, why = door_edit_shows_output.applied(prior.get(\"source\"), source, message, reply,",
+   "to": "                shown, reply, why = source, reply, None and (prior.get(\"source\"), source, message, reply,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_shows_output.py",
+   "expectRed": "failed"
+  }
+ ]
+}
