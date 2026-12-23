@@ -148,6 +148,8 @@
 .menuHeading { color: var(--scr-faint); font-size: 11px; font-weight: 600; line-height: 1.2; padding: 8px 10px 4px; }
 .receiptBtn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 0; border-radius: 6px; padding: 0 6px; color: var(--scr-dim); font: inherit; font-family: var(--font-sans); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; height: 30px; }
 .receiptBtn:hover { color: var(--scr-text); }
+/* a narrow Results widget keeps the part that is a warning: the nightly date */
+@container screener-results (max-width: 340px) { .liveWords { display: none; } }
 .receiptBtn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
 .liveDot { width: 6px; height: 6px; border-radius: 50%; background: var(--gain); }
 .idleDot { width: 6px; height: 6px; border-radius: 50%; background: var(--scr-faint); }
@@ -265,6 +267,10 @@ button.pill:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 
 .gridBar { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 16px; border-bottom: 1px solid var(--scr-line); }
 .gridCount { font-size: 12px; color: var(--scr-faint); font-variant-numeric: tabular-nums; min-width: 9em; }
 .gridHost { flex: 1; min-height: 0; min-width: 0; }
+/* one list on a board: the same bar, in a widget's room */
+.gridBar[data-own] { gap: 6px; padding: 2px 8px 2px 12px; min-height: 34px; box-sizing: border-box; }
+.gridBar[data-own] .gridCount { min-width: 0; white-space: nowrap; }
+.gridBar[data-own] button { flex: none; white-space: nowrap; }
 .saveSlot { display: contents; }
 /* The context line: what the open screen adds under the top bar, on ONE line. Its quick controls
    lead (QuickControls), its facts follow at the far end (RsHeaderLine). Narrow, the two wrap. */

@@ -11,6 +11,10 @@ import { memberDoorWorkerPure } from './scripts/memberDoorWorkerPure.mjs'
 import { REACT_PROF_HOOK_SCRIPT } from './src/lib/reactProfHookScript.js'
 // The iOS 16.0 regex floor: the build fails when any chunk carries a lookbehind (Safari before 16.4 throws on one).
 import { oldSafariRegexFloor } from './scripts/oldSafariRegexFloor.mjs'
+// A page's preload list names only what is not loaded yet (why it is safe, and what it never drops, are in the module).
+import { leanPreload } from './scripts/leanPreload.mjs'
+
+const lean = leanPreload()
 
 /** Pre-launch metadata swap.
  *
@@ -192,7 +196,7 @@ function uctBuiltAt() {
 }
 
 export default defineConfig({
-  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), uctBuiltAt(), oldSafariRegexFloor(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
+  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), uctBuiltAt(), oldSafariRegexFloor(), lean.plugin, ...(REACT_PROFILING ? [reactProfHook()] : [])],
   ...(REACT_PROFILING ? {
     resolve: { alias: [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] },
     esbuild: { keepNames: true },
@@ -234,6 +238,7 @@ export default defineConfig({
     // price the Notebook route (entry + everything it reaches), instead of a hand-typed chunk
     // list that goes stale on the next rename. It changes no chunk; it only writes the graph.
     manifest: true,
+    modulePreload: { resolveDependencies: lean.resolveDependencies },
     // ⭐ HIDDEN SOURCE MAPS (2026-11-11, desktop speed plan 9.7): a .map per chunk and NO
     // sourceMappingURL comment, so the shipped JS is byte-identical and no browser fetches a map.
     // `scripts/stash-sourcemaps.mjs` (next in the build) moves them out of the public /assets mount
