@@ -71,7 +71,7 @@ describe('the detector sees code, not prose', () => {
     expect(numberSites(planted).map((s) => s.kind)).toEqual([TF, 'toLocaleString', 'Intl.NumberFormat'])
   })
   it('the formatter itself is a positive control (it really does format numbers)', () => {
-    expect(numberSites(read('lib/presentation/quoteFormat.js')).length).toBeGreaterThan(0)
+    expect(numberSites(read('lib/presentation/quoteCore.js')).length).toBeGreaterThan(0)
   })
 })
 
@@ -79,7 +79,7 @@ describe('⭐ migrated phone screens format quotes through quoteFormat', () => {
   for (const [file, allowed] of Object.entries(MIGRATED)) {
     it(file, () => {
       const src = read(file)
-      expect(src, `${file} no longer imports lib/presentation/quoteFormat`).toMatch(/from '[./]*(?:lib\/)?presentation\/quoteFormat'|from '\.\/presentation\/quoteFormat'/)
+      expect(src, `${file} no longer imports lib/presentation/quoteFormat (or quoteCore, its entry-chunk half)`).toMatch(/from '[./]*(?:lib\/)?presentation\/quote(?:Format|Core)'/)
       const sites = numberSites(src)
       expect(sites.length, `${file}: hand-rolled number formatting came back (allowed ${allowed}): `
         + `${sites.map((s) => `${s.kind}@${s.line}`).join(', ')}. Format through lib/presentation/quoteFormat.`)
