@@ -355,8 +355,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
         throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v${lib.version} and this script in v${mainVersion}; TradingView runs each at its own version and this engine compiles one program at one version`)
       }
       // ⭐⭐ U15 Phase B (coordinator ruling 2026-11-16) — and only for a version on the admission table
-      // (`pineLibraryCrossVersion.json`: promoted, every newly attaching v6 importer MATCH), so linking
-      // across versions never widens the reach of a version nobody graded in a v6 script
+      // (`pineLibraryCrossVersion.json`; since 2026-12-23 every version the store serves)
       if (crossVersion && !crossVersionAdmitted(imp.path, admission)) {
         throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v5 and this script in v6. TradingView runs a library at its own version and this engine compiles one program at one version, so a v5 library is linked into a v6 script only for a version graded against TradingView in v6 scripts, and \`${imp.path}\` has not been`, LIBRARY_VERSION)
       }

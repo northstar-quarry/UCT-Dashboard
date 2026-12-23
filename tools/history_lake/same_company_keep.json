@@ -1,6 +1,6 @@
 {
- "version": 4,
- "generated": "2026-12-22",
+ "version": 7,
+ "generated": "2026-12-23",
  "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday. Every same-name return under a CIK not shown to be the same, after 150+ dark days, needs a verdict here before a table ships (series_start.py table refuses and lists them), and a cut already in the shipped table leaves it only by a reviewed keep entry here, never on a doubt alone.",
  "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR. A cut entry may carry `since`: the vendor's own event day INSIDE the run, where the current company begins with no gap (an acquirer that took the name: CZR); the cut is then at that day, and only at that day.",
  "keep": {
@@ -27,6 +27,30 @@
    "current_cik": "0000880984",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "ACTU": {
+   "asof": "2010-11-02",
+   "back": "2024-08-13",
+   "dark_days": 5033,
+   "holder": "ACTUATE CORPORATION",
+   "holder_cik": "0001066194",
+   "holder_type": null,
+   "current": "Actuate Therapeutics, Inc. Common stock",
+   "current_cik": "0001652935",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: ACTUATE CORPORATION before, Actuate Therapeutics, Inc. Common stock now",
+   "verdict": "cut"
+  },
+  "ADCT": {
+   "asof": "2010-12-09",
+   "back": "2020-05-15",
+   "dark_days": 3445,
+   "holder": "ADC TELECOMMUNICATIONS INC",
+   "holder_cik": "0000061478",
+   "holder_type": null,
+   "current": "ADC Therapeutics SA",
+   "current_cik": "0001771910",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: ADC TELECOMMUNICATIONS INC before, ADC Therapeutics SA now",
+   "verdict": "cut"
+  },
   "ADT": {
    "asof": "2016-04-29",
    "back": "2018-01-19",
@@ -37,6 +61,76 @@
    "current": "ADT Inc.",
    "current_cik": "1703056",
    "basis": "re-review r2 of #6041 (2026-12-22): Apollo LBO 2016, merged with Protection 1, re-IPO as ADT Inc. 2018: the same business (owner-confirmed keep)"
+  },
+  "AGX": {
+   "asof": "2003-11-24",
+   "back": "2007-08-22",
+   "dark_days": 1367,
+   "holder": "(the vendor holds no record of that day)",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Argan, Inc",
+   "current_cik": "0000100591",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: KEEP, decided by price: the lake's only bar before the gap (2003-11-24) closed 7.50 on 16,900 shares; Argan, Inc. (then Nasdaq AGAX, the vendor holds no AGAX bars) closed 7.75 that day (Yahoo AGX back history, 6.80-7.75 that fortnight), and the lake's first bar after the gap (2007-08-22, 7.55 on 8,500) is Argan's to the share in both sources: the same price level, one issuer"
+  },
+  "AHR": {
+   "asof": "2009-12-01",
+   "back": "2024-02-07",
+   "dark_days": 5181,
+   "holder": "ANTHRACITE CAP INC",
+   "holder_cik": "0001050112",
+   "holder_type": "CS",
+   "current": "American Healthcare REIT, Inc.",
+   "current_cik": "0001632970",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ANTHRACITE CAP INC before the 5181-day gap, American Healthcare REIT, Inc. after",
+   "verdict": "cut"
+  },
+  "AIB": {
+   "asof": "2024-05-08",
+   "back": "2026-03-17",
+   "dark_days": 678,
+   "holder": "AIB Acquisition Corporation Class A Ordinary Shares",
+   "holder_cik": "0001882963",
+   "holder_type": "CS",
+   "current": "AIB Data Centers Inc.",
+   "current_cik": "0002070542",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: AIB Acquisition Corporation Class A Ordinary Shares before, AIB Data Centers Inc. now",
+   "verdict": "cut"
+  },
+  "ALAB": {
+   "asof": "2008-02-22",
+   "back": "2024-03-20",
+   "dark_days": 5871,
+   "holder": "ALABAMA NATL BANCORP(DEL)",
+   "holder_cik": "0000926966",
+   "holder_type": null,
+   "current": "Astera Labs, Inc. Common Stock",
+   "current_cik": "0001736297",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ALABAMA NATL BANCORP(DEL) before the 5871-day gap, Astera Labs, Inc. Common Stock after",
+   "verdict": "cut"
+  },
+  "ALC": {
+   "asof": "2013-07-11",
+   "back": "2019-04-09",
+   "dark_days": 2098,
+   "holder": "ASSISTED LIVING CONCEPTS INC NEW CL A COM STK (NV)",
+   "holder_cik": "0000929994",
+   "holder_type": "CS",
+   "current": "Alcon Inc. Ordinary Shares",
+   "current_cik": "0001167379",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ASSISTED LIVING CONCEPTS INC NEW CL A COM STK (NV) before the 2098-day gap, Alcon Inc. Ordinary Shares after",
+   "verdict": "cut"
+  },
+  "AMBO": {
+   "asof": "2013-03-22",
+   "back": "2018-06-01",
+   "dark_days": 1897,
+   "holder": "AMBOW EDUCATIONAL HLDG LTD SPONS ADR REP CL A ORD SHS (CYM)",
+   "holder_cik": "0001508475",
+   "holder_type": "CS",
+   "current": "Ambow Education Holding Ltd. American Depository Shares (each representing twenty (20) Class A Ordinary Shares)",
+   "current_cik": "0001494558",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Ambow Education: the same company, its ADS off the exchange 2013-2018 and relisted"
   },
   "AMCR": {
    "asof": "2007-06-13",
@@ -49,6 +143,90 @@
    "current_cik": "1748790",
    "basis": "re-review r2 of #6041 (2026-12-22): Amcor Ltd's US ADR, then Amcor plc (Amcor redomiciled with the Bemis deal, 2019): the same business; the review read it as a true doubt"
   },
+  "ANET": {
+   "asof": "2007-11-01",
+   "back": "2014-06-06",
+   "dark_days": 2409,
+   "holder": "AUTHORIZE.NET HOLDINGS, INC. COM",
+   "holder_cik": "0001017172",
+   "holder_type": null,
+   "current": "Arista Networks",
+   "current_cik": "0001596532",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: AUTHORIZE.NET HOLDINGS, INC. COM before the 2409-day gap, Arista Networks after",
+   "verdict": "cut"
+  },
+  "ANT": {
+   "asof": "2006-06-08",
+   "back": "2026-11-19",
+   "dark_days": 7469,
+   "holder": "ANTEON INTERNATIONAL CORPORATION",
+   "holder_cik": "0001163842",
+   "holder_type": "CS",
+   "current": "Anthropic, PBC Class A Common Stock",
+   "current_cik": "0002130357",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ANTEON INTERNATIONAL CORPORATION before the 7469-day gap, Anthropic, PBC Class A Common Stock after",
+   "verdict": "cut"
+  },
+  "APO": {
+   "asof": "2009-12-30",
+   "back": "2011-03-30",
+   "dark_days": 455,
+   "holder": "AMERICAN COMMUNITY PPTYS TST",
+   "holder_cik": "0001065645",
+   "holder_type": "CS",
+   "current": "Apollo Global Management, Inc.",
+   "current_cik": "0001858681",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: AMERICAN COMMUNITY PPTYS TST before the 455-day gap, Apollo Global Management, Inc. after",
+   "verdict": "cut"
+  },
+  "APP": {
+   "asof": "2015-10-05",
+   "back": "2021-04-15",
+   "dark_days": 2019,
+   "holder": "AMERICAN APPAREL INC COM",
+   "holder_cik": "0001336545",
+   "holder_type": "CS",
+   "current": "Applovin Corporation Class A Common Stock",
+   "current_cik": "0001751008",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: AMERICAN APPAREL INC COM before the 2019-day gap, Applovin Corporation Class A Common Stock after",
+   "verdict": "cut"
+  },
+  "APXT": {
+   "asof": "2021-07-01",
+   "back": "2025-11-17",
+   "dark_days": 1600,
+   "holder": "Apex Technology Acquisition Corporation Class A Common Stock",
+   "holder_cik": "0001777921",
+   "holder_type": "CS",
+   "current": "Apex Treasury Corporation Class A Ordinary Share",
+   "current_cik": "0002079253",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Apex Technology Acquisition Corporation Class A Common Stock before, Apex Treasury Corporation Class A Ordinary Share now",
+   "verdict": "cut"
+  },
+  "ARM": {
+   "asof": "2011-03-29",
+   "back": "2023-09-14",
+   "dark_days": 4552,
+   "holder": "ARVINMERITOR INC",
+   "holder_cik": "0001113256",
+   "holder_type": "CS",
+   "current": "Arm Holdings plc American Depositary Shares",
+   "current_cik": "0001973239",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ARVINMERITOR INC before the 4552-day gap, Arm Holdings plc American Depositary Shares after",
+   "verdict": "cut"
+  },
+  "ARRY": {
+   "asof": "2019-07-30",
+   "back": "2020-10-15",
+   "dark_days": 443,
+   "holder": "Array Biopharma Inc",
+   "holder_cik": "0000711665",
+   "holder_type": "CS",
+   "current": "Array Technologies, Inc. Common Stock",
+   "current_cik": "0001820721",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Array Biopharma Inc before, Array Technologies, Inc. Common Stock now",
+   "verdict": "cut"
+  },
   "ASTI": {
    "asof": "2016-02-24",
    "back": "2022-08-24",
@@ -60,6 +238,18 @@
    "current_cik": "0001350102",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "ATCX": {
+   "asof": "2023-04-18",
+   "back": "2026-01-09",
+   "dark_days": 997,
+   "holder": "Atlas Technical Consultants, Inc. Class A Common Stock",
+   "holder_cik": "0001751143",
+   "holder_type": "CS",
+   "current": "Atlas Critical Minerals Corporation Common Stock",
+   "current_cik": "0001684688",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Atlas Technical Consultants, Inc. Class A Common Stock before, Atlas Critical Minerals Corporation Common Stock now",
+   "verdict": "cut"
+  },
   "AZUL": {
    "asof": "2025-05-28",
    "back": "2026-06-01",
@@ -70,6 +260,18 @@
    "current": "Azul S.A. American Depositary Shares, each representing two (2) Common Shares",
    "current_cik": "0001432364",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "B": {
+   "asof": "2025-01-24",
+   "back": "2025-05-09",
+   "dark_days": 104,
+   "holder": "Barnes Group Inc.",
+   "holder_cik": "0000009984",
+   "holder_type": "CS",
+   "current": "Barrick Mining Corporation",
+   "current_cik": "0000756894",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Barnes Group Inc. before the 104-day gap, Barrick Mining Corporation after",
+   "verdict": "cut"
   },
   "BCC": {
    "asof": "2004-10-29",
@@ -83,6 +285,65 @@
    "basis": "re-review r2 of #6041 (2026-12-22): the listed Boise Cascade Corp renamed itself OfficeMax (OMX) in 2004 and sold its paper/forest assets to Madison Dearborn; today's BCC is that carve-out (IPO 2013-02-06): the old BCC chart is OMX's",
    "verdict": "cut"
   },
+  "BE": {
+   "asof": "2008-11-14",
+   "back": "2018-07-25",
+   "dark_days": 3540,
+   "holder": "BEARINGPOINT INC.",
+   "holder_cik": "0001113247",
+   "holder_type": "CS",
+   "current": "Bloom Energy Corporation",
+   "current_cik": "0001664703",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: BEARINGPOINT INC. before the 3540-day gap, Bloom Energy Corporation after",
+   "verdict": "cut"
+  },
+  "BEAM": {
+   "asof": "2014-04-30",
+   "back": "2020-02-06",
+   "dark_days": 2108,
+   "holder": "BEAM INC COM STK (DE)",
+   "holder_cik": "0000789073",
+   "holder_type": "CS",
+   "current": "Beam Therapeutics Inc. Common Stock",
+   "current_cik": "0001745999",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: BEAM INC COM STK (DE) before, Beam Therapeutics Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "BETA": {
+   "asof": "2004-07-15",
+   "back": "2025-11-04",
+   "dark_days": 7782,
+   "holder": "BETA OIL & GAS INC",
+   "holder_cik": "0001059324",
+   "holder_type": null,
+   "current": "Beta Technologies, Inc.",
+   "current_cik": "0001784570",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: BETA OIL & GAS INC before, Beta Technologies, Inc. now",
+   "verdict": "cut"
+  },
+  "BFAM": {
+   "asof": "2008-05-28",
+   "back": "2013-01-25",
+   "dark_days": 1703,
+   "holder": "BRIGHT HORIZONS FLMY SLTS INC",
+   "holder_cik": "0001025702",
+   "holder_type": null,
+   "current": "BRIGHT HORIZONS FAMILY SOLUTIONS INC.",
+   "current_cik": "0001437578",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Bright Horizons Family Solutions: Bain Capital LBO 2008, re-IPO 2013: the same business after an LBO"
+  },
+  "BIV": {
+   "asof": "2004-08-19",
+   "back": "2007-04-10",
+   "dark_days": 964,
+   "holder": "BIOENVISION INC",
+   "holder_cik": "0001028205",
+   "holder_type": null,
+   "current": "Vanguard Intermediate-Term Bond ETF",
+   "current_cik": "0000794105",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: BIOENVISION INC before the 964-day gap, Vanguard Intermediate-Term Bond ETF after",
+   "verdict": "cut"
+  },
   "BJ": {
    "asof": "2011-09-30",
    "back": "2018-06-28",
@@ -93,6 +354,54 @@
    "current": "BJs Wholesale Club Holdings, Inc. Common Stock",
    "current_cik": "1531152",
    "basis": "re-review r2 of #6041 (2026-12-22): 2011 LBO (LGP/CVC), 2018 re-IPO: the same business (owner-confirmed keep)"
+  },
+  "BOLT": {
+   "asof": "2014-11-18",
+   "back": "2021-02-05",
+   "dark_days": 2271,
+   "holder": "BOLT TECHNOLOGY CORPORATION",
+   "holder_cik": "0000354655",
+   "holder_type": null,
+   "current": "Bolt Biotherapeutics, Inc. Common Stock",
+   "current_cik": "0001641281",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: BOLT TECHNOLOGY CORPORATION before, Bolt Biotherapeutics, Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "BR": {
+   "asof": "2006-03-31",
+   "back": "2007-04-02",
+   "dark_days": 367,
+   "holder": "BURLINGTON RESOURCES INC",
+   "holder_cik": "0000833320",
+   "holder_type": "CS",
+   "current": "Broadridge Financial Solutions Inc",
+   "current_cik": "0001383312",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: BURLINGTON RESOURCES INC before the 367-day gap, Broadridge Financial Solutions Inc after",
+   "verdict": "cut"
+  },
+  "BSP": {
+   "asof": "2014-09-05",
+   "back": "2026-07-01",
+   "dark_days": 4317,
+   "holder": "AMERN STRATEGIC INCM PORTF II",
+   "holder_cik": "0000886984",
+   "holder_type": "CS",
+   "current": "Bending Spoons S.p.A. Ordinary Shares",
+   "current_cik": "0002004711",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: AMERN STRATEGIC INCM PORTF II before the 4317-day gap, Bending Spoons S.p.A. Ordinary Shares after",
+   "verdict": "cut"
+  },
+  "BSY": {
+   "asof": "2010-05-19",
+   "back": "2020-09-23",
+   "dark_days": 3780,
+   "holder": "BRITISH SKY BRDCSTNG ADS (EACH REPTG 4 ORD SHS)",
+   "holder_cik": "0000932789",
+   "holder_type": "CS",
+   "current": "Bentley Systems, Incorporated Class B Common Stock",
+   "current_cik": "0001031308",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: BRITISH SKY BRDCSTNG ADS (EACH REPTG 4 ORD SHS) before the 3780-day gap, Bentley Systems, Incorporated Class B Common Stock after",
+   "verdict": "cut"
   },
   "BTE": {
    "asof": "2020-12-03",
@@ -115,6 +424,18 @@
    "current": "Peabody Energy Corporation",
    "current_cik": "0001064728",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "BUD": {
+   "asof": "2008-11-18",
+   "back": "2009-09-16",
+   "dark_days": 302,
+   "holder": "ANHEUSER BUSCH COS INC",
+   "holder_cik": "0000310569",
+   "holder_type": "CS",
+   "current": "Anheuser-Busch INBEV SA/NV",
+   "current_cik": "0001668717",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Anheuser-Busch Cos. was acquired by InBev (2008-11); BUD is now the acquirer's ADR (Anheuser-Busch InBev): the acquirer took the name (the COHR shape)",
+   "verdict": "cut"
   },
   "CACC": {
    "asof": "2005-04-06",
@@ -150,6 +471,30 @@
    "current_cik": "0000910612",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "CEG": {
+   "asof": "2012-03-12",
+   "back": "2022-02-02",
+   "dark_days": 3614,
+   "holder": "CONSTELLATION ENRGY GP(HLDG CO",
+   "holder_cik": "0001004440",
+   "holder_type": "CS",
+   "current": "Constellation Energy Corporation Common Stock",
+   "current_cik": "0001868275",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Constellation Energy Group merged into Exelon (2012); Constellation Energy Corp. is Exelon's generation business spun off 2022: the acquirer's business under the old name. owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK).",
+   "verdict": "cut"
+  },
+  "CF": {
+   "asof": "2004-08-31",
+   "back": "2005-08-11",
+   "dark_days": 345,
+   "holder": "CHARTER ONE FINANCIAL,INC",
+   "holder_cik": "0000819692",
+   "holder_type": "CS",
+   "current": "CF Industries Holding, Inc.",
+   "current_cik": "0001324404",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: CHARTER ONE FINANCIAL,INC before the 345-day gap, CF Industries Holding, Inc. after",
+   "verdict": "cut"
+  },
   "CHTR": {
    "asof": "2009-04-06",
    "back": "2010-09-14",
@@ -184,6 +529,18 @@
    "basis": "re-review r2 of #6041 (2026-12-22): II-VI bought Coherent Inc (2022-07-01) and took its name; today's COHR is II-VI (CIK 820318, the old Coherent was 21510), its history IIVI's",
    "verdict": "cut"
   },
+  "COIN": {
+   "asof": "2011-07-06",
+   "back": "2021-04-14",
+   "dark_days": 3570,
+   "holder": "CONVERTED ORGANICS INC COM STK",
+   "holder_cik": "0001366340",
+   "holder_type": null,
+   "current": "Coinbase Global, Inc. Class A Common Stock",
+   "current_cik": "0001679788",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: CONVERTED ORGANICS INC COM STK before the 3570-day gap, Coinbase Global, Inc. Class A Common Stock after",
+   "verdict": "cut"
+  },
   "CORZ": {
    "asof": "2022-12-30",
    "back": "2024-01-24",
@@ -194,6 +551,18 @@
    "current": "Core Scientific, Inc. Common Stock",
    "current_cik": "0001839341",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "CRTO": {
+   "asof": "2004-02-09",
+   "back": "2013-10-30",
+   "dark_days": 3551,
+   "holder": "CONCERTO SOFTWARE INC",
+   "holder_cik": "0000811640",
+   "holder_type": null,
+   "current": "Criteo S.A. Ordinary Shares",
+   "current_cik": "0001576427",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: CONCERTO SOFTWARE INC before the 3551-day gap, Criteo S.A. Ordinary Shares after",
+   "verdict": "cut"
   },
   "CZR": {
    "asof": "2005-06-13",
@@ -241,6 +610,17 @@
    "current_cik": "0000872912",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "DELL": {
+   "asof": "2013-10-29",
+   "back": "2018-12-28",
+   "dark_days": 1886,
+   "holder": "DELL INC",
+   "holder_cik": "0000826083",
+   "holder_type": null,
+   "current": "Dell Technologies Inc.",
+   "current_cik": "0001571996",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Dell Inc. went private in 2013 (Michael Dell, Silver Lake) and returned as Dell Technologies Inc. in 2018: the same business after an LBO, as HLT / SSNC"
+  },
   "DG": {
    "asof": "2007-07-06",
    "back": "2009-11-13",
@@ -251,6 +631,75 @@
    "current": "Dollar General Corp.",
    "current_cik": "0000029534",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "DMRC": {
+   "asof": "2008-08-13",
+   "back": "2008-10-17",
+   "dark_days": 65,
+   "holder": "DIGIMARC CORP",
+   "holder_cik": "800083",
+   "holder_type": null,
+   "current": "Digimarc Corporation Common Stock",
+   "current_cik": "2119322",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 65 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "DOLE": {
+   "asof": "2013-11-01",
+   "back": "2021-07-30",
+   "dark_days": 2828,
+   "holder": "DOLE FOOD CO INC NEW CMN STK (DE)",
+   "holder_cik": "0000802555",
+   "holder_type": "CS",
+   "current": "Dole plc",
+   "current_cik": "0001857475",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Dole Food Co. went private (2013); Dole plc is Total Produce renamed after it bought Dole Food (2021): the acquirer took the name. owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK).",
+   "verdict": "cut"
+  },
+  "DOW": {
+   "asof": "2017-08-31",
+   "back": "2019-04-02",
+   "dark_days": 579,
+   "holder": "Dow Chemical",
+   "holder_cik": "0000029915",
+   "holder_type": "CS",
+   "current": "Dow Inc.",
+   "current_cik": "0001751788",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): The Dow Chemical Company merged into DowDuPont (2017-09); Dow Inc., the parent of The Dow Chemical Company, was spun off 2019-04: the same materials business"
+  },
+  "DRAM": {
+   "asof": "2017-06-23",
+   "back": "2026-04-02",
+   "dark_days": 3205,
+   "holder": "Dataram Corp",
+   "holder_cik": "0001504698",
+   "holder_type": "CS",
+   "current": "Roundhill Memory ETF",
+   "current_cik": null,
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Dataram Corp before the 3205-day gap, Roundhill Memory ETF after",
+   "verdict": "cut"
+  },
+  "DRS": {
+   "asof": "2008-10-22",
+   "back": "2022-11-29",
+   "dark_days": 5151,
+   "holder": "DRS TECHNOLOGIES INC",
+   "holder_cik": "0000028630",
+   "holder_type": "CS",
+   "current": "Leonardo DRS, Inc. Common Stock",
+   "current_cik": "0001833756",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: KEEP: DRS Technologies was bought by Finmeccanica (Leonardo) in 2008 and the WHOLE business was re-listed as Leonardo DRS in 2022 (the MBLY pattern): identity follows the business, not the CIK"
+  },
+  "DT": {
+   "asof": "2010-06-18",
+   "back": "2019-08-01",
+   "dark_days": 3331,
+   "holder": "DEUTSCHE TELEKOM AG ADS (1ORD)",
+   "holder_cik": "0000946770",
+   "holder_type": "CS",
+   "current": "Dynatrace, Inc.",
+   "current_cik": "0001773383",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: DEUTSCHE TELEKOM AG ADS (1ORD) before the 3331-day gap, Dynatrace, Inc. after",
+   "verdict": "cut"
   },
   "EFOI": {
    "asof": "2011-11-28",
@@ -263,6 +712,17 @@
    "current_cik": "0000924168",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "EFU": {
+   "asof": "2017-09-20",
+   "back": "2017-10-23",
+   "dark_days": 33,
+   "holder": "ProShares Trust UltraShort MSCI EAFE",
+   "holder_cik": "1174610",
+   "holder_type": null,
+   "current": "ProShares Trust UltraShort MSCI EAFE",
+   "current_cik": "1576151",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 33 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "ELOX": {
    "asof": "2023-10-13",
    "back": "2026-06-09",
@@ -274,6 +734,42 @@
    "current_cik": "0001035354",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "ES": {
+   "asof": "2013-05-24",
+   "back": "2015-02-19",
+   "dark_days": 636,
+   "holder": "ENERGYSOLUTIONS INC. COM",
+   "holder_cik": "0001393744",
+   "holder_type": "CS",
+   "current": "Eversource Energy",
+   "current_cik": "0000072741",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ENERGYSOLUTIONS INC. COM before the 636-day gap, Eversource Energy after",
+   "verdict": "cut"
+  },
+  "FBTC": {
+   "asof": "2008-10-21",
+   "back": "2024-01-11",
+   "dark_days": 5560,
+   "holder": "FIRST BANCTRUST CORP.",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Fidelity Wise Origin Bitcoin Fund",
+   "current_cik": "0001852317",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: FIRST BANCTRUST CORP. before the 5560-day gap, Fidelity Wise Origin Bitcoin Fund after",
+   "verdict": "cut"
+  },
+  "FIG": {
+   "asof": "2025-05-23",
+   "back": "2025-07-31",
+   "dark_days": 69,
+   "holder": "Simplify Macro Strategy ETF",
+   "holder_cik": "0001810747",
+   "holder_type": "ETF",
+   "current": "Figma, Inc.",
+   "current_cik": "0001579878",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Simplify Macro Strategy ETF before the 69-day gap, Figma, Inc. after",
+   "verdict": "cut"
+  },
   "FISV": {
    "asof": "2023-06-06",
    "back": "2025-11-11",
@@ -284,6 +780,64 @@
    "current": "Fiserv, Inc. Common Stock",
    "current_cik": "0000798354",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "FMKT": {
+   "asof": "2004-06-30",
+   "back": "2025-06-10",
+   "dark_days": 7650,
+   "holder": "FREEMARKETS INC",
+   "holder_cik": "0000949968",
+   "holder_type": null,
+   "current": "The Free Markets ETF",
+   "current_cik": "0001387131",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: FREEMARKETS INC before, The Free Markets ETF now",
+   "verdict": "cut"
+  },
+  "FOX": {
+   "asof": "2005-03-21",
+   "back": "2013-07-01",
+   "dark_days": 3024,
+   "holder": "FOX ENTERTNMNT GROUP,INC CL A",
+   "holder_cik": "0001068002",
+   "holder_type": "CS",
+   "current": "Fox Corporation Class B Common Stock",
+   "current_cik": "0001754301",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Fox Entertainment Group was absorbed by News Corp (2005); Fox Corporation is the 2019 spin-off from 21st Century Fox: another company under the brand. owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK).",
+   "verdict": "cut"
+  },
+  "FPXE": {
+   "asof": "2019-09-30",
+   "back": "2019-10-23",
+   "dark_days": 23,
+   "holder": "First Trust IPOX Europe Equity Opportunities ETF",
+   "holder_cik": "1383496",
+   "holder_type": null,
+   "current": "First Trust IPOX Europe Equity Opportunities ETF",
+   "current_cik": "1125816",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 23 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "GDX": {
+   "asof": "2004-07-28",
+   "back": "2006-05-22",
+   "dark_days": 663,
+   "holder": "GOLDMAN SACHS STRUCT PRDS BASKET LKD NTS 8/2/04",
+   "holder_cik": "0000886982",
+   "holder_type": null,
+   "current": "VanEck Gold Miners ETF",
+   "current_cik": "0001137360",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: GOLDMAN SACHS STRUCT PRDS BASKET LKD NTS 8/2/04 before the 663-day gap, VanEck Gold Miners ETF after",
+   "verdict": "cut"
+  },
+  "GM": {
+   "asof": "2009-06-01",
+   "back": "2010-11-18",
+   "dark_days": 535,
+   "holder": "GEN MOTORS CORP",
+   "holder_cik": "0000040730",
+   "holder_type": "CS",
+   "current": "General Motors Company Common Stock",
+   "current_cik": "0001467858",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): General Motors: the 2009 Chapter 11 sale moved the business to General Motors Company (IPO 2010-11-18); the same business after a bankruptcy, as HTZ / CHTR (owner policy: identity follows the business)"
   },
   "GNK": {
    "asof": "2014-04-21",
@@ -307,6 +861,18 @@
    "current_cik": "874499",
    "basis": "re-review r2 of #6041 (2026-12-22): out of Chapter 11 in 2021 with new equity: the same company, the HTZ precedent (owner-confirmed keep)"
   },
+  "GRN": {
+   "asof": "2018-04-12",
+   "back": "2019-09-20",
+   "dark_days": 526,
+   "holder": "iPath Global Carbon ETN",
+   "holder_cik": "0000893818",
+   "holder_type": "ETN",
+   "current": "iPath Series B Carbon Exchange-Traded Notes",
+   "current_cik": "0000312070",
+   "basis": "owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK). iPath Global Carbon ETN then iPath Series B Carbon: a new note",
+   "verdict": "cut"
+  },
   "GSAT": {
    "asof": "2012-12-20",
    "back": "2014-04-21",
@@ -318,6 +884,17 @@
    "current_cik": "0001366868",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "HCA": {
+   "asof": "2006-11-17",
+   "back": "2011-03-10",
+   "dark_days": 1574,
+   "holder": "HCA INC",
+   "holder_cik": "0000732872",
+   "holder_type": "CS",
+   "current": "HCA Healthcare, Inc.",
+   "current_cik": "0000860730",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): HCA Inc. LBO 2006, re-IPO 2011 as HCA Holdings (now HCA Healthcare): the same hospital business after an LBO, as HLT"
+  },
   "HHS": {
    "asof": "2020-07-10",
    "back": "2021-12-01",
@@ -328,6 +905,18 @@
    "current": "Harte-Hanks, Inc. Common Stock",
    "current_cik": "0000045919",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "HLN": {
+   "asof": "2007-10-23",
+   "back": "2022-07-22",
+   "dark_days": 5386,
+   "holder": "HILTON HOTELS CORP 8% QUARTERLY INTEREST BDS 8/15/01",
+   "holder_cik": "0000047580",
+   "holder_type": "SP",
+   "current": "Haleon plc American Depositary Shares (Each representing two Ordinary Shares)",
+   "current_cik": "0001900304",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: HILTON HOTELS CORP 8% QUARTERLY INTEREST BDS 8/15/01 before the 5386-day gap, Haleon plc American Depositary Shares (Each representing two Ordinary Shares) after",
+   "verdict": "cut"
   },
   "HLT": {
    "asof": "2007-10-24",
@@ -351,6 +940,54 @@
    "current_cik": "0001657853",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "HYG": {
+   "asof": "2004-05-10",
+   "back": "2007-04-11",
+   "dark_days": 1066,
+   "holder": "CORTS TST STRUCTURED PRDS CP 6% VERIZON MD DBS",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "iShares iBoxx $ High Yield Corporate Bond ETF",
+   "current_cik": "0001100663",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: CORTS TST STRUCTURED PRDS CP 6% VERIZON MD DBS before the 1066-day gap, iShares iBoxx $ High Yield Corporate Bond ETF after",
+   "verdict": "cut"
+  },
+  "HZN": {
+   "asof": "2023-02-07",
+   "back": "2026-11-16",
+   "dark_days": 1377,
+   "holder": "Horizon Global Corporation",
+   "holder_cik": "0001637655",
+   "holder_type": "CS",
+   "current": "Bright Horizon Energy Corporation",
+   "current_cik": "0001130464",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Horizon Global Corporation before the 1377-day gap, Bright Horizon Energy Corporation after",
+   "verdict": "cut"
+  },
+  "IBIT": {
+   "asof": "2023-04-26",
+   "back": "2024-01-11",
+   "dark_days": 260,
+   "holder": "Defiance Daily Short Digitizing the Economy ETF",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "iShares Bitcoin Trust ETF",
+   "current_cik": "0001980994",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Defiance Daily Short Digitizing the Economy ETF before the 260-day gap, iShares Bitcoin Trust ETF after",
+   "verdict": "cut"
+  },
+  "IDEV": {
+   "asof": "2009-03-23",
+   "back": "2017-03-23",
+   "dark_days": 2922,
+   "holder": "INDEVUS PHARMACEUTICALS INC",
+   "holder_cik": "0000854222",
+   "holder_type": "ETF",
+   "current": "iShares Core MSCI International Developed Markets ETF",
+   "current_cik": "0001100663",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: INDEVUS PHARMACEUTICALS INC before the 2922-day gap, iShares Core MSCI International Developed Markets ETF after",
+   "verdict": "cut"
+  },
   "IHS": {
    "asof": "2016-07-12",
    "back": "2021-10-14",
@@ -363,6 +1000,17 @@
    "basis": "re-review r2 of #6041 (2026-12-22): IHS Inc (Englewood, information services) merged into IHS Markit (INFO) in 2016; today's IHS is IHS Towers (Lagos), NYSE since 2021-10: another business sharing the name",
    "verdict": "cut"
   },
+  "IMOS": {
+   "asof": "2011-01-21",
+   "back": "2011-03-02",
+   "dark_days": 40,
+   "holder": "CHIPMOS TECHNOLOGIES BERMUDA LTD",
+   "holder_cik": "1133478",
+   "holder_type": null,
+   "current": "ChipMOS TECHNOLOGIES INC",
+   "current_cik": "1123134",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 40 dark days, ChipMOS TECHNOLOGIES (Bermuda) merged into its Taiwan parent ChipMOS TECHNOLOGIES INC in 2016, the same business re-domiciled: KEEP, as the rule already kept it (continuity is the default)"
+  },
   "INTZ": {
    "asof": "2006-10-11",
    "back": "2020-10-09",
@@ -373,6 +1021,18 @@
    "current": "Intrusion Inc New",
    "current_cik": "0000736012",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
+  },
+  "INVX": {
+   "asof": "2008-08-01",
+   "back": "2024-09-09",
+   "dark_days": 5883,
+   "holder": "INNOVEX INC",
+   "holder_cik": "0000050601",
+   "holder_type": null,
+   "current": "Innovex International, Inc.",
+   "current_cik": "0001042893",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: INNOVEX INC before, Innovex International, Inc. now",
+   "verdict": "cut"
   },
   "IPDN": {
    "asof": "2019-11-26",
@@ -385,6 +1045,53 @@
    "current_cik": "0001546296",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "JEF": {
+   "asof": "2013-02-28",
+   "back": "2018-05-24",
+   "dark_days": 1911,
+   "holder": "JEFFERIES GROUP INC(NEW)",
+   "holder_cik": "0001084580",
+   "holder_type": "CS",
+   "current": "Jefferies Financial Group Inc.",
+   "current_cik": "0000096223",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Jefferies Group was acquired by Leucadia (2013); Leucadia renamed itself Jefferies Financial Group (2018): the acquirer took the name",
+   "verdict": "cut"
+  },
+  "JILL": {
+   "asof": "2006-05-03",
+   "back": "2017-03-09",
+   "dark_days": 3963,
+   "holder": "L. JILL GROUP INC (THE)",
+   "holder_cik": "0000800083",
+   "holder_type": null,
+   "current": "J.Jill, Inc. Common Stock",
+   "current_cik": "0001687932",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): the J.Jill brand: The J. Jill Group (to 2006, then Talbots, then Golden Gate) returned as J.Jill, Inc. (IPO 2017): the same retailer after private ownership, as DG / HLT"
+  },
+  "JONE": {
+   "asof": "2018-11-26",
+   "back": "2026-09-03",
+   "dark_days": 2838,
+   "holder": "Jones Energy, Inc.",
+   "holder_cik": "0001573166",
+   "holder_type": "CS",
+   "current": "Jones Ventures INTL Acquisition1 Corp Class A Ordinary Shares",
+   "current_cik": "0002129056",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Jones Energy, Inc. before, Jones Ventures INTL Acquisition1 Corp Class A Ordinary Shares now",
+   "verdict": "cut"
+  },
+  "JPST": {
+   "asof": "2004-09-09",
+   "back": "2017-05-19",
+   "dark_days": 4635,
+   "holder": "JPS INDUSTRIE INC.",
+   "holder_cik": "0000846615",
+   "holder_type": null,
+   "current": "JPMorgan Ultra-Short Income ETF",
+   "current_cik": "0001485894",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: JPS INDUSTRIE INC. before the 4635-day gap, JPMorgan Ultra-Short Income ETF after",
+   "verdict": "cut"
+  },
   "JRVR": {
    "asof": "2007-12-11",
    "back": "2014-12-12",
@@ -395,6 +1102,18 @@
    "current": "James River Group Holdings, Inc. Common Stock",
    "current_cik": "0001620459",
    "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
+  },
+  "KEYS": {
+   "asof": "2007-10-12",
+   "back": "2014-11-03",
+   "dark_days": 2579,
+   "holder": "KEYSTONE AUTOMOTIVE INDS INC",
+   "holder_cik": "0001012393",
+   "holder_type": null,
+   "current": "Keysight Technologies, Inc.",
+   "current_cik": "0001601046",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: KEYSTONE AUTOMOTIVE INDS INC before the 2579-day gap, Keysight Technologies, Inc. after",
+   "verdict": "cut"
   },
   "KMI": {
    "asof": "2007-05-30",
@@ -418,6 +1137,53 @@
    "current_cik": "0000912766",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "LGCY": {
+   "asof": "2019-06-27",
+   "back": "2024-09-26",
+   "dark_days": 1918,
+   "holder": "Legacy Reserves Inc. Common Stock",
+   "holder_cik": "0001735828",
+   "holder_type": "CS",
+   "current": "Legacy Education Inc.",
+   "current_cik": "0001836754",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Legacy Reserves Inc. Common Stock before, Legacy Education Inc. now",
+   "verdict": "cut"
+  },
+  "LIN": {
+   "asof": "2014-12-19",
+   "back": "2018-10-31",
+   "dark_days": 1412,
+   "holder": "LIN MEDIA LLC CLASS A COM",
+   "holder_cik": "0001575571",
+   "holder_type": "CS",
+   "current": "Linde plc Ordinary Share",
+   "current_cik": "0001707925",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: LIN MEDIA LLC CLASS A COM before the 1412-day gap, Linde plc Ordinary Share after",
+   "verdict": "cut"
+  },
+  "LITE": {
+   "asof": "2003-09-19",
+   "back": "2015-08-04",
+   "dark_days": 4337,
+   "holder": "VLPS LIGHTING SERVICES INTL INC",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Lumentum Holdings Inc. Common Stock",
+   "current_cik": "0001633978",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: VLPS LIGHTING SERVICES INTL INC before the 4337-day gap, Lumentum Holdings Inc. Common Stock after",
+   "verdict": "cut"
+  },
+  "LSBK": {
+   "asof": "2011-08-12",
+   "back": "2011-09-13",
+   "dark_days": 32,
+   "holder": "LAKE SHORE BANCORP INC COM STK",
+   "holder_cik": "1341318",
+   "holder_type": null,
+   "current": "Lake Shore Bancorp, Inc.",
+   "current_cik": "2059653",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 32 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "LTM": {
    "asof": "2020-06-09",
    "back": "2024-07-25",
@@ -429,6 +1195,64 @@
    "current_cik": "0001047716",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "MAIN": {
+   "asof": "2006-06-30",
+   "back": "2007-10-05",
+   "dark_days": 462,
+   "holder": "MAIN STREET RESTAURANT GROUP INC",
+   "holder_cik": "0000847466",
+   "holder_type": null,
+   "current": "Main Street Capital Corporation",
+   "current_cik": "0001396440",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: MAIN STREET RESTAURANT GROUP INC before, Main Street Capital Corporation now",
+   "verdict": "cut"
+  },
+  "MAKO": {
+   "asof": "2013-12-17",
+   "back": "2026-03-30",
+   "dark_days": 4486,
+   "holder": "MAKO SURGICAL CORP COM",
+   "holder_cik": "0001324691",
+   "holder_type": null,
+   "current": "Mako Mining Corp Common Stock",
+   "current_cik": "0001784930",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: MAKO SURGICAL CORP COM before, Mako Mining Corp Common Stock now",
+   "verdict": "cut"
+  },
+  "MAYZ": {
+   "asof": "2024-09-25",
+   "back": "2024-11-05",
+   "dark_days": 41,
+   "holder": "TrueShares Structured Outcome (May) ETF",
+   "holder_cik": "1591505",
+   "holder_type": null,
+   "current": "TrueShares Structured Outcome (May) ETF",
+   "current_cik": "1776878",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 41 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "MBLY": {
+   "asof": "2017-08-31",
+   "back": "2022-10-26",
+   "dark_days": 1882,
+   "holder": "Mobileye N.V.",
+   "holder_cik": "0001607310",
+   "holder_type": "CS",
+   "current": "Mobileye Global Inc. Class A Common Stock",
+   "current_cik": "0001910139",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Mobileye N.V. was acquired by Intel in 2017 and Intel re-listed the same business as Mobileye Global Inc. in 2022"
+  },
+  "MDA": {
+   "asof": "2017-10-09",
+   "back": "2026-03-12",
+   "dark_days": 3076,
+   "holder": "MacDonald, Dettwiler and Assoc",
+   "holder_cik": null,
+   "holder_type": "CS",
+   "current": "MDA Space Ltd.",
+   "current_cik": "0001857047",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: CUT: MacDonald, Dettwiler and Associates (TSX, the vendor holds no CIK) became Maxar in 2017; MDA Space Ltd. is a 2021 Canadian listing of the carved-out space unit under a new CIK",
+   "verdict": "cut"
+  },
   "MEME": {
    "asof": "2023-12-12",
    "back": "2025-10-08",
@@ -439,6 +1263,78 @@
    "current": "Roundhill Meme Stock ETF",
    "current_cik": null,
    "basis": "re-review r2 of #6041 (2026-12-22): the first Roundhill MEME ETF closed; Roundhill Meme Stock ETF is a new fund, inception 2025-10-08: a closed fund's bars are not the new fund's",
+   "verdict": "cut"
+  },
+  "MNST": {
+   "asof": "2008-11-07",
+   "back": "2012-01-09",
+   "dark_days": 1158,
+   "holder": "MONTER WORLDWIDE INC",
+   "holder_cik": "0000895421",
+   "holder_type": null,
+   "current": "Monster Beverage Corporation",
+   "current_cik": "0000865752",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: MONTER WORLDWIDE INC before the 1158-day gap, Monster Beverage Corporation after",
+   "verdict": "cut"
+  },
+  "MPC": {
+   "asof": "2005-01-20",
+   "back": "2011-07-01",
+   "dark_days": 2353,
+   "holder": "(the vendor holds no record of that day)",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "MARATHON PETROLEUM CORPORATION",
+   "current_cik": "0001510295",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: no vendor record before the 2353-day gap, MARATHON PETROLEUM CORPORATION after",
+   "verdict": "cut"
+  },
+  "MRDN": {
+   "asof": "2018-04-30",
+   "back": "2026-03-03",
+   "dark_days": 2864,
+   "holder": "Meridian Waste Solutions, Inc Common Stock",
+   "holder_cik": "0000949721",
+   "holder_type": "CS",
+   "current": "Meridian Holdings Inc. Common Stock",
+   "current_cik": "0001437925",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Meridian Waste Solutions, Inc Common Stock before, Meridian Holdings Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "MRNA": {
+   "asof": "2012-02-01",
+   "back": "2018-12-07",
+   "dark_days": 2501,
+   "holder": "MARINA BIOTECH INC COM STK (DE)",
+   "holder_cik": "0000737207",
+   "holder_type": null,
+   "current": "Moderna, Inc. Common Stock",
+   "current_cik": "0001682852",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: MARINA BIOTECH INC COM STK (DE) before the 2501-day gap, Moderna, Inc. Common Stock after",
+   "verdict": "cut"
+  },
+  "MSI": {
+   "asof": "2008-01-28",
+   "back": "2011-01-04",
+   "dark_days": 1072,
+   "holder": "MOVIE STAR INC",
+   "holder_cik": "0000093631",
+   "holder_type": null,
+   "current": "Motorola Solutions, Inc. New",
+   "current_cik": "0000068505",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: MOVIE STAR INC before the 1072-day gap, Motorola Solutions, Inc. New after",
+   "verdict": "cut"
+  },
+  "MTSI": {
+   "asof": "2009-12-22",
+   "back": "2012-03-15",
+   "dark_days": 814,
+   "holder": "MTS MEDICATION TECHNOLOGIES, INC.",
+   "holder_cik": "0000823560",
+   "holder_type": null,
+   "current": "MACOM Technology Solutions Holdings, Inc",
+   "current_cik": "0001493594",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: MTS MEDICATION TECHNOLOGIES, INC. before the 814-day gap, MACOM Technology Solutions Holdings, Inc after",
    "verdict": "cut"
   },
   "NATR": {
@@ -485,6 +1381,18 @@
    "current_cik": "87050",
    "basis": "re-review r2 of #6041 (2026-12-22): Neonode Inc, off the exchange 2009-2012 and back under its own CIK lineage: the same company; the review read it as a true doubt"
   },
+  "NET": {
+   "asof": "2004-06-30",
+   "back": "2019-09-13",
+   "dark_days": 5553,
+   "holder": "NETWORKS ASSOCIATES INC",
+   "holder_cik": "0000890801",
+   "holder_type": "CS",
+   "current": "Cloudflare, Inc. Class A common stock, par value $0.001 per share",
+   "current_cik": "0001477333",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: NETWORKS ASSOCIATES INC before the 5553-day gap, Cloudflare, Inc. Class A common stock, par value $0.001 per share after",
+   "verdict": "cut"
+  },
   "NLST": {
    "asof": "2018-09-26",
    "back": "2026-12-02",
@@ -496,6 +1404,90 @@
    "current_cik": "0001282631",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "NOW": {
+   "asof": "2011-01-04",
+   "back": "2012-06-29",
+   "dark_days": 542,
+   "holder": "AIG INC NIKKEI 225 INDEX MITTS",
+   "holder_cik": "0000005272",
+   "holder_type": "SP",
+   "current": "SERVICENOW, INC.",
+   "current_cik": "0001373715",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: AIG INC NIKKEI 225 INDEX MITTS before the 542-day gap, SERVICENOW, INC. after",
+   "verdict": "cut"
+  },
+  "NRGD": {
+   "asof": "2024-07-24",
+   "back": "2025-02-20",
+   "dark_days": 211,
+   "holder": "MicroSectors US Big Oil -3x Inverse Leveraged ETN",
+   "holder_cik": "0000927971",
+   "holder_type": "ETN",
+   "current": "MicroSectors U.S. Big Oil -3x Inverse Leveraged ETNs due February 17, 2045",
+   "current_cik": "0000927971",
+   "basis": "owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK). MicroSectors U.S. Big Oil -3x relaunched after 211 dark days",
+   "verdict": "cut"
+  },
+  "NRGU": {
+   "asof": "2024-07-24",
+   "back": "2025-02-20",
+   "dark_days": 211,
+   "holder": "MicroSectors US Big Oil 3x Leveraged ETN",
+   "holder_cik": "0000927971",
+   "holder_type": "ETN",
+   "current": "MicroSectors U.S. Big Oil 3x Leveraged ETNs due February 17, 2045",
+   "current_cik": "0000927971",
+   "basis": "owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK). MicroSectors U.S. Big Oil 3x relaunched after 211 dark days",
+   "verdict": "cut"
+  },
+  "NSTR": {
+   "asof": "2009-06-19",
+   "back": "2026-10-02",
+   "dark_days": 6314,
+   "holder": "NORTHSTAR NEUROSCIENCE INC COM STK",
+   "holder_cik": "0000716054",
+   "holder_type": null,
+   "current": "NorthStar Earth & Space Enterprises, Inc.",
+   "current_cik": "0002080023",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: NORTHSTAR NEUROSCIENCE INC COM STK before, NorthStar Earth & Space Enterprises, Inc. now",
+   "verdict": "cut"
+  },
+  "NU": {
+   "asof": "2015-02-18",
+   "back": "2021-12-09",
+   "dark_days": 2486,
+   "holder": "NORTHEAST UTILITIES",
+   "holder_cik": "0000072741",
+   "holder_type": "CS",
+   "current": "Nu Holdings Ltd.",
+   "current_cik": "0001691493",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: NORTHEAST UTILITIES before the 2486-day gap, Nu Holdings Ltd. after",
+   "verdict": "cut"
+  },
+  "NVD": {
+   "asof": "2009-12-23",
+   "back": "2023-08-23",
+   "dark_days": 4991,
+   "holder": "NOVADEL PHARMA INC",
+   "holder_cik": "0001043873",
+   "holder_type": "CS",
+   "current": "GraniteShares ETF Trust GraniteShares 2x Short NVDA Daily ETF",
+   "current_cik": "0001689873",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: NOVADEL PHARMA INC before the 4991-day gap, GraniteShares ETF Trust GraniteShares 2x Short NVDA Daily ETF after",
+   "verdict": "cut"
+  },
+  "NVT": {
+   "asof": "2008-07-09",
+   "back": "2018-05-01",
+   "dark_days": 3583,
+   "holder": "NAVTEQ CORPORATION",
+   "holder_cik": "0000834208",
+   "holder_type": "CS",
+   "current": "nVent Electric plc Ordinary Shares",
+   "current_cik": "0001720635",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: NAVTEQ CORPORATION before the 3583-day gap, nVent Electric plc Ordinary Shares after",
+   "verdict": "cut"
+  },
   "OBE": {
    "asof": "2020-04-01",
    "back": "2022-01-31",
@@ -506,6 +1498,17 @@
    "current": "Obsidian Energy Ltd.",
    "current_cik": "0001334388",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "OCTZ": {
+   "asof": "2024-07-31",
+   "back": "2024-08-29",
+   "dark_days": 29,
+   "holder": "TrueShares Structured Outcome (October) ETF",
+   "holder_cik": "1591505",
+   "holder_type": null,
+   "current": "TrueShares Structured Outcome (October) ETF",
+   "current_cik": "1776878",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 29 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "ONCY": {
    "asof": "2015-11-04",
@@ -529,6 +1532,108 @@
    "current_cik": "0001456772",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "PATH": {
+   "asof": "2014-02-21",
+   "back": "2021-04-21",
+   "dark_days": 2616,
+   "holder": "NUPATHE INC COM STK",
+   "holder_cik": "0001375200",
+   "holder_type": null,
+   "current": "UiPath, Inc.",
+   "current_cik": "0001734722",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: NUPATHE INC COM STK before the 2616-day gap, UiPath, Inc. after",
+   "verdict": "cut"
+  },
+  "PBF": {
+   "asof": "2008-10-21",
+   "back": "2012-12-13",
+   "dark_days": 1514,
+   "holder": "PIONEER MUNICIPAL AND EQTY INCM TR",
+   "holder_cik": "0001267150",
+   "holder_type": "CS",
+   "current": "PBF ENERGY INC.",
+   "current_cik": "0001534504",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PIONEER MUNICIPAL AND EQTY INCM TR before the 1514-day gap, PBF ENERGY INC. after",
+   "verdict": "cut"
+  },
+  "PBHC": {
+   "asof": "2014-01-30",
+   "back": "2014-04-04",
+   "dark_days": 64,
+   "holder": "PATHFINDER BANCORP INC",
+   "holder_cik": "1046188",
+   "holder_type": null,
+   "current": "Pathfinder Bancorp Inc",
+   "current_cik": "1609065",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 64 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpC": {
+   "asof": "2021-08-13",
+   "back": "2021-09-08",
+   "dark_days": 26,
+   "holder": "Pacific Gas and Electric Company 5% 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 5% 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 26 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpE": {
+   "asof": "2022-09-23",
+   "back": "2022-10-18",
+   "dark_days": 25,
+   "holder": "Pacific Gas and Electric Company 5% Red. 1st Pfd.A",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 5% Red. 1st Pfd.A",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 25 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpG": {
+   "asof": "2026-03-13",
+   "back": "2026-04-06",
+   "dark_days": 24,
+   "holder": "Pacific Gas and Electric Company 4.80% Red. 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 4.80% Red. 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 24 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpH": {
+   "asof": "2022-09-30",
+   "back": "2022-10-27",
+   "dark_days": 27,
+   "holder": "Pacific Gas and Electric Company 4.50% Red. 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 4.50% Red. 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 27 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpI": {
+   "asof": "2026-06-25",
+   "back": "2026-07-20",
+   "dark_days": 25,
+   "holder": "Pacific Gas & Electric Company 4.36% Red 1st Pfd",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas & Electric Company 4.36% Red 1st Pfd",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 25 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PDD": {
+   "asof": "2010-08-20",
+   "back": "2018-07-26",
+   "dark_days": 2897,
+   "holder": "CITIGROUP GLOBAL MARKETS% PRINC PROTECT NTSLKD DJIA",
+   "holder_cik": null,
+   "holder_type": "SP",
+   "current": "PDD Holdings Inc. American Depositary Shares",
+   "current_cik": "0001737806",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: CITIGROUP GLOBAL MARKETS% PRINC PROTECT NTSLKD DJIA before the 2897-day gap, PDD Holdings Inc. American Depositary Shares after",
+   "verdict": "cut"
+  },
   "PFGC": {
    "asof": "2008-05-23",
    "back": "2015-10-01",
@@ -539,6 +1644,29 @@
    "current": "Performance Food Group Company",
    "current_cik": "1618673",
    "basis": "re-review r2 of #6041 (2026-12-22): 2008 Blackstone/Wellspring LBO, 2015 re-IPO: the same business (owner-confirmed keep)"
+  },
+  "PIFI": {
+   "asof": "2021-04-15",
+   "back": "2021-05-11",
+   "dark_days": 26,
+   "holder": "ClearShares Piton Intermediate Fixed Income ETF",
+   "holder_cik": "810972",
+   "holder_type": null,
+   "current": "ClearShares Piton Intermediate Fixed Income ETF",
+   "current_cik": "1539639",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 26 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PL": {
+   "asof": "2015-01-30",
+   "back": "2021-12-08",
+   "dark_days": 2503,
+   "holder": "PROTECTIVE LIFE CORP",
+   "holder_cik": "0000355429",
+   "holder_type": "CS",
+   "current": "Planet Labs PBC",
+   "current_cik": "0001836833",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PROTECTIVE LIFE CORP before the 2503-day gap, Planet Labs PBC after",
+   "verdict": "cut"
   },
   "POCI": {
    "asof": "2005-12-23",
@@ -551,6 +1679,18 @@
    "current_cik": "0000867840",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
+  "PONO": {
+   "asof": "2023-02-03",
+   "back": "2026-05-05",
+   "dark_days": 1187,
+   "holder": "Pono Capital Corp Class A Common Stock",
+   "holder_cik": "0001855631",
+   "holder_type": "CS",
+   "current": "Pono Capital Four, Inc. Class A Ordinary Shares",
+   "current_cik": "0002108164",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Pono Capital Corp Class A Common Stock before, Pono Capital Four, Inc. Class A Ordinary Shares now",
+   "verdict": "cut"
+  },
   "PPC": {
    "asof": "2008-12-01",
    "back": "2009-12-29",
@@ -561,6 +1701,18 @@
    "current": "Pilgrims Pride Corporation",
    "current_cik": "0000802481",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "PR": {
+   "asof": "2006-08-25",
+   "back": "2022-09-02",
+   "dark_days": 5852,
+   "holder": "PRICE COMMUNICATNS CP VTG(COMM",
+   "holder_cik": "0000355787",
+   "holder_type": "CS",
+   "current": "Permian Resources Corporation",
+   "current_cik": "0001658566",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PRICE COMMUNICATNS CP VTG(COMM before the 5852-day gap, Permian Resources Corporation after",
+   "verdict": "cut"
   },
   "PSIX": {
    "asof": "2017-04-18",
@@ -573,6 +1725,65 @@
    "current_cik": "0001137091",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "PULS": {
+   "asof": "2014-10-16",
+   "back": "2018-04-10",
+   "dark_days": 1272,
+   "holder": "PULSE ELECTRONICS CORP COM STK (PA)NEW",
+   "holder_cik": "0000096763",
+   "holder_type": "CS",
+   "current": "PGIM Ultra Short Bond ETF",
+   "current_cik": "0001727074",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PULSE ELECTRONICS CORP COM STK (PA)NEW before the 1272-day gap, PGIM Ultra Short Bond ETF after",
+   "verdict": "cut"
+  },
+  "PVAL": {
+   "asof": "2020-08-14",
+   "back": "2021-05-26",
+   "dark_days": 285,
+   "holder": "Principal Contrarian Value Index ETF",
+   "holder_cik": "0001572661",
+   "holder_type": "ETF",
+   "current": "Putnam Focused Large Cap Value ETF",
+   "current_cik": null,
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Principal Contrarian Value Index ETF before the 285-day gap, Putnam Focused Large Cap Value ETF after",
+   "verdict": "cut"
+  },
+  "Q": {
+   "asof": "2017-11-14",
+   "back": "2025-11-03",
+   "dark_days": 2911,
+   "holder": "Quintiles IMS Holdings, Inc",
+   "holder_cik": "0001478242",
+   "holder_type": "CS",
+   "current": "Qnity Electronics, Inc.",
+   "current_cik": "0002058873",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Quintiles IMS Holdings, Inc before the 2911-day gap, Qnity Electronics, Inc. after",
+   "verdict": "cut"
+  },
+  "QQQ": {
+   "asof": "2004-11-30",
+   "back": "2011-03-23",
+   "dark_days": 2303,
+   "holder": "NASDAQ-100 SHARES",
+   "holder_cik": null,
+   "holder_type": "INDEX",
+   "current": "Invesco QQQ Trust, Series 1",
+   "current_cik": "0001067839",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): the Nasdaq-100 Trust (CIK 1067839) traded as QQQQ from 2004-12-01 to 2011-03-22 and came back as QQQ: the vendor's QQQQ record in the gap carries today's CIK; the 2004 record is of the index (type INDEX, no CIK). The same fund (PowerShares, then Invesco QQQ Trust)"
+  },
+  "QQQM": {
+   "asof": "2012-10-12",
+   "back": "2020-10-13",
+   "dark_days": 2923,
+   "holder": "GLOBAL X NASDAQ 400 MID CAP ETF",
+   "holder_cik": "0001432353",
+   "holder_type": null,
+   "current": "Invesco NASDAQ 100 ETF",
+   "current_cik": "0000914208",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: GLOBAL X NASDAQ 400 MID CAP ETF before the 2923-day gap, Invesco NASDAQ 100 ETF after",
+   "verdict": "cut"
+  },
   "QTI": {
    "asof": "2025-01-27",
    "back": "2026-01-28",
@@ -584,6 +1795,18 @@
    "current_cik": "0001844505",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "RAIN": {
+   "asof": "2024-01-25",
+   "back": "2025-01-02",
+   "dark_days": 342,
+   "holder": "Rain Oncology Inc. Common Stock",
+   "holder_cik": "0001724979",
+   "holder_type": "CS",
+   "current": "Rain Enhancement Technologies Holdco, Inc. Class A Common Stock",
+   "current_cik": "0002028293",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Rain Oncology Inc. Common Stock before, Rain Enhancement Technologies Holdco, Inc. Class A Common Stock now",
+   "verdict": "cut"
+  },
   "REED": {
    "asof": "2023-02-15",
    "back": "2025-12-05",
@@ -594,6 +1817,112 @@
    "current": "Reed's, Inc.",
    "current_cik": "0001140215",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "RJET": {
+   "asof": "2016-03-07",
+   "back": "2025-11-25",
+   "dark_days": 3550,
+   "holder": "REPUBLIC AWYS HLDGS INC",
+   "holder_cik": "0001159154",
+   "holder_type": null,
+   "current": "Republic Airways Holdings Inc. Common Stock",
+   "current_cik": "0000810332",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Republic Airways: Chapter 11 in 2016 (private on emergence), relisted 2025-11 through its merger with Mesa Air Group under the Republic Airways Holdings name, Republic's holders the majority: the same airline (an owner call: listed in the audit)"
+  },
+  "RKT": {
+   "asof": "2015-07-01",
+   "back": "2020-08-06",
+   "dark_days": 1863,
+   "holder": "ROCK-TENN COMPANY CL-A",
+   "holder_cik": "0000230498",
+   "holder_type": "CS",
+   "current": "Rocket Companies, Inc.",
+   "current_cik": "0001805284",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: ROCK-TENN COMPANY CL-A before the 1863-day gap, Rocket Companies, Inc. after",
+   "verdict": "cut"
+  },
+  "RMR": {
+   "asof": "2009-06-17",
+   "back": "2015-12-15",
+   "dark_days": 2372,
+   "holder": "RMR REAL ESTATE FD COMMON SBI",
+   "holder_cik": "0001177131",
+   "holder_type": "CS",
+   "current": "The RMR Group Inc. Class A Common Stock",
+   "current_cik": "0001644378",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: RMR REAL ESTATE FD COMMON SBI before, The RMR Group Inc. Class A Common Stock now",
+   "verdict": "cut"
+  },
+  "ROMA": {
+   "asof": "2013-12-06",
+   "back": "2024-01-09",
+   "dark_days": 3686,
+   "holder": "ROMA FINANCIAL CORPORATION COM STK",
+   "holder_cik": "0001355823",
+   "holder_type": null,
+   "current": "Roma Green Finance Limited Class A Ordinary Shares",
+   "current_cik": "0001945240",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: ROMA FINANCIAL CORPORATION COM STK before, Roma Green Finance Limited Class A Ordinary Shares now",
+   "verdict": "cut"
+  },
+  "RPRX": {
+   "asof": "2018-01-31",
+   "back": "2020-06-16",
+   "dark_days": 867,
+   "holder": "Repros Therapeutics Inc.",
+   "holder_cik": "0000897075",
+   "holder_type": "CS",
+   "current": "Royalty Pharma plc Class A Ordinary Shares",
+   "current_cik": "0001802768",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Repros Therapeutics Inc. before the 867-day gap, Royalty Pharma plc Class A Ordinary Shares after",
+   "verdict": "cut"
+  },
+  "RTX": {
+   "asof": "2008-10-06",
+   "back": "2020-04-03",
+   "dark_days": 4197,
+   "holder": "MERRILL LYNCH ACC RET NTS BEAR MKT NTS LKD RUSSELL 2000 IND",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "RTX Corporation",
+   "current_cik": "0000101829",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: MERRILL LYNCH ACC RET NTS BEAR MKT NTS LKD RUSSELL 2000 IND before the 4197-day gap, RTX Corporation after",
+   "verdict": "cut"
+  },
+  "RUBI": {
+   "asof": "2020-06-30",
+   "back": "2025-08-04",
+   "dark_days": 1861,
+   "holder": "THE RUBICON PROJECT, INC.",
+   "holder_cik": "0001595974",
+   "holder_type": "CS",
+   "current": "Rubico Inc. Common Stock",
+   "current_cik": "0001943421",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: THE RUBICON PROJECT, INC. before, Rubico Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "S": {
+   "asof": "2020-04-01",
+   "back": "2021-06-30",
+   "dark_days": 455,
+   "holder": "Sprint  Corporation",
+   "holder_cik": "0000101830",
+   "holder_type": "CS",
+   "current": "SentinelOne, Inc.",
+   "current_cik": "0001583708",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Sprint  Corporation before the 455-day gap, SentinelOne, Inc. after",
+   "verdict": "cut"
+  },
+  "SAIL": {
+   "asof": "2022-08-15",
+   "back": "2025-02-13",
+   "dark_days": 913,
+   "holder": "SailPoint Technologies Holdings, Inc. Common Stock",
+   "holder_cik": "0001627857",
+   "holder_type": "CS",
+   "current": "SailPoint, Inc. Common Stock",
+   "current_cik": "0002030781",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): SailPoint Technologies: Thoma Bravo took it private 2022, re-IPO 2025 as SailPoint, Inc.: the same business after an LBO"
   },
   "SBB": {
    "asof": "2006-10-03",
@@ -640,6 +1969,30 @@
    "current_cik": "1737706",
    "basis": "re-review r2 of #6041 (2026-12-22): out of Chapter 11 in 2022, relisted on NYSE: the same company, the HTZ precedent (owner-confirmed keep)"
   },
+  "SDS": {
+   "asof": "2005-08-11",
+   "back": "2006-07-13",
+   "dark_days": 336,
+   "holder": "SUNGARD DATA SYSTEMS INC.",
+   "holder_cik": "0000789388",
+   "holder_type": "CS",
+   "current": "ProShares UltraShort S&P500",
+   "current_cik": "0001174610",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: SUNGARD DATA SYSTEMS INC. before the 336-day gap, ProShares UltraShort S&P500 after",
+   "verdict": "cut"
+  },
+  "SE": {
+   "asof": "2017-02-24",
+   "back": "2017-10-20",
+   "dark_days": 238,
+   "holder": "Spectra Energy Corp Wi",
+   "holder_cik": "0001373835",
+   "holder_type": "CS",
+   "current": "Sea Limited American Depositary Shares, each representing one Class A Ordinary Share",
+   "current_cik": "0001703399",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Spectra Energy Corp Wi before the 238-day gap, Sea Limited American Depositary Shares, each representing one Class A Ordinary Share after",
+   "verdict": "cut"
+  },
   "SFD": {
    "asof": "2013-09-26",
    "back": "2025-01-28",
@@ -650,6 +2003,18 @@
    "current": "Smithfield Foods, Inc. Common Stock",
    "current_cik": "0000091388",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "SHOP": {
+   "asof": "2005-08-29",
+   "back": "2015-05-21",
+   "dark_days": 3552,
+   "holder": "SHOPPING.COM LTD",
+   "holder_cik": "0001108482",
+   "holder_type": null,
+   "current": "Shopify Inc. Class A subordinate voting shares",
+   "current_cik": "0001594805",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: SHOPPING.COM LTD before the 3552-day gap, Shopify Inc. Class A subordinate voting shares after",
+   "verdict": "cut"
   },
   "SKIL": {
    "asof": "2010-05-26",
@@ -673,6 +2038,18 @@
    "current_cik": "0001375365",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "SN": {
+   "asof": "2019-02-19",
+   "back": "2023-07-31",
+   "dark_days": 1623,
+   "holder": "Sanchez Energy Corporation",
+   "holder_cik": "0001528837",
+   "holder_type": "CS",
+   "current": "SharkNinja, Inc.",
+   "current_cik": "0001957132",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Sanchez Energy Corporation before the 1623-day gap, SharkNinja, Inc. after",
+   "verdict": "cut"
+  },
   "SNDK": {
    "asof": "2016-05-11",
    "back": "2025-02-24",
@@ -684,6 +2061,54 @@
    "current_cik": "2023554",
    "basis": "re-review r2 of #6041 (2026-12-22): SanDisk Corp, held by WDC as SanDisk LLC from 2016, spun off as Sandisk Corp in 2025: a subsidiary period shaped like an LBO, the softest keep (owner-confirmed keep)"
   },
+  "SNOW": {
+   "asof": "2017-07-31",
+   "back": "2020-09-16",
+   "dark_days": 1143,
+   "holder": "Intrawest Resorts Holdings, Inc.",
+   "holder_cik": null,
+   "holder_type": "CS",
+   "current": "Snowflake Inc.",
+   "current_cik": "0001640147",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Intrawest Resorts Holdings, Inc. before the 1143-day gap, Snowflake Inc. after",
+   "verdict": "cut"
+  },
+  "SONO": {
+   "asof": "2012-03-29",
+   "back": "2018-08-02",
+   "dark_days": 2317,
+   "holder": "SONOSITE INC",
+   "holder_cik": "0001055355",
+   "holder_type": null,
+   "current": "Sonos, Inc. Common Stock",
+   "current_cik": "0001314727",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: SONOSITE INC before, Sonos, Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "SPIR": {
+   "asof": "2013-07-03",
+   "back": "2021-08-17",
+   "dark_days": 2967,
+   "holder": "SPIRE CORP",
+   "holder_cik": "0000731657",
+   "holder_type": null,
+   "current": "Spire Global, Inc.",
+   "current_cik": "0001816017",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: SPIRE CORP before, Spire Global, Inc. now",
+   "verdict": "cut"
+  },
+  "SPOT": {
+   "asof": "2004-08-18",
+   "back": "2018-04-03",
+   "dark_days": 4976,
+   "holder": "PANAMSAT CORP",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Spotify Technology S.A.",
+   "current_cik": "0001639920",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PANAMSAT CORP before the 4976-day gap, Spotify Technology S.A. after",
+   "verdict": "cut"
+  },
   "SSNC": {
    "asof": "2005-11-23",
    "back": "2010-03-31",
@@ -694,6 +2119,18 @@
    "current": "SS&C Technologies Inc",
    "current_cik": "0001402436",
    "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
+  },
+  "STEM": {
+   "asof": "2016-11-28",
+   "back": "2021-04-29",
+   "dark_days": 1612,
+   "holder": "StemCells Inc.",
+   "holder_cik": "0000883975",
+   "holder_type": "CS",
+   "current": "STEM INC",
+   "current_cik": "0001758766",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: StemCells Inc. before, STEM INC now",
+   "verdict": "cut"
   },
   "SUN": {
    "asof": "2012-10-04",
@@ -707,6 +2144,53 @@
    "basis": "re-review r2 of #6041 (2026-12-22): ETP acquired Sunoco Inc in 2012; today's SUN is the former Susser Petroleum Partners (SUSP), which took the name and ticker 2014-10-27: another issuer",
    "verdict": "cut"
   },
+  "TBLU": {
+   "asof": "2020-08-20",
+   "back": "2024-09-30",
+   "dark_days": 1502,
+   "holder": "Tortoise Global Water ESG Fund",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "Tortoise Global Water ETF",
+   "current_cik": null,
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Tortoise Global Water ESG Fund traded as EBLU (Ecofin Global Water ESG Fund, the same FIGI BBG00FYJCH33 as the 2020 TBLU record) from 2020-08 to 2024-09, then back as TBLU (Tortoise Global Water ETF): the same fund through a sponsor rebrand round trip"
+  },
+  "TEAM": {
+   "asof": "2010-12-13",
+   "back": "2015-12-10",
+   "dark_days": 1823,
+   "holder": "TECHTEAM GLOBAL INC  1",
+   "holder_cik": "0000805054",
+   "holder_type": null,
+   "current": "Atlassian Corporation Class A Common Stock",
+   "current_cik": "0001650372",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: TECHTEAM GLOBAL INC  1 before the 1823-day gap, Atlassian Corporation Class A Common Stock after",
+   "verdict": "cut"
+  },
+  "TEM": {
+   "asof": "2006-07-28",
+   "back": "2024-06-14",
+   "dark_days": 6531,
+   "holder": "TELEFONICA MOVILES ADS (1ORD)",
+   "holder_cik": null,
+   "holder_type": "CS",
+   "current": "Tempus AI, Inc. Class A Common Stock",
+   "current_cik": "0001717115",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: TELEFONICA MOVILES ADS (1ORD) before the 6531-day gap, Tempus AI, Inc. Class A Common Stock after",
+   "verdict": "cut"
+  },
+  "TFC": {
+   "asof": "2011-09-30",
+   "back": "2019-12-09",
+   "dark_days": 2992,
+   "holder": "SHELTON GTR CHINA FD SH BEN INT (MA)",
+   "holder_cik": "0000836267",
+   "holder_type": "CS",
+   "current": "Truist Financial Corporation",
+   "current_cik": "0000092230",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: SHELTON GTR CHINA FD SH BEN INT (MA) before the 2992-day gap, Truist Financial Corporation after",
+   "verdict": "cut"
+  },
   "TGEN": {
    "asof": "2020-06-18",
    "back": "2025-05-06",
@@ -717,6 +2201,18 @@
    "current": "Tecogen Inc.",
    "current_cik": "0001537435",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "TKO": {
+   "asof": "2009-11-12",
+   "back": "2023-09-12",
+   "dark_days": 5052,
+   "holder": "TELKONET INC",
+   "holder_cik": "0001094084",
+   "holder_type": "CS",
+   "current": "TKO Group Holdings, Inc.",
+   "current_cik": "0001973266",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: TELKONET INC before the 5052-day gap, TKO Group Holdings, Inc. after",
+   "verdict": "cut"
   },
   "TLF": {
    "asof": "2020-08-12",
@@ -740,6 +2236,76 @@
    "current_cik": "0001622536",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "TPR": {
+   "asof": "2005-07-25",
+   "back": "2017-10-31",
+   "dark_days": 4481,
+   "holder": "TRANSPRO,INC.",
+   "holder_cik": "0000948844",
+   "holder_type": null,
+   "current": "Tapestry, Inc. Common Stock",
+   "current_cik": "0001116132",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: TRANSPRO,INC. before the 4481-day gap, Tapestry, Inc. Common Stock after",
+   "verdict": "cut"
+  },
+  "TRMD": {
+   "asof": "2013-07-19",
+   "back": "2018-02-23",
+   "dark_days": 1680,
+   "holder": "TORM A/S AMERICAN DEPOSITARY SHARES",
+   "holder_cik": "0001562050",
+   "holder_type": null,
+   "current": "TORM plc Class A Common Stock",
+   "current_cik": "0001655891",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): TORM A/S ADS, then TORM plc (2017 redomicile and share exchange): the same shipping company"
+  },
+  "TRU": {
+   "asof": "2013-01-29",
+   "back": "2015-06-25",
+   "dark_days": 877,
+   "holder": "TORCH ENERGY ROYALTY TRUST",
+   "holder_cik": "0000912030",
+   "holder_type": "CS",
+   "current": "TransUnion",
+   "current_cik": "0001552033",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: TORCH ENERGY ROYALTY TRUST before the 877-day gap, TransUnion after",
+   "verdict": "cut"
+  },
+  "TT": {
+   "asof": "2008-06-05",
+   "back": "2020-03-02",
+   "dark_days": 4288,
+   "holder": "TRANE INC",
+   "holder_cik": "0000836102",
+   "holder_type": "CS",
+   "current": "Trane Technologies plc",
+   "current_cik": "0001466258",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Trane Inc. was acquired by Ingersoll Rand (2008); Ingersoll Rand renamed itself Trane Technologies (2020): the acquirer took the name",
+   "verdict": "cut"
+  },
+  "UJB": {
+   "asof": "2018-11-09",
+   "back": "2018-12-06",
+   "dark_days": 27,
+   "holder": "ProShares Ultra High Yield",
+   "holder_cik": "1174610",
+   "holder_type": null,
+   "current": "ProShares Ultra High Yield",
+   "current_cik": "1576151",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 27 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "V": {
+   "asof": "2006-08-03",
+   "back": "2008-03-19",
+   "dark_days": 594,
+   "holder": "VIVENDI ADS (REPTG 1 ORD  SH)",
+   "holder_cik": "0001127055",
+   "holder_type": "CS",
+   "current": "VISA Inc.",
+   "current_cik": "0001403161",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: VIVENDI ADS (REPTG 1 ORD  SH) before the 594-day gap, VISA Inc. after",
+   "verdict": "cut"
+  },
   "VAL": {
    "asof": "2020-08-17",
    "back": "2021-05-03",
@@ -762,6 +2328,78 @@
    "current_cik": "0001111335",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "VEA": {
+   "asof": "2003-11-14",
+   "back": "2007-07-26",
+   "dark_days": 1350,
+   "holder": "(the vendor holds no record of that day)",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Vanguard FTSE Developed Markets ETF",
+   "current_cik": "0000923202",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: no vendor record before the 1350-day gap, Vanguard FTSE Developed Markets ETF after",
+   "verdict": "cut"
+  },
+  "VG": {
+   "asof": "2022-07-20",
+   "back": "2025-01-24",
+   "dark_days": 919,
+   "holder": "Vonage Holdings Corporation",
+   "holder_cik": "0001272830",
+   "holder_type": "CS",
+   "current": "Venture Global, Inc.",
+   "current_cik": "0002007855",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Vonage Holdings Corporation before the 919-day gap, Venture Global, Inc. after",
+   "verdict": "cut"
+  },
+  "VIA": {
+   "asof": "2024-06-13",
+   "back": "2025-09-12",
+   "dark_days": 456,
+   "holder": "Via Renewables, Inc. Class A Common Stock",
+   "holder_cik": "0001606268",
+   "holder_type": "CS",
+   "current": "Via Transportation, Inc.",
+   "current_cik": "0001603015",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: Via Renewables, Inc. Class A Common Stock before, Via Transportation, Inc. now",
+   "verdict": "cut"
+  },
+  "VIG": {
+   "asof": "2005-08-25",
+   "back": "2006-04-27",
+   "dark_days": 245,
+   "holder": "VAN KAMP CAP INVT GRD MNITST",
+   "holder_cik": "0000849135",
+   "holder_type": "CS",
+   "current": "Vanguard Dividend Appreciation ETF",
+   "current_cik": "0000734383",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: VAN KAMP CAP INVT GRD MNITST before the 245-day gap, Vanguard Dividend Appreciation ETF after",
+   "verdict": "cut"
+  },
+  "VITL": {
+   "asof": "2008-10-29",
+   "back": "2020-07-31",
+   "dark_days": 4293,
+   "holder": "VITAL SIGNS INC",
+   "holder_cik": "0000865846",
+   "holder_type": null,
+   "current": "Vital Farms, Inc. Common Stock",
+   "current_cik": "0001579733",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: VITAL SIGNS INC before, Vital Farms, Inc. Common Stock now",
+   "verdict": "cut"
+  },
+  "VSNT": {
+   "asof": "2012-12-20",
+   "back": "2026-01-05",
+   "dark_days": 4764,
+   "holder": "VERSANT CORP NEW",
+   "holder_cik": "0000865917",
+   "holder_type": null,
+   "current": "Versant Media Group, Inc. Class A Common Stock",
+   "current_cik": "0002067876",
+   "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: VERSANT CORP NEW before, Versant Media Group, Inc. Class A Common Stock now",
+   "verdict": "cut"
+  },
   "VXX": {
    "asof": "2019-01-29",
    "back": "2019-05-02",
@@ -771,8 +2409,31 @@
    "holder_type": "ETN",
    "current": "iPath Series B S&P 500 VIX Short-Term Futures ETN",
    "current_cik": "312070",
-   "basis": "re-review r2 of #6041 (2026-12-22): the original VXX note matured 2019-01-30; the Series B note is another security with its own price series",
+   "basis": "re-review r2 of #6041 (2026-12-22): the original VXX note matured 2019-01-30; the Series B note is another security with its own price series. owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK).",
    "verdict": "cut"
+  },
+  "VYM": {
+   "asof": "2006-02-24",
+   "back": "2006-11-16",
+   "dark_days": 265,
+   "holder": "DEL MINN MUNI FD III",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Vanguard High Dividend Yield ETF",
+   "current_cik": "0001004655",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: DEL MINN MUNI FD III before the 265-day gap, Vanguard High Dividend Yield ETF after",
+   "verdict": "cut"
+  },
+  "WABF": {
+   "asof": "2024-05-03",
+   "back": "2024-06-03",
+   "dark_days": 31,
+   "holder": "Western Asset Bond ETF",
+   "holder_cik": "1551895",
+   "holder_type": null,
+   "current": "Western Asset Bond ETF",
+   "current_cik": "1655589",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 31 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "WMG": {
    "asof": "2011-07-19",
@@ -784,6 +2445,18 @@
    "current": "Warner Music Group Corp. Class A Common Stock",
    "current_cik": "1319161",
    "basis": "re-review r2 of #6041 (2026-12-22): 2011 Access Industries LBO, 2020 re-IPO: the same business (owner-confirmed keep)"
+  },
+  "WOLF": {
+   "asof": "2012-05-04",
+   "back": "2021-10-04",
+   "dark_days": 3440,
+   "holder": "GREAT WOLF RESORTS, INC.",
+   "holder_cik": "0001294538",
+   "holder_type": null,
+   "current": "Wolfspeed, Inc.",
+   "current_cik": "0000895419",
+   "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: GREAT WOLF RESORTS, INC. before the 3440-day gap, Wolfspeed, Inc. after",
+   "verdict": "cut"
   },
   "WORX": {
    "asof": "2026-04-13",

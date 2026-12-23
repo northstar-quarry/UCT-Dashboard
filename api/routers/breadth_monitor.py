@@ -1721,6 +1721,16 @@ def sample_live_for_scheduler() -> dict:
 INTRADAY_READ_MEMO_S = 20
 
 
+def _published_today(session_date: str) -> dict:
+    """What the Morning Wire of `session_date` published ({"uct_exposure": n}), or {}. Never raises: a wire that
+    cannot be read leaves the stored rating carried, as before."""
+    try:
+        from api.services import breadth_eod_extras
+        return breadth_eod_extras.wire_regime(session_date)
+    except Exception:                                     # noqa: BLE001 — see docstring
+        return {}
+
+
 def _live_payload(force: bool, persist: bool) -> dict:
     from api.services import breadth_live as live
 
@@ -1733,7 +1743,11 @@ def _live_payload(force: bool, persist: bool) -> dict:
 
     recent = svc.get_history(11)
     latest = recent[0] if recent else {}
-    carried = {k: latest[k] for k in live.NOT_LIVE if latest.get(k) is not None}
+    # The Morning Wire publishes the session's exposure rating before the open, so from then on it is TODAY'S value and
+    # not a carried one. On 2026-12-23 the live row showed the day before's 90 all day while that morning's wire said 5.
+    # `wire_regime` answers only for the wire of the date asked; with none yet, the last stored rating stays carried.
+    published = _published_today(payload["session_date"])
+    carried = {k: latest[k] for k in live.NOT_LIVE if latest.get(k) is not None and k not in published}
     payload["carried"] = carried
     payload["carried_from"] = latest.get("date")
 
@@ -1745,7 +1759,7 @@ def _live_payload(force: bool, persist: bool) -> dict:
 
     # The row a surface renders: live metrics + carried fields, run through the
     # same derivation every stored row gets.
-    payload["row"] = svc.derive_live_row({**carried, **payload["metrics"],
+    payload["row"] = svc.derive_live_row({**carried, **published, **payload["metrics"],
                                           "date": payload["session_date"]}, recent)
 
     # Record the session's shape HERE rather than inside compute_live, because

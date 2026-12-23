@@ -1,6 +1,6 @@
 // How a board asks for its screens: the ones asked in the same moment (the page opening, the 15 second
 // refresh) go out as ONE request, and two widgets on the same screen share one answer. One screen on
-// its own is the plain scan the page has always sent.
+// its own is the plain scan the page has always sent. The questions about a list go the same way (analysis/askAbout.js).
 import { askScan } from '../hooks/useScreenerScan'
 
 // The server's own limit (query.SCAN_BATCH_MAX); tests/test_screener_scan_batch.py holds the two together.
@@ -24,14 +24,14 @@ export function createScanBatcher({ one = askScan, many = askTogether, max = BAT
   let waiting = new Map() // spec, as text -> { spec, asks: [{ resolve, reject }] }
   const settle = (group, how, value) => group.asks.forEach(a => a[how](value))
   const send = async groups => {
-    if (groups.length === 1) {
+    if (one && groups.length === 1) {
       try { settle(groups[0], 'resolve', await one(groups[0].spec)) } catch (e) { settle(groups[0], 'reject', e) }
       return
     }
     try {
       const scans = await many(groups.map(g => g.spec))
-      // "scan failed" is the server's word for its own fault; anything else is about that one screen.
-      groups.forEach((g, i) => (scans[i]?.error ? settle(g, 'reject', failure(scans[i].error === 'scan failed' ? 500 : 400, scans[i].error)) : settle(g, 'resolve', scans[i])))
+      // "… failed" is the server's word for its own fault; anything else is about that one screen.
+      groups.forEach((g, i) => (scans[i]?.error ? settle(g, 'reject', failure(/ failed$/.test(scans[i].error) ? 500 : 400, scans[i].error)) : settle(g, 'resolve', scans[i])))
     } catch (e) { groups.forEach(g => settle(g, 'reject', e)) }
   }
   const flush = () => {

@@ -53,3 +53,45 @@ it('a read-only bus reads what the real one holds and changes nothing on it', ()
   bus.use('b')
   expect(quiet.lead('A')).toBe('b')
 })
+
+// ── only part of a list on show ──
+const tech = { text: 'Technology', filters: [{ key: 'sector' }], mark: ['Technology'] }, high = { text: 'RS 90 and up', filters: [{ key: 'rs_rank' }], mark: [90, 99] }
+it('each widget has one part of a list; another press there takes its place, and a press without one ends it', () => {
+  const bus = two(), heard = vi.fn()
+  bus.show('a', 'w-1', tech); bus.show('a', 'w-2', high)
+  expect(bus.parts('a')).toEqual([{ ...tech, by: 'w-1' }, { ...high, by: 'w-2' }])
+  bus.show('a', 'w-1', high)
+  expect(bus.parts('a').map(p => [p.by, p.text])).toEqual([['w-2', high.text], ['w-1', high.text]])
+  expect(bus.parts('b')).toEqual([])
+  bus.show('a', 'w-1')
+  expect(bus.parts('a').map(p => p.by)).toEqual(['w-2'])
+  bus.subscribe(heard)
+  bus.show('a')
+  expect([bus.parts('a').length, heard.mock.calls.length]).toEqual([0, 1])
+  bus.show('a') // nothing was left out: nobody is told
+  expect(heard).toHaveBeenCalledTimes(1)
+})
+it('the parts of a list are the same array until one changes, and a new one when it does', () => {
+  const bus = two()
+  expect(bus.parts('a')).toBe(bus.parts('b'))
+  bus.show('a', 'w-1', tech)
+  const was = bus.parts('a')
+  bus.say('a', { color: 'A', name: 'renamed' })
+  expect(bus.parts('a')).toBe(was)
+  bus.show('a', 'w-2', high)
+  expect(bus.parts('a')).not.toBe(was)
+})
+it('a part goes with the widget it was pressed in', () => {
+  const bus = two()
+  bus.show('a', 'w-1', tech); bus.show('a', 'w-2', high); bus.show('b', 'w-1', tech)
+  bus.arrange(['a', 'b', 'c'], ['A']) // a board that names no widgets takes nothing away
+  expect(bus.parts('a')).toHaveLength(2)
+  bus.arrange(['a', 'b', 'c'], ['A'], ['a', 'b', 'c', 'w-2'])
+  expect([bus.parts('a').map(p => p.by), bus.parts('b')]).toEqual([['w-2'], []])
+})
+it('a second drawing of a widget reads the parts and shows none', () => {
+  const bus = two(), copy = readOnlyBus(bus)
+  bus.show('a', 'w-1', tech)
+  copy.show('a')
+  expect(copy.parts('a')).toHaveLength(1)
+})

@@ -177,4 +177,12 @@ describe('TABLE', () => {
     await waitFor(() => expect(screen.getByTestId('grid').dataset.syms).toBe('NVDA,AMD'))
     expect(screen.queryByTestId('terminal-table-drop-rules')).toBeNull()
   })
+
+  it('"Test it" takes the place of the rows and gives them back', async () => {
+    show(); await screen.findByTestId('grid')
+    fireEvent.click(screen.getByTestId('terminal-table-test-it'))
+    expect(screen.queryByTestId('grid')).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the table' }))
+    expect(await screen.findByTestId('grid')).toBeTruthy()
+  })
 })

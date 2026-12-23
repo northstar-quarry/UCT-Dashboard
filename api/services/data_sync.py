@@ -701,6 +701,24 @@ def in_quiet_window(now: Optional[_dt.datetime] = None) -> bool:
     return minute >= 20 * 60 + 15 or minute < 3 * 60 + 45
 
 
+#: ⛔ THE WEB POD FOLDS THE DAILY BASE AT NIGHT (2026-12-23). The base is 7.5 GB: about 20 minutes to unpack and as long
+#: again to merge. A deploy replaces the pod sooner than that, so on 2026-12-23 web started the same base 11 times between
+#: 05:55 and 14:42 ET and finished none of them, reading, unpacking and write-locking bars.db all session. The deltas had
+#: kept the store current throughout: each carries every bar of the last 7 days (intraday), 10 (daily) and 45 (weekly and
+#: up). A store that took a delta this recently lacks nothing recent; the base only adds repairs to older history.
+BASE_WAIT_MAX_DELTA_AGE_S = 5 * 86400
+
+
+def base_can_wait(now: Optional[_dt.datetime] = None) -> bool:
+    """True when the daily base should wait for the quiet window: it is not that window now, and a delta built within
+    BASE_WAIT_MAX_DELTA_AGE_S is already in the local store. No delta on record, or an old one: it cannot wait."""
+    at = now or _dt.datetime.now(_dt.timezone.utc)
+    if in_quiet_window(at):
+        return False
+    applied = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or ""
+    return applied.isdigit() and at.timestamp() - int(applied) < BASE_WAIT_MAX_DELTA_AGE_S
+
+
 def _log_once(key: str, msg: str) -> None:
     if key not in _adopt_logged:
         _adopt_logged.add(key)
@@ -2706,12 +2724,15 @@ def apply_delta(ts: str) -> bool:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def sync_with_deltas() -> Optional[str]:
+def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
     """Base + delta pull. Cold start installs the latest full base; thereafter
     folds the daily base in (newer-wins, cheap) and applies every delta newer
     than both the base and the last-applied delta, in ascending ts order.
     Returns the newest ts applied, or None. Order-independent + idempotent by
-    construction (the merge is newer-wins per (ticker,tf,ts))."""
+    construction (the merge is newer-wins per (ticker,tf,ts)).
+
+    `base_waits` (the web pod's loop): a new base waits for the quiet window while the
+    deltas keep the store current (`base_can_wait`); the deltas are applied as ever."""
     if _adoption_active.is_set():        # adopt_clustered_store owns bars.db right now
         return None
     newest = None
@@ -2722,8 +2743,12 @@ def sync_with_deltas() -> Optional[str]:
             newest = base_ts
     elif base_ts:
         local = get_local_sync_state()
-        if local["snapshot_ts"] != base_ts and merge_snapshot(base_ts):
-            newest = base_ts
+        if local["snapshot_ts"] != base_ts:
+            if base_waits and base_can_wait():
+                _log_once(f"base-waits-{base_ts}", f"[data_sync] base {base_ts} waits for the quiet window (20:15 ET); "
+                                                   "the deltas keep this store current")
+            elif merge_snapshot(base_ts):
+                newest = base_ts
 
     last_delta = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or "0"
     floor = max(int(base_ts) if base_ts and base_ts.isdigit() else 0,

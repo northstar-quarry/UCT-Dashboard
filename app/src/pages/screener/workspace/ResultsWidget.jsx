@@ -28,7 +28,7 @@ import { cleanBag } from './boardModel'
 import ControlMenus from './ControlMenus'
 import useActs from './useActs'
 import { createWidgetHome, keptIn } from './widgetHome'
-import { WAITING, useBus, useScreenerBoard } from './screenBus'
+import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
@@ -36,6 +36,8 @@ import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
 import useOpenSettings from './useOpenSettings'
+import { NoneLeft, PartsLine } from './ListParts'
+import { rulesOf } from './analysis/asks'
 import AsOfPicker from '../../charts/widgets/AsOfPicker'
 import { useAsOfInfo } from '../../charts/widgets/scanLibrary'
 import WidgetSettings from './WidgetSettings'
@@ -51,7 +53,7 @@ const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 const keptKey = opts => JSON.stringify(keptIn(cleanBag(opts)))
 
 export default function ResultsWidget({ id, color, opts = null, onOptsChange }) {
-  const { visitFor } = useScreenerBoard()
+  const { bus, visitFor } = useScreenerBoard()
   const [mine, setMine] = useState(() => ({ key: keptKey(opts), n: 0 }))
   const key = keptKey(opts)
   if (key !== mine.key) setMine({ key, n: mine.n + 1 })
@@ -63,13 +65,14 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
     setMine(m => ({ key: keptKey(next), n: m.n }))
     latest.current.onOptsChange?.(next)
   }, [])
+  useEffect(() => { if (mine.n) bus.show(id) }, [bus, id, mine.n]) // another screen: no part of the last one
   const settings = <WidgetSettings type={RESULTS} title="Results" opts={opts} onOptsChange={next => onOptsChange?.(cleanBag(next) || {})} list />
   if (visitFor?.(id) === WAITING) return <div className={css.results} style={lookStyle(opts?.settings)}>{settings}<div className={css.body}><ListSkeleton /></div></div>
   return <>{settings}<OpenScreen key={mine.n} id={id} color={color} opts={opts || {}} setOpts={setOpts} /></>
 }
 
 function OpenScreen({ id, color, opts, setOpts }) {
-  const { bus, ask, places, copy, visitFor, onKept } = useScreenerBoard()
+  const { bus, ask, places, wanted, copy, visitFor, onKept } = useScreenerBoard()
   const [home] = useState(() => createWidgetHome({ opts, ask, visit: visitFor?.(id) || null, keep: next => { setOpts(next); onKept?.(id) } }))
   const lead = useBus(bus, b => b.lead(color) === id)
   const drives = useBus(bus, b => b.drives(id))
@@ -77,17 +80,32 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const { groupSyms, setGroupSym, activeWatchlistRef } = useWorkspace()
   const past = opts.asOf || null // the past day this list is on
   const linked = groupSyms?.[color] || null
+  // The only stocks on show: as pressed in the charts of this list, and what the list was made with ("UCT 50, but only
+  // tech"), which is one of its own options and so is there on the next visit too.
+  const shown = useBus(bus, b => b.parts(id))
+  const ownKey = opts.part ? JSON.stringify(opts.part) : ''
+  const own = useMemo(() => readPart(ownKey), [ownKey])
+  const parts = useMemo(() => {
+    const pressed = shown.filter(p => p.by !== id)
+    return own ? [{ ...own, by: id }, ...pressed] : pressed.length === shown.length ? shown : pressed
+  }, [shown, own, id])
+  useEffect(() => { // the widgets beside the list read it off the bus
+    if (JSON.stringify(shown.find(p => p.by === id)?.filters) !== JSON.stringify(own?.filters)) bus.show(id, id, own)
+  }, [bus, id, shown, own])
 
   // A stock picked here (a click, an arrow key) goes on the colour in the same task as the press, so a
   // chart beside it switches at once; picking makes this the list its colour follows.
   const following = useRef(false)
-  const onMove = useCallback(row => {
+  const picked = useRef(null) // the list a stock was last picked from
+  const onMove = useCallback((row, key) => {
     if (following.current) return
+    picked.current = key
     bus.use(id)
     setGroupSym(color, row.ticker)
   }, [bus, id, color, setGroupSym])
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
-  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols })
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
+    only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
   const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
@@ -96,16 +114,27 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const ticker = selected?.ticker || null
   // Drawn again (another board, a window of its own, its settings), the list goes back to the stock it stood on.
   const stood = useRef(places?.get(id))
+  // The same when part of it is shown, or all of it again: the stock is kept if it is still there.
+  const partsKey = JSON.stringify(parts.map(p => p.filters)), partsWere = useRef(partsKey)
+  useEffect(() => {
+    if (partsWere.current === partsKey) return
+    partsWere.current = partsKey
+    stood.current = places?.get(id)
+  }, [partsKey, places, id])
   useEffect(() => {
     if (!ticker || pending) return
-    const was = stood.current
+    // Clicked before this ran, a moment after the rows were drawn: the click is what counts.
+    // Only this once: the same screen opened again starts like any other.
+    const chose = picked.current === rowsKey
+    picked.current = null
+    const was = chose ? null : stood.current
     stood.current = null
     const i = was ? listRows.findIndex(r => r.ticker === was) : -1
     if (i > 0) { following.current = true; sel.select(i); following.current = false }
     else places?.set(id, ticker)
     if (!lead || announced.current === rowsKey) return
     announced.current = rowsKey
-    if (past) return // today's first stock is not on the list being shown
+    if (past || chose) return // today's first stock is not on the list being shown
     setGroupSym(color, i > 0 ? was : ticker)
   }, [lead, ticker, pending, rowsKey, color, setGroupSym]) // eslint-disable-line react-hooks/exhaustive-deps -- `listRows` and `sel` are the ones of this answer
   // The colour moved to a stock this list holds (typed on the chart, picked in another list): it is
@@ -124,20 +153,28 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const [pastCount, setPastCount] = useState(null)
   const countPast = useCallback((shown, total) => setPastCount(shown == null ? null : total ?? shown), [])
   const setDay = day => setOpts({ asOf: day || undefined })
+  const showAll = () => { bus.show(id); if (opts.part) setOpts({ part: undefined }) }
+  const drop = p => (p.by === id ? setOpts({ part: undefined }) : bus.show(id, p.by))
   const acts = useActs({
-    chooseScreen: (spec, item) => { bus.use(id); if (past) setDay(null); x.chooseScreen(spec, item) },
+    chooseScreen: (spec, item) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item) },
+    day: setDay, // null: today
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
     // For the Create box: the open screen as it is asked of the server, and a plan put into this list. `add`: columns
     // put in front of the ones shown, where they are seen in a narrow list too. A `spec` without an `item` is a change
-    // to the open screen, not another one.
-    specNow: () => [s.baseSpec, x.tableKeys || s.columns],
-    place: ({ spec = null, item = null, columns = null, add = null }) => {
+    // to the open screen, not another one. `part`: the only stocks of it to show (createPlan.js partOf). `rows`: how they
+    // are drawn. `day`: the past day it is shown on (null: today); another screen opens on today unless it says one.
+    specNow: () => [s.baseSpec, x.tableKeys || s.columns, own],
+    place: ({ spec = null, item = null, columns = null, add = null, part = null, rows = null, day }) => {
       bus.use(id)
       const shown = x.tableKeys || cleanColumns(s.columns) || cleanColumns(opts.cols) || columnsForScreen(s.baseSpec, x.meta)
-      const cols = add ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
-      if (cols) setOpts({ rows: 'table', cols })
-      if (!spec) { ed.setColumns(cols); return }
+      const cols = add?.length ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
+      const drawn = rows === 'list' ? 'line' : rows || (cols && 'table')
+      if (drawn) setOpts({ rows: drawn, ...(cols ? { cols } : {}) })
+      if (day !== undefined || item || part) setDay(day) // a part is of today's list
+      if (!spec) { if (cols) ed.setColumns(cols); return }
+      showAll()
+      if (part) setOpts({ part })
       const whole = cols || (!item && s.columns) ? { ...spec, columns: cols || s.columns } : spec
       if (item) x.chooseScreen(whole, { ...item, spec: whole })
       else ed.applySpec(whole)
@@ -152,10 +189,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, today: () => setDay(null),
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
       rows: x.rows, total: x.total, current, edited: x.isEdited, filters: s.filters, loading: x.isLoading,
+      spec: x.landed ? s.baseSpec : null, // the list as it is asked for, for the widgets that draw it
     })
   })
   useEffect(() => () => bus.drop(id), [bus, id])
@@ -163,15 +201,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const row = useUctHeaderSlotAlways('screenResults')
   const openSettings = useOpenSettings()
   const count = past ? pastCount : pending ? null : x.shownTotal
+  const narrowed = !past && parts.length > 0
+  const whole = narrowed ? x.listed?.whole ?? null : count
+  const rules = narrowed ? rulesOf(parts, s) : null
   const head = (
     <div className={css.head} style={inkStyle(opts.settings)}>
       <ScreenMenu landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
-        count={count} countPending={!past && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
+        count={whole} countPending={!past && whole == null && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
         onApply={acts.chooseScreen}
         onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
         onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
         onRename={current?.kind === 'saved' ? x.rename : null}
-        onNewScreen={() => { ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
+        onNewScreen={() => { showAll(); ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
         myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
     </div>
   )
@@ -206,7 +247,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       {x.listShowing && x.sortMenu}
       {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
-      {!past && x.listShowing && x.newLineShows && x.newLine}
+      {!past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn) && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
@@ -222,7 +263,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
           <MenuDivider />
         </>}
         {openSettings && <><MenuItem onSelect={openSettings}>Rows and colors</MenuItem><MenuDivider /></>}
-        {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
+        {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { let r; try { r = await x.rsAlert.set(!x.rsAlert.on) } catch { r = null } if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
         {!past && x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
         {!past && <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>}
         {!past && x.serverExport && <MenuItem onSelect={() => x.serverExportAs('xlsx')}>Export Excel</MenuItem>}
@@ -247,6 +288,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
     body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
   } else if (!x.result) {
     body = <ListSkeleton />
+  } else if (x.total === 0 && narrowed) {
+    body = <NoneLeft parts={parts} onAll={showAll} />
   } else if (x.total === 0) {
     const empty = x.rsWaiting || x.rsEmpty
     body = empty ? <RsEmptyState text={empty.text} actions={x.rsWaiting ? undefined : x.rsEmptyActions} pending={pending} />
@@ -283,6 +326,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
         {row ? createPortal(head, row) : head}
         {bar}
+        {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}
+          onKeep={rules && (() => { rules.forEach(r => ed.setFilter(r.key, r.spec)); showAll() })} />}
         {(x.rsMarketOn && main && !past) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
         {x.metaError && !x.meta && (
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>

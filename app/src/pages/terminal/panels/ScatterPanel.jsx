@@ -28,6 +28,7 @@ import Select from '../../../components/ui/Select'
 import { useHasCoarsePointer } from '../../../hooks/useBreakpoint'
 import { canRetry, failureText, useMarketRead } from './marketRead'
 import { SCAT_DEFAULT, SCAT_INDEXES, scatCommand } from '../scatterArgs'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export const METRICS_URL = '/api/scatter/metrics'
@@ -107,32 +108,30 @@ export function scatterSummary(points, xMeta, yMeta, n = SUMMARY_N) {
   ].filter(Boolean).join(' ')
 }
 
+const scatColumns = (xMeta, yMeta) => [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (p) => p.sym, required: true },
+  { key: 'y', label: yMeta.label, sort: (p) => p.y },
+  { key: 'x', label: xMeta.label, sort: (p) => p.x },
+  { key: 'dir', label: 'Today', type: 'text', sort: (p) => p.dir },
+]
+
 /** The table view of the plot: every name, highest Y first, the day's move in words. Each symbol
  *  is a button, so a keyboard reaches every name a mouse reaches as a dot. */
 function ScatterTable({ points, xMeta, yMeta }) {
   const rows = useMemo(() => [...points].sort(byYDesc), [points])
   return (
     <div className={styles.tableBox} data-testid="terminal-scat-table">
-      <table className={styles.table} aria-label={`${rows.length} names, ${yMeta.label} against ${xMeta.label}, highest first`}>
-        <thead>
-          <tr>
-            <th scope="col">Symbol</th>
-            <th scope="col">{yMeta.label}</th>
-            <th scope="col">{xMeta.label}</th>
-            <th scope="col">Today</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((p) => (
+      <SortedTable className={styles.table} aria-label={`${rows.length} names, ${yMeta.label} against ${xMeta.label}`}
+        columns={scatColumns(xMeta, yMeta)} rows={rows} slot="names">
+        {(p) => (
             <tr key={p.sym} data-testid={`terminal-scat-row-${p.sym}`}>
               <td><PanelSymbol sym={p.sym} className={styles.sym} /></td>
               <td>{fmtMetric(p.y, yMeta.unit)}</td>
               <td>{fmtMetric(p.x, xMeta.unit)}</td>
               <td className={p.dir === 'down' ? styles.down : styles.up}>{p.dir === 'down' ? 'Down' : 'Up'}</td>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          )}
+      </SortedTable>
     </div>
   )
 }

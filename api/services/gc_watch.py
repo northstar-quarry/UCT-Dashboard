@@ -7,13 +7,24 @@ through each of them, a different thread every time.
 
 Two parts:
 
-* ``gc.callbacks`` times every collection. Counters are on ``/api/watchdog/status`` (``gc``); one that held the process
-  for ``GC_LOG_MS`` (200) or longer is a ``[gc]`` log line naming the thread it struck.
-* Relief (``GC_RELIEF``, default on): after a full collection that took ``GC_FREEZE_MS`` (200) or longer, what survived
-  it is set aside with ``gc.freeze()``. Later collections then walk only what was made since. Nothing is freed or kept
-  by this: an object is still released the moment nothing refers to it. The one thing given up is finding a reference
-  CYCLE among the objects set aside, so it happens right after a collection (which has just removed the dead ones) and
-  at most every ``GC_FREEZE_EVERY_S`` (600) seconds.
+* ``gc.callbacks`` times every collection by the thread's own CPU, which is what it takes from everyone else. Counters
+  are on ``/api/watchdog/status`` (``gc``); one that took ``GC_LOG_MS`` (200) or longer is a ``[gc]`` log line naming the
+  thread it struck, with the clock time beside it.
+
+  ⛔ The clock is not the hold. A pass runs the finalizers of what it frees, and one that closes a file or a database
+  gives the GIL up and waits in line for it. Live 2026-12-23, 19:10-20:12Z: ten passes read 1.5 to 9.5 s by the clock
+  and seven of them had no freeze of the loop beside them; young passes read 200 to 400 ms.
+* Relief (``GC_RELIEF``, default on): Python no longer starts a full collection by itself. This module's thread runs
+  one every ``GC_FULL_EVERY_S`` (120) seconds and sets the survivors aside with ``gc.freeze()``, so the next one walks
+  only what was made since. Nothing is freed or kept by that: an object is still released the moment nothing refers to
+  it, and the young collections run as before. What is given up is finding a reference CYCLE among the objects set
+  aside; outside market hours one pass every ``GC_DEEP_EVERY_S`` (3600) seconds takes them all back and looks.
+
+  ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
+  that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
+  collections a minute of 0.4 s each, about 8 s of every minute, where there had been about 2 of 1.3 s. On a test heap
+  (3 million kept rows, 1 million replaced for ever, 18 s): Python's own 49 passes, 14.7 s; set aside only 199 passes,
+  14.4 s; this schedule 4 passes, 0.6 s, and 2.7 times the work done.
 
 The callback itself only notes numbers: it runs inside the collection, on whatever thread that struck, which may hold
 any lock (stdout's too). The daemon thread does the logging and the freezing.
@@ -25,14 +36,20 @@ import gc
 import os
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 _lock = threading.Lock()
 _started = False
-_t0 = 0.0
-_slow: collections.deque = collections.deque(maxlen=64)      # (epoch, generation, ms, thread name)
-_stats = {"passes": [0, 0, 0], "ms": [0.0, 0.0, 0.0], "max_ms": [0.0, 0.0, 0.0], "freezes": 0}
-_freeze_due = False
-_frozen_at: float | None = None
+_t0 = (0.0, 0.0)                         # (this thread's CPU, the clock) as the collection began
+_slow: collections.deque = collections.deque(maxlen=64)      # (epoch, generation, CPU ms, clock ms, thread name)
+_stats = {"passes": [0, 0, 0], "ms": [0.0, 0.0, 0.0], "max_ms": [0.0, 0.0, 0.0], "freezes": 0, "deep": 0, "cycles_freed": 0}
+_ET = ZoneInfo("America/New_York")
+#: (young, middle, full): the last is "never by itself"; a young pass over 10,000 objects is a millisecond or two.
+THRESHOLDS = (10_000, 10, 1_000_000)
+FIRST_FULL_S = 60.0                      # the boot's own objects, before they are many
+_next_full: float | None = None
+_next_deep: float | None = None
 
 
 def _num(name: str, default: float) -> float:
@@ -47,40 +64,59 @@ def relief_on() -> bool:
 
 
 def _note(phase: str, info: dict) -> None:
-    global _t0, _freeze_due
+    global _t0
     if phase == "start":
-        _t0 = time.perf_counter()
+        _t0 = (time.thread_time(), time.perf_counter())
         return
-    ms = (time.perf_counter() - _t0) * 1000.0
+    ms = (time.thread_time() - _t0[0]) * 1000.0
     g = info.get("generation", 2)
     _stats["passes"][g] += 1
     _stats["ms"][g] += ms
     if ms > _stats["max_ms"][g]:
         _stats["max_ms"][g] = ms
     if ms >= _LOG_MS:
-        _slow.append((time.time(), g, ms, threading.current_thread().name))
-    if g == 2 and ms >= _FREEZE_MS:
-        _freeze_due = True
+        _slow.append((time.time(), g, ms, (time.perf_counter() - _t0[1]) * 1000.0, threading.current_thread().name))
+    if g == 2:
+        _stats["cycles_freed"] += info.get("collected", 0)
 
 
 _LOG_MS = 200.0
-_FREEZE_MS = 200.0
+
+
+def _market_hours(et: datetime | None = None) -> bool:
+    et = et or datetime.now(_ET)
+    return et.weekday() < 5 and (9, 25) <= (et.hour, et.minute) < (16, 5)
+
+
+def _full(now: float) -> list:
+    """The pass that is due at `now`, if any: collect, then set the survivors aside. Runs on this module's thread."""
+    global _next_full, _next_deep
+    if _next_full is None:
+        _next_full, _next_deep = now + FIRST_FULL_S, now + _num("GC_DEEP_EVERY_S", 3600)
+        return []
+    if now < _next_full:
+        return []
+    _next_full = now + _num("GC_FULL_EVERY_S", 120)
+    deep = now >= _next_deep and not _market_hours()
+    if deep:
+        _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
+        gc.unfreeze()
+    gc.collect()
+    gc.freeze()
+    first = not _stats["freezes"]
+    _stats["freezes"] += 1
+    _stats["deep"] += deep
+    return [f"[gc] set {gc.get_freeze_count():,} long-lived objects aside"
+            + (" (all of them looked through again)" if deep else "")] if first or deep else []
 
 
 def _tick(now: float) -> list:
-    """Log what was noted, set the survivors aside when it is due. Returns the lines printed (tests)."""
-    global _freeze_due, _frozen_at
-    lines = []
+    """Run the full collection that is due, log the slow ones noted. Returns the lines printed (tests)."""
+    lines = _full(now) if relief_on() else []
     while _slow:
-        at, g, ms, name = _slow.popleft()
-        lines.append(f"[gc] generation {g} held the process {ms:.0f} ms at "
+        at, g, ms, clock_ms, name = _slow.popleft()
+        lines.append(f"[gc] generation {g} held the process {ms:.0f} ms (by the clock {clock_ms:.0f}) at "
                      f"{time.strftime('%H:%M:%S', time.gmtime(at))}Z (struck thread {name})")
-    if _freeze_due and relief_on() and (_frozen_at is None or now - _frozen_at >= _num("GC_FREEZE_EVERY_S", 600)):
-        _freeze_due = False
-        _frozen_at = now
-        gc.freeze()
-        _stats["freezes"] += 1
-        lines.append(f"[gc] set {gc.get_freeze_count():,} long-lived objects aside")
     for ln in lines:
         print(ln, flush=True)
     return lines
@@ -97,18 +133,20 @@ def _loop() -> None:
 
 def stats() -> dict:
     return {"passes": list(_stats["passes"]), "ms": [round(x, 1) for x in _stats["ms"]],
-            "max_ms": [round(x, 1) for x in _stats["max_ms"]], "freezes": _stats["freezes"],
+            "max_ms": [round(x, 1) for x in _stats["max_ms"]], "freezes": _stats["freezes"], "deep": _stats["deep"], "cycles_freed": _stats["cycles_freed"],
             "set_aside": gc.get_freeze_count(), "relief": relief_on()}
 
 
 def start() -> bool:
     """Once per process. False when it already runs."""
-    global _started, _LOG_MS, _FREEZE_MS
+    global _started, _LOG_MS
     with _lock:
         if _started:
             return False
         _started = True
-    _LOG_MS, _FREEZE_MS = _num("GC_LOG_MS", 200), _num("GC_FREEZE_MS", 200)
+    _LOG_MS = _num("GC_LOG_MS", 200)
     gc.callbacks.append(_note)
+    if relief_on():
+        gc.set_threshold(*THRESHOLDS)
     threading.Thread(target=_loop, name="gc-watch", daemon=True).start()
     return True

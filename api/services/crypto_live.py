@@ -76,9 +76,31 @@ MAX_JUMP = 0.10
 #: this far away is refused: still far wider than any wrong-coin match it exists to catch (they are off by multiples).
 STALE_REF_BAND = 0.50
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
-#: (2026-12-07) 2 s, from 3: FMP's own quote now prices every viewed pair every 2 s (`crypto_fmp_live.TICK_S`).
-LIVE_POLL_MS = 2000
-LIVE_POLL_DAILY_MS = 2000          # the day chart moves on the same beat as the 1-minute chart and the header
+#: (2026-12-07) 2 s, from 3: FMP's own quote then priced every viewed pair every 2 s (`crypto_fmp_live.TICK_S`).
+#: (2026-12-23) 1 s intraday and in the header, with the feed: a tick costs this process ~0.4 ms. The day chart stays on
+#: every other beat: its answer is the whole series (~2,000 rows), not a tail.
+LIVE_POLL_MS = 1000
+LIVE_POLL_DAILY_MS = 2000
+#: The pace steps back to this while live pairs are asked for more than `LIVE_POLL_BUSY_PER_S` times a second in all
+#: (about 40 charts at once): one process answers them, and stocks share it.
+LIVE_POLL_BUSY_MS = 2000
+LIVE_POLL_BUSY_PER_S = 40.0
+LIVE_POLL_WINDOW_S = 5.0
+_asks: Dict[str, float] = {"from": 0.0, "n": 0.0, "rate": 0.0}
+
+
+def live_poll_ms(daily: bool = False) -> int:
+    """The cadence to answer a live read with. Called once per live answer: that is what it counts."""
+    now = _now()
+    with _lock:
+        span = now - _asks["from"]
+        if span >= LIVE_POLL_WINDOW_S or span < 0:
+            # a window that ended long ago says nothing about now
+            _asks["rate"] = _asks["n"] / span if 0 < span < 4 * LIVE_POLL_WINDOW_S else 0.0
+            _asks["from"], _asks["n"] = now, 0.0
+        _asks["n"] += 1
+        busy = _asks["rate"] > LIVE_POLL_BUSY_PER_S
+    return max(LIVE_POLL_DAILY_MS if daily else LIVE_POLL_MS, LIVE_POLL_BUSY_MS if busy else 0)
 #: (2026-12-05) A coin first watched this recently with no price yet is CONNECTING (`connecting`): the answer still
 #: carries the live cadence, so the chart asks again in seconds and picks up the first price the moment it lands
 #: (it waited the ordinary 30 s before). A coin still unpriced after this long falls back to the ordinary cadence.

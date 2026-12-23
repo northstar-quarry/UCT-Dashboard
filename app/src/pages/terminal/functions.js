@@ -428,6 +428,18 @@ export const FUNCTIONS = [
   // `PERF 2` picks the second Journal account, `PERF ALL` every account.
   { code: 'PERF', label: 'My trading stats (from your Journal)', group: 'Market',
     market: { panel: 'Performance', args: [{ kind: 'journalAccount', prop: 'account' }] } },
+  // FRONT, PAGE, TOOLS (2026-12-23): the redesign's full pages. The market, one stock, and every tool in plain words, each made of
+  // reads other tools already make (panels/pageKit.jsx). They open alone on a board: starterBoards.js, stockBoards.js.
+  { code: 'FRONT', label: 'The market on one page', group: 'Market', market: { panel: 'Front' } },
+  { code: 'PAGE', label: 'Everything on one stock, on one page', group: 'Security', ticker: { panel: 'StockPage' } },
+  { code: 'TOOLS', label: 'Every tool in plain words', group: 'Shell', market: { panel: 'Tools' } },
+  // SINCE: what changed on the member's names between two stored sessions (GET /api/research/since). `SINCE NVDA WEEK` = one stock.
+  // ⛔ No ticker variant: on a board whose panels follow a stock it would win, and a bare `SINCE` must mean the member's names.
+  { code: 'SINCE', label: 'What changed on my names (since the last session, a week, a month)', group: 'Market',
+    market: { panel: 'Since', args: [{ kind: 'sinceSpan', prop: 'span' }, { kind: 'symbol', prop: 'stock' }] } },
+  // DROP: a market move against the member's own open stocks (their sensitivity and past declines; GET /api/research/what-if).
+  { code: 'DROP', label: 'What if the market drops (your open positions)', group: 'Market',
+    market: { panel: 'WhatIf', args: [{ kind: 'journalAccount', prop: 'account' }] } },
   // FLWL: two curated options-flow lists that had no place in the app's menus: Cream of the Crop
   // (until now only a Discord card) and the open flow board (the /open-flow page).
   { code: 'FLWL', label: 'Options flow lists (Cream of the Crop, open flow board)', group: 'Options',
@@ -990,6 +1002,9 @@ for (const [code, side] of [['CAL', 'market'], ['MOST', 'market'], ['FREC', 'mar
 //   `note`     what the panel says when its feed is switched off at the server (no shell flag).
 const FUNCTION_WORDS = {
   CAL: { example: 'CAL NEXT', keywords: ['earnings', 'calendar', 'events', 'earnings this week'] },
+  FRONT: { keywords: ['home', 'market page', 'front page', 'market today', 'overview of the market'] },
+  PAGE: { keywords: ['stock page', 'full page', 'one page', 'everything on a stock'] },
+  TOOLS: { keywords: ['tools', 'all tools', 'what can i do', 'find a tool', 'menu'] },
   MYST: { keywords: ['my stocks'] },
   ERN: { keywords: ['earnings date', 'earnings report'] },
   DES: { keywords: ['overview', 'company', 'profile', 'description'] },

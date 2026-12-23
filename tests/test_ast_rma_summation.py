@@ -56,15 +56,13 @@ def _true_range(bars):
     return out
 
 
-def _reference(src, n, step):
+def _reference(src, n, step, add=sum):
     out = [None] * len(src)
     prev = None
-    total = 0.0
     for i, v in enumerate(src):
         if prev is None:
-            total += v
             if i == n - 1:
-                prev = total / n
+                prev = add(src[:n]) / n
                 out[i] = prev
         else:
             prev = step(prev, v, n)
@@ -100,10 +98,11 @@ def test_the_python_lane_draws_tradingviews_doubles_on_every_bar():
     assert [None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in close3] == _reference([b["c"] for b in bars], 3, _tv)
 
 
-def test_ema_is_untouched():
+def test_ema_steps_and_seeds_as_tradingview():
+    """⭐ hist-check-121 (674 of 674 bars): the last value plus alpha times the step, from the exactly rounded seed."""
     bars = _bars()
     k = 2 / (14 + 1)
-    want = _reference([b["c"] for b in bars], 14, lambda prev, v, n: prev * (1 - k) + v * k)
+    want = _reference([b["c"] for b in bars], 14, lambda prev, v, n: prev + k * (v - prev), math.fsum)
     col = ast_interpret.interpret(C("ema", S("close"), N(14)), bars)
     assert [None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in col] == want
 

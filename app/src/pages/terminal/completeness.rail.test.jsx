@@ -118,6 +118,7 @@ const NO_PANEL_TEST = {}
  */
 const NO_FAILED_READ_TEST = {
   'pages/terminal/panels/HelpPanel.jsx': 'no-read: the function list and key help are registry text the shell owns',
+  'pages/terminal/panels/ToolsPanel.jsx': 'no-read: every tool in plain words is registry text (toolsModel.js); the panel asks for nothing',
   'pages/terminal/panels/ChartPanel.jsx': 'no-read: an adapter; StockChart owns the bar fetch (components/chart/**, another lane)',
   'pages/terminal/panels/MyResearchPanel.jsx': 'no-read: an adapter; TickerResearchWorkspace (journal-2-0, another lane) owns the fetch',
   'pages/terminal/panels/DepthPanel.jsx': 'no-read: an adapter; each depth panel it stacks owns (and tests) its own failure',
@@ -130,7 +131,7 @@ const ARG_SAMPLE = {
   moversLens: 'UP', contribWindow: '1W', themeName: 'SEMICONDUCTORS', alertPrice: '950', watchlistPick: '2', mine: 'MINE',
   etDate: '2026-01-02', scatUniverse: 'NDX', scatY: 'RS_RANK', scatX: 'CHG_1M',
   longRunLens: '60D', analystKind: 'DOWN', hiloSide: 'LOWS', hiloGroup: 'SECTOR', rsScreen: 'NHBP',
-  journalAccount: 'ALL', metrMetric: 'PE', metrGroup: 'INDUSTRY', metrPeers: 'AMD', flowList: 'OPEN',
+  journalAccount: 'ALL', sinceSpan: 'WEEK', metrMetric: 'PE', metrGroup: 'INDUSTRY', metrPeers: 'AMD', flowList: 'OPEN',
   confluenceLean: 'BEAR', repeatOrder: 'LATEST', periodRange: 'QTD', periodDate: '2026-01-02', periodSide: 'LOSERS', callQuery: 'margins',
   rotationSide: 'OUT', periodUnit: 'SECTORS',
   callThemesList: 'RISING', callThemesMonth: '2026-10',
