@@ -1022,7 +1022,9 @@ const RETIRED_BY_B5_TASK8 = [
  *  pattern — B4 measured exactly that, against a reintroduction with only the
  *  spaces around `=` removed. So: patterns, then the behaviour. */
 const RETIRED_BY_B5_TASK9 = [
-  ['app/src/components/chart/chartDefaults.js',
+  // CHART_DEFAULTS itself lives in chartDefaultValues.js since Lane E2 (2026-12-23, moved verbatim; chartDefaults.js
+  // re-exports it), so its retired sections are looked for where the literal is.
+  ['app/src/components/chart/chartDefaultValues.js',
     'CHART_DEFAULTS.indicators — the fifteen keyed sections',
     /rsi\s*:\s*\{\s*enabled\s*:\s*false\s*,\s*period\s*:\s*14/g],
   ['app/src/components/chart/chartDefaults.js',

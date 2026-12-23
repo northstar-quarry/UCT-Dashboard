@@ -73,7 +73,8 @@ def test_A_MEMBERS_OWN_TABLE_keeps_tradingviews_clear_background():
 
 
 def test_THE_BACKDROP_is_the_charts_own_and_layers_compose():
-    defaults = (ROOT / "app/src/components/chart/chartDefaults.js").read_text(encoding="utf-8")
+    # CHART_DEFAULTS lives in chartDefaultValues.js (moved verbatim, Lane E2 2026-12-23; chartDefaults.js re-exports it).
+    defaults = (ROOT / "app/src/components/chart/chartDefaultValues.js").read_text(encoding="utf-8")
     assert re.search(r"background: '(#\w+)'", defaults).group(1).upper() == v.CHART_BG
     assert v.backdrop([]) == v.CHART_BG
     assert v.backdrop(["#FFFFFF", "#1E222D"]) == "#1E222D"
