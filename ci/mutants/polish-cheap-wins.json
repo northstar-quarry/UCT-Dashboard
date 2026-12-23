@@ -181,6 +181,42 @@
    "to": "    const shown = withTableRead(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
    "expectRed": "the dock shows no internal lead"
+  },
+  {
+   "id": "PC-21",
+   "mutant": "a reading the program blanks outside the session is added and reads empty on after-hours bars",
+   "file": "api/services/door_legend_reading.py",
+   "from": "(_blank_somewhere(source, named) or ",
+   "to": "(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_reading_the_program_can_blank_on_a_late_bar_is_not_added"
+  },
+  {
+   "id": "PC-22",
+   "mutant": "a coded key labelled as itself is added and the settings panel names it Line, Line 2",
+   "file": "api/services/door_legend_reading.py",
+   "from": " or _machine_named(entries, named)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_coded_key_labelled_as_itself_is_not_added_the_chart_would_name_it_line"
+  },
+  {
+   "id": "PC-23",
+   "mutant": "a reading named as another output is added and listed twice",
+   "file": "api/services/door_legend_reading.py",
+   "from": " or _named_twice(entries, named)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_reading_named_as_another_output_is_not_added"
+  },
+  {
+   "id": "PC-24",
+   "mutant": "a return that only waits for its data counts as a blank, so no reading is ever added",
+   "file": "api/services/door_legend_reading.py",
+   "from": "if cond is None or not all(_WARM_UP.match(t) for t in _terms(cond)):",
+   "to": "if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_CONTROL_a_return_that_only_waits_for_its_data_keeps_the_reading"
   }
  ]
 }

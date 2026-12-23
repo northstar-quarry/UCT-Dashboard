@@ -20,7 +20,16 @@ chart carries such a value on a series that draws nothing and frames nothing (`r
 * the program draws no table ("A number the table shows is not also a `legend: true` value", rule 29);
 * one to four `value` outputs carry a `label` (an unnamed value is a helper), none of them the stand-in the chart
   needs from a draw-only program (`v: bar.close`, `script_js_conversation.NO_OUTPUT_PROBLEM`);
-* the outputs block is plain: flat `{ ... }` declarations, no comments.
+* the outputs block is plain: flat `{ ... }` declarations, no comments;
+* (2026-12-23, rig set d multi_part-D003, both candidate samples) each reading has a number on the NEWEST bar whenever
+  its drawing is on the chart: a program that can return one of them blank (`null`, `undefined`, `NaN`, or a result
+  that leaves it out) is left as it was, unless that return only waits for the data to arrive (`x === null`,
+  `isNaN(x)`, `bar.index < n`, joined by `||`). Levels drawn for the regular session and blanked after the close
+  read "∅" on every after-hours bar while their lines stood on the chart (`_blank_somewhere`);
+* each reading carries the script's own name: one whose label is its key, written as the chart names a coded key
+  ("H4", "L3"), is named "Line", "Line 2" by the chart (`scriptDrawings.js::coded`), so the program is left as it was
+  (`_machine_named`);
+* no reading takes a name another output already has, so the settings panel never lists one name twice (`_named_twice`).
 
 The caller keeps the mended program only when it passes the same check the original passed (`program_check`).
 Kill switch: `DOOR_LEGEND_READING=off`.
@@ -79,6 +88,119 @@ def _stand_in(source: str, key: str) -> bool:
     return re.search(r"\b" + re.escape(key) + r"\s*:\s*[A-Za-z_$][\w$]*\s*\.\s*close\s*[,}]", source) is not None
 
 
+#: ⭐ the chart's own test of a key "coded past reading" (`app/.../jsLane/scriptDrawings.js::coded`, held equal by
+#: tests/test_legend_reading_rework.py): such a key, with a label equal to it, is named by its kind ("Line"), never its label
+CODED_KEY = (r"^[A-Za-z]$", r"^[A-Za-z]{1,4}\d+$", r"^(?:[A-Z][a-z]|[a-z][A-Z])$")
+_LABEL_TEXT = re.compile(r"""\blabel\s*:\s*(['"])(.*?)\1""")
+_COMPUTE_AT = re.compile(r"\bcompute\s*(?::\s*function\s*)?\(")
+_BLANK = r"(?:Number\s*\.\s*NaN|null|undefined|NaN)\b"
+_RETURN = re.compile(r"\breturn\b")
+_DECL = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{([^{}]*)\}")
+#: one term of a condition that only waits for the data to arrive: blank on the first bars, never on the newest
+_WARM_UP = re.compile(r"^\s*(?:[^=!<>|&?:]+?\s*={2,3}\s*(?:null|undefined)|(?:null|undefined)\s*={2,3}\s*[^=!<>|&?:]+?"
+                      r"|(?:Number\s*\.\s*)?isNaN\s*\([^()]*\)|!\s*(?:Number\s*\.\s*)?isFinite\s*\([^()]*\)"
+                      r"|[A-Za-z_$][\w$]*\s*\.\s*index\s*<=?\s*[\w$.]+)\s*$")
+
+
+def _coded(key: str) -> bool:
+    return any(re.match(p, key) for p in CODED_KEY)
+
+
+def _label_of(spec: str) -> Optional[str]:
+    m = _LABEL_TEXT.search(spec)
+    return m.group(2) if m else None
+
+
+def _machine_named(entries: List["re.Match[str]"], keys: List[str]) -> bool:
+    """Would the chart name one of these readings by its kind rather than the label the script wrote?"""
+    return any(m.group(2) in keys and _label_of(m.group(3)) == m.group(2) and _coded(m.group(2)) for m in entries)
+
+
+def _named_twice(entries: List["re.Match[str]"], keys: List[str]) -> bool:
+    """Does one of these readings carry a name (its label, else its key) that another output of the program carries too?"""
+    names = [((_label_of(m.group(3)) or m.group(2)).strip().lower(), m.group(2)) for m in entries]
+    return any(n == other and k != k2 for n, k in names if k in keys for other, k2 in names)
+
+
+def _terms(cond: str) -> List[str]:
+    """``cond`` split at its top-level ``||``."""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(cond):
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if depth == 0 and cond.startswith("||", i):
+            out.append(cond[start:i])
+            start = i + 2
+    return out + [cond[start:]]
+
+
+def _guard(text: str, at: int) -> Optional[str]:
+    """The condition of the ``if (...)`` directly before the ``return`` at ``at`` (``if (c) return`` or
+    ``if (c) { return``), or None when the return stands on its own or after other statements."""
+    j = at - 1
+    while j >= 0 and text[j].isspace():
+        j -= 1
+    if j >= 0 and text[j] == "{":
+        j -= 1
+        while j >= 0 and text[j].isspace():
+            j -= 1
+    if j < 0 or text[j] != ")":
+        return None
+    depth, k = 0, j
+    while k >= 0:
+        depth += text[k] == ")"
+        depth -= text[k] == "("
+        if depth == 0:
+            break
+        k -= 1
+    if k < 0 or not re.search(r"\bif\s*$", text[:k]):
+        return None
+    return text[k + 1:j]
+
+
+def _leaves_blank(literal: str, keys: List[str]) -> bool:
+    """Does the object literal's inside leave one of ``keys`` out, or give it a blank?"""
+    if "..." in literal:
+        return False                                       # a spread may hold it: not ours to judge
+    for key in keys:
+        k = re.escape(key)
+        if re.search(r"(?:^|,)\s*(['\"]?)" + k + r"\1\s*:\s*" + _BLANK, literal.strip()):
+            return True
+        if not re.search(r"(?:^|,)\s*(['\"]?)" + k + r"\1\s*(?::|,|$)", literal.strip()):
+            return True
+    return False
+
+
+def _blank_somewhere(source: str, keys: List[str]) -> bool:
+    """Can ``compute`` give one of ``keys`` no number on a bar that is not one of the first bars (see the module's note)?"""
+    at = _COMPUTE_AT.search(source)
+    if at is None:
+        return True
+    text = source[at.end():]
+    for key in keys:
+        k = re.escape(key)
+        # set blank, or blank by a condition: `out.h4 = null`, `out['h4'] = null`, `h4: live ? v : null`
+        if re.search(r"(?:\.\s*" + k + r"|\[\s*['\"]" + k + r"['\"]\s*\])\s*=(?!=)\s*" + _BLANK, text) or \
+                re.search(r"(?:^|[{,\s])(['\"]?)" + k + r"\1\s*:[^,{}\n]*\?[^,{}\n]*:\s*" + _BLANK, text):
+            return True
+    blanks = {m.group(1) for m in _DECL.finditer(text) if _leaves_blank(m.group(2), keys)}
+    for r in _RETURN.finditer(text):
+        rest = text[r.end():].lstrip(" \t")
+        if rest[:1] == "{":
+            close = rest.find("}")
+            blank = close < 0 or _leaves_blank(rest[1:close], keys)
+        else:
+            expr = re.split(r"[;\n}]", rest, maxsplit=1)[0]
+            blank = not expr.strip() or re.match(r"\s*" + _BLANK, expr) is not None or \
+                any(re.search(r"\b" + re.escape(n) + r"\b", expr) for n in blanks)
+        if not blank:
+            continue
+        cond = _guard(text, r.start())
+        if cond is None or not all(_WARM_UP.match(t) for t in _terms(cond)):
+            return True
+    return False
+
+
 def readings(source: Any, message: Any = None) -> List[str]:
     """The keys of the ``value`` outputs this program should read in the legend and does not (see the module's note).
     [] for every program the note does not describe. Never raises."""
@@ -104,6 +226,8 @@ def readings(source: Any, message: Any = None) -> List[str]:
                 if _stand_in(source, m.group(2)):
                     return []
                 named.append(m.group(2))
+        if named and (_blank_somewhere(source, named) or _machine_named(entries, named) or _named_twice(entries, named)):
+            return []
         return named if 1 <= len(named) <= MAX_READINGS else []
     except Exception:                                      # noqa: BLE001 -- a mend never blocks a turn
         return []
