@@ -47,7 +47,8 @@ const oldV = (i, n) => (i === n - 30 + WEEK ? OLD_V : 1000 + i)
 function hitOf(tf, { built = BUILT } = {}) {
   const rows = rowsOf(tf, goodV)
   return { n: rows.length, rows, through: THROUGH, savedAt: THROUGH * 1000, formingT: rows.at(-1).t, lastT: rows.at(-1).t,
-    wholeFrom: rows[0].t, historyRev: DEV_REV, ...(built == null ? null : { builtAt: built }) }
+    // (a W / M copy states the history its exceptions were read at, deviceStore/resample.composeExceptions; a D copy none)
+    wholeFrom: rows[0].t, ...(tf === 'D' ? null : { historyRev: DEV_REV }), ...(built == null ? null : { builtAt: built }) }
 }
 const recordOf = (K, tf, savedAt, n = 30) => ({ bars: rowsOf(tf, oldV, n), savedAt, meta: { v: 1, key: K, cacheKey: 'k', historyRev: SAVED_REV, seriesRev: SAVED_REV } })
 /** The volume of the disputed week (day, for D) as the entry holds it (a closed row, or the forming bar). */
@@ -70,8 +71,11 @@ function memAfterDevice({ tf = 'W', savedAt, built = BUILT } = {}) {
   const s0 = registry.peek(K)
   expect([s0?.source, weekV(s0, tf)], 'NON-VACUITY: the device copy first, the server\'s week').toEqual(['device', GOOD_V])
   record = recordOf(K, tf, savedAt)
+  const seen = []                                             // the entry after EVERY dispatch, not just the last
+  const dispatch = registry.dispatch
+  registry.dispatch = (k, a, x) => { const out = dispatch(k, a, x); seen.push(weekV(registry.peek(k), tf)); return out }
   persist.hydrateMem(K)
-  return { s: registry.peek(K), persist, K }
+  return { s: registry.peek(K), persist, K, seen }
 }
 
 /** S2 / N1: the device's copy first (its read lands at 5 ms), the IndexedDB record at 30 ms. */
@@ -138,6 +142,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
   it('S1 the mem door: a copy saved before the build lands on the device\'s copy, the device\'s week stands', () => {
     const r = memAfterDevice({ savedAt: BEFORE })
     expect([r.s.source, weekV(r.s)]).toEqual(['device', GOOD_V])
+    expect(r.seen.includes(OLD_V), 'never told, not even for a moment (the other order would put it back)').toBe(false)
     expect(r.persist.savedAtOf(r.K), 'the key keeps the device copy\'s saved time').toBe(THROUGH * 1000)
   })
   it('S2 the IndexedDB door: the device\'s week stands at every step', async () => {
@@ -149,7 +154,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
   })
   it('N1 CONTROL: a copy saved after the build lands as before (both doors), and is not superseded', async () => {
     const m = memAfterDevice({ savedAt: AFTER })
-    expect(weekV(m.s), 'mem').toBe(OLD_V)
+    expect([weekV(m.s), m.seen.includes(OLD_V)], 'mem').toEqual([OLD_V, true])
     const i = await idbAfterDevice({ savedAt: AFTER })
     expect(i.seen, 'idb').toEqual([GOOD_V, OLD_V, OLD_V])
     expect(await deviceAfterSaved({ savedAt: AFTER }), 'device after it').toEqual({ source: 'mem', v: OLD_V, same: true })
