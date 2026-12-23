@@ -39,6 +39,8 @@ import styles from './Layout.module.css'
 import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
 import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
 import AppOnboardingGate from './mobile/AppOnboardingGate'
+// Off first load (lane SP): the return-to-the-app refresh, touch tier and phone app only.
+const ResumeRevalidate = lazy(() => import('./ResumeRevalidate').catch(() => ({ default: () => null })))
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
@@ -384,6 +386,8 @@ export default function Layout({ children }) {
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
           <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} onSearch={openPalette} />
+          {/* Lane SP: back from the background, Today, the lists and quotes refresh in place (lib/resumeRevalidate.js). */}
+          <Suspense fallback={null}><ResumeRevalidate /></Suspense>
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
