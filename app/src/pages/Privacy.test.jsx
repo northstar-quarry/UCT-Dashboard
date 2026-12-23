@@ -141,3 +141,17 @@ test('says AI features ask first, and where to turn them off (App Store 5.1.2(i)
   expect(text).toMatch(/until you say yes: the first time you use an AI or voice feature/)
   expect(text).toContain(`Settings > Privacy & data > ${TITLE}`)
 })
+
+test('covers desktop crash reports: what a minidump holds, that Sentry gets it, and the opt-out (uct-desktop 0.1.24)', () => {
+  // uct-desktop src/main/crash-reports.ts: Electron's crashReporter uploads the Crashpad minidump to the website's
+  // Sentry project with only release, environment and client=desktop of ours; "Send crash reports" (Help menu and
+  // tray, menu.ts::crashReportsItem) turns it off, and the dumps then stay on the PC.
+  const { container } = renderWithProviders(<Privacy />)
+  const text = container.textContent.replace(/\s+/g, ' ')
+  expect(screen.getByRole('heading', { name: 'Desktop App Crash Reports' })).toBeInTheDocument()
+  expect(text).toMatch(/the app sends a crash report to Sentry/)
+  expect(text).toMatch(/the crashed process's thread stacks/)
+  expect(text).toMatch(/it can contain fragments of what that process was handling/)
+  expect(text).toMatch(/turn off Send crash reports in the app's Help menu or its tray menu/)
+  expect(text).toMatch(/Sentry — error monitoring: crash reports from the iPhone, iPad and Android apps and the desktop app/)
+})
