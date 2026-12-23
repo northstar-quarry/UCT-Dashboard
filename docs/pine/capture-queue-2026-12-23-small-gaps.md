@@ -1,6 +1,6 @@
 # Capture queue: small gaps, 2026-12-23
 
-Five scripts of our own for a daily chart (RDDT). ALL ANSWERED, and served in engine 144.
+Five scripts of our own for a daily chart (RDDT). All answered but the last, and served in engine 144.
 
 ## Answered: `hist-check-106` (v5), `-107` (v6), `-108` (v6), `-109` (v5), `-130` (v5), all `-rddt-1d-2026-12-23.json`
 
@@ -19,3 +19,10 @@ Five scripts of our own for a daily chart (RDDT). ALL ANSWERED, and served in en
 | 130 b1-b5 | called on some bars only, it reads what the earlier calls found, a bar without a call holding the last one's, also for a global given its value once |
 
 Refused by name: a pivot with no bar on either side; `ta.linreg` read ahead of the bar (106 b3).
+
+## Open: `hist-check-132` (v6)
+
+`tools/visual_conformance/probes/hist-check-132.pine`, NYSE:RDDT 1D from the listing, no settings: every plot, line and label.
+A drawing in one arm of `?:` given to a name with `:=` inside a function, on a test that changes from bar to bar. A declaration
+there is read (`vw-else-arm-draw`, E03 / E04) and a `:=` outside a function is read (`hist-check-108` c1-c3); the two together are
+not, so such a script stays refused (`runtime:object-op`).

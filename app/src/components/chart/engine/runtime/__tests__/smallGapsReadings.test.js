@@ -161,6 +161,29 @@ describe('drawings and records', () => {
   it('a record from a `switch` with no other arm is read by its field', () => {
     same(V6('type R\n    float v\no = switch\n    close > open => R.new(close)\nplot(na(o) ? -1 : o.v)'), V6('plot(close > open ? close : -1)'))
   })
+  const NEST = 'm = bar_index % 2\nk = bar_index % 3\n'
+  const R = 'type R\n    float v\n'
+  // `0 => switch k` / `=> if c`: an arm that opens a block of its own hands back what that block does
+  const NESTED = (a, b, c, d) => `o = switch m\n    0 => switch k\n        0 => ${a}\n        => ${b}\n    => if close > open\n        ${c}\n`
+    + (d ? `if not na(o)\n    ${d}\n` : '')
+  const LONG = (a, b, c) => `m == 0 ? (k == 0 ? ${a} : ${b}) : close > open ? ${c} : na`
+  it('a `switch` and an `if` inside an arm: a number, a record and a drawing', () => {
+    same(V6(`${NEST}${NESTED('close', 'low', 'high')}plot(o)`), V6(`${NEST}plot(${LONG('close', 'low', 'high')})`))
+    same(V6(`${R}${NEST}${NESTED('R.new(close)', 'R.new(low)', 'R.new(high)')}plot(na(o) ? -1 : o.v)`),
+      V6(`${NEST}x = ${LONG('close', 'low', 'high')}\nplot(na(x) ? -1 : x)`))
+    const at = (y) => `label.new(bar_index, ${y}, "x")`
+    const r = same(V6(`${NEST}${NESTED(at('close'), at('low'), at('high'), 'o.set_text("y")')}plot(na(o) ? -1 : o.get_y())`),
+      V6(`${NEST}x = ${LONG('close', 'low', 'high')}\nif not na(x)\n    label.new(bar_index, x, "y")\nplot(na(x) ? -1 : x)`))
+    expect(drawn(r, BARS).length).toBeGreaterThan(40)
+  })
+  it('an arm the look at its type cannot read is left to the lowering: a write, and an arm never taken', () => {
+    same(V6(`${NEST}var float x = 0.0\nv = switch m\n    0 => x := close\n    => low\nplot(v)\nplot(x)`),
+      V6(`${NEST}plot(m == 0 ? close : low)\nplot(m == 0 ? close : close[1])`))
+    // an arm the setting never takes is not lowered at all, so one the look cannot read refuses nothing
+    const dead = buildRuntimeIr(V6('t = input.string("a", "t", options = ["a", "b"])\nv = switch t\n    "a" => close\n    "b" =>\n        s = for i = 0 to 3\n'
+      + '            request.earnings(syminfo.tickerid) + i\n        s\n    => low\nplot(v)'), { bars: BARS, inputs: {} })
+    expect(dead.ok, dead.refusal && dead.refusal.message).toBe(true)
+  })
   it('an arm that ends in a drawing that gives nothing back, beside one that gives a value', () => {
     same(V6('var line l = line.new(0, 1, 1, 1)\nif close > open\n    line.set_x2(l, bar_index)\nelse\n    close\nplot(close)'),
       V6('var line l = line.new(0, 1, 1, 1)\nif close > open\n    line.set_x2(l, bar_index)\nplot(close)'))
