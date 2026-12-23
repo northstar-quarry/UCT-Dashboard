@@ -10,13 +10,20 @@ only: alerts, scans and backtests keep theirs.
 Read-only and without a wait: the held copy or nothing. A read it cannot answer raises ``NotSupplied`` and the check is
 skipped by name, as before. The rules are ports of ``pineFinancial.js`` (``deriveReportField``, ``deriveDaysSince``);
 ``tests/test_door_chart_reads.py`` runs both on the same bars.
+
+(2026-12-22) A WEEK AND A MONTH. The chart places a figure on the bar whose LAST SESSION is on or after the day it is
+known from, and counts the days since a report to that last session (``placeFinancial``, ``financialBarSessions``,
+``deriveDaysSince``). ``column(..., tf)`` is that rule for a weekly and a monthly chart; a read the catalogue lists for
+other charts only (the gap after a report) is left blank there, as the chart leaves it. The check is handed these on a
+week or a month for the reads the catalogue lists there (``charted``); before, such a build was not run at all.
+``tests/test_door_chart_reads_weekly_monthly.py`` holds both to one committed fixture the browser engine writes.
 """
 from __future__ import annotations
 
 import bisect
 import math
 from datetime import date, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: Calendar days a hole is looked for across (``deriveReportField``'s bound).
 _GAP_DAYS = 15
@@ -32,6 +39,11 @@ HELD_NONE_STATES = ("missing", "none", "withheld")
 #: the two of them only a symbol whose FILINGS are in hand can be given (`pine_financial.build_fields`): the filings were
 #: read and do not yield the figure, or its per-share figures are withheld. Each is this symbol's own answer.
 FILINGS_READ_STATES = ("missing", "withheld")
+
+
+#: the charts a figure is placed on by its bars' own sessions (`pineFinancial.js::FINANCIAL_TIMEFRAMES`), as the
+#: check names a chart (`door_self_verify.chart_of`)
+CHART_CODES = ("D", "W", "M")
 
 
 class HeldNone(list):
@@ -75,8 +87,14 @@ def held_for_some_symbol(key: str, symbol: str) -> bool:
         return False
 
 
+class LeftBlank(HeldNone):
+    """(2026-12-22) A column of None for a read the catalogue serves on other charts only (the gap after a report, on a
+    week or a month): the member's chart leaves it blank there by name and draws the rest
+    (`scriptColumns.js::dataColumns`), so this too is the chart's own answer, never a read this check failed to hold."""
+
+
 def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
-    """``{field, gaps, derive}`` of a document read on the chart's OWN symbol that the alert lane does not answer, else
+    """``{field, gaps, derive, charts}`` (``charts``: the catalogue's own list for the field, None where it names none) of a document read on the chart's OWN symbol that the alert lane does not answer, else
     None (another symbol's, a report back, and every other family stay that lane's to answer or refuse)."""
     from api.services import ast_data_supply as ads
     from api.services import pine_data_catalog as cat
@@ -89,7 +107,72 @@ def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
     spec = (cat.families(None)["financial"].get("fields") or {}).get(r.get("field"))
     if not isinstance(spec, Mapping):
         return None
-    return {"field": r["field"], "gaps": t.endswith("1"), "derive": spec.get("derive")}
+    charts = spec.get("charts")
+    return {"field": r["field"], "gaps": t.endswith("1"), "derive": spec.get("derive"),
+            "charts": [str(c) for c in charts] if isinstance(charts, list) else None}
+
+
+def charted(data_ids: Iterable[str], source: Any, tf: Any) -> Dict[str, Dict[str, Any]]:
+    """``{id: read_of(id)}`` for the reads of ``data_ids`` the door's check is handed from the document on a chart of
+    ``tf``. A daily chart: every one (`read_of`). A weekly or monthly chart (2026-12-22): the ones whose catalogue
+    ``charts`` lists that chart, placed by its bars' last sessions (`column`). ⛔ Not when the program reads the gap of
+    `bar.earnings()` there: the chart leaves it blank and names it, and the build is not to be sent back for it
+    (`door_stopped_build.blank_reads`), so it is not run (as before). Any other chart: none (as before)."""
+    code = tf if isinstance(tf, str) and tf in CHART_CODES else None
+    if code is None:
+        return {}
+    reads = {d: r for d in data_ids if (r := read_of(d))}
+    if code == "D":
+        return reads
+    from api.services import door_stopped_build
+    if door_stopped_build.reads_earnings_gap(source):
+        return {}
+    return {d: r for d, r in reads.items() if isinstance(r["charts"], list) and code in r["charts"]}
+
+
+def _sessions_in(first: date, last: date) -> Tuple[str, str]:
+    """The first and the last session of the calendar run ``first..last`` by the exchange calendar; its first and last
+    weekday when the calendar names no session in it (`pineFinancial.js::sessionsIn`)."""
+    from api.services.rth_calendar import is_trading_day
+    opened = closed = first_weekday = last_weekday = None
+    d = first
+    while d <= last:
+        if d.weekday() < 5:
+            first_weekday = first_weekday or d
+            last_weekday = d
+        if is_trading_day(d):
+            opened = opened or d
+            closed = d
+        d += timedelta(days=1)
+    return (opened or first_weekday).isoformat(), (closed or last_weekday).isoformat()
+
+
+def bar_sessions(days: Sequence[str], code: str) -> List[Tuple[str, str]]:
+    """For each bar's day, the session its period opens on and the one it closes on: the day itself on a daily chart,
+    the first and last session of its Monday-to-Friday week or of its calendar month on a weekly or a monthly one,
+    wherever in that period the bar is stamped (`pineFinancial.js::financialBarSessions`)."""
+    if code == "D":
+        return [(d, d) for d in days]
+    out, seen = [], {}
+    for iso in days:
+        d = date.fromisoformat(iso)
+        if code == "W":
+            first = d - timedelta(days=d.weekday())
+            last = first + timedelta(days=4)
+        else:
+            first = d.replace(day=1)
+            last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        if first not in seen:
+            seen[first] = _sessions_in(first, last)
+        out.append(seen[first])
+    return out
+
+
+def today_in_new_york() -> str:
+    """Today's date in New York, the day the chart counts a bar still being made to (`pineFinancial.js`)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
 
 
 def _gap_points(points: Sequence[Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], days: List[str]) -> List[dict]:
@@ -122,9 +205,17 @@ def _number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any, symbol: str) -> List[Optional[float]]:
-    """One value or None per bar of a DAILY chart."""
+def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any, symbol: str, tf: str = "D",
+           today: Optional[str] = None) -> List[Optional[float]]:
+    """One value or None per bar of a daily chart, or (``tf``) of a weekly or a monthly one. ``today``: New York's
+    day, which a week or a month still being made is counted to (the clock's when not given)."""
     from api.services import ast_data_supply as ads
+    code = tf if isinstance(tf, str) and tf in CHART_CODES else None
+    if code is None:
+        raise NotSupplied("a chart these figures are not placed on")
+    # the chart's own order (`financialDecision`): a read the catalogue serves on other charts is settled first
+    if isinstance(read.get("charts"), list) and code not in read["charts"]:
+        return LeftBlank([None] * len(bars))
     if not isinstance(doc, Mapping) or doc.get("state") != "ready" or doc.get("familyState") == "refused":
         raise NotSupplied("the figures are not in hand")
     if str(doc.get("symbol") or symbol).strip().upper() != str(symbol).strip().upper():
@@ -146,26 +237,32 @@ def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any,
         raise NotSupplied("a bar's date cannot be read")
     if read["derive"] == "gap":
         field = {**field, "points": _gap_points(field["points"], bars, days)}
-    placed = ads.place_financial(field, bars, read["gaps"], days)
+    spans = bar_sessions(days, code)
+    # a figure lands on the first bar whose LAST session is on or after the day it is known from
+    placed = ads.place_financial(field, bars, read["gaps"], [last for _first, last in spans], spans[0][0])
     if "why" in placed:
         raise NotSupplied(placed["why"])
     by_t = {row["t"]: row["c"] for row in placed["series"]}
     out: List[Optional[float]] = []
-    for b, day in zip(bars, days):
+    now = (today or today_in_new_york()) if code != "D" else ""
+    for b, (first, last) in zip(bars, spans):
         v = by_t.get(b["t"])
         if not _number(v):
             out.append(None)
         elif read["derive"] == "daysSince":          # the point carries its report date's day number
+            # counted to the bar's last session; a week or a month still being made, to today (`deriveDaysSince`)
+            day = now if code != "D" and first <= now < last else last
             out.append(float(round((date.fromisoformat(day) - date(1970, 1, 1)).days - v)))
         else:
             out.append(float(v))
     return out
 
 
-def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], symbol: str) -> Dict[str, list]:
-    """``{id: one value or None per bar}`` for ``reads`` (``{id: read_of(id)}``), or ``NotSupplied``."""
+def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], symbol: str,
+           tf: str = "D") -> Dict[str, list]:
+    """``{id: one value or None per bar}`` for ``reads`` (``{id: read_of(id)}``) on a chart of ``tf``, or ``NotSupplied``."""
     if not bars:
         return {did: [] for did in reads}
     from api.services import ast_data_supply as ads
     doc = ads.financial_document(symbol)
-    return {did: column(read, bars, doc, symbol) for did, read in reads.items()}
+    return {did: column(read, bars, doc, symbol, tf) for did, read in reads.items()}

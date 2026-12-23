@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-22) the catalogue lists the days since an earnings report on daily, weekly and monthly charts, as the chart places them, and the gap on a daily chart; every door reads that one list. Alerts and scans never read it: they refuse these reads by name on their own rule, and a widened chart list must not widen them.",
+ "about": "(2026-12-22) the catalogue lists the days since an earnings report on daily, weekly and monthly charts, as the chart places them, and the gap on a daily chart; every door reads that one list. Alerts and scans never read it: they refuse these reads by name on their own rule, and a widened chart list must not widen them. (2026-12-22, later) The door's own check places those reads on a week and a month by each bar's last session, as the chart does, and is held to the browser engine's answer by one committed fixture.",
  "mutants": [
   {
    "id": "EW-1",
@@ -82,6 +82,87 @@
    "to": "        if not asked(r, message):\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
    "expectRed": "test_a_recipe_that_counts_daily_sessions_is_still_a_daily_chart_s"
+  },
+  {
+   "id": "EW-10",
+   "mutant": "a week and a month are placed by the daily chart's rule again (each bar its own day)",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    spans = bar_sessions(days, code)\n",
+   "to": "    spans = bar_sessions(days, \"D\")\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_EVERY_BAR_is_the_value_the_chart_draws"
+  },
+  {
+   "id": "EW-11",
+   "mutant": "a week and a month end on their first session, not their last",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    return (opened or first_weekday).isoformat(), (closed or last_weekday).isoformat()\n",
+   "to": "    return (opened or first_weekday).isoformat(), (opened or first_weekday).isoformat()\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_EVERY_BAR_is_the_value_the_chart_draws"
+  },
+  {
+   "id": "EW-12",
+   "mutant": "the week still being made is counted to its end, not to today",
+   "file": "api/services/door_chart_reads.py",
+   "from": "            day = now if code != \"D\" and first <= now < last else last\n",
+   "to": "            day = last\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_the_bar_still_being_made_counts_to_today_and_a_finished_one_to_its_end"
+  },
+  {
+   "id": "EW-13",
+   "mutant": "the gap after a report is placed on a week and a month",
+   "file": "api/services/door_chart_reads.py",
+   "from": "        return LeftBlank([None] * len(bars))\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_THE_GAP_is_left_blank_on_a_week_and_a_month_as_the_chart_leaves_it"
+  },
+  {
+   "id": "EW-14",
+   "mutant": "a build that reads the gap of bar.earnings() on a week is run (and sent back for its blank)",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    if door_stopped_build.reads_earnings_gap(source):\n",
+   "to": "    if door_stopped_build.reads_earnings_gap(None):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_a_build_that_reads_the_gap_there_is_not_run_as_before"
+  },
+  {
+   "id": "EW-15",
+   "mutant": "the check is handed the day counts on a daily chart only, as before",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    return {d: r for d, r in reads.items() if isinstance(r[\"charts\"], list) and code in r[\"charts\"]}\n",
+   "to": "    return {}\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_THE_CHECK_is_handed_the_day_counts_on_a_weekly_and_a_monthly_chart"
+  },
+  {
+   "id": "EW-16",
+   "mutant": "every document read is handed on a week, whatever the catalogue lists",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    return {d: r for d, r in reads.items() if isinstance(r[\"charts\"], list) and code in r[\"charts\"]}\n",
+   "to": "    return reads\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_only_the_reads_the_catalogue_lists_for_that_chart_and_only_these_three_charts"
+  },
+  {
+   "id": "EW-17",
+   "mutant": "a week's first bar opens on its last session (a figure known inside it did not step there)",
+   "file": "api/services/ast_data_supply.py",
+   "from": ">= (first_open or days[0]))\n",
+   "to": ">= days[0])\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_a_figure_public_before_the_first_bar_s_first_session_did_not_step_there"
+  },
+  {
+   "id": "EW-18",
+   "mutant": "the check places a week's figures by the daily rule (the chart's code is not passed on)",
+   "file": "api/services/door_self_verify.py",
+   "from": "**der.supply(charted, list(rows), sym, tf)}",
+   "to": "**der.supply(charted, list(rows), sym)}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_reads_weekly_monthly.py",
+   "expectRed": "test_THE_CHECK_is_handed_the_day_counts_on_a_weekly_and_a_monthly_chart"
   }
  ]
 }

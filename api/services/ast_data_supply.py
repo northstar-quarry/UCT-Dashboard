@@ -468,12 +468,15 @@ def bar_days(bars: Sequence[Mapping[str, Any]]) -> Optional[List[str]]:
 
 
 def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], gaps: bool = False,
-                    days: Optional[List[str]] = None) -> dict:
+                    days: Optional[List[str]] = None, first_open: Optional[str] = None) -> dict:
     """⭐⭐ THE PORT OF ``pineFinancial.js::placeFinancial`` on a DAILY chart (each bar's session opens and closes on its
     own day): ``{series, from, unknown}`` (rows keyed by the chart bars' own ``t``, from the bar after the chart's last
     UNKNOWN bar on), or ``{why}`` when a bar's day cannot be read. A bar is UNKNOWN before the first figure lands, when
     the figure in force is a GAP (``v`` null), or when its session is on or after the figure's ``staleFrom``.
-    ``days``: ``bar_days(bars)``, when the caller already read them (a sweep, once per symbol)."""
+    ``days``: ``bar_days(bars)``, when the caller already read them (a sweep, once per symbol).
+    (2026-12-22) A chart of weeks or months (`door_chart_reads.column`, the door's own check only) hands each bar's LAST
+    session as ``days`` and the first bar's FIRST session as ``first_open``: the same function on the chart's
+    `financialBarSessions`. Not given, the first bar opens on its own day (every caller before)."""
     days = bar_days(bars) if days is None else days
     if days is None or len(days) != len(bars):
         return {"why": "a chart bar's date cannot be read"}
@@ -494,7 +497,7 @@ def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
     last = -1
     unknown = None
     for i in range(n):
-        stepped = landed[i] >= 0 and (i > 0 or pts[landed[i]]["knownFrom"] >= days[0])
+        stepped = landed[i] >= 0 and (i > 0 or pts[landed[i]]["knownFrom"] >= (first_open or days[0]))
         if landed[i] >= 0:
             cur = landed[i]
         p = pts[cur] if cur >= 0 else None

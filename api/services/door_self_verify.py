@@ -3322,7 +3322,7 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     from api.services import door_chart_reads as der
     # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
-    charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    charted = der.charted(data_ids, source, tf)      # (2026-12-22) and on a week or a month, the reads listed there
     data_ids = [d for d in data_ids if d not in charted]
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
@@ -3345,7 +3345,7 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         if data_fns:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
         if charted:
-            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
+            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym, tf)}
         if market_cols is not None:
             out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
         return out

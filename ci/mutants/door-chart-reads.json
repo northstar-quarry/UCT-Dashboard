@@ -6,8 +6,8 @@
    "id": "DE-1",
    "mutant": "the report day carries an after-close report a session early",
    "file": "api/services/door_chart_reads.py",
-   "from": "    placed = ads.place_financial(field, bars, read[\"gaps\"], days)\n",
-   "to": "    field = {**field, \"points\": [{**p, \"knownFrom\": p[\"periodEnd\"]} for p in field[\"points\"]]}\n    placed = ads.place_financial(field, bars, read[\"gaps\"], days)\n",
+   "from": "    spans = bar_sessions(days, code)\n",
+   "to": "    field = {**field, \"points\": [{**p, \"knownFrom\": p[\"periodEnd\"]} for p in field[\"points\"]]}\n    spans = bar_sessions(days, code)\n",
    "rail": "python -m pytest tests/test_door_chart_reads.py -q -p no:cacheprovider -k \"test_THE_REPORT_DAY\"",
    "expectRed": "test_THE_REPORT_DAY"
   },
@@ -33,8 +33,8 @@
    "id": "DE-4",
    "mutant": "daily figures are handed to an hourly chart",
    "file": "api/services/door_self_verify.py",
-   "from": "if (r := der.read_of(d))} if tf == \"D\" else {}",
-   "to": "if (r := der.read_of(d))}",
+   "from": "    charted = der.charted(data_ids, source, tf) ",
+   "to": "    charted = der.charted(data_ids, source, \"D\") ",
    "rail": "python -m pytest tests/test_door_chart_reads.py -q -p no:cacheprovider -k \"test_THE_CHECK\"",
    "expectRed": "test_THE_CHECK"
   },
