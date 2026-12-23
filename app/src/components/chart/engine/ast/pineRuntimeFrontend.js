@@ -106,7 +106,8 @@ import {
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
-import { TEXT_FNS, producesText, compileTimeFormat, timeframeText } from '../runtime/text.js'
+import { TEXT_FNS, producesText, timeframeText } from '../runtime/text.js'
+import { compileTimeFormat, timeFormatWhy, DEFAULT_TIME_FORMAT } from '../runtime/dateText.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
@@ -11212,11 +11213,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (name === 'timeframe.in_seconds') return given.length <= 1
     return false
   }
+  /** Pine's `time_tradingday`, which nothing in the script binds: lowered as the `timestamp` it is (`lowerExpr`'s name case). */
+  const isTradingDay = (node, scope) => !atObjectDoor && !inRequestValue && node.name === 'time_tradingday'
+    && (!scope || scope.lookup(node.name) === null) && !env.has(node.name)
   /** Does this subtree — or a binding it reads — hold one? */
   const runtimeClockCallIn = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
     if (isRuntimeClockCall(node) || (node.type === 'call' && (sessionClockPlanOf(node, scope) || pickedTfOf(node, scope) !== null))) return true
     if (node.type === 'name') {
+      if (isTradingDay(node, scope)) return true
       const bound = scope && scope.lookup(node.name) === null ? env.get(node.name) : null
       return !!(bound && bound.kind === 'expr' && runtimeClockCallIn(bound.node, scope, depth + 1))
     }
@@ -12002,6 +12007,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           return objectCall(node.name, [], 'array')
         }
         if (!atObjectDoor && isNamedFormat(node, scope)) return str(node.name.slice('format.'.length))
+        // ⭐⭐ `time_tradingday`: midnight UTC of the day the bar's last session is dated (`hist-check-86` on 1D, and read on 60 with
+        // extended hours, 1W and 1M: Friday's date on a week, the last session's on a month). So a week or a month reads its close, any
+        // other bar its open. A symbol whose zone is not the exchange's is refused by `requireNewYorkExchange`, as any instant is.
+        if (isTradingDay(node, scope)) {
+          const tok = node.tok
+          const nm = (name) => ({ type: 'name', name, tok })
+          const call = (name, ...args) => ({ type: 'call', name, tok, args: args.map((value) => ({ value })) })
+          const at = { type: 'ternary', tok, test: { type: 'binary', op: 'or', tok, left: nm('timeframe.isweekly'), right: nm('timeframe.ismonthly') },
+            yes: nm('time_close'), no: nm('time') }
+          const zero = { type: 'number', value: 0, tok }
+          return lowerExpr(call('timestamp', { type: 'string', value: 'UTC', tok }, call('year', at), call('month', at), call('dayofmonth', at), zero, zero), scope)
+        }
         if (inRequestValue && PRICE.has(node.name)) return series(node.name)
         // ⭐⭐ ENGINE 135 — `bar_index` in a request is the number of the REQUESTED bar (`hist-check-38` `i1`: RDDT's first week
         // is 0). It counts from the symbol's first bar, so the supply asks that this chart reaches the listing (`fromListing`)
@@ -13495,35 +13512,40 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (lit) throw new RuntimeRefusal(lit.why, LITERAL_TOSTRING_SENTENCE, locate(node.tok))
           return textCall('str.tostring', [shownValue(v0, scope)])
         }
-        // ⭐⭐ W4-T11 — `str.format_time(time, format [, timezone])` in the EXCHANGE's
-        // zone (New York) with a literal pattern of the letters `compileTimeFormat`
-        // answers; any other zone or pattern is refused BY NAME, never approximated.
+        // ⭐⭐ `str.format_time(time, format, timezone)` (`runtime/dateText.js`): the pattern and the zone may be ones the run works
+        // out. Written before the first bar they are checked here, so a script this lane cannot print is refused by name and never
+        // stopped halfway.
         if (node.name === 'str.format_time') {
           const at = locate(node.tok)
           objectDoorRefuses('`str.format_time` over a value the run computes', at)
-          if ((node.args || []).some((a) => a && a.name)) {
-            throw new RuntimeRefusal('runtime:statement', 'a named argument on `str.format_time`', at)
+          const given = [undefined, undefined, undefined]
+          ;(node.args || []).forEach((a, i) => {
+            const slot = a && a.name ? ['time', 'format', 'timezone'].indexOf(a.name) : i
+            if (slot < 0 || slot > 2 || given[slot] !== undefined) {
+              throw new RuntimeRefusal('runtime:builtin-args', '`str.format_time` takes a time, a pattern and a zone, each once', at)
+            }
+            given[slot] = argNode(a)
+          })
+          if (given[0] === undefined) throw new RuntimeRefusal('runtime:builtin-args', '`str.format_time` needs a time', at)
+          const textArg = (x, what) => {
+            const c = x.type === 'string' ? { text: x.value } : constantArgOf(x, scope)
+            if (typeof c.text === 'string') return { fixed: c.text, ir: str(c.text) }
+            if (holdsText(x, scope)) return { ir: lowerExpr(x, scope) }
+            throw new RuntimeRefusal('runtime:builtin-args', `\`str.format_time\` prints with a ${what} that is not proved to be a text`, at)
           }
-          const given = (node.args || []).map((x) => (x && x.value !== undefined ? x.value : x))
-          if (given.length < 2 || given.length > 3) {
-            throw new RuntimeRefusal('runtime:builtin-args',
-              `\`str.format_time\` takes a time, a pattern and an optional zone, given ${given.length}`, at)
+          const pattern = given[1] === undefined ? { fixed: DEFAULT_TIME_FORMAT, ir: str(DEFAULT_TIME_FORMAT) } : textArg(given[1], 'pattern')
+          let zone
+          if (given[2] === undefined || isExchangeZoneNode(given[2], scope)) {
+            requireNewYorkExchange(at, 'str.format_time')
+            zone = { fixed: 'exchange', ir: str('America/New_York') }
+          } else {
+            zone = textArg(given[2], 'zone')
+            if (zone.fixed !== undefined) zone.fixed = clockZoneOf(given[2], scope, at, 'str.format_time')
           }
-          const zone = clockZoneOf(given[2], scope, at, 'str.format_time')
-          if (zone !== 'exchange') {
-            throw new RuntimeRefusal('runtime:clock-zone',
-              '`str.format_time` is answered in the exchange\'s zone (New York) only; another zone is not one '
-              + 'this lane prints exactly', at)
-          }
-          const fc = given[1] && given[1].type === 'string' ? { text: given[1].value } : constantArgOf(given[1], scope)
-          if (fc.frameName) throw frameBoundRefusal(fc.frameName, at, 'is the pattern `str.format_time` prints with')
-          if (typeof fc.text !== 'string' || compileTimeFormat(fc.text) === null) {
-            throw new RuntimeRefusal('runtime:builtin-args',
-              '`str.format_time` prints with a pattern written as text fixed before the first bar, made of '
-              + '`yyyy yy MM M dd d HH H mm m ss s`, quoted text and separators; any other letter is not one '
-              + 'this lane prints exactly', at)
-          }
-          return textCall('str.format_time/ny', [lowerExpr(given[0], scope), str(fc.text)])
+          const why = pattern.fixed === undefined ? null
+            : compileTimeFormat(pattern.fixed) === null || zone.fixed !== undefined ? timeFormatWhy(pattern.fixed, zone.fixed || 'exchange') : null
+          if (why) throw new RuntimeRefusal('runtime:builtin-args', `\`str.format_time\`: ${why}`, at)
+          return textCall('str.format_time/zone', [lowerExpr(given[0], scope), pattern.ir, zone.ir])
         }
         // ⭐⭐ ENGINE 130 — `syminfo.ticker(symbol)` (`symbolTickerNode`)
         if (isSymbolTickerCall(node)) {

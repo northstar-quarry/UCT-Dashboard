@@ -173,6 +173,13 @@ export function constantZoneOffsetMin(name) {
   return out
 }
 
+/** Minutes east of UTC a canonical zone keeps at an instant, or NaN. */
+export function zoneOffsetMin(ms, zone) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  return Math.round((wallAsUtc(p.y, p.m, p.d, p.h, p.min, p.sec) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
 /** The wall clock `y-mo-d h:mi:s`, NORMALISED (a lenient calendar: day 32 is the
  *  1st of the next month), read as UTC milliseconds. `Date.UTC` maps years 0–99
  *  onto 1900–1999, so the year is set separately. */

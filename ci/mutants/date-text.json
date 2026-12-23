@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23) str.format_time in every zone and letter as TradingView prints them, and time_tradingday.",
+ "mutants": [
+  {
+   "id": "DT-1",
+   "mutant": "a missing time prints nothing again",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "const at = Number.isFinite(ms) ? Math.trunc(ms) : 0",
+   "to": "if (!Number.isFinite(ms)) return { text: '' }\n  const at = Math.trunc(ms)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "hist-check-86"
+  },
+  {
+   "id": "DT-2",
+   "mutant": "the year of a week is the calendar's",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "Y: () => (nextYear ? y + 1 : y)",
+   "to": "Y: () => y",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "hist-check-87"
+  },
+  {
+   "id": "DT-3",
+   "mutant": "the week starts on Monday",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "const nextYear = dayNo(y, mo, d) - wd + 6 >=",
+   "to": "const nextYear = dayNo(y, mo, d) - wd + 7 >=",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "the week that holds 1 January"
+  },
+  {
+   "id": "DT-4",
+   "mutant": "midnight is hour 0 for k",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "k: () => h || 24",
+   "to": "k: () => h",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "hist-check-87"
+  },
+  {
+   "id": "DT-5",
+   "mutant": "X prints the minutes where it is written once",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "n === 1 ? signed(offset, '').slice(0, 3) :",
+   "to": "n === 1 ? signed(offset, '') :",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "hist-check-87"
+  },
+  {
+   "id": "DT-6",
+   "mutant": "an unread zone name is guessed",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "      return `the name TradingView prints",
+   "to": "      if (t.n > 9) return `the name TradingView prints",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "is refused by name before anything is drawn"
+  },
+  {
+   "id": "DT-7",
+   "mutant": "a zone the run works out is New York",
+   "file": "app/src/components/chart/engine/runtime/dateText.js",
+   "from": "typeof zoneText === 'string' && zoneText.trim() !== '' ? canonicalZone(zoneText) : null",
+   "to": "'exchange'",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "may be chosen while the script runs"
+  },
+  {
+   "id": "DT-8",
+   "mutant": "a pattern nobody reads is found only while drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (why) throw new RuntimeRefusal('runtime:builtin-args', `\\`str.format_time\\`: ${why}`, at)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "is refused by name before anything is drawn"
+  },
+  {
+   "id": "DT-9",
+   "mutant": "a week is dated by its first day",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            yes: nm('time_close'), no: nm('time') }",
+   "to": "            yes: nm('time'), no: nm('time') }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "a week is its last session"
+  },
+  {
+   "id": "DT-10",
+   "mutant": "an extended bar reads a close nobody holds",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            yes: nm('time_close'), no: nm('time') }",
+   "to": "            yes: nm('time_close'), no: nm('time_close') }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/runtime/__tests__/dateText.test.js",
+   "expectRed": "a week is its last session"
+  }
+ ]
+}
