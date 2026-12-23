@@ -22,7 +22,9 @@ import usePivotLines from '../focus/usePivotLines'
 import AddGhost from './AddGhost'
 import { COLS, ROWS } from './boardModel'
 import { useBus, useScreenerBoard } from './screenBus'
-import { TYPES } from './widgetTypes'
+import { TYPES, typeName } from './widgetTypes'
+import { isArrow, nudge, saidOf } from './boardKeys'
+import css from './Workspace.module.css'
 
 const minWFor = type => TYPES[type]?.minW || 2
 const minHFor = type => TYPES[type]?.minH || 3
@@ -98,8 +100,20 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
     if (item && !api.dropWidget(item.i, { x: item.x, y: item.y, w: item.w, h: item.h })) setNonce(n => n + 1)
   }
 
+  // The keyboard's way to what a drag does: a button at each widget, seen only when Tab reaches it.
+  const [said, setSaid] = useState('')
+  const onMoverKey = (e, w) => {
+    if (!isArrow(e.key) || e.ctrlKey || e.metaKey || e.altKey) return
+    e.preventDefault()
+    e.stopPropagation() // a list on the board takes the arrow keys from anywhere on the page
+    const next = nudge(widgets, w.id, e.key, e.shiftKey, TYPES)
+    const done = !!next && api.acceptBoxes(next)
+    setSaid(`${typeName(w.type)} ${done ? saidOf(e.key, e.shiftKey) : `cannot ${e.shiftKey ? 'be resized' : 'move'} that way`}.`)
+  }
+
   return (
     <>
+      <span className="sr-only" role="status" data-testid="board-said">{said}</span>
       {size && size.width > 0 && (
         <GridLayout className={`layout${resizingId ? ' charts-resizing' : ''}`} width={size.width} layout={layout} cols={COLS} rowHeight={size.rowHeight} maxRows={ROWS}
           margin={[merged ? 0 : gap, merged ? 0 : gap]} isBounded={false} compactType={null} preventCollision={false} allowOverlap useCSSTransforms={false}
@@ -109,6 +123,7 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
             const free = seams && freeEdges(seams, w)
             return (
               <div key={w.id} data-widget-id={w.id} data-widget-type={w.type}>
+                {!merged && <button type="button" className={css.mover} aria-label={`Move or resize ${typeName(w.type)}`} onKeyDown={e => onMoverKey(e, w)}>Arrow keys move it, Shift and an arrow key resize it</button>}
                 <BoardWidget widget={w} acts={acts} merged={merged} inGrid />
                 {CUSTOM_RESIZE_HANDLES.filter(({ dir }) => !free || dir.split('').every(edge => free[edge])).map(({ dir, style, cursor, corner }) => (
                   <div key={dir} onPointerDown={e => startResize(e, w, dir)} data-guide={`widget.resize.${dir}`} style={{ ...style, cursor }}

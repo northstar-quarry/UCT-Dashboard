@@ -543,3 +543,100 @@ describe('a bare list whose screens come late', () => {
     expect(widget('w-r')).not.toHaveTextContent('NVDA')
   }, 9000)
 })
+
+describe('where a widget sits', () => {
+  const HALF = [W('w-c', 'chart', 0, 0, 10, 20), W('w-r', RESULTS, 10, 0, 7, 20, 'A', keep(ONE))]
+  const settingsOf = async id => { fireEvent.click(inWidget(id).getByRole('button', { name: 'Results settings' })); return within(await screen.findByRole('region', { name: 'Place' })) }
+  const pick = async (place, name) => { fireEvent.click(place.getByRole('button', { name: /Put in a tab of/ })); fireEvent.click(await screen.findByRole('option', { name })) }
+
+  test('Duplicate puts another one like it on the board', async () => {
+    net.prefs = board(HALF)
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click((await settingsOf('w-r')).getByRole('button', { name: 'Duplicate' }))
+    expect(screen.queryByRole('region', { name: 'Place' })).toBeNull() // the window is out of its way
+    const list = await saved()
+    const made = list.find(w => !['w-c', 'w-r'].includes(w.id))
+    expect([made.type, made.opts]).toEqual([RESULTS, list.find(w => w.id === 'w-r').opts])
+    await rowOf(made.id, 'NVDA')
+  })
+  test("a list put in the chart's tabs keeps its stock, and comes out again with it", async () => {
+    net.prefs = board(HALF)
+    open()
+    fireEvent.click(await rowOf('w-r', 'AMD'))
+    await pick(await settingsOf('w-r'), 'Chart')
+    expect(widget('w-r')).toBeNull()
+    await waitFor(() => expect(inWidget('w-c').getByTestId('focus-row-AMD')).toHaveAttribute('aria-selected', 'true'))
+    expect((await saved()).map(w => [w.id, w.wtabs?.map(t => t.type)])).toEqual([['w-c', [RESULTS]]])
+    fireEvent.click(within(screen.getByRole('region', { name: 'Place' })).getByRole('button', { name: 'Take out of the tabs' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(2))
+    const made = [...document.querySelectorAll('[data-widget-id]')].find(el => el.dataset.widgetId !== 'w-c').dataset.widgetId
+    await waitFor(() => expect(inWidget(made).getByTestId('focus-row-AMD')).toHaveAttribute('aria-selected', 'true'))
+    expect(sym()).toBe('AMD')
+  })
+  test('the arrow keys move and resize it from its handle, say so, and move no list', async () => {
+    net.prefs = board([W('w-r', RESULTS, 4, 0, 8, 12, 'A', keep(ONE)), W('w-c', 'chart', 14, 0, 10, 20)])
+    open()
+    await rowOf('w-r', 'NVDA')
+    const heard = vi.fn(); window.addEventListener('keydown', heard)
+    const handle = inWidget('w-r').getByRole('button', { name: 'Move or resize Results' })
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(screen.getByTestId('board-said')).toHaveTextContent('Results moved right.')
+    fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true })
+    expect(screen.getByTestId('board-said')).toHaveTextContent('Results is taller.')
+    fireEvent.keyDown(inWidget('w-c').getByRole('button', { name: 'Move or resize Chart' }), { key: 'ArrowDown' })
+    expect(screen.getByTestId('board-said')).toHaveTextContent('Chart cannot move that way.')
+    window.removeEventListener('keydown', heard)
+    expect(heard).not.toHaveBeenCalled()
+    const w = (await saved()).find(q => q.id === 'w-r')
+    expect([w.x, w.y, w.w, w.h]).toEqual([5, 0, 8, 13])
+  })
+  test('a merged board is locked: no handle', async () => {
+    net.prefs = board(HALF, { settings: { merged: true } })
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.queryByRole('button', { name: /Move or resize/ })).toBeNull()
+  })
+})
+
+describe('widgets that were in windows of their own when the page was reloaded', () => {
+  let opened
+  const real = window.open
+  beforeEach(() => { opened = []; window.open = vi.fn(() => { opened.push(1); return null }) })
+  afterEach(() => { window.open = real })
+  const offer = () => screen.findByRole('button', { name: 'Open again' })
+
+  test('are named, and opened again on a press', async () => {
+    net.prefs = board(SIDE, { settings: { windows: ['w-r', 'w-y', 'w-gone'] } })
+    open()
+    expect((await offer()).parentElement).toHaveTextContent('2 widgets were in windows of their own.')
+    await rowOf('w-r', 'NVDA') // until then they are on the board
+    fireEvent.click(await offer())
+    await waitFor(() => expect(opened).toHaveLength(2))
+  })
+  test('can stay on the board, for good', async () => {
+    net.prefs = board(SIDE, { settings: { windows: ['w-c'] } })
+    open()
+    expect((await offer()).parentElement).toHaveTextContent('Chart was in a window of its own.')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep here' }))
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull()
+    await waitFor(() => expect(prefPosts(WORKSPACE_PREF).at(-1)?.settings.windows).toBeUndefined())
+    await saved()
+    expect(prefPosts(WORKSPACE_PREF).at(-1).settings).toEqual({})
+  })
+  test('a window that is opened is kept for the next time, and one that is closed is not', async () => {
+    window.open = real
+    const child = document.implementation.createHTMLDocument('')
+    const listeners = {}
+    window.open = vi.fn(() => ({ document: child, closed: false, close: () => {}, focus: () => {}, addEventListener: (k, f) => { listeners[k] = f }, removeEventListener: () => {},
+      getComputedStyle: () => ({ getPropertyValue: () => '' }), matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), ResizeObserver: undefined, innerWidth: 900, innerHeight: 700, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: () => {} }))
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(inWidget('w-y').getByRole('button', { name: /own window|pop/i }))
+    await waitFor(() => expect(prefPosts(WORKSPACE_PREF).at(-1)?.settings.windows).toEqual(['w-y']), { timeout: 3000 })
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull() // nothing to offer: it is open
+    act(() => listeners.beforeunload?.())
+    await waitFor(() => expect(prefPosts(WORKSPACE_PREF).at(-1)?.settings.windows).toBeUndefined(), { timeout: 3000 })
+    await waitFor(() => expect(widget('w-y')).not.toBeNull())
+  })
+})

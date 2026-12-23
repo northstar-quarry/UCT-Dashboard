@@ -119,13 +119,36 @@ describe('adding a widget', () => {
     const types = { big: { w: 12, h: 20, minW: 12, minH: 20 } }
     expect(m.addWidget(full, 'big', 'n', types)).toBe(full)
   })
-  it('copies a widget with its own screen, which then changes on its own', () => {
-    const s = m.duplicateWidget(boardOf([one({ opts: { spec: { filters: [{ key: 'a' }] } } })]), 'w-1', 'c', TYPES)
-    const [a, b] = widgets(s)
-    expect(b.opts).toEqual(a.opts)
-    const t = m.setWidget(s, b.id, { opts: { spec: { filters: [] } } }, TYPES)
-    expect(widgets(t)[0].opts.spec.filters).toHaveLength(1)
-    expect(widgets(t)[1].opts.spec.filters).toHaveLength(0)
+})
+
+describe('a widget in the tabs of another', () => {
+  const tab = (id, type, over = {}) => ({ id, type, color: 'A', opts: {}, ...over })
+  const pair = (a = {}, b = {}) => boardOf([one({ id: 'w-1', w: 10, ...a }), one({ id: 'w-2', x: 12, w: 10, ...b })])
+  it('is its last tab, in front, with its colour, its options and its own tabs behind it', () => {
+    const s = m.tabInto(pair({ color: 'C', opts: { rows: 'table' }, mainTabName: 'Leaders', wtabs: [tab('t-9', 'news', { name: 'Headlines' })], activeWtab: 1 }, { wtabs: [tab('t-1', 'chart')] }), 'w-1', 'w-2', 'c')
+    const [host] = widgets(s)
+    expect(widgets(s)).toHaveLength(1)
+    expect(host.wtabs.map(t => [t.type, t.color, t.name])).toEqual([['chart', 'A', undefined], [RESULTS, 'C', 'Leaders'], ['news', 'A', 'Headlines']])
+    expect(host.wtabs[1].opts).toEqual({ rows: 'table' })
+    expect(host.activeWtab).toBe(3) // the tab that was in front still is
+    expect(new Set(host.wtabs.map(t => t.id)).size).toBe(3)
+    expect(m.sanitize(m.serialize(s, { types: TYPES }), { types: TYPES }).boards[0].widgets).toEqual(widgets(s))
+  })
+  it('stays where it is when it is asked into itself, into nothing, or past the most tabs a widget holds', () => {
+    const many = Array.from({ length: m.MAX_TABS }, (_, i) => tab(`t-${i}`, 'news'))
+    for (const [s, into] of [[pair(), 'w-1'], [pair(), 'w-7'], [pair({}, { wtabs: many }), 'w-2']]) expect(m.tabInto(s, 'w-1', into, 'c')).toBe(s)
+  })
+  it('gets a place of its own again, and the tab is gone', () => {
+    const s = m.untab(pair({}, { x: 10, wtabs: [tab('t-1', 'news', { color: 'B', opts: { a: 1 } })], activeWtab: 1 }), 'w-2', 't-1', 'c', TYPES)
+    const [, host, made] = widgets(s)
+    expect([host.wtabs, host.activeWtab]).toEqual([undefined, undefined])
+    expect([made.type, made.color, made.opts]).toEqual(['news', 'B', { a: 1 }])
+    expect(clear(widgets(s))).toBe(true)
+  })
+  it('is never lost: with no room on the board the tab stays', () => {
+    const types = { big: { w: 24, h: 20, minW: 24, minH: 20 } }
+    const s = boardOf([one({ type: 'big', w: 24, h: 20, wtabs: [tab('t-1', 'big')] })])
+    expect(m.untab(s, 'w-1', 't-1', 'c', types)).toBe(s)
   })
 })
 

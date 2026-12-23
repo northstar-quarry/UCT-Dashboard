@@ -17,6 +17,7 @@ import { clampOne, healOverlaps, repackAroundMoved } from '../../charts/repackAr
 import { planPlacement } from '../../charts/placement/place'
 import { fillGaps } from '../../charts/placement/arrange'
 import { BASE_GROUPS, EXTRA_GROUPS, NOT_LINKED } from '../../charts/colorGroups'
+import { closeWidgetTab } from '../../charts/widgetTabs'
 
 export const WORKSPACE_PREF = 'screener_workspace'
 // A tablet keeps boards of its own: arranging the tablet must never disturb the desktop.
@@ -230,9 +231,30 @@ export function addWidget(state, type, seed, types, extra = null, chosen = null)
 }
 // Closing a widget moves nothing else: its space is left empty (Charts' rule, an owner decision).
 export const removeWidget = (state, id) => onCurrent(state, board => (board.widgets.some(w => w.id === id) ? edited(board, board.widgets.filter(w => w.id !== id)) : board))
-export function duplicateWidget(state, id, seed, types) {
+// A widget put in another's tabs, as the last one and in front. Tabs of its own come along, in their order.
+export function tabInto(state, id, into, seed) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id), host = board.widgets.find(w => w.id === into)
+    const had = host?.wtabs || [], own = src?.wtabs || []
+    if (!src || !host || src === host || had.length + 1 + own.length > MAX_TABS) return board
+    const taken = new Set(had.map(t => t.id))
+    const come = [{ type: src.type, color: src.color, opts: src.opts, name: src.mainTabName }, ...own].map(({ type, color, opts, name }) => {
+      const tab = { id: newId('t-', seed, taken), type, color, ...(opts ? { opts } : {}), ...(name ? { name } : {}) }
+      taken.add(tab.id)
+      return tab
+    })
+    const next = { ...host, wtabs: [...had, ...come], activeWtab: had.length + 1 + (src.activeWtab || 0) }
+    return edited(board, board.widgets.filter(w => w !== src).map(w => (w === host ? next : w)))
+  })
+}
+// A tab given a place of its own on the board. Nothing changes when there is no room for it.
+export function untab(state, id, tabId, seed, types, chosen = null) {
   const src = currentBoard(state).widgets.find(w => w.id === id)
-  return src ? addWidget(state, src.type, seed, types, src) : state
+  const tab = src?.wtabs?.find(t => t.id === tabId)
+  if (!tab) return state
+  const without = replaceWidget(state, id, closeWidgetTab(src, tabId), types)
+  const made = addWidget(without, tab.type, seed, types, { color: tab.color, ...(tab.opts ? { opts: tab.opts } : {}) }, chosen)
+  return made === without ? state : made
 }
 // The frame hands back a whole widget (a tab added, a colour changed, an option set). Its place on
 // the board is the board's own and is never taken from the frame.

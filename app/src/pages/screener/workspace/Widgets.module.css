@@ -39,10 +39,15 @@
 /* the frame's own icon stands in front of it */
 .head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }
 
+/* The day a list is on (Charts' own button). */
+.day { display: inline-flex; }
+.day > button { margin-left: 0; }
 /* A narrow widget keeps its controls on one line by standing them closer. */
 @container screener-results (max-width: 460px) {
-  .bar { column-gap: 9px; padding-left: 10px; padding-right: 6px; }
-  .bar .quiet { padding: 0 5px; }
+  .bar { column-gap: 6px; padding-left: 10px; padding-right: 4px; }
+  .bar .quiet { padding: 0 4px; }
+  .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
+  .day:not([data-past]) > button > :not(:first-child) { display: none; }
 }
 /* A short one gives its height to the stocks: the controls stay on one line and slide sideways, with Save and the
    rest always in view, and the market sentence takes one line; at the shortest it waits for a taller widget. */

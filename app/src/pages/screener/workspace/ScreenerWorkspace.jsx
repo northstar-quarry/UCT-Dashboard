@@ -22,6 +22,7 @@ import { patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import WidgetHost from '../../charts/WidgetHost'
+import WidgetPlace from './WidgetPlace'
 import { WidgetDockContext } from '../../charts/density/widgetDock'
 import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import '../../charts/density/boardDensity.css'
@@ -61,6 +62,7 @@ const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
 const LINK_GONE = 'That shared screen could not be opened. It may have been removed.'
 const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
+const WINDOWS = 'windows' // the setting that holds the widgets in windows of their own
 const UNSAVED = {
   'too-big': 'These boards are too big to save. Remove a widget or a board.',
   unread: 'Your boards could not be read, so changes here are not saved.',
@@ -181,7 +183,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   // ── widgets in a window of their own. This visit only; closing the window puts the widget back in
   //    its place. (Charts' Float button is switched off there, so there is none here.) ──
   const [away, setAway] = useState([]) // ids
-  const back = useCallback(id => setAway(a => (a.includes(id) ? a.filter(x => x !== id) : a)), [])
+  // Which ones are kept, so a reload (which closes every window) can offer them again.
+  const keepAway = useCallback(ids => { setAway(ids); api.setSetting(WINDOWS, ids.length ? ids : undefined) }, [api])
+  const awayNow = useRef(away)
+  useEffect(() => { awayNow.current = away })
+  const back = useCallback(id => { if (awayNow.current.includes(id)) keepAway(awayNow.current = awayNow.current.filter(x => x !== id)) }, [keepAway])
+  const wereAway = away.length || !Array.isArray(settings[WINDOWS]) ? [] : board.widgets.filter(w => settings[WINDOWS].includes(w.id))
   const placed = widgets.filter(w => !away.includes(w.id))
   const stored = id => board.widgets.find(w => w.id === id)
   const acts = useActs({
@@ -189,7 +196,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     onColor: (id, color) => api.setWidget(id, { color }),
     onOpts: (id, opts) => { const w = stored(id); if (w) api.setOpts(id, w.type === 'chart' ? splitOpts(opts) : undress(w, { ...w, opts }, colors).opts) },
     onReplace: (id, next) => { if (next) api.replaceWidget(id, undress(stored(id), next.type === 'chart' ? { ...next, opts: splitOpts(next.opts) } : next, colors)) },
-    onPopOut: id => { setNote(null); setAway(a => (a.includes(id) ? a : [...a, id])) },
+    onPopOut: id => { setNote(null); if (!awayNow.current.includes(id)) keepAway(awayNow.current = [...awayNow.current, id]) },
   })
 
   // ── Widget settings: the Charts page's own window ──
@@ -235,14 +242,14 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     const made = before.current && board.widgets.find(w => w.type === RESULTS && !before.current.has(w.id))
     if (made) { before.current = null; bus.use(made.id) }
   }, [bus, board.widgets])
-  const addWidget = (type, opts = null) => {
-    const extra = type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse() }
+  const addWidget = (type, opts = null) => seat(type, type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse() })
+  const seat = (type, extra, commit = chosen => put(type, extra, chosen)) => {
     const room = roomFor(board.widgets, type, TYPES)
     setNote(null)
     setRefused(room ? null : board.widgets)
     if (!room) return
-    if (room.resize.length) setPending({ board: board.id, type, extra, place: room.box, mutations: room.resize })
-    else put(type, extra)
+    if (room.resize.length) setPending({ board: board.id, type, commit, place: room.box, mutations: room.resize })
+    else commit()
   }
   // Replay needs a chart to stop: with none on the board, one is added.
   useEffect(() => { replayDoor.current = () => { if (!arrangementOf(board.widgets).charts.length) addWidget('chart'); replay.setAsking(true) } })
@@ -254,7 +261,24 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
       if (next.opts !== w.opts || next.wtabs !== w.wtabs) acts.onReplace(w.id, next)
     }
   }
-  const placePending = () => { put(pending.type, pending.extra, { box: pending.place, resize: pending.mutations }); setPending(null) }
+  const placePending = () => { pending.commit({ box: pending.place, resize: pending.mutations }); setPending(null) }
+
+  // ── the end of a widget's settings page: where it sits ──
+  const keepStock = (from, to) => { if (to) places.set(to, places.get(from)) }
+  const nameOf = w => (w.type === RESULTS && bus.get(w.id)?.screenName) || typeName(w.type)
+  const placeOf = ({ slotId, tabId }) => {
+    const slot = stored(slotId)
+    const tab = tabId && tabId !== '__main__' ? tabId : null
+    const w = slot && (tab ? slot.wtabs?.find(t => t.id === tab) : slot)
+    if (!w) return null
+    const from = tab ? `${slotId}:${tab}` : slotId
+    return (
+      <WidgetPlace tab={!!tab} hosts={board.widgets.filter(h => h.id !== slotId).map(h => [h.id, nameOf(h)])}
+        onDuplicate={() => { setPage(null); seat(w.type, { color: w.color, ...(w.opts ? { opts: w.opts } : {}) }) }}
+        onInto={into => { keepStock(from, api.tabInto(slotId, into)); setPage(`w:${into}`) }}
+        onOut={() => { setPage(null); seat(w.type, null, chosen => keepStock(from, api.untab(slotId, tab, chosen))) }} />
+    )
+  }
   const refusal = refused === board.widgets ? NO_ROOM : null
 
   // ── Create: plain words to a plan, and from the plan to the board (CreatePanel.jsx) ──
@@ -300,9 +324,13 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['library', 'Structure library', () => setSheet('library')],
                     ['play', 'Replay Mode', openReplay, !!replay.cutoff],
                   ]} />
-                  <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note) && (
+                  <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note || wereAway.length > 0) && (
                     <span className={`${styles.tbStateSeat} ${css.said}`} role="status">
-                      {save === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={api.saveNow}>Couldn’t save — retry</button> : UNSAVED[save] || refusal || note}
+                      {save === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={api.saveNow}>Couldn’t save — retry</button> : UNSAVED[save] || refusal || note || <>
+                        {wereAway.length > 1 ? `${wereAway.length} widgets were` : `${nameOf(wereAway[0])} was`} in {wereAway.length > 1 ? 'windows' : 'a window'} of {wereAway.length > 1 ? 'their' : 'its'} own.
+                        <button type="button" className={styles.tbStateSave} onClick={() => wereAway.forEach(w => acts.onPopOut(w.id))}>Open again</button>
+                        <button type="button" className={styles.tbStateSave} onClick={() => api.setSetting(WINDOWS, undefined)}>Keep here</button>
+                      </>}
                     </span>
                   )}</span>
                   <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
@@ -329,7 +357,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <Suspense fallback={null}>
                     <WidgetSettingsWindow page={page} setPage={setPage} onClose={() => setPage(null)} widgets={widgets} labelOf={typeName} iconOf={t => typeMeta(t).icon || 'board'}
                       density={density} densityDom={attrs} theme={chartsTheme} setSlotEl={setSlotEl} onOptsFor={optsFor} onShowTab={showTab} onPanelReset={() => panelReset.current?.()}
-                      renderPreview={w => <Preview widget={w} />} />
+                      renderPreview={w => <Preview widget={w} />} renderPlace={placeOf} />
                   </Suspense>
                 )}
                 <Sheet open={sheet === 'methodology'} onClose={() => setSheet(null)} variant="auto" title="Methodology" ariaLabel="Methodology" maxWidth={880}>

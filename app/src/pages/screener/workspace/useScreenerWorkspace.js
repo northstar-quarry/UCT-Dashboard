@@ -127,7 +127,13 @@ export default function useScreenerWorkspace(tier = null) {
     pickBoard: id => apply(model.pickBoard, [id], false),
     addWidget: (type, extra, chosen) => apply(model.addWidget, [type, seed(), TYPES, extra, chosen]),
     removeWidget: id => apply(model.removeWidget, [id]),
-    duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
+    // Both answer where the widget went (`widget:tab`, or its new id), or null when it stayed: a list keeps its stock.
+    tabInto: (id, into) => {
+      if (!apply(model.tabInto, [id, into, seed()])) return null
+      const host = model.currentBoard(stateRef.current).widgets.find(w => w.id === into)
+      return `${into}:${host.wtabs[host.activeWtab - 1].id}`
+    },
+    untab: (id, tabId, chosen) => (apply(model.untab, [id, tabId, seed(), TYPES, chosen]) ? model.currentBoard(stateRef.current).widgets.at(-1).id : null),
     replaceWidget: (id, next) => apply(model.replaceWidget, [id, next, TYPES], model.isBoardEdit(stateRef.current, id, next)),
     // A widget writing its own state (its open screen, its timeframe) is not an edit to undo.
     setOpts: (id, opts) => apply(model.setWidget, [id, { opts }, TYPES], false),

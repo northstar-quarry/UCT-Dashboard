@@ -228,7 +228,7 @@ export function findItem(items, id) {
 }
 
 export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, labelOf, iconOf, density,
-  densityDom, theme, renderPreview, setSlotEl, onOptsFor, onShowTab, onPanelReset }) {
+  densityDom, theme, renderPreview, setSlotEl, onOptsFor, onShowTab, onPanelReset, renderPlace = null }) {
   const look = matchPreset(density)
   const matchOn = !!useWorkspace()?.matchChart?.on
   const savedLooks = useWidgetLook()?.savedLooks
@@ -443,6 +443,8 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
                         </div>
                       )}
                     <SpacingFold key={current.key} widget={current.w} density={density} onOpts={(o) => onOptsFor(current.w.id, o)} />
+                    {/* a host's own rows for where the widget sits (the Screener's boards; /charts has none) */}
+                    {renderPlace?.(current)}
                   </div>
                 </div>
                 {preview}

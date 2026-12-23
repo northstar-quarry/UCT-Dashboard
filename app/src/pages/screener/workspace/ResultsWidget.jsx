@@ -201,7 +201,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
         Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
       </button>
-      {(earliest || past) && <AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} />}
+      {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
       {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
