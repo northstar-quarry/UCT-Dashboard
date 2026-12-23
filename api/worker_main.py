@@ -1280,6 +1280,11 @@ def main():
         _scr_series.start_worker_job()
     except Exception as e:
         log.warning(f"screener series index job did not start (non-fatal): {e}")
+    try:   # TABLE's "Test it": a member's table on every past week, one child process at a time
+        from api.services import table_test_worker as _table_test_worker
+        _table_test_worker.start()
+    except Exception as e:
+        log.warning(f"table test job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

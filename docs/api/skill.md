@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (860)
+## Member session reads (862)
 
 ### Limits
 
@@ -803,6 +803,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/research/short-data/{ticker}` | paid | research | {ticker} |
 | GET | `/api/research/short-interest-list` | paid | research | rank, limit |
 | GET | `/api/research/stock-stats/{ticker}` | paid | research | {ticker} |
+| GET | `/api/research/table-test/{key}` | paid | research | {key} |
 | GET | `/api/research/treasury-auctions` | paid | research |  |
 | GET | `/api/research/treasury-yields` | paid | research |  |
 | GET | `/api/research/volume-footprint/{ticker}` | paid | research | {ticker} |
@@ -924,6 +925,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/transcripts/{symbol}` | paid | ai | {symbol} |
 | GET | `/api/tweets/feed` | member | research | hours=12, limit=50, official=False |
 | GET | `/api/tweets/has-tweets-batch` | member | research | tickers (required), hours=24 |
+| GET | `/api/tweets/popular/{sym}` | member | research | {sym} |
 | GET | `/api/tweets/tape` | member | research | hours=12, limit=15 |
 | GET | `/api/tweets/ticker/{sym}` | member | research | {sym}, hours=24 |
 | GET | `/api/uct20/backtest` | paid | market-analytics |  |
