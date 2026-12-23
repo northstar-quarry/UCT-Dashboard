@@ -33,7 +33,8 @@ let current = null
 /** The hub sheet's reader for `pending` ({ sym, side, price } or null): take(sym, last, open) answers { price, side }
  *  once, for that ticker only (another ticker's request is left alone). An `auto` side with a level waits (null) until
  *  the live price `last` is known: above when the level is at or over it; after AUTO_WAIT_MS without one, the sheet's
- *  `open` gets the level with side '' (none chosen). take() with no ticker is the sheet going away. */
+ *  `open` gets the level with side '' (none chosen). The answer is also handed to `open` when one is given (the sheet
+ *  passes it). take() with no ticker is the sheet going away. */
 export function hubAlertReader(pending) {
   let giveUp = null
   const take = (sym, last, open) => {
@@ -51,7 +52,9 @@ export function hubAlertReader(pending) {
     }
     pending = null
     clearTimeout(giveUp)
-    return { price: a.price, side: a.side !== 'auto' ? a.side : a.price && Number(a.price) < last ? 'below' : 'above' }
+    const got = { price: a.price, side: a.side !== 'auto' ? a.side : a.price && Number(a.price) < last ? 'below' : 'above' }
+    open?.(got)
+    return got
   }
   current = take
   return take
@@ -61,8 +64,7 @@ export function hubAlertReader(pending) {
 export function handToOpenHub(take, sym) {
   const w = watching
   if (!w || w.sym !== sym) return
-  const a = take(w.sym, w.last, w.open)
-  if (a) w.open(a)
+  take(w.sym, w.last, w.open) // answers through w.open
 }
 
 /** The query string without the instruction ('' or '?a=1'). Pure. */

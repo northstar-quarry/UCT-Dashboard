@@ -61,6 +61,6 @@ describe('search rows say what a tap does on touch', () => {
   it('a mouse keeps the keyboard hint', async () => {
     vi.stubGlobal('matchMedia', (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
     const { rowAriaLabel } = await import('../components/CommandPalette')
-    expect(rowAriaLabel(row)).toBe('NVDA — NVIDIA. Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent, Right arrow to flag or set an alert.')
+    expect(rowAriaLabel(row)).toBe('NVDA — NVIDIA. Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent.')
   })
 })

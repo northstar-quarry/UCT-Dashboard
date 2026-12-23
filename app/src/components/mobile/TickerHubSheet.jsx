@@ -131,12 +131,11 @@ function TickerHubBody({ sym, onClose }) {
 
   // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
   // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
-  // `open` is also how a request reaches a hub already showing this ticker, or an `auto` one whose price never came.
+  // The reader calls `open` (also later: for a hub already on this ticker, or an `auto` whose price never came);
+  // the cleanup, called with no ticker, is this sheet going away.
   useEffect(() => {
-    const open = (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
-    const a = takeHubAlert(sym, live?.price, open)
-    if (a) open(a)
-    return () => takeHubAlert()
+    takeHubAlert(sym, live?.price, (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) })
+    return takeHubAlert
   }, [sym, live?.price])
 
   const go = (to) => { onClose(); navigate(to) }
