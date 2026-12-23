@@ -8,6 +8,7 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useLivePrices from '../../hooks/useLivePrices'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
@@ -127,6 +128,13 @@ function TickerHubBody({ sym, onClose }) {
 
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
+
+  // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
+  // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  useEffect(() => {
+    const a = takeHubAlert(sym, live?.price)
+    if (a) { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
+  }, [sym, live?.price])
 
   const go = (to) => { onClose(); navigate(to) }
   // Compare — same canonical route + picker as TickerPopup's own goToCompare

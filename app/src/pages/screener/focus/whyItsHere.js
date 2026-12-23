@@ -2,7 +2,7 @@
 // comparison; pools read "In …"; everything that cannot be checked per row
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
-import { chipLabel, codeWord, CODE_ENUM_KEYS } from '../chipLabel'
+import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
 import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
 
@@ -54,8 +54,9 @@ export const compactDigits = s => String(s).replace(/\d{5,}(?:\.\d+)?/g, m => co
 export function fmtValue(def, v) {
   if (isMissing(v)) return '—'
   if (def?.type === 'bool') return isYes(v) ? 'Yes' : 'No'
-  // A stored code of the RS screens' label enums reads as its word ("At pivot", never "at_pivot").
-  if (typeof v !== 'number') return codeWord(def, v) ?? String(v)
+  // A stored code reads as its word ("At pivot", never "at_pivot"); several stored together (",hammer,doji,") as theirs.
+  if (typeof v === 'string' && /^,.+,$/.test(v)) return v.slice(1, -1).split(',').map(code => valueWord(def, `,${code},`).replace(/^,|,$/g, '')).join(', ')
+  if (typeof v !== 'number') return valueWord(def, v)
   const big = compact(v)
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
@@ -70,7 +71,7 @@ export function checkLabel(def, spec) {
   // Mid-sentence after "Not" a word drops its capital ("Not above 50-day avg"); an acronym keeps it ("Not HVC").
   if (def.type === 'bool') return requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(def.label) ? def.label[0].toLowerCase() + def.label.slice(1) : def.label}` : def.label
   if ((spec.op === 'in' || spec.op === 'not_in') && Array.isArray(spec.values) && spec.values.length) {
-    const list = spec.values.map(v => codeWord(def, v) ?? v).join(', ')
+    const list = spec.values.map(v => valueWord(def, v)).join(', ')
     return stripColon(spec.op === 'not_in' ? `${def.label}: not ${list}` : `${def.label}: ${list}`)
   }
   return compactDigits(stripColon(lowerOperator(chipLabel(def, spec))))

@@ -8,6 +8,7 @@ import styles from './Screener.module.css'
 
 vi.mock('./screener/shell/ScannerShell', () => ({ default: () => <div data-testid="old-shell" /> }))
 vi.mock('./screener/focus/FocusScreener', () => ({ default: () => <div data-testid="focus" /> }))
+vi.mock('./screener/workspace/ScreenerWorkspace', () => ({ default: ({ tier }) => <div data-testid="boards" data-tier={tier || 'desktop'} /> }))
 import Screener from './Screener'
 
 const wrap = (value, props = {}) => render(
@@ -140,4 +141,31 @@ test('flag ON never changes the embedded widget or the terminal panel header', a
       </TerminalPanelContext.Provider>
     </AuthContext.Provider></MemoryRouter>)
   expect((await headerOf(panel.container)).className).toBe(styles.headerFull)
+})
+
+// The boards of widgets (SCREENER_WORKSPACE_ENABLED) take the focus layout's place on a desktop and a tablet.
+const BOARDS = { screenerFocusLayoutEnabled: true, screenerWorkspaceEnabled: true }
+test.each([[1280, 'desktop'], [820, 'tablet']])('the boards at %i px, for a %s', async (px, tier) => {
+  setWidth(px)
+  wrap(BOARDS)
+  expect(await screen.findByTestId('boards')).toHaveAttribute('data-tier', tier)
+  expect(screen.queryByTestId('focus')).toBeNull()
+})
+test('a phone keeps the phone page', async () => {
+  setWidth(390)
+  wrap({ ...BOARDS, screenerFocusPhoneEnabled: true })
+  expect(await screen.findByTestId('focus')).toBeInTheDocument()
+  expect(screen.queryByTestId('boards')).toBeNull()
+})
+test('off, embedded, or without the focus layout there are no boards', async () => {
+  setWidth(1280)
+  const text = wrap({ ...BOARDS, screenerWorkspaceEnabled: 'true' }) // only the server's own true is on
+  expect(await screen.findByTestId('focus')).toBeInTheDocument()
+  text.unmount()
+  const embedded = wrap(BOARDS, { embedded: true })
+  expect(await screen.findByTestId('old-shell')).toBeInTheDocument()
+  embedded.unmount()
+  wrap({ screenerWorkspaceEnabled: true })
+  expect(await screen.findByTestId('old-shell')).toBeInTheDocument()
+  expect(screen.queryByTestId('boards')).toBeNull()
 })

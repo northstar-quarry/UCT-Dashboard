@@ -64,6 +64,9 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v12 (uct-ios lane WG): which of the member's lists the Home Screen watchlist widget shows when the widget has
   // no list of its own ("Show on my widget", components/mobile/WidgetListChoice.jsx). No credential crosses here.
   'widget-config': ['widgets.getConfig', 'widgets.setDefaultList'],
+  // bridge v13 (uct-ios lane SH): the member's stocks in the phone's own search (iOS Spotlight + Siri's ticker
+  // suggestions; Android launcher shortcuts for the last 4). Fed by components/mobile/SystemSearchIndexer.jsx (lazy).
+  'system-search': ['systemSearch.viewed', 'systemSearch.setWatchlist', 'systemSearch.clear'],
 }
 
 const noop = () => {}
@@ -294,7 +297,16 @@ export const getWidgetConfig = () => ask('widget-config', 'widgets.getConfig')
  *  null = follow the server's default (Flagged, else the most recently edited list). true when the app took it. */
 export const setWidgetDefaultList = (list) => done('widget-config', 'widgets.setDefaultList',
   [list ? { id: String(list.id), name: String(list.name || '').trim().slice(0, 80) } : null])
-export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); systemSearch('clear') }
+
+// The phone's own search (bridge v13, capability `system-search`). No-ops in a browser, the desktop app and an older app.
+// ONE door, the operation named by the caller, so the eager chunk pays for one function (the Notebook first-open byte
+// budget): systemSearch('viewed', 'NVDA' | { symbol, name }) - it joins Spotlight / the launcher's recent shortcuts;
+// systemSearch('setWatchlist', [{ symbol, name? }]) - every symbol on the member's lists, [] empties it;
+// systemSearch('clear') - sign-out, account deletion: the member's stocks leave the phone's search.
+// The path comes from the feature table (checked against both contracts), so the page can call no other member.
+export const systemSearch = (op, ...args) =>
+  fire('system-search', NATIVE_FEATURE_METHODS['system-search'].find((m) => m.endsWith('.' + op)), args)
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through

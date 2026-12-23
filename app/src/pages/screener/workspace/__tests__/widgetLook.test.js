@@ -1,0 +1,25 @@
+import { expect, test } from 'vitest'
+import { inkStyle, lookStyle, textScale } from '../widgetLook'
+
+test('a widget with nothing of its own wears nothing', () => {
+  expect(lookStyle(null)).toBeUndefined()
+  expect(lookStyle({})).toBeUndefined()
+  expect(lookStyle({ fontSize: 11 })).toBeUndefined()
+})
+test('only what was set is put on: a bigger text size leaves the colours to the page', () => {
+  expect(lookStyle({ fontSize: 14 })).toEqual({ '--scr-size': '1.273' })
+  expect(textScale({ fontSize: 99 })).toBe(1)
+  expect(lookStyle({ upColor: '#00ff00' })).toEqual({ '--success-ink': '#00ff00' })
+})
+test('a pale canvas gets dark ink and the dark gold, a dark one neither', () => {
+  const pale = lookStyle({ bg: '#e9f1fb' }), dark = lookStyle({ bg: '#101010' })
+  expect(pale).toMatchObject({ background: '#e9f1fb', '--scr-text': '#14181d', '--ut-gold': '#7a5c16' })
+  expect(dark['--scr-text']).toBe('#e8e8ec')
+  expect('--ut-gold' in dark).toBe(false)
+})
+test('the title row gets the ink and not the background', () => {
+  const ink = inkStyle({ bgMode: 'gradient', bgGradient: { top: '#e9f1fb', bottom: '#ffffff' } })
+  expect(ink['--scr-bright']).toBe('#14181d')
+  expect('background' in ink).toBe(false)
+  expect(lookStyle({ bgMode: 'gradient', bgGradient: { top: '#e9f1fb', bottom: '#ffffff' } }).background).toContain('linear-gradient')
+})

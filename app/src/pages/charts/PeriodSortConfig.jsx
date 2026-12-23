@@ -11,12 +11,13 @@ import styles from './PeriodSortPanel.module.css'
 const ymdToInput = (ymd) => { const s = String(ymd); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` }
 const inputToYmd = (v) => parseInt(String(v).replace(/-/g, ''), 10)
 
-export default function PeriodSortConfig({ sel, onSort, onCancel }) {
+// `lists` (optional, [{ id, name }]): lists of the host's own that can be ranked by themselves; `onSort` is given `list:<id>`.
+export default function PeriodSortConfig({ sel, onSort, onCancel, lists = [] }) {
   const [start, setStart] = useState(ymdToInput(sel.start))
   const [end, setEnd] = useState(ymdToInput(sel.end))
   const [replay, setReplay] = useState(false)
   const [markStart, setMarkStart] = useState('off')  // off | line (gold vertical line) | candle (gold start-date candle)
-  const [groupBy, setGroupBy] = useState('stocks')   // stocks | theme | sector | industry
+  const [groupBy, setGroupBy] = useState('stocks')   // stocks | theme | sector | industry | list:<id>
   const [tf, setTf] = useState('D')                  // D | W | M — linked charts switch to this
   const valid = start && end && inputToYmd(start) < inputToYmd(end)
   // TERM-067: every control here is named by its visible label, and the one rule the
@@ -36,6 +37,7 @@ export default function PeriodSortConfig({ sel, onSort, onCancel }) {
             <label className={styles.cfgLabel} htmlFor={ids.sort}>Sort</label>
             <Select id={ids.sort} className={styles.cfgSelect} value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
               <option value="stocks">US Common Stocks</option>
+              {lists.map((l) => <option key={l.id} value={`list:${l.id}`}>{l.name}</option>)}
               <option value="theme">Themes</option>
               <option value="sector">Sectors</option>
               <option value="industry">Industries</option>
