@@ -80,6 +80,15 @@ def test_a_pull_after_the_close_speaks_from_the_next_session(tmp_path):
     assert RA.current_history(st, child)["TVGN"][1][0] == "2026-10-07"
 
 
+def test_a_figure_that_never_changed_still_says_when_it_was_taken(tmp_path):
+    """MEASURED 2026-12-23: BIRK's reference figure had not changed since the ROOT, so it carried no date, was judged by
+    the newest count and lost its whole accepted history."""
+    f = {"share_class_shares_outstanding": 100, "weighted_shares_outstanding": 200}
+    st, root, child = _ref_store(tmp_path, f, f)
+    assert RA.current_history(st, child)["TVGN"] == [[None, 100, 200, "2026-10-01"]]
+    assert RA.current_history(st, root) == {}
+
+
 def _count(as_of, public_at, value):
     from api.services.marketcap import reasons as R, state as ST
     pub = datetime.datetime.fromisoformat(public_at)
