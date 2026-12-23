@@ -29,6 +29,14 @@
 // deliberate member-visible change. Nothing else differs: the per-click digests moved because they hash the
 // whole table.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (one filter bar for a whole Journal board). TradesTable has a new "Side" column
+// after "Symbol": one <th> ("Long or short.") and one <td> per row, read off the snapshot diff tag by tag. A trade said
+// nowhere whether it was long or short. Nothing else differs: the per-click digests, orders' "Side" row and caret vectors
+// moved by that one column. In the same commit every date in BOTH grids moved one day later, to the day the fixture says:
+// 'entryDate: 2026-05-01T00:00:00Z' was pinned as 04/30/26. A day typed without a time is stored as midnight UTC, and
+// dateShort read it as a moment in New York (format.js, format.test.js). Dates and digests only; the empty states are
+// untouched.
+//
 // RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (privacy mode, top-tier audit round 2 Lane A). The member's own size and
 // dollars are wrapped in `<span data-private="true">` (lib/privacyMode.js masks them as dots while the mode is on):
 // Positions' Shares, P&L $, Risk $, B/E Sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read

@@ -27,6 +27,8 @@
   border-bottom: 1px solid var(--prof-divider, var(--divider, color-mix(in srgb, var(--text) 8%, transparent)));
   flex: 0 0 auto;
 }
+/* A note's own stamp, at the row's right end. */
+.stamp { margin-left: auto; font-size: 10px; color: var(--prof-chrome, var(--text-muted)); white-space: nowrap; }
 .symWrap {
   display: inline-flex;
   align-items: center;

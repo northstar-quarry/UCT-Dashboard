@@ -48,7 +48,9 @@ function publishesLoadRows(text) {
 
 /** Does a CLICK in this module reach the one publisher? */
 function clickPublishes(text) {
-  return /<PanelSymbol\b|<PanelTicker\b|usePanelRun\(\)|keepFunction:\s*true/.test(text)
+  if (/<PanelSymbol\b|<PanelTicker\b|usePanelRun\(\)|keepFunction:\s*true/.test(text)) return true
+  // TABLE draws its rows with the Screener's own grid, whose ticker cell is a PanelTicker. Read there, never assumed.
+  return /<VirtualResults\b/.test(text) && /<PanelTicker\b/.test(byPath.get('pages/screener/shell/VirtualResults.jsx') || '')
 }
 
 /** Ways a list row used to bypass the publisher: open DES / GP beside instead of loading. */

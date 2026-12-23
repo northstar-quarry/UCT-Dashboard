@@ -1,6 +1,6 @@
 // Where an open screen is kept, and how two copies of a screen are told apart.
-import useScreenSpec, { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
-import { SPEC_PARAM } from '../shell/specUrl'
+import useScreenSpec from '../shell/useScreenSpec'
+import { SAVED_SCREEN_PARAM, SPEC_PARAM } from '../shell/specUrl'
 import { SHARED_SCREEN_PARAM } from '../screenShareLink'
 
 export const POOL_KEYS = ['universe', 'list']

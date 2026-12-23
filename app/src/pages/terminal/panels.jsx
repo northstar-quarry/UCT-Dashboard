@@ -108,6 +108,8 @@ export const PANEL_IMPORTERS = {
   // data wave 2 (2026-11-17)
   Highs52: () => import('./panels/Highs52Panel'),
   RsScreens: () => import('./panels/RsScreensPanel'),
+  // TABLE (2026-12-23): build your own table, saved as a screen, over the Screener's scan route.
+  BuildTable: () => import('./panels/BuildTablePanel'),
   Learn: () => import('./panels/LearnPanel'),
   // data wave 3 (2026-11-17)
   Performance: () => import('./panels/PerformancePanel'),

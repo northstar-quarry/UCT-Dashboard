@@ -14,3 +14,11 @@ export { slashCapture as themes } from './themesCapture'
 // S13.6 remainder (audit 2026-11-05): two of the three embeds that lived only on their own pages.
 export { slashCapture as cot } from './cotCapture'
 export { slashCapture as modelbook } from './modelbookCapture'
+// The rest of the Charts page (owner 2026-12-23): each inserts what the member's own widget of that kind is set to show.
+export { slashCapture as nhnl } from './nhnlCapture'
+export { slashCapture as nhnlPulse } from './nhnlPulseCapture'
+export { slashCapture as volumescan } from './volumescanCapture'
+export { slashCapture as scatter } from './scatterCapture'
+export { slashCapture as profile } from './profileCapture'
+export { slashCapture as optionsflow } from './optionsflowCapture'
+export { slashCapture as periodsort } from './periodsortCapture'

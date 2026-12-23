@@ -19,6 +19,11 @@ class FilterSpec(BaseModel):
     sides: list[str] = []
     setups: list[str] = []
     tags: list[str] = []
+    # The Journal board's filter bar asks for these two apart (a mistake AND a feeling); `tags` is either column.
+    mistakes: list[str] = []
+    emotions: list[str] = []
+    # "Last N trades": the newest N by exit that pass every other filter (`trades_where` needs the owner for it).
+    last_n: int | None = None
     limit: int | None = None
     offset: int | None = None
 
@@ -48,11 +53,22 @@ _DAY = "COALESCE(trading_day_et, substr(exit_date, 1, 10))"
 DAY_SQL = _DAY
 
 
-def trades_where(spec: FilterSpec) -> tuple[str, list]:
+def _has_any(column: str, n: int) -> str:
+    """A trade carries at least one of `n` tags in a JSON-array TEXT column (nullable)."""
+    return (f"EXISTS (SELECT 1 FROM json_each(COALESCE({column},'[]'))"
+            f" WHERE value IN ({','.join('?' * n)}))")
+
+
+def trades_where(spec: FilterSpec, *, user_id: str | None = None,
+                 account_id: str | None = None, aggregate: bool = False) -> tuple[str, list]:
     """Compile a WHERE fragment (each clause prefixed with AND) + its params.
 
     Callers splice the fragment after their own base predicate, e.g.
     `SELECT ... WHERE user_id = ? {frag}`.
+
+    "Last N trades" is a count of the OWNER's trades, so a spec that asks for it needs `user_id`
+    (and the account being read). A caller that forgets is an error, never a silently wider answer.
+    `aggregate` counts only trades the statistics include (ANALYTICS_INCLUDED_SQL), as a board tile does.
     """
     frag, params = [], []
     if spec.date_from:
@@ -84,6 +100,23 @@ def trades_where(spec: FilterSpec) -> tuple[str, list]:
         )
         params.extend(spec.tags)
         params.extend(spec.tags)
+    for column, picked in (("mistake_tags", spec.mistakes), ("emotion_tags", spec.emotions)):
+        if picked:
+            frag.append(f"AND {_has_any(column, len(picked))}")
+            params.extend(picked)
+    if spec.last_n is not None:
+        if not user_id:
+            raise ValueError("a last-N-trades filter needs the owner of the trades")
+        inner = " ".join(frag)
+        owner, owner_params = "user_id = ?", [user_id]
+        if account_id:
+            owner += " AND account_id = ?"
+            owner_params.append(account_id)
+        # The board engine's own order (widget_engine/compile.CLOSED_ORDER), so both name the same N trades.
+        frag = [f"AND id IN (SELECT id FROM j2_trades WHERE {owner} {inner}"
+                f" {ANALYTICS_INCLUDED_SQL if aggregate else ''}"
+                f" ORDER BY {_DAY} DESC, julianday(exit_date) DESC, id DESC LIMIT ?)"]
+        params = [*owner_params, *params, int(spec.last_n)]
     return (" ".join(frag), params)
 
 
@@ -91,6 +124,9 @@ def parse_filter_query(
     date_from: str | None = None, date_to: str | None = None,
     symbol: str | None = None, sides: str | None = None,
     setups: str | None = None, tags: str | None = None,
+    mistakes: str | None = None, emotions: str | None = None,
+    range: str | None = None,  # noqa: A002 -- the public query name
+    symbol_exact: bool = False,
     limit: int | None = None, offset: int | None = None,
 ) -> FilterSpec:
     """FastAPI dependency: comma-joined sets, URL-decoded members.
@@ -100,17 +136,38 @@ def parse_filter_query(
 
     An UNSET limit/offset query param stays None (no paging requested → the
     query is unbounded, matching the pre-Phase-6 route). Paging is opt-in.
+
+    `range` is a Journal board's range by name ("last_90d", "last_20_trades"). It is resolved by the board
+    engine's own `resolve_range`, so a trade log and a tile beside it can never mean different days by the
+    same words. It replaces date_from / date_to; a name the engine does not know is refused.
     """
     from urllib.parse import unquote
 
     def split(s: str | None) -> list[str]:
         return [unquote(x) for x in s.split(",") if x] if s else []
 
+    last_n = None
+    if range:
+        date_from, date_to, last_n = _named_range(range)
     return FilterSpec(
-        date_from=date_from, date_to=date_to, symbol=symbol,
+        date_from=date_from, date_to=date_to, symbol=symbol, symbol_exact=symbol_exact,
         sides=split(sides), setups=split(setups), tags=split(tags),
+        mistakes=split(mistakes), emotions=split(emotions), last_n=last_n,
         limit=limit, offset=offset,
     )
+
+
+def _named_range(token: str) -> tuple[str | None, str | None, int | None]:
+    """A board range name as (from, to, last N), by the board engine's own rule. 422 for an unknown name."""
+    from fastapi import HTTPException
+
+    from api.services.journal_two.trading_days import today_et
+    from api.services.journal_two.widget_engine import plan as wplan
+
+    if token not in wplan.RANGE_TOKENS:
+        raise HTTPException(status_code=422, detail="Unknown date range.")
+    r = wplan.resolve_range({"token": token}, today_et())
+    return r.from_day, r.to_day, r.last_n
 
 
 # ── FIX-C: analytics exclusion (spec: flag, never delete) ────────────────────

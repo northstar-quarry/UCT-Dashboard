@@ -161,6 +161,7 @@ describe('the Pine guard census, by name', () => {
 // `current_state` held on an earlier bar, and this script reassigns it". Still a
 // refusal, now naming the construct. The guard stays live and is pinned by the
 // constructed self-cycles in `pine.test.js` / `pine.depth.test.js`.
+// ⭐ `pine:window` LEFT AGAIN (small built-ins): a script stopped before it by an older spelling now reaches it.
 const EXPECTED_UNEXERCISED = [
   'pine:arity',
   // ⭐⭐ ARRIVED 2026-11-15 (CBC-FMT), declared with no published witness on purpose: the
@@ -279,7 +280,6 @@ const EXPECTED_UNEXERCISED = [
   // witness (it LEFT this list on 2026-08-30 for that script), and its `wma(src, len / 2)` is now an inexact division cut to
   // a whole number as TradingView cuts it (`fracLength.test.js`). The guard stays live for what no capture proves (a written
   // `27.5`, a float product): pinned by the `pine:window` case in `pine.test.js`.
-  'pine:window',
   // ⭐⭐ ARRIVED 2026-09-09 WITH THE BARSTATE RULING, and it belongs here on
   // purpose. `pine:window-dependent` refuses a value whose answer moves with how
   // much history was loaded — today exactly one name reaches it, `barstate.isfirst`

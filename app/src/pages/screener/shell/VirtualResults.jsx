@@ -74,9 +74,11 @@ const rsColor = n =>
   // hub's `scrollToIndex` seam; spreading the cursor's own props onto the row it already
   // scrolls to is that seam finishing its sentence, not a second reach into the page.
 const VirtualResults = forwardRef(function VirtualResults({ rows, columns: serverColumns, sort, onSort, livePrices,
-  density = 'compact', hasMore, onLoadMore, isLoading, virtualOpts, itemProps, extraColumns = null }, ref) {
+  density = 'compact', hasMore, onLoadMore, isLoading, virtualOpts, itemProps, extraColumns = null,
+  sortExtraColumns = false }, ref) {
   // H15 - a saved indicator as a column (G11's cells, `pages/watchlist/indicatorColumns.toScanColumns`): drawn after
   // the server's columns, never sent to the server's query and never a sort key (the screener sorts server-side).
+  // `sortExtraColumns`: the caller orders its loaded rows by one itself (the Terminal's TABLE), so its header is a button.
   const extra = extraColumns && typeof extraColumns === 'object' ? extraColumns : {}
   const columns = [...serverColumns, ...Object.keys(extra).filter((k) => !serverColumns.includes(k))]
   const ta = useTickerActions()
@@ -179,8 +181,14 @@ const VirtualResults = forwardRef(function VirtualResults({ rows, columns: serve
               default-open) is the only first-paint honesty surface. */}
           {columns.map(c => extra[c] ? (
             <div role="columnheader" key={c} className={styles.hcell} data-indicator-column={c}
+              aria-sort={sortExtraColumns ? ariaSort(c) : undefined}
               title="Your saved indicator on the newest closed daily bar. A cell it cannot compute says why.">
-              <span className={styles.hbtn} style={{ flex: '1 1 auto', minWidth: 0 }}>{extra[c].label}</span>
+              {sortExtraColumns ? (
+                <button type="button" className={styles.hbtn} style={{ flex: '1 1 auto', minWidth: 0 }} onClick={() => toggleSort(c)}>
+                  {extra[c].short || extra[c].label}
+                  {sort?.key === c && <span aria-hidden="true">{sort.dir === 'desc' ? ' ↓' : ' ↑'}</span>}
+                </button>
+              ) : <span className={styles.hbtn} style={{ flex: '1 1 auto', minWidth: 0 }}>{extra[c].label}</span>}
             </div>
           ) : (
             <div role="columnheader" aria-sort={ariaSort(c)} key={c}

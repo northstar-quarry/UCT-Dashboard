@@ -175,7 +175,7 @@ def breadth_live_diag(request: Request):
     except Exception as e:
         return {"enabled": True, "error": repr(e)}
     keys = ("ok", "reason", "session_live", "market_open", "session_date", "levels_as_of",
-            "anchored", "anchored_to", "degraded", "bars_coverage", "counts_anchored",
+            "anchored", "anchored_to", "degraded", "bars_coverage", "list_drift", "counts_anchored",
             "anchor_withheld", "measured", "universe_size", "universe_date", "snapshot_size",
             "traded_share", "as_of")
     return {k: p.get(k) for k in keys}
@@ -1759,6 +1759,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
     # collector has written describes a day that already has an authoritative
     # answer; and requiring `anchored` means every sample in a path shares one
     # basis, so the line cannot step when coverage drifts mid-session.
+    if persist:
+        from api.services import breadth_alerts
+        breadth_alerts.check_live(payload)
     try:
         from api.services import breadth_intraday
         if (persist and payload.get("session_live") and payload.get("anchored")
@@ -1775,6 +1778,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
                                                    extremes={k: v[:3] for k, v in day.items()})
             except Exception:
                 pass
+            # (2026-12-23) a record that began late gets its missing start back from the kept per-stock minutes
+            from api.services import breadth_live_gapfill
+            breadth_live_gapfill.maybe_start(payload["session_date"])
         # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
         # (not on anchored/degraded): a custom metric counts stocks directly, so a coverage drift that degrades
         # the headline read does not make its per-stock prices wrong.

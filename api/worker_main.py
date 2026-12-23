@@ -1283,6 +1283,11 @@ def main():
         _scr_series.start_worker_job()
     except Exception as e:
         log.warning(f"screener series index job did not start (non-fatal): {e}")
+    try:   # the other Screener columns a chart draws over time (the Terminal's METR panel), same store
+        from api.services import metric_history as _metric_history
+        _metric_history.start_worker_job()
+    except Exception as e:
+        log.warning(f"metric history job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

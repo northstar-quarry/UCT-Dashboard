@@ -311,9 +311,9 @@ export const positionHeatAccountPercent = (p, current, accountSize) =>
 
 /**
  * Sum component functions across all open positions.
- * `prices` is a map of symbol → current price. Positions without a price
- * are skipped (contribute 0) — callers may detect missing prices upstream
- * and render `—`.
+ * `prices` is a map of symbol → current price. A position without a price adds
+ * nothing to value, unrealized or heat, and is counted in `unpriced` so the page
+ * can say so. Risk is entry to stop: it needs no price, so it always counts.
  *
  * @param {Position[]} openPositions
  * @param {Record<string, number>} prices
@@ -324,12 +324,17 @@ export const portfolioAggregates = (openPositions, prices, accountSize) => {
   let unrealized = 0
   let risk = 0
   let heat = 0
+  let unpriced = 0
 
   for (const p of openPositions) {
     const current = prices[p.symbol]
-    if (current == null) continue
-    value += current * p.shares
-    unrealized += positionPnlDollar(p, current)
+    const priced = current != null
+    if (priced) {
+      value += current * p.shares
+      unrealized += positionPnlDollar(p, current)
+    } else {
+      unpriced += 1
+    }
     // ⛔ STOP-DERIVED FIGURES NEED A REAL STOP. Broker imports carry
     // entry_price as a NOT-NULL placeholder ("no stop set", not a stop at
     // breakeven) — counting it made HEAT equal the whole unrealized P&L for
@@ -339,12 +344,13 @@ export const portfolioAggregates = (openPositions, prices, accountSize) => {
     // `isBrokerPlaceholderStop` here only covered the first.
     if (!hasNoRealStop(p)) {
       risk += positionRiskDollar(p)
-      heat += positionHeatDollar(p, current)
+      if (priced) heat += positionHeatDollar(p, current)
     }
   }
 
   return {
     count: openPositions.length,
+    unpriced,
     value,
     invested: safeDivide(value, accountSize),
     risk,

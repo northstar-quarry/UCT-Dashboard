@@ -9,24 +9,23 @@
  * Robinhood-style live net-liq (Phase 1a) — build-rev p1a.2
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import { useSWRConfig } from 'swr'
-import useTabHotkey from '../lib/tabHotkey'
-import useJ2Positions from '../hooks/useJ2Positions'
-import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
-import useJ2OptionMarks from '../hooks/useJ2OptionMarks'
+import { useIsDesktop } from '../../../hooks/useBreakpoint'
+import useTabHotkey, { BoardPartContext } from '../lib/tabHotkey'
+import { invalidateJournal } from '../lib/invalidateJournal'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Nudges from '../hooks/useJ2Nudges'
 import NudgesBanner from '../components/NudgesBanner'
 import PortfolioAttentionBanner from '../components/PortfolioAttentionBanner'
+import OpenBookStats from '../components/OpenBookStats'
+import useOpenBook from '../hooks/useOpenBook'
+import { hiddenBook } from '../lib/openBook'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
-import { buildStrategyLabel, classifyDebitCredit } from '../lib/optionCalcs'
 import AddOptionStrategyModal from '../components/options/AddOptionStrategyModal'
 import CloseOptionStrategyModal from '../components/options/CloseOptionStrategyModal'
 import ExpiredBanner from '../components/options/ExpiredBanner'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
-import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
 import PositionsTable, { POSITIONS_COLUMNS } from '../components/PositionsTable'
 import HoldingsList from '../components/HoldingsList'
 import HoldingsListSkeleton from '../components/HoldingsListSkeleton'
@@ -47,15 +46,11 @@ import ConfirmModal from '../components/ConfirmModal'
 import { keysInOrder, neighbourFallback, neighbourKeys } from '../lib/focusAfterRemoval'
 import Toast from '../components/Toast'
 import {
-  portfolioAggregates,
   brokerLiveSummary,
-  currentPriceFor,
   money,
   moneySigned,
-  percent,
 } from '../../../lib/journal-2-0'
 import styles from './OpenPositionsTab.module.css'
-import { resolvedAccountSize } from '../../../lib/accountSize'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
 import { hideIfPrivate } from '../../../lib/privacyMode'
 
@@ -82,68 +77,14 @@ async function jsonFetch(url, method, body) {
   return res.json()
 }
 
-// Normalize an OPEN option strategy into a position-table row so options show
-// alongside shares. Single-leg types get the compact "CRWV Oct 16 $110C" +
-// "Long Call" treatment; MULTI-LEG strategies (verticals, condors, ...) use
-// buildStrategyLabel + a debit/credit-derived side — the old first-leg-only
-// logic labeled a long call debit spread "Short Call" at the wrong strike.
-function optionToRow(s, optionMarks) {
-  const leg = (s.legs && s.legs[0]) || {}
-  const qty = leg.qty ?? 0
-  const type = s.strategyType || ''
-  const singleLeg = ['long_call', 'long_put', 'short_call', 'short_put'].includes(type)
-  let sideLabel
-  let symbol
-  let isLong
-  if (singleLeg) {
-    isLong = type.startsWith('long_')
-    const isCall = type.endsWith('call')
-    sideLabel = `${isLong ? 'Long' : 'Short'} ${isCall ? 'Call' : 'Put'}`
-    let when = ''
-    if (leg.expiration) {
-      const d = new Date(`${leg.expiration}T00:00:00`)
-      if (!Number.isNaN(d.getTime())) {
-        when = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
-      }
-    }
-    symbol = `${s.underlying}${when ? ` ${when}` : ''} $${/* privacy: an option strike, a price */ leg.strike}${isCall ? 'C' : 'P'}`
-  } else {
-    // Multi-leg: net debit = you own the structure (long-ish), credit = short-ish.
-    isLong = classifyDebitCredit(s.netEntry) !== 'credit'
-    sideLabel = isLong ? 'Long' : 'Short'
-    symbol = buildStrategyLabel(s)
-  }
-  // Live mark (Massive option aggs) preferred over the sync-time broker mark.
-  const liveCur = optionMarks?.[s.id]?.currentValue
-  const bcv = Number.isFinite(liveCur) ? liveCur : s.brokerCurrentValue
-  const pnlDollar = bcv == null ? null : bcv - s.netEntry
-  return {
-    id: s.id,
-    isOption: true,
-    symbol,
-    side: sideLabel,
-    sideKind: isLong ? 'long' : 'short',
-    underlying: s.underlying,
-    entryDate: s.entryDate,
-    shares: qty,                                   // contracts
-    entryPrice: leg.entryPrice ?? null,            // premium per contract
-    optCurrent: (bcv != null && qty) ? Math.abs(bcv) / (qty * 100) : null,  // mark/contract
-    optMarketValue: bcv == null ? null : Math.abs(bcv),
-    optPnlDollar: pnlDollar,
-    optPnlPercent: (bcv != null && s.netEntry) ? pnlDollar / Math.abs(s.netEntry) : null,
-    source: s.source,
-    strategy: s,
-  }
-}
-
 export default function OpenPositionsTab({ settings, onTradeWritten }) {
-  const { positions, isLoading, error, refresh: refreshPositions } = useJ2Positions()
+  // On a board the holdings come first: what is new about them follows, instead of filling the widget.
+  const onBoard = useContext(BoardPartContext)
   const {
-    strategies: optionStrategies,
-    isLoading: optionsLoading,
-    error: optionsError,
-    refresh: refreshOptions,
-  } = useJ2OptionStrategies({ status: 'open' })
+    held, heldOptions, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, noPrices, aggregates, accountSize,
+    isLoading, optionsLoading, error, refreshPositions, refreshOptions,
+  } = useOpenBook(settings)
+  const hidden = hiddenBook({ held, heldOptions, positions, optionStrategies })
   const { accountId: selectedAccountId, account: selectedAccount, accounts } = useJ2SelectedAccount()
   const { nudges: nudgesState } = useJ2Nudges(selectedAccountId)
   const {
@@ -155,12 +96,9 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     resetColumns,
   } = useJ2ColumnPrefs(COLUMN_STORAGE_KEY, POSITIONS_COLUMNS)
 
-  const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
-  const { prices, isStreaming } = useRealtimePrices(symbols)
   const { mutate } = useSWRConfig()
   const { warming, broker: warmingBroker } = useBrokerWarming()
 
-  const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one
   const tradingMode = settings?.tradingMode ?? 'both'
   const showShares = tradingMode !== 'options'
   const showOptions = tradingMode !== 'shares'
@@ -175,16 +113,17 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   const [optionsCloseTarget, setOptionsCloseTarget] = useState(null)
   const [expiredBannerDismissed, setExpiredBannerDismissed] = useState(false)
   const [toast, setToast] = useState(null)  // { message, tone }
+  const pickerBtnRef = useRef(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
   // RH-style holdings list (default) vs the dense table — persisted choice.
-  const [view, setView] = useState(() => {
-    try {
-      return localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'list'
-    } catch {
-      return 'list'
-    }
+  // A desktop board opens on the table until the member picks: beside the trade log it reads as the same kind of thing.
+  const isDesktop = useIsDesktop()
+  const [picked, setPicked] = useState(() => {
+    try { return localStorage.getItem(VIEW_STORAGE_KEY) } catch { return null }
   })
+  const view = picked === 'table' || picked === 'list' ? picked : onBoard && isDesktop ? 'table' : 'list'
   const switchView = (v) => {
-    setView(v)
+    setPicked(v)
     try { localStorage.setItem(VIEW_STORAGE_KEY, v) } catch { /* private mode */ }
   }
 
@@ -223,6 +162,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       || null
     const created = await jsonFetch('/api/j2/positions', 'POST', { ...payload, accountId: acctId })
     await refreshPositions()
+    invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
     const acctName = accounts.find((a) => a.id === acctId)?.name
     showToast(
       `Added ${payload.symbol} ${payload.side.toLowerCase()} to ${acctName || 'account'}`,
@@ -232,13 +172,14 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     // needs the real persisted position id, which only exists after this
     // resolves — see AddPositionModal.jsx's handleSave.
     return created
-  }, [refreshPositions, showToast, selectedAccountId, accounts])
+  }, [refreshPositions, mutate, showToast, selectedAccountId, accounts])
 
   const handleUpdate = useCallback(async (position, patch) => {
     await jsonFetch(`/api/j2/positions/${position.id}`, 'PUT', patch)
     await refreshPositions()
+    invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
     showToast(`Updated ${position.symbol}`, 'success')
-  }, [refreshPositions, showToast])
+  }, [refreshPositions, mutate, showToast])
 
   // Delete flow: click → open ConfirmModal → confirm → mutation.
   // ⛔ F7 Part C (F4 review, Important 1): the row's Del button goes with the row, so focus
@@ -259,19 +200,18 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     try {
       await jsonFetch(`/api/j2/positions/${deleteTarget.id}`, 'DELETE')
       await refreshPositions()
+      invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
       showToast(`Deleted ${deleteTarget.symbol}`, 'success')
     } catch (e) {
       console.error('[positions] delete failed', e)
       showToast("Couldn't delete that position. Nothing was removed.", 'error')
     }
-  }, [deleteTarget, refreshPositions, showToast])
+  }, [deleteTarget, refreshPositions, mutate, showToast])
 
   const handleClose = useCallback(async (position, payload) => {
     const res = await jsonFetch(`/api/j2/positions/${position.id}/close`, 'POST', payload)
     await refreshPositions()
-    // Also invalidate the trades cache so Phase 5's Trade Journal tab sees the
-    // new row as soon as it opens.
-    await mutate('/api/j2/trades')
+    invalidateJournal(mutate)   // the new closed trade, and every number made from it
     const pnlStr = /* privacy: toast text */ hideIfPrivate(moneySigned(res.trade.pnlDollar))
     showToast(
       `Closed ${hideIfPrivate(String(payload.shares))} of ${position.symbol} @ ${/* privacy: price; the P&L part is switched by privacyShowing() */ money(payload.exitPrice)} — ${pnlStr}`,
@@ -281,51 +221,10 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     onTradeWritten?.(res.trade)
   }, [refreshPositions, mutate, showToast, onTradeWritten])
 
-  // Live-ish option marks (between-syncs freshness for net-liq/Today/rows).
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
-
-  // Option strategies as position-table rows, merged with shares into one list.
-  const optionRows = useMemo(
-    () => (showOptions ? optionStrategies.map((s) => optionToRow(s, optionMarks)) : []),
-    [showOptions, optionStrategies, optionMarks],
-  )
   const mergedPositions = useMemo(
     () => [...(showShares ? positions : []), ...optionRows],
     [showShares, positions, optionRows],
   )
-
-  // Current price per position: live tick when present, else the broker's
-  // last-synced mark — so broker rows keep a real price + P&L (and the Value/
-  // Unrealized stats + reconciled hero stay correct) after hours when the live
-  // feed is quiet. Built over positions (not the live feed) so a position with
-  // no live entry at all still resolves its broker mark.
-  // Once the session is CLOSED and the balance sync covers that close, the
-  // broker's own marks win over our live feed — they are what the member's
-  // broker app is showing, and a second vendor's closes can only disagree.
-  // The hero and every row below it must share this one flag.
-  const preferBrokerMarks = useBrokerMarkPreference(selectedAccount)
-  const priceMap = useMemo(() => {
-    const m = {}
-    for (const p of positions) m[p.symbol] = currentPriceFor(p, prices, preferBrokerMarks)
-    return m
-  }, [positions, prices, preferBrokerMarks])
-
-  const aggregates = useMemo(() => {
-    const base = portfolioAggregates(positions, priceMap, accountSize)
-    if (optionRows.length === 0) return base
-    // Fold options into Value / Unrealized / count (Risk/Heat: options add none).
-    const optValue = optionRows.reduce((s, r) => s + (r.optMarketValue || 0), 0)
-    const optPnl = optionRows.reduce((s, r) => s + (r.optPnlDollar || 0), 0)
-    const value = (base.value || 0) + optValue
-    const unrealized = (base.unrealized || 0) + optPnl
-    return {
-      ...base,
-      count: (base.count || 0) + optionRows.length,
-      value,
-      unrealized,
-      invested: accountSize ? value / accountSize : base.invested,
-    }
-  }, [positions, optionRows, priceMap, accountSize])
 
   // Net-liq computed the Robinhood way — cash + live market value of holdings —
   // so it matches the broker's real number and reflects today's intraday move,
@@ -343,26 +242,23 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   )
   const liveSummary = useMemo(
     () => (brokerAccountCount <= 1
-      ? brokerLiveSummary(selectedAccount, positions, optionStrategies, prices, etToday,
+      ? brokerLiveSummary(selectedAccount, held, heldOptions, prices, etToday,
                           optionMarks, preferBrokerMarks)
       : null),
-    [brokerAccountCount, selectedAccount, positions, optionStrategies, prices, etToday,
+    [brokerAccountCount, selectedAccount, held, heldOptions, prices, etToday,
      optionMarks, preferBrokerMarks],
   )
   // Σ option market value (broker mark) — flat contribution to the intraday curve.
   const optionMarketValue = useMemo(
-    () => (optionStrategies || []).reduce(
+    () => (heldOptions || []).reduce(
       (s, o) => {
         const live = optionMarks?.[o?.id]?.currentValue
         const v = Number.isFinite(live) ? live : o?.brokerCurrentValue
         return s + (Number.isFinite(v) ? v : 0)
       }, 0,
     ),
-    [optionStrategies, optionMarks],
+    [heldOptions, optionMarks],
   )
-
-  const pickerBtnRef = useRef(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
 
   if (error) {
     return (
@@ -379,14 +275,14 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       {/* ONE broker-sync surface — SyncTrustCenter absorbed the slim
           BrokerSyncStatus bar's Sync-now (no stacked chrome bands). */}
       <SyncTrustCenter onSynced={() => { refreshPositions(); refreshOptions() }} />
-      <PortfolioAttentionBanner />
+      {!onBoard && <PortfolioAttentionBanner />}
       <BrokerAccountHero
         preferBrokerMarks={preferBrokerMarks}
         account={selectedAccount}
         aggregates={aggregates}
         liveSummary={liveSummary}
         isLive={isStreaming && liveSummary?.netLiq != null}
-        positions={positions}
+        positions={held}
         prices={prices}
         optionMarketValue={optionMarketValue}
       />
@@ -397,52 +293,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       <BrokerReviewNudge onReview={() => onTradeWritten?.()} />
       {/* §7.1 — stats header */}
       <div className={styles.statsBar}>
-        <div className={styles.statGroup}>
-          <StatPill label="Positions" value={aggregates.count} />
-          <StatPill isPrivate label="Value" value={money(aggregates.value)} />
-          <StatPill
-            label="Invested"
-            value={aggregates.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })}
-          />
-          <StatPill data-private
-            label="Risk"
-            value={
-              <>
-                {money(aggregates.risk)}
-                <span className={styles.statSub}>
-                  ({aggregates.riskPercent == null ? '—' : percent(aggregates.riskPercent, { dp: 2 })})
-                </span>
-              </>
-            }
-          />
-          <StatPill data-private
-            label="Heat"
-            value={
-              <>
-                {money(aggregates.heat)}
-                <span className={styles.statSub}>
-                  ({aggregates.heatPercent == null ? '—' : percent(aggregates.heatPercent, { dp: 2 })})
-                </span>
-              </>
-            }
-          />
-          <StatPill
-            label="Unrealized"
-            value={
-              <span data-private
-                className={
-                  aggregates.unrealized > 0
-                    ? styles.pos
-                    : aggregates.unrealized < 0
-                      ? styles.neg
-                      : ''
-                }
-              >
-                {moneySigned(aggregates.unrealized)}
-              </span>
-            }
-          />
-        </div>
+        <OpenBookStats aggregates={aggregates} noPrices={noPrices} loading={isLoading && !aggregates.count} />
 
         <div className={styles.actionGroup}>
           <DefaultSizeMarker settings={settings} style={{ alignSelf: 'center' }} />
@@ -511,6 +362,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       {(showShares || showOptions) && (
         (isLoading || optionsLoading) && mergedPositions.length === 0 ? (
           <HoldingsListSkeleton />
+        ) : hidden ? (
+          <p role="status">{hidden}</p>
         ) : view === 'list' ? (
           <HoldingsList
             positions={showShares ? positions : []}
@@ -545,8 +398,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
                 strategyIds: ids,
               })
               refreshOptions()
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+              invalidateJournal(mutate)
               setToast({ message: `Marked ${ids.length} strategies expired.`, tone: 'success' })
             } catch (e) {
               console.error('[options] mark-expired-batch failed', e)
@@ -561,6 +413,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           (merged with shares). Manual add is the "+ Option strategy" button;
           expiring/close/delete flow via the row actions + ExpiredBanner. */}
 
+
+      {onBoard && <PortfolioAttentionBanner />}
 
       {(addOpen || addPrefill) && (
         <AddPositionModal
@@ -629,8 +483,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             try {
               await jsonFetch(`/api/j2/options/${s.id}`, 'DELETE')
               refreshOptions()
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+              invalidateJournal(mutate)
               setToast({ message: `Deleted ${s.underlying} strategy.`, tone: 'success' })
             } catch (e) {
               // The exception is for the engineer; the member gets what
@@ -651,9 +504,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             const s = optionsCloseTarget
             await jsonFetch(`/api/j2/options/${s.id}/close`, 'POST', payload)
             refreshOptions()
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/trades'))
+            invalidateJournal(mutate)
             setOptionsCloseTarget(null)
             setToast({
               message: `Closed ${s.underlying} strategy.`,
@@ -676,8 +527,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             }
             await jsonFetch('/api/j2/options', 'POST', body)
             refreshOptions()
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+            invalidateJournal(mutate)
             setOptionsAddOpen(false)
             setToast({ message: `Created ${payload.underlying} strategy.`, tone: 'success' })
           }}
@@ -693,15 +543,6 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
         tone={toast?.tone}
         onDismiss={() => setToast(null)}
       />
-    </div>
-  )
-}
-
-function StatPill({ label, value, isPrivate }) {
-  return (
-    <div className={styles.stat}>
-      <span className={styles.statLabel}>{label}</span>
-      <span className={styles.statValue} data-private={isPrivate || undefined}>{value}</span>
     </div>
   )
 }

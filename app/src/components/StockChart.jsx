@@ -22137,10 +22137,11 @@ function StockChartBody({
     ctl.step(t.view, t.load)
     return true
   }
-  // the Replay door is on this chart only where the primary toolbar mounts visibly with its Replay button (not a grid
-  // cell, not the phone shell) and the workspace offers replay (replayControls)
+  // the Replay door is on this chart only where the chart's replay is offered (not a grid cell) and the workspace
+  // offers replay (replayControls): the desktop toolbar's Replay button, or the phone shell's More > Bar replay row
+  // (pages/charts/mobile/usePhoneReplay.js hands the phone chart the same replayControls)
   replayCtlRef.current = {
-    can: !!replayControls && !!showDrawingTools && !hideReplay && !mobileDrawBar,
+    can: !!replayControls && !!showDrawingTools && !hideReplay,
     controls: replayControls, mode: !!(replayCutoff && replayControls?.active), playing: !!replayControls?.playing,
     speed: replayControls?.speed ?? 1, bars: sessionBars, shown: replayShown, tf: resolvedTf, stepBy: replayStepBy,
   }

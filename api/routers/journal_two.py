@@ -697,7 +697,8 @@ def list_trades(
     Optional ?account_id= filters to one account. Phase-6 additive filter +
     pagination params (date_from/date_to/symbol/sides/setups/limit/offset) are
     parsed by parse_filter_query. The response envelope is ADDITIVE: `trades`
-    is unchanged; `total`/`limit`/`offset` are new keys for paging clients."""
+    is unchanged; `total`/`limit`/`offset` are new keys for paging clients.
+    `window` is the days a named `range` came to, for the rows a client adds itself (closed options)."""
     trades, total = trades_service.list_trades_for_user(
         user["id"], account_id=account_id, spec=spec,
     )
@@ -706,6 +707,7 @@ def list_trades(
         "total": total,
         "limit": spec.limit,
         "offset": spec.offset,
+        "window": {"from": spec.date_from, "to": spec.date_to, "lastN": spec.last_n},
     }
 
 

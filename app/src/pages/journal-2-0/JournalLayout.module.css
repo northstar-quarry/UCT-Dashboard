@@ -9,6 +9,15 @@
   font-family: var(--font-sans);
 }
 
+/* The account picker's place while it loads. */
+.accountHold { display: inline-block; width: 132px; min-height: 30px; }
+@media (max-width: 1024px) { .accountHold { min-height: var(--tap-min, 44px); } }
+
+/* The Journal as one section of boards: its own 44px bar is the top of the page (board/WorkspaceBar.jsx), so the page
+   keeps only a gutter. `--journal-page-foot`: what a page that measures the window leaves under itself (NotebookTab). */
+.root[data-boards] { --page-pad-top: 0px; --page-pad-x: 12px; --journal-page-foot: 12px; padding: 0 var(--page-pad-x) var(--journal-page-foot); }
+:global([data-journal-bar]) .logTradeWrap .menu { left: auto; right: 0; }
+
 .header {
   display: flex;
   align-items: center;

@@ -117,10 +117,15 @@ describe('R2 — one definition: ta.change(x, n) is x - x[n] wherever it stands'
     const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
     expect(differ(RDDT, ours, hand)).toEqual([])
   }, T)
-  it('⛔ …and over an UNTYPED parameter the shared body cannot prove a number: refused by name (fail closed)', () => {
-    // the parameter takes its argument's type per call (User Manual), which the shared frame does not know;
-    // a bool there would be "did it change", not a difference
-    const r = refusalOf(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\n`)
+  it('…and over an UNTYPED parameter: a difference where every call passes a number (engine 141)', () => {
+    // the parameter takes its argument's type per call (User Manual: untyped parameters)
+    const [y] = run(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\n`)
+    const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
+    expect(hand.some((v) => Number.isFinite(v) && v !== 0)).toBe(true)
+    expect(differ(RDDT, y, hand)).toEqual([])
+  }, T)
+  it('⛔ …and refused by name where one call passes a true/false value: there it asks whether it changed', () => {
+    const r = refusalOf(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\nplot(f(x > 1) ? 1 : 0)\n`)
     expect(r && r.guard).toBe('runtime:statement')
     expect(r.message).toMatch(/cannot prove is a number/)
   })
