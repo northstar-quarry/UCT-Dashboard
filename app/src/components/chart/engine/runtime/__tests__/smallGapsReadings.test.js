@@ -176,6 +176,7 @@ describe('lines and commas', () => {
     const r = run(V4('t = tostring(bar_index)\nif barstate.islast\n    label.new(bar_index, high, t)\nplot(close)'))
     expect(drawn(r, BARS).map((o) => o.props.text)).toEqual([String(BARS.length - 1)])
     const two = run(V4('var q = array.from(0.0)\narray.push(q, close)\nt = tostring(close)\nif barstate.islast\n    label.new(bar_index, high, tostring(array.size(q)) + t)\nplot(array.sum(q))'))
+    expect(two.objects && two.objects.status).toBe('ok')           // (drawn by the run itself)
     expect(drawn(two, BARS).map((o) => o.props.text)).toEqual([`${BARS.length + 1}${BARS[BARS.length - 1].c}`])
   })
 })

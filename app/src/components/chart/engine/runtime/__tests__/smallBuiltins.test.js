@@ -193,7 +193,8 @@ describe('what a function hands back', () => {
   })
   it('and reading what it does not have is refused where it stands', () => {
     expect(refusal(pine(5, [...P, 'set(P p, float v) =>', '    p.a := v', 'var p = P.new()', 'plot(set(p, close))']))).toMatch(/ends by writing a field/)
-    expect(probeRuntimeProgram(pine(6, [...pushes, 'plot(feed(a, close > open))'])).ok).toBe(false)
+    // (engine 144) but a function whose last `if` takes a value off its list hands that value back
+    same(6, [...pushes, 'plot(nz(feed(a, close > open), -1))'], ['var a = array.new<float>()', 'x = -1.0', 'if close > open', '    a.push(close)', '    if a.size() > 2', '        x := a.shift()', 'plot(x)'])
   })
   it('a function that a script never calls, half read before it stopped, does not stop the rest', () => {
     same(5, [...COUNT, 'g(src, n) =>', '    float m = src[n]', '    for i = n to 4', '        m := math.max(m, src[i])', '    [m, n]',
