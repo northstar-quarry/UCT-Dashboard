@@ -16,7 +16,7 @@
    "file": "app/src/components/chart/engine/ast/pine.js",
    "from": "(endsEarly ? cOp('?:', [halfDayNode(), cNum(780), cNum(end)]) : cNum(end))",
    "to": "cNum(end)",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-72-rddt-15-2026\"",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-72-rddt-15-ext\"",
    "expectRed": "hist-check-72"
   },
   {
@@ -34,8 +34,8 @@
    "file": "app/src/components/chart/engine/ast/pine.js",
    "from": "cOp('?:', [cOp('<', [clockLeaf('periodseconds'), daySecs()]), cNum(minutes * 60), daySecs()])",
    "to": "cNum(minutes * 60)",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-72-rddt-1d\"",
-   "expectRed": "hist-check-72"
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"a chart of whole days\"",
+   "expectRed": "a shorter length answers the window itself"
   },
   {
    "id": "CR5",
@@ -197,7 +197,7 @@
    "from": "        add(\"time-clock:unreadable\" if isinstance(tf, str) and tf != \"\" else DAY_NO_TIMEFRAME)\n    if not clocked:",
    "to": "        pass\n    if not clocked:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
-   "expectRed": "na(D rth) 139"
+   "expectRed": "na(hour)"
   },
   {
    "id": "CR23",

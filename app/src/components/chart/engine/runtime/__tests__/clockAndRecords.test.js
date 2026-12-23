@@ -91,6 +91,19 @@ describe.each([['as pasted', false], ['bar by bar', true]])('%s', (_n, forced) =
     expect(gradeAll(f, tf, forced)).toEqual({ asked, rest })
   }, 120000)
 })
+describe('a chart of whole days', () => {
+  // `hist-check-72` t5, t7, t9 on 1D: there every length answers the window itself. Those columns name a zone with daylight saving, so the
+  // bar-by-bar engine answers them; the fast engine is held to the same rule here, on a window whose start is no whole hour before the bar.
+  it('a shorter length answers the window itself, on the fast engine as in the run', () => {
+    const bars = JSON.parse(fs.readFileSync(`${DIR}/hist-check-72-rddt-1d-2026-12-22.json`, 'utf8')).bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+    const src = (loop) => ['//@version=6', 'indicator("t")', ...(loop ? LOOP : []),
+      ...['time("60", "0815-1600")', 'time_close("60", "0815-1600")'].map((c) => `plot(${loop ? 'k__ > 0 ? ' : ''}(${c} - time) / 60000${loop ? ' : 0' : ''})`)].join('\n')
+    const fast = paste(src(false), { bars, tf: 'D' })
+    const run = paste(src(true), { bars, tf: 'D' })
+    expect([fast.def.compute.kind, run.def.compute.kind]).toEqual(['ast', 'runtime'])
+    for (const r of [fast, run]) expect(r.plots.map((p) => [...new Set(p)])).toEqual([[-75], [390]])
+  })
+})
 describe('the window known only while the script runs', () => {
   // (Pine v1, `-59`, keeps its refusal)
   it.each([['51-rddt-1d-2026-12-23', 'D', 12], ['51-rddt-15-2026-12-23', '15', 12], ['57-rddt-15-2026-12-23', '15', 20],
