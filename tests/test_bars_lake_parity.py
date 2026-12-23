@@ -150,7 +150,10 @@ def test_a_store_equal_to_the_arbiter_reports_nothing(world):
 
 
 def test_the_control_through_the_real_builder(tmp_path):
-    """The lake as the builder writes it (digests + exploded pieces) against a store at the arbiter's bars: nothing."""
+    """The lake as the builder writes it (digests + exploded pieces) against a store at the arbiter's bars: nothing.
+    The builder reads day files through pyarrow, a CI-only package (tests/ci-only-packages.txt): the bars gate's lane
+    installs requirements.txt alone, so it skips this one rail; the remote lane and the full suite run it."""
+    pytest.importorskip("pyarrow")
     from tools.history_lake import build as BLD
     raw = tmp_path / "raw"
     header = "ticker,volume,open,close,high,low,window_start,transactions\n"
