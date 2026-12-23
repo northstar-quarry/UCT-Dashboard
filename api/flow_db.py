@@ -1079,31 +1079,21 @@ class FlowDB:
         clean = sorted({s.strip().upper() for s in symbols if s and s.strip()})
         if not clean:
             return {}
-        placeholders = ",".join("?" for _ in clean)
-        # Subquery picks the max(id) per symbol where MktCap is usable, then
-        # joins back to get the actual MktCap text. Single query, scales fine
-        # at hundreds of symbols.
-        sql = f"""
-            SELECT f.Symbol, f.MktCap
-            FROM flow f
-            INNER JOIN (
-                SELECT Symbol, MAX(id) AS max_id
-                FROM flow
-                WHERE Symbol IN ({placeholders})
-                  AND MktCap IS NOT NULL
-                  AND MktCap != ''
-                  AND MktCap != '0'
-                GROUP BY Symbol
-            ) latest ON f.id = latest.max_id
+        # One newest-first walk per symbol, which stops at the first usable row (idx_flow_symbol keeps a symbol's rows in
+        # id order). MAX(id) with GROUP BY read every row a symbol ever had: 366 ms against 9 ms for CART and ROKU on
+        # web's 1.6 GB copy, and 94 s for one request on 2026-12-23 with the file not in memory.
+        sql = """
+            SELECT MktCap FROM flow
+            WHERE Symbol = ? AND MktCap IS NOT NULL AND MktCap != '' AND MktCap != '0'
+            ORDER BY id DESC LIMIT 1
         """
         out: dict[str, int] = {}
         try:
             with self._conn() as conn:
-                cursor = conn.execute(sql, clean)
-                for row in cursor.fetchall():
-                    sym = (row[0] or "").strip().upper()
-                    raw = (row[1] or "").strip()
-                    if not sym or not raw:
+                for sym in clean:
+                    row = conn.execute(sql, (sym,)).fetchone()
+                    raw = str(row[0] or "").strip() if row else ""
+                    if not raw:
                         continue
                     try:
                         # MktCap is stored as TEXT; values look like
