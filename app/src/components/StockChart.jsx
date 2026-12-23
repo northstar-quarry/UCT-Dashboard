@@ -4958,6 +4958,7 @@ function StockChartBody({
     // add-tab menu via menuVarsForCanvas, so repointing them would have moved
     // three surfaces to change one.
     const cb = commandBarFor(solidTop)
+    const cbLow = commandBarFor(solidLow) || cb   // the 3M/6M and A/L buttons, at the bottom of the canvas
     if (!p) return undefined
     return {
       ...(t ? {
@@ -4991,6 +4992,9 @@ function StockChartBody({
       '--chart-panel-text-low': pLow.text,
       '--chart-panel-text-strong-low': pLow.textStrong,
       '--chart-panel-hover-low': pLow.hover,
+      ...(cbLow ? { '--chart-panel-ink-low': cbLow.icon, '--chart-panel-ink-hover-low': cbLow.iconHover } : {}),
+      // half strength at rest reads about 3.5:1 on a dark canvas but 2:1 on a light one; this evens them
+      ...(toolbarFor(solidLow)?.light ? { '--chart-panel-rest-low': '0.75' } : {}),
     }
   }, [canvasSample])
 

@@ -380,7 +380,7 @@
 }
 .hAct svg { width: 14px; height: 14px; }
 .hAct:hover { color: var(--text-bright); background: var(--bg-elevated); }
-.hActDanger:hover { color: var(--loss, #ef4444); }
+.hActDanger:hover { color: var(--error, #ef4444); }
 .hAct[data-tip]::after {
   content: attr(data-tip); position: absolute; bottom: calc(100% + 5px); right: 0; z-index: 5;
   white-space: nowrap; pointer-events: none; font-size: 11px; line-height: 1; padding: 5px 7px; border-radius: 6px;
@@ -404,10 +404,10 @@
 .hConfirmActions { display: flex; justify-content: flex-end; gap: 6px; }
 .danger {
   border-radius: 8px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
-  background: var(--loss, #ef4444); color: var(--text-bright); border: 1px solid var(--loss, #ef4444);
+  background: var(--error, #ef4444); color: var(--text-bright); border: 1px solid var(--error, #ef4444);
 }
 .danger:hover { filter: brightness(1.08); }
-.hError { position: absolute; right: 8px; bottom: -14px; font-size: 10.5px; color: var(--loss, #ef4444); }
+.hError { position: absolute; right: 8px; bottom: -14px; font-size: 10.5px; color: var(--error, #ef4444); }
 .hHitGroup { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .hHitChat {
   display: flex; align-items: center; gap: 6px; padding: 4px 4px 0; min-width: 0;

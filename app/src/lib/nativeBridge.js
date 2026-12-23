@@ -61,6 +61,9 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v11: the member's last-seen pages (display-only, lib/offlineSnapshot.js) for an offline cold start; the shell
   // draws them read-only, marked as old, until the live site loads.
   'offline-snapshot': ['offline.save', 'offline.clear'],
+  // bridge v12 (uct-ios lane WG): which of the member's lists the Home Screen watchlist widget shows when the widget has
+  // no list of its own ("Show on my widget", components/mobile/WidgetListChoice.jsx). No credential crosses here.
+  'widget-config': ['widgets.getConfig', 'widgets.setDefaultList'],
   // bridge v13 (uct-ios lane SH): the member's stocks in the phone's own search (iOS Spotlight + Siri's ticker
   // suggestions; Android launcher shortcuts for the last 4). Fed by components/mobile/SystemSearchIndexer.jsx (lazy).
   'system-search': ['systemSearch.viewed', 'systemSearch.setWatchlist', 'systemSearch.clear'],
@@ -287,6 +290,13 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
 /** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
+/** Bridge v12 `widget-config`: { defaultList: {id, name} | null, placed: n | null } (placed = how many watchlist widgets
+ *  the member has put on the Home Screen, null when the OS cannot say). null outside an app that has it. */
+export const getWidgetConfig = () => ask('widget-config', 'widgets.getConfig')
+/** Show this list ({id, name}, the website's own watchlist id) on every watchlist widget that has no list of its own;
+ *  null = follow the server's default (Flagged, else the most recently edited list). true when the app took it. */
+export const setWidgetDefaultList = (list) => done('widget-config', 'widgets.setDefaultList',
+  [list ? { id: String(list.id), name: String(list.name || '').trim().slice(0, 80) } : null])
 export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); systemSearch('clear') }
 
 // The phone's own search (bridge v13, capability `system-search`). No-ops in a browser, the desktop app and an older app.

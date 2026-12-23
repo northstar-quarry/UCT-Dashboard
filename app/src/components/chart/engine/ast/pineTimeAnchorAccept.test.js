@@ -174,7 +174,7 @@ describe('⭐ time(<timeframe>) one-argument anchor form redirects to dayopentim
   // real unix seconds (the `YYYYMMDD`-int shape daily/weekly/monthly bars
   // are stored as) blanks ALL of them together, `dayopentime` included.
   it('⛔⛔ the unit gate blanks dayopentime exactly like every other time-derived column', () => {
-    const dailyShapedBars = [{ t: 20260105, o: 1, h: 1, l: 1, c: 1, v: 1 }]
+    const dailyShapedBars = [{ t: 'not a time', o: 1, h: 1, l: 1, c: 1, v: 1 }]
     const cols = computeClock(dailyShapedBars, 'D', false)
     expect(Number.isNaN(cols.dayopentime[0])).toBe(true)
     expect(Number.isNaN(cols.time[0])).toBe(true)

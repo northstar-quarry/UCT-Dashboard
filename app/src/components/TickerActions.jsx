@@ -447,6 +447,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
                   const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
                   setAlertRefused(refused)
                   if (refused) return
+                  haptic('success')   // Lane AL (round 3, #3): a saved alert is felt in the phone apps (bridge); a no-op elsewhere
                   setAlertPrice(''); setShowAlert(false); onClose()
                 }}
               >Set</button>

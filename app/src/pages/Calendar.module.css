@@ -521,7 +521,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: var(--loss);
+  color: var(--error);
   font-family: var(--font-sans);
   font-size: 13px;
 }

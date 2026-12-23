@@ -438,6 +438,53 @@ def test_a_split_not_traded_since_is_applied_and_what_was_written_stands_if_it_w
     assert {tf: _rows("SMU", tf) for tf in ALL} == was and res["rows"] == {} and sa.left_alone() == set()
 
 
+def dawn_then(tk, monkeypatch, jump):
+    """The split applied at dawn on EX, before its first trade; that day the vendor's adjusted close is `jump` x the one before."""
+    t, v = tk
+    for tf in ("D", "W", "M", "60"):
+        spoil(t, tf)
+    was = {tf: _rows("SMU", tf) for tf in ALL}
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k < key(EX)})
+    assert check(today=EX)["rows"]["60"] and _rows("SMU", "60") != was["60"]
+    monkeypatch.setattr(sa, "_daily", real)
+    last = {b["t"]: b["c"] for b in t["D"]}
+    closes(v, monkeypatch, [(jump * last[key(DAYS[44])] / last[key(EX)], lambda k: k >= key(EX))])
+    return was
+
+
+def test_a_split_put_off_is_taken_back_and_applied_when_it_is_made(tk, monkeypatch):
+    """IRE 2026-12-22: listed for the day, made the day after. The old scale is back that evening, and the ticker stays ours."""
+    made = sa._daily
+    was = dawn_then(tk, monkeypatch, R)
+    res = check()
+    assert "were put back" in res["refused"]["split"] and "stand" not in res["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was and res["rows"] == {}
+    assert sa.left_alone() == set() and sa._log_rows("SMU", EX.isoformat()) == []
+    again = check()
+    assert list(again["refused"]) == ["split"] and "put back" not in again["refused"]["split"], "once"
+    monkeypatch.setattr(sa, "_daily", made)                                            # and then it is made
+    done = check()
+    assert not done["refused"] and done["rows"]["60"] and right(tk[0], "60") == [] and right(tk[0], "D") == []
+
+
+@pytest.mark.parametrize("share", [0.7, 1.3, -1.0])
+def test_a_jump_of_part_of_the_split_or_past_it_is_left_to_a_person(tk, monkeypatch, share):
+    dawn_then(tk, monkeypatch, R ** share)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert "stand (undo SMU)" in check()["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
+def test_a_small_factor_or_a_day_that_is_over_takes_nothing_back(tk, monkeypatch):
+    dawn_then(tk, monkeypatch, R)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert "stand (undo SMU)" in sa.check("SMU", DAYS[-1], write=True, stop=lambda: True)["refused"]["split"]
+    monkeypatch.setattr(sa, "NOT_MADE_BY", 1000.0)
+    assert "stand (undo SMU)" in check()["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
 def test_one_refused_and_nothing_stood_says_no_more(tk, monkeypatch):
     _t, v = tk
     closes(v, monkeypatch, [(6.0, lambda k: k >= key(EX))])
