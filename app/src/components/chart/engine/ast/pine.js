@@ -10107,6 +10107,7 @@ export class Resolver {
     const before = this.budgetSteps
     this.budgetSteps += hit.steps
     if (WINDOW_OPEN) CALL_STEPS += hit.callSteps
+    workPulse(WINDOW_OPEN ? hit.callSteps : hit.steps) // the worker's heartbeat counts the same steps (`countCallStep`)
     this.pastReads += hit.pastReads
     if (PERIOD_READ_SINK) PERIOD_READ_SINK.count += hit.periodReads
     if (this.depth + hit.deep > this.peakDepth) this.peakDepth = this.depth + hit.deep

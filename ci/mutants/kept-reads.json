@@ -109,6 +109,15 @@
    "to": "tree, //",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
    "expectRed": "⛔ the number the first reader got is not the one that is kept"
+  },
+  {
+   "id": "KR-13",
+   "mutant": "a replay's steps do not reach the worker's heartbeat",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    workPulse(WINDOW_OPEN ? hit.callSteps : hit.steps) //",
+   "to": "    //",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/doorHeartbeat.test.js",
+   "expectRed": "⭐⭐ the translator's step loop (`countCallStep`)"
   }
  ]
 }
