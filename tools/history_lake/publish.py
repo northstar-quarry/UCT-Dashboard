@@ -441,8 +441,9 @@ def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[s
     if mode == "0":
         return base
     try:
-        full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(),
-                             dark=identity.dark_symbols(indexes, records))
+        runs = identity.current_runs(indexes, records)
+        full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(), runs=runs,
+                             keep=identity.load_keep(), dark=identity.dark_symbols(indexes, records, runs=runs))
     except Exception as e:  # noqa: BLE001 - the daily publish never fails on the new proofs: the events' plan stands
         say(f"identity: the earlier-holder proofs could not be computed ({type(e).__name__}: {e}); "
             "only the cuts the events prove are applied")

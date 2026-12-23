@@ -2864,6 +2864,16 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
             intraday.eth_catchup(eth_catchup)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
+        return None
+    # (2026-12-22) a thin name's stored 1m read back to the 1m pack's depth, once a symbol, after the night's work
+    # (ffseed_onemin_depth: the next night's pack then covers a 1m view with no network)
+    from api.services import ffseed_onemin_depth as depth_1m
+    deep = depth_1m.due(now)
+    if deep is not None:
+        try:
+            depth_1m.sweep(deep, now=now)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] 1m depth top-up failed (the next tick resumes it)")
     return None
 
 

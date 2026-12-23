@@ -2,6 +2,13 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-22 (PR #6038, the bars store write lock in slices): bars_api_roles, bars_sqlite,
+bars_fetch, bars_live_store and rth_write_budget change modules this worker reaches but does not watch. A long
+bars store write now commits in bounded slices at every hour, and the lock goes to a waiting writer between
+two slices. The rows are unchanged, and so are the schema and every stored field. This worker writes the bars
+store rarely, if at all; the change matters on bars-api. `tests/test_flow_worker_watch_coverage.py` named it;
+this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-12-13c (sector card header, breadth and driver-chain pass): darkpool_db and
 darkpool_sectors change modules this worker reaches but does not watch. ADDITIVE / PRESENTATION ONLY --
 `driverIndustry` now names the industry the driver ticker itself sits in (it named the biggest-moving
