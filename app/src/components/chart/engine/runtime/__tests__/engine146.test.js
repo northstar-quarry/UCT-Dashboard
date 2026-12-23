@@ -66,6 +66,15 @@ describe('what TradingView printed', () => {
       expect(wrongBars(cols[k], cap.plotValues.rows.map((r) => r[k + 1])), title).toEqual([])
     }
   })
+  it('248: `line.all.size()` and `box.all.size()` plotted on every bar, and what the script leaves on the chart', () => {
+    const cap = capture(248)
+    const { cols, live } = play(cap.source.text, barsOf(cap))
+    expect(cap.study.plots.map((p) => p.title)).toEqual(['a1 lines', 'a2 boxes'])
+    cap.study.plots.forEach((p, k) => expect(wrongBars(cols[k], cap.plotValues.rows.map((r) => r[k + 1])), p.title).toEqual([]))
+    expect([cols[0].at(-1), cols[1].at(-1)]).toEqual([7, 4])
+    const count = (f) => live.filter((o) => o.family === f).length
+    expect(['line', 'box', 'polyline', 'table'].map(count)).toEqual([7, 4, 3, 1])
+  })
   it('240: on a pass of a loop, the arm that is not taken makes nothing', () => {
     const cap = capture(240)
     const bars = barsOf(cap)
