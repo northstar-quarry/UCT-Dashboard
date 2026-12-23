@@ -785,6 +785,27 @@ def mend_bar_color(source: Any, problem: Any) -> Optional[str]:
     return source[:open_at + 1] + " barColor: true," + source[open_at + 1:]
 
 
+#: the most outputs one turn's bar-colour mend declares (each costs one run of `program_check`)
+_BAR_COLOUR_MENDS = 6
+
+
+def mend_bar_colors(source: Any, problem: Any) -> Tuple[Optional[str], Any]:
+    """⭐⭐ (2026-12-22, rig set d drawing_set-D001, 3 of 3) EVERY OUTPUT THE REFUSAL WOULD NAME, NOT ONLY THE FIRST. Two
+    markers (`up`, `dn`) each returned ``{ value, color }``: the run stops at the first, `mend_bar_color` declared it,
+    the check then stopped at the second, and the mend was dropped for a 10 s repair call. ``(mended, its program_check)``
+    once the program runs clean, else ``(None, None)``. With ``DOOR_SHAPE_MEND`` off, one output only (as before)."""
+    times = _BAR_COLOUR_MENDS if shape_mend_on() else 1
+    for _ in range(times):
+        mended = mend_bar_color(source, problem)
+        if not mended:
+            return None, None
+        again = program_check(mended)
+        if again[0] is None:
+            return mended, again
+        source, problem = mended, again[0]
+    return None, None
+
+
 def blank_on_probe(problem: Any, source: Any) -> bool:
     """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
     state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
@@ -1529,24 +1550,83 @@ def _code_views(source: str) -> Tuple[str, str]:
     return "".join(no_comments), "".join(code)
 
 
+def shape_mend_on() -> bool:
+    """The switch for `built_series_name` (``DOOR_SHAPE_MEND``; off: 0/false/off/no restores the earlier check)."""
+    return os.environ.get("DOOR_SHAPE_MEND", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+#: a quoted or template string, its contents already blanked (`_code_views`): the whole of one operand
+_JS_BLANK_STRING = re.compile(r"""(['"`])[^'"`]*\1""")
+
+
+def built_series_name(first_code: str) -> bool:
+    """⭐⭐ (2026-12-22, rig sets x/n/c2: 28 refusals over 5 ideas, 2 builds of capability-N458 refused for good) IS THIS
+    ``bar.past`` ARGUMENT A SERIES NAME BUILT FROM A STRING: ``'c' + i``, ``'m_' + k + '_hi'``, `` `c${i}` ``. Read on
+    the argument's code view (string contents blank). A chain of ``+`` at the top level with one whole operand a string
+    is a string in JavaScript whatever the other operands hold, so ``bar.past`` reads that series by its name
+    (``prelude.js`` ``__at``), exactly as for a literal one. Anything else at the top level (``-``, a comparison, ``?:``,
+    ``&&``, ``++``, an empty operand) is not proved a string and stays refused."""
+    depth, parts, start = 0, [], 0
+    for j, c in enumerate(first_code):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif not depth:
+            if c in "-<>=&|^?:!~,;":
+                return False
+            if c == "+":
+                parts.append(first_code[start:j])
+                start = j + 1
+    parts.append(first_code[start:])
+    parts = [p.strip() for p in parts]
+    return all(parts) and any(_JS_BLANK_STRING.fullmatch(p) for p in parts)
+
+
+def _past_args(no_comments: str, code: str, at: int) -> List[Tuple[str, str]]:
+    """The arguments of the ``bar.past(`` call whose bracket ends at ``at``: ``(text, code view)`` of each."""
+    args, depth, start, j = [], 0, at, at
+    while j < len(code):
+        c = code[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}" and depth:
+            depth -= 1
+        elif (c == "," or c in ")]}") and not depth:
+            args.append((no_comments[start:j].strip(), code[start:j].strip()))
+            start = j + 1
+            if c != ",":
+                break
+        j += 1
+    return args
+
+
+def past_names_built(source: Any) -> bool:
+    """Does this program read ``bar.past`` of a name built from a string (`built_series_name`), which the earlier check
+    refused: the turn's ``mended_shape`` route. Never raises."""
+    try:
+        no_comments, code = _code_views(source)
+        for m in _JS_PAST_RX.finditer(code):
+            args = _past_args(no_comments, code, m.end())
+            first = args[0][0] if args else ""
+            if first and not _JS_PAST_NAME.fullmatch(first) and built_series_name(args[0][1]):
+                return True
+    except Exception:                                      # noqa: BLE001 -- a route tag never breaks a turn
+        pass
+    return False
+
+
 def _past_value_problem(no_comments: str, code: str) -> Optional[str]:
     """``bar.past`` handed a value worked out on this bar (a call, a sum, ``bar.close``) instead of a series name."""
+    built_ok = shape_mend_on()
     for m in _JS_PAST_RX.finditer(code):
-        args, depth, start, j = [], 0, m.end(), m.end()
-        while j < len(code):
-            c = code[j]
-            if c in "([{":
-                depth += 1
-            elif c in ")]}" and depth:
-                depth -= 1
-            elif (c == "," or c in ")]}") and not depth:
-                args.append(no_comments[start:j].strip())
-                start = j + 1
-                if c != ",":
-                    break
-            j += 1
+        views = _past_args(no_comments, code, m.end())
+        args = [a for a, _ in views]
+        first_code = views[0][1] if views else ""
         first = args[0] if args else ""
         if not first or _JS_PAST_NAME.fullmatch(first):
+            continue
+        if built_ok and built_series_name(first_code):
             continue
         k = args[1] if len(args) > 1 and args[1] else "1"
         return (f"`bar.past({first}, {k})` hands bar.past a value worked out on THIS bar, and bar.past reads the "
@@ -2838,6 +2918,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["listed_reads"] = True
                 source = answer["source"] = listed
             problem = None if answered else shape_problem(source)
+            if problem is None and not answered and shape_mend_on() and past_names_built(source):
+                trace["js"]["mended_shape"] = True    # (2026-12-22) a built series name, read as the name it is
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
@@ -2871,8 +2953,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["mended_no_output"] = True
                         source = answer["source"] = mended
                         problem, scale = again
-                mended = mend_bar_color(source, problem)
-                again = program_check(mended) if mended else None
+                mended, again = mend_bar_colors(source, problem)
                 if mended and again[0] is None:
                     trace["js"]["mended_bar_color"] = True
                     source = answer["source"] = mended
