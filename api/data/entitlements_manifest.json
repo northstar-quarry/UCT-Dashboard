@@ -230,6 +230,7 @@
         "api/routers/market_history.py",
         "api/routers/market_indicators.py",
         "api/routers/member.py",
+        "api/routers/member_ticker_context.py",
         "api/routers/mergers.py",
         "api/routers/modelbook.py",
         "api/routers/news_catalysts.py",

@@ -451,7 +451,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 />
               </div>
               {sizeIsDefault && String(accountSize).trim() === '' && (
-                <span className={styles.helper}>
+                <span data-private className={styles.helper}>
                   {`Not set — using a default of $${Number(settings?.defaultAccountSize ?? settings?.accountSize).toLocaleString('en-US')}`}
                 </span>
               )}

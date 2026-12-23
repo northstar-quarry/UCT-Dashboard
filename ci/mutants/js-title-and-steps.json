@@ -3,7 +3,7 @@
   "about": "2026-12-06 Deepvue item 6 follow-ups: the JS lane's title follows the edit; its loops are estimated against the run.",
   "mutants": [
     {"id": "JT-1", "mutant": "the JS answer never syncs its title", "file": "api/services/script_js_conversation.py",
-     "from": "                source, name = reply_claims.synced_title_js(prior.get(\"source\"), prior.get(\"name\"), source, name)",
+     "from": "                source, name = reply_claims.synced_title_js(prior.get(\"source\"), prior.get(\"name\"), source, name,\n                                                            message=message, earlier=asked_before, trace=trace[\"js\"])",
      "to": "                pass",
      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py", "expectRed": "THE_WIRE_an_edited"},
     {"id": "JT-2", "mutant": "new lines never touch a stale title", "file": "api/services/reply_claims.py",

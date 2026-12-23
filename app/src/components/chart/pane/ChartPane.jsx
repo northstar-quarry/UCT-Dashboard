@@ -1747,7 +1747,8 @@ function ChartPane({
         // chartReplay.playback: the Replay / Time Machine bar's own handlers (StockChart replayDo), read back via getDateMeta().replay
         : op === 'replay' ? dateNavApiRef.current?.replay : null
       if (!fn) return false
-      fn(arg)
+      if (op === 'stepBar') fn(arg, { exact: true })   // the Agent reads back exactly the bars it asked for; the buttons step by date
+      else fn(arg)
       return true
     },
     // ⭐ AGENT M1 — Create Indicator for UCT Agent (`ChartToolbar.openCreateIndicatorFor`):

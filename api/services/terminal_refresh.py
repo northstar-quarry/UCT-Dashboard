@@ -64,11 +64,27 @@ def turn(now: datetime) -> Optional[tuple]:
     return LIGHT[step % len(LIGHT)]
 
 
+def carry_on(entry: tuple, now: datetime) -> tuple:
+    """In the long hours a light panel gives its turn to a setup study a restart stopped part-way
+    (`setup_history.unfinished`), so it goes on within 20 minutes instead of an hour. The light panels have the
+    evening's turns too. Never raises."""
+    if entry in LONG or now.astimezone(ET).hour not in LONG_HOURS_ET:
+        return entry
+    try:
+        from api.services import setup_history
+        waiting = setup_history.unfinished(now) is not None
+    except Exception:  # noqa: BLE001 -- the light panel keeps its turn
+        waiting = False
+    return LONG[-1] if waiting else entry
+
+
 def tick(now: Optional[datetime] = None) -> Optional[str]:
     """Ask the panel whose turn it is. Returns what was asked and what it said (the log's words). Never raises."""
-    entry = turn(now or now_et())
+    now = now or now_et()
+    entry = turn(now)
     if entry is None:
         return None
+    entry = carry_on(entry, now)
     code, module, name, kwargs = entry
     try:
         got = getattr(importlib.import_module(module), name)(**kwargs)

@@ -95,8 +95,8 @@ function pickLeak(data) {
 function closingSentence(bestSetup, leak) {
   const leakClause = leak
     ? leak.kind === 'mistake'
-      ? `your biggest leak is ${leak.label}, costing ${money(Math.abs(leak.amount))}`
-      : `your biggest leak is a ${money(Math.abs(leak.amount))} drawdown`
+      ? `your biggest leak is ${leak.label}, costing ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))}`
+      : `your biggest leak is a ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))} drawdown`
     : null
 
   if (bestSetup && leakClause) {
@@ -206,7 +206,7 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
                 <span className={styles.statHero}>
                   {leak.kind === 'mistake' ? leak.label : 'Drawdown'}
                 </span>
-                <span className={`${styles.statAmount} ${styles.neg}`}>
+                <span data-private className={`${styles.statAmount} ${styles.neg}`}>
                   {money(-Math.abs(leak.amount))}
                 </span>
                 <span className={styles.statSub}>
@@ -238,7 +238,7 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
             </div>
           </div>
 
-          <p className={styles.closing}>{closingSentence(bestSetup, leak)}</p>
+          <p className={styles.closing} data-private={leak ? true : undefined}>{closingSentence(bestSetup, leak)}</p>
 
           <p className={styles.honesty}>
             Generated from your {count} closed trade{count === 1 ? '' : 's'}.

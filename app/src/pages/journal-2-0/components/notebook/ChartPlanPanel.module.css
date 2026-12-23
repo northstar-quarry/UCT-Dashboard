@@ -24,7 +24,7 @@
 }
 
 .hint { margin: 0; color: var(--text-muted); font-size: 12px; }
-.err { margin: 0; color: var(--danger-ink); font-size: 12px; }
+.err { margin: 0; color: var(--error-ink); font-size: 12px; }
 .ok { margin: 0; color: var(--text); font-size: 12px; }
 
 .levels {
