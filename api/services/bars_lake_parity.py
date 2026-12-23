@@ -38,7 +38,7 @@ fold; classes are still listed, PR4 must not act on them), or a SKIP that is nev
 reference (`state/splits.json`, read once), and a day with f != 1 is always compared bar by bar at f (never "match" on
 the raw hash, which would pass a store that missed the split).
 
-READ-ONLY. bars.db is opened `file:...?mode=ro` with `PRAGMA query_only=1`: a SELECT per (symbol, tf, day) range on the
+READ-ONLY. bars.db is opened `file:...?mode=ro` (SQLITE_OPEN_READONLY): a SELECT per (symbol, tf, day) range on the
 clustered primary key, never BEGIN IMMEDIATE, so it never takes the store's write lock (a WAL reader does not block the
 writer). The lake is read with GETs only. The one file this writes is its own report (and, with --state, its cursor).
 
@@ -100,12 +100,11 @@ DEFAULT_BUCKET, DEFAULT_PREFIX = "uct-bars-snapshots", "hist/"
 # ── the store side ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def open_store(path) -> sqlite3.Connection:
-    """bars.db READ-ONLY: a URI `mode=ro` connection with `query_only`, so no statement of this module can write or
-    take the write lock."""
+    """bars.db READ-ONLY: a URI `mode=ro` connection (SQLITE_OPEN_READONLY), so no statement of this module can write
+    or take the write lock (`BEGIN IMMEDIATE` fails too). ONE guard on purpose: a second (`PRAGMA query_only`) let the
+    mutation that removes this one survive (lesson_a_guard_repeated_is_a_guard_unproved)."""
     p = Path(path).resolve().as_posix()
-    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2, check_same_thread=False)
-    c.execute("PRAGMA query_only=1")
-    return c
+    return sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2, check_same_thread=False)
 
 
 def store_rows(conn: sqlite3.Connection, ticker: str, tf: str, day: str) -> List[tuple]:
