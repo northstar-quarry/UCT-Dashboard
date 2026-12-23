@@ -397,6 +397,60 @@
    "to": "false",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
    "expectRed": "whole numbers alone stop"
+  },
+  {
+   "id": "XP-1",
+   "mutant": "a bar in the gap forgets the pair (the rule as it was)",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(st[off]) ? NaN : 0\n",
+   "to": "  if (Number.isNaN(a) || Number.isNaN(b)) { const known = !Number.isNaN(st[off]); st[off] = NaN; return known ? 0 : NaN }\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-2",
+   "mutant": "a bar in the gap answers na",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return Number.isNaN(st[off]) ? NaN : 0\n",
+   "to": "return NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-3",
+   "mutant": "ta.cross answers na in the gap",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return first ? NaN : 0\n",
+   "to": "return NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "the step and the column are one rule"
+  },
+  {
+   "id": "XP-4",
+   "mutant": "Pine's column is the formula language's crossing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  crossUnder: (a, b) => crossingHeld(a, b, CARRIED2.crossUnder.step),",
+   "to": "  crossUnder: (a, b) => crossing(a, b, CROSS_UNDER_FIRED),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-5",
+   "mutant": "the server's crossing forgets the pair in a gap",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if not math.isnan(ap):\n                out[i] = 0.0\n            continue\n",
+   "to": "            if not math.isnan(ap):\n                out[i] = 0.0\n            ap = NAN\n            continue\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k remembers_the_last_pair",
+   "expectRed": "test_a_crossing_remembers_the_last_pair_it_knew"
+  },
+  {
+   "id": "XP-6",
+   "mutant": "the server's ta.cross answers na in a gap",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if seen:\n                out[i] = 0.0\n            continue\n",
+   "to": "            continue\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k remembers_the_last_pair",
+   "expectRed": "test_a_crossing_remembers_the_last_pair_it_knew"
   }
  ]
 }

@@ -1915,6 +1915,25 @@ def test_a_deviation_is_tradingviews_to_the_last_digit():
     assert ast_interpret._window_stdev([0.1] * 20, 0, 19) == 0.0
 
 
+def test_a_crossing_remembers_the_last_pair_it_knew():
+    """⭐ hist-check-998 (NYSE:RDDT 1D): over a level that is missing on some bars TradingView compares with the last bar
+    both sides were known (`crossingMemory.test.js`). Before, up to 46 of these 693 bars were wrong."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    cap = json.loads((root / "tests/fixtures/vendor/harness/hist-check-998-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+    fields, rows = cap["plotValues"]["fields"], cap["plotValues"]["rows"]
+    col = {p["title"]: [r[fields.index(p["id"])] for r in rows] for p in cap["study"]["plots"]}
+    by_time = {r[0]: r for r in cap["bars"]["rows"]}
+    close = [by_time[r[0]][cap["bars"]["fields"].index("close")] for r in rows]
+    gaps = lambda every, k: [math.nan if i % every < k else v for i, v in enumerate(col["w"])]
+    pine = ast_interpret.FN_PINE
+    for titles, level in ((("a1", "a2", "a3"), gaps(5, 1)), (("a4", "a5", "a6"), gaps(5, 2)), (("a7", "a8", "a9"), gaps(7, 4))):
+        first = next(i for i, v in enumerate(level) if not math.isnan(v))
+        for title, name in zip(titles, ("crossOver", "crossUnder", "crossAny")):
+            ours = (pine.get(name) or ast_interpret.FN[name])(close, level)
+            assert all(math.isnan(v) for v in ours[:first + 1]), title
+            assert ours[first + 1:] == col[title][first + 1:], title
+
+
 def test_the_built_ins_are_tradingviews_to_the_last_digit():
     """⭐ hist-check-121 and -122 (NYSE:RDDT 1D): every bar the same double, as in JavaScript (`exactDeviation.test.js`)."""
     root = pathlib.Path(__file__).resolve().parents[1]

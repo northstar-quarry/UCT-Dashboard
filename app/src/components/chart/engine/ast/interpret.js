@@ -3301,7 +3301,7 @@ const CROSS_UNDER_FIRED = (an, bn, ap, bp) => an < bn && ap >= bp
  *  the side it had come from. TradingView fires only when the SIDE changes, a tie keeping the last one (our probe
  *  `vw-cross-whole`, v4 / v5 / v6, RDDT and SPY daily, 0 misses). `crossAnyStep` is the one rule: the column below drives it,
  *  the runtime VM steps it (`CARRIED2.crossAny`), and the Python twin is `ast_interpret._crossing_any`.
- *  The na shape is the directional pair's: `na` on a bar whose pair, or the pair before it, is not known. */
+ *  The na shape is the directional step's (`crossStep`): `na` until a pair is known and on the bar that first knows one. */
 
 function crossingAny(a, b) {
   const st = new Float64Array(CROSS_ANY_CELLS())
@@ -3311,6 +3311,15 @@ function crossingAny(a, b) {
   return out
 }
 
+/** Pine's `ta.crossover` / `ta.crossunder` as a column: the runtime VM's own step (`crossStep`), bar by bar. */
+function crossingHeld(a, b, step) {
+  const st = Float64Array.of(NaN, NaN)
+  const out = nan(a.length)
+  for (let i = 0; i < a.length; i += 1) out[i] = step(st, 0, a[i], b[i])
+  return out
+}
+
+/** The formula language's own crossing: this bar's pair against the bar before's. (Pine's is `crossingHeld`.) */
 function crossing(a, b, fired) {
   const out = nan(a.length)
   for (let i = 1; i < a.length; i++) {
@@ -4173,16 +4182,18 @@ const CROSS_CELLS = () => 2
 
 function crossInit(st, off) { st[off] = NaN; st[off + 1] = NaN }
 
-/** ⛔ THE PAIR IS STORED AFTER IT IS READ, and both halves are stored every bar
- *  whether or not the answer is computable — a NaN input is still this bar's
- *  value, and skipping the store would compare against a stale pair two bars
- *  back and report a crossing that never happened. */
+/** ⭐⭐⭐ (2026-12-23) TRADINGVIEW'S CROSSING COMPARES WITH THE LAST PAIR IT KNEW, however many bars back: a bar where either side is
+ *  `na` answers false and is not remembered. MEASURED in Pine v4, v5 and v6 (`hist-check-996` to `-998`, NYSE:RDDT 1D: 24 columns
+ *  each, every bar, ties and gaps of one to four bars). ⚰️ We kept the pair of the bar before whatever it was, so the crossing
+ *  after a gap was lost: up to 48 of 693 bars, and a bar in the gap read `na`, so `== false` was false there. Until the first
+ *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say. */
 const crossStep = (fired) => (st, off, a, b) => {
+  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(st[off]) ? NaN : 0
   const ap = st[off]
   const bp = st[off + 1]
   st[off] = a
   st[off + 1] = b
-  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  if (Number.isNaN(ap)) return NaN
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
@@ -4190,14 +4201,14 @@ const crossStep = (fired) => (st, off, a, b) => {
 const CROSS_ANY_CELLS = () => 3
 function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
 function crossAnyStep(st, off, a, b) {
-  const ap = st[off]
-  const bp = st[off + 1]
+  const first = Number.isNaN(st[off])
+  if (Number.isNaN(a) || Number.isNaN(b)) return first ? NaN : 0
   const held = st[off + 2]
   st[off] = a
   st[off + 1] = b
   const side = a > b ? 1 : a < b ? -1 : 0
   if (side !== 0) st[off + 2] = side
-  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  if (first) return NaN
   return side !== 0 && held === -side ? 1 : 0
 }
 
@@ -4788,6 +4799,8 @@ export const FN_PINE = Object.freeze({
   minusDI: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).minusDI),
   // ⭐ (2026-12-23) `ta.macd`'s line is one `ta.ema` less the other, to the last digit, whichever length is the longer
   // (`hist-check-121` c8, c9, d1: every bar). The chart's own MACD keeps `computeMACD`.
+  crossOver: (a, b) => crossingHeld(a, b, CARRIED2.crossOver.step),
+  crossUnder: (a, b) => crossingHeld(a, b, CARRIED2.crossUnder.step),
   macd: (s, fast, slow) => {
     const [a, b] = [FN.ema(s, fast), FN.ema(s, slow)]
     return a.map((v, i) => v - b[i])
@@ -10005,10 +10018,13 @@ function witnessMask(tree, bars, inputs, budget, scalars, opts, isSite, flagged,
     }
     // ⭐ (2026-12-12) `ta.cross` KEEPS THE SIDE IT LAST HELD THROUGH A TIE, so on a chart that opens on a tie the first bar
     // to leave it may cross or not: the side before the chart decides, and no bar here holds it
-    if (node.name === 'crossAny') {
+    // ⭐ (2026-12-23) and every crossing keeps the last pair it knew over missing bars, so where the chart opens on missing
+    // ones the first pair known is held against one no bar here holds
+    if (node.name === 'crossAny' || node.name === 'crossOver' || node.name === 'crossUnder') {
       const [a, b] = node.args.map((x) => (x && x.type === 'num' ? { at: () => x.value } : ((c) => ({ at: (i) => c[i] }))(colOf(x))))
       let j = f
-      while (j < n && !(a.at(j) > b.at(j)) && !(a.at(j) < b.at(j))) j++
+      const ties = node.name !== 'crossAny'
+      while (j < n && !(a.at(j) > b.at(j)) && !(a.at(j) < b.at(j)) && !(ties && a.at(j) === b.at(j))) j++
       if (j > f && j < n) { if (!out) out = new Float64Array(n); out[j] = 1 }
     }
     return out

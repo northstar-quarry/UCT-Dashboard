@@ -2021,21 +2021,46 @@ def _crossing(a: Sequence[float], b: Sequence[float],
     return out
 
 
+def _crossing_held(a: Sequence[float], b: Sequence[float],
+                   fired: Callable[[float, float, float, float], bool]) -> List[float]:
+    """Pine's ``ta.crossover`` / ``ta.crossunder``: this bar's pair against the last pair KNOWN, however many bars back
+    (``interpret.js::crossStep``; hist-check-996 to -998). ``na`` until a pair is known and on the bar that first knows
+    one; a missing bar after that is false."""
+    out = _nan_col(len(a))
+    ap = bp = NAN
+    for i in range(len(a)):
+        an, bn = a[i], b[i]
+        if math.isnan(an) or math.isnan(bn):
+            if not math.isnan(ap):
+                out[i] = 0.0
+            continue
+        if not math.isnan(ap):
+            out[i] = 1.0 if fired(an, bn, ap, bp) else 0.0
+        ap, bp = an, bn
+    return out
+
+
 def _crossing_any(a: Sequence[float], b: Sequence[float]) -> List[float]:
     """Pine's ``ta.cross``: the SIDE changed, a tie keeping the last side (``interpret.js::crossAnyStep``, operation for
     operation). ⛔ Not ``crossOver or crossUnder``: that pair also fires when the two leave a tie on the side they came
-    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` where this bar's pair, or the one before it, is not known."""
+    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` until a pair is known and on the bar that first
+    knows one."""
     out = _nan_col(len(a))
     held = 0
+    seen = False
     for i in range(len(a)):
         an, bn = a[i], b[i]
+        if math.isnan(an) or math.isnan(bn):
+            if seen:
+                out[i] = 0.0
+            continue
         side = 1 if an > bn else -1 if an < bn else 0
         before = held
         if side:
             held = side
-        if i == 0 or math.isnan(an) or math.isnan(bn) or math.isnan(a[i - 1]) or math.isnan(b[i - 1]):
-            continue
-        out[i] = 1.0 if side and before == -side else 0.0
+        if seen:
+            out[i] = 1.0 if side and before == -side else 0.0
+        seen = True
     return out
 
 
@@ -3516,6 +3541,8 @@ FN_PINE: Dict[str, Callable[..., List[float]]] = {
     "adx": _adx_pine(0),
     "plusDI": _adx_pine(1),
     "minusDI": _adx_pine(2),
+    "crossOver": lambda a, b: _crossing_held(a, b, lambda an, bn, ap, bp: an > bn and ap <= bp),
+    "crossUnder": lambda a, b: _crossing_held(a, b, lambda an, bn, ap, bp: an < bn and ap >= bp),
     # ``ta.macd``'s line: one ``ta.ema`` less the other, to the last digit (hist-check-121 c8). Twin of ``FN_PINE.macd``.
     "macd": lambda s, fast, slow: [a - b for a, b in zip(_ema_col(s, fast), _ema_col(s, slow))],
 }
@@ -7006,10 +7033,12 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
             out[i] = 1
         # (2026-12-12) ``ta.cross`` keeps the side it last held through a tie, so on a chart that opens on a tie the first bar
         # to leave it may cross or not: the side before the chart decides (the JS twin's ``edgeOf``)
-        if node.get("name") == "crossAny":
+        # (2026-12-23) and every crossing keeps the last pair it knew over missing bars (the JS twin's ``edgeOf``)
+        if node.get("name") in ("crossAny", "crossOver", "crossUnder"):
+            ties = node.get("name") != "crossAny"
             a, b = [[x["value"]] * n if x.get("type") == "num" else col_memo(x) for x in node["args"]]
             j = f
-            while j < n and not (a[j] > b[j] or a[j] < b[j]):
+            while j < n and not (a[j] > b[j] or a[j] < b[j] or (ties and a[j] == b[j])):
                 j += 1
             if f < j < n:
                 out = out if out is not None else [0] * n
