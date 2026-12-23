@@ -506,19 +506,65 @@ def test_the_same_answer_mid_session_still_fails_after_one_retry():
     assert v.status == C.FAIL and calls == 2
 
 
-def test_a_minute_that_has_just_closed_is_given_the_time_it_takes_to_land():
-    """Asked 2 s after 14:03 closed: a second retry is allowed, and it heals. Asked 21 s after: one retry, as ever."""
-    v, calls, slept = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 4, 2))
-    assert v.status == C.PASS and calls == 3, v.detail
-    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 4, runner.LANDING_S + 1))
-    assert v.status == C.FAIL and calls == 2
+class _Clock:
+    """A wall clock and a monotonic one that only `sleep` moves."""
+    def __init__(self, t):
+        self.t, self.slept = t, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
 
 
-def test_a_minute_that_never_lands_fails_on_the_same_probe():
-    v, calls, slept = _tail_verdict(["unverified"] * 50, at(WED, 14, 4, 2))
-    assert v.status == C.FAIL and 2 + sum(slept[:-1]) < runner.LANDING_S <= 2 + sum(slept)
-    v, _, slept = _tail_verdict(["unverified"] * 50, at(WED, 14, 4, 2), retry_after="60")
-    assert v.status == C.FAIL and slept == [10.0, 10.0]                # a long Retry-After is capped, and still ends
+class _Landing(FakeEdge):
+    """A 1m tail is proven only once its newest closed minute is `after` seconds old (None = never)."""
+    def __init__(self, clock, syms, after):
+        super().__init__(clock.now())
+        self.clock, self.syms, self.after = clock, set(syms), after
+
+    def get_json(self, path, max_retries=2, deadline=None):
+        self.now = self.clock.now()
+        r = super().get_json(path, max_retries, deadline)
+        sym = urlparse(path).path.rsplit("/", 1)[-1]
+        if sym in self.syms and "tf=1&" in path and (self.after is None or self.clock.now() % 60 < self.after):
+            r["body"]["tail_status"], r["headers"]["retry-after"] = "unverified", "3"
+        return r
+
+
+def _landing_cycle(monkeypatch, start, syms, after, liquid=None, **over):
+    clock = _Clock(start)
+    monkeypatch.setattr(runner.time, "monotonic", clock.now)
+    cyc = runner.run_cycle(_Landing(clock, syms, after), cfg(liquid=liquid or tuple(syms), thin=(), **over),
+                           C.LabelWindow(), now_fn=clock.now, sleep=clock.sleep)
+    return cyc, clock
+
+
+def test_a_quiet_minute_is_judged_once_the_server_has_asked_for_it(monkeypatch):
+    """Asked 2 s after the close; proven 32 s after it (a minute with no trade). All names share ONE wait."""
+    names = tuple(f"Q{i}" for i in range(12))
+    cyc, clock = _landing_cycle(monkeypatch, at(WED, 18, 4, 2), names, 32)
+    assert not cyc.observations["tail_status|1"][0], cyc.observations["tail_status|1"]
+    assert cyc.aborted is None and clock.t - at(WED, 18, 4, 2) < 120
+
+
+def test_a_minute_that_never_lands_still_fails_in_the_same_cycle(monkeypatch):
+    cyc, _ = _landing_cycle(monkeypatch, at(WED, 14, 4, 2), ("SPY",), None)
+    assert cyc.observations["tail_status|1"][0] and "SPY" in cyc.observations["tail_status|1"][1]
+
+
+def test_no_time_left_in_the_cycle_skips_the_check_and_fails_nothing(monkeypatch):
+    cyc, clock = _landing_cycle(monkeypatch, at(WED, 14, 4, 2), ("SPY",), 32, cycle_deadline_s=20)
+    assert "tail_status|1" not in cyc.observations or not cyc.observations["tail_status|1"][0]
+    assert not cyc.observations["http|1"][0]
+
+
+def test_the_landing_window_outlasts_the_servers_own_wait_for_a_quiet_minute():
+    from api.services import bars_fetch as bf
+    assert runner.LANDING_S["1"] >= bf._LIVE_PROOF_BOUNDARY_GRACE_1M_S + 10
+    assert runner.LANDING_OTHER_S >= bf._LIVE_PROOF_BOUNDARY_GRACE_S + 10
 
 
 def test_the_landing_window_follows_the_bucket_not_the_clock_minute():
