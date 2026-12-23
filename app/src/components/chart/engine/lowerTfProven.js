@@ -10,23 +10,13 @@
 //
 // ⛔ AN ALLOW-LIST, NEVER A DENY-LIST, asked of the RESOLVED tree: a name, a parameter and a source input are already what
 // they are bound to, so a `src` that is `hl2` is `high` and `low` here. A node this file does not know is refused.
+// Which TIMEFRAMES are served is `lowerTfServing.js::lowerTfCodeUnproven`, beside the switches; this file reads none, and
+// imports only the table, because the interpreter reads it (`interpret.test.js`, "the interpreter is PURE").
 // ⛔ Asked TWICE: at the translate door (`pine.js::lowerTfChildRefusal`, which says why) and where the tree is evaluated
 // (`interpret.js::lowerSupplyOf`), so a document that never met this door is withheld, never drawn.
 import { TABLE } from './ast/parse.js'
-import { lowerTf5ServingEnabled } from './lowerTfServing.js'
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
-
-/** The timeframes whose closes were compared on both symbols, each over more than 340 sessions. */
-export const LOWER_TF_PROVEN_CODES = Object.freeze(['15', '60', '240'])
-
-/** Why OUR bars at `code` are not served although the gate is on (the end of a sentence), or null when they are. */
-export function lowerTfCodeUnproven(code) {
-  const c = String(code)
-  if (LOWER_TF_PROVEN_CODES.includes(c)) return null
-  if (c !== '5') return 'they have not been compared with TradingView\'s on enough symbols'
-  return lowerTf5ServingEnabled() ? null : 'part of our 5-minute history is rounded to a whole cent'
-}
 
 const HIGH_LOW = 'our intraday highs and lows sometimes hold a print TradingView leaves out'
 const WHY = Object.freeze({

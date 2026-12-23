@@ -10,7 +10,7 @@ For whoever flips `VITE_PINE_LOWER_TF_ENABLED`. The rule of a lower-timeframe re
 - The closes at 15, 60 and 240 minutes were accepted on a narrower bar, by a decision of 2026-12-22:
   **the day's last close within 1 cent on 97 to 99% of days, 10 cents apart at the worst.**
 - So with the switch on, `close` and what is computed from it is served at 15, 60 and 240 on a daily or weekly chart
-  (`engine/lowerTfProven.js`). Everything else is refused by name.
+  (`engine/lowerTfProven.js` for the series, `engine/lowerTfServing.js::lowerTfCodeUnproven` for the timeframes). Everything else is refused by name.
 
 ## Method
 

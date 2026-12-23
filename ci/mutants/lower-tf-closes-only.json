@@ -113,7 +113,7 @@
     {
       "id": "LTC13",
       "mutant": "1 and 30 are served with the gate",
-      "file": "app/src/components/chart/engine/lowerTfProven.js",
+      "file": "app/src/components/chart/engine/lowerTfServing.js",
       "from": "if (c !== '5') return 'they have not been compared with TradingView\\'s on enough symbols'",
       "to": "if (c !== '5') return null",
       "rail": "cd app && npx vitest run src/components/chart/engine/lowerTfClosesOnly.test.js",
@@ -122,7 +122,7 @@
     {
       "id": "LTC14",
       "mutant": "5 is served without its own switch",
-      "file": "app/src/components/chart/engine/lowerTfProven.js",
+      "file": "app/src/components/chart/engine/lowerTfServing.js",
       "from": "return lowerTf5ServingEnabled() ? null : 'part",
       "to": "return lowerTf5ServingEnabled() || c === '5' ? null : 'part",
       "rail": "cd app && npx vitest run src/components/chart/engine/lowerTfClosesOnly.test.js",

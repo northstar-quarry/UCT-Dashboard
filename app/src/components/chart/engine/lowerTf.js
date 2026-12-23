@@ -102,8 +102,7 @@ import { etClockAt } from '../indicators.js'
 import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../lib/marketClock/tradingViewSession.js'
 import { interpret, isoDay, maxLookback, tfBucket } from './ast/interpret.js'
 // ⭐ W5-T2 — the gate through its leaf seam: the flag itself is read at the door (`lowerTfGate.js`)
-import { lowerTfServingEnabled } from './lowerTfServing.js'
-import { lowerTfCodeUnproven } from './lowerTfProven.js'
+import { lowerTfServingEnabled, lowerTfCodeUnproven } from './lowerTfServing.js'
 import { boundAtInputs } from './knobBind.js'
 
 /** Why a lower-timeframe request is not served — one code per sentence, so a
@@ -272,7 +271,7 @@ export function lowerTfRefusal({ code, base, lookahead = false, other = null, ar
         + '`/api/bars/<ticker>?tf=15` payload has been compared with TradingView\'s 15-minute '
         + 'bars for the same sessions (`storeIntradayAgreement`)' }
   }
-  // ⭐⭐ "closes only" — the gate is on, and OUR bars at this timeframe are still not good enough (`lowerTfProven.js`)
+  // ⭐⭐ "closes only" — the gate is on, and OUR bars at this timeframe are still not good enough (`lowerTfCodeUnproven`)
   const unproven = lowerTfCodeUnproven(c)
   if (unproven) {
     return { code: LOWER_TF_REFUSAL.STORE_UNMEASURED,

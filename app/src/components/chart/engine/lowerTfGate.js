@@ -19,8 +19,8 @@
 //
 // ⭐⭐ MEASURED 2026-12-22, AND NARROWED TO WHAT THE MEASUREMENT SUPPORTS ("closes only").
 // The bar above (every price equal) is NOT met at any timeframe and stands as it is.
-// What on serves now is `lowerTfProven.js`'s answer: `close`, and what is computed from
-// it, at 15, 60 and 240 minutes; 5 has its own switch below; 1 and 30 stay refused. The
+// What on serves now is `close`, and what is computed from it (`lowerTfProven.js`), at
+// 15, 60 and 240 minutes (`lowerTfServing.js::lowerTfCodeUnproven`); 5 has its own switch below; 1 and 30 stay refused. The
 // table and the bar closes were judged by: docs/pine/evidence/lower-tf-closes-only-2026-12-22.md.
 // ⛔ THE FLIP TAKES AN ENGINE VERSION: number 137 is kept for it (`scriptEngineVersion.js`).
 //

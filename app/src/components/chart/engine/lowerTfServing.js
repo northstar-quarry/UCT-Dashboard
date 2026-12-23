@@ -40,3 +40,14 @@ export function lowerTf5ServingEnabled() {
   if (!_gate5) return false
   try { return _gate5() === true } catch { return false }
 }
+
+/** The timeframes whose closes were compared on both symbols, each over more than 340 sessions. */
+export const LOWER_TF_PROVEN_CODES = Object.freeze(['15', '60', '240'])
+
+/** Why OUR bars at `code` are not served although the gate is on (the end of a sentence), or null when they are. */
+export function lowerTfCodeUnproven(code) {
+  const c = String(code)
+  if (LOWER_TF_PROVEN_CODES.includes(c)) return null
+  if (c !== '5') return 'they have not been compared with TradingView\'s on enough symbols'
+  return lowerTf5ServingEnabled() ? null : 'part of our 5-minute history is rounded to a whole cent'
+}
