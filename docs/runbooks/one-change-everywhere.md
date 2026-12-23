@@ -169,11 +169,13 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | Tabs in the title bar, new-tab page, tab rename/reorder | yes | n/a: the site's bottom tab bar is the navigation | n/a |
 | Pop-out chart windows, desk restore, window placement per monitor | yes | n/a | n/a |
 | Tray residency, open at login | yes (ON from 0.1.22; `UCT_DESKTOP_TRAY=0` opts out) | n/a (OS app lifecycle) | n/a |
-| App menu (Edit roles, Copy Diagnostics, Reset app data) | yes | n/a; diagnostics via Sentry | n/a |
-| Zoom keys | yes | n/a: pinch | n/a |
+| App menu (Edit roles, Keyboard shortcuts, Copy Diagnostics, Send crash reports, Reset app data) | yes (shortcuts + crash opt-out from 0.1.24) | n/a; diagnostics via Sentry | n/a |
+| Zoom keys; F5 / Ctrl+R reload; Ctrl+F find in page (a page's own Ctrl+F, e.g. the note editor's, wins); Ctrl+/ the shortcuts list | yes (reload / find / list from 0.1.24; the list's website rows are CI-checked against `shortcutRegistry.js`) | n/a: pinch; hardware-keyboard keys are the site's (lane R2) | n/a: pinch; same |
 | Microphone consent (voice) | yes (consent gate) | Info.plist string | manifest permission |
 | Offline / outage screen with retry | yes (error page) | yes ("Updating UCT") | yes |
-| Crash reporting | local crashReporter + enum telemetry | Sentry Cocoa | Sentry (Android) |
+| Crash reporting | Crashpad minidumps to Sentry (the website's project, `client=desktop`, member opt-out; 0.1.24) + enum telemetry | Sentry Cocoa | Sentry (Android) |
+| Back / predictive back | Alt+Left / Alt+Right | n/a (no system Back) | system Back goes back in the page while it can, otherwise the system's predictive back-to-home (uct-ios lane D3) |
+| Themed (monochrome) launcher icon | n/a | iOS makes the tinted variant itself | yes, Android 13+ (uct-ios lane D3) |
 | Auto-update | yes (electron-updater) | App Store | Play Store |
 | Minimum-version gate | yes (section 6) | yes | yes |
 | Deep links / universal links | n/a | apple-app-site-association (after enrollment) | assetlinks.json |

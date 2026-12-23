@@ -43,5 +43,7 @@ test('a stale symbol is marked for dimming; a live one is not', async () => {
 test('quoteLabel: missing numbers are left out, zero reads unchanged', () => {
   expect(quoteLabel('SPY', null, null)).toBe('SPY')
   expect(quoteLabel('SPY', 600, 0)).toBe('SPY, 600.00, unchanged')
-  expect(quoteLabel('BRK.A', 712345, -0.5)).toBe('BRK.A, 712,345, down 0.50 percent')
+  expect(quoteLabel('BRK.A', 712345, -0.5)).toBe('BRK.A, 712,345.00, down 0.50 percent')
+  expect(quoteLabel('SPY', 600, 0.001)).toBe('SPY, 600.00, unchanged') // rounds to 0.00%: the colour is grey too
+  expect(quoteLabel('PENY', 0.0045, 1.5)).toBe('PENY, 0.0045, up 1.50 percent')
 })

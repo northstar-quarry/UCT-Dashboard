@@ -4226,14 +4226,16 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null, eq: 1, skipped: 0, cost: 0 }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, grossEq: 1, skipped: 0, cost: 0 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
   // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
-  // both sides
+  // both sides. ⭐ (2026-12-22, set x X034: "show net and gross results next to each other") grossPct is the same trade before
+  // those costs. A script had only the net one and kept a second book of its own for the gross column: the two measured the
+  // drawdown and the average differently, so the columns could not be compared
   function close(px, reason) {
-    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost * t.size;
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.grossPct = t.banked + t.left * pctOf(t, px); t.pct = t.grossPct - st.cost * t.size;
     t.left = 0; t.bars = __i - t.bar;
-    st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
+    st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100; st.grossEq *= 1 + t.grossPct / 100;
   }
   // the trailing stop after this bar: the best price since the entry, less the distance; it never loosens
   function trailTo(t, best) {
@@ -4275,7 +4277,7 @@ var __trades = (function () {
     // (2026-12-17, K001: "the engine tests an intrabar stop before a sell planned at the same bar's open, so some exits fill
     // worse than the open") a level reached INSIDE this bar came after its open, and compute has not run yet: what the trade
     // was is kept beside the close, so an exit the script makes at this bar's open is taken first (exit, below)
-    var was = { left: t.left, eq: st.eq };
+    var was = { left: t.left, eq: st.eq, grossEq: st.grossEq };
     if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) { was.px = t.stop; was.reason = "stop"; close(t.stop, "stop"); st.last.inside = was; return; }
     if (t.target !== null && (long ? h >= t.target : l <= t.target)) { was.px = t.target; was.reason = "target"; close(t.target, "target"); st.last.inside = was; return; }
     // ⭐⭐ (2026-12-21, rig P5712: a backtest looked for its exit with exitBar === bar.index, never saw a session close, and
@@ -4373,7 +4375,7 @@ var __trades = (function () {
         var z = st.last, zo = __at("open", __i);
         if (!z || !z.inside || z.exitBar !== __i || zo === null || !opts || typeof opts !== "object" || opts.price === undefined
           || opts.price === null || level(opts.price, "bar.trade.exit's price") !== zo) return false;
-        late = z.inside; z.inside = null; st.closed.pop(); st.eq = late.eq; z.left = late.left; st.open = z; st.last = null;
+        late = z.inside; z.inside = null; st.closed.pop(); st.eq = late.eq; st.grossEq = late.grossEq; z.left = late.left; st.open = z; st.last = null;
       }
       var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
@@ -4412,22 +4414,34 @@ var __trades = (function () {
       if (o.target !== undefined) st.open.target = level(o.target, "bar.trade.move's target");
       return true;
     },
+    // (2026-12-22, X034) 'gross': the same measures of the same trades before the costs, as they stood at this call. Worked
+    // out only when it is read: a script that asks for stats() on every bar walks its trades once, as before
     stats: function () {
-      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0, held = 0, best = null, worst = null;
-      for (var q = 0; q < n; q++) {
-        var x = st.closed[q].pct; sum += x; held += st.closed[q].bars;
-        if (best === null || x > best) best = x; if (worst === null || x < worst) worst = x;
-        if (x > 0) { wins += 1; gain += x; } else loss += -x;
-        eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
-      }
-      return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
-               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
-               avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
-               avgBars: n ? held / n : null,
-               // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
-               equity: api.equity };
+      var n = st.closed.length, ge = marked(st.grossEq), o = measured("pct", n);
+      o.equity = api.equity;   // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
+      Object.defineProperty(o, "gross", { enumerable: true, configurable: true, get: function () { var g = measured("grossPct", n); g.equity = ge; return g; } });
+      return o;
     }
   };
+  function measured(key, n) {
+    var wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0, held = 0, best = null, worst = null;
+    for (var q = 0; q < n; q++) {
+      var x = st.closed[q][key]; sum += x; held += st.closed[q].bars;
+      if (best === null || x > best) best = x; if (worst === null || x < worst) worst = x;
+      if (x > 0) { wins += 1; gain += x; } else loss += -x;
+      eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
+    }
+    return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
+             totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
+             avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
+             avgBars: n ? held / n : null };
+  }
+  // the open trade marked at this bar's close, on an equity of its own (net: 'eq', gross: 'grossEq')
+  function marked(eq) {
+    var c = st.open ? __at("close", __i) : null;
+    if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
+    return 100 * eq;
+  }
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
   // ⭐⭐ (2026-12-21, capability N535: "the stop runs straight from one trade's stop into the next, tall vertical connectors")
@@ -4439,11 +4453,7 @@ var __trades = (function () {
     get: function () { return st.ownStop ? st.ownStop.v : st.open && !st.last && st.open.stop !== null ? st.open.stop : null; },
     set: function (v) { st.ownStop = { v: v }; } });
   // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
-  Object.defineProperty(api, "equity", { get: function () {
-    var eq = st.eq, c = st.open ? __at("close", __i) : null;
-    if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
-    return 100 * eq;
-  }, enumerable: true });
+  Object.defineProperty(api, "equity", { get: function () { return marked(st.eq); }, enumerable: true });
   return { reset: reset, step: step, api: api };
 })();
 function __run(IN) {

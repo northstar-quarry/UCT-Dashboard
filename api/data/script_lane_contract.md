@@ -210,6 +210,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+  `'M'` is the calendar month on every chart: on a weekly one it is measured on the days inside each week.
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
   minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions. The DATE of that day is `bar.tf('D', 'day', k)` ("2026-12-04", spelled as `bar.session.day`; `'time'` gives its time in ms), `null` where the value is: a table of finished days takes each row's date from it, never from days collected in `bar.state` or weekdays counted back.

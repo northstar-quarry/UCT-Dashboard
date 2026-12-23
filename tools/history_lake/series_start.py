@@ -76,9 +76,18 @@ def et_day(epoch: int) -> str:
 
 def holder_candidates(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict[str, str]:
     """{symbol: the ET day of its last bar before the run} for every symbol dark at least HOLDER_MIN_DAYS before
-    its current run (the long-dark ones too: DARK alone cuts nothing, review of #5858)."""
-    short = identity.dark_symbols(indexes, list(records), days=HOLDER_MIN_DAYS)
-    return {t: et_day(d["last"]) for t, d in sorted(short.items())}
+    its current run (the long-dark ones too: DARK alone cuts nothing, review of #5858). The run is where the BARS
+    start it (identity.current_runs, 2026-12-22: BEZ's event day sits four months into its run), and a symbol with no
+    usable events record is asked about too when its bars are recent."""
+    runs = identity.current_runs(indexes, list(records), gap_days=HOLDER_MIN_DAYS)
+    return {t: et_day(d["last"]) for t, d in sorted(runs.items())}
+
+
+def needs_current(indexes: Dict[str, dict], records: Iterable[dict], candidates: Iterable[str]) -> List[str]:
+    """The candidates with no events record at all: their CURRENT reference record is read too (`current`), the ids a
+    prior holder is compared with (a noisy record carries its own)."""
+    have = {r.get("ticker") for r in records}
+    return sorted(t for t in candidates if t not in have)
 
 
 def _key(env: Path) -> str:
@@ -111,15 +120,23 @@ def vendor_asof(key: str) -> Callable[[str, str], Optional[dict]]:
     return read
 
 
-def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str) -> dict:
+def _ref(res: dict) -> dict:
+    return {"name": res.get("name"), "cik": res.get("cik") or None, "composite_figi": res.get("composite_figi") or None,
+            "type": res.get("type") or None, "list_date": res.get("list_date") or None}
+
+
+def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str,
+                current: Iterable[str] = ()) -> dict:
     """The prior-holder document: one record per candidate asked about. A day the vendor holds no record of is a
-    record with no name and no ids (the symbol WAS asked about; a failed read raises and writes nothing)."""
+    record with no name and no ids (the symbol WAS asked about; a failed read raises and writes nothing). For the
+    `current` symbols (no events record) the record of `today` is read too, as `current`: the ids to compare with,
+    and its `list_date` a WITNESS of a new listing (never a cut day: CRTO's is 2026-07-29, trading since 2013)."""
     holders = {}
+    current = set(current)
     for sym, day in candidates.items():
-        res = read(sym, day) or {}
-        holders[sym] = {"asof": day, "name": res.get("name"), "cik": res.get("cik") or None,
-                        "composite_figi": res.get("composite_figi") or None, "type": res.get("type") or None,
-                        "list_date": res.get("list_date") or None}
+        holders[sym] = dict(asof=day, **_ref(read(sym, day) or {}))
+        if sym in current:
+            holders[sym]["current"] = _ref(read(sym, today) or {})
     return {"version": 2, "generated": today,
             "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar "
                    f"before its current run, per the vendor's reference as of that day. Every symbol dark "
@@ -130,13 +147,20 @@ def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[
             "holders": holders}
 
 
-def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict]) -> Dict[str, dict]:
-    """{symbol: {"since": day, "proof": "events" | "holder" | "dark"}} for every symbol whose own bars before its
-    run are another company's: the plans that cut (and hold such bars), and the indexes already published cut."""
+def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict],
+           shipped: Optional[Dict[str, tuple]] = None, doubts: Optional[dict] = None,
+           keep: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
+    """{symbol: {"since": day, "proof": "events" | "holder" | "dark" | "shipped"}} for every symbol whose own bars
+    before its run are another company's: the plans that cut (and hold such bars), and the indexes already published
+    cut. `shipped` (`_days` of the table devices hold): a cut there never LEAVES on a doubt or a missing proof; only a
+    reviewed keep-list "keep" entry OF THE CURRENT GAP (its `asof` = the last bar before the run) removes it (re-review of #6041: BCC, COHR, IHS, MEME, SUN were correct cuts the
+    new rule could only doubt). Such a cut stays at its shipped day with "proof": "shipped". `doubts`: filled."""
     records = list(records)
+    keep = identity.load_keep() if keep is None else keep
     out: Dict[str, dict] = {}
-    plans = identity.plan(records, have=indexes.keys(), holders=holders,
-                          dark=identity.dark_symbols(indexes, records))
+    runs = identity.current_runs(indexes, records)
+    plans = identity.plan(records, have=indexes.keys(), holders=holders, runs=runs, keep=keep,
+                          dark=identity.dark_symbols(indexes, records, runs=runs), doubts=doubts)
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
             out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
@@ -148,6 +172,15 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
             out[t] = {"since": ident["since"], "proof": ident.get("proof") or "events"}
             if ident.get("stitched"):
                 out[t]["from"] = ident["stitched"][0]["from"]
+    for t, (since, frm) in (shipped or {}).items():
+        k = keep.get(t)
+        reviewed = (k is not None and k.get("verdict") != "cut" and t in runs
+                    and k.get("asof") == identity.et_day_of(runs[t]["last"]))
+        if t in out or reviewed:
+            continue                  # still cut, or a KEEP of THIS gap (its asof the last bar before the run) releases it
+        out[t] = {"since": since, "proof": "shipped"}
+        if frm < since:
+            out[t]["from"] = frm
     return dict(sorted(out.items()))
 
 
@@ -160,6 +193,9 @@ def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=
     for t, s in found.items():
         by_day.setdefault(s["since"], []).append(t)
     n = {k: sum(1 for s in found.values() if s["proof"] == k) for k in ("events", "holder", "dark")}
+    held = sum(1 for s in found.values() if s["proof"] == "shipped")
+    if held:
+        n["shipped"] = held                            # shipped cuts no proof removed (`starts`)
     stitched: Dict[str, List[str]] = {}
     for t, s in found.items():
         if s.get("from") and s["from"] < s["since"]:
@@ -282,15 +318,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.env:
             raise SystemExit("holders needs --env")
         cands = holder_candidates(indexes, records)
-        doc = holders_doc(cands, vendor_asof(_key(args.env)), today)
+        doc = holders_doc(cands, vendor_asof(_key(args.env)), today, current=needs_current(indexes, records, cands))
         out = args.out or identity.HOLDERS_FILE
         _write(out, doc, indent=1)
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
         return 0
-    found = starts(indexes, records, identity.load_holders())
     out = args.out or TABLE
-    version, rolled = _history(out)
     prev = _latest(out)
+    doubts: Dict[str, dict] = {}
+    found = starts(indexes, records, identity.load_holders(), shipped=_days(prev), doubts=doubts)
+    unreviewed = identity.needs_verdict(doubts)
+    if unreviewed:
+        raise SystemExit(f"REFUSED: {len(unreviewed)} same-name return(s) under a new CIK after {identity.DARK_DAYS}+ "
+                         f"dark days have no keep-list verdict (tools/history_lake/same_company_keep.json, keep or "
+                         f"\"verdict\": \"cut\", with evidence): " + " ".join(
+                             f"{t}(asof {doubts[t]['asof']}, back {doubts[t]['back']})" for t in unreviewed))
+    version, rolled = _history(out)
     left, earlier = widened(prev, found)
     bump = args.next_version or bool(left or earlier)
     if bump and not args.next_version:

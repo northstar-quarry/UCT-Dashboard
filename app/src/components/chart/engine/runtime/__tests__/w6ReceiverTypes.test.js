@@ -241,31 +241,25 @@ describe('⛔ 5. what still refuses, by name', () => {
   })
 })
 
-describe('⛔⛔ 5b. (r2) a collection member off a CALL\'s result keeps the shared refusal, as the host does', () => {
-  // `postfixMember.test.js` C rails one shape (`array.new_float(1, 5.0).size()`); these hold the
-  // agreement per receiver kind: a built-in call, a member call, a user function's result. The
-  // spec serves a collection member on a FIELD or a typed name only (W6-BREAKDOWN section 4 T9 item 3).
+describe('⭐ 5b. (engine 132) a collection member off a CALL\'s result runs here, and the host lane refuses it by name', () => {
+  // ⚰️ Both lanes refused it: this one knew the type and did not use it. One shape per receiver kind.
   const SH = [
-    ['a built-in constructor\'s result', 'plot(close + array.new_float(1, 5.0).size())\n', 3],
-    ['a member call\'s result', 'var a = array.new_float(2, 1.0)\nplot(a.copy().size())\n', 4],
-    ['a slice\'s result', 'var a = array.new_float(3, 1.0)\nplot(a.slice(0, 2).size())\n', 4],
-    ['a user function\'s result', 'f() =>\n    array.new_float(2, 1.0)\nplot(f().size())\n', 5],
-    // the receiver is itself a postfix METHOD node (a served user method off an element), not a
-    // call: the guard's other arm. `array.new_float(1).copy().size()` cannot hold it, because its
-    // inner `.copy()` already refuses.
+    ['a built-in constructor\'s result', 'plot(close * 0 + array.new_float(1, 5.0).size())\n', 3, 1],
+    ['a member call\'s result', 'var a = array.new_float(2, 1.0)\nplot(a.copy().size())\n', 4, 2],
+    ['a slice\'s result', 'var a = array.new_float(3, 1.0)\nplot(a.slice(0, 2).size())\n', 4, 2],
+    ['a user function\'s result', 'f() =>\n    array.new_float(2, 1.0)\nplot(f().size())\n', 5, 2],
+    // the receiver is itself a postfix METHOD node, not a call
     ['a user method\'s result off an element',
       'type O\n    array<float> xs\nmethod mk(O this) =>\n    this.xs\nvar os = array.new<O>()\n'
-        + 'os.push(O.new(array.new_float(2, 1.0)))\nplot(os.get(0).mk().size())\n', 9],
+        + 'os.push(O.new(array.new_float(2, 1.0)))\nplot(os.get(0).mk().size())\n', 9, 2],
   ]
-  for (const [what, body, line] of SH) {
-    it(`${what} refuses \`pine:member\` at line ${line}, in both lanes`, () => {
+  for (const [what, body, line, size] of SH) {
+    it(`${what}: its size here, \`pine:member\` at line ${line} on the host lane`, () => {
       const host = translatePine(`${H}${body}`, { strict: true })
       expect(host.ok).toBe(false)
       expect(host.refusal.guard).toBe('pine:member')
       expect(host.refusal.line).toBe(line)
-      const r = refusal(body)
-      expect(r.guard).toBe('pine:member')
-      expect(r.line).toBe(line)
+      expect(run(body)[0]).toEqual(BARS.map(() => size))
     })
   }
   it('⛔ CONTROL — the same member on a FIELD is still served', () => {

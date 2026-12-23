@@ -68,7 +68,7 @@ describe('the pages', () => {
   it('watchlists: every list with tickers, none empty', () => {
     const p = buildWatchlistPage({ lists: LISTS, prices: PRICES, now: NOW })
     expect(p.sections.map((s) => s.title)).toEqual(['Leaders', 'Semis'])
-    expect(p.sections[1].rows).toEqual([{ label: 'AMD', value: '1,235', change: -2 }])
+    expect(p.sections[1].rows).toEqual([{ label: 'AMD', value: '1,234.50', change: -2 }]) // the live screens' text (quoteFormat)
   })
 
   it('nothing to show is no page', () => {

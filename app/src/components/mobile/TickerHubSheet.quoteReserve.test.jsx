@@ -51,7 +51,7 @@ function quoteShape() {
   return {
     state: row.getAttribute('data-hub-quote'),
     className: row.className,
-    kids: [...row.children].map((k) => [k.tagName, k.className.replace(/(^|_)(up|down)(_|$)/, '$1dir$3'), k.getAttribute('aria-hidden')]),
+    kids: [...row.children].map((k) => [k.tagName, k.className.replace(/(^|_)(up|down|flat)(_|$)/, '$1dir$3'), k.getAttribute('aria-hidden')]),
     text: row.textContent,
     beforeChart: !!(row.compareDocumentPosition(dialog.querySelector('[data-ticker-hub-chart]')) & Node.DOCUMENT_POSITION_FOLLOWING),
   }
@@ -78,7 +78,7 @@ describe('Ticker Hub quote row reserves its place before the live price lands', 
     fireEvent.click(screen.getByText('open RAPP'))
     const after = quoteShape()
     expect(after.state).toBe('live')
-    expect(after.text).toBe('$22.86-16.99%')
+    expect(after.text).toBe('$22.86\u221216.99%') // quoteFormat: the true minus sign
     expect(after.className).toBe(before.className)
     // same tags and classes, child for child (direction class normalised: up/down share metrics)
     expect(after.kids.map(([t, c]) => [t, c])).toEqual(before.kids.map(([t, c]) => [t, c]))
