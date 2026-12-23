@@ -3639,6 +3639,10 @@ _PREFERENCE_KEYS = {
     # read-modify-write through `setPrefMerged`). Ids only, at most three controls on five
     # screens. Added in the same commit as its writer, so a choice never answers 400.
     "screener_rs_controls": _PREF_OPAQUE,
+    # Lane RC (2026-12-23): the member's recent search picks, so they follow the member to every device
+    # (`app/src/lib/searchRecentsSync.js`, shown by the command palette and the phone chart's symbol sheet).
+    # Named schema: a JSON list of at most 20 distinct safe symbols, newest first (`_validate_search_recents`).
+    "search_recents": "search_recents",
     # RS screens (unit U5): "1" once the member dismissed the first-visit line above an RS
     # screen's list (`focus/rsScreens.js` RS_NOTE_PREF). Added in the same commit as its writer.
     "screener_rs_note_seen": _PREF_OPAQUE,
@@ -4016,6 +4020,38 @@ def _validate_screener_workspace(raw) -> None:
         raise HTTPException(status_code=400, detail=workspace_prefs.REFUSAL)
 
 
+# ── search_recents (Lane RC, recents that follow the member) ─────────────────────
+# The client's rule, pinned equal to `app/src/lib/searchRecentsSync.js` (SEARCH_RECENTS_MAX, SEARCH_RECENT_SYMBOL)
+# by `tests/test_search_recents_pref.py`, which READS the JS constants: a list the client keeps is never a 400,
+# and a crafted value cannot grow the member's preferences without bound or carry anything but symbols.
+_SEARCH_RECENTS_MAX = 20
+_SEARCH_RECENTS_MAX_BYTES = 1024
+_SEARCH_RECENT_SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-^=:/_!]{0,23}$")
+_SEARCH_RECENTS_REFUSAL = "Those recent searches could not be saved."
+
+
+def _validate_search_recents(raw) -> None:
+    """Raise HTTPException(400) unless `raw` is "" (cleared) or a JSON list of at most _SEARCH_RECENTS_MAX
+    distinct symbols, each matching _SEARCH_RECENT_SYMBOL, in at most _SEARCH_RECENTS_MAX_BYTES."""
+    if raw == "" or raw is None:
+        return
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > _SEARCH_RECENTS_MAX_BYTES:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " The list is too large.")
+    try:
+        items = json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if len(items) > _SEARCH_RECENTS_MAX:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + f" At most {_SEARCH_RECENTS_MAX} symbols.")
+    for s in items:
+        if not isinstance(s, str) or not _SEARCH_RECENT_SYMBOL.fullmatch(s):
+            raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " Each entry must be a symbol.")
+    if len(set(items)) != len(items):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " A symbol is listed twice.")
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -4135,6 +4171,8 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_journal_boards(value)
     elif schema == "screener_workspace":
         _validate_screener_workspace(value)
+    elif schema == "search_recents":
+        _validate_search_recents(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":

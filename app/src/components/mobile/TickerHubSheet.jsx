@@ -131,9 +131,11 @@ function TickerHubBody({ sym, onClose }) {
 
   // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
   // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  // The reader calls `open` (also later: for a hub already on this ticker, or an `auto` whose price never came);
+  // the cleanup, called with no ticker, is this sheet going away.
   useEffect(() => {
-    const a = takeHubAlert(sym, live?.price)
-    if (a) { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
+    takeHubAlert(sym, live?.price, (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) })
+    return takeHubAlert
   }, [sym, live?.price])
 
   const go = (to) => { onClose(); navigate(to) }
@@ -306,10 +308,9 @@ function TickerHubBody({ sym, onClose }) {
         {/* Inline alert form */}
         {alertOpen && (
           <div className={styles.alertForm}>
-            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}>
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </Select>
+            {/* no side yet ('': an `auto` request whose live price never came) offers "Side" until one is picked */}
+            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}
+              options={[...alertDir ? [] : [{ value: '', label: 'Side' }], { value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }]} />
             <Input aria-label="Alert price"
               className={styles.alertInput}
               type="number"
@@ -322,7 +323,7 @@ function TickerHubBody({ sym, onClose }) {
             <button
               type="button"
               className={styles.alertSet}
-              disabled={!alertPrice || parseFloat(alertPrice) <= 0}
+              disabled={!alertDir || !(parseFloat(alertPrice) > 0)}
               onClick={submitAlert}
             >Set</button>
           </div>

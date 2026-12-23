@@ -1,7 +1,10 @@
 // Recently-viewed symbols for the phone symbol sheet. Pure localStorage helpers
 // (private-mode safe) so the list logic is unit-testable without a DOM mount.
-const KEY = 'uct.charts.mobileRecents'
-const CAP = 12
+// Lane RC: this copy follows the member to every device through the `search_recents` preference
+// (lib/searchRecentsSync.js keeps the two in step); CAP equals that module's SEARCH_RECENTS_MAX.
+export const RECENTS_KEY = 'uct.charts.mobileRecents'
+const KEY = RECENTS_KEY
+const CAP = 20
 
 export function listRecents() {
   try {

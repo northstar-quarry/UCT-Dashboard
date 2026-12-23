@@ -147,7 +147,9 @@ describe('CommandPalette — search + selection', () => {
     expect(urls().filter((u) => u.startsWith('/api/j2/notes/switcher'))).toEqual(
       ['/api/j2/notes/switcher?q=AAPL&limit=8'],
     )
-    expect(global.fetch).toHaveBeenCalledTimes(2)
+    // Only the two searches: the lazy kit's quote read for the rows (paletteSearchKit.js) may land in this window or
+    // not, depending on how fast its chunk loads, so it is not counted (Lane FU, 2026-12-23: it made this flaky).
+    expect(urls().filter((u) => !u.startsWith('/api/live-prices'))).toHaveLength(2)
     await screen.findByText('Apple Inc.')
   })
 

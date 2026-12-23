@@ -597,11 +597,10 @@ export function buildMatrixFns({ CollectionError, isUnfilled }) {
         touch(budget, cellCount(m))
         const keys = m.cells.map((row) => row[c])
         if (keys.some((v) => typeof v !== 'number' || isNa(v))) throw unpinned('matrix.sort by a column that holds text or `na`')
-        const sorted = m.cells.slice().sort((x, y) => (way === 'ascending' ? x[c] - y[c] : y[c] - x[c]))
-        if (sorted.some((row, r) => r > 0 && row[c] === sorted[r - 1][c] && row.some((v, k) => v !== sorted[r - 1][k]))) {
-          throw unpinned('matrix.sort where two different rows hold the same value in that column (which one comes first)')
-        }
-        m.cells = sorted
+        // ⭐⭐ ROWS THAT TIE KEEP THEIR ORDER GOING UP, AND ARE REVERSED GOING DOWN, as `array.sort_indices` ranks them:
+        // hist-check-92 (6, 40 and 100 rows, four values), every place of both orders. ⚰️ A tie stopped the run.
+        const up = m.cells.slice().sort((x, y) => x[c] - y[c])
+        m.cells = way === 'ascending' ? up : up.reverse()
       },
     },
     // the second matrix's rows go under the first one's, which is changed and handed back

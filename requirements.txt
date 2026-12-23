@@ -25,6 +25,8 @@ anthropic==0.125.0  # PINNED 2026-11-24 (owner): the version `>=0.49.0,<1` alrea
 #   Raise it on purpose, with that rail run. Still <1: 1.0.0 dropped temperature= from messages.create (2026-08-20).
 openai>=1.30,<2
 boto3==1.42.54
+brotli==1.2.0  # the history lake's piece bodies (tools/history_lake/piece.py): bars-api's lake parity pass (api/services/
+#   bars_lake_parity.py) decodes them on the pod. Was test-only (tests/ci-only-packages.txt) until 2026-12-23; same pin.
 pydantic==2.12.5
 python-multipart==0.0.22
 matplotlib>=3.9.0

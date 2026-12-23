@@ -1355,6 +1355,8 @@ export function beginObjects(program, ctx) {
         if ((readUnknown || taintSeen) && (valueUnknown(node.args[0]) || valueUnknown(node.args[1]))) {
           taintSeen = true
           crossTaintUntil.set(node, bar + 1)
+        } else if ((Number.isNaN(a) || Number.isNaN(b)) && (crossTaintUntil.get(node) ?? -1) >= bar) {
+          crossTaintUntil.set(node, bar + 1) // (2026-12-23) a missing pair is not remembered: the unknown one still is
         }
       }
     }

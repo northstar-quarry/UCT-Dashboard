@@ -1,0 +1,24 @@
+//@version=5
+indicator("Hist Check 119")
+// how a deviation is added up, to the last digit
+plot(ta.stdev(close, 20), "a1")
+plot(ta.stdev(close, 20, false), "a2")
+plot(ta.variance(close, 20), "a3")
+plot(ta.variance(close, 20, false), "a4")
+plot(ta.dev(close, 20), "a5")
+[bm, bu, bl] = ta.bb(close, 20, 2)
+plot(bu, "a6")
+plot(bl, "a7")
+plot(ta.bbw(close, 20, 2), "a8")
+plot(ta.stdev(volume, 50), "a9")
+plot(ta.variance(volume, 50), "b1")
+flat = close - close + 0.1
+plot(ta.stdev(flat, 20) * 1000000, "b2")
+plot(ta.stdev(math.round(close / 40) * 0.7, 6) * 1000000, "b3")
+plot(ta.variance(math.round(close / 40) * 0.7, 6) * 1000000, "b4")
+plot(ta.correlation(close, volume, 20), "b5")
+plot(ta.stdev(close, 1), "b6")
+gap = bar_index % 7 == 0 ? na : close
+plot(ta.stdev(gap, 10), "b7")
+plot(ta.variance(gap, 10), "b8")
+plot(ta.sma(close * close, 20) - math.pow(ta.sma(close, 20), 2), "b9")

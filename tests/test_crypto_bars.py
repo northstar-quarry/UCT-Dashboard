@@ -639,6 +639,7 @@ def test_the_series_survives_a_restart_on_disk(clock, fmp, inline):
     first = warm()
     with crypto_bars._lock:
         crypto_bars._held.clear()                        # a new process: memory is empty
+        crypto_bars._packed.clear()
     fmp.eod_calls.clear()
     status, body = crypto_bars.serve_bars(PAIR, "D", 5000)
     assert status == 200 and body["bars"] == first["bars"]
@@ -650,6 +651,7 @@ def test_the_series_survives_a_restart_on_disk(clock, fmp, inline):
         fh.write("{not json")
     with crypto_bars._lock:
         crypto_bars._held.clear()
+        crypto_bars._packed.clear()
     assert crypto_bars._entry(PAIR) is None              # an unreadable copy is no copy
 
 

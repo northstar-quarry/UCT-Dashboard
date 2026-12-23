@@ -25,7 +25,7 @@
 // `ta.highest(lookback_bars)`, the one-argument form, over a length held in a `var`. Behind that stand
 // `array.fill` (`runtime:array`), a line array updated in a function
 // (`runtime:object-op`) — and the ceiling itself: the profile's own double loop
-// (200 bars x 200 rows, on the last bar) costs 1,674,010 VM instructions against
+// (200 bars x 200 rows, on the last bar) costs 1,434,010 VM instructions against
 // `INSTRUCTIONS_PER_BAR` = 200,000. Measured below on the vendor's loop lifted to
 // the top level; the ceiling is an engine limit and is not raised.
 import { describe, it, expect, vi, afterEach } from 'vitest'
@@ -199,7 +199,7 @@ describe('C47 — volume-profile: past the dead arm, onto its next wall (by name
     expect(d.definition.objects.runtime).toBeFalsy()
   }, 60000)
 
-  it('⛔ and the ceiling behind the walls: the profile\'s own loop is 1,674,010 instructions on the last bar, inside the per-bar ceiling now (25,000,000), over the old 200,000', () => {
+  it('⛔ and the ceiling behind the walls: the profile\'s own loop is 1,434,010 instructions on the last bar, inside the per-bar ceiling now (25,000,000), over the old 200,000', () => {
     const cap = capture(VP)
     const bars = toProductBars(cap)
     // the vendor's loop body, verbatim from the captured source (lines 168–174),
@@ -227,7 +227,7 @@ describe('C47 — volume-profile: past the dead arm, onto its next wall (by name
     // ⚠️ A TEST-ONLY CEILING, to read the count; the product runs at DEFAULT_LIMITS (below).
     const budget = new Budget({ INSTRUCTIONS_PER_BAR: 50000000, TOTAL_INSTRUCTIONS: 200000000, LOOP_ITERATIONS: 50000000, ARRAY_OPERATIONS: 50000000 })
     run(built, bars, budget)
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(1674010)
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(1434010)
     expect(budget.counts.LOOP_ITERATIONS).toBe(40401)
     // ⭐ census wave 3 (2026-12-10): on the product path it RUNS now (`INSTRUCTIONS_PER_BAR` 25,000,000,
     // measured, `limits.js`), and its answer is the measured run's

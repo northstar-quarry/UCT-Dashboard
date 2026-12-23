@@ -22,11 +22,10 @@ import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
 // Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
 // It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
-// warmed once the browser is idle after first paint, and again on the More tab's press, so the first tap finds it loaded
-// and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
-import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
-const moreDoor = lazyDoor(() => import('./mobile/MoreSheet'))
-const warmMore = () => { moreDoor.preload().catch(() => {}) }
+// warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
+// tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
+import { DoorBoundary, DoorBody } from './lazyDoor'
+import { moreDoor, warmMore } from './mobile/moreSheetDoor'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
@@ -208,13 +207,6 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
-  // The More sheet's idle warm (see moreDoor above): touch only, where the tab bar and the phone chart's Menu live.
-  useEffect(() => {
-    if (!isTouch || moreDoor.loaded()) return undefined
-    const ric = typeof window !== 'undefined' && window.requestIdleCallback
-    const id = ric ? ric(warmMore, { timeout: 3000 }) : setTimeout(warmMore, 1500)
-    return () => (ric ? window.cancelIdleCallback?.(id) : clearTimeout(id))
-  }, [isTouch])
   // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
   const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
