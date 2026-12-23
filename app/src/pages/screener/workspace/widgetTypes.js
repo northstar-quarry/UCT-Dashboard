@@ -5,7 +5,7 @@
 // registry, because a Charts board, a phone chart and a journal note cannot draw them.
 //
 // ⛔ Every Screener type starts with `screen`, and none may be a Charts type's name: a board holds
-// both, and one name must mean one widget (widgetTypes.test.js).
+// both, and one name must mean one widget (boardColors.test.js).
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, catalogMeta } from '../../../widgets/registry'
 
 export const RESULTS = 'screenResults'

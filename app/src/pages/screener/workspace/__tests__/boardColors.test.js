@@ -1,5 +1,6 @@
 // The colours of a board: worked out when it is drawn, never stored on its widgets.
 import { describe, expect, test } from 'vitest'
+import { WIDGET_REGISTRY } from '../../../../widgets/registry'
 import { CHART_THEME_BY_ID } from '../../../../components/chart/chartThemes'
 import { widgetOwnChrome } from '../../../charts/widgetChrome'
 import { HAS_OWN_SETTINGS, isOwnLook } from '../../../charts/density/WidgetSettingsWindow'
@@ -22,6 +23,7 @@ test('a board with nothing chosen wears the chart, a theme only when matching is
 test('every widget of the Screener is one the Charts frame, themes and settings window know', () => {
   const colors = boardColors({}, CHART)
   for (const type of Object.keys(SCREENER_WIDGETS)) {
+    expect(WIDGET_REGISTRY[type], `${type} is a Charts widget's name`).toBeUndefined()
     const w = dress([W(type)], colors)[0]
     expect(w.opts.settings, type).toMatchObject({ bg: '#102030' })
     expect(w.opts.settings.upColor, type).toBe(colors.up)
