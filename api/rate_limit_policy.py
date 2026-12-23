@@ -259,7 +259,8 @@ FAMILIES: dict[str, Family] = {
         "EVST, a member's own historical event study and its series menu: every new spec computes over "
         "the whole stored history (on a two-worker pool, held per spec per evening), so it gets a "
         "TIGHTER bucket than the research reads its prefix sits under (longest prefix wins).",
-        ("/api/research/event-study",),
+        # DROP reads up to 40 whole price histories on a first ask: the same tighter bucket.
+        ("/api/research/event-study", "/api/research/what-if"),
     ),
     "screener": Family(
         TIER_STANDARD,
