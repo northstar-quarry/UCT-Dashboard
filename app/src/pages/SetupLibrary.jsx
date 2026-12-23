@@ -5,6 +5,7 @@ import ReadAloudButton from '../components/voice/ReadAloudButton'
 import { useIsPhone } from '../hooks/useBreakpoint'
 import styles from './SetupLibrary.module.css'
 import Input from '../components/ui/Input'
+import { showUnfinished } from '../lib/unfinished'
 
 const fetcher = url => fetch(url).then(r => r.json())
 
@@ -139,11 +140,14 @@ function TemplateDetail({ template, onClose }) {
         </div>
       )}
 
-      {/* Modelbook hook — future Phase 6 */}
-      <div className={styles.modelBookHook}>
-        <span className={styles.sectionLabel}>MODEL EXAMPLES</span>
-        <p className={styles.comingSoon}>Coming soon -- curated chart examples for this setup</p>
-      </div>
+      {/* Modelbook hook — future Phase 6. A teaser: not drawn inside the iOS / Android app (lib/unfinished.js; audit
+          round 3, T-5). */}
+      {showUnfinished() && (
+        <div className={styles.modelBookHook}>
+          <span className={styles.sectionLabel}>MODEL EXAMPLES</span>
+          <p className={styles.comingSoon}>Coming soon -- curated chart examples for this setup</p>
+        </div>
+      )}
     </div>
   )
 }

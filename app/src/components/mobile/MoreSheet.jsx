@@ -25,6 +25,8 @@ export const NAV_SECTIONS = [
       // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
       // ⭐ Today (2026-12-19): the member's own dashboard, the phone and tablet home (pages/today/Today.jsx).
       { to: '/today', label: 'Today', icon: 'dashboard' },
+      // Lane AL (top-tier audit round 3, #3): the alert center, one tap from the menu (the bell was its only door).
+      { to: '/alerts', label: 'Alerts', icon: 'bell' },
       { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
       { to: '/uct-20', label: 'UCT 20', icon: 'star' },
     ],

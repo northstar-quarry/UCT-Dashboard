@@ -9,6 +9,7 @@
  */
 import UIcon from '../../../components/ui/UIcon'
 import styles from './CoachStrip.module.css'
+import PrivateDollars from '../../../components/a11y/PrivateDollars'
 
 /** The rows themselves. `onOpen(to, onOpenCallback)` is called by a row's open button. */
 export default function CoachRows({ items, onOpen }) {
@@ -23,7 +24,7 @@ export default function CoachRows({ items, onOpen }) {
       <span className={styles.icon} aria-hidden="true"><UIcon name={it.icon} size={15} /></span>
       <div className={styles.body}>
         {it.label && <div className={styles.label}>{it.label}</div>}
-        <div className={styles.msg}>{it.message}</div>
+        <div className={styles.msg}><PrivateDollars text={it.message} /></div>
       </div>
       {it.to && (
         <button

@@ -9,14 +9,16 @@ vi.mock('../../../charts/widgets/NewsWidget', () => ({ default: (p) => { got.new
 vi.mock('../../../charts/widgets/CalendarWidget', () => ({ default: (p) => { got.calendar = p; return null } }))
 vi.mock('../../../charts/widgets/AlertsWidget', () => ({ default: (p) => { got.alerts = p; return null } }))
 vi.mock('../../../charts/widgets/IndexesWidget', () => ({ default: (p) => { got.indexes = p; return null } }))
+vi.mock('../../../charts/widgets/MarketContextWidget', () => ({ default: (p) => { got.marketcontext = p; return null } }))
 vi.mock('../../../charts/widgets/BreadthWidget', () => ({ default: (p) => { got.breadth = p; return null } }))
 vi.mock('../../../charts/widgets/FundamentalsWidget', () => ({ default: (p) => { got.fundamentals = p; return null } }))
 
-import { boardWidgetLook } from './useBoardWidgetLook'
+import { boardWidgetLook, themesLook } from './useBoardWidgetLook'
 import NewsEmbed from './NewsEmbed'
 import CalendarEmbed from './CalendarEmbed'
 import AlertsEmbed from './AlertsEmbed'
 import IndexesEmbed from './IndexesEmbed'
+import MarketContextEmbed from './MarketContextEmbed'
 import BreadthEmbed from './BreadthEmbed'
 import FundamentalsEmbed from './FundamentalsEmbed'
 
@@ -34,8 +36,18 @@ describe('boardWidgetLook', () => {
   })
 })
 
+describe('themesLook', () => {
+  it('counts only under the site theme it was saved under, and its symbol colour is the text colour', () => {
+    const s = { bg: '#fcf3cf', symColor: '#1f2328', _appTheme: 'oled' }
+    expect(themesLook(JSON.stringify(s), 'oled').textColor).toBe('#1f2328')
+    expect(themesLook(s, 'light')).toBeNull()
+    expect(themesLook(null, 'oled')).toBeNull()
+    expect(themesLook('{bad', 'oled')).toBeNull()
+  })
+})
+
 describe('a widget in a note', () => {
-  it.each([['news', NewsEmbed], ['calendar', CalendarEmbed], ['alerts', AlertsEmbed], ['indexes', IndexesEmbed]])('%s follows the board, and falls back to the widget\'s own default', (kind, Embed) => {
+  it.each([['news', NewsEmbed], ['calendar', CalendarEmbed], ['alerts', AlertsEmbed], ['indexes', IndexesEmbed], ['marketcontext', MarketContextEmbed]])('%s follows the board, and falls back to the widget\'s own default', (kind, Embed) => {
     board.prefs = { charts_workspace_layout: { widgets: [{ id: 'w', type: kind, opts: { settings: LOOK } }] } }
     render(<Embed attrs={attrs(kind)} />)
     expect(got[kind].opts.settings).toEqual(LOOK)

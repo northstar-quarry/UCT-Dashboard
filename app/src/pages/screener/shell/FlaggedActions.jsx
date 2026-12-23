@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import { useFlagged } from '../../../hooks/useFlagged'
+import useFloatMenu from '../focus/floatMenus'
 import styles from './ScannerShell.module.css'
 import Input from '../../../components/ui/Input'
 
@@ -20,14 +21,16 @@ export default function FlaggedActions() {
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState('')
-  const rootRef = useRef(null)
+  const rootRef = useRef(null), btnRef = useRef(null), popRef = useRef(null)
+  const float = useFloatMenu(open, btnRef, { width: 260 })
   const n = flagged.length
 
   useEffect(() => {
     if (!open) return undefined
-    const onDoc = e => { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
+    const onDoc = e => { if (rootRef.current && !rootRef.current.contains(e.target) && !popRef.current?.contains(e.target)) setOpen(false) }
+    const doc = rootRef.current?.ownerDocument || document
+    doc.addEventListener('mousedown', onDoc)
+    return () => doc.removeEventListener('mousedown', onDoc)
   }, [open])
 
   // Lazy load — only when the menu opens, and only once.
@@ -89,13 +92,13 @@ export default function FlaggedActions() {
 
   return (
     <span className={styles.flaggedWrap} ref={rootRef}>
-      <button type="button" className={styles.toolBtn} aria-haspopup="true" aria-expanded={open}
+      <button ref={btnRef} type="button" className={styles.toolBtn} aria-haspopup="true" aria-expanded={open}
         onClick={() => setOpen(o => !o)}>
         <UIcon name="flag" size={12} /> Flagged <b>{n}</b> <UIcon name="chevronDown" size={10} />
       </button>
       {toast && <span className={styles.flaggedToast}>{toast}</span>}
-      {open && (
-        <div className={styles.flaggedMenu} role="menu">
+      {open && float.draw(
+        <div ref={popRef} className={styles.flaggedMenu} style={float.style || undefined} role="menu">
           <div className={styles.uMenuHd}>Move {n} flagged to a watchlist</div>
           {lists === null ? (
             <div className={styles.flaggedHint}>Loading your lists…</div>

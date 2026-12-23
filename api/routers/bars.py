@@ -5,6 +5,7 @@ service can import it without dragging in FastAPI router decorators.
 This file only owns route registration."""
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
+import functools
 import logging
 import os
 import threading as _threading
@@ -1302,7 +1303,8 @@ async def get_bars(
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
     if _fam == "crypto" and _crypto.serves(ticker, _access):
-        _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
+        _resp, _ms = await _crypto.first_answer(functools.partial(_bars_thread, _warm), _crypto.pair_bars_response,
+                                                ticker, tf, bars, since, to, to=to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
     # ⭐ (2026-12-01) the EDGE marks a read it sends web because the tier failed or was out-waited
@@ -2943,6 +2945,16 @@ async def _history_thread(fn, *args, **kwargs):
     return await _anyio.to_thread.run_sync(_partial(fn, *args, **kwargs), limiter=_history_limiter())
 
 
+async def _history_thread_timed(fn, *args):
+    """`fn(*args)` on THIS route's own pool: (its result, the ms it waited for a thread), as `_bars_thread` answers."""
+    t0, waited = _time.perf_counter(), [0.0]
+
+    def run():
+        waited[0] = (_time.perf_counter() - t0) * 1000.0
+        return fn(*args)
+    return await _history_thread(run), waited[0]
+
+
 # ⛔⛔ THE ORIGIN'S HISTORY SERVE: OWN LIMITER, ONE BUILD PER URL, A SHORT MEMO (2026-11-28 cloud sweep).
 # Deep W/M history took 5-22 s of web app time (Server-Timing `app=`) on cold URLs while the same read costs 30-100 ms
 # cold and 5-10 ms warm on a store copy, and the time did NOT follow the rows (CS: 0 rows, 12.3 s; VET W: 845 rows,
@@ -3115,7 +3127,9 @@ async def get_bars_history(
     # pair's settled bars from the web pod's own held series, uncached, and is never proxied.
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
-        return _crypto.pair_history_response(ticker, tf, bars)
+        # off the event loop (a whole history is built and rendered), and waits for a cold pair's first build
+        _resp, _ms = await _crypto.first_answer(_history_thread_timed, _crypto.pair_history_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, _ms)
     origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
     fell_back = False
     # ⛔⛔ MARKET INDICATORS ARE NEVER PROXIED, for exactly the reason the hot-path proxy

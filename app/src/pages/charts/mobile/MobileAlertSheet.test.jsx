@@ -88,6 +88,18 @@ describe('a new alert', () => {
 })
 
 describe('editing in the sheet', () => {
+  it('editId (the stock page\'s "Your context" row) opens straight on that alert\'s editor', async () => {
+    listRows = [{ id: 'a1', sym: 'NVDA', alert_type: 'price', target_price: 190, direction: 'above', is_active: 1 },
+      { id: 'a9', sym: 'NVDA', alert_type: 'price', target_price: 150, direction: 'below', is_active: 1 }]
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MobileAlertSheet open onClose={() => {}} sym="NVDA" editId="a9" />
+      </SWRConfig>,
+    )
+    const ed = within(await screen.findByTestId('alert-editor'))
+    expect(ed.getByLabelText('Alert price').value).toBe('150.00')
+  })
+
   it('opens the alert in its own editor and saves level, side, every time and expiry in one PATCH', async () => {
     listRows = [{ id: 'a1', sym: 'NVDA', alert_type: 'price', target_price: 190, direction: 'above', is_active: 1 }]
     open()

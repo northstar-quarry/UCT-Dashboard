@@ -31,6 +31,8 @@ const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi)
 // resetKey must be a primitive (string or number), never an object: it is compared with !==.
 export default function useFocusSelection({
   rows = EMPTY, resetKey, hasMore = false, onLoadMore, onOpen, onFlag, onWatch, tf = 'D',
+  warm = true, // false: a list that drives no chart, so nothing is fetched ahead for one
+  onMove, // the row a click or a key just moved to, told in the same task (a board's chart switches on it)
 } = {}) {
   // Selection is held as a TICKER (survives re-sorts) plus the last index (used
   // to clamp when the selected stock leaves the list), tagged with the resetKey
@@ -76,10 +78,10 @@ export default function useFocusSelection({
   // rows promoted to mem (`prewarmVisibleList`, the call Watchlists.jsx makes). Bounded,
   // queued behind the visible chart's own fetch, and already-warm tickers skip.
   useEffect(() => {
-    if (symbols.length) prewarmVisibleList(symbols, { chartTf: tf || 'D', memTop: VISIBLE_TOP })
-  }, [symbols, tf])
+    if (warm && symbols.length) prewarmVisibleList(symbols, { chartTf: tf || 'D', memTop: VISIBLE_TOP })
+  }, [symbols, tf, warm])
   useEffect(() => {
-    const at = selTicker == null ? -1 : symbols.indexOf(selTicker)
+    const at = selTicker == null || !warm ? -1 : symbols.indexOf(selTicker)
     if (at < 0) return
     const onTf = tf || 'D'
     const memAround = [...symbols.slice(at + 1, at + 1 + MEM_AROUND),
@@ -93,7 +95,7 @@ export default function useFocusSelection({
     prefetchBarsToIDB(around, onTf, { priority: true, edge: true }) // (plan 1.7) device + edge only, never /api/bars
     // Next rows: opt-in bypass of the cold-start hold, capped at URGENT_NEXT inside.
     prefetchBars(ahead.slice(0, URGENT_NEXT), onTf, { urgent: true })
-  }, [symbols, selTicker, tf])
+  }, [symbols, selTicker, tf, warm])
 
   // The latest derived state, updated synchronously by commit() so that two
   // keydowns before a re-render both act on the state the first one left.
@@ -101,6 +103,9 @@ export default function useFocusSelection({
   // eslint-disable-next-line react-hooks/refs -- latest-value ref: keydown handlers read it, commit() advances it between renders
   live.current = { sel, index, rows }
 
+  const onMoveRef = useRef(onMove)
+  // eslint-disable-next-line react-hooks/refs -- latest-value ref, as `live` above
+  onMoveRef.current = onMove
   const loadRequestedFor = useRef(null)
   const loadKey = (rs, rk) => `${rk}|${rs.length}`
 
@@ -111,6 +116,7 @@ export default function useFocusSelection({
     const next = { resetKey: cur.sel.resetKey, ticker: cur.rows[t].ticker, lastIndex: t }
     live.current = { ...cur, sel: next, index: t }
     setStored(next)
+    onMoveRef.current?.(cur.rows[t])
   }, [])
 
   const select = useCallback(i => commit(i), [commit])

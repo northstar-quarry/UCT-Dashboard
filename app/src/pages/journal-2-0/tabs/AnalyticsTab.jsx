@@ -35,6 +35,7 @@ import {
   todayET,
 } from '../lib/calendar'
 import { money } from '../../../lib/journal-2-0'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import styles from './AnalyticsTab.module.css'
 
 // ── Theme tokens for ECharts ─────────────────────────────────────────────────
@@ -70,7 +71,7 @@ const moneyAxis = {
   splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
   axisLabel: {
     color: CHART_COLORS.text,
-    formatter: (v) => `$${Math.round(v).toLocaleString()}`,
+    formatter: (v) => `$${/* privacy: chart axis; every money chart is blurred (data-private-chart) */ Math.round(v).toLocaleString()}`,
   },
 }
 
@@ -91,6 +92,7 @@ export default function AnalyticsTab() {
   const { apiParams } = useScope()
 
   const { data, isLoading, error } = useJ2Analytics(apiParams)
+  const privacyOn = usePrivacyOn()   // privacy mode: the Options meta line is a string, which the CSS mask cannot reach
 
   return (
     <div className={styles.wrap}>
@@ -198,7 +200,7 @@ export default function AnalyticsTab() {
           meta={
             `${data.options.headline.count} strateg` +
             `${data.options.headline.count === 1 ? 'y' : 'ies'} · ` +
-            `${fmtSignedDollar(data.options.headline.totalPnl)} P&L` +
+            (privacyOn ? 'P&L hidden' : `${fmtSignedDollar(data.options.headline.totalPnl)} P&L`) +  // privacy: switched by usePrivacyOn
             (data.options.headline.winRate != null
               ? ` · ${(data.options.headline.winRate * 100).toFixed(0)}% win`
               : '')
@@ -364,9 +366,9 @@ function EquitySection({ equity }) {
           const dd = params.find((p) => p.seriesName === 'Drawdown')
           const spy = params.find((p) => p.seriesName === 'SPY (same capital)')
           return `<div><b>${eq?.axisValue}</b><br/>` +
-            `Equity: $${(eq?.value ?? 0).toLocaleString()}<br/>` +
-            (showDD ? `Drawdown: $${(dd?.value ?? 0).toLocaleString()}<br/>` : '') +
-            (spy && spy.value != null ? `SPY: $${spy.value.toLocaleString()}` : '') +
+            `Equity: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ (eq?.value ?? 0).toLocaleString()}<br/>` +
+            (showDD ? `Drawdown: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ (dd?.value ?? 0).toLocaleString()}<br/>` : '') +
+            (spy && spy.value != null ? `SPY: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ spy.value.toLocaleString()}` : '') +
             `</div>`
         },
       },
@@ -815,7 +817,7 @@ function barChart(items, labelKey, sortKey) {
         const p = params[0]
         const item = items[p.dataIndex]
         return `<b>${item[labelKey]}</b><br/>` +
-          `P&L: ${fmtSignedDollar(item.totalPnl)}<br/>` +
+          `P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(item.totalPnl)}<br/>` +
           `Trades: ${item.tradeCount}<br/>` +
           (item.winRate != null ? `Win rate: ${(item.winRate * 100).toFixed(1)}%<br/>` : '') +
           (item.avgR != null ? `Avg R: ${item.avgR.toFixed(2)}` : '')
@@ -903,7 +905,7 @@ function OptionsSection({ options }) {
       })),
       label: {
         show: true, position: 'top', color: CHART_COLORS.textBright,
-        formatter: (p) => fmtSignedDollar(p.value),
+        formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
       },
       barWidth: '45%',
     }],
@@ -924,7 +926,7 @@ function OptionsSection({ options }) {
           const e = byStrategyType[p[0].dataIndex]
           return `<strong>${prettyType(e.strategyType)}</strong><br/>
                   Count: ${e.count}<br/>
-                  P&L: ${fmtSignedDollar(e.totalPnl)}<br/>
+                  P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(e.totalPnl)}<br/>
                   Win Rate: ${e.winRate == null ? '—' : `${(e.winRate*100).toFixed(0)}%`}<br/>
                   Avg R: ${e.avgR == null ? '—' : e.avgR.toFixed(2) + 'R'}`
         },
@@ -939,7 +941,7 @@ function OptionsSection({ options }) {
         })),
         label: {
           show: true, position: 'right', color: CHART_COLORS.textBright,
-          formatter: (p) => fmtSignedDollar(p.value),
+          formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
         },
         barWidth: '55%',
       }],
@@ -979,7 +981,7 @@ function OptionsSection({ options }) {
           color: CHART_COLORS.textBright,
           formatter: (p) => {
             const data = p.name === 'Credit' ? cr : de
-            return `${p.name}\n${fmtSignedDollar(data.totalPnl)}\n(${data.count})`
+            return `${p.name}\n${/* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(data.totalPnl)}\n(${data.count})`
           },
         },
       }],
@@ -998,7 +1000,7 @@ function OptionsSection({ options }) {
           return `<strong>${d[3]} ${prettyType(d[4])}</strong><br/>
                   Days held: ${d[0]}<br/>
                   R-Multiple: ${fmtSignedR(d[1])}<br/>
-                  P&L: ${fmtSignedDollar(d[2])}`
+                  P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(d[2])}`
         },
       },
       xAxis: {

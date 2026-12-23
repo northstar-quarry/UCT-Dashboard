@@ -103,7 +103,7 @@
   border-color: var(--gain-border);
 }
 .stateChip[data-state='invalidated'] {
-  color: var(--danger-ink);
+  color: var(--error-ink);
   border-color: var(--loss-border);
 }
 .days {

@@ -6,7 +6,7 @@
 .btn:hover:not(:disabled) { color: var(--text); border-color: var(--ut-gold); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .status { font-size: 12px; color: var(--text-muted); }
-.error { font-size: 12px; color: var(--danger-ink); }
+.error { font-size: 12px; color: var(--error-ink); }
 @media (max-width: 1024px) {
   .input, .btn { min-height: var(--tap-min); }
 }

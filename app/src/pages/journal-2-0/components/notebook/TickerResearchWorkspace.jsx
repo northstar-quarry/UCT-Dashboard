@@ -335,7 +335,7 @@ export default function TickerResearchWorkspace({ symbol, onOpenNote, showBackLi
                   <button type="button" key={f.id} className={styles.row} onClick={() => openNote({ id: f.noteId })}>
                     <span className={styles.rowTitle}>{f.factLabel}</span>
                     <span className={styles.rowMeta}>
-                      <span className={styles.factValue}>{fmtFactValue(f.value, f.unit)}</span>
+                      <span className={styles.factValue}>{/* privacy: a company's reported figure, market data */ fmtFactValue(f.value, f.unit)}</span>
                       <span className={styles.rowDate}>{relativeDate(f.observedAt)}</span>
                     </span>
                   </button>

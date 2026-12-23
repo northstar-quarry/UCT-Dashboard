@@ -30,7 +30,7 @@ import styles from './WidgetSettingsWindow.module.css'
 // Widget types whose ⚙ has settings to dock (drawn in the window's settings column).
 export const HAS_OWN_SETTINGS = new Set(['news', 'alerts', 'aisearch', 'calendar', 'notebook', 'optionsflow', 'profile',
   'tradeExchangeNews', 'researchLibrary', 'breadth', 'fundamentals', 'nhnl', 'nhnlPulse', 'scatter', 'volumescan',
-  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort'])
+  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort', 'screenResults', 'screenWhy', 'screenList'])
 
 // The rule (owner 12-09, "multiple areas… overlap"): the BOARD sets the defaults, a WIDGET can be an exception,
 // CHARTS are set in Chart settings. One board-wide page, Board: Colors (Match the chart, or one UCT theme for every
@@ -228,7 +228,7 @@ export function findItem(items, id) {
 }
 
 export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, labelOf, iconOf, density,
-  densityDom, theme, renderPreview, setSlotEl, onOptsFor, onShowTab, onPanelReset }) {
+  densityDom, theme, renderPreview, setSlotEl, onOptsFor, onShowTab, onPanelReset, renderPlace = null }) {
   const look = matchPreset(density)
   const matchOn = !!useWorkspace()?.matchChart?.on
   const savedLooks = useWidgetLook()?.savedLooks
@@ -443,6 +443,8 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
                         </div>
                       )}
                     <SpacingFold key={current.key} widget={current.w} density={density} onOpts={(o) => onOptsFor(current.w.id, o)} />
+                    {/* a host's own rows for where the widget sits (the Screener's boards; /charts has none) */}
+                    {renderPlace?.(current)}
                   </div>
                 </div>
                 {preview}
