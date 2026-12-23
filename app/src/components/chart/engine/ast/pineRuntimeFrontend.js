@@ -106,7 +106,7 @@ import {
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
-import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin } from '../runtime/clockFns.js'
+import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
 import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
@@ -11043,7 +11043,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Does this subtree — or a binding it reads — hold one? */
   const runtimeClockCallIn = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
-    if (isRuntimeClockCall(node) || (node.type === 'call' && sessionClockPlanOf(node, scope))) return true
+    if (isRuntimeClockCall(node) || (node.type === 'call' && (sessionClockPlanOf(node, scope) || pickedTfOf(node, scope) !== null))) return true
     if (node.type === 'name') {
       const bound = scope && scope.lookup(node.name) === null ? env.get(node.name) : null
       return !!(bound && bound.kind === 'expr' && runtimeClockCallIn(bound.node, scope, depth + 1))
@@ -11104,6 +11104,42 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       num(minutes), typeof text === 'string' ? str(text) : lowerExpr(session, scope), str(zone),
       num(node.name === 'time_close' ? 1 : 0), num(pineVersion < 5 ? 1 : 0)])
   }
+  /** ⭐⭐ ENGINE 139 — `time(tf)`, `time_close(tf)`, `timeframe.change(tf)` WHERE `tf` IS A TEXT ONLY KNOWN WHILE THE SCRIPT RUNS (a function's
+   *  parameter, a `switch` over a setting): `clockFns.js::PICKED_TFS`. → the argument, or null. */
+  const untypedOrText = (node, scope) => {
+    const slot = scope ? scope.lookup(node.name) : null
+    return slot !== null && (!slotTy(slot) || isTextTy(slotTy(slot)))
+  }
+  const pickedTfOf = (node, scope) => {
+    if (!node || node.type !== 'call' || !['time', 'time_close', 'timeframe.change'].includes(node.name) || (node.args || []).length !== 1) return null
+    if (atObjectDoor || inRequestValue || pineVersion === null) return null
+    const a = node.args[0]
+    if (a && a.name && a.name !== 'timeframe') return null
+    const arg = a && a.value !== undefined ? a.value : a
+    const c = constantArgOf(arg, scope)
+    if (typeof c.text === 'string' || typeof c.ownTf === 'string') return null
+    // (a function's own parameter is a text here whatever it is declared: nothing else may stand in a timeframe's place)
+    const param = arg.type === 'name' && c.frameName === arg.name && untypedOrText(arg, scope)
+    return param || holdsText(arg, scope) ? arg : null
+  }
+  const runPickedTf = (node, scope) => {
+    const arg = pickedTfOf(node, scope)
+    if (arg === null) return null
+    const at = locate(node.tok)
+    const missing = {}
+    let last = null
+    const values = PICKED_TFS.map((code) => {
+      try {
+        return column(columnOf({ type: 'call', name: node.name, args: [{ name: null, value: { type: 'string', value: code, tok: node.tok } }], tok: node.tok }, at))
+      } catch (e) {
+        last = e
+        missing[code] = String((e && e.message) || e)
+        return num(0)
+      }
+    })
+    if (Object.keys(missing).length === PICKED_TFS.length) throw last
+    return textCall('time/picked', [lowerExpr(arg, scope), str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
+  }
   /** The lowering, or `null` when the call is not one of these shapes (the
    *  arms below then answer or refuse it as before). */
   const runtimeClockLowering = (node, scope) => {
@@ -11115,6 +11151,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const args = node.args || []
     const session = runSessionClock(node, scope)
     if (session) return session
+    const picked = runPickedTf(node, scope)
+    if (picked) return picked
     if (args.some((a) => a && a.name)) return null
     const given = args.map((a) => (a && a.value !== undefined ? a.value : a))
     const at = locate(node.tok)
