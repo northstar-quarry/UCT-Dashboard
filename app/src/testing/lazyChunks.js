@@ -48,6 +48,8 @@ export const LAZY_CHUNKS = Object.freeze({
     load: () => import('../pages/journal-2-0/components/notebook/NoteBoardView') },
   notebookAiPanel: { importer: 'pages/journal-2-0/components/notebook/NotebookAiPanelSlot.jsx', spec: './NotebookAiPanel',
     load: () => import('../pages/journal-2-0/components/notebook/NotebookAiPanel') },
+  scannerShell: { importer: 'pages/screener/shell/door.js', spec: './ScannerShell',
+    load: () => import('../pages/screener/shell/ScannerShell') },
   scanChartGrid: { importer: 'pages/screener/workspace/ResultsWidget.jsx', spec: '../focus/ScreenerChartGrid',
     load: () => import('../pages/screener/focus/ScreenerChartGrid') },
   scanPastDay: { importer: 'pages/screener/workspace/ResultsWidget.jsx', spec: './PastDay',
