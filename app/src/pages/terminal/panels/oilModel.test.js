@@ -3,8 +3,8 @@ import { describe, it, expect } from 'vitest'
 import {
   LINE_SYMBOL, LINE_WEEKS, OIL_CODE, OIL_GROUPS, OIL_LATEST_URL, OIL_SYMBOLS, YEAR_DAYS, addDays, buildDrawWord,
   historyPoints, historyStateOf, historyUrls, latestBySymbol, lineGeometry, lineWords, mergePoints, millionBarrels,
-  monthStartBefore, nextSentence, oilChangeText, oilFailure, oilRead, oilRow, oilValueText, pointNear, reportHead,
-  signedBarrels, stocksLine, stocksPicture, wantedHistory, weekBeforeOf, yearAgoOf,
+  gasFlowWord, monthStartBefore, nextSentence, oilChangeText, oilFailure, oilRead, oilRow, oilValueText, pointNear, reportHead,
+  signedBarrels, signedGas, stocksLine, stocksPicture, wantedHistory, weekBeforeOf, yearAgoOf,
 } from './oilModel'
 import { CRUDE_GAP, FIXTURE_SYMBOLS, OIL_TODAY, oilHistory, oilLatest } from './__fixtures__/oilFixture'
 
@@ -18,13 +18,32 @@ const BPD = { units: { display: 'bbl/d', fmt: 'num0', scale: 1000 } }
 const PCT1 = { units: { display: '%', fmt: 'pct1', scale: 1 } }
 const GAL = { units: { display: 'USD/gal', fmt: 'usd3', scale: 1 } }
 
+describe('natural gas storage', () => {
+  it('stocks in Bcf; the weekly change is an injection or a withdrawal, never a build or a draw of barrels', () => {
+    const v = oilRead({ latest: oilLatest(), histories: allHistory(), historyState: allOk(), today: OIL_TODAY })
+    const stocks = rowOf(v, 'gas_stocks')
+    expect([stocks.latest.text, stocks.prior.text, stocks.change, stocks.latest.word]).toEqual(['1,722 Bcf', '1,784 Bcf', '-62 Bcf', null])
+    expect([stocks.yearAgo.text, stocks.yearAgo.change]).toEqual(['1,690 Bcf', '+32 Bcf'])
+    const chg = rowOf(v, 'gas_change')
+    expect([chg.latest.text, chg.latest.word, chg.prior.text, chg.yearAgo.text, chg.yearAgo.word, chg.derived]).toEqual(
+      ['-62 Bcf', 'withdrawal', '-41 Bcf', '+9 Bcf', 'injection', true])
+    expect([signedGas(0, null), signedGas(null, null), gasFlowWord(0), gasFlowWord(NaN)]).toEqual(['unchanged', null, 'no change', null])
+    expect(nextSentence('EIA natural gas storage report', v.head.gasNext)).toBe('Next EIA natural gas storage report: Thu Mar 27, 10:30 AM ET.')
+  })
+  it('not published here: no next-report line for it, and its rows say so', () => {
+    const none = Object.fromEntries(['USNATGASSTOR', 'USNATGASCHG'].map((s) => [s, { symbol: s, state: 'not_found' }]))
+    const v = oilRead({ latest: oilLatest({ bySymbol: none }), histories: allHistory(), historyState: allOk(), today: OIL_TODAY })
+    expect(v.head.gasNext).toBeNull()
+    expect(rowOf(v, 'gas_stocks').state).toBe('not_found')
+  })
+})
+
 describe('what it asks for', () => {
-  it('nine enabled EIA series in one latest read, grouped in reading order; natural gas storage (unverified) is not asked for', () => {
+  it('eleven enabled EIA series in one latest read, grouped in reading order', () => {
     expect(OIL_CODE).toBe('OIL')
-    expect(OIL_SYMBOLS).toEqual(['USCRUDEINV', 'USCRUDEINVCHG', 'USGASINV', 'USDISTINV', 'USSPR', 'USCRUDEPROD', 'USREFUTIL', 'USGASPRICE', 'USDIESELPRICE'])
+    expect(OIL_SYMBOLS).toEqual(['USCRUDEINV', 'USCRUDEINVCHG', 'USGASINV', 'USDISTINV', 'USSPR', 'USCRUDEPROD', 'USREFUTIL', 'USNATGASSTOR', 'USNATGASCHG', 'USGASPRICE', 'USDIESELPRICE'])
     expect(OIL_LATEST_URL).toBe(`/api/econ/latest?symbols=${OIL_SYMBOLS.join(',')}`)
-    expect(OIL_SYMBOLS.join()).not.toMatch(/NATGAS/)
-    expect(OIL_GROUPS.map((g) => g.title)).toEqual(['Inventories', 'Production and refining', 'Pump prices (U.S. average)'])
+    expect(OIL_GROUPS.map((g) => g.title)).toEqual(['Inventories', 'Production and refining', 'Natural gas in storage', 'Pump prices (U.S. average)'])
     expect(OIL_GROUPS.flatMap((g) => g.rows.map((r) => r.symbol))).toEqual(OIL_SYMBOLS)
     expect(FIXTURE_SYMBOLS).toEqual(OIL_SYMBOLS)
     expect(LINE_SYMBOL).toBe('USCRUDEINV')
@@ -105,6 +124,8 @@ describe('a row: the latest week, the week before and the change, the same week 
       spr: ['402.6M bbl', '402.2M bbl', '+435K bbl', '395.9M bbl', '+6.7M bbl'],
       production: ['13.81M bbl/d', '13.79M bbl/d', '+22K bbl/d', '13.52M bbl/d', '+292K bbl/d'],
       refining: ['88.4%', '87.6%', '+0.8 pts', '86.1%', '+2.3 pts'],
+      gas_stocks: ['1,722 Bcf', '1,784 Bcf', '-62 Bcf', '1,690 Bcf', '+32 Bcf'],
+      gas_change: ['-62 Bcf', '-41 Bcf', null, '+9 Bcf', null],
       gas_price: ['$3.284/gal', '$3.312/gal', '-$0.028/gal', '$3.517/gal', '-$0.233/gal'],
       diesel_price: ['$3.957/gal', '$3.941/gal', '+$0.016/gal', undefined, null],
     })
@@ -298,8 +319,8 @@ describe('the reads', () => {
 
   it('the credit line once, its publication date the newest release day of the figures shown', () => {
     const v = view()
-    expect(v.credits).toEqual([{ key: 'eia', agency: 'U.S. Energy Information Administration', text: 'Invented EIA credit (Mar 19, 2031).', derived: true }])
-    expect(v.newestT).toBe(Math.floor(Date.parse('2031-03-19T10:30:00-04:00') / 1000))
+    expect(v.credits).toEqual([{ key: 'eia', agency: 'U.S. Energy Information Administration', text: 'Invented EIA credit (Mar 20, 2031).', derived: true }])
+    expect(v.newestT).toBe(Math.floor(Date.parse('2031-03-20T10:30:00-04:00') / 1000))
     const none = view({ latest: oilLatest({ bySymbol: Object.fromEntries(OIL_SYMBOLS.map((s) => [s, { symbol: s, state: 'not_found' }])) }) })
     expect(none.credits).toEqual([])
     expect(none.newestT).toBeNull()

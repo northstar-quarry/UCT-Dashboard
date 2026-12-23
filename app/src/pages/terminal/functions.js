@@ -668,7 +668,7 @@ export const FUNCTIONS = [
   // week a year ago; two years of crude stocks (GET /api/econ/latest and /api/econ/series: the econ routes'
   // own flag and gate). `OIL 1Y` / `OIL 5Y`: the crude stocks line's span (bare: two years; settings pass 2026-11-28,
   // written back by the panel's chips). OIL is not in the site's stock universe.
-  { code: 'OIL', label: 'Weekly oil report (EIA: crude, gasoline, distillate stocks, production, refining, pump prices)', group: 'Market',
+  { code: 'OIL', label: 'Weekly oil and gas report (EIA: crude, gasoline, distillate stocks, production, refining, natural gas storage, pump prices)', group: 'Market',
     market: { panel: 'Oil', args: [{ kind: 'lineRange', prop: 'range' }] } },
   // FUND (2026-11-21): one company's metrics over time, point in time from its SEC filings (revenue, EPS,
   // margins, cash flow, and the valuation ratios composed with UCT's stored closes), one column per fiscal
@@ -1178,7 +1178,7 @@ const FUNCTION_WORDS = {
   // None of these words was another code's keyword. 'spr' only reached RATES through "spreads" in its label (the
   // lowest score); RATES still follows OIL for it. No keyword makes a generic word ("prices") find OIL.
   OIL: { example: 'OIL', keywords: ['oil', 'crude', 'crude inventories', 'eia', 'oil inventories', 'gasoline', 'distillates',
-    'refinery', 'spr'],
+    'refinery', 'spr', 'natural gas storage', 'gas storage'],
     note: "The EIA's own weekly figures, with the next report's date. No futures prices and no forecasts." },
   // 'fundamentals', 'revenue', 'income statement' and 'financials' stay with FA, 'eps' with EE, 'valuation'
   // with PEER: each of those words still finds its own function first.
