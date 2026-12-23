@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
+import { isFirstRunStageHeld } from '../../../components/firstRun/firstRunStage'
 
 const sample = { on: false }
 const prefs = vi.hoisted(() => ({ value: {}, setPref: null, setPrefMerged: null, loading: false, readFailed: false }))
@@ -126,6 +127,19 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
   })
 
+  it('holds the "Meet Compass" card back while a board fills the screen, and gives the stage back when it leaves', async () => {
+    prefs.value = {}
+    const { unmount } = draw()
+    await screen.findByRole('tab', { name: 'Today' })
+    expect(isFirstRunStageHeld()).toBe(true)
+    // the Notebook has a first-run tour of its own, which must not wait behind this board
+    fireEvent.click(screen.getByRole('tab', { name: 'Notebook' }))
+    await waitFor(() => expect(isFirstRunStageHeld()).toBe(false))
+    fireEvent.click(screen.getByRole('tab', { name: 'Risk' }))
+    await waitFor(() => expect(isFirstRunStageHeld()).toBe(true))
+    unmount()
+    expect(isFirstRunStageHeld()).toBe(false)
+  })
   it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
     prefs.value = {}
     draw()
@@ -208,7 +222,7 @@ describe('the Journal workspace', () => {
     const offered = [...screen.getByTestId('boards-panel').querySelectorAll('[data-preset]')].map(e => e.dataset.preset)
     expect(offered).not.toContain('overview')
     expect(offered).toEqual(PRESETS.filter(p => p.id !== 'overview').map(p => p.id))
-    expect(screen.getByText('1 widget')).toBeTruthy()
+    expect(within(screen.getByTestId('boards-panel').querySelector('[data-preset="notebook"]')).getByText('1 widget')).toBeTruthy()
   })
 
   it('is always open to change on a desktop: no mode to turn on, and one way to remove a widget', async () => {

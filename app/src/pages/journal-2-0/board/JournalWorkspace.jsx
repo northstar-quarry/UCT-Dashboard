@@ -22,7 +22,8 @@ import WorkspaceBar from './WorkspaceBar'
 import { JournalSettingsContext } from './settingsContext'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import useBoardAddress, { useAddress } from './useBoardAddress'
-import { isNotebookBoard } from './sections'
+import { NOTEBOOK_WIDGET, isNotebookBoard } from './sections'
+import { claimFirstRunStage } from '../../../components/firstRun/firstRunStage'
 import { NOTEBOOK_PATH } from '../lib/journalRoutes'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
@@ -150,6 +151,10 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const drawn = !showsPage && !alone
   const inNotebook = useLocation().pathname.startsWith(NOTEBOOK_PATH)      // it keeps its own look, research and setups too
   const widgets = drawn ? board.widgets : NONE
+  // The "Meet Compass" card waits while a board fills the screen, as it does on Charts: until dismissed it lies over a
+  // widget and keeps the Compass button out over it. A Notebook on the board leaves the stage to the Notebook's own tour.
+  const fills = !phone && drawn && !widgets.some(w => w.type === NOTEBOOK_WIDGET)
+  useEffect(() => (fills ? claimFirstRunStage() : undefined), [fills])
   // The desktop app may open windows without a click: there, what was saved as open opens again (unless its window
   // could not be opened this visit). A browser needs the member's click, so it shows the offer instead.
   const desktop = !phone && !tablet && isDesktopApp()

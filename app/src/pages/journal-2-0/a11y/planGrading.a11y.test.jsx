@@ -66,7 +66,7 @@ describe('a11y: plan vs execution grading (wave 13, lane 13A)', () => {
 
   axeSurface('plan-grade-card', async () => {
     render(<Providers route="/journal-2-0/trade/t1"><PlanGradeCard tradeId="t1" trade={{ id: 't1', symbol: 'NVDA' }} onTagSetup={() => {}} /></Providers>)
-    await screen.findByText('Not honoured')
+    await screen.findByText('Not honored')
     await userEvent.click(screen.getByRole('button', { name: 'Re-link' }))
     expect(screen.getByRole('button', { name: /Other plan/ })).toBeTruthy()
     expect(screen.getByTestId('plan-setup-chip')).toBeTruthy()
