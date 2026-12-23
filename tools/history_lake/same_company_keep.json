@@ -1,8 +1,8 @@
 {
- "version": 3,
+ "version": 4,
  "generated": "2026-12-22",
  "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday. Every same-name return under a CIK not shown to be the same, after 150+ dark days, needs a verdict here before a table ships (series_start.py table refuses and lists them), and a cut already in the shipped table leaves it only by a reviewed keep entry here, never on a doubt alone.",
- "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR.",
+ "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR. A cut entry may carry `since`: the vendor's own event day INSIDE the run, where the current company begins with no gap (an acquirer that took the name: CZR); the cut is then at that day, and only at that day.",
  "keep": {
   "AACIW": {
    "asof": "2025-10-29",
@@ -204,8 +204,9 @@
    "holder_type": "CS",
    "current": "Caesars Entertainment, Inc. Common Stock",
    "current_cik": "1590895",
-   "basis": "re-review r2 of #6041 (2026-12-22): the pre-2005 CZR was Caesars Entertainment Inc (ex Park Place), bought by Harrah's in 2005; Harrah's later took the name, and the name passed again (Eldorado, CIK 1590895): not the old holder's line",
-   "verdict": "cut"
+   "basis": "re-review r2 of #6041 (2026-12-22): the pre-2005 CZR was Caesars Entertainment Inc (ex Park Place), bought by Harrah's in 2005; Harrah's later took the name, and the name passed again (Eldorado, CIK 1590895): not the old holder's line. Round 3 of #6041: the run kept from 2012-02-08 is Caesars Entertainment Corp's stock (ex Harrah's; the vendor's as-of record: CIK 858339, FIGI BBG00GX8ZDM9 through 2020-07-20); from 2020-07-21 CZR is the former Eldorado Resorts (ERI; CIK 1590895, FIGI BBG0074Q3NK6, the vendor's event day 2020-07-21): the acquirer took the name (the COHR shape) inside the run, so the cut is at that event day (`since`)",
+   "verdict": "cut",
+   "since": "2020-07-21"
   },
   "DAL": {
    "asof": "2005-10-12",
@@ -804,7 +805,8 @@
    "holder_type": "ETF",
    "current": "Opportunistic Trader ETF",
    "current_cik": "1771146",
-   "basis": "re-review r2 of #6041 (2026-12-22): the Opportunistic Trader ETF under the same name in a new trust: the same fund; the review read it as a true doubt"
+   "basis": "round 3 review of #6041 (2026-12-22, owner-decided): the current Opportunistic Trader ETF's inception is 2025-06-25, the first day of its run, after 413 days with no prints, under another trust (CIK 1683471 Listed Funds Trust, then 1771146 ETF Opportunities Trust): a fund moved to a new trust keeps its inception and trades on; a new inception after 13 silent months is a new fund (the MEME shape)",
+   "verdict": "cut"
   },
   "XTLB": {
    "asof": "2009-04-16",

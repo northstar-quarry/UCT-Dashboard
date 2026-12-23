@@ -431,6 +431,13 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
             # rows either way, and the day the table already says)
             if not (run["last"] < et_midnight(since) <= run["first"]):
                 cut_day = et_day_of(run["first"])
+            k = keep.get(T) or {}
+            if (proof == "holder" and k.get("verdict") == "cut" and k.get("since") == since
+                    and et_midnight(since) > run["first"]):
+                # (round 3 of #6041, CZR) a reviewed cut whose current company begins at the vendor's own event day
+                # INSIDE the run (an acquirer that took the name without a gap): cut there. Only that day: an entry
+                # cannot name any other
+                cut_day = since
 
         segments: List[dict] = []
         until, j = since, i - 1

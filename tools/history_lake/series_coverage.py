@@ -121,7 +121,8 @@ def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, event
                     long_gap = (hi, first)
             hi = last if hi is None else max(hi, last)
         day = starts.get(t)
-        if day is not None and identity.et_midnight(day) > run_first + 86400:
+        if (day is not None and identity.et_midnight(day) > run_first + 86400
+                and (keep.get(t) or {}).get("since") != day):    # a reviewed cut at the vendor's event day (CZR)
             cuts_run.append({"t": t, "table": day, "run_first": identity.et_day_of(run_first)})
         if long_gap is None:
             continue

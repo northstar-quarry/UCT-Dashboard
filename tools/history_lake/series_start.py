@@ -153,7 +153,7 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
     """{symbol: {"since": day, "proof": "events" | "holder" | "dark" | "shipped"}} for every symbol whose own bars
     before its run are another company's: the plans that cut (and hold such bars), and the indexes already published
     cut. `shipped` (`_days` of the table devices hold): a cut there never LEAVES on a doubt or a missing proof; only a
-    reviewed keep-list "keep" entry removes it (re-review of #6041: BCC, COHR, IHS, MEME, SUN were correct cuts the
+    reviewed keep-list "keep" entry OF THE CURRENT GAP (its `asof` = the last bar before the run) removes it (re-review of #6041: BCC, COHR, IHS, MEME, SUN were correct cuts the
     new rule could only doubt). Such a cut stays at its shipped day with "proof": "shipped". `doubts`: filled."""
     records = list(records)
     keep = identity.load_keep() if keep is None else keep
@@ -173,8 +173,11 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
             if ident.get("stitched"):
                 out[t]["from"] = ident["stitched"][0]["from"]
     for t, (since, frm) in (shipped or {}).items():
-        if t in out or (t in keep and keep[t].get("verdict") != "cut"):
-            continue                                   # still cut, or reviewed back into its own history
+        k = keep.get(t)
+        reviewed = (k is not None and k.get("verdict") != "cut" and t in runs
+                    and k.get("asof") == identity.et_day_of(runs[t]["last"]))
+        if t in out or reviewed:
+            continue                  # still cut, or a KEEP of THIS gap (its asof the last bar before the run) releases it
         out[t] = {"since": since, "proof": "shipped"}
         if frm < since:
             out[t]["from"] = frm

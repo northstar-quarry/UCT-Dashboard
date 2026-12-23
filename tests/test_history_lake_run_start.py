@@ -275,7 +275,7 @@ def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
     assert "NOT THE CIK" in json.loads(I.KEEP_FILE.read_text(encoding="utf-8"))["policy"]
     # the re-review's verdicts (r2 of #6041): five shipped cuts that are other businesses, four misses it found, and
     # the owner-confirmed keeps
-    for sym in ("BCC", "COHR", "IHS", "MEME", "SUN", "CZR", "SBB", "VXX", "AACIW"):
+    for sym in ("BCC", "COHR", "IHS", "MEME", "SUN", "CZR", "SBB", "VXX", "AACIW", "WZRD"):
         assert keep[sym]["verdict"] == "cut", sym
     for sym in ("ADT", "BJ", "KMI", "PFGC", "WMG", "GPOR", "SDRL", "NECB", "SNDK"):
         assert sym in keep and keep[sym].get("verdict") != "cut", sym
@@ -283,6 +283,8 @@ def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
         assert len(k["asof"]) == 10 and k["holder"] and k["current"] and k["basis"], sym
         assert k.get("verdict") in (None, "cut"), sym
         assert k["dark_days"] >= I.DARK_DAYS or k.get("verdict") == "cut", sym     # a keep is a long-dark return
+        assert "since" not in k or (k.get("verdict") == "cut" and k["since"] > k["back"]), sym
+    assert keep["CZR"]["since"] == "2020-07-21"                    # Eldorado took the name inside the run
 
 
 def test_the_same_business_is_its_name_not_its_first_letters():
@@ -319,6 +321,10 @@ def test_a_shipped_cut_never_leaves_on_a_doubt_alone():
     assert "SAME" not in S.starts(idx, RECORDS, holders, keep={})                          # not shipped: not cut
     kept = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2019-06-28"}})
     assert "SAME" not in kept and "OLD" in kept                                             # a reviewed KEEP only
+    # (round 3) ... of THIS gap: a KEEP written for another gap (its asof not the last bar before the run) holds it
+    other = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2011-01-03"}})
+    assert other["SAME"] == {"since": "2020-08-03", "proof": "shipped"}
+    assert "OLD" in S.starts(idx, RECORDS, holders, shipped=shipped, keep={"OLD": {"asof": "2012-01-03"}})  # no run
     cut = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2019-06-28", "verdict": "cut"}})
     assert cut["SAME"] == {"since": "2020-08-03", "proof": "holder"}
     # a cut verdict of another gap (its asof no longer the record's) proves nothing now, and removes nothing either
@@ -358,3 +364,23 @@ def test_a_same_name_return_under_a_new_cik_needs_a_verdict_before_a_table_ships
     assert repo.read_bytes() == before                                               # nothing written
     d.clear()
     assert S.main(["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]) == 0
+
+
+def test_a_reviewed_cut_may_sit_at_the_vendors_event_day_inside_the_run():
+    """(round 3 of #6041) CZR: kept from 2012-02-08 as Caesars Entertainment Corp's stock (CIK 858339 through
+    2020-07-20); from 2020-07-21 the former Eldorado (CIK 1590895, the vendor's event day): the acquirer took the name
+    with no gap. A reviewed cut naming THAT event day cuts there; any other day is ignored (the run's first day)."""
+    idx = dict(lake(), CZ=doc("CZ", ("2003-01-02", "2005-06-13"), ("2012-02-08", "2026-12-21")))
+    czr = rec("CZ", "0001590895", "2020-07-21", name="Caesars Entertainment, Inc. Common Stock")
+    old = held("2005-06-13", "0000858339", "CAESARS ENTERTAINMENT CORP", None)
+    base = {"asof": "2005-06-13", "verdict": "cut"}
+    for k, day in (({"since": "2020-07-21"}, "2020-07-21"), ({"since": "2020-07-22"}, "2012-02-08"), ({}, "2012-02-08")):
+        got = full(idx, records=RECORDS + [czr], holders={"CZ": old}, keep={"CZ": dict(base, **k)})
+        assert (got["CZ"]["since"], got["CZ"]["proof"]) == (day, "holder"), k
+    # the coverage check does not call the reviewed event-day cut a table day inside the run; any other day it does
+    table = {"start": {"2020-07-21": "CZ"}}
+    keep = {"CZ": dict(base, since="2020-07-21")}
+    import series_coverage as C
+    now = I.et_midnight("2026-12-22")
+    assert C.check(idx, table, keep, events_read_at=now, now=now)["cuts_run"] == []
+    assert [c["t"] for c in C.check(idx, table, {"CZ": base}, events_read_at=now, now=now)["cuts_run"]] == ["CZ"]
