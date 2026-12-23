@@ -412,6 +412,9 @@ def stub_services(monkeypatch):
                         lambda tickers, columns, user=None:
                         {t: {"row": {"ticker": t}, "stale": False} for t in tickers})
     monkeypatch.setattr(scr_db, "status", lambda: dict(sentinel))
+    # A past day is read from the history files, which a test machine does not have.
+    from api.services.screener import match_days
+    monkeypatch.setattr(match_days, "answer", lambda spec, days: dict(sentinel))
     monkeypatch.setattr(snapshot_builder, "run_build", lambda max_tickers=800: None)
     # rebuild-universe (#173) calls a whole-reference Massive build; stubbed with the
     # route's own keyword arguments so a route that stops passing them goes red here.
