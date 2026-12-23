@@ -191,7 +191,7 @@ NOTEBOOK_PROP_SCHEMAS: dict[str, dict[str, Any]] = {
         "kind": ("chart", "watchlist", "themes", "scanner", "fundamentals", "breadth", "indexes", "marketcontext",
                  "aisearch", "news", "notebook", "profile", "alerts", "calendar", "optionsflow", "periodsort", "nhnl",
                  "nhnlPulse", "volumescan", "scatter", "tradeExchangeNews", "researchLibrary", "screener", "cot",
-                 "modelbook", "tradeExchangeHeadline", "myWatchlistToday", "myNamesReporting", "tickerCard",
+                 "modelbook", "visual", "tradeExchangeHeadline", "myWatchlistToday", "myNamesReporting", "tickerCard",
                  "myPnlStats", "myPositionsRisk", "myRulesCheck", "myMistakes", "marketOnMyNames", "tickerFlow",
                  "tradeRecap", "myPnlCalendar", "mySetupEdge", "myScreenToday", "roomBuzzOnMyNames",
                  "myEarningsReactions", "myTiltCheck", "myRevengeClean", "myPlanVsActual", "myRiskLeftToday",

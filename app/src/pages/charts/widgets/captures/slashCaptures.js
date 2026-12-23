@@ -22,3 +22,5 @@ export { slashCapture as scatter } from './scatterCapture'
 export { slashCapture as profile } from './profileCapture'
 export { slashCapture as optionsflow } from './optionsflowCapture'
 export { slashCapture as periodsort } from './periodsortCapture'
+// The picture cards (owner 2026-12-23): four commands, one widget kind (`visual`).
+export { breadthRibbon, breadthToday, marketTide, weekAhead } from './visualCapture'
