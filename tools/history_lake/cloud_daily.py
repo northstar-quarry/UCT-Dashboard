@@ -444,12 +444,21 @@ def identity_plans(indexes: Dict[str, dict], events: Path, state, log=print) -> 
     identity reference in lake_state (publish.IDENTITY_REF: its LAKE_IDENTITY_PROVEN mode and liquid ranking) and the
     repo's holder and keep files. Until this, a cloud publish after a proven PC publish put every HOLDER / DARK-cut
     piece back. No reference (a PC that never wrote one) is "dry", which is what such a PC publishes; this runner's own
-    environment never chooses (one authority: the PC's). A reference that fails its hash raises (nothing published)."""
+    environment never chooses (one authority: the PC's). A reference that fails its hash raises (nothing published).
+    A proven reference whose holder / keep inputs (identity.inputs_sha256) are not this checkout's is applied DRY."""
     try:
         ref = json.loads(state.get_ref(publish.IDENTITY_REF))
     except lake_state.RefMismatch as e:
         if "not in the reference manifest" not in str(e):
             raise
+        ref = {"mode": "dry", "liquid": None}
+    mine = identity.inputs_sha256()
+    if publish.proven_mode(ref.get("mode")) == "1" and ref.get("inputs") != mine:
+        # the PC's plan read other holder / keep files than this checkout (a merge between the two runs, or a PC on
+        # older code): never apply a proven plan built from inputs we do not hold. Dry: the events' plan only
+        log("[lake-cloud] identity: REFUSED the proven plan: the PC's holder / keep files are not this checkout's "
+            f"(holders {'same' if (ref.get('inputs') or {}).get('holders') == mine['holders'] else 'differ'}, "
+            f"keep {'same' if (ref.get('inputs') or {}).get('keep') == mine['keep'] else 'differ'}); publishing dry")
         ref = {"mode": "dry", "liquid": None}
     return publish.proven_plans(indexes, identity.load_records(events), ref.get("mode"), say=log,
                                 liquid=ref.get("liquid"))
