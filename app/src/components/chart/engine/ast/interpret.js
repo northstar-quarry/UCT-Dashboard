@@ -8592,9 +8592,35 @@ const keepsItself = (body, bind, inputs) => !!body && ((body.type === 'series' &
     && body.args[0].type === 'series' && body.args[0].name === bind
     && (body.args.length < 2 || seedBarInvariant(body.args[1], inputs))))
 
+/** ⭐ PERF — ONE ANSWER PER NODE PER PASS, in the pass's own store (`opts.switchedKept`; none handed in, none kept). A drawn value
+ *  is asked its masks twice: `interpret` as it evaluates it, then the object lane for the named reasons
+ *  (`objectColumns.js::withPeriodAnchorMask`), which holds no memo and ran everything again. ⛔ Never for a probe or an
+ *  overridden run, whose columns are not the tree's own; kept apart by the bars and by every option that can move a read
+ *  inside it. A refusal is not kept: it is thrown again. Rail: `maskOnce.test.js`. */
+function oncePerPass(what, node, bars, scalars, opts, make) {
+  const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : null
+  if (store === null || typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()
+  const at = (map, key) => { if (!map.has(key)) map.set(key, new Map()); return map.get(key) }
+  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.varOriginAbsolute === true,
+    opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse].join('|'))
+  if (!kept.has(node)) kept.set(node, make())
+  return kept.get(node)
+}
+
 export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
   if (!heldFromReset(opts)) return null
   opts = withSwitchedKept(opts)
+  const got = oncePerPass('origin', tree, bars, scalars, opts, () => varOriginAnswer(tree, bars, inputs, budget, scalars, opts))
+  if (got === null) return null
+  // the reason and its bars, said to each caller
+  nameChartClock(opts, [got.code], opts.tf)
+  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
+  if (got.code === VAR_ORIGIN_BARS) sinkPerBar(opts, VAR_ORIGIN_BARS, got.mask)
+  return got.mask.slice()
+}
+
+/** `varOriginMask`'s answer, `{mask, code}`, or null when no bar is withheld. */
+function varOriginAnswer(tree, bars, inputs, budget, scalars, opts) {
   const n = Array.isArray(bars) ? bars.length : 0
   const found = []
   let vars = 0
@@ -8626,8 +8652,7 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
   }
   if (!found.length && vars === 0) return null
   if (found.some((f) => f.under || f.kind === 'held')) {
-    nameChartClock(opts, ['var-origin:window'], opts.tf)
-    return new Float64Array(n).fill(1)
+    return { mask: new Float64Array(n).fill(1), code: 'var-origin:window' }
   }
   // ⛔ NO `try` (`budget.test.js`): a refusal here must reach the caller as itself.
   // ⭐ THE PASS'S OWN MEMO, NOT A FRESH ONE: the real run and every seeded run share
@@ -8674,11 +8699,7 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
   const lost = vars > 0 ? lostMask(tree, bars, inputs, budget, scalars, opts, (x) => run(x)) : null
   if (lost !== null) for (let i = 0; i < n; i++) if (lost[i]) { mask[i] = 1; any = true }
   if (!any) return null
-  const whole = mask.every((m) => m === 1)
-  nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
-  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
-  if (!whole) sinkPerBar(opts, VAR_ORIGIN_BARS, mask)
-  return mask
+  return { mask, code: mask.every((m) => m === 1) ? 'var-origin:window' : VAR_ORIGIN_BARS }
 }
 
 
@@ -8732,7 +8753,7 @@ export function windowHoleMask(tree, bars, inputs, budget, scalars, opts) {
   const codes = new Set()
   const rootReach = maxLookback(tree)
   const inner = { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }
-  const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
+  const colOf = (node) => oncePerPass('hole-sources', node, bars, scalars, opts, () => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n))
   for (const { node, nested, unbounded } of found) {
     const args = node.args || []
     if (nested || args.length < 2) continue
