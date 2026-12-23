@@ -49,7 +49,7 @@ describe('checkVerdict: the one word and its tone', () => {
   it('words the four checks of the grade the server really sends', () => {
     const { checks } = planned()
     expect(checkVerdict('entry', checks.entry)).toEqual({ word: 'Kept', tone: 'good' })
-    expect(checkVerdict('stop', checks.stop)).toEqual({ word: 'Not honoured', tone: 'bad' })
+    expect(checkVerdict('stop', checks.stop)).toEqual({ word: 'Not honored', tone: 'bad' })
     expect(checkVerdict('size', checks.size)).toEqual({ word: 'Oversized', tone: 'bad' })
     // The best price reached is computed overnight: until then the server says `unknown`,
     // and the card shows a dash, never "Not reached".
@@ -58,7 +58,7 @@ describe('checkVerdict: the one word and its tone', () => {
   })
 
   it('words a stop that was honoured', () => {
-    expect(checkVerdict('stop', placeholder().checks.stop)).toEqual({ word: 'Honoured', tone: 'good' })
+    expect(checkVerdict('stop', placeholder().checks.stop)).toEqual({ word: 'Honored', tone: 'good' })
   })
 
   it('tells oversized from undersized by the sign of the server fraction', () => {

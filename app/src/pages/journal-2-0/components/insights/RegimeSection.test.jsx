@@ -27,7 +27,7 @@ describe('RegimeSection', () => {
     expect(screen.getByText('Green')).toBeInTheDocument()
     expect(screen.getByText('Red')).toBeInTheDocument()
     // Each row exposes the confidence-shaded win-rate stat.
-    expect(screen.getAllByText('Win Rate').length).toBe(2)
+    expect(screen.getAllByText('Win rate').length).toBe(2)
     // Values render.
     expect(screen.getByText('65%')).toBeInTheDocument()
     expect(screen.getByText('40%')).toBeInTheDocument()
@@ -70,7 +70,7 @@ describe('RegimeSection', () => {
     renderSection({ regime: { byRegime: [], unknownCount: 0 } })
     expect(screen.getByText(/Not enough Exposure-Backdrop-tagged trades yet/i)).toBeInTheDocument()
     // No regime rows rendered.
-    expect(screen.queryByText('Win Rate')).not.toBeInTheDocument()
+    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
   })
 
   it('exposes a "What is Exposure Backdrop?" control that reveals the explanation', () => {
