@@ -116,7 +116,23 @@ VENDOR_ZONE = "America/New_York"
 #: the provisional live one sooner. FMP's own bars still lag about two minutes.
 INTRADAY_TTL_S = 20
 #: At most this many intraday series are kept in memory (the rest stay on disk).
-INTRADAY_MEM_MAX = 8
+INTRADAY_MEM_MAX = 16
+#: ⭐ (2026-12-23) A refresh of a held intraday copy reads only the New York days from its newest bar to today
+#: (`_tail_window`), not FMP's default depth: a 1-minute refresh was 633 KB every 20 s for each viewed pair (4,252 rows;
+#: today alone is at most ~200 KB, 13 KB on 15m, 3 KB on 1h) and took twice as long. The default depth is still read
+#: this often while a pair is viewed, so a row FMP restated or filled late is picked up.
+DEEP_REREAD_S = 3600
+#: The tail read starts at the day of the newest held bar less this (a bar just before midnight is read again).
+TAIL_BACK_S = 900
+#: ⭐⭐ (2026-12-23, measured signed in) THE FIRST ANSWER IS COMPLETE. A pair nobody was viewing answered from its disk
+#: copy and the refresh landed 0.7-1.6 s later: the first daily chart had no candle for yesterday or today, the first
+#: 1-minute chart a hole of 4-7 minutes. The bars route now waits up to this long (on the event loop, no thread held:
+#: `routers/crypto.first_answer`) while `catching_up` says so, then answers once more. A chart that holds a copy of its
+#: own has already drawn it, so the wait is never a blank chart for it.
+FIRST_ANSWER_WAIT_S = 0.9
+#: A held copy younger than this is not "behind" (a viewed pair is re-read every `INTRADAY_TTL_S`, and its live
+#: prices carry the bars since): only a copy nobody kept fresh is worth a wait.
+BEHIND_S = 60
 #: The listed pairs are read again this often, and not sooner than `LIST_RETRY_S` after a miss.
 LIST_TTL_S = 86400
 LIST_RETRY_S = 600
@@ -160,8 +176,9 @@ _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
 _inflight: set = set()
-# Two workers: one cold daily build (several pages) never holds up every viewed pair's minute refresh.
-_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
+# Four workers (2 until 2026-12-23): a board of several coins opened at once queued behind two, and its last charts
+# were completed 0.6 s after its first. The jobs wait on the vendor, and FMP's shared token budget still bounds them.
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
 
 _listed: Dict[str, dict] = {}         # pair -> {name, base, quote}: FMP's list (XXXUSD rows only)
 _list_state: Dict[str, Any] = {"saved_at": None, "loaded": False, "failed_at": None, "inflight": False}
@@ -891,13 +908,35 @@ def _istore(key: str, entry: dict) -> None:
     _save_disk_key(key, entry)
 
 
+def _tail_window(tf: str, series: List[dict], now: float) -> Tuple[Optional[str], Optional[str]]:
+    """(from, to) New York days that join the held series to now, or (None, None): nothing held, or its newest bar
+    is further back than one window (`INTRADAY[tf][3]` days) and the default depth is the read to make."""
+    if not series:
+        return None, None
+    newest = int(series[-1]["t"])
+    if now - newest > INTRADAY[tf][3] * DAY_S:
+        return None, None
+    z = _zone()
+    return (_dt.datetime.fromtimestamp(newest - TAIL_BACK_S, z).date().isoformat(),
+            _dt.datetime.fromtimestamp(now, z).date().isoformat())
+
+
 def _refresh_intraday(pair: str, tf: str) -> bool:
-    """The newest bars (FMP's default depth) merged onto the held series."""
+    """The newest bars merged onto the held series: the days since its newest bar (`_tail_window`), or FMP's default
+    depth when nothing usable is held and once every `DEEP_REREAD_S` while the pair is viewed. A copy the preload
+    wrote carries no `deep_at`: its first view reads the tail (fast), and the deep read follows an hour later."""
     key = _ikey(pair, tf)
     now = _now()
+    deep_at = now
     try:
         held = _ientry(pair, tf)
-        new = _read_intraday(pair, tf)
+        held_deep = _num((held or {}).get("deep_at"))
+        frm = to = None
+        if held_deep is None or now - held_deep < DEEP_REREAD_S:
+            frm, to = _tail_window(tf, (held or {}).get("series") or [], now)
+            if frm is not None and held_deep is not None:
+                deep_at = held_deep
+        new = _read_intraday(pair, tf, frm, to)
         series = None if new is None else _merge_tail((held or {}).get("series") or [], new,
                                                       INTRADAY[tf][2])
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
@@ -907,7 +946,7 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
         _failed_at[key] = now
         logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable bars", key)
         return False
-    _istore(key, {"saved_at": now, "series": series})
+    _istore(key, {"saved_at": now, "deep_at": deep_at, "series": series})
     _failed_at.pop(key, None)
     return True
 
@@ -940,7 +979,7 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
         tail = {b["t"]: b for b in latest.get("series") or []}
         merged = [b for b in merged if b["t"] not in tail] + [tail[t] for t in sorted(tail)]
         merged.sort(key=lambda b: b["t"])
-    _istore(key, {"saved_at": (latest or held).get("saved_at"), "series": merged[-cap:]})
+    _istore(key, {**(latest or held), "series": merged[-cap:]})
     return True
 
 
@@ -1113,12 +1152,8 @@ def preload_intraday(pair: str, tf: str) -> str:
         series = (held or {}).get("series") or []
         frm = to = None
         if series:
-            newest = int(series[-1]["t"])
-            if now - newest <= INTRADAY[tf][3] * DAY_S:
-                z = _zone()
-                frm = _dt.datetime.fromtimestamp(newest, z).date().isoformat()
-                to = _dt.datetime.fromtimestamp(now, z).date().isoformat()
-            else:
+            frm, to = _tail_window(tf, series, now)
+            if frm is None:
                 series = []                       # too far behind: start again at the default depth
         new = _read_intraday(pair, tf, frm, to)
         merged = None if new is None else _merge_tail(series, new, INTRADAY[tf][2])
@@ -1389,6 +1424,35 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
                      entry["series"][-1].get("c") if entry.get("series") else None)
         _refreshing_cadence(body, pair)
     return 200, body
+
+
+def catching_up(symbol, tf, to=None) -> bool:
+    """Is a better answer than the one just served about to land? True while this pair's refresh runs and the copy
+    held is BEHIND (none at all, or older than `BEHIND_S` with a bar ended since it was stored), or while the pair's
+    first live price is on its way (the forming candle is drawn from it). Memory only: no disk, no vendor, starts
+    nothing. A scroll-back read (`to=`) never waits. Never raises."""
+    try:
+        if _parse_to(to) is not None:
+            return False
+        pair, now = normalize(symbol), _now()
+        if tf in INTRADAY:
+            key, step = _ikey(pair, tf), INTRADAY[tf][1]
+        elif tf in DAILY_TFS:
+            key, step = pair, DAY_S
+        else:
+            return False
+        with _lock:
+            running = key in _inflight
+            entry = _held.get(key)
+        if entry is None:
+            return running
+        saved = _num(entry.get("saved_at"))
+        if running and (saved is None or (now - saved > BEHIND_S and int(saved) // step < int(now) // step)):
+            return True
+        from api.services import crypto_fmp_live
+        return crypto_fmp_live.connecting(pair)
+    except Exception:                             # noqa: BLE001 - no wait, the answer already served stands
+        return False
 
 
 #: (2026-12-06, production) While a viewed pair's stale copy is being re-read, the chart asks again this soon.
