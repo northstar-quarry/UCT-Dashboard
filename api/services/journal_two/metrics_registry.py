@@ -71,7 +71,7 @@ def _fetch_rows(
     if account_id:
         sql += " AND account_id = ?"
         params.append(account_id)
-    frag, fparams = trades_where(spec)
+    frag, fparams = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
     if frag:
         sql += " " + frag
         params.extend(fparams)

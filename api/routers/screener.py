@@ -1337,6 +1337,27 @@ class AsOfIn(BaseModel):
     date: str
 
 
+@router.get("/api/screener/history")
+def screener_history_catalog(_user=Depends(require_paid)):
+    """The Screener metrics that can be charted over time, and the day each one's history begins."""
+    from api.services import metric_history
+    return metric_history.catalog()
+
+
+@router.get("/api/screener/history/{column}")
+def screener_history_series(column: str, symbols: str, span: str = "5Y", group: str = "",
+                            _user=Depends(require_paid)):
+    """One metric over time for up to five stocks, with the median of the first one's industry or sector."""
+    from api.services import metric_history
+    try:
+        return metric_history.history(column, symbols.split(","), span, group or None)
+    except metric_history.HistoryRefused as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        log.warning("[metric-history] %s for %s failed (%s)", column, symbols[:80], type(e).__name__)
+        raise HTTPException(status_code=503, detail="This history could not be read just now.")
+
+
 @router.get("/api/screener/asof/info")
 def screener_asof_info(_user=Depends(require_paid)):
     """The past-day scan's date range and the criteria a past day can answer (asof_scan)."""

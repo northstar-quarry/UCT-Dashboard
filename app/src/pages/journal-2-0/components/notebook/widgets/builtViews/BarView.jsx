@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, boardModel } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, countNoun, signedValue, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import { useChartWidth, useHitFloor, clipText, clamp, textW } from './svg'
 import styles from './builtViews.module.css'
@@ -46,10 +46,10 @@ function split(text) {
 /** One value's lines: `[{prefix, text, px, badge}]`. One line (value, then the badge beside it) or, `wrap`, two.
  *  `prefix` (the measure's number, "2 ") is drawn dimmed, on the first line only. */
 export function valueLines(c, prefix, wrap) {
-  if (!wrap) return [{ prefix, text: c.text, px: VALUE_PX, badge: c.small ? SMALL_SAMPLE : null }]
+  if (!wrap) return [{ prefix, text: c.text, px: VALUE_PX, badge: [c.small && SMALL_SAMPLE, c.aside].filter(Boolean).join(' · ') || null }]
   if (c.hidden) return split(c.text).map((t, j) => ({ prefix: j === 0 ? prefix : '', text: t, px: VALUE_PX, badge: null }))
   return [{ prefix, text: c.text, px: VALUE_PX, badge: null },
-    ...(c.small ? [{ prefix: '', text: SMALL_SAMPLE, px: BADGE_PX, badge: null, isBadge: true }] : [])]
+    ...(c.small || c.aside ? [{ prefix: '', text: [c.small && SMALL_SAMPLE, c.aside].filter(Boolean).join(' · '), px: BADGE_PX, badge: null, isBadge: true }] : [])]
 }
 
 /** Slack for proportional glyphs (textW is an average-width estimate; "W" and "%" run wider). */
@@ -74,13 +74,27 @@ export function spreadRow(rowH, rows, room, pad = PAD, least = rowH) {
   return Math.max(rowH, Math.min(Math.floor(rowH * SPREAD_MAX), Math.floor((tall - pad * 2) / rows)))
 }
 
+/** On a board a count is said beside the figure it belongs to ("-$1,801.94  2 trades"), never drawn as a second bar:
+ *  dollars and a number of trades have no common length. A widget that only counts still draws its count. */
+function countsAside(model, ms) {
+  const main = ms.map((m, k) => [m, k]).filter(([m]) => m.kind !== 'count')
+  const count = ms.findIndex(m => m.kind === 'count')
+  if (!main.length || count < 0) return { model, ms }
+  const rows = model.rows.map((r) => {
+    const n = r.values[count]?.value
+    const aside = typeof n === 'number' ? `${n} ${countNoun(ms[count].unit, n)}` : null
+    return { ...r, values: main.map(([, k], i) => (i === 0 && aside && !r.values[k]?.hidden ? { ...r.values[k], aside } : r.values[k])) }
+  })
+  return { model: { ...model, rows }, ms: main.map(([m]) => m) }
+}
+
 export default function BarView({ params, onDrill, width: forced, height: tall, board = false, look = null }) {
   const barH = THICKNESS[look?.thick] || BAR
   const plain = look?.tone === 'plain'
   const p = params || {}
   const raw = tableModelOf(p)
-  const model = board ? boardModel(raw) : raw
-  const ms = measuresOf(p)
+  const asked = measuresOf(p)
+  const { model, ms } = board ? countsAside(boardModel(raw), asked) : { model: raw, ms: asked }
   const [boxRef, width] = useChartWidth(forced)
   const floor = useHitFloor()
   const group = useCellGroup()
@@ -142,7 +156,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
                   <g key={`m${k}`}>
                     {typeof v === 'number' && (
                       <rect x={x0} y={by} width={Math.max(len, 1)} height={barH} data-measure={k + 1}
-                        className={`${plain ? styles.barPlain : v < 0 ? styles.barNeg : styles.barPos} ${styles[`barTone${k + 1}`] || ''}`} />
+                        className={`${plain || (board && v !== 0 && signedValue(c) === null) ? styles.barPlain : v < 0 ? styles.barNeg : styles.barPos} ${styles[`barTone${k + 1}`] || ''}`} />
                     )}
                     {lines.map((l, j) => (
                       <text key={`l${j}`} x={valueX} y={firstY + j * LINE_H} dominantBaseline="middle" data-value-line=""

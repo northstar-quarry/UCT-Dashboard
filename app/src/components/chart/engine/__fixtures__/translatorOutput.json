@@ -29,7 +29,8 @@
   "135": "6d95ef50bad896e9",
   "138": "4f712e0ec1c92727",
   "139": "a8a28178eb8273b4",
-  "140": "a8a28178eb8273b4"
+  "140": "a8a28178eb8273b4",
+  "141": "dd9cb1c33e323035"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -53,7 +54,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
-   "73b167e73d613107",
+   "1083b43f8d6f0dd5",
    "refused:runtime:request-with-state"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
@@ -122,7 +123,7 @@
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
    "17a578d2184832ab",
-   "refused:runtime:function"
+   "ae0eee95814bdbf8"
   ],
   "committed/auto-trendlines-tradingfinder-support-resistance-signal-alerts__c78da9ac73.pine": [
    "refused:pine:module",
@@ -146,7 +147,7 @@
   ],
   "committed/blackflag-fts__GdkmXaTINI.pine": [
    "refused:pine:function-def",
-   "refused:runtime:statement"
+   "f9b170146c0393b5"
   ],
   "committed/bolingger-bands-inside-bar-boxes__3294017d4f.pine": [
    "refused:pine:reassign",
@@ -630,7 +631,7 @@
   ],
   "committed/one-indicator-multiple-max-40-checked-symbols-and-quotinfinitequot-num__015bb66e64.pine": [
    "refused:pine:no-output",
-   "refused:runtime:function"
+   "refused:interpret:bind-time-text"
   ],
   "committed/one-sided-gaussian-support-resistance-rate-loxx__c801e68b6c.pine": [
    "refused:pine:block",
@@ -642,7 +643,7 @@
   ],
   "committed/open-interest-suite-aggregated-by-leviathan__44b150b3df.pine": [
    "refused:pine:request",
-   "refused:pine:function"
+   "refused:interpret:bind-time-text"
   ],
   "committed/opening-range-initial-balance-opening-price__4a7416ab01.pine": [
    "fda78a15c163856a",
@@ -750,7 +751,7 @@
   ],
   "committed/renderingnature-smc-reversal-engine-v71__f8734584d9.pine": [
    "refused:pine:text-value",
-   "refused:runtime:request"
+   "refused:lower-tf:store-unmeasured"
   ],
   "committed/renko-candles-overlay__d76a18d49e.pine": [
    "refused:pine:collection",
@@ -770,7 +771,7 @@
   ],
   "committed/rsi-swing-indicator__CVZdVmg7ib.pine": [
    "refused:null",
-   "refused:runtime:function"
+   "91f446fb32963e9f"
   ],
   "committed/rsi-trendlines-with-breakouts-hg__033f4cab46.pine": [
    "refused:pine:module",
@@ -934,7 +935,7 @@
   ],
   "committed/swing-points-and-liquidity-by-leviathan__919c1fd9c6.pine": [
    "refused:pine:request",
-   "refused:pine:function"
+   "refused:interpret:bind-time-text"
   ],
   "committed/take-profit-multi-timeframe__8c16588ae9.pine": [
    "refused:pine:strategy-call",
@@ -1086,7 +1087,7 @@
   ],
   "committed/zero-lag-ma-trend-levels-chartprime__0ded7d1e36.pine": [
    "94c983dfaccde71a",
-   "refused:runtime:function"
+   "2d9e7ba2097ee349"
   ],
   "committed/zigzag-ma-pattern-recognition__1302.pine": [
    "refused:pine:request",

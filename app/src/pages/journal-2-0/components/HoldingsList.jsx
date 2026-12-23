@@ -17,6 +17,7 @@ import { buildEquityRows, sortRows, SORT_OPTIONS } from '../lib/holdingsRows'
 import { money, percent } from '../../../lib/journal-2-0'
 import { thesisChipsEnabled } from '../lib/thesisChips'
 import ThesisChip from './notebook/ThesisChip'
+import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './HoldingsList.module.css'
 import { DESC, ariaSortFor, nextSort } from '../../../lib/presentation/dataGrid'
 
@@ -186,6 +187,9 @@ function EquityRow({ row, spark, thesisChip }) {
     ? styles.pillFlat
     : row.changePct >= 0 ? styles.pillUp : styles.pillDown
   const flashCls = flash === 'up' ? styles.flashUp : flash === 'down' ? styles.flashDown : ''
+  // Beside a chart that follows (a Journal board) the row goes to the chart, and the arrow at its end to the position.
+  const toChart = useBoardPick()
+  const onChart = useBoardPickedId() === `holding:${row.symbol}`
   const to = `/journal-2-0/position/${encodeURIComponent(row.symbol)}`
   const label = `${row.symbol} position detail`
   const cells = (
@@ -199,7 +203,7 @@ function EquityRow({ row, spark, thesisChip }) {
             </span>
           )}
           <span className={styles.shares}>
-            {row.side === 'Short' ? `Short ${row.shares}` : `${row.shares} shares`}
+            {row.side === 'Short' ? 'Short ' : ''}<span data-private>{row.shares}</span>{row.side === 'Short' ? '' : ' shares'}
           </span>
         </div>
         <div className={styles.spark}>
@@ -224,6 +228,18 @@ function EquityRow({ row, spark, thesisChip }) {
   // and the chip sits above it. A click anywhere else on the row still lands on the
   // link, so the row's click behaviour is unchanged.
   // A row with NO chip keeps the original link-wraps-the-row markup (flags-off parity).
+  if (toChart) {
+    return (
+      <li>
+        <div className={`${styles.row} ${styles.rowShell}`} data-on-chart={onChart ? '' : undefined}>
+          <button type="button" className={`${styles.rowLink} ${styles.rowCover}`} aria-label={`Show ${row.symbol} on the chart`} data-hub-pos={row.key}
+            onClick={() => toChart({ ...pickOfPosition({ symbol: row.symbol }), lines: null, id: `holding:${row.symbol}` })} />
+          {cells}
+          <Link className={styles.rowOpen} to={to} aria-label={label} title="Open the position"><UIcon name="chevronRight" size={14} gold={false} /></Link>
+        </div>
+      </li>
+    )
+  }
   if (thesisChip) {
     return (
       <li>

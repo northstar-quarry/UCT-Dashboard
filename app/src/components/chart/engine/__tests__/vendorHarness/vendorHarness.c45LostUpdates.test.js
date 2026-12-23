@@ -463,7 +463,8 @@ describe('C45 — across the committed corpus', () => {
       'smc-structures-and-multi-timeframe-fvg-ma-py: 8 (not attached)',
       'smt-divergence-ict-killzones: 1 (not attached)',
       'tehthomas-aligned-timeframe-fair-value-gaps: 7 (not attached)',
-      'volume-delta-oi-delta-kioseff-trading: 26 (not attached)',
+      // small built-ins: 26 -> 50, its two conditions wrapped before `and` are read whole now, with the updates under them; still refused
+      'volume-delta-oi-delta-kioseff-trading: 50 (not attached)',
       'volume-profile-auto-line-v2: 8 (not attached)',
       'volume-profile-bar-magnified-order-blocks-jacobmagleby: 3 (not attached)',
       'volume-profile: 2',

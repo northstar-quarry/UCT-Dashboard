@@ -149,8 +149,8 @@ test('clicking the Attention badge opens a popover listing the fired fact with i
   await user.click(within(aaplRow).getByRole('button', { name: /thing.*to know/i }))
 
   expect(await screen.findByText(/piper sandler: upgrade/i)).toBeInTheDocument()
-  expect(screen.getByText(/as of 2026-09-01/i)).toBeInTheDocument()
-  expect(screen.getByText(/fmp/i)).toBeInTheDocument()
+  expect(screen.getByText(/as of Sep 1\b/i)).toBeInTheDocument()
+  expect(screen.getByText(/analyst ratings · fresh/i)).toBeInTheDocument()   // never the vendor's code ("FMP")
 })
 
 test('sorting by Attention puts the notable row first, deterministically', async () => {

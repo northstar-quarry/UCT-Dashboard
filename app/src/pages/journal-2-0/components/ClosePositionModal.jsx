@@ -11,8 +11,7 @@ import { useState, useCallback, useEffect, useId, useMemo } from 'react'
 import styles from './ModalShell.module.css'
 import { realStop, positionPnlDollar, tradeRMultiple, money, moneySigned, rMultiple } from '../../../lib/journal-2-0'
 import TagChipPicker from './TagChipPicker'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 export default function ClosePositionModal({ position, currentPrice, onSave, onClose, settings }) {
   const titleId = useId()
@@ -20,7 +19,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
   const [exitPrice, setExitPrice] = useState(
     currentPrice ? String(currentPrice) : '',
   )
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [notes, setNotes] = useState('')
   const [fees, setFees] = useState('')
   const [selectedMistakes, setSelectedMistakes] = useState([])
@@ -134,7 +133,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
             </label>
           </div>

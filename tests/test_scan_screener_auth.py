@@ -100,8 +100,10 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 34  # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
+EXPECTED_SCREENER_ROUTES = 36  # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
 #                              # spread, two lists compared). PAID like /scan, user id from the dependency.
+#                              # +2 2026-12-23: GET /api/screener/history and /api/screener/history/{column}
+#                              # (one Screener metric over time, the Terminal's METR), both paid.
 #                              # +1 2026-12-22: POST /api/screener/scan/batch (a Screener board of several
 #                              # screens in one request). PAID like /scan: each spec runs through the same run_scan
 #                              # with the same dependency-sourced user id.
@@ -179,10 +181,12 @@ PATH_PARAM_SAMPLES = {"sid": "1", "share_token": SHARE_TOKEN,
                       # it safe to probe on every plan in this file.
                       "def_hash": "no_such_hash",
                       # GET /api/screener/row/{ticker} (RS screens unit U8)
-                      "ticker": "NVDA"}
+                      "ticker": "NVDA",
+                      # GET /api/screener/history/{column} (one metric over time)
+                      "column": "rs_rank"}
 
 #: Sample values for every REQUIRED query parameter. Same self-policing rule.
-QUERY_PARAM_SAMPLES = {"start": 20260601, "end": 20260701, "group": "sector"}
+QUERY_PARAM_SAMPLES = {"start": 20260601, "end": 20260701, "group": "sector", "symbols": "NVDA"}
 
 #: Bodies for the paid 200 pass only. The refusal passes deliberately send NO
 #: body: dependencies are solved BEFORE `request_params_to_args`, so a gated
@@ -370,6 +374,10 @@ def stub_services(monkeypatch):
     monkeypatch.setattr(scan_gainers, "status", lambda pid="30d": dict(sentinel))
     monkeypatch.setattr(scan_period, "get_period_change",
                         lambda start_ymd, end_ymd: dict(sentinel))
+
+    from api.services import metric_history
+    monkeypatch.setattr(metric_history, "catalog", lambda: dict(sentinel))
+    monkeypatch.setattr(metric_history, "history", lambda *a, **k: dict(sentinel))
 
     monkeypatch.setattr(scr_router, "get_screener", lambda: dict(sentinel))
     # `candidates` walks `result["candidates"].values()` and warms bars for every
