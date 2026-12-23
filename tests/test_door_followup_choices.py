@@ -301,7 +301,7 @@ def test_THE_TURN_choices_that_all_work_cost_no_call_and_add_nothing_to_the_repl
 def test_THE_TURN_a_choice_still_failing_after_the_repair_is_said_plainly(model, bars, monkeypatch):  # noqa: F811
     out = _turn(model, monkeypatch, [HULL_THROWS, HULL_THROWS.replace("#2962ff", "#ff9800")])
     assert out["ok"] and len(model["messages"]) == 2
-    assert "with `Average type` set to HMA it stops with an error and draws nothing" in out["reply"]
+    assert "with Average type set to HMA it stops with an error and draws nothing" in out["reply"]   # (2026-12-23) plain
     assert not [w for w in MACHINE if w in out["reply"]], out["reply"]
     assert out["verified"]["findings"] == [ch.CODE]
 

@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23) At most one plain door line per turn (`door_reply_lines`): routine confirmations stay on the answer, one known fact by a fixed priority, must-say facts joined and never dropped, one offer only alone, plain words, the kill switch, and both lanes wired. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "OL-1",
+   "mutant": "a routine count is said like a known fact",
+   "file": "api/services/door_reply_lines.py",
+   "from": "        return ROUTINE, \"\"                             # fired counts, the newest date, the table reads",
+   "to": "        return KNOW, \"untested\"",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_a_routine_confirmation_alone_leaves\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-2",
+   "mutant": "a withheld value and a picture difference swap places in the priority",
+   "file": "api/services/door_reply_lines.py",
+   "from": "RANKS = (\"finding\", \"silent\", \"withheld\", \"picture\", \"cut\", \"where\", \"untested\")",
+   "to": "RANKS = (\"finding\", \"silent\", \"picture\", \"withheld\", \"cut\", \"where\", \"untested\")",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_the_priority_a_finding_beats\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-3",
+   "mutant": "two must-say facts: only the first is said",
+   "file": "api/services/door_reply_lines.py",
+   "from": "        said.append(must[0][\"text\"] if len(must) == 1 else joined([c[\"text\"] for c in must]))",
+   "to": "        said.append(must[0][\"text\"])",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_two_must_say_facts_are_joined\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-4",
+   "mutant": "the door's offer is said beside the writer's own",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    elif offers and not writer_offers:",
+   "to": "    elif offers:",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_an_offer_is_said_alone\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-5",
+   "mutant": "a said line keeps its code-style backticks",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    text = _TICKS.sub(r\"\\1\", line.strip())",
+   "to": "    text = line.strip()",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_the_one_known_fact_is_said_plainly\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-6",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_reply_lines.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_SWITCH_OFF_every_fixture\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-7",
+   "mutant": "the symbol that has none of the data is a could-not-test line",
+   "file": "api/services/door_reply_lines.py",
+   "from": "        return (MUST, \"\") if \"stays empty on this chart\" in s else (KNOW, \"untested\")",
+   "to": "        return KNOW, \"untested\"",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_could_not_test_lines_and_the_symbol\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-8",
+   "mutant": "a chart that cannot draw the build is not a must",
+   "file": "api/services/door_reply_lines.py",
+   "from": "                if f.code in dsv.CANNOT_DRAW_CODES]",
+   "to": "                if False]",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_a_finding_is_a_known_fact_and_a_chart\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-9",
+   "mutant": "a count sentence keeps its routine clauses beside the one that is the point",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    point = [c for c in clauses if _NOT_FIRED.search(c)] or clauses",
+   "to": "    point = clauses",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_the_one_known_fact_is_said_plainly\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-10",
+   "mutant": "the JavaScript lane never composes",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_reply_lines.composed(said, before_check, [",
+   "to": "            _composed = door_reply_lines.composed(said, before_check, [",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"IN_THE_TURN and js\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-11",
+   "mutant": "the Pine lane never composes",
+   "file": "api/services/script_conversation.py",
+   "from": "        said = door_reply_lines.composed(said, before_check, [(\"check\", checked), (\"data\", started), (\"dropped\", dropped)],",
+   "to": "        _composed = door_reply_lines.composed(said, before_check, [(\"check\", checked), (\"data\", started), (\"dropped\", dropped)],",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"IN_THE_TURN and pine\"",
+   "expectRed": "failed"
+  }
+ ]
+}

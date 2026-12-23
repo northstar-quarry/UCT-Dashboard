@@ -238,7 +238,8 @@ def test_THE_TURN_a_writer_that_insists_ships_with_the_difference_said(conv, cle
                     js_answer(LOOSE, "Blue triangles mark volume above 2 times its 50-day average; the 2 is assumed.", reads=None)])
     r = picture_turn(conv)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == LOOSE
-    assert "Against your picture: `Volume spike` marks 6 times on the bars your picture shows, where your picture shows it once" in r["reply"]
+    # (2026-12-23) the door's one line is said in plain words, with no code-style backticks (`door_reply_lines`)
+    assert "Against your picture: Volume spike marks 6 times on the bars your picture shows, where your picture shows it once" in r["reply"]
 
 
 def test_CONTROL_THE_TURN_a_build_that_agrees_with_the_picture_is_one_call_and_says_nothing(
