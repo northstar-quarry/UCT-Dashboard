@@ -2590,42 +2590,10 @@ def _make_delta_tarball(now: Optional[int] = None) -> Optional[bytes]:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-#: The worker builds each delta in a process of its own (`worker_main._start_uploader` turns this on;
-#: DATA_SYNC_DELTA_CHILD=0 keeps it in process). See data_sync_delta_child for the measurement.
-DELTA_IN_CHILD = False
-#: A child still running after this is stuck: it is killed and the delta is reported as an error.
-DELTA_CHILD_TIMEOUT_S = 2 * 3600
-
-
-def _delta_tarball_in_child(now: Optional[int] = None) -> Optional[bytes]:
-    """`_make_delta_tarball` in its own process. The same bytes, or None for an empty window; raises
-    SnapshotIntegrityError when the child's gate refused it. A child that could not run or crashed falls back to the
-    in-process build: slow is better than no delta."""
-    import subprocess
-    import sys
-    from api.services import bars_sqlite, data_sync_delta_child as child
-    tmpdir = tempfile.mkdtemp(prefix="data_sync_delta_out_")
-    out = os.path.join(tmpdir, "delta.tar.gz")
-    floor = float(bars_sqlite._mem_floors.get(bars_sqlite.REV_FLOOR_KEY, 0.0))
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    try:
-        # its scratch lands in OUR directory, so a killed child leaves nothing behind
-        r = subprocess.run([sys.executable, "-m", child.__name__, out, "-" if now is None else str(int(now)),
-                            repr(floor), str(os.getpid())], cwd=root, stdin=subprocess.DEVNULL,
-                           env=dict(os.environ, DATA_DIR=_DATA_DIR, TMPDIR=tmpdir), timeout=DELTA_CHILD_TIMEOUT_S)
-        if r.returncode == child.EXIT_EMPTY:
-            return None
-        if r.returncode == child.EXIT_REFUSED:
-            raise SnapshotIntegrityError("the delta built in its own process failed the gate (its log line says why)")
-        if r.returncode == child.EXIT_OK:
-            with open(out, "rb") as fh:
-                return fh.read()
-        logger.warning(f"[data_sync] delta process exited {r.returncode}; building it in process")
-    except OSError as e:
-        logger.warning(f"[data_sync] delta process could not run ({type(e).__name__}: {e}); building it in process")
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
-    return _make_delta_tarball(now=now)
+#: How `upload_delta` builds: None = `_make_delta_tarball`, in this process. The worker puts its own-process builder here
+#: (`worker_main._start_uploader`: data_sync_delta_child.build). Set from outside, so that bars-api, which runs this
+#: module and never uploads, does not hold that code.
+DELTA_BUILDER = None
 
 
 def _prune_old_deltas(keep_list) -> int:
@@ -2659,7 +2627,7 @@ def upload_delta(now: Optional[int] = None) -> Optional[str]:
     if not (client and bucket):
         return None
     try:
-        data = _delta_tarball_in_child(now=now) if DELTA_IN_CHILD else _make_delta_tarball(now=now)
+        data = (DELTA_BUILDER or _make_delta_tarball)(now=now)
     except SnapshotIntegrityError as e:
         logger.error(f"[data_sync] delta REFUSED by integrity gate — not uploading: {e}")
         return None
