@@ -101,7 +101,8 @@ const sym = (color = 'A') => screen.getAllByTestId(`chart-${color}`)[0].dataset.
 const px = v => Math.round(v.endsWith('%') ? parseFloat(v) * (box.clientWidth - 12) / 100 : parseFloat(v))
 const boxes = () => [...document.querySelectorAll('[data-widget-id]')].map(el => [el.dataset.widgetId, ...['left', 'top', 'width', 'height'].map(k => px(el.style[k]))].join(' '))
 const savedWidgets = () => prefPosts(WORKSPACE_PREF).at(-1)?.boards[0].widgets || []
-const saved = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); return prefPosts(WORKSPACE_PREF).at(-1).boards[0].widgets }
+// `has`: what the save must hold, for a test that may have saved something before (a slow machine takes over half a second between two presses).
+const saved = async (has = () => true) => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length > 0 && has(savedWidgets())).toBeTruthy(), { timeout: 3000 }); return savedWidgets() }
 const settle = ms => act(() => new Promise(r => setTimeout(r, ms)))
 
 describe('a list and the widgets on its colour', () => {
@@ -684,7 +685,7 @@ describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
     expect(sym()).toBe('ZZZ')
     fireEvent.click(screen.getByRole('button', { name: 'Dock' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Place' })) // this board is full: it asks first
-    const list = await saved()
+    const list = await saved(l => l.some(w => w.type === 'periodsort')) // picking days put the chart on daily, which was saved too
     const made = list.find(w => w.type === 'periodsort')
     expect([made.x, made.y, made.h, list.find(w => w.id === 'w-c').x]).toEqual([0, 0, 20, made.w]) // beside the chart, as tall as it
     expect([made.color, made.opts.start, made.opts.end]).toEqual(['A', 20261120, 20261204])
@@ -698,7 +699,7 @@ describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
     await ranked()
     fireEvent.click(screen.getByRole('button', { name: 'Add as tab' }))
     fireEvent.click(screen.getByRole('button', { name: TWO.name }))
-    const list = await saved()
+    const list = await saved(l => l.some(w => w.wtabs))
     expect(list.find(w => w.id === 'w-2').wtabs.map(t => [t.type, t.color, t.opts.start])).toEqual([['periodsort', 'B', 20261120]])
   })
   test('one list is ranked by itself, all of it, and stays a window', async () => {
