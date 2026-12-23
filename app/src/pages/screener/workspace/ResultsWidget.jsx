@@ -36,11 +36,14 @@ import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
 import useOpenSettings from './useOpenSettings'
+import AsOfPicker from '../../charts/widgets/AsOfPicker'
+import { useAsOfInfo } from '../../charts/widgets/scanLibrary'
 import WidgetSettings from './WidgetSettings'
 import { RESULTS } from './widgetTypes'
 import css from './Widgets.module.css'
 
 const ScreenerChartGrid = lazy(() => import('../focus/ScreenerChartGrid')) // the charts and their settings come with it
+const PastDay = lazy(() => import('./PastDay')) // the Charts scanner's past-date list
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 
 // What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
@@ -71,7 +74,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const lead = useBus(bus, b => b.lead(color) === id)
   const drives = useBus(bus, b => b.drives(id))
   const main = useBus(bus, b => b.main() === id) // what is said once a board is said here
-  const { groupSyms, setGroupSym } = useWorkspace()
+  const { groupSyms, setGroupSym, activeWatchlistRef } = useWorkspace()
+  const past = opts.asOf || null // the past day this list is on
   const linked = groupSyms?.[color] || null
 
   // A stock picked here (a click, an arrow key) goes on the colour in the same task as the press, so a
@@ -101,6 +105,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     else places?.set(id, ticker)
     if (!lead || announced.current === rowsKey) return
     announced.current = rowsKey
+    if (past) return // today's first stock is not on the list being shown
     setGroupSym(color, i > 0 ? was : ticker)
   }, [lead, ticker, pending, rowsKey, color, setGroupSym]) // eslint-disable-line react-hooks/exhaustive-deps -- `listRows` and `sel` are the ones of this answer
   // The colour moved to a stock this list holds (typed on the chart, picked in another list): it is
@@ -114,8 +119,13 @@ function OpenScreen({ id, color, opts, setOpts }) {
     following.current = false
   }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps -- see above
 
+  // A past day: the same screen, rebuilt from history. Another screen opens on today, as on Charts.
+  const earliest = useAsOfInfo()?.earliest || null
+  const [pastCount, setPastCount] = useState(null)
+  const countPast = useCallback((shown, total) => setPastCount(shown == null ? null : total ?? shown), [])
+  const setDay = day => setOpts({ asOf: day || undefined })
   const acts = useActs({
-    chooseScreen: (spec, item) => { bus.use(id); x.chooseScreen(spec, item) },
+    chooseScreen: (spec, item) => { bus.use(id); if (past) setDay(null); x.chooseScreen(spec, item) },
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
     // For the Create box: the open screen as it is asked of the server, and a plan put into this list. `add`: columns
@@ -141,7 +151,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending,
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, today: () => setDay(null),
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
       rows: x.rows, total: x.total, current, edited: x.isEdited, filters: s.filters, loading: x.isLoading,
@@ -151,11 +161,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
 
   const row = useUctHeaderSlotAlways('screenResults')
   const openSettings = useOpenSettings()
-  const count = pending ? null : x.shownTotal
+  const count = past ? pastCount : pending ? null : x.shownTotal
   const head = (
     <div className={css.head} style={inkStyle(opts.settings)}>
       <ScreenMenu landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
-        count={count} countPending={pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
+        count={count} countPending={!past && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
         onApply={acts.chooseScreen}
         onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
         onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
@@ -164,6 +174,9 @@ function OpenScreen({ id, color, opts, setOpts }) {
         myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
     </div>
   )
+  // Charts' lists on this board (a watchlist, a past day) answer the arrow keys anywhere on the page, and only the one
+  // named here does: while this list has the keyboard, none of them moves with it.
+  const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
   const [choosing, setChoosing] = useState(false)
   const tableCols = useMemo(() => (x.tableKeys ? describeColumns(x.tableKeys, x.meta, x.rows) : null), [x.tableKeys, x.meta, x.rows])
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
@@ -188,27 +201,30 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
         Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
       </button>
+      {(earliest || past) && <AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} />}
       {x.listShowing && x.sortMenu}
-      {tableCols && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
+      {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
-      {x.listShowing && x.newLineShows && x.newLine}
+      {!past && x.listShowing && x.newLineShows && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
-      <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={x.doors.promote && x.hasResult && !pending && x.total > 0}
-        canAlert={x.doors.alert} canNotebook={x.hasResult && !pending} count={count} hasResult={x.hasResult}
+      <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
+        canAlert={x.doors.alert} canNotebook={!past && x.hasResult && !pending} count={count} hasResult={x.hasResult}
         onSaveScreen={x.saveAsScreen} onFrozenList={x.frozenList} onAlert={x.standingAlert} onNotebook={x.toNotebook} />
       <Menu label="More for this list" trigger="⋯" triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
-        <MenuHeading>Show as</MenuHeading>
-        {SHOW_AS.map(([style, label]) => {
-          const on = style === 'line' ? !asTable && !asCharts : rows === style
-          return <MenuItem key={style} hint={on ? 'on' : null} onSelect={() => { if (!on) setOpts({ rows: style }) }}>{label}</MenuItem>
-        })}
-        <MenuDivider />
+        {!past && <>
+          <MenuHeading>Show as</MenuHeading>
+          {SHOW_AS.map(([style, label]) => {
+            const on = style === 'line' ? !asTable && !asCharts : rows === style
+            return <MenuItem key={style} hint={on ? 'on' : null} onSelect={() => { if (!on) setOpts({ rows: style }) }}>{label}</MenuItem>
+          })}
+          <MenuDivider />
+        </>}
         {openSettings && <><MenuItem onSelect={openSettings}>Rows and colors</MenuItem><MenuDivider /></>}
         {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
-        {x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
-        <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>
-        {x.serverExport && <MenuItem onSelect={() => x.serverExportAs('xlsx')}>Export Excel</MenuItem>}
+        {!past && x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
+        {!past && <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>}
+        {!past && x.serverExport && <MenuItem onSelect={() => x.serverExportAs('xlsx')}>Export Excel</MenuItem>}
       </Menu>
       </span>
     </div>
@@ -218,7 +234,14 @@ function OpenScreen({ id, color, opts, setOpts }) {
       notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
   )
   let body
-  if (x.error) {
+  if (past) {
+    body = (
+      <Suspense fallback={<ListSkeleton />}>
+        <PastDay id={id} color={color} day={past} name={current?.name || 'Custom screen'} spec={s.baseSpec} sort={s.sort} metaFilters={x.meta?.filters} earliest={earliest}
+          settings={opts.settings || null} logos={!!opts.logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} />
+      </Suspense>
+    )
+  } else if (x.error) {
     // The list is unmounted on a scan error, as on the page: mounted, it would ask for more in a loop.
     body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
   } else if (!x.result) {
@@ -256,10 +279,10 @@ function OpenScreen({ id, color, opts, setOpts }) {
   return (
     <FloatMenusContext.Provider value={true}>
       <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
-        onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onWheelCapture={x.markTouched}>
+        onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
         {row ? createPortal(head, row) : head}
         {bar}
-        {(x.rsMarketOn && main) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
+        {(x.rsMarketOn && main && !past) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
         {x.metaError && !x.meta && (
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}

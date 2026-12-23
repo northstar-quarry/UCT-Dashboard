@@ -40,7 +40,7 @@ export function BarItem({ icon, label, hint, on = false, disabled = false, onCli
     <button type="button" className={styles.addMenuItem} disabled={disabled} onClick={onClick}>
       <span className={styles.tbGlyph} aria-hidden="true">{icon && <UIcon name={icon} size={15} gold={false} />}</span>
       <span className={styles.tbLbl}>{label}{hint && <span className={styles.tbHint}>{hint}</span>}</span>
-      {on && <span className={styles.tbCheck}><UIcon name="check" size={13} gold={false} /><span className="sr-only">open now</span></span>}
+      {on && <span className={styles.tbCheck}><UIcon name="check" size={13} gold={false} /><span className="sr-only">{on === true ? 'open now' : on}</span></span>}
     </button>
   )
 }
@@ -130,9 +130,10 @@ export function AddWidgetMenu({ widgets, onAdd, open, setOpen }) {
 
 export function ToolsMenu({ items }) {
   const [open, setOpen] = useState(false)
+  const running = items.some(([, , , on]) => on) // a mode that is on is marked on the button too, as on /charts
   return (
-    <BarMenu open={open} setOpen={setOpen} label="Tools" triggerClass={styles.tbSoft} guide="screener.tools" trigger={<>Tools<UIcon name="chevronDown" size={12} gold={false} /></>}>
-      {close => items.map(([icon, label, fn]) => <BarItem key={label} icon={icon} label={label} onClick={() => { close(); fn() }} />)}
+    <BarMenu open={open} setOpen={setOpen} label="Tools" triggerClass={`${styles.tbSoft}${running ? ` ${styles.tbModeOn}` : ''}`} guide="screener.tools" trigger={<>Tools<UIcon name="chevronDown" size={12} gold={false} /></>}>
+      {close => items.map(([icon, label, fn, on]) => <BarItem key={label} icon={icon} label={label} on={on && 'on'} onClick={() => { close(); fn() }} />)}
     </BarMenu>
   )
 }

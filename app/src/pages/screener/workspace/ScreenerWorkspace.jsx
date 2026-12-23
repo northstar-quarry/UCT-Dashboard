@@ -16,6 +16,7 @@ import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
 import { HostWidgetsContext } from '../../charts/hostWidgets'
 import PopoutShell from '../../charts/popout/PopoutShell'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
+import ReplayPanel from '../../charts/ReplayPanel'
 import { chartTypeCanvasEntry, widgetOwnChrome } from '../../charts/widgetChrome'
 import { patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../charts/widgetTabs'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
@@ -43,6 +44,7 @@ import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
+import useReplay from './useReplay'
 import useScreenerWorkspace from './useScreenerWorkspace'
 import { AddWidgetMenu, LayoutsMenu, ToolsMenu } from './WorkspaceMenus'
 import { RESULTS, TYPES, typeMeta, typeName } from './widgetTypes'
@@ -122,14 +124,17 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const widgetCanvasByType = useMemo(() => ({ ...NO_CHROME, chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }), [prefs?.chart_settings, chartsTheme])
   const drill = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
   const matching = settings.match !== false
+  const replayDoor = useRef(null)
   const doors = useActs({
     floatNewWidget: type => addWidget(type),
     // Main charts share the look of the /charts chart, so one of them writes it for all; a chart in a tab has its own.
     applyThemeToAllCharts: theme => themeAllChartWidgets(widgets, theme, mainSettings).widgets.forEach((w, i) => { if (w !== widgets[i]) acts.onReplace(w.id, w) }),
   })
+  const openReplay = useCallback(() => replayDoor.current(), [])
+  const replay = useReplay(openReplay)
   const live = useMemo(() => withValues(drill, {
-    ...doors, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
-  }), [drill, doors, matching, api])
+    ...doors, ...replay.values, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
+  }), [drill, doors, replay.values, matching, api])
 
   // ── what the widgets share ──
   const [bus] = useState(createScreenBus)
@@ -239,6 +244,16 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     if (room.resize.length) setPending({ board: board.id, type, extra, place: room.box, mutations: room.resize })
     else put(type, extra)
   }
+  // Replay needs a chart to stop: with none on the board, one is added.
+  useEffect(() => { replayDoor.current = () => { if (!arrangementOf(board.widgets).charts.length) addWidget('chart'); replay.setAsking(true) } })
+  const startReplay = (day, tf) => {
+    replay.start(day)
+    const at = o => ({ ...(o || {}), tf })
+    for (const w of widgets) {
+      const next = { ...w, ...(w.type === 'chart' ? { opts: at(w.opts) } : {}), ...(w.wtabs?.some(t => t?.type === 'chart') ? { wtabs: w.wtabs.map(t => (t?.type === 'chart' ? { ...t, opts: at(t.opts) } : t)) } : {}) }
+      if (next.opts !== w.opts || next.wtabs !== w.wtabs) acts.onReplace(w.id, next)
+    }
+  }
   const placePending = () => { put(pending.type, pending.extra, { box: pending.place, resize: pending.mutations }); setPending(null) }
   const refusal = refused === board.widgets ? NO_ROOM : null
 
@@ -283,6 +298,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
+                    ['play', 'Replay Mode', openReplay, !!replay.cutoff],
                   ]} />
                   <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note) && (
                     <span className={`${styles.tbStateSeat} ${css.said}`} role="status">
@@ -322,6 +338,9 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 <Sheet open={sheet === 'library'} onClose={() => setSheet(null)} variant="auto" title="Structure library" ariaLabel="Structure library" maxWidth={880}>
                   {sheet === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
                 </Sheet>
+                {replay.asking && (
+                  <ReplayPanel active={!!replay.cutoff} cutoff={replay.cutoff} onStart={startReplay} onArmPick={replay.pick} onExit={() => replay.start(null)} onClose={() => replay.setAsking(false)} />
+                )}
                 {creating !== null && (
                   <Suspense fallback={null}>
                     <CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door}

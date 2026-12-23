@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../charts/widgets/ChartWidget', async () => {
   const { useWorkspace } = await import('../../../charts/WorkspaceContext')
   return { default: function Chart({ color, opts, onOptsChange }) {
-    const { groupSyms, setGroupSym, floatNewWidget, applyThemeToAllCharts } = useWorkspace()
+    const { groupSyms, setGroupSym, floatNewWidget, applyThemeToAllCharts, replayCutoff, stepReplayTo, replayArmPick, onReplayCutoffPicked, onReplayPickCancel } = useWorkspace()
     return (
-      <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''}>
+      <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''} data-cut={replayCutoff || ''} data-tf={opts?.tf || ''}>
+        <button onClick={() => stepReplayTo('2026-12-02')}>next candle {color}</button>
+        {replayArmPick && <><button onClick={() => onReplayCutoffPicked('2026-10-05')}>this day {color}</button><button onClick={onReplayPickCancel}>no day {color}</button></>}
         <button onClick={() => setGroupSym(color, 'TSLA')}>type TSLA on {color}</button>
         <button onClick={() => onOptsChange({ ...opts, tf: 'W' })}>weekly {color}</button>
         <button onClick={() => onOptsChange({ ...opts, settings: { ...opts.settings, background: 'edited' } })}>recolour {color}</button>
@@ -22,6 +24,16 @@ vi.mock('../../../charts/widgets/ChartWidget', async () => {
 })
 vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
 vi.mock('../../../charts/grid/MultiChartGrid', () => ({ default: ({ mc, onCellPress }) => mc.state.cells.filter(c => c.sym).map(c => <div key={c.id} data-testid={`cell-${c.sym}`} onPointerDown={() => onCellPress(c.sym)} />) }))
+// Charts' own list, as a past day draws it: its stocks, and what it was handed.
+vi.mock('../../../Watchlists', async () => {
+  const { useChartsSym } = await import('../../../charts/ChartsSymContext')
+  const { useUctControlsSlot } = await import('../../../charts/uctHeaderSlot')
+  return { default: function Table(p) {
+    const { setSym } = useChartsSym(), slot = useUctControlsSlot()
+    pastTable.now = { ...p, answers: () => p.activeRef.current == null || p.activeRef.current === p.widgetKey, inFrame: !!slot && document.contains(slot) }
+    return <div>{p.pickSubHeader}{p.scanSymbols.map(t => <button key={t} type="button" data-testid={`past-${t}`} onClick={() => setSym(t)}>{t}</button>)}</div>
+  } }
+})
 vi.mock('../../shell/ScannerShell', () => ({ default: () => <div data-testid="scan-builder" /> }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
@@ -38,6 +50,7 @@ import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS, SCREENS, WHY } from '../widgetTypes'
 
+const pastTable = { now: null }
 const [ONE, TWO] = PLAIN_STARTERS
 const row = (ticker, price) => ({ ticker, company: `${ticker} Inc`, price, chg_pct_1d: 1, rs_rank: 90 })
 const LISTS = { [JSON.stringify(ONE.spec.filters)]: [row('NVDA', 100), row('AMD', 90)], [JSON.stringify(TWO.spec.filters)]: [row('MU', 80), row('TSLA', 70)] }
@@ -379,4 +392,154 @@ test('the scan builder is a door away and comes back to the same board', async (
   fireEvent.click(screen.getByRole('button', { name: /Back to my boards/ }))
   await rowOf('w-r', 'NVDA')
   expect(window.location.search).toBe('')
+})
+
+describe('a list on a past day', () => {
+  let asked
+  beforeEach(() => {
+    asked = []; pastTable.now = null
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => {
+      if (String(u) === '/api/screener/asof/info') return { ok: true, json: async () => ({ earliest: '2006-01-03', latest: '2026-12-22', sessions: 9 }) }
+      if (String(u) !== '/api/screener/asof') return plain(u, o)
+      const body = JSON.parse(o.body); asked.push(body)
+      const rows = [{ ticker: 'OLD1', price: 5 }, { ticker: 'OLD2', price: 6 }]
+      return { ok: true, json: async () => ({ state: 'done', result: { requested: body.date, session: body.date, universe: 3000, total: 1234, entry: '2026-12-02', entry_rule: 'next_session_close', rows } }) }
+    })
+  })
+  const past = { ...keep(ONE), asOf: '2026-12-01' }
+  const onPast = (opts = past, more = []) => board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 10, 'A', opts), W('w-y', WHY, 14, 10, 10, 10), ...more])
+
+  test('is picked on the list, asks for the same screen on that day, and is kept', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(await inWidget('w-r').findByRole('button', { name: 'Check this scan on a past date' }))
+    const at = screen.getByRole('textbox')
+    fireEvent.change(at, { target: { value: '12/1/2026' } }); fireEvent.submit(at)
+    await inWidget('w-r').findByTestId('past-OLD1')
+    expect(asked).toEqual([{ date: '2026-12-01', spec: expect.objectContaining({ filters: ONE.spec.filters }) }])
+    expect((await saved()).find(w => w.id === 'w-r').opts.asOf).toBe('2026-12-01')
+    expect(pastTable.now.answers()).toBe(true) // the arrow keys are its own at once
+  })
+  test('has the whole count in its title, and nothing about today beside it', async () => {
+    net.prefs = onPast()
+    open()
+    await waitFor(() => expect(widget('w-r')).not.toBeNull())
+    await inWidget('w-r').findByTestId('past-OLD1')
+    expect(await inWidget('w-r').findByRole('button', { name: new RegExp(`^${ONE.name}, 1,?234 matches`) })).toBeInTheDocument()
+    expect(widget('w-y')).toHaveTextContent(`${ONE.name} is showing Dec 1, 2026.`)
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: 'More for this list' }))
+    expect(screen.queryByRole('menuitem', { name: 'Export CSV' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Table' })).toBeNull()
+    expect(pastTable.now.inFrame).toBe(false) // one title and one gear: the widget's
+  })
+  test("never puts today's first stock on the chart, and a stock picked in it goes there", async () => {
+    net.prefs = onPast()
+    open()
+    fireEvent.click(await screen.findByTestId('past-OLD2'))
+    await settle(80)
+    expect(sym()).toBe('OLD2')
+    fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Back to today' }))
+    await rowOf('w-r', 'NVDA')
+    expect(sym()).toBe('OLD2')
+    expect(widget('w-y')).toHaveTextContent(`OLD2 is not in ${ONE.name}.`)
+  })
+  test("before a stock is picked the chart is not given one that is only on today's list", async () => {
+    net.prefs = onPast()
+    open()
+    await screen.findByTestId('past-OLD1')
+    await settle(120)
+    expect(sym()).not.toBe('NVDA')
+  })
+  test('another screen opens on today', async () => {
+    net.prefs = onPast()
+    open()
+    await screen.findByTestId('past-OLD1')
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: /Change screen/ }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Open ${TWO.name}`) }))
+    await rowOf('w-r', 'MU')
+    expect((await saved()).find(w => w.id === 'w-r').opts.asOf).toBeUndefined()
+  })
+  test("wears the widget's colours", async () => {
+    net.prefs = onPast({ ...past, ownLook: true, settings: { bg: '#102030', upColor: '#00aa00', fontSize: 13 } })
+    open()
+    await screen.findByTestId('past-OLD1')
+    expect(pastTable.now.settingsOverride).toMatchObject({ bg: '#102030', upColor: '#00aa00', tintUp: '#00aa0047', fontSize: 13, showLogos: false })
+  })
+  test("while today's list beside it has the keyboard, the arrow keys are not the past list's", async () => {
+    net.prefs = onPast(past, [W('w-2', RESULTS, 0, 10, 8, 10, 'B', keep(TWO))])
+    open()
+    const beside = await rowOf('w-2', 'MU')
+    await screen.findByTestId('past-OLD1')
+    expect(pastTable.now.answers()).toBe(true)
+    fireEvent.focus(beside)
+    expect(pastTable.now.answers()).toBe(false)
+  })
+  test('Replay this day stops every chart there; the step bar moves them, and Tools says it is on and ends it', async () => {
+    net.prefs = onPast(past, [W('w-c2', 'chart', 0, 10, 8, 10, 'B')])
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: /Replay this day/ }))
+    const cuts = () => ['A', 'B'].map(c => screen.getByTestId(`chart-${c}`).dataset.cut)
+    expect(cuts()).toEqual(['2026-12-01', '2026-12-01'])
+    fireEvent.click(screen.getByText('next candle A'))
+    expect(cuts()).toEqual(['2026-12-02', '2026-12-02'])
+    expect(screen.getByRole('button', { name: 'Replaying' })).toHaveAttribute('aria-pressed', 'true') // the list stays on its own day
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    fireEvent.click(screen.getByRole('button', { name: /Replay Mode/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit replay' }))
+    expect(cuts()).toEqual(['', ''])
+  })
+})
+
+test('Replay Mode in Tools: a day and a timeframe for every chart, one in a tab too', async () => {
+  const tabbed = { ...W('w-n', 'news', 0, 10, 14, 10), activeWtab: 0, wtabs: [{ id: 't-1', type: 'chart', name: 'Chart', opts: {} }] }
+  net.prefs = board([W('w-c', 'chart', 0, 0, 14, 10), W('w-r', RESULTS, 14, 0, 10, 20, 'A', keep(ONE)), tabbed])
+  open()
+  await rowOf('w-r', 'NVDA')
+  fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Replay Mode' }))
+  fireEvent.change(screen.getByLabelText('Replay to'), { target: { value: '2026-11-02' } })
+  fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '30' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start replay' }))
+  expect(screen.queryByRole('dialog', { name: 'Replay Mode' })).toBeNull()
+  for (const c of screen.getAllByTestId('chart-A')) expect([c.dataset.cut, c.dataset.tf]).toEqual(['2026-11-02', '30'])
+  const kept = await saved()
+  expect([kept.find(w => w.id === 'w-c').opts.tf, kept.find(w => w.id === 'w-n').wtabs[0].opts.tf]).toEqual(['30', '30'])
+})
+
+test('Replay Mode: the day can be picked on a chart, or not after all', async () => {
+  open()
+  await rowOf('w-r', 'NVDA')
+  fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Replay Mode' }))
+  const dialog = () => screen.queryByRole('dialog', { name: 'Replay Mode' })
+  fireEvent.click(screen.getByRole('button', { name: /Pick on chart/ }))
+  expect(dialog()).toBeNull() // out of the way of the chart
+  fireEvent.click(screen.getByText('no day A'))
+  expect([!!dialog(), screen.getByTestId('chart-A').dataset.cut]).toEqual([true, ''])
+  fireEvent.click(screen.getByRole('button', { name: /Pick on chart/ }))
+  fireEvent.click(screen.getByText('this day A'))
+  expect(screen.getByTestId('chart-A').dataset.cut).toBe('2026-10-05')
+  expect(screen.getByLabelText('Replay to')).toHaveValue('2026-10-05') // back in the dialog, for the timeframe
+  expect(screen.queryByText('this day A')).toBeNull()
+})
+
+describe('a bare list whose screens come late', () => {
+  const late = async () => {
+    net.savedDelay = 3600
+    net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20)])
+    open()
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('IBM'), { timeout: 3500 }) // every stock, rather than nothing
+  }
+  test('opens on its screen when they come', async () => {
+    await late()
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('NVDA'), { timeout: 2000 })
+  }, 9000)
+  test('stays as it is once the member has touched it', async () => {
+    await late()
+    fireEvent.pointerDown(inWidget('w-r').getByTestId('focus-row-IBM'))
+    await settle(1100)
+    expect(widget('w-r')).toHaveTextContent('IBM')
+    expect(widget('w-r')).not.toHaveTextContent('NVDA')
+  }, 9000)
 })

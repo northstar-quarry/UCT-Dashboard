@@ -457,6 +457,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const landedOn = useRef(null)
   const seedKept = useRef(false)   // the screen on view was chosen from the seed and kept
   const touched = useRef(false)
+  const late = useRef(false)
   const uid = useContext(AuthContext)?.user?.id
   const seedItems = useMemo(() => (arrivedBare.current ? readLandingSeed(uid) : null), []) // eslint-disable-line react-hooks/exhaustive-deps -- read once, at mount
   const lastUsed = useMemo(() => (arrivedBare.current && !home.nth ? readLastScreen(uid) : null), []) // eslint-disable-line react-hooks/exhaustive-deps -- read once, at mount
@@ -494,7 +495,13 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
         setLandPhase('reconcile')
         return
       }
-      if (!landingItems) { if (landingWaitOver) { setLanded(true); setLandPhase('final') } return }
+      // On a board the wait ending shows every stock, and the screens may still come: an untouched list
+      // then opens on its screen after all. (The page keeps its rule: a late answer never moves it.)
+      if (!landingItems) {
+        if (landingWaitOver) { setLanded(true); if (!home.keep || savedError || touched.current) setLandPhase('final'); else late.current = true }
+        return
+      }
+      if (late.current && touched.current) { setLandPhase('final'); return }
       const hit = landOn(landingItems)
       setLanded(true)
       if (hit) land(() => applyScreen(hit.spec || { filters: [] }, hit))

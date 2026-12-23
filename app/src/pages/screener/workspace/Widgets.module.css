@@ -54,3 +54,7 @@
   .note > :global([role='note']) > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @container screener-results (max-height: 240px) { .note:not([role='alert']) { display: none; } }
+
+/* a past day: the Charts scanner's list, filling the widget */
+.past { display: flex; flex-direction: column; }
+.past > * { flex: 1 1 auto; min-height: 0; }

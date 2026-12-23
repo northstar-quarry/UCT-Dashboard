@@ -8,6 +8,7 @@ import usePinnedScreens from '../focus/usePinnedScreens'
 import usePreferences from '../../../hooks/usePreferences'
 import focus from '../focus/FocusScreener.module.css'
 import { useBus, useScreenerBoard } from './screenBus'
+import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { lookStyle } from './widgetLook'
 import WidgetSettings from './WidgetSettings'
 import { SCREENS, WHY } from './widgetTypes'
@@ -38,6 +39,15 @@ function Why({ color }) {
       <div className={css.empty}>
         <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this colour yet.</p>
         <button type="button" className={focus.btn} onClick={() => addResults(color)}>Add a Results widget</button>
+      </div>
+    )
+  }
+  // The reasons are today's; a list on a past day says that day's values in its own columns.
+  if (v.day) {
+    return (
+      <div className={css.empty}>
+        <p>{v.screenName} is showing {fmtDay(v.day)}. The reasons here are for today&apos;s list.</p>
+        <button type="button" className={focus.btn} onClick={v.today}>Back to today</button>
       </div>
     )
   }
