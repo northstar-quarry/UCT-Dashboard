@@ -16,7 +16,9 @@ import threading
 
 import pytest
 
-ALLOWED_THREADS = {"web-follower-memwatch"}
+# crypto-mirror (2026-12-23): the follower's own reader of what the leader wrote to RAM (api/services/crypto_mirror.py): no
+# vendor, no job, no write but its own list of what its viewers want.
+ALLOWED_THREADS = {"web-follower-memwatch", "crypto-mirror"}
 
 
 class _Forbidden(BaseException):
