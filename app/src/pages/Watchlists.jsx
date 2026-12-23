@@ -1651,7 +1651,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {flaggedHint ? <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</> : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
+        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -4406,7 +4407,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
           {isShared && <span className={styles.pubBadge}>PUB</span>}
-          <span className={styles.flaggedHint}>Shift+F</span>
+          {!isTouch && <span className={styles.flaggedHint}>Shift+F</span>}
           {user && (
             <div className={styles.wlActions} onClick={e => e.stopPropagation()}>
               {flagged.length > 0 && (
@@ -4481,7 +4482,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. Press <strong>Shift+F</strong> on any chart.</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}
