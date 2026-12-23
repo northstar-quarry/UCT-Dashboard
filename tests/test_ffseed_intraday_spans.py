@@ -228,7 +228,8 @@ def test_a_long_gap_the_daily_shows_traded_is_a_vendor_hole_and_the_span_starts_
     stats = intraday.complete_session(FRI, ["HOL"], **st.span_kw(thin_provider(calls, {"HOL": DAYS})))
     assert ("HOL", "5", D1, FRI) in calls                                   # asked, as without the daily
     assert {(n[2], n[3]) for n in st.notes} == {(et(THU, 10, 0), _hi())}     # never over the hole
-    assert all(stats["tfs"][tf]["span_hole"] == 1 for tf in ffseed.GATED_TFS)
+    # found at the provider timeframes; the derived 30m / 60m carry the base's span, which already starts after it
+    assert [stats["tfs"][tf]["span_hole"] for tf in ffseed.GATED_TFS] == [1, 1, 0, 0]
     assert not any(intraday.covered(st.proven("HOL", tf), et(D2, 14, 0), et(THU, 10, 0)) for tf in ffseed.GATED_TFS)
 
 
@@ -270,6 +271,9 @@ def test_the_hole_check_ignores_gaps_the_serve_path_never_cuts_at_and_a_hole_at_
     # the stored rows end 12 days before the span does and the daily traded in between: no span at all
     assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 2)) + day(date(2026, 11, 6)),
                                    [date(2026, 11, 12)]) == hi + 1
+    # two holes: the span starts after the NEWER one
+    assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 2)) + day(date(2026, 11, 11)) + day(date(2026, 11, 20)),
+                                   [date(2026, 11, 5), date(2026, 11, 16)]) == et(date(2026, 11, 20), 10, 0)
     # before the first row: the span's own first day counts, the first row's day does not
     assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 13)) + day(date(2026, 11, 20)),
                                    [date(2026, 11, 2)]) == et(date(2026, 11, 13), 10, 0)
