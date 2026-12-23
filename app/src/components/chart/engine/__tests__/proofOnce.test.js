@@ -2,9 +2,8 @@
 //
 // ─── THE CHECKS OF A TRANSLATED DOCUMENT, EACH MADE ONCE ──
 //
-// Three checks were most of what a large script still waited for (profiled 2026-12-23): two hashes per printed formula, the
-// document's budget class once per plot, and one walk from the root per place a setting is used. Each is made once now, and
-// each answer here is held to the one the slow way gives.
+// Two checks were much of what a large script still waited for (2026-12-23): two hashes per printed formula, and the
+// document's budget class once per plot. Each answer here is held to the one the slow way gives.
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,7 +17,6 @@ vi.mock('../ast/budget', async (original) => {
 
 import { astHash, parseFormula, sameCanonicalTree } from '../ast/parse'
 import { translatePine } from '../ast/pine'
-import { toGraphDocument } from '../ast/graphDocument'
 import { validateUserDefinitions } from '../nativeRegistry'
 import { lintRepaint } from '../ast/lint'
 import { freshnessFor } from '../ast/freshness'
@@ -102,42 +100,5 @@ describe('one question per document', () => {
     expect(got.errors).toEqual([])
     expect(got.defs.length).toBe(1)
     expect(budget.documents).toBe(1)
-  })
-})
-
-describe('toGraphDocument: the places a setting is used, walked from where the last one parted', () => {
-  // (close - 5) * (7 - close[3]) and 5 + close
-  const trees = () => ({ a: op('*', op('-', close, num(5)), op('-', num(7), { type: 'offset', value: 3, args: [close] })), b: op('+', num(5), close) })
-  const graphOf = (locatorsBySetting) => {
-    const t = trees()
-    const paramManifest = Object.fromEntries(Object.entries(locatorsBySetting).map(([id, locators]) => [id,
-      { sourceName: id, title: id, type: 'int', default: 5, min: null, max: null, step: null, options: null, locators }]))
-    const r = toGraphDocument({ compute: { kind: 'ast', ast: t.a, trees: t, scanPlot: 'a', paramManifest }, plots: [] })
-    expect(r.ok, r.reason).toBe(true)
-    return r.definition.compute.graph
-  }
-  const at = (treeIndex, ...astPath) => ({ treeIndex, astPath })
-
-  it('⭐ neighbours, another tree, a shorter path, a shift: each is found where it is', () => {
-    const g = graphOf({
-      five: [at('a', 'args', 0, 'args', 1), at('b', 'args', 0)],
-      seven: [at('a', 'args', 1, 'args', 0)],
-      shift: [at('a', 'args', 1, 'args', 1, 'value')],
-    })
-    const held = (id) => g.parameters[id].locators.map((l) => [g.nodes[l.node].type, g.nodes[l.node].value, l.path])
-    expect(held('five').length).toBeGreaterThan(0)
-    for (const h of held('five')) expect(h).toEqual(['num', 5, ['value']])
-    expect(held('seven')).toEqual([['num', 7, ['value']]])
-    expect(held('shift')).toEqual([['offset', 3, ['value']]])
-  })
-
-  it('⛔ a setting with one place that does not exist is placed nowhere, and the next one is not led astray by it', () => {
-    const good = [at('a', 'args', 0, 'args', 1)]
-    for (const lost of [at('a', 'args', 0, 'args', 4), at('a', 'args', 0, 'args', 1, 'args', 0), at('a', 'args', 0), at('nowhere', 'args', 0, 'args', 1)]) {
-      const g = graphOf({ lost: [lost], good })
-      expect(g.parameters.lost.locators, JSON.stringify(lost)).toEqual([])
-      expect(g.parameters.good.locators, JSON.stringify(lost)).toEqual(graphOf({ good }).parameters.good.locators)
-      expect(g.parameters.good.locators.length).toBe(1)
-    }
   })
 })

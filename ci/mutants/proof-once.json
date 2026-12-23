@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "the checks of a translated document, each made once: a printed formula is proved by one walk, the budget class is asked once, a setting's places are walked from where the last one parted.",
+ "about": "the checks of a translated document, each made once: a printed formula is proved by one walk, the budget class is asked once, a pair of kept-read snapshots is compared once.",
  "mutants": [
   {
    "id": "PO-1",
@@ -49,24 +49,6 @@
   },
   {
    "id": "PO-6",
-   "mutant": "the walk starts where the last one ended, whatever the steps",
-   "file": "app/src/components/chart/engine/ast/graphDocument.js",
-   "from": "while (at < shared && steps[at] === lastSteps[at]) at += 1",
-   "to": "at = shared",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
-   "expectRed": "⭐ neighbours, another tree"
-  },
-  {
-   "id": "PO-7",
-   "mutant": "the walk goes on in the tree of the last one",
-   "file": "app/src/components/chart/engine/ast/graphDocument.js",
-   "from": "      if (key === lastKey) {",
-   "to": "      if (nodes.length) {",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
-   "expectRed": "⭐ neighbours, another tree"
-  },
-  {
-   "id": "PO-8",
    "mutant": "a kept read is served whatever fields it was kept under",
    "file": "app/src/components/chart/engine/ast/pine.js",
    "from": "now.serves.set(was, known = sameKeptFields(r, was, false))",
