@@ -1,0 +1,191 @@
+{
+ "_": [
+  "The bar states of the NEWEST bar, read from Hist Check 249 (tools/visual_conformance/probes/hist-check-249.pine) on TradingView on the evening of 2026-12-23, after the 16:00 ET close (21:00Z).",
+  "DAILY: isconfirmed is 0 and islastconfirmedhistory is on the bar before, hours after the close. isrealtime / ishistory depend on the arrival: right after loading the newest bar reads as history, and as realtime once one after-hours trade has arrived.",
+  "INTRADAY: a newest bar whose period has ended is confirmed at once. WEEKLY and MONTHLY: their period was still running that evening."
+ ],
+ "rows": [
+  {
+   "instantUTC": "2026-12-23T23:19:15Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:30Z",
+   "symbol": "AMEX:SPY",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:35Z",
+   "symbol": "NASDAQ:AAPL",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:40Z",
+   "symbol": "NASDAQ:QQQ",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 1,
+    "ishistory": 0,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 0
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:44Z",
+   "symbol": "AMEX:SPY",
+   "tf": "1D",
+   "session": "extended",
+   "newestBar": {
+    "isrealtime": 1,
+    "ishistory": 0,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 0
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:49Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1D",
+   "session": "extended",
+   "newestBar": {
+    "isrealtime": 1,
+    "ishistory": 0,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 0
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:54Z",
+   "symbol": "NYSE:KO",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:19:58Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 1,
+    "ishistory": 0,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 0
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:24Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1W",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:29Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1M",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:34Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "60",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 1,
+    "islastconfirmedhistory": 1,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:38Z",
+   "symbol": "AMEX:SPY",
+   "tf": "5",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 1,
+    "islastconfirmedhistory": 1,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:43Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "5",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 1,
+    "islastconfirmedhistory": 1,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-23T23:20:53Z",
+   "symbol": "AMEX:SPY",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 1,
+    "ishistory": 0,
+    "isconfirmed": 0,
+    "islastconfirmedhistory": 0,
+    "isnew": 0
+   }
+  }
+ ]
+}
