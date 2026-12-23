@@ -68,7 +68,8 @@ export async function askScan(asked) {
 
 // `ask`: how a screen is asked for. A board of several screens hands in its own (workspace/scanBatch.js),
 // which puts the screens asked together into one request. It must resolve to the scan's answer or
-// throw as `askScan` does, and stay the same function for the life of the caller.
+// throw as `askScan` does, and stay the same function for the life of the caller. `ask.kept` (a Map) makes
+// the answers the board's: a list drawn again (another board, a window of its own) shows its last one at once.
 // `together`: refresh on the page's own clock, so every screen on a board is due at the same moment
 // (and is one request) whenever each was opened. The clock starts when the page loads, so two members
 // are never due together.
@@ -81,7 +82,7 @@ export default function useScreenerScan(spec, { debounce = 300, leading = false,
   const seq = useRef(0) // guards against out-of-order responses
   const firedKey = useRef(null)
   const trailing = useRef(false) // leading mode: the pending timer will fire a request
-  const kept = useRef(new Map()) // key -> { result, at }: this mount's page-1 answers
+  const kept = useRef(ask.kept || new Map()) // key -> { result, at }: this mount's page-1 answers, or a board's
   const inFlight = useRef(0)
   const specRef = useRef(spec) // the caller's CURRENT object, so `answeredSpec` stays its reference
   specRef.current = spec

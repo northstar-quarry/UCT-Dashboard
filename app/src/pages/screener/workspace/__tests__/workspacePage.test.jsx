@@ -233,6 +233,27 @@ describe('the board', () => {
     expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
     expect(savedWidgets()[0].opts.settings).toBeUndefined()
   })
+  test('a list drawn again, on another board or in its settings, is there at once, on the stock it stood on', async () => {
+    const two = { id: 'b-2', name: 'Other', preset: null, changed: true, widgets: [W('w-c2', 'chart', 0, 0, 14, 20), W('w-r2', RESULTS, 14, 0, 10, 20, 'A', keep(TWO))] }
+    const asked = []
+    net.scan = body => { asked.push(JSON.stringify(body.filters)); return LISTS[JSON.stringify(body.filters)] }
+    net.prefs = board(SIDE, { boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true, widgets: SIDE }, two] })
+    open()
+    fireEvent.click(await rowOf('w-r', 'AMD'))
+    expect(sym()).toBe('AMD')
+    fireEvent.click(screen.getByRole('tab', { name: 'Other' }))
+    await rowOf('w-r2', 'MU')
+    await waitFor(() => expect(sym()).toBe('MU'))
+    const before = asked.length
+    fireEvent.click(screen.getByRole('tab', { name: 'Mine' }))
+    expect(inWidget('w-r').getByTestId('focus-row-AMD')).toHaveAttribute('aria-selected', 'true') // no wait: nothing is asked for it
+    expect(sym()).toBe('AMD')
+    await settle(60)
+    expect(asked.length).toBe(before)
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
+    const copy = within(await screen.findByRole('dialog')).getByTestId('focus-row-AMD')
+    expect(copy).toHaveAttribute('aria-selected', 'true')
+  })
   test('a new board asks for its name in its tab, and the Layouts menu renames there too', async () => {
     open()
     await rowOf('w-r', 'NVDA')
@@ -281,6 +302,26 @@ describe('a link', () => {
     await rowOf('w-r', 'MU')
     await settle(700)
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
+  })
+  test('a shared screen opens in the first list once it has been read', async () => {
+    window.history.replaceState(null, '', '/screener?screen=tok')
+    let answer
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => { if (!String(u).includes('tok')) return plain(u, o); await new Promise(r => { answer = r }); return { ok: true, status: 200, json: async () => ({ spec: TWO.spec }) } })
+    open()
+    await waitFor(() => { expect(answer).toBeTypeOf('function'); expect(widget('w-r')).not.toBeNull() })
+    expect(inWidget('w-r').getByText('Loading results')).toBeInTheDocument()
+    answer()
+    await rowOf('w-r', 'MU')
+  })
+  test('a shared screen that is gone says so, and the list opens on its own screen', async () => {
+    window.history.replaceState(null, '', '/screener?screen=tok')
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u).includes('tok') ? { ok: false, status: 404, json: async () => ({}) } : plain(u, o)))
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.getByText(/That shared screen could not be opened/)).toBeInTheDocument()
+    expect(window.location.search).toBe('')
   })
   test('is kept, and leaves the address, once the member changes something in it', async () => {
     link(TWO)

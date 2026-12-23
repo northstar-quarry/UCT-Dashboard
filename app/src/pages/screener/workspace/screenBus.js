@@ -38,7 +38,7 @@ export function createScreenBus() {
 const nothing = () => {}
 export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: nothing, arrange: nothing })
 
-// { bus, ask, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board. `visitFor`
+// { bus, ask, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board. `visitFor`
 // answers WAITING while the screen a link asked for is still being read.
 export const WAITING = Object.freeze({ waiting: true })
 export const ScreenerBoardContext = createContext(null)

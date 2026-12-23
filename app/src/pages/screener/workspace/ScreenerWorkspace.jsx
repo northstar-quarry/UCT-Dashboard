@@ -57,6 +57,7 @@ const FormulaDoor = lazy(() => import('./FormulaDoor'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
+const LINK_GONE = 'That shared screen could not be opened. It may have been removed.'
 const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
 const UNSAVED = {
   'too-big': 'These boards are too big to save. Remove a widget or a board.',
@@ -83,7 +84,7 @@ const nothing = () => {}
 function Preview({ widget }) {
   const live = useContext(WorkspaceContext), board = useScreenerBoard()
   const quiet = useMemo(() => withValues(live, { setGroupSym: nothing }), [live])
-  const ofBoard = useMemo(() => ({ ...board, bus: readOnlyBus(board.bus), visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
+  const ofBoard = useMemo(() => ({ ...board, bus: readOnlyBus(board.bus), places: { get: id => board.places.get(id), set: nothing }, visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
   return (
     <WorkspaceContext.Provider value={quiet}>
       <ScreenerBoardContext.Provider value={ofBoard}>
@@ -133,13 +134,19 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   // ── what the widgets share ──
   const [bus] = useState(createScreenBus)
   const [ask] = useState(() => createScanBatcher())
+  const [places] = useState(() => new Map()) // list -> the stock it stands on, for when it is drawn again
   useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts) }, [bus, board.widgets])
+  const [note, setNote] = useState(null)
   const [arrival, setArrival] = useState(() => readArrival())
   const wait = arrival?.wait
   useEffect(() => {
     if (!wait) return undefined
     let here = true
-    wait().catch(() => null).then(got => { if (here) setArrival(got) })
+    wait().catch(() => null).then(got => {
+      if (!here) return
+      setArrival(got)
+      if (!got) { clearArrivalFromAddress(); setNote(LINK_GONE) }
+    })
     return () => { here = false }
   }, [wait])
   const mainList = arrangementOf(board.widgets).lists[0] || null
@@ -149,12 +156,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const colorInUse = () => bus.get(bus.main())?.color
   const newResults = (color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } })
   const shared = useActs({
-    visitFor: id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null),
     onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
     addResults: (color, opts = null) => put(RESULTS, newResults(color, opts)),
   })
-  // `arrival` is in the value on purpose: a widget waiting for a shared screen draws when it is here.
-  const ofBoard = useMemo(() => ({ bus, ask, arrival, ...shared }), [bus, ask, arrival, shared])
+  // Read while a widget draws, so it is this render's answer and never the one before (the others are called later).
+  const visitFor = useCallback(id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null), [arrival, mainList])
+  const ofBoard = useMemo(() => ({ bus, ask, places, visitFor, ...shared }), [bus, ask, places, visitFor, shared])
   const pickBoard = useCallback(id => { setArrival(a => (a ? null : a)); clearArrivalFromAddress(); api.pickBoard(id) }, [api])
   const openScreen = (spec, item) => {
     const list = bus.get(bus.main())
@@ -214,7 +221,6 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
   const [pending, setPending] = useState(null) // { board, type, extra, place, mutations }
-  const [note, setNote] = useState(null)
   const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
   const fits = type => board.widgets.length < MAX_WIDGETS && !!roomFor(board.widgets, type, TYPES)
   // A list just added is the list in use: its first stock goes on the chart, and the next sentence is about it.
@@ -278,8 +284,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
                   ]} />
-                  <span className={styles.tbSpacer}>{(save === 'failed' || UNSAVED[save] || refusal || note) && (
-                    <span className={css.said} role="status">
+                  <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note) && (
+                    <span className={`${styles.tbStateSeat} ${css.said}`} role="status">
                       {save === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={api.saveNow}>Couldn’t save — retry</button> : UNSAVED[save] || refusal || note}
                     </span>
                   )}</span>

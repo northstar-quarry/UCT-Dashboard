@@ -39,12 +39,11 @@ export function createScanBatcher({ one = askScan, many = askTogether, max = BAT
     waiting = new Map()
     for (let i = 0; i < groups.length; i += max) send(groups.slice(i, i + max))
   }
-  return function ask(spec) {
-    return new Promise((resolve, reject) => {
-      if (!waiting.size) setTimeout(flush, 0)
-      const key = JSON.stringify(spec)
-      if (!waiting.has(key)) waiting.set(key, { spec, asks: [] })
-      waiting.get(key).asks.push({ resolve, reject })
-    })
-  }
+  const ask = spec => new Promise((resolve, reject) => {
+    if (!waiting.size) setTimeout(flush, 0)
+    const key = JSON.stringify(spec)
+    if (!waiting.has(key)) waiting.set(key, { spec, asks: [] })
+    waiting.get(key).asks.push({ resolve, reject })
+  })
+  return Object.assign(ask, { kept: new Map() }) // the last answers, for every list that asks here (useScreenerScan)
 }

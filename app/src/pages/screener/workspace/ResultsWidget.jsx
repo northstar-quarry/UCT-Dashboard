@@ -62,7 +62,7 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
 }
 
 function OpenScreen({ id, color, opts, setOpts }) {
-  const { bus, ask, visitFor, onKept } = useScreenerBoard()
+  const { bus, ask, places, visitFor, onKept } = useScreenerBoard()
   const [home] = useState(() => createWidgetHome({ opts, ask, visit: visitFor?.(id) || null, keep: next => { setOpts(next); onKept?.(id) } }))
   const lead = useBus(bus, b => b.lead(color) === id)
   const drives = useBus(bus, b => b.drives(id))
@@ -86,11 +86,19 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
   const announced = useRef(null)
   const ticker = selected?.ticker || null
+  // Drawn again (another board, a window of its own, its settings), the list goes back to the stock it stood on.
+  const stood = useRef(places?.get(id))
   useEffect(() => {
-    if (!lead || !ticker || pending || announced.current === rowsKey) return
+    if (!ticker || pending) return
+    const was = stood.current
+    stood.current = null
+    const i = was ? listRows.findIndex(r => r.ticker === was) : -1
+    if (i > 0) { following.current = true; sel.select(i); following.current = false }
+    else places?.set(id, ticker)
+    if (!lead || announced.current === rowsKey) return
     announced.current = rowsKey
-    setGroupSym(color, ticker)
-  }, [lead, ticker, pending, rowsKey, color, setGroupSym])
+    setGroupSym(color, i > 0 ? was : ticker)
+  }, [lead, ticker, pending, rowsKey, color, setGroupSym]) // eslint-disable-line react-hooks/exhaustive-deps -- `listRows` and `sel` are the ones of this answer
   // The colour moved to a stock this list holds (typed on the chart, picked in another list): it is
   // selected here too. Only when the colour moves, so a refresh never pulls the selection about.
   useEffect(() => {
