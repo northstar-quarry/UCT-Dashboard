@@ -29,9 +29,9 @@ vi.unstubAllGlobals()
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
 const DAY = 86400
-const NOW = Date.UTC(2026, 11, 22, 23, 48)                    // Mon 2026-12-22 18:48 ET, after the close
+const NOW = Date.UTC(2026, 11, 23, 0, 5)                      // Mon 2026-12-22 19:05 ET, after the close
 const FRI = Date.UTC(2026, 11, 25) / 1000                     // the label of the week in progress
-const THROUGH = Date.UTC(2026, 11, 22, 23, 48) / 1000         // the device copy: complete through now
+const THROUGH = Date.UTC(2026, 11, 23) / 1000                 // the device copy: the seed's own stamp, the whole day
 const BUILT = Date.UTC(2026, 11, 22, 7, 54)                   // the device's pack: built 12-22 07:54Z
 const DEV_REV = 1797919717806                                 // the server's W history_rev the build read
 const SAVED_REV = 1798292367422                               // a saved copy's, epoch-summed: reads "newer"
@@ -50,9 +50,9 @@ function hitOf(tf, { built = BUILT } = {}) {
     wholeFrom: rows[0].t, historyRev: DEV_REV, ...(built == null ? null : { builtAt: built }) }
 }
 const recordOf = (K, tf, savedAt, n = 30) => ({ bars: rowsOf(tf, oldV, n), savedAt, meta: { v: 1, key: K, cacheKey: 'k', historyRev: SAVED_REV, seriesRev: SAVED_REV } })
-/** The volume of the disputed week as the entry holds it (a closed row, or the forming bar). */
-const weekV = (s) => {
-  const t = FRI - (29 - WEEK) * 7 * DAY
+/** The volume of the disputed week (day, for D) as the entry holds it (a closed row, or the forming bar). */
+const weekV = (s, tf = 'W') => {
+  const t = rowsOf(tf, goodV)[WEEK].t
   const b = [...(s?.bars || []), ...(s?.developing ? [s.developing] : [])].find((x) => x.t === t)
   return b ? b.v : null
 }
@@ -68,7 +68,7 @@ function memAfterDevice({ tf = 'W', savedAt, built = BUILT } = {}) {
   const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
   persist.hydrateMem(K)
   const s0 = registry.peek(K)
-  expect([s0?.source, weekV(s0)], 'NON-VACUITY: the device copy first, the server\'s week').toEqual(['device', GOOD_V])
+  expect([s0?.source, weekV(s0, tf)], 'NON-VACUITY: the device copy first, the server\'s week').toEqual(['device', GOOD_V])
   record = recordOf(K, tf, savedAt)
   persist.hydrateMem(K)
   return { s: registry.peek(K), persist, K }
@@ -159,6 +159,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     expect(weekV(memAfterDevice({ savedAt: BEFORE, built: null }).s), 'no build time').toBe(OLD_V)
     expect((await idbAfterDevice({ savedAt: BEFORE, built: null })).seen, 'idb, no build time').toEqual([GOOD_V, OLD_V, OLD_V])
     expect(await deviceAfterSaved({ savedAt: BEFORE, built: null }), 'device after it, no build time').toEqual({ source: 'mem', v: OLD_V, same: true })
+    expect(await deviceAfterSaved({ savedAt: null }), 'device after it, no save time').toEqual({ source: 'mem', v: OLD_V, same: true })
   })
   it('N3 a daily key: the same answer with and without a build time', () => {
     const a = memAfterDevice({ tf: 'D', savedAt: BEFORE }).s
