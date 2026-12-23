@@ -5892,6 +5892,54 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     typingColour = true
     try { return isColourTy(exprType(node, scope)) } catch { return false } finally { typingColour = false }
   }
+  /** ⭐⭐ v1-v3: `c = na`, and every value the script gives it afterwards is a colour (`c := up ? lime : red`, `c := na(c[1]) ? white :
+   *  c[1]`): a colour. Those versions type the name by what it is given; v4 asks for the word. One value that is none, or a second
+   *  declaration (a function's own name included), and it is not shown to be one. */
+  let naBorn = null
+  const naBornGiven = () => {
+    if (naBorn) return naBorn
+    naBorn = new Map()
+    if (atObjectDoor || (pineVersion !== null && pineVersion > 3)) return naBorn
+    const born = new Map()
+    const given = new Map()
+    const walk = (list, inFn) => {
+      for (const st of list || []) {
+        const t = st.header || []
+        const arrow = findTop(t, (x) => isPunct(x, '=>'))
+        if (arrow > 0) for (const x of t.slice(0, arrow)) if (x.kind === 'ident') born.set(String(x.value), 2)
+        const at = arrow > 0 ? -1 : findTop(t, (x) => isPunct(x, '=') || isPunct(x, ':=') || isCompoundTok(x))
+        if (at > 0 && t[at - 1].kind === 'ident') {
+          const name = String(t[at - 1].value)
+          const rhs = t.slice(at + 1)
+          if (isPunct(t[at], ':=')) given.set(name, [...(given.get(name) || []), rhs])
+          else born.set(name, !born.has(name) && !inFn && at === 1 && isPunct(t[at], '=') && rhs.length === 1 && rhs[0].value === 'na' ? 1 : 2)
+        }
+        walk(st.sub, inFn || arrow > 0)
+      }
+    }
+    walk(stmts, false)
+    for (const [name, times] of born) if (times === 1 && given.has(name)) naBorn.set(name, given.get(name))
+    return naBorn
+  }
+  const naBornAsked = new Map()
+  const naBornColour = (name, scope) => {
+    if (naBornAsked.has(name)) return naBornAsked.get(name)
+    const given = naBornGiven().get(name)
+    if (!given) return false
+    const colourful = () => given.map((t) => {
+      let n = null
+      try { n = parseWholeExpression(t) } catch { return 'other' }
+      return isBuiltinNa(n, scope) ? 'na' : holdsColour(n, scope) ? 'colour' : 'other'
+    })
+    naBornAsked.set(name, false) // (a read of the name itself says nothing …)
+    let is = colourful().includes('colour')
+    if (is) {
+      naBornAsked.set(name, true) // (… and is one beside a value that is)
+      is = !colourful().includes('other')
+    }
+    naBornAsked.set(name, is)
+    return is
+  }
   const holdsColour = (node, scope) => (!!node && typeof node === 'object') && (holdsColourBy(node, scope) || typedColour(node, scope))
   const holdsColourBy = (node, scope) => {
     if (!node || typeof node !== 'object') return false
@@ -5904,7 +5952,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (THEME_NAMES.includes(node.name) && lookupReadable(node.name, scope) === null && !env.has(node.name)) return true
       const slot = lookupReadable(node.name, scope)
       // ⭐ WS-E — a name TYPED `color` is one, even when it was declared `na`.
-      if (slot !== null) return isColourTy(slotTy(slot)) || colourTypedNames.has(node.name)
+      if (slot !== null) return isColourTy(slotTy(slot)) || colourTypedNames.has(node.name) || naBornColour(node.name, scope)
       const bound = env.get(node.name)
       // ⛔ TC — A NAME ALREADY BEING READ IS NOT READ AGAIN. Since a history read is followed
       // (`c[1]` is a colour when `c` is), a v1-v3 self-declaration (`y = na(y[1]) ? 7.0 : …`)
@@ -7381,7 +7429,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const bindSlotTy = (slot, value, scope, toks, eq) => {
     const written = declaredTyAt(toks, eq)
     // ⭐ ENGINE 135 — `string s = na` is a text before anything is put in it (`hist-check-48` p1)
-    setSlotTy(slot, bindingTy(written, receiverInitTy(value, scope)) || (!atObjectDoor && written && written.kind === 'text' ? written : null))
+    setSlotTy(slot, bindingTy(written, receiverInitTy(value, scope)) || (!atObjectDoor && written && (written.kind === 'text' || written.kind === 'colour') ? written : null))
   }
 
   // ── ⭐⭐ W6-T3b — `exprType`: THE STATIC TYPE OF AN EXPRESSION ─────────────────
@@ -18596,8 +18644,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               if (ty && isCollectionTy(ty)) setSlotTy(slotsOut[k], plainTy(ty))
             })
           }
-          // ⭐⭐ THE COLOURS UNIT — and a value the function hands back as a colour is one under its new name
-          const paints = functions[lowered.fn] ? functions[lowered.fn].paints : null
+        }
+        // ⭐⭐ THE COLOURS UNIT — and a value a function (or a request for one, or for a bracket list) hands back as a colour is one
+        // under its new name
+        if (!atObjectDoor && lowered) {
+          const paints = lowered.kind === EXPR.CALL ? (functions[lowered.fn] || {}).paints
+            : lowered.kind === EXPR.REQUEST ? paintsHandedOn(sourceArgOf(rhs.args, 2), scope) : null
           if (paints && paints.length === slotsOut.length) {
             paints.forEach((p, k) => { if (p === 'colour' && !slotTy(slotsOut[k])) setSlotTy(slotsOut[k], makeTy('colour')) })
           }
@@ -20063,7 +20115,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  request's value (a request re-lowers its helpers per symbol, `carriesColumn`).
    *
    *  @returns the specialised function's index, or `null` = the held refusal stands */
-  const simpleSpecialisation = (node, scope, held, asked = false) => {
+  const simpleSpecialisation = (node, scope, held, asked = false, colourful = null) => {
     // ⭐ (2026-12-21) `asked`: `holdsColour` ASKING whether this call's copy returns a colour (`colourSpecialisedColour`).
     // The copy is compiled and shared by key exactly as for a call; what the question leaves alone is the count of
     // CALLS served and the refusal named for a call, because the call itself is still to come where the question stands.
@@ -20196,8 +20248,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         series.add(culprit)
       }
     }
+    // ⭐ (the colours unit) — a copy that meets a colour in an untyped parameter this call hands one is made again with it typed
+    let colours = colourful
     for (let round = 0; ; round += 1) {
-      const rec = compileSpecialisation(node, def, consts, series, checked)
+      const rec = compileSpecialisation(node, def, consts, series, checked, colours)
+      if (rec.error && !colours && !atObjectDoor && rec.error.guard === 'runtime:colour') {
+        const got = colourParamsAt(node, scope, def, params)
+        if (got.size) { colours = got; continue }
+      }
       if (!rec.error) {
         if (asked) return rec.index
         diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
@@ -20282,10 +20340,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐ C35 / A1 / A4 — the copy of `def` for this call site's fixed parameters (`consts`), the ones
    *  it passes per bar to an offset (`series`) and to a branch's test (`checked`), compiled once per
    *  distinct triple. `{index, error?}`. */
-  const compileSpecialisation = (node, def, consts, series, checked = new Set()) => {
+  const compileSpecialisation = (node, def, consts, series, checked = new Set(), colours = null) => {
     const key = `${node.name}|${JSON.stringify([...consts].sort((x, y) => (x[0] < y[0] ? -1 : 1)))}`
       + (series.size ? `|series:${[...series].sort().join(',')}` : '')
       + (checked.size ? `|checked:${[...checked].sort().join(',')}` : '')
+      + (colours ? `|colour:${[...colours].sort().join(',')}` : '')
       + (perRunNext ? '|per run' : '')
     let rec = specialisations.get(key)
     if (!rec) {
@@ -20300,7 +20359,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       inRequestValue = false
       try {
         defineFunction(def.st, def.toks, def.arrow, {
-          consts, ...(series.size ? { series } : {}), ...(checked.size ? { checked } : {}), ...(perRunNext ? { perRun: true } : {}),
+          consts, ...(series.size ? { series } : {}), ...(checked.size ? { checked } : {}), ...(colours ? { colourParams: colours } : {}), ...(perRunNext ? { perRun: true } : {}),
         })
       } catch (err) {
         rec.error = err
@@ -20580,16 +20639,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  ⛔ Only a definition the shared frame refused at `runtime:colour`, only where an untyped parameter receives a colour here, and
    *  never inside a request's value or at the object door. A copy that refuses again keeps that
    *  refusal (thrown). `null` = the held refusal stands. */
-  const colourSpecialisation = (node, scope, held) => {
+  const colourParamsAt = (node, scope, def, params) => {
+    const typed = paramTypeHeads(def.toks, def.arrow)
+    const given = node.args || []
+    return new Set(params.filter((p, i) => !typed.has(p) && !!given[i] && holdsColour(argNode(given[i]), scope)))
+  }
+  const colourSpecialisation = (node, scope, held, asked = false) => {
     if (atObjectDoor || inRequestValue || !held || held.guard !== 'runtime:colour') return null
     const def = deferredFnDefs.get(node.name)
     const params = fnParamNamesByName.get(node.name)
     if (!def || !Array.isArray(params)) return null
     const given = node.args || []
     if (given.some((a) => a && a.name) || given.length !== params.length) return null
-    const typed = paramTypeHeads(def.toks, def.arrow)
-    const colourParams = new Set()
-    params.forEach((p, i) => { if (!typed.has(p) && holdsColour(argNode(given[i]), scope)) colourParams.add(p) })
+    const colourParams = colourParamsAt(node, scope, def, params)
     if (!colourParams.size) return null
     const key = `${node.name}|colour:${[...colourParams].sort().join(',')}${perRunNext ? '|per run' : ''}`
     let rec = specialisations.get(key)
@@ -20622,6 +20684,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         stmtHoistSink = saved.stmtHoistSink
         loopDepth = saved.loopDepth
       }
+    }
+    if (rec.error && typeof rec.error.frameName === 'string') {
+      // a parameter sizes a window in the copy too: the same call settles both
+      const both = simpleSpecialisation(node, scope, rec.error, asked, colourParams)
+      if (both !== null) return both
     }
     if (rec.error) throw rec.error
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
