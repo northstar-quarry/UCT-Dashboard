@@ -703,7 +703,23 @@
  *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-check-1/2/3-rddt-1d`, every plot
  *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
  *  runtime/__tests__/collectionResults.test.js. */
-export const SCRIPT_ENGINE_VERSION = 132
+/** 133 = (test/generated-script-parity; 131 is held by other open work) WRONG NUMBERS FOUND BY GENERATED SCRIPTS. What a saved
+ *  document reads differently: (1) a `var` written whole on every bar (`var x = 0.0`, `x := close`) is that expression, not a
+ *  recurrence: it was blank on the chart's first bar; (2) a v6 `and` / `or` / `not` reads a crossing's warm-up as `false`, as v4 and
+ *  v5 do; (3) in v6, `x[k]` of a NUMBER that only holds 1 and 0 is `na` before the chart begins, and of a `bool` input `false`
+ *  (Q-BH0's rule is for a `bool`, and an input is one);
+ *  (4) the per-bar lane runs `ta.*` inside `request.security(<own symbol and timeframe>, …)` on every bar, also when the name is
+ *  read inside an `if`; (5) it withholds by name what depends on the newest bar of a v3 / v4 `security(…, "W")`, as for v5.
+ *  (6) a `ta.*` call written in a drawing's own price or text, in an `if` that runs only on some bars, is not drawn at the
+ *  every-bar number (capture `atr-trend-bands-misu-rddt-1d-2026-11-15`: five labels at `na`); the per-bar run makes that drawing.
+ *  (7) the per-bar lane keeps one block of state per call PATH: `h() => g()` called twice is two of `g`'s `var`s, not one
+ *  stepped twice (`separateCallPaths`); (8) `ta.change(x)` above a later `x := …` compares what it was handed.
+ *  (9) an `na` condition skips the block a plot's `ta.*` call stands in, from the listing (`armGuardOf`'s rule, for a block).
+ *  With no new document: `ta.rsi` / `ta.macd` hold over a gap in their source (both lanes and the server), a state's history
+ *  before the first bar is `na` (`interpret.js::listingPass`), `ta.dev` / `ta.cci` keep the window they were handed
+ *  (`vm.js`).
+ *  Rails: engine/__tests__/generatedParity/generatedPine.test.js (every shrunk case), tests/test_generated_script_parity.py. */
+export const SCRIPT_ENGINE_VERSION = 133
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

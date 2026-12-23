@@ -234,6 +234,20 @@ export function taintCfg(program) {
     siteMemo[s] = frozenSets(out)
     return siteMemo[s]
   }
-  const siteWrites = Object.freeze(sites.map((_, s) => siteWritesOf(s)))
+  // ⭐ ENGINE 133 — a call written in a body that is called from several places runs with one block of state per path (`nested`).
+  // A region names the WRITTEN call, so its summary is what every path of it can write: more than one run writes, never less.
+  const paths = new Map()
+  sites.forEach((c) => { for (const [w, i] of Object.entries((c && c.nested) || {})) paths.set(Number(w), [...(paths.get(Number(w)) || []), i]) })
+  const pathsOf = (s, seen = new Set()) => { if (!seen.has(s)) { seen.add(s); for (const i of paths.get(s) || []) pathsOf(i, seen) } return seen }
+  const siteWrites = Object.freeze(sites.map((_, s) => {
+    const all = [...pathsOf(s)]
+    // what a path's own nested calls write is theirs too
+    const own = (i, seen = new Set()) => { if (!seen.has(i)) { seen.add(i); for (const j of Object.values((sites[i] && sites[i].nested) || {})) own(j, seen) } return seen }
+    const reach = new Set(all.flatMap((i) => [...own(i)]))
+    if (reach.size === 1) return siteWritesOf(s)
+    const out = emptySets()
+    for (const i of reach) { const w = siteWritesOf(i); for (const kind of Object.keys(out)) for (const x of w[kind]) out[kind].add(x) }
+    return frozenSets(out)
+  }))
   return Object.freeze({ branches, siteWrites, regions: Object.freeze(regionPcs) })
 }

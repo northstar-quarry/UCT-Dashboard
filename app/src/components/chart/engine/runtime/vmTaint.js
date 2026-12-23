@@ -121,7 +121,6 @@ export function executeTainted(program, ctx, limits, opts) {
   const runBars = broker && ctx.confirmed === false ? Math.max(0, ctx.bars - 1) : ctx.bars
 
   const winPlan = program.windows || []
-  const winBuf = winPlan.map((w) => new Float64Array(w.span))
   const carPlan = program.carried || []
   const carSpec = carPlan.map((c) => {
     const spec = CARRIED_PINE[c.fn]
@@ -163,7 +162,7 @@ export function executeTainted(program, ctx, limits, opts) {
   const winNa = winPlan.map((w) => FINITE_WINDOW[w.fn].na)
   const winObs = winPlan.map((w) => (FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
     : FINITE_WINDOW[w.fn].na === 'finite' ? new Float64Array(FINITE_WINDOW[w.fn].arg === true ? 2 * w.span : w.span)
-      : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
+      : new Float64Array(w.span).fill(NaN)))   // `ffill`, `propagate`
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
   const winReduce = winPlan.map((w) => {
@@ -180,6 +179,7 @@ export function executeTainted(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
+  const frNested = new Array(depthLimit + 1).fill(null)
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
@@ -213,7 +213,7 @@ export function executeTainted(program, ctx, limits, opts) {
 
   const instrCap = budget.limits.INSTRUCTIONS_PER_BAR
   let winCells = 0
-  for (let i = 0; i < winBuf.length; i += 1) winCells += winBuf[i].length
+  for (let i = 0; i < winPlan.length; i += 1) winCells += winPlan[i].span
   const staticBytes = 8 * (nOut * ctx.bars + iterSpecs.length * ITER_SLOTS + histTotal + winCells
     + carCells + car2Cells + locals.length + persist.length + stack.length)
   let requestBytes = 0
@@ -396,6 +396,7 @@ export function executeTainted(program, ctx, limits, opts) {
     let carriedBase = 0
     let carried2Base = 0
     let windowBase = 0
+    let nested = null
     for (;;) {
       const base = pc * 3
       const op = code[base]
@@ -555,7 +556,7 @@ export function executeTainted(program, ctx, limits, opts) {
         case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: { const _f = program.functions[a]; const _nb = localsTop; for (let _k = 0; _k < _f.params; _k += 1) tl[_nb + _k] = ts[sp - _f.params + _k]; tl.fill(0, _nb + _f.params, _nb + _f.frameSize) } {
           const fn = program.functions[a]
-          const site = program.callSites[b]
+          const site = program.callSites[nested !== null && nested[b] !== undefined ? nested[b] : b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
           if (++cCall > capCall) { bc.CALL_COUNT = cCall - 1; budget.charge('CALL_COUNT', 1) }
           const newBase = localsTop
@@ -578,6 +579,8 @@ export function executeTainted(program, ctx, limits, opts) {
           carried2Base = site.carried2Base || 0
           frWindowBase[depth - 1] = windowBase
           windowBase = site.windowBase
+          frNested[depth - 1] = nested
+          nested = site.nested || null
           pc = fn.entry
           break
         }
@@ -779,20 +782,12 @@ export function executeTainted(program, ctx, limits, opts) {
             break
           }
 
+          const own = winObs[wi]
+          own.copyWithin(0, 1)
+          own[w.span - 1] = live
           if (committed < span - 1) { stack[sp++] = NaN; break }
-          const buf = winBuf[wi]
-          buf[span - 1] = live
-          if (span > 1) {
-            const hi = historyBase + w.historySlot
-            const plan = histPlan[hi]
-            const off = histOffset[hi]
-            const depth = plan.depth
-            for (let k = 1; k < span; k += 1) {
-              buf[span - 1 - k] = hist[off + ((committed - k) % depth)]
-            }
-          }
           if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
-          stack[sp++] = winReduce[wi](buf, 0, span - 1)
+          stack[sp++] = winReduce[wi](own, w.span - span, w.span - 1)
           break
         }
                 case 74 /* OP.CARRIED */: ts[sp - 1] = 2; {
@@ -831,6 +826,7 @@ export function executeTainted(program, ctx, limits, opts) {
           carriedBase = frCarriedBase[depth]
           carried2Base = frCarried2Base[depth]
           windowBase = frWindowBase[depth]
+          nested = frNested[depth]
           break
         }
         case 40 /* OP.EMIT */: outT[a][bar] = rTop > 0 ? 2 : ((ts[sp - 1] === 0 ? 0 : 2)); {

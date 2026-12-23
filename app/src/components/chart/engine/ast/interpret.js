@@ -1142,6 +1142,7 @@ export const MAX_SELF_LAG = 4
 //   (first argument)       a guarded history read (`na`, which `nz` replaces)
 //   any lag `self[k]`      unknown on the bars where it reaches before bar 0 —
 //                          `na` for a `var`, the seed for `nz(x[k], s)`
+//                          (`na`, known, where bar 0 is known to run the update)
 //
 // plus the SELF-REFERENCE form (`x = na(x[1]) ? S : U`), whose bar-0 value is the
 // seed itself with no update run. Every candidate trajectory is carried forward;
@@ -1587,12 +1588,17 @@ const listingKey = (v) => {
 
 /** The listing pass. Returns the column, or `null` when it is not taken (over
  *  the step ceiling), in which case the caller runs the bounded window. */
-function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false }) {
+function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false, unpinned = true }) {
   const s0 = seed[0]
   // A guarded read has two candidates only when the seed is a number; with an
   // `na` seed both readings are `na`.
   const twoWay = !ambiguousSeed && !Number.isNaN(s0)
-  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(LISTING_UNKNOWN)
+  // ⭐⭐ ENGINE 133 — WHERE BAR 0 RUNS THE UPDATE (`reading === 'update'`), WHAT CAME BEFORE IT IS PINE'S `na`, ON EVERY BAR
+  // THAT REACHES IT: bar 0's own start below already reads it so, and bar 1's `x[2]`, bar 2's `x[3]` are the same read.
+  // ⚰️ Kept unknown from bar 1 on, a second lag left a hole that never closed: `x = c`, `if x[2]` … `else x := c` is
+  // `accum(0/0, self[1] ? c : c)`, bar 1 was unknown, so bar 3 was, so bar 5, and `x ? 1 : 0` drew 1, 0, 1, 0 over a value
+  // that is true on every bar. Found by the generated-script hunt (`__tests__/generatedParity`), the two engines disagreeing.
+  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(reading === 'update' && !ambiguousSeed ? NaN : LISTING_UNKNOWN)
 
   // Bar 0, first reading: every read is the seed (or unknown, for the marked
   // seed and for a lag that reaches before bar 0); a guarded one is counted so
@@ -1611,7 +1617,11 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
       // needs no start of its own: its arms are literals or the held value, so
       // the two candidates differ only on a bar where an arm FIRES — and there
       // the switched window answers the literal whatever the state was.
-      : [s0, stepT(0, beforeBar0(), firstRead)]
+      // ⭐⭐ ENGINE 133 — `s0` ALONE IS THE SELF-REFERENCE SPELLING'S BAR 0 (`x = na(x[1]) ? S : U`), WHICH ONLY v1 / v2
+      // COMPILE: since engine 49 every v3+ declaration that reads its own history refuses by name, so from a pinned version
+      // on, a seed no mark spells was written by `var x = S` + `x := U`, whose bar 0 runs `U`. ⚰️ Both were kept, and bar 0
+      // was blank wherever `S` is not what `U` gives (`var x = 1.0`, `if show` / `x := close`).
+      : [...(unpinned ? [s0] : []), stepT(0, beforeBar0(), firstRead)]
   if (!reading && twoWay && guardedReads > 0) {
     if (guardedReads > LISTING_MAX_GUARDED_READS) {
       starts.push(stepT(0, beforeBar0(), (lag, guarded) => (lag > 0 || guarded ? LISTING_UNKNOWN : s0)))
@@ -4528,8 +4538,27 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 /** ⭐ RMA-SEED — Pine's `ta.rsi` seeds its two averages as `ta.rma` does (`rmaSeedMean`); `FN.rsi`, the
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
+/** ⭐⭐ ENGINE 133 — PINE'S MACD LINE OVER A SOURCE WITH A GAP: `ta.ema(src, fast) - ta.ema(src, slow)`, each holding across
+ *  the `na` as TradingView's does, so the bars before the gap keep their answers (see `FN_PINE.rsi`). With no gap after its
+ *  first value a source is computed exactly as before, by the chart's own `computeMACD`. */
+function pineMacd(s, fast, slow) {
+  let i = 0
+  while (i < s.length && !Number.isFinite(s[i])) i += 1
+  if (fast > slow || i >= finiteTailStart([s], s.length)) return FN.macd(s, fast, slow)
+  const a = FN.ema(s, fast)
+  const b = FN.ema(s, slow)
+  const out = nan(s.length)
+  for (let k = 0; k < s.length; k += 1) out[k] = a[k] - b[k]
+  return out
+}
 export const FN_PINE = Object.freeze({
-  rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
+  // ⭐⭐ ENGINE 133 — AND IT HOLDS ACROSS A HOLE IN ITS SOURCE (owner decision C's `bindHeld`, which only semantics 2 had).
+  // ⚰️ `bindShipped` starts at the last run without an `na`, so `ta.rsi` of a series with one gap (a bar with no volume,
+  // `close > open ? close : na`) was blank on every bar BEFORE the gap: a later bar erased the answers of closed ones.
+  // `ta.rsi` is two `ta.rma`s, and TradingView's holds (`smoothStepOf`, captured 2026-09-08). A source with no gap, or only
+  // a warm-up at its left edge, answers the same numbers as before. Found by the generated-script hunt.
+  rsi: (s, n) => bindHeld(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
+  macd: pineMacd,
   rising: carriedFn('rising', CARRIED_PINE),
   falling: carriedFn('falling', CARRIED_PINE),
   percentrank: (series, n) => {
@@ -12595,6 +12624,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⭐⭐ W34-I4b — the caller states the script's version leaves bar 0's
         // history unpinned (`listingSeedIsUnpinned`); never inferred here.
         ...(opts.listingSeedUnpinned === true ? { zeroBeforeListing: true } : {}),
+        // (only a document that says it is v3+ is one: `astColumns.js::listingOptsFor`)
+        unpinned: opts.listingSeedPinned !== true,
       })
       if (listed) return listed
     }

@@ -1,0 +1,38 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The generated-script hunt can find something: an operator, a history offset and a branch's state, broken one at a time, each turn the fast test red (test/generated-script-parity).",
+ "mutants": [
+  {
+   "id": "GSP-1",
+   "mutant": "an operator: the formula engine multiplies as it adds",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  '*': (a, b) => a * b,\n",
+   "to": "  '*': (a, b) => a + b,\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
+  },
+  {
+   "id": "GSP-2",
+   "mutant": "a history offset: the bar-by-bar engine reads a changing or committed `x[k]` one bar too far back",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "          if (b > committed) { stack[sp++] = NaN; break }\n",
+   "to": "          if (b >= committed) { stack[sp++] = NaN; break }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
+  },
+  {
+   "id": "GSP-4",
+   "mutant": "a branch's state: an average read inside an `if` steps only on the bars the block runs",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!holdsPineTwin(value) && !ownRequestOfACall(value)) || drawnByHost()",
+   "to": "!holdsPineTwin(value)) || drawnByHost()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
+  },
+  {
+   "id": "GSP-5",
+   "mutant": "a function's state: a helper's helper shares one block between the callers of its caller",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "nested !== null && nested[b] !== undefined ? nested[b] : b]",
+   "to": "b]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
+  }
+ ]
+}

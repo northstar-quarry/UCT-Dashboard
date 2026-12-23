@@ -1921,6 +1921,67 @@ function buildRuntimeIrLinked(source, opts, holder) {
   }
 }
 
+/** ⭐⭐⭐ ENGINE 133 — ONE BLOCK OF STATE PER CALL PATH, NOT PER WRITTEN CALL.
+ *
+ *  `count() =>` (a `var` counter) called once inside `twice() => count()`, and `twice` called on two lines, is two counters in
+ *  Pine: every call of a function starts its own scope, with what that scope calls inside it (the reference, "User-defined
+ *  functions": each written call has its own instance, with its own history).
+ *  ⚰️ `callSites` held one site for the ONE `count()` written in `twice`'s body, so both calls of `twice` stepped the same
+ *  counter: 2, 4, 6 and 3, 5, 7 where each is 2, 3, 4. A trailing stop, a running average or a `ta.*` state inside a helper of a
+ *  helper was wrong whenever the outer one was called twice. Found by the generated-script hunt.
+ *
+ *  So a site reached by a second path gets a new entry (`callSites` past the written ones: allocated, committed and checked as
+ *  any site), and the caller's entry says which one its body runs: `nested: { [written site]: this path's site }`, read by the
+ *  VM's CALL. A program with no such path keeps its bytes. ⛔ Only bodies that hold state somewhere are followed: a pure helper
+ *  has nothing to share. */
+const MAX_CALL_PATHS = 4096
+function separateCallPaths(callSites, functions, roots) {
+  const sitesIn = (root) => {
+    const out = []
+    const seen = new Set()
+    const walk = (x) => {
+      if (!x || typeof x !== 'object' || seen.has(x)) return
+      seen.add(x)
+      if (x.kind === EXPR.CALL && Number.isInteger(x.site)) out.push(x.site)
+      for (const v of Array.isArray(x) ? x : Object.values(x)) walk(v)
+    }
+    walk(root)
+    return [...new Set(out)].sort((a, b) => a - b)
+  }
+  const inBody = functions.map((f) => sitesIn([f.body, f.result]))
+  const memo = new Map()
+  const holdsState = (f, path = new Set()) => {
+    if (memo.has(f)) return memo.get(f)
+    if (path.has(f)) return false
+    const fn = functions[f]
+    const has = [fn.historyLocals, fn.windowLocals, fn.carriedLocals, fn.carried2Locals].some((l) => (l || []).length > 0)
+      || fn.persistCount > 0 || inBody[f].some((s) => holdsState(callSites[s].fn, new Set([...path, f])))
+    memo.set(f, has)
+    return has
+  }
+  const taken = new Set()
+  const follow = (site) => {
+    const nested = {}
+    for (const written of inBody[callSites[site].fn]) {
+      if (!holdsState(callSites[written].fn)) continue
+      let mine = written
+      if (taken.has(written)) {
+        if (callSites.length >= MAX_CALL_PATHS) {
+          throw new RuntimeRefusal('runtime:statement', `this script reaches its own functions by more than ${MAX_CALL_PATHS} paths, `
+            + 'and each keeps its own values from bar to bar', callSites[written].at || null)
+        }
+        mine = callSites.length
+        callSites.push({ fn: callSites[written].fn, at: callSites[written].at })
+        nested[written] = mine
+      }
+      taken.add(written)
+      follow(mine)
+    }
+    if (Object.keys(nested).length) callSites[site].nested = nested
+  }
+  for (const site of sitesIn(roots)) if (holdsState(callSites[site].fn)) follow(site)
+}
+
 function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const bars = opts.bars || []
   const inputs = opts.inputs || {}
@@ -5786,6 +5847,30 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** ⭐⭐ ENGINE 133 — IS THIS A REQUEST FOR THE CHART'S OWN BARS AT ITS OWN TIMEFRAME, OVER A CALL? `a = request.security(
+   *  syminfo.tickerid, "", ta.ema(close, 9))` is `ta.ema(close, 9)` (`admitRequest`'s identity), but it is folded where the
+   *  name is READ, and the call then counts as written there.
+   *  ⚰️ `if close > open` / `b := a` stepped the average only on the bars the block ran: another number, drawn with nothing
+   *  said (v3 to v6, the empty timeframe, `timeframe.period`, or the chart's own code). Such a binding is a SLOT, evaluated on every bar where
+   *  it is written, as `holdsPineTwin`'s are. Found by the generated-script hunt (`__tests__/generatedParity`).
+   *  ⛔ Any other request keeps its own context and its own bars, wherever it is read, and stays a macro. */
+  const ownRequestOfACall = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 24) return false
+    const calls = (x, d = 0) => {
+      if (!x || typeof x !== 'object' || d > 24) return false
+      if (x.type === 'call') return true
+      if (x.type === 'name') { const b = env.get(x.name); return !!(b && b.kind === 'expr' && calls(b.node, d + 1)) }
+      return Object.entries(x).some(([k, v]) => k !== 'tok' && v && typeof v === 'object'
+        && (Array.isArray(v) ? v.some((y) => calls(y && y.value !== undefined && y.type === undefined ? y.value : y, d + 1)) : calls(v, d + 1)))
+    }
+    if (node.type === 'call' && (node.name === 'request.security' || node.name === 'security')) {
+      const value = (node.args || []).filter((a) => a && !a.name)[2] || (node.args || []).find((a) => a && a.name === 'expression')
+      return !readsOtherSeriesRequest(node) && calls(value && value.value !== undefined ? value.value : value)
+    }
+    return Object.entries(node).some(([k, v]) => k !== 'tok' && v && typeof v === 'object'
+      && (Array.isArray(v) ? v.some((x) => ownRequestOfACall(x && x.value !== undefined && x.type === undefined ? x.value : x, depth + 1)) : ownRequestOfACall(v, depth + 1)))
+  }
+
   /** ⭐⭐ S1 — does this subtree read the broker (a `strategy.*` value or trade
    *  function), directly or through an immutable binding? Such a subtree is not a
    *  column: the columnar lane refuses the whole namespace. */
@@ -7680,11 +7765,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** ⭐⭐ ENGINE 133 — a v3 / v4 bare `security(…)` that reads another series than the chart's own (or its own at a higher
+   *  timeframe without look-ahead). ⛔ Only where the request's target can be read: one that cannot keeps its refusal. */
+  const bareSecurityOfOtherSeries = (node) => {
+    if (node.name !== 'security' || !(pineVersion === 3 || pineVersion === 4)) return false
+    let t = null
+    try { t = makeResolver().requestTargetOf(node) } catch { t = null }
+    return !!t && readsOtherSeriesRequest(node)
+  }
+
   /** ⭐ RS RATING L5 — does this subtree (a call argument) hold a `request.security` call
    *  anywhere? A generic walk: a hand-listed set of keys fails open on the one nobody named. */
   const callArgReadsRequest = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 64) return false
-    if (node.type === 'call' && node.name === 'request.security') return true
+    // (a v3 / v4 bare `security(…)` is the same request: see `dependsOnTextInput`)
+    if (node.type === 'call' && (node.name === 'request.security'
+      || bareSecurityOfOtherSeries(node))) return true
     // ⭐⭐ (engine 95, coordinator ruling 2026-11-22) — A NAME BOUND TO A REQUEST IS THE REQUEST IT NAMES, inside a
     // call's arguments too: `e = request.security(…)` then `nz(e, -1)` / `na(e)` / `ta.sma(e, 5)`, and the chart's own
     // corporate events (`pine.js::eventAsSecurity`: `e = request.earnings(…)` then `not na(e)`, the corpus anchor idiom).
@@ -7706,6 +7802,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // there from the chart's own bars and keeps that lane: MEASURED on the runtime-served census (834 scripts), following
       // it too moved a script whose identity read the columnar lane folds correctly onto the run's refusal of its
       // `ta.correlation` (a move outside the silent-`na` class).
+      // ⭐⭐ ENGINE 133 — A HIGHER TIMEFRAME OF ITS OWN BARS IS FOLLOWED TOO (`readsOtherSeriesRequest`);
+      // the identity still is not, nor a look-ahead read. The columnar lane leaves that column `na` on the newest bar,
+      // whose period is not complete, and says so beside the column, which a run cannot hear: `if a > close` answered
+      // false there, on the bar a member looks at first. The run's own request marks the bar.
       return readsOtherSeriesRequest(bound.node, depth + 1)
     }
     for (const v of Object.values(node)) {
@@ -7739,7 +7839,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let t = null
       try { t = makeResolver().requestTargetOf(node) } catch { t = null }
       // ⭐ HA-OWN — the chart's own bars TRANSFORMED (`chartType`) are another series too: the columnar lane holds none
-      return !t || t.other !== null || !!t.chartType
+      // ⭐⭐ ENGINE 133 — and so is a higher timeframe read without look-ahead: its newest value is not known until its
+      // period completes, and only the run's request says so. With look-ahead on, the column is known on every finished bar.
+      return !t || t.other !== null || !!t.chartType || (t.code !== null && !t.live)
     }
     if (node.type === 'name') {
       const bound = env.get(node.name)
@@ -7765,6 +7867,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ HA-OWN — and a v3 / v4 bare `security(…)` over a chart-type ticker (`chartType`): the columnar lane holds no
         // such series (its translator refuses the request), so it is the run's, as `request.security` is
         || (node.name === 'security' && chartTypeRequest(node))
+        // ⭐⭐ ENGINE 133 — AND EVERY v3 / v4 BARE `security(…)`, WHICH IS THE REQUEST DOOR'S (REQ-B1, `admitRequest`).
+        // ⚰️ `x = security(syminfo.tickerid, "W", close)` was handed to the columnar lane, whose column is `na` on the
+        // newest bar (its period is not complete), and the run was not told: v5's `request.security` marks that bar and
+        // leaves everything it reaches blank, where v4's `if na(x)` took its branch and `fixnan(x)` kept the period before,
+        // drawn as an answer. Found by the generated-script hunt (`__tests__/generatedParity`): the next bar changed it.
+        // (the identity, `security(tickerid, period, close)`, is computed from the chart's own bars there, exactly: it stays)
+        || bareSecurityOfOtherSeries(node)
         // ⭐⭐ RS RATING L5 — AND A REQUEST INSIDE A CALL'S ARGUMENTS (`nz(request.security(…))`).
         // ⚰️ The walk below never entered a call's `args`, so such a subtree went to the columnar
         // lane, which translated the request into a `sym` / `tf_merge` column and evaluated it
@@ -10467,6 +10576,25 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  main program's otherwise. ONE place, so the three hoist sites cannot drift. */
   const hoistedHistorySlot = (slot, back, at) => (owner !== null
     ? fnHistorySlotFor(owner, slot, back, at) : historySlotFor(slot, back, at))
+  /** Is `name` written by `:=` / `+=` … on this line or a later one, anywhere in the script? */
+  let lastWriteLine = null
+  const writtenBelow = (name, line) => {
+    if (lastWriteLine === null) {
+      lastWriteLine = new Map()
+      const visit = (list) => (list || []).forEach((st) => {
+        const toks = st.header || []
+        toks.forEach((tk, i) => {
+          const nx = toks[i + 1]
+          if (tk && tk.kind === 'ident' && nx && nx.kind === 'punct' && REASSIGN_OPS.has(nx.value)) {
+            lastWriteLine.set(tk.value, Math.max(lastWriteLine.get(tk.value) || 0, tk.line || 0))
+          }
+        })
+        visit(st.sub)
+      })
+      visit(sourceStmts)
+    }
+    return (lastWriteLine.get(name) || 0) >= (line || 0)
+  }
   const hoistCommittedSeries = (srcNode, scope, label) => {
     if (!stmtHoistSink) return null
     // ⛔⛔ W4-T7 AT THE OBJECT DOOR A FRAME KEEPS MASTER'S ANSWER (`runtime:history-expression`).
@@ -12857,6 +12985,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
           }
           if (varSlot === null) throw unaddressedNameRefusal(srcNode.name, `\`${node.name}\``, at)
+          // ⭐⭐ ENGINE 133 — A NAME WRITTEN AGAIN BELOW THIS LINE. Pine hands `ta.change` its argument, so the call's history is
+          // of what it was handed: `d = ta.change(x)` above `x := x + 1` compares two values of `x` AT THAT LINE. ⚰️ `x[1]` is
+          // the value the bar ENDED with, so it answered 0 on every bar. The value at the line gets its own series, as an
+          // expression's does. (`ta.sma`, `ta.highest`, `ta.crossover`, … already read what they were handed.)
+          if (writtenBelow(srcNode.name, at.line)) {
+            // ⛔ In a block there is no line that runs on every bar to keep it on: the read below stays what it was
+            // (`chper := change(chper) > 0 ? chper[1] : chper` under `if barstate.islast`, cppivot-boss, matches its capture).
+            const hoisted = hoistCommittedSeries(srcNode, scope, node.name)
+            if (hoisted) return binary('-', read(hoisted.slot), histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, n, at), n))
+          }
           const prev = owner !== null
             ? histSlot(varSlot, fnHistorySlotFor(owner, varSlot, n, at), n)
             : histSlot(varSlot, historySlotFor(varSlot, n, at), n)
@@ -17451,7 +17589,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           try { return !readsSlot(value, scope) } finally { pastTwinSlots = false }
         }
         if (!mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
-          && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
+          && ((!readsSlot(value, scope) && !holdsPineTwin(value) && !ownRequestOfACall(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
           // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
           const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
@@ -19506,6 +19644,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return fail(e, diagnostics)
   }
 
+  // ⭐⭐ ENGINE 133 — first, every call PATH its own site (below, each site its own block of state)
+  try { separateCallPaths(callSites, functions, [statements, requests]) } catch (e) {
+    if (e instanceof RuntimeRefusal) return fail(e, diagnostics)
+    throw e
+  }
   // ⭐⭐ CALL-SITE PERSISTENT BLOCKS ARE ALLOCATED AFTER THE WALK, because the
   // main program's own persistent count is only final once every statement has
   // been read. Main persists occupy the bottom of the array; each call site then

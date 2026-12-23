@@ -7775,11 +7775,59 @@ let v6BoolHistoryOn = true
 export function __v6BoolHistoryForTests(on) { v6BoolHistoryOn = on !== false }
 /** Is the Q-BH0 rule on (always, outside a test that turned it off)? */
 export const v6BoolHistoryServed = () => v6BoolHistoryOn
-function v6BoolHistory(tree, back, version) {
+function v6BoolHistory(tree, back, version, surelyBool = false) {
   if (!v6BoolHistoryOn) return tree
   if (!(Number(version) >= 6) || !Number.isInteger(back) || back < 1) return tree
-  if (!tree || typeof tree !== 'object' || tree.type === 'num' || !isBoolishTree(tree)) return tree
+  if (!tree || typeof tree !== 'object' || tree.type === 'num' || !(surelyBool || isBoolishTree(tree))) return tree
+  // ⭐ ENGINE 133 — a `var` that is `na` and is never given anything else is no v6 `bool` (a v6 `bool` cannot be `na`)
+  const held = tree.type === 'offset' ? tree.args[0] : tree
+  if (held.type === 'call' && held.name === 'accum' && isStaticNa(held.args[0])
+    && (held.args[1].name === 'self' || isStaticNa(held.args[1]))) return tree
   return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), cNum(0), tree])
+}
+
+const inputBoolDefault = (n) => (n.args || []).some((a, i) => (a.name === 'defval' || (i === 0 && !a.name)) && isPineBoolLiteral(a.value))
+/** ⭐⭐ ENGINE 133 — IS THIS WRITTEN PINE EXPRESSION SURELY A NUMBER? `d = close > open ? 1 : 0` and `var int d = 1` /
+ *  `if c` / `d := 0` hold only 1 and 0, so their TREES look like a `bool`'s (`isBoolishTree`: a tree keeps no `true` / `1`
+ *  difference), and Q-BH0 answered `d[1]` on the first bar with 0: `nz(d[1], 7)` said 0, `na(d[1])` false. A number's
+ *  history before the chart begins is `na`, in v6 as before (the reference: only `bool` lost `na`). So the WRITTEN source is
+ *  asked: a numeral that is not `true` / `false`, arithmetic, and a name or a `?:` that carries one. Found by the
+ *  generated-script hunt. ⛔ Anything else answers `false` here (not known), which keeps Q-BH0's read. */
+const surelyNumber = (n, env, frames) => surelyWritten('number', n, env, frames)
+/** …and is it surely a `bool` INPUT? Its tree is the member's setting, a plain column: `not flag[1]` was false on the first
+ *  bar, where a v6 `bool`'s history is `false`. */
+const surelyBoolInput = (n, env, frames) => surelyWritten('bool input', n, env, frames)
+function surelyWritten(kind, n, env, frames = [], depth = 0, seen = new Set()) {
+  if (!n || typeof n !== 'object' || depth > 24) return false
+  const at = (x, e = env, f = frames) => surelyWritten(kind, x, e, f, depth + 1, seen)
+  const held = (b, f = frames) => {
+    if (!b || seen.has(b)) return false
+    seen.add(b)
+    if (b.kind === 'expr') return at(b.node, b.env || env, f)
+    if (b.kind === 'state') return at(b.seed, b.seedEnv || env, f) || at(b.update, b.updateEnv || env, f)
+    // a parameter is its call's argument, read in the caller's scope (`resolveBinding`)
+    if (b.kind === 'param') return f.length > 0 && held(f[f.length - 1][b.index], f.slice(0, -1))
+    return false
+  }
+  if (kind === 'bool input' && !['name', 'bound', 'offset'].includes(n.type)) {
+    if (n.type !== 'call') return false
+    return n.name === 'input.bool' || (n.name === 'input' && !!inputBoolDefault(n))
+  }
+  switch (n.type) {
+    case 'number': return !isPineBoolLiteral(n)
+    case 'unary': return n.op === '-'
+    case 'binary': return ['+', '-', '*', '/', '%'].includes(n.op)
+    case 'ternary': return at(n.yes) || at(n.no)
+    case 'offset': return at(n.arg)
+    case 'bound': return held(n.binding)
+    case 'name': return held(env && typeof env.get === 'function' ? env.get(n.name) : null)
+    case 'call': {
+      if (n.name === 'nz' || n.name === 'fixnan') return (n.args || []).some((a) => at(a && a.value))
+      const fn = env && typeof env.get === 'function' ? env.get(n.name) : null
+      return !!fn && fn.kind === 'fn' && held(fn.value, [...frames, (n.args || []).map((a) => ({ kind: 'expr', node: a && a.value, env }))])
+    }
+    default: return false
+  }
 }
 
 const PINE_OP_TO_TABLE = Object.freeze({
@@ -10129,6 +10177,17 @@ export class Resolver {
             bound.at || locate(tok))
         }
         staleLastWord()
+        // ⭐⭐ ENGINE 133 — A `var` WRITTEN WHOLE ON EVERY BAR CARRIES NOTHING, SO IT IS ITS UPDATE. `var float x = 0.0`
+        // then `x := close`: the reassignment runs on every bar, the first one included (Pine's `var` initialises once,
+        // BEFORE the bar's own statements run), so no bar ever shows the initializer and no bar reads the last one.
+        // ⚰️ Folded into `accum(0, close, 250)`, it was blank on the symbol's first bar (the listing pass cannot tell this
+        // spelling from `x = na(x[1]) ? 0 : close`) and blank for its first 250 bars on a chart that does not reach the
+        // listing. Found by the generated-script hunt (`__tests__/generatedParity`), against the bar-by-bar lane.
+        // ⛔ ONLY where the update reads no past value of this name, by any spelling: `x[k]`, `nz(x)`, a bare `x`, or the
+        // `x` an `if` that did not run keeps. ⛔ Not a bare literal (`x := false`): a read of it one bar back would be `0[1]`,
+        // which formula text cannot say.
+        if (update.type !== 'num' && reads.bare === 0 && reads.history === 0 && reads.guarded === 0
+            && !containsFreeSelfSeries(update, this.table)) return update
         const args = []
         // ⭐⭐ C47 — A v6 `var x = bool(na)` LATCH: seeded `false`, and a test that
         // is `na` is not taken (`v6BoolNaLatch`). Null for every other shape.
@@ -13139,7 +13198,9 @@ export class Resolver {
         // reach the seam the same way and nesting needs no special case.
         const child = this.resolve(node.arg)
         const wrote = node.arg.type === 'name' ? `${node.arg.name}[${node.n}]` : null
-        return v6BoolHistory(barOffsetNode(child, node.n, this.table, node.tok, wrote), node.n, histVersion)
+        const past = barOffsetNode(child, node.n, this.table, node.tok, wrote)
+        if (surelyNumber(node.arg, this.env, this.frames)) return past
+        return v6BoolHistory(past, node.n, histVersion, surelyBoolInput(node.arg, this.env, this.frames))
       }
       case 'name': return this.resolveName(node)
       case 'call': return this.resolveCall(node)
@@ -25643,6 +25704,12 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  ⛔ Only a `ta.*` written INSIDE the arm: a name bound above the ternary runs
    *  on every bar and reads as it always has. A test that is the same on every
    *  bar (`decidedTest`) runs one arm on every bar and is not this case. */
+  /** ⭐ ENGINE 133 — …or a call to one of the script's own functions that reads its own history (`g(p) => p[1]`): the same rule
+   *  (`armHistoryCallOf`'s; capture `vw-call-site-history`, rows H01-H05). */
+  const ownHistoryFnCall = (n) => {
+    const fns = typeof objectOpts.historyFns === 'function' ? objectOpts.historyFns() : null
+    return fns && fns.size ? armHistoryCallOf(n, fns) : null
+  }
   const armHistoryCall = (n, depth = 0) => {
     if (!n || typeof n !== 'object' || depth > 48) return null
     if (Array.isArray(n)) {
@@ -27168,6 +27235,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   }
   const valueRef = (node, slot) => {
     if (!node) return null
+    // ⭐⭐ ENGINE 133 — A `ta.*` CALL WRITTEN IN A DRAWING'S OWN ARGUMENTS, in a block that runs only on some bars (`if buy` /
+    // `label.new(bar_index, low - ta.atr(30), …)`), sees only those bars, exactly as the same call bound to a name there does
+    // (`condCall`, C31 / C48) and as a colour's does (`colorNodeOf`, asked by its own rule). ⚰️ This one was drawn at the
+    // every-bar number with nothing said. WITNESSED: capture `atr-trend-bands-misu-rddt-1d-2026-11-15` has its five labels
+    // (bars 241, 341, 468, 570 and 655) at `na`: each `ta.atr(30)` had run three times at most. Not read here, the
+    // drawing is counted as lost and the per-bar run makes it. Found by the generated-script hunt.
+    if (!rawTrees && colourOpConditional && !colourOpFirstBarOnly && !(slot && isColourSlot(slot))
+      && (armHistoryCall(node) || ownHistoryFnCall(node))) return null
     // ⭐⭐ ASKED BEFORE THE TEXT AND COLOUR SLOTS, DELIBERATELY. A cell whose
     // TEXT depends on the counter (`str.tostring(array.get(rvs, i))`) cannot be
     // served by a tree either, and letting it reach `textNodeOf` would build one
@@ -33875,7 +33950,7 @@ function translatePineResult(source, opts = {}) {
       envLog,
       walkStarts,
       topStatements: new Set(stmts),
-      mutableNames: reassigned,
+      historyFns: historyFnsOf, mutableNames: reassigned,
       // ⭐ Engine 51 — the member's knobs: a declared input (or one the member set) is
       // never read at its default by the static enum reader (`staticEnumValue`)
       declareInputs: opts.declareInputs || null,
@@ -36721,7 +36796,10 @@ function blockGateGuardsOf(resolver, runs) {
       const node = blockGuardNode(g.chain)
       let guard
       try { guard = resolver.condition(resolver.resolve(node), 'ternary', node.tok) } catch { throw g.err }
-      out.push({ why: g.why, guard })
+      // ⭐ ENGINE 133 — an `na` condition skips the block, as Pine's `if na` does (`armRunGates`' `armGuardOf`, L4, says the same
+      // of an arm): `b = na(high[1])` / `if b[1]` is `na` on the chart's first bar and runs on the second, so `ta.atr(2)` in
+      // it has seen one bar. Read by the plot's own options: `na` stays neither a run nor a skip off the listing.
+      out.push({ why: g.why, guard: neverNaTree(guard) ? guard : cOp('?:', [guard, cNum(1), cNum(0)]) })
     }
   } finally {
     resolver.mintOnly -= 1
@@ -38362,8 +38440,20 @@ export function conditionKindOf(node, table = TABLE) {
  *  and this door's v6 logic is left byte-for-byte as it was: measured, applying the
  *  cast there too moved `trend-duration-forecast-chartprime` (v6, `var trend =
  *  bool(na)`, `if trend or not trend`) from MATCH to DIVERGE — its latch's `!= 0`
- *  became a probe literal, and every label went unknown. */
+ *  became a probe literal, and every label went unknown.
+ *  ⭐⭐ ENGINE 133 — A CROSSING IS READ SO IN v6 TOO. `ta.crossover` / `ta.crossunder` / `ta.cross` answer `false` where they
+ *  did not cross (the reference), a warm-up included, and a v6 `bool` is never `na`. This lane's column holds `NaN` there
+ *  (right for a window that starts mid-history), so with a 200-bar average `not ta.crossunder(close, ma)` was false, and
+ *  `ta.crossover(close, ma) or close > open` was false on up bars, on all of the first 200 bars. A crossing carries no
+ *  state, so the latch above is not touched. Found by the generated-script hunt. */
 const NA_FALSE_LOGIC_SITES = new Set(['and', 'or', 'not', '&&', '||', '!'])
+const isCrossing = (t) => {
+  if (!t) return false
+  // `c[1]` is the crossing one bar back, as `v6BoolHistory` writes it (`na(close[1]) ? 0 : c[1]`)
+  if (t.type === 'offset') return isCrossing(t.args[0])
+  if (t.type === 'op' && t.name === '?:' && t.args[1].type === 'num' && t.args[2].type === 'offset') return isCrossing(t.args[2])
+  return t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny')
+}
 const NEVER_NA_OPS = new Set(['<', '<=', '>', '>=', '==', '!='])
 /** ⭐⭐ THE VERSION ISLAND'S BOUNDARY — can this resolved tree, the result of a function judged under Pine v5, be an
  *  `na` bool THERE (whatever this columnar lane holds for it)? Pine v5 (S1, F2's Q-NL): a comparison with an `na`
@@ -38395,7 +38485,8 @@ export function conditionNeverNa(tree) {
   return false
 }
 export function naOperandReadAsFalse(out, site, pineVersion) {
-  if (!NA_FALSE_LOGIC_SITES.has(site) || !naConditionIsFalse(pineVersion) || !(Number(pineVersion) <= 5)) return out
+  if (!NA_FALSE_LOGIC_SITES.has(site) || !naConditionIsFalse(pineVersion)
+    || !(Number(pineVersion) <= 5 || isCrossing(out.tree))) return out
   // A proven NUMBER is `implicitBoolCast`'s (v1–v5 already cast it to `x != 0`;
   // v6 does not compile one in a bool context) — never cast twice, never here.
   if (out.kind === 'num' || conditionNeverNa(out.tree)) return out

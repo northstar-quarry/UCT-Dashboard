@@ -1,0 +1,1504 @@
+{
+ "about": "Every wrong answer the generated-script hunt found and fixed, shrunk. `tree` is the script (pineGen.js prints it as `source`), `engines` the engines that must answer it, `sets` the bars, `want` first values known by hand.",
+ "fixed": [
+  {
+   "cause": "a `var` written whole on every bar is blank on the first bar",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nvar float x = 0.0\nx := close\nplot(x, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "x",
+      "e": {
+       "k": "num",
+       "v": 0
+      }
+     },
+     {
+      "k": "set",
+      "op": ":=",
+      "n": "x",
+      "e": {
+       "k": "name",
+       "n": "close"
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "x"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 1,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "a `var` written under a constant is blank on the first bar",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nvar float x = 1.0\nif true\n    x := x - x\nplot(x, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "x",
+      "e": {
+       "k": "num",
+       "v": 1
+      }
+     },
+     {
+      "k": "if",
+      "c": {
+       "k": "bool",
+       "v": true
+      },
+      "then": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "x",
+        "e": {
+         "k": "bin",
+         "op": "-",
+         "a": {
+          "k": "name",
+          "n": "x"
+         },
+         "b": {
+          "k": "name",
+          "n": "x"
+         }
+        }
+       }
+      ],
+      "els": null,
+      "elif": null
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "x"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "cause": "a name that reads its own history before the chart began: `na`, not unknown",
+   "engines": [
+    "formula"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nc = close > open\nb = c\nif b[2]\n    b := false\nelse\n    b := c\nplot((b ? 1 : 0), \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "c",
+      "e": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      }
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "b",
+      "e": {
+       "k": "name",
+       "n": "c"
+      }
+     },
+     {
+      "k": "if",
+      "c": {
+       "k": "hist",
+       "e": {
+        "k": "name",
+        "n": "b"
+       },
+       "o": {
+        "k": "num",
+        "v": 2
+       }
+      },
+      "then": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "b",
+        "e": {
+         "k": "bool",
+         "v": false
+        }
+       }
+      ],
+      "els": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "b",
+        "e": {
+         "k": "name",
+         "n": "c"
+        }
+       }
+      ],
+      "elif": null
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "name",
+        "n": "b"
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "v4 `security` to a higher timeframe: what depends on the newest bar is withheld",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=4\nstudy(\"generated\", overlay = true)\na = security(syminfo.tickerid, \"W\", close)\nvar float s = 0.0\ns := (na(a) ? 1 : 2)\nplot(s, \"p\")\n",
+   "tree": {
+    "version": 4,
+    "body": [
+     {
+      "k": "security",
+      "n": "a",
+      "tf": "W",
+      "e": {
+       "k": "name",
+       "n": "close"
+      },
+      "look": false
+     },
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "s",
+      "e": {
+       "k": "num",
+       "v": 0
+      }
+     },
+     {
+      "k": "set",
+      "op": ":=",
+      "n": "s",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "call",
+        "f": "na",
+        "args": [
+         {
+          "k": "name",
+          "n": "a"
+         }
+        ]
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 2
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "s"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "v5, a name bound to its own higher timeframe: what depends on the newest bar is withheld",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\na = request.security(syminfo.tickerid, \"W\", 1)\nb = na(a)\nplot((b ? 1 : 0), \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "security",
+      "n": "a",
+      "tf": "W",
+      "e": {
+       "k": "num",
+       "v": 1
+      },
+      "look": false
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "b",
+      "e": {
+       "k": "call",
+       "f": "na",
+       "args": [
+        {
+         "k": "name",
+         "n": "a"
+        }
+       ]
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "name",
+        "n": "b"
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "`ta.rsi` keeps the values before a gap in its source",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\ng = (bar_index % 9 == 8 ? na : close)\nplot(ta.rsi(g, 3), \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "g",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "bin",
+        "op": "==",
+        "a": {
+         "k": "bin",
+         "op": "%",
+         "a": {
+          "k": "name",
+          "n": "bar_index"
+         },
+         "b": {
+          "k": "num",
+          "v": 9
+         }
+        },
+        "b": {
+         "k": "num",
+         "v": 8
+        }
+       },
+       "a": {
+        "k": "na",
+        "t": "float"
+       },
+       "b": {
+        "k": "name",
+        "n": "close"
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "call",
+       "f": "ta.rsi",
+       "args": [
+        {
+         "k": "name",
+         "n": "g"
+        },
+        {
+         "k": "num",
+         "v": 3
+        }
+       ]
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 160,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "`request.security` of the chart itself: an average read inside an `if` runs on every bar",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\na = request.security(syminfo.tickerid, \"D\", ta.ema(close, 3))\nvar float s = 0.0\nif close > open\n    s := a\nplot(s, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "security",
+      "n": "a",
+      "tf": "D",
+      "e": {
+       "k": "call",
+       "f": "ta.ema",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        },
+        {
+         "k": "num",
+         "v": 3
+        }
+       ]
+      },
+      "look": false
+     },
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "s",
+      "e": {
+       "k": "num",
+       "v": 0
+      }
+     },
+     {
+      "k": "if",
+      "c": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      },
+      "then": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "s",
+        "e": {
+         "k": "name",
+         "n": "a"
+        }
+       }
+      ],
+      "els": null,
+      "elif": null
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "s"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 160,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "`ta.dev` of a name being changed keeps the window it was handed",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nu = close\nu := u + ta.dev(u, 2)\nplot(u, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "u",
+      "e": {
+       "k": "name",
+       "n": "close"
+      }
+     },
+     {
+      "k": "set",
+      "op": ":=",
+      "n": "u",
+      "e": {
+       "k": "bin",
+       "op": "+",
+       "a": {
+        "k": "name",
+        "n": "u"
+       },
+       "b": {
+        "k": "call",
+        "f": "ta.dev",
+        "args": [
+         {
+          "k": "name",
+          "n": "u"
+         },
+         {
+          "k": "num",
+          "v": 2
+         }
+        ]
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "u"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "v6: a crossing is false, not unknown, while its average warms up",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nc = ta.crossunder(close, ta.sma(close, 5))\nplot((c or close > 0 ? 1 : 0), \"p\")\nplot(((not c) ? 1 : 0), \"q\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "c",
+      "e": {
+       "k": "call",
+       "f": "ta.crossunder",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        },
+        {
+         "k": "call",
+         "f": "ta.sma",
+         "args": [
+          {
+           "k": "name",
+           "n": "close"
+          },
+          {
+           "k": "num",
+           "v": 5
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "bin",
+        "op": "or",
+        "a": {
+         "k": "name",
+         "n": "c"
+        },
+        "b": {
+         "k": "bin",
+         "op": ">",
+         "a": {
+          "k": "name",
+          "n": "close"
+         },
+         "b": {
+          "k": "num",
+          "v": 0
+         }
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "un",
+        "op": "not",
+        "e": {
+         "k": "name",
+         "n": "c"
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "q"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "q": [
+     1,
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "cause": "v6: a number that holds only 1 and 0 has no value before the chart",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nd = (close > open ? 1 : 0)\nplot(nz(d[1], 7), \"p\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "int",
+      "n": "d",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "bin",
+        "op": ">",
+        "a": {
+         "k": "name",
+         "n": "close"
+        },
+        "b": {
+         "k": "name",
+         "n": "open"
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "call",
+       "f": "nz",
+       "args": [
+        {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "d"
+         },
+         "o": {
+          "k": "num",
+          "v": 1
+         }
+        },
+        {
+         "k": "num",
+         "v": 7
+        }
+       ]
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    },
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     7
+    ]
+   }
+  },
+  {
+   "cause": "v6: a number that holds only 1 and 0, kept in a `var`",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nvar int d = 1\nif close > open\n    d := 0\nplot(nz(d[2], 7), \"p\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "int",
+      "n": "d",
+      "e": {
+       "k": "num",
+       "v": 1
+      }
+     },
+     {
+      "k": "if",
+      "c": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      },
+      "then": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "d",
+        "e": {
+         "k": "num",
+         "v": 0
+        }
+       }
+      ],
+      "els": null,
+      "elif": null
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "call",
+       "f": "nz",
+       "args": [
+        {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "d"
+         },
+         "o": {
+          "k": "num",
+          "v": 2
+         }
+        },
+        {
+         "k": "num",
+         "v": 7
+        }
+       ]
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     7,
+     7
+    ]
+   }
+  },
+  {
+   "cause": "v6: a `bool` input before the chart began is false",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nflag = input.bool(true, \"flag\")\nplot(((not flag[2]) ? 1 : 0), \"p\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "input",
+      "t": "bool",
+      "n": "flag",
+      "v": true
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "un",
+        "op": "not",
+        "e": {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "flag"
+         },
+         "o": {
+          "k": "num",
+          "v": 2
+         }
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     1,
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "cause": "an `na` condition skips its block: `ta.atr` in it has seen one bar",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nb = na(high[1])\nf = 0.0\nif b[1]\n    f := ta.atr(2)\nplot(f, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "b",
+      "e": {
+       "k": "call",
+       "f": "na",
+       "args": [
+        {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "high"
+         },
+         "o": {
+          "k": "num",
+          "v": 1
+         }
+        }
+       ]
+      }
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "f",
+      "e": {
+       "k": "num",
+       "v": 0
+      }
+     },
+     {
+      "k": "if",
+      "c": {
+       "k": "hist",
+       "e": {
+        "k": "name",
+        "n": "b"
+       },
+       "o": {
+        "k": "num",
+        "v": 1
+       }
+      },
+      "then": [
+       {
+        "k": "set",
+        "op": ":=",
+        "n": "f",
+        "e": {
+         "k": "call",
+         "f": "ta.atr",
+         "args": [
+          {
+           "k": "num",
+           "v": 2
+          }
+         ]
+        }
+       }
+      ],
+      "els": null,
+      "elif": null
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "f"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "`ta.sma` in a label's price, inside an `if`, sees only the bars the block ran",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nif close > open\n    label.new(bar_index, ta.sma(close, 2), \"a\")\nplot(close, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "draw",
+      "kind": "label",
+      "c": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      },
+      "y": {
+       "k": "call",
+       "f": "ta.sma",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        },
+        {
+         "k": "num",
+         "v": 2
+        }
+       ]
+      },
+      "text": {
+       "k": "str",
+       "v": "a"
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "close"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "a function's `var`, reached through a second function called twice, is one per call",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\ng() =>\n    var float x = 1.0\n    x += 1\n    x\nh() =>\n    g()\na = h()\nb = h()\nplot(a, \"p\")\nplot(b, \"q\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "func",
+      "name": "g",
+      "params": [],
+      "type": "float",
+      "body": [
+       {
+        "k": "decl",
+        "mode": "var",
+        "type": "float",
+        "n": "x",
+        "e": {
+         "k": "num",
+         "v": 1
+        }
+       },
+       {
+        "k": "set",
+        "op": "+=",
+        "n": "x",
+        "e": {
+         "k": "num",
+         "v": 1
+        }
+       }
+      ],
+      "ret": [
+       {
+        "k": "name",
+        "n": "x"
+       }
+      ]
+     },
+     {
+      "k": "func",
+      "name": "h",
+      "params": [],
+      "type": "float",
+      "body": [],
+      "ret": [
+       {
+        "k": "ufn",
+        "f": "g",
+        "args": []
+       }
+      ]
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "a",
+      "e": {
+       "k": "ufn",
+       "f": "h",
+       "args": []
+      }
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "b",
+      "e": {
+       "k": "ufn",
+       "f": "h",
+       "args": []
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "a"
+      },
+      "title": "p"
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "b"
+      },
+      "title": "q"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "q": [
+     2,
+     3,
+     4,
+     5
+    ]
+   }
+  },
+  {
+   "cause": "`ta.change` of a name written again below compares what it was handed",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nvar float x = na\nd = ta.change(x, 1)\nx := nz(x) + close\nplot(d, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "x",
+      "e": {
+       "k": "na",
+       "t": "float"
+      }
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "d",
+      "e": {
+       "k": "call",
+       "f": "ta.change",
+       "args": [
+        {
+         "k": "name",
+         "n": "x"
+        },
+        {
+         "k": "num",
+         "v": 1
+        }
+       ]
+      }
+     },
+     {
+      "k": "set",
+      "op": ":=",
+      "n": "x",
+      "e": {
+       "k": "bin",
+       "op": "+",
+       "a": {
+        "k": "call",
+        "f": "nz",
+        "args": [
+         {
+          "k": "name",
+          "n": "x"
+         }
+        ]
+       },
+       "b": {
+        "k": "name",
+        "n": "close"
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "d"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ]
+  },
+  {
+   "cause": "v6: a crossing one bar back is false while its average warms up",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nc = ta.crossover(close, ta.sma(close, 5))\nplot(((not c[1]) ? 1 : 0), \"p\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "c",
+      "e": {
+       "k": "call",
+       "f": "ta.crossover",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        },
+        {
+         "k": "call",
+         "f": "ta.sma",
+         "args": [
+          {
+           "k": "name",
+           "n": "close"
+          },
+          {
+           "k": "num",
+           "v": 5
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "un",
+        "op": "not",
+        "e": {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "c"
+         },
+         "o": {
+          "k": "num",
+          "v": 1
+         }
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "cause": "a helper that reads its own history, in a label's price, inside an `if`",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\ng(p) =>\n    p[1]\nif close > open\n    label.new(bar_index, g(close), \"a\")\nplot(close, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "func",
+      "name": "g",
+      "params": [
+       "p"
+      ],
+      "type": "float",
+      "body": [],
+      "ret": [
+       {
+        "k": "hist",
+        "e": {
+         "k": "name",
+         "n": "p"
+        },
+        "o": {
+         "k": "num",
+         "v": 1
+        }
+       }
+      ]
+     },
+     {
+      "k": "draw",
+      "kind": "label",
+      "c": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      },
+      "y": {
+       "k": "ufn",
+       "f": "g",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        }
+       ]
+      },
+      "text": {
+       "k": "str",
+       "v": "a"
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "close"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
+  }
+ ]
+}

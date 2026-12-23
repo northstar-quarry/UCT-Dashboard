@@ -6,8 +6,8 @@
    "id": "B1",
    "mutant": "the columnar lane's plain read (`barOffsetNode`) is not wrapped",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "        return v6BoolHistory(barOffsetNode(child, node.n, this.table, node.tok, wrote), node.n, histVersion)",
-   "to": "        return barOffsetNode(child, node.n, this.table, node.tok, wrote)",
+   "from": "        return v6BoolHistory(past, node.n, histVersion, surelyBoolInput(node.arg, this.env, this.frames))",
+   "to": "        return past",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.qbh0Controls.test.js",
    "expectRed": "the twin"
   },
@@ -33,8 +33,8 @@
    "id": "B5",
    "mutant": "the columnar lane wraps any history, a number's included",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "  if (!tree || typeof tree !== 'object' || tree.type === 'num' || !isBoolishTree(tree)) return tree",
-   "to": "  if (!tree || typeof tree !== 'object' || tree.type === 'num') return tree",
+   "from": "        if (surelyNumber(node.arg, this.env, this.frames)) return past\n        return v6BoolHistory(past, node.n, histVersion, surelyBoolInput(node.arg, this.env, this.frames))",
+   "to": "        return v6BoolHistory(past, node.n, histVersion, true)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.qbh0Controls.test.js",
    "expectRed": "NUMBER's history"
   },

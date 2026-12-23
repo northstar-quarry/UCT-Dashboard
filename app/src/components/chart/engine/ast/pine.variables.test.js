@@ -368,14 +368,14 @@ plot(c)
 `)).toBe('accum(0, close > open ? (self + close) / 2 : self, 250)')
   })
 
-  it('…and an if/else that assigns constants needs no self at all', () => {
+  it('…and an if/else that assigns constants needs no self at all, so it is the expression, not a recurrence (engine 133)', () => {
     expect(formulaOf(`${HEAD}var d = 0
 if close > open
     d := 1
 else
     d := -1
 plot(d)
-`)).toBe('accum(0, close > open ? 1 : -1, 250)')
+`)).toBe('close > open ? 1 : -1')
   })
 
   it('two reassignments COMPOSE, in the order the bar runs them', () => {
