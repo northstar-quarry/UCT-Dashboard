@@ -27,7 +27,8 @@ const BARS = Array.from({ length: N }, (_, i) => (
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const head = '//@version=6\nindicator("t", overlay = true)\n'
 
-const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, ...opts })
+// (`exprTypeProbe` keeps the declarations nothing reads, which a member's run leaves out: `pineUnread.js`)
+const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, exprTypeProbe: true, ...opts })
 /** The descriptor of the slot named `name` (the first one), or `undefined`. */
 const tyOf = (built, name) => {
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
