@@ -8849,6 +8849,19 @@ def is_session_day_gate(node: Any) -> bool:
             and _matches_shape(args[2], _cc_na()))
 
 
+_DAY_CLOCK_GATE_COND = _cc_op("==", [_cc_leaf("dayopentime"), _cc_leaf("dayopentime")])
+
+
+def is_day_clock_gate(node: Any) -> bool:
+    """``interpret.js::isDayClockGate`` (engine 139): ``dayopentime == dayopentime ? child : na``, a clock reading
+    served wherever ``time("D")`` is."""
+    if not isinstance(node, dict) or node.get("type") != "op" or node.get("name") != "?:":
+        return False
+    args = node.get("args")
+    return (isinstance(args, list) and len(args) == 3 and _matches_shape(args[0], _DAY_CLOCK_GATE_COND)
+            and _matches_shape(args[2], _cc_na()))
+
+
 #: U-BUILTIN T-D EXT (2026-11-20) -- ``interpret.js::DAY_EXCHANGE_ZONE`` / ``DAY_OVERNIGHT``: a chart that
 #: trades around the clock (withheld whole) and an overnight bar of an extended-hours chart (withheld per bar).
 DAY_EXCHANGE_ZONE = "time-day:exchange-zone"
@@ -8979,6 +8992,8 @@ def _day_regime_serves(kind: str, opts: Any) -> bool:
 
 def _session_day_gate_served(gate: Any, kind: str) -> bool:
     """``interpret.js::sessionDayGateServed`` (no Pine evaluation asked: the gated tree's own value)."""
+    if is_day_clock_gate(gate):
+        return kind in _DAY_SERVED_KINDS
     w = session_day_window_of(gate)
     if w is None:
         return False
@@ -9141,6 +9156,8 @@ def _scan_chart_clock(tree: Any):
             nested = nested or under
             day_gates.append(node)
             continue
+        if is_day_clock_gate(node):  # read on: its child holds the anchor and the clock leaves
+            day_gates.append(node)
         # a time-of-day leaf (``SESSION_CLOCK_LEAVES``) -- read, never descended into
         if node.get("type") == "series" and node.get("name") in SESSION_CLOCK_LEAVES:
             leaves.append(node)
@@ -9278,8 +9295,9 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     elif day is not None:
         if days and not _day_regime_serves(day["kind"], opts):
             add(DAY_OFF_SESSION)
-        if day_gates and tf != "D" and not all(_session_day_gate_served(g, day["kind"]) for g in day_gates):
-            add(DAY_SESSION_OTHER_CHART)
+        for g in day_gates if tf != "D" else []:
+            if not _session_day_gate_served(g, day["kind"]):
+                add(DAY_OFF_SESSION if is_day_clock_gate(g) else DAY_SESSION_OTHER_CHART)
     _name_chart_clock(opts, why)
     return {"anchors": anchors, "closes": closes, "why": why, "regime": regime,
             "every_day": kind == "every-day", "days": days, "day_gates": day_gates}

@@ -745,7 +745,7 @@
  *  parameter, one chosen by an `if`). (E) Bars that hold no time of day (a
  *  saved indicator's alert or scan on daily rows keyed by a date) withhold `time`, `hour` and a session window by name, in both engines:
  *  they read a confident "outside the window". Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js,
- *  ast/periodAnchorParity.test.js and its Python twin. */
+ *  ast/periodAnchorParity.test.js and its Python twin. (F) A LEVEL THAT IS TAKEN AWAY ONLY WHERE IT IS CROSSED (`if not na(top) and ta.crossover(close, top)` … `top := na`, the structure breaks of Smart Money Concepts) keeps the fast lane: `ast/levelCross.js` proves from the script's own lines that the call reads the same by bars and by runs, and hands every other shape to the run (`levelCross.test.js`; all 650 objects of the SPY capture and all of RDDT's keep TradingView's own ids). (G) WHERE THE CLOCK READINGS ARE SERVED (`interpret.js::dayClockGateNode`, `ast_interpret.py::is_day_clock_gate`): everywhere `time("D")` is, withheld by name on a chart that trades around the clock and on an overnight bar, in both lanes and in the run. */
 export const SCRIPT_ENGINE_VERSION = 139
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

@@ -178,8 +178,8 @@
    "file": "app/src/components/chart/engine/ast/pine.js",
    "from": "    colourOpFirstBarOnly = false   // (the guard is read on every bar)\n",
    "to": "",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c45ArmRuns.test.js -t \"L1\"",
-   "expectRed": "NEXT"
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
+   "expectRed": "after a drawing made once"
   },
   {
    "id": "CR21",
@@ -288,6 +288,51 @@
    "to": "new Set(['ta.crossover', 'ta.crossunder', 'ta.cross'])",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
    "expectRed": "a two-sided"
+  },
+  {
+   "id": "DG1",
+   "mutant": "a window of times forgets where the day is served",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return isOwnTf ? answer : dayClockGateNode(answer)",
+   "to": "return answer",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "trades around the clock"
+  },
+  {
+   "id": "DG2",
+   "mutant": "the day clock gate is not seen by the chart-clock rule",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (isDayClockGate(node)) dayGates.push(node)",
+   "to": "    if (false) dayGates.push(node)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "trades around the clock"
+  },
+  {
+   "id": "DG3",
+   "mutant": "an overnight bar does not carry the last value of the day",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return carryOverOvernight(evalNode(n.args[1]), kind === 'extended' ? overnight : null, length)",
+   "to": "return carryOverOvernight(evalNode(n.args[1]), null, length)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "overnight bars on the chart"
+  },
+  {
+   "id": "DG4",
+   "mutant": "the Python twin does not see the day clock gate",
+   "file": "api/services/ast_interpret.py",
+   "from": "        if is_day_clock_gate(node):  # read on",
+   "to": "        if False:  # read on",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
+   "expectRed": "around the clock"
+  },
+  {
+   "id": "DG5",
+   "mutant": "the run reads a window where the day is not served",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      minutes === 0 ? num(0) : column(",
+   "to": "      true ? num(0) : column(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"the window known only\"",
+   "expectRed": "btcusd"
   }
  ]
 }

@@ -40,6 +40,16 @@ Rule 12 was already followed by the bar-by-bar engine and by neither the fast on
 `if`, an `else if` condition, an arm or a loop is now the same number a plot in that place holds
 (`runtime/__tests__/drawingCallsCountRuns.test.js`).
 
+## Where a clock reading is served
+
+A window of times on a timeframe that is not the chart's own, a bar of so many minutes and the close of the day are served where `time("D")` is:
+daily bars, regular-hours bars, extended-hours bars, weeks and months. Checked against TradingView's own values, 0 different:
+`vw-bt-time-1440-spy-1d` (8,508 bars), `-spy-60` (20,861) and `vw-bi-time-d-extended-spy-60` (23,615), rows S1 to S5 and R1 to R7.
+
+- On a chart that trades around the clock they are withheld by name: TradingView counts there in the exchange's own zone (UTC for BITSTAMP:BTCUSD) and
+  this engine in New York's. A first build of 139 drew them, and 10,880 of 25,298 bars of S1 were wrong.
+- On an overnight bar of an extended-hours chart they are withheld on that bar, and a read one bar back from 04:00 answers the 19:00 bar.
+
 ## Refused by name, or left blank
 
 - `bars_back` below zero (a bar still to come): read on `-51` c2 to c4, not served.

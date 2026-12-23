@@ -220,6 +220,8 @@ const PINE = {
   'two windows': 'plot(time("60", "0930-1130,1300-1600"))',
   'regular': 'plot(time_close("D", session.regular))',
   'change(45)': 'plot(timeframe.change("45") ? 1 : 0)',
+  '45[1]': 'plot(time("45")[1])',
+  'change(window)': 'plot(ta.change(time("60", "1000-2000")))',
 }
 /** Trees no translation writes TODAY but a saved document still carries. */
 const BUILT = {
@@ -339,12 +341,13 @@ const CASES = [
   ...['D', 'D rth'].map((k) => [`${k} · rth 60m, overnight bars · 60 · pine`, k, 'rth60night', { tf: '60', pineCompare: true }]),
   // ⭐⭐ ENGINE 139 — on every kind of chart above, as a Pine document reads them and as any other does
   ...['45', 'close45', 'closeD', '45 in a window', 'close45 in a window', 'two windows', 'regular', 'change(45)',
-    'own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)'].flatMap((k) => [
+    '45[1]', 'change(window)', 'own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)'].flatMap((k) => [
     [`${k} · weekdays · no tf (an alert)`, k, 'weekdays', null],
     [`${k} · rth 15m · 15`, k, 'rth15', { tf: '15' }],
     [`${k} · rth 60m · 60 · pine`, k, 'rth60', { tf: '60', pineCompare: true }],
     [`${k} · extended 60m · 60 · pine`, k, 'ext60', { tf: '60', pineCompare: true }],
     [`${k} · extended 60m · 60`, k, 'ext60', { tf: '60' }],
+    [`${k} · extended 60m, overnight bars · 60 · pine`, k, 'ext60night', { tf: '60', pineCompare: true }],
     [`${k} · around the clock 60m · 60 · pine`, k, 'around60', { tf: '60', pineCompare: true }],
     [`${k} · weekdays · D · pine`, k, 'weekdays', { tf: 'D', pineCompare: true }],
     [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
@@ -923,5 +926,36 @@ describe('C36 · the fixture is not vacuous', () => {
       expect(col(name).every((v) => v === null), name).toBe(true)
       expect(codes(name), name).toEqual([code])
     }
+  })
+})
+
+describe('⭐⭐ ENGINE 139 — the clock readings stand behind the day clock gate (`interpret.js::dayClockGateNode`)', () => {
+  const KEYS = ['45', 'close45', 'closeD', '45 in a window', 'close45 in a window', 'two windows', 'regular', 'change(45)', '45[1]',
+    'change(window)', 'sixty 139', 'D rth 139', 'D wrap 139']
+  const column = (key, set, opts) => evaluate(treeOf(key), BARSETS[set](), opts)
+  const PINE_60 = { tf: '60', pineCompare: true }
+
+  it.each(KEYS)('`%s`: with overnight bars on the chart, every bar drawn is the chart without them', (key) => {
+    const night = BARSETS.ext60night()
+    const by = new Map(BARSETS.ext60().map((b, i) => [b.t, i]))
+    const plain = column(key, 'ext60', PINE_60).expected
+    const got = column(key, 'ext60night', PINE_60)
+    let drawn = 0
+    let sessions = 0
+    night.forEach((b, i) => {
+      if (!by.has(b.t)) { expect(got.expected[i], `an overnight bar at ${b.t}`).toBe(null); return }
+      sessions += 1
+      expect(got.expected[i], `${b.t}`).toBe(plain[by.get(b.t)])
+      drawn += 1
+    })
+    expect(drawn).toBe(sessions)
+    expect(sessions).toBeGreaterThan(60)
+    expect(night.length).toBeGreaterThan(sessions)
+    expect(got.codes).toContain('time-day:overnight')
+  })
+  it.each(KEYS)('`%s`: withheld by name on a chart that trades around the clock (its exchange is not in New York)', (key) => {
+    const { expected, codes } = column(key, 'around60', PINE_60)
+    expect(expected.every((v) => v === null)).toBe(true)
+    expect(codes).toContain('time-day:exchange-zone')
   })
 })

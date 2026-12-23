@@ -7011,7 +7011,8 @@ export function dayAnchorNode(ms) {
 /** ⭐⭐ ENGINE 139 — the open, in seconds, of the `minutes`-long bar each bar sits in: such bars are counted from the open of the day's
  *  session (`hist-check-51`, `-57`), which is the anchor above. Written over the anchor, so the chart-clock mask serves it and withholds
  *  it, and the evaluator reads 04:00 on an extended-hours chart, exactly as for `time("D")`. */
-export function minuteBarOpenNode(minutes) {
+export const minuteBarOpenNode = (minutes) => dayClockGateNode(minuteBarOpen(minutes))
+function minuteBarOpen(minutes) {
   const length = () => ccNum(minutes * 60)
   return ccOp('+', [dayAnchorNode(false), ccOp('*', [
     ccCall('floor', [ccOp('/', [ccOp('-', [ccLeaf('time'), dayAnchorNode(false)]), length()])]), length()])])
@@ -7022,8 +7023,8 @@ export function minuteBarOpenNode(minutes) {
  *  extended chart the half days are the exchange's three: the Friday after Thanksgiving, 24 December and 3 July. */
 export function minuteBarCloseNode(minutes, ms) {
   const end = ccOp('?:', [ccOp('<', [ccLeaf('periodseconds'), ccNum(CLOCK_PERIOD_SECONDS.D)]),
-    ccCall('min', [ccOp('+', [minuteBarOpenNode(minutes), ccNum(minutes * 60)]), dayCloseNode(false)]), ccLeaf('timeclose')])
-  return ms ? ccOp('*', [end, ccNum(1000)]) : end
+    ccCall('min', [ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)]), dayClose()]), ccLeaf('timeclose')])
+  return dayClockGateNode(ms ? ccOp('*', [end, ccNum(1000)]) : end)
 }
 /** ⭐ ENGINE 139 — is this bar's day one on which the exchange closes at 13:00: the Friday after Thanksgiving, 24 December, 3 July. */
 export function halfDayNode() {
@@ -7033,11 +7034,11 @@ export function halfDayNode() {
   return ccOp('||', [blackFriday, ccOp('||', [on(12, 24), on(7, 3)])])
 }
 /** ⭐ ENGINE 139 — `time_close("D")`: that close of the day (`hist-check-72` t12: 20:00 on an extended-hours chart, on every bar of 1,322). */
-export function dayCloseNode(ms) {
+export const dayCloseNode = (ms) => dayClockGateNode(ms ? ccOp('*', [dayClose(), ccNum(1000)]) : dayClose())
+function dayClose() {
   const extended = ccOp('<', [ccOp('-', [dayAnchorNode(false), ccLeaf('dayopentime')]), ccNum(SESSION_OPEN_SECONDS)])
   const halfDay = halfDayNode()
-  const dayEnd = ccOp('?:', [extended, ccOp('+', [dayAnchorNode(false), ccOp('?:', [halfDay, ccNum(46800), ccNum(57600)])]), ccLeaf('dayclosetime')])
-  return ms ? ccOp('*', [dayEnd, ccNum(1000)]) : dayEnd
+  return ccOp('?:', [extended, ccOp('+', [dayAnchorNode(false), ccOp('?:', [halfDay, ccNum(46800), ccNum(57600)])]), ccLeaf('dayclosetime')])
 }
 const DAY_ANCHOR_SHAPES = [true, false].map((ms) => dayAnchorNode(ms))
 /** Is this node the `time("D")` anchor tree above — node for node? */
@@ -7067,6 +7068,21 @@ const SESSION_DAY_GATE_COND = ccOp('==', [ccNum(CLOCK_PERIOD_SECONDS.D), ccLeaf(
 export function isSessionDayGate(node) {
   return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
     && matchesShape(node.args[0], SESSION_DAY_GATE_COND) && matchesShape(node.args[2], ccNa())
+}
+
+/** ⭐⭐ ENGINE 139 — A CLOCK READING THAT HOLDS WHEREVER THE DAY'S SESSION DOES: `dayopentime == dayopentime ? child : na`, the child as
+ *  written wherever a bar has a day. What the shape carries is WHERE it is served: every chart that serves `time("D")` (`DAY_SERVED_KINDS`),
+ *  withheld by name on one that trades around the clock (TradingView reads the exchange's zone there, and this engine New York) and on an
+ *  OVERNIGHT bar of an extended-hours chart, which carries the value of the last bar TradingView holds, so a read one bar back is exact.
+ *  `pine.js` puts `time(<minutes or a day>, <session>)`, the bars of a number of minutes and the day's close behind it. */
+export function dayClockGateNode(child) {
+  return ccOp('?:', [ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')]), child, ccNa()])
+}
+const DAY_CLOCK_GATE_COND = ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')])
+/** Is this node the gate above (any child)? */
+export function isDayClockGate(node) {
+  return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
+    && matchesShape(node.args[0], DAY_CLOCK_GATE_COND) && matchesShape(node.args[2], ccNa())
 }
 
 /** ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — `time("D", session)` FOR A WINDOW OF ONE DAY IN THE EXCHANGE'S ZONE:
@@ -7197,6 +7213,7 @@ function dayRegimeServes(kind, opts) {
  *  Anything else is withheld by name (`time-session:day-on-other-chart`). Unlike the anchor this asks no Pine
  *  evaluation: the value read through the gate is the gated tree's own, the same formula whoever evaluates it. */
 function sessionDayGateServed(gate, kind) {
+  if (isDayClockGate(gate)) return DAY_SERVED_KINDS.includes(kind)
   const w = sessionDayWindowOf(gate)
   if (!w) return false
   if (kind === 'extended') return w.start * 60 >= EXTENDED_OPEN_SECONDS && w.start * 60 < EXTENDED_CLOSE_SECONDS
@@ -7746,6 +7763,7 @@ function scanChartClock(tree) {
       dayGates.push(node)
       continue
     }
+    if (isDayClockGate(node)) dayGates.push(node)   // (read on: its child holds the anchor and the clock leaves)
     // a time-of-day leaf (`SESSION_CLOCK_LEAVES`) — read, never descended into
     if (node.type === 'series' && SESSION_CLOCK_LEAVES.includes(node.name)) {
       leaves.push(node)
@@ -7958,8 +7976,8 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   if (day && day.kind === 'around-the-clock') add(DAY_EXCHANGE_ZONE)
   else if (day) {
     if (scan.days.length && !dayRegimeServes(day.kind, opts)) add(DAY_OFF_SESSION)
-    if (scan.dayGates.length && tf !== 'D' && !scan.dayGates.every((g) => sessionDayGateServed(g, day.kind))) {
-      add(DAY_SESSION_OTHER_CHART)
+    if (scan.dayGates.length && tf !== 'D') {
+      for (const g of scan.dayGates) if (!sessionDayGateServed(g, day.kind)) add(isDayClockGate(g) ? DAY_OFF_SESSION : DAY_SESSION_OTHER_CHART)
     }
   }
   nameChartClock(opts, why, tf)

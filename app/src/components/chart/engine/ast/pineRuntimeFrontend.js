@@ -11088,7 +11088,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return textCall('time/session', [
       lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope),
       column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok: node.tok }, at)),
-      num(minutes), typeof text === 'string' ? str(text) : lowerExpr(session, scope), str(zone),
+      num(minutes),
+      // (the day the bar is in: a chart that does not serve `time("D")` withholds this column by name, and the run with it)
+      minutes === 0 ? num(0) : column(columnOf({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok: node.tok } }], tok: node.tok }, at)),
+      typeof text === 'string' ? str(text) : lowerExpr(session, scope), str(zone),
       num(node.name === 'time_close' ? 1 : 0), num(pineVersion < 5 ? 1 : 0)])
   }
   /** ⭐⭐ ENGINE 139 — `time(tf)`, `time_close(tf)`, `timeframe.change(tf)` WHERE `tf` IS A TEXT ONLY KNOWN WHILE THE SCRIPT RUNS (a function's

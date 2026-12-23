@@ -481,12 +481,12 @@ export const CLOCK_TEXT_FNS = Object.freeze({
       if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)
       return values[i]
     } },
-  // (engine 139) the bar's opening instant, the chart's own bar length in seconds, minutes, session, zone, 1 for `time_close`, 1 before v5
-  'time/session': { args: ['number', 'number', 'number', 'string', 'string', 'number', 'number'], returns: 'number',
-    fn: (t, own, minutes, text, zone, closing, weekdays) => {
+  // (engine 139) the bar's opening instant, the chart's own bar length in seconds, minutes, the open of its day (0 for the chart's own timeframe), session, zone, 1 for `time_close`, 1 before v5
+  'time/session': { args: ['number', 'number', 'number', 'number', 'string', 'string', 'number', 'number'], returns: 'number',
+    fn: (t, own, minutes, day, text, zone, closing, weekdays) => {
       const session = sessionOf(text, weekdays === 1)
       if (typeof session === 'string') throw new PineRuntimeError(`\`${closing === 1 ? 'time_close' : 'time'}\`: ${session}`)
-      return sessionInstant(t, own, minutes, session, zone, closing === 1)
+      return Number.isNaN(day) ? NaN : sessionInstant(t, own, minutes, session, zone, closing === 1)
     } },
   ...Object.fromEntries(INSTANT_FIELDS.map((f) => [`${f}/instant`, {
     args: ['number', 'string'], returns: 'number', fn: (t, z) => instantField(f, t, z),

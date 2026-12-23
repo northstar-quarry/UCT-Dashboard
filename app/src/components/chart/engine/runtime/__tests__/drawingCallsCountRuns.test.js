@@ -82,6 +82,7 @@ describe('the fast engine keeps a drawing whose calls run on every bar, and hand
     ['an arm that is a text', 5, ['label.new(bar_index, high, close > open ? str.tostring(ta.sma(high, 2)) : "x")']],
     ['a v4 arm', 4, ['label.new(bar_index, high, tostring(close > open ? sma(high, 2) : 0))']],
     ['the right side of a v6 `and`', 6, ['if close > open and ta.sma(high, 2) > high[1]', L('low', '    ')]],
+    ['that `and` after a drawing made once', 6, ['var label a = label.new(bar_index, low, str.tostring(ta.sma(high, 2)))', 'if close > open and ta.sma(high, 2) > high[1]', L('low', '    ')]],
     ['a loop', 5, ['for i = 0 to 1', L('ta.sma(high, 2)', '    ')]],
     ['an arm of `switch`', 5, ['switch', `    close > open => ${L('ta.sma(high, 2)')}`]],
   ])('handed over: %s', (_n, v, lines) => { expect(lane(v, lines)).toBe('handed over') })

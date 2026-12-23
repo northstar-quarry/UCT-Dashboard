@@ -197,9 +197,12 @@ describe('⭐⭐ the `time()` family — the vendor readings, finally pinned', (
     // merge that brought the two lineages together is what made it reachable.
     // ⛔ WHAT STAYS is what nothing has measured: an intraday period the probe
     // never asked (`"15"`, `"240"`).
+    // ⚰️ (engine 139) and `"15"`, `"240"` left it: `hist-check-51` and `-57` measured any number of minutes
+    // (`clockAndRecords.test.js`). What stays is a length no reading settles.
+    for (const minutes of ['15', '240']) expect(hostGuard(`plot(time(${Q}${minutes}${Q}) - time)`)).toBe('ok')
     const arms = [
-      [`time(${Q}15${Q})`, `plot(time(${Q}15${Q}) - time)`],
-      [`time(${Q}240${Q})`, `plot(time(${Q}240${Q}) - time)`],
+      [`time(${Q}2W${Q})`, `plot(time(${Q}2W${Q}) - time)`],
+      [`time(${Q}1H${Q})`, `plot(time(${Q}1H${Q}) - time)`],
     ]
     for (const [label, src] of arms) {
       expect(runtimeGuard(src), `${label} — runtime lane no longer refuses`).toBe('pine:function')

@@ -26,7 +26,7 @@ import process from 'node:process'
 
 import { translatePine, canonicalTextFormat } from './pine'
 import { parseFormula } from './parse'
-import { interpret, isDayAnchor, isSessionDayGate, sessionDayWindowOf } from './interpret'
+import { interpret, isDayAnchor, isDayClockGate, isSessionDayGate, sessionDayWindowNode, sessionDayWindowOf } from './interpret'
 import { buildRuntimeIr } from './pineRuntimeFrontend'
 import { lowerIrProgram } from '../runtime/lowerIr'
 import { execute } from '../runtime/vm'
@@ -107,10 +107,11 @@ describe('T-D — time("D") is the 09:30 session open; time("D", "0930-1600") re
     }
   })
 
-  it('host lane, RTH 60m: R2, R6, R7 are TradingView on all 20,861 bars; R4 (a 00:00 window) is withheld by name', () => {
+  it('host lane, RTH 60m: R2, R4, R6, R7 are TradingView on all 20,861 bars', () => {
     const cap = capture(HOURLY)
     const { plot } = door(cap, 'host', TEXT(cap))
-    for (const title of ['R2_secs_D_rth', 'R6_secs_D_anchor', 'R7_in_seconds_1440']) {
+    // ⚰️ (engine 139) R4, a window that starts at 00:00, was withheld by name
+    for (const title of ['R2_secs_D_rth', 'R4_secs_D_premarket', 'R6_secs_D_anchor', 'R7_in_seconds_1440']) {
       const r = grade(cap, plot(title), title)
       expect(r.drawn, title).toBe(20861)
       expect(r.bad, `${title}: first ${JSON.stringify(r.first)}`).toBe(0)
@@ -119,8 +120,6 @@ describe('T-D — time("D") is the 09:30 session open; time("D", "0930-1600") re
     // and a fold to bare `time` would both fail this)
     const j = 1 + cap.study.plots.map((p) => p.title).indexOf('R6_secs_D_anchor')
     expect(cap.plotValues.rows.filter((r) => r[j] < 0).length).toBeGreaterThan(17000)
-    const r4 = plot('R4_secs_D_premarket')
-    expect(r4.withheldBy).toBe('time-session:day-on-other-chart')
   })
 
   it('runtime lane: the same rows read from runtime state are TradingView on every bar the run draws', () => {
@@ -140,25 +139,24 @@ describe('T-D — time("D") is the 09:30 session open; time("D", "0930-1600") re
     }
   })
 
-  it('the trees: the anchor shape; every window of one day is the daily gate, the 09:30 one included', () => {
+  it('the trees: the anchor shape; every `time("D", window)` stands behind the day clock gate, never the anchor (engine 139)', () => {
     const tree = (body) => { const t = translatePine(V(6, body), { strict: true }); expect(t.ok).toBe(true); return t.outputs[t.selected].ast }
     expect(isDayAnchor(tree('plot(time("D"))'))).toBe(true)
     expect(isDayAnchor(tree('plot(time("1D"))'))).toBe(true)
     // ⭐ T-D EXT (2026-11-20): a 09:30 window is the window's own start, not the anchor (they part on an
     // extended-hours chart: S1 reads 09:30 where A1 reads 04:00)
     const rth = tree('plot(time("D", "0930-1600"))')
-    expect(isSessionDayGate(rth)).toBe(true)
-    expect(sessionDayWindowOf(rth)).toEqual({ start: 570, end: 960, days: null, ms: true })
-    expect(sessionDayWindowOf(tree('plot(time("D", "1000-1100:23456"))'))).toEqual({ start: 600, end: 660, days: [2, 3, 4, 5, 6], ms: true })
-    // a window that wraps past midnight, or names a fixed zone, is the gate but not a served window
-    for (const body of ['plot(time("D", "1800-0200"))', 'plot(time("D", "0930-1600", "GMT-5"))']) {
-      const t = tree(body)
-      expect(isSessionDayGate(t), body).toBe(true)
-      expect(sessionDayWindowOf(t), body).toBe(null)
-    }
+    expect(isDayClockGate(rth)).toBe(true)
+    expect(isDayAnchor(rth)).toBe(false)
+    for (const body of ['plot(time("D", "1000-1100:23456"))', 'plot(time("D", "1800-0200"))', 'plot(time("D", "0930-1600", "GMT-5"))',
+      'plot(time("15", "0930-1600"))']) expect(isDayClockGate(tree(body)), body).toBe(true)
+    // a document saved before 139 holds the older gate, still read by its own recogniser
+    const saved = sessionDayWindowNode(600, 660, [2, 3, 4, 5, 6], true)
+    expect(isSessionDayGate(saved) && !isDayClockGate(saved)).toBe(true)
+    expect(sessionDayWindowOf(saved)).toEqual({ start: 600, end: 660, days: [2, 3, 4, 5, 6], ms: true })
     // ⛔ the chart's own timeframe keeps its own tree (no anchor, no gate)
     const own = tree('plot(time(timeframe.period, "0930-1600"))')
-    expect(isSessionDayGate(own) || isDayAnchor(own.args && own.args[1])).toBe(false)
+    expect(isDayClockGate(own) || isDayAnchor(own.args && own.args[1])).toBe(false)
   })
 })
 
@@ -341,15 +339,13 @@ describe('T-D EXT — on an extended-hours chart time("D") is 04:00; time("D", s
 
 // ─── B1 ───────────────────────────────────────────────────────────────────────────────────────────
 
-describe('B1 — "1440" is "D" for timeframe.in_seconds only', () => {
-  it('timeframe.in_seconds("1440") is 86400 (R7 above); "1440" in the session clock and the anchor still refuses', () => {
+describe('B1 — "1440" is "D"', () => {
+  it('timeframe.in_seconds("1440") is 86400 (R7 above); in the session clock and the anchor "1440" is the tree "D" is (engine 139: R1, R3, R5)', () => {
     const f = translatePine(V(6, 'plot(timeframe.in_seconds("1440") + close)'), { strict: true })
     expect(f.ok).toBe(true)
     expect(f.outputs[f.selected].formula).toBe('86400 + close')
-    for (const body of ['plot(time("1440", "0930-1600"))', 'plot(time("1440"))']) {
-      const t = translatePine(V(6, body), { strict: true })
-      expect(t.ok, body).toBe(false)
-    }
+    const formula = (body) => { const t = translatePine(V(6, body), { strict: true }); expect(t.ok, body).toBe(true); return t.outputs[t.selected].formula }
+    for (const body of ['plot(time("1440", "0930-1600"))', 'plot(time("1440"))']) expect(formula(body), body).toBe(formula(body.replace('1440', 'D')))
   })
 })
 
