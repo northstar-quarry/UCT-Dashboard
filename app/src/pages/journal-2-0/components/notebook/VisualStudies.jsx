@@ -49,7 +49,7 @@ export function Crowded({ data }) {
               <div className={styles.crowdName}><b>{r.label}</b><span>{r.note}</span></div>
               <div className={styles.crowdTrack} role="img" aria-label={`${r.label}: ${r.lean}`}>
                 <div className={styles.track}>{r.at != null && <i style={{ left: `${r.at}%` }} />}</div>
-                <div className={styles.ends}><span>Fear / short</span><b>{r.lean}</b><span>Greed / long</span></div>
+                <div className={styles.ends}><span>Fear<i> / short</i></span><b>{r.lean}</b><span>Greed<i> / long</i></span></div>
               </div>
               <div className={styles.spark}>
                 {g && <>
