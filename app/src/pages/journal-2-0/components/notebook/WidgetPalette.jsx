@@ -206,7 +206,7 @@ export default function WidgetPalette({ editor, onClose, returnFocusTo, via = 'p
 
   const insert = () => {
     if (!args || !editor) return
-    const nodes = chartInsertNodes(kind, args, editor.storage?.uctJournalWidgets?.chartSettings)
+    const nodes = chartInsertNodes(kind, args)
     if (!nodes.length) return
     // caretAfterWidgetEmbed BEFORE the insert too: clicking an embed leaves a
     // NodeSelection ON the atom, focus() restores it, and insertContent over
