@@ -93,12 +93,12 @@ describe('⭐ the bar length is the vendor\'s, and one number per code', () => {
     }
     // ⭐ ABOVE THE UNIT GATE: the bar length does not depend on the clock. A
     // date-keyed weekly bar HAS a clock since 2026-09-28 (its week's first
-    // session, Monday 09:30 here), and a screen's YYYYMMDD int still has none —
+    // session, Monday 09:30 here), and a number that is no time has none —
     // the length is known either way.
     const weekly = computeClock([{ t: '2026-09-21' }], 'W')
     expect(weekly.hour[0]).toBe(9)
     expect(weekly.periodseconds[0]).toBe(604800)
-    const ints = computeClock([{ t: 20260921 }], 'W')
+    const ints = computeClock([{ t: 7 }], 'W')
     expect(Number.isNaN(ints.time[0])).toBe(true)
     expect(ints.periodseconds[0]).toBe(604800)
   })

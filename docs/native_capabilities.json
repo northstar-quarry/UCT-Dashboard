@@ -322,6 +322,14 @@
       },
       "web_fallback": "None: a browser offline shows its own error page. The site has no caching service worker by charter (a cache-first worker serves a stale bundle through a revert), so there is no offline open on the web.",
       "added": "2026-12-22 (ios + android bridge v11: offline.save / offline.clear; uct-ios lane R3, docs/offline-and-orientation.md). While online the page hands the app small display-only pages (Today, the member's lists, the last chart: app/src/lib/offlineSnapshot.js via components/mobile/OfflineSnapshotWriter.jsx); a cold start without a network shows them read-only in the bundled shell, 'Offline. Showing data from 9:41 AM.', until the live site loads. One account at a time; cleared at sign-out and account deletion (the page and native), refused by native without a live session cookie, never in a backup."
+    },
+    "widget-config": {
+      "platforms": ["ios", "android"],
+      "not_applicable": {
+        "desktop": "The desktop app has no Home Screen or Lock Screen widgets; its multi-window desk is the always-visible watchlist."
+      },
+      "web_fallback": "None needed: a browser has no widget. A page that offers 'Show this list on my widget' does so only when hasNativeCapability('widget-config'); without it nothing is shown.",
+      "added": "2026-12-23 (ios + android bridge v12: widgets.getConfig / widgets.setDefaultList; uct-ios lane WG, docs/widgets-and-share.md). The watchlist widget (iOS small 1 / medium 4 / large 8 rows + Lock Screen; Android resizable 1-8 rows) shows ONE of the member's lists from GET /api/app/widget/quotes, read natively with the X11 scoped, session-bound, read-only token (never the cookie, never page JS: no credential crosses the bridge). Each widget may pick its own list (iOS 17 App Intents, Android configuration screen); one without follows the page's setDefaultList({id, name}), else the server's default (Flagged when it holds symbols)."
     }
   }
 }

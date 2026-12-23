@@ -5489,16 +5489,23 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
             f"?adjusted=true&sort=asc&limit=50000&apiKey={client._api_key}"
         )
         all_results: list[dict] = []
+        pages_ok = True                    # every page said status OK (`facts["complete"]`)
         # 60 pages × 50000 = 3M bars — a decade of 1-min (~1M) fits with headroom; the
         # caller's date range + `bars` bound keep real requests far below this.
         for _page in range(60):
             data = client._get(url)
+            pages_ok = pages_ok and isinstance(data, dict) and data.get("status") == "OK"
             all_results.extend(data.get("results") or [])
             next_url = data.get("next_url")
             if not next_url:
                 break
             sep = "&" if "?" in next_url else "?"
             url = f"{next_url}{sep}apiKey={client._api_key}"
+        if facts is not None:
+            # (2026-12-23) THE ANSWER WAS READ TO ITS END: the last page named no next page (never the page cap) and every
+            # page said status OK. Only such an answer says the provider has nothing else in the range asked
+            # (ffseed_intraday SPANS); anything else says nothing either way.
+            facts["complete"] = bool(pages_ok and not next_url)
         if not all_results:
             if facts is not None:
                 # (2026-12-06) AN EMPTY LIST IS NOT ALWAYS AN EMPTY ANSWER. `data.get("results") or []` above reads a
@@ -5515,6 +5522,8 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
             for bar in all_results
         ]
     except Exception as _e:
+        if facts is not None:
+            facts["complete"] = False      # a read that failed anywhere says nothing
         if raise_errors:
             raise
         import logging as _log

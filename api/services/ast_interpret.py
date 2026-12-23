@@ -8481,6 +8481,38 @@ def lane_opts_for(definition: Any) -> dict:
     return out
 
 
+#: What only the chart's timeframe can settle: asked where one is stated (``needs_timeframe``).
+CHART_TIMEFRAME_CODES = ("time-anchor:not-daily", "time-close:not-daily", "time-own:chart-unwitnessed",
+                         "time-day:no-timeframe", "time-session:day-on-other-chart")
+
+
+#: The bar readers whose answer depends on the chart's timeframe: today's session, so far.
+SESSION_READERS = ("sessionOpen", "sessionHigh", "sessionLow")
+
+
+def needs_timeframe(tree: Any) -> bool:
+    """Does ``tree`` read the chart's clock, calendar or timeframe, so that ``interpret`` must be told ``opts["tf"]``?
+    A lane that does not say it reads those blank, and a comparison with a blank answers 0."""
+    anchors, closes, owns, sixties, folds, _nested, leaves, ranges, days, day_gates, _of_day = _scan_chart_clock(tree)
+    if anchors or closes or owns or sixties or folds or leaves or ranges or days or day_gates:
+        return True
+    clock = TABLE[CLOCK_SECTION]
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            if node.get("name") in (clock if node.get("type") == "series" else SESSION_READERS):
+                return True
+            stack.extend(node.get("args") or ())
+    return False
+
+
+def timeframe_opts_for(tree: Any, tf: Any) -> dict:
+    """``{"tf": tf}`` for a tree that must be told it (``needs_timeframe``), else ``{}``: one rule for the alert, the
+    screen backtest and the rule record."""
+    return {"tf": str(tf).strip().upper()} if tf and needs_timeframe(tree) else {}
+
+
 #: Daily bars keyed by their session DATE (``YYYYMMDD``, no time of day): the
 #: shape the scan sweep evaluates on (``scan_evaluator``; the C36 parity
 #: fixture's "date ints . D (the scan sweep)" cases). A door that must decide
