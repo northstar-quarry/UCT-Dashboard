@@ -46,6 +46,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import NotificationKindsCard from '../components/settings/NotificationKindsCard'
 import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
@@ -1699,6 +1700,7 @@ const SEARCH_INDEX = [
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Invite a trader',           keywords: 'referral invite share friends rewards link' },
   { card: 'notifications',  section: 'notifications', title: 'Alert sound and this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
+  { card: 'notifyKinds',    section: 'notifications', title: 'Which notifications',        keywords: 'morning wire uct 20 community replies mentions price alerts scan catalysts calendar study kinds categories push switch off on', notInApp: true },
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
@@ -1827,8 +1829,11 @@ export default function Settings() {
   // "Changed from default" list all ask this one question.
   const isPhone = useIsPhone()
   const hiddenCard = (id) => cardHiddenOnPhone(id, isPhone)
+  // `notInApp`: a card the phone app draws elsewhere (notifyKinds: its own push row carries those switches).
+  // parity:counterpart the phone app finds those switches in AppPushRow
+  const inPhoneApp = isMobileApp()
   const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))
-    && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone])
+    && !(e.notInApp && inPhoneApp) && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone, inPhoneApp])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -2248,6 +2253,11 @@ export default function Settings() {
         </TileCard>
   )
 
+  // Which kinds of notification to send (Lane E2): the phone app's switches, on the website and the desktop app.
+  // The card draws its own tile, and nothing inside the phone app (its push row has them) or for a member the
+  // server answers 402.
+  const notifyKindsCard = <NotificationKindsCard />
+
   const notifyRoutingCard = (
         <TileCard icon="link" title="Where alerts go">
           <AlertRoutingPanel />
@@ -2471,6 +2481,7 @@ export default function Settings() {
     ],
     notifications: [
       card('notifications', notificationsCard),
+      card('notifyKinds', notifyKindsCard),
       card('notifyRouting', notifyRoutingCard),
       card('notifyLists', notifyListsCard),
     ],
