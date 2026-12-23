@@ -14,6 +14,7 @@ import useSavedScreens from '../hooks/useSavedScreens'
 import { REQUIRED_COLS } from '../shell/useScreenSpec'
 import { LIVE_WINDOW } from '../shell/VirtualResults'
 import { LIVE_SORTABLE, sortRowsLive } from '../shell/liveSort'
+import { fetchAllRows } from '../exportCsv'
 import { exportScreen } from '../shell/csvExport'
 import { buildScreenerCapture } from '../shell/notebookCapture'
 import { DEFAULT_SORT } from '../shell/specUrl'
@@ -632,6 +633,9 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     } catch { say('Export failed. Nothing was downloaded.') }
   }
 
+  // Every stock of the open screen, not only the ones loaded so far. Throws when the server does not answer.
+  const everyTicker = async () => (await fetchAllRows({ ...s.baseSpec, columns: ['ticker'] })).rows.map(r => r.ticker)
+
   // ── save outcomes (spec §8.1): each offered only when its door is open ───
   const doors = useSaveDoors()
   const scanReceipts = useMemo(() => joinedScanReceipts({
@@ -859,7 +863,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     say, holdToast, watch, pageRef, focusList, pickList, sel, radar, filtersOpen, setFiltersOpen, openFilters,
     onListKeyDown, askName, nameDialog, ed, setPref, effectivePinned, togglePin, applyScreen, chooseOption,
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
-    exportCsv, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
+    exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
     drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,

@@ -13,6 +13,7 @@ import css from './Widgets.module.css'
 
 const unseen = document.createElement('div')
 const UNSEEN = { row: unseen, controls: unseen, claim: null }
+const KEPT_BY_THE_WIDGET = () => {} // the colours are the widget's to change; without this the list would save them over every Charts watchlist
 
 const pastLook = (settings, theme, logos) => {
   const own = Object.fromEntries(Object.entries(settings || {}).filter(([, v]) => v != null && v !== ''))
@@ -32,7 +33,7 @@ export default function PastDay({ id, color, day, name, spec, sort, metaFilters,
     <div className={css.past} onPointerDownCapture={onUse}>
       <WidgetIdContext.Provider value={null}>
         <UctHeaderSlotContext.Provider value={UNSEEN}>
-          <HistoryScanResults bare scanKey={id} scanName={name} spec={asked} date={day} metaByKey={metaByKey} color={color} settingsOverride={look}
+          <HistoryScanResults bare scanKey={id} scanName={name} spec={asked} date={day} metaByKey={metaByKey} color={color} settingsOverride={look} onSettingsPersist={KEPT_BY_THE_WIDGET}
             onCount={onCount} onToday={() => onDay(null)} onDate={onDay} earliest={earliest} />
         </UctHeaderSlotContext.Provider>
       </WidgetIdContext.Provider>

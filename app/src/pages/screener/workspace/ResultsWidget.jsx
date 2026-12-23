@@ -147,6 +147,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     // A chart in the list was pressed; one typed into a chart there need not be on the list.
     pick: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i); else { bus.use(id); setGroupSym(color, t) } },
     select: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i) },
+    everyStock: () => (x.newOnlyOn ? listRows.map(r => r.ticker) : x.everyTicker()),
   })
   useEffect(() => {
     bus.say(id, {

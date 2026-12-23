@@ -38,8 +38,11 @@ it('CONTROL: the walk follows static and lazy imports, and does find the Charts 
 it('nothing the boards load reaches the Charts page', () => {
   expect([...closure(PAGE)]).not.toContain(CHARTS_PAGE)
 })
-it('the page is its own chunk: Screener.jsx only ever loads it lazily', () => {
+it('the page is its own chunk: Screener.jsx only ever loads it lazily, through the door, so a phone does not load the list of its files', () => {
   const text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8'))
-  expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/workspace\/ScreenerWorkspace'\)\)/)
+  expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/workspace\/door'\)\.then\(m => m\.open\(\)\)\)/)
+  expect(text).not.toContain('workspace/ScreenerWorkspace')
+  expect(importsOf('pages/screener/workspace/door.js')).toEqual([PAGE])
+  expect(bare(fs.readFileSync(path.join(SRC, 'pages/screener/workspace/door.js'), 'utf8'))).toMatch(/open = \(\) => import\(/)
   expect(text).not.toMatch(/import [^\n]*from '\.\/screener\/workspace\/(?!workspaceFlag)/)
 })

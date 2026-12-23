@@ -18,7 +18,7 @@ import PopoutShell from '../../charts/popout/PopoutShell'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import ReplayPanel from '../../charts/ReplayPanel'
 import { chartTypeCanvasEntry, widgetOwnChrome } from '../../charts/widgetChrome'
-import { patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../charts/widgetTabs'
+import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../charts/widgetTabs'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import WidgetHost from '../../charts/WidgetHost'
@@ -34,7 +34,7 @@ import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, s
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { MAX_WIDGETS, inOrder, roomFor } from './boardModel'
+import { MAX_TABS, MAX_WIDGETS, inOrder, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
 import { screenItem } from './createPlan'
 import useBoardLook from './boardLook'
@@ -44,6 +44,7 @@ import { ScreenerBoardContext, WAITING, createScreenBus, readOnlyBus, useBus, us
 import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
+import useChartTools from './useChartTools'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useReplay from './useReplay'
 import useScreenerWorkspace from './useScreenerWorkspace'
@@ -57,11 +58,13 @@ const StructureProvenance = lazy(() => import('../../../components/screener/Stru
 const ScannerShell = lazy(() => import('../shell/ScannerShell'))
 const CreatePanel = lazy(() => import('./CreatePanel'))
 const FormulaDoor = lazy(() => import('./FormulaDoor'))
+const ChartTools = lazy(() => import('./ChartTools'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
 const LINK_GONE = 'That shared screen could not be opened. It may have been removed.'
 const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
+const RANKABLE = 5000 // the most stocks a list hands over at once (exportCsv.js)
 const WINDOWS = 'windows' // the setting that holds the widgets in windows of their own
 const UNSAVED = {
   'too-big': 'These boards are too big to save. Remove a widget or a board.',
@@ -134,16 +137,20 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   })
   const openReplay = useCallback(() => replayDoor.current(), [])
   const replay = useReplay(openReplay)
+  const [bus] = useState(createScreenBus)
+  const [note, setNote] = useState(null)
+  const tools = useChartTools({
+    replay, needChart: () => needChart(), setTf: tf => setTf(tf), say: setNote,
+    listOf: id => { const list = bus.get(id); return list && { name: list.screenName, stocks: list.acts.everyStock } },
+  })
   const live = useMemo(() => withValues(drill, {
-    ...doors, ...replay.values, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
-  }), [drill, doors, replay.values, matching, api])
+    ...doors, ...replay.values, ...tools.values, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
+  }), [drill, doors, replay.values, tools.values, matching, api])
 
   // ── what the widgets share ──
-  const [bus] = useState(createScreenBus)
   const [ask] = useState(() => createScanBatcher())
   const [places] = useState(() => new Map()) // list -> the stock it stands on, for when it is drawn again
   useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts) }, [bus, board.widgets])
-  const [note, setNote] = useState(null)
   const [arrival, setArrival] = useState(() => readArrival())
   const wait = arrival?.wait
   useEffect(() => {
@@ -232,7 +239,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   }
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
-  const [pending, setPending] = useState(null) // { board, type, extra, place, mutations }
+  const [pending, setPending] = useState(null) // { board, type, name, commit, place, mutations }
   const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
   const fits = type => board.widgets.length < MAX_WIDGETS && !!roomFor(board.widgets, type, TYPES)
   // A list just added is the list in use: its first stock goes on the chart, and the next sentence is about it.
@@ -242,25 +249,29 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     const made = before.current && board.widgets.find(w => w.type === RESULTS && !before.current.has(w.id))
     if (made) { before.current = null; bus.use(made.id) }
   }, [bus, board.widgets])
-  const addWidget = (type, opts = null) => seat(type, type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse() })
+  const addWidget = (type, opts = null) => seat(type, type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse(), ...(opts ? { opts } : {}) })
   const seat = (type, extra, commit = chosen => put(type, extra, chosen)) => {
-    const room = roomFor(board.widgets, type, TYPES)
+    let room = roomFor(board.widgets, type, TYPES)
+    if (type === 'periodsort' && !(room && !room.resize.length)) room = roomBeside(board.widgets, type, TYPES) || room
     setNote(null)
     setRefused(room ? null : board.widgets)
-    if (!room) return
-    if (room.resize.length) setPending({ board: board.id, type, commit, place: room.box, mutations: room.resize })
-    else commit()
+    if (!room) return false
+    if (room.resize.length) { setPending({ board: board.id, type, name: extra?.opts?.screen?.name, commit, place: room.box, mutations: room.resize }); return false }
+    commit()
+    return true
   }
-  // Replay needs a chart to stop: with none on the board, one is added.
-  useEffect(() => { replayDoor.current = () => { if (!arrangementOf(board.widgets).charts.length) addWidget('chart'); replay.setAsking(true) } })
-  const startReplay = (day, tf) => {
-    replay.start(day)
+  // The chart tools need a chart: with none in front on the board, one is added. False while the member is still asked
+  // where it goes, or when there is no room (which is said).
+  const needChart = () => arrangementOf(board.widgets).charts.length > 0 || addWidget('chart')
+  useEffect(() => { replayDoor.current = () => { if (needChart()) replay.setAsking(true) } })
+  const setTf = tf => {
     const at = o => ({ ...(o || {}), tf })
     for (const w of widgets) {
       const next = { ...w, ...(w.type === 'chart' ? { opts: at(w.opts) } : {}), ...(w.wtabs?.some(t => t?.type === 'chart') ? { wtabs: w.wtabs.map(t => (t?.type === 'chart' ? { ...t, opts: at(t.opts) } : t)) } : {}) }
       if (next.opts !== w.opts || next.wtabs !== w.wtabs) acts.onReplace(w.id, next)
     }
   }
+  const startReplay = (day, tf) => { replay.start(day); setTf(tf) }
   const placePending = () => { pending.commit({ box: pending.place, resize: pending.mutations }); setPending(null) }
 
   // ── the end of a widget's settings page: where it sits ──
@@ -322,6 +333,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
+                    ['sliders', 'Custom-Period Sort', tools.arm, tools.arming],
+                    ['graph', 'Compare Symbols', () => tools.compare(), !!tools.comparing],
                     ['play', 'Replay Mode', openReplay, !!replay.cutoff],
                   ]} />
                   <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note || wereAway.length > 0) && (
@@ -367,7 +380,16 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   {sheet === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
                 </Sheet>
                 {replay.asking && (
-                  <ReplayPanel active={!!replay.cutoff} cutoff={replay.cutoff} onStart={startReplay} onArmPick={replay.pick} onExit={() => replay.start(null)} onClose={() => replay.setAsking(false)} />
+                  <ReplayPanel active={!!replay.cutoff} cutoff={replay.cutoff} onStart={startReplay} onArmPick={replay.pick} onExit={replay.exit} onClose={() => replay.setAsking(false)} />
+                )}
+                {(tools.comparing || tools.span || tools.ranking) && (
+                  <Suspense fallback={null}>
+                    <ChartTools tools={tools} charts={drill.chartApiById} activeChart={drill.activeChartRef} color={colorInUse() || 'A'}
+                      lists={arrangementOf(board.widgets).lists.map(id => [id, bus.get(id)]).filter(([, v]) => v && !v.day && v.total > 0 && v.total <= RANKABLE).map(([id, v]) => ({ id, name: v.screenName }))}
+                      hosts={board.widgets.filter(w => (w.wtabs?.length || 0) < MAX_TABS).map(w => ({ id: w.id, label: nameOf(w) }))}
+                      onDock={opts => { tools.close('ranking'); addWidget('periodsort', opts) }}
+                      onTab={(id, opts) => { tools.close('ranking'); acts.onReplace(id, addWidgetTab(widgets.find(w => w.id === id), { type: 'periodsort', color: colorInUse() || 'A', opts })) }} />
+                  </Suspense>
                 )}
                 {creating !== null && (
                   <Suspense fallback={null}>

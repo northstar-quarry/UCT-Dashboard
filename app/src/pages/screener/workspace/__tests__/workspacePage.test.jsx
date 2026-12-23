@@ -6,10 +6,14 @@ import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../charts/widgets/ChartWidget', async () => {
   const { useWorkspace } = await import('../../../charts/WorkspaceContext')
+  const { useEffect } = await import('react')
   return { default: function Chart({ color, opts, onOptsChange }) {
-    const { groupSyms, setGroupSym, floatNewWidget, applyThemeToAllCharts, replayCutoff, stepReplayTo, replayArmPick, onReplayCutoffPicked, onReplayPickCancel } = useWorkspace()
+    const { groupSyms, setGroupSym, floatNewWidget, applyThemeToAllCharts, replayCutoff, stepReplayTo, replayArmPick, onReplayCutoffPicked, onReplayPickCancel, periodSortMode, onPeriodSelected, onPeriodCancel, startMarker, startMarkerStyle, exitReplay, canOpenCompare, chartApiById } = useWorkspace()
+    useEffect(() => { const all = chartApiById.current; all.set(color, { getComparison: () => compared.now, setComparison: next => { compared.now = next } }); return () => { all.delete(color) } }, [chartApiById, color])
     return (
-      <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''} data-cut={replayCutoff || ''} data-tf={opts?.tf || ''}>
+      <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''} data-cut={replayCutoff || ''} data-tf={opts?.tf || ''} data-mark={startMarker ? `${startMarkerStyle} ${startMarker}` : ''} data-compare={String(canOpenCompare)}>
+        {periodSortMode && <><button onClick={() => onPeriodSelected('NVDA', 20261120, 20261204, 4.2)}>these days {color}</button><button onClick={onPeriodCancel}>no days {color}</button></>}
+        <button onClick={exitReplay}>exit replay {color}</button>
         <button onClick={() => stepReplayTo('2026-12-02')}>next candle {color}</button>
         {replayArmPick && <><button onClick={() => onReplayCutoffPicked('2026-10-05')}>this day {color}</button><button onClick={onReplayPickCancel}>no day {color}</button></>}
         <button onClick={() => setGroupSym(color, 'TSLA')}>type TSLA on {color}</button>
@@ -34,10 +38,11 @@ vi.mock('../../../Watchlists', async () => {
     return <div>{p.pickSubHeader}{p.scanSymbols.map(t => <button key={t} type="button" data-testid={`past-${t}`} onClick={() => setSym(t)}>{t}</button>)}</div>
   } }
 })
+vi.mock('../../../charts/CompareRotation', () => ({ default: () => <div data-testid="rotation-map" /> }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => <div data-testid="scan-builder" /> }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
-vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
+vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {} }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
 import { CHART_THEME_BY_ID } from '../../../../components/chart/chartThemes'
 import { AuthContext } from '../../../../context/AuthContext'
@@ -51,6 +56,7 @@ import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS, SCREENS, WHY } from '../widgetTypes'
 
 const pastTable = { now: null }
+const compared = { now: [] }
 const [ONE, TWO] = PLAIN_STARTERS
 const row = (ticker, price) => ({ ticker, company: `${ticker} Inc`, price, chg_pct_1d: 1, rs_rank: 90 })
 const LISTS = { [JSON.stringify(ONE.spec.filters)]: [row('NVDA', 100), row('AMD', 90)], [JSON.stringify(TWO.spec.filters)]: [row('MU', 80), row('TSLA', 70)] }
@@ -560,6 +566,13 @@ describe('where a widget sits', () => {
     expect([made.type, made.opts]).toEqual([RESULTS, list.find(w => w.id === 'w-r').opts])
     await rowOf(made.id, 'NVDA')
   })
+  test('on a full board the copy is shown first, by the name of its screen', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click((await settingsOf('w-r')).getByRole('button', { name: 'Duplicate' }))
+    const place = await screen.findByRole('button', { name: 'Place' })
+    expect(place.parentElement.parentElement).toHaveTextContent(ONE.name)
+  })
   test("a list put in the chart's tabs keeps its stock, and comes out again with it", async () => {
     net.prefs = board(HALF)
     open()
@@ -638,5 +651,142 @@ describe('widgets that were in windows of their own when the page was reloaded',
     act(() => listeners.beforeunload?.())
     await waitFor(() => expect(prefPosts(WORKSPACE_PREF).at(-1)?.settings.windows).toBeUndefined(), { timeout: 3000 })
     await waitFor(() => expect(widget('w-y')).not.toBeNull())
+  })
+})
+
+describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
+  const tool = name => { fireEvent.click(screen.getByRole('button', { name: 'Tools' })); fireEvent.click(screen.getByRole('button', { name })) }
+  const asked = []
+  beforeEach(() => {
+    asked.length = 0; compared.now = []; pastTable.now = null
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => {
+      if (!String(u).startsWith('/api/scans/period-change')) return plain(u, o)
+      asked.push(String(u))
+      return { ok: true, status: 200, json: async () => ({ status: 'ready', coverage: { evaluated: 5277, answered: 4932, dropped: 65, not_computable: 280 }, start: 20261120, end: 20261204, results: [{ sym: 'ZZZ', period_change: 80 }, { sym: 'AMD', period_change: 12 }] }) }
+    })
+  })
+  const TWO_LISTS = [...SIDE.slice(0, 2), W('w-2', RESULTS, 14, 10, 10, 10, 'B', keep(TWO))]
+  const highlight = async () => { tool('Custom-Period Sort'); fireEvent.click(screen.getByText('these days A')); return within(await screen.findByRole('dialog', { name: 'Custom-Period Sort' })) }
+  const ranked = () => waitFor(() => expect(pastTable.now?.scanSymbols.length).toBeGreaterThan(0))
+
+  test('days highlighted on a chart rank the market; a stock pressed there goes on the chart; docked, it is a widget with those days', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    const dialog = await highlight()
+    expect(screen.queryByText('these days A')).toBeNull() // one stretch, and the chart is itself again
+    fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
+    await ranked()
+    expect(asked[0]).toBe('/api/scans/period-change?start=20261120&end=20261204')
+    expect([pastTable.now.scanSymbols, pastTable.now.scanCriteria[0]]).toEqual([['ZZZ', 'AMD'], 'Every US Common Stock'])
+    expect(render(pastTable.now.scanFooter).container).toHaveTextContent('5,277 evaluated')
+    fireEvent.click(screen.getByTestId('past-ZZZ'))
+    expect(sym()).toBe('ZZZ')
+    fireEvent.click(screen.getByRole('button', { name: 'Dock' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Place' })) // this board is full: it asks first
+    const list = await saved()
+    const made = list.find(w => w.type === 'periodsort')
+    expect([made.x, made.y, made.h, list.find(w => w.id === 'w-c').x]).toEqual([0, 0, 20, made.w]) // beside the chart, as tall as it
+    expect([made.color, made.opts.start, made.opts.end]).toEqual(['A', 20261120, 20261204])
+    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
+  })
+  test('the ranking can be a tab of a widget, on the colour in use', async () => {
+    net.prefs = board(TWO_LISTS)
+    open()
+    fireEvent.click(await rowOf('w-2', 'TSLA'))
+    fireEvent.click((await highlight()).getByRole('button', { name: 'Sort' }))
+    await ranked()
+    fireEvent.click(screen.getByRole('button', { name: 'Add as tab' }))
+    fireEvent.click(screen.getByRole('button', { name: TWO.name }))
+    const list = await saved()
+    expect(list.find(w => w.id === 'w-2').wtabs.map(t => [t.type, t.color, t.opts.start])).toEqual([['periodsort', 'B', 20261120]])
+  })
+  test('one list is ranked by itself, all of it, and stays a window', async () => {
+    net.prefs = board(TWO_LISTS)
+    open()
+    await rowOf('w-2', 'MU')
+    const dialog = await highlight()
+    fireEvent.change(dialog.getByLabelText('Sort'), { target: { value: 'list:w-r' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
+    await ranked()
+    expect(pastTable.now.scanSymbols).toEqual(['AMD']) // ZZZ is not on it
+    expect(pastTable.now.pickName).toContain(ONE.name)
+    expect(pastTable.now.scanCriteria[0]).toBe(`The stocks of ${ONE.name}`)
+    const foot = render(pastTable.now.scanFooter)
+    expect(foot.container).toHaveTextContent('1 of 2 stocks· the rest could not be ranked')
+    expect(foot.container).not.toHaveTextContent('evaluated') // that receipt is the whole market's
+    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add as tab' })).toBeNull()
+  })
+  test('a list that cannot be read is not ranked, and it says so', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    const dialog = await highlight()
+    fireEvent.change(dialog.getByLabelText('Sort'), { target: { value: 'list:w-r' } })
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u) === '/api/screener/scan' ? { ok: false, status: 500, json: async () => ({}) } : plain(u, o)))
+    fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
+    expect(await screen.findByText(/That list could not be read, so it was not ranked/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
+  })
+  test('it can stop the charts at the last day and mark the first; ending the replay takes both away', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    const dialog = await highlight()
+    fireEvent.click(dialog.getByRole('checkbox'))
+    fireEvent.change(dialog.getByLabelText('Mark start'), { target: { value: 'candle' } })
+    fireEvent.change(dialog.getByLabelText('Timeframe'), { target: { value: 'W' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
+    const chart = () => { const d = screen.getByTestId('chart-A').dataset; return [d.cut, d.mark, d.tf] }
+    expect(chart()).toEqual(['2026-12-04', 'candle 2026-11-20', 'W'])
+    fireEvent.click(screen.getByText('exit replay A'))
+    expect(chart()).toEqual(['', '', 'W'])
+  })
+  test('Tools again, or the chart, ends the highlighting; it and picking a replay day are never on together', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    tool('Custom-Period Sort')
+    expect(screen.getByText('these days A')).toBeInTheDocument()
+    tool(/^Custom-Period Sort/)
+    expect(screen.queryByText('these days A')).toBeNull()
+    tool('Custom-Period Sort')
+    fireEvent.click(screen.getByText('no days A'))
+    expect(screen.queryByText('these days A')).toBeNull()
+    tool('Replay Mode')
+    fireEvent.click(screen.getByRole('button', { name: /Pick on chart/ }))
+    expect(screen.getByText('this day A')).toBeInTheDocument()
+    tool('Custom-Period Sort')
+    expect(screen.queryByText('this day A')).toBeNull()
+  })
+  test('Compare Symbols puts a stock on the chart, and "Open the rotation map" on a chart opens it there', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    tool('Compare Symbols')
+    const box = await screen.findByLabelText('Add symbol')
+    fireEvent.change(box, { target: { value: 'spy' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(compared.now.map(c => c.sym)).toEqual(['SPY'])
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('tab', { name: 'Overlay' })).toBeNull()
+    expect(screen.getByTestId('chart-A').dataset.compare).toBe('true')
+    act(() => { window.dispatchEvent(new CustomEvent('uct:compare-open', { detail: { tab: 'rotation', sym: 'NVDA', group: 'theme' } })) })
+    expect(await screen.findByRole('tab', { name: 'Rotation', selected: true })).toBeInTheDocument()
+  })
+  test('with no chart on the board one is put there first', async () => {
+    net.prefs = board([W('w-r', RESULTS, 0, 0, 8, 20, 'A', keep(ONE))])
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.queryByTestId('chart-A')).toBeNull()
+    tool('Compare Symbols')
+    expect(await screen.findByRole('tab', { name: 'Overlay' })).toBeInTheDocument()
+    expect(screen.getByTestId('chart-A')).toBeInTheDocument()
+  })
+  test('with no room for a chart it says so and opens nothing', async () => {
+    net.prefs = board(Array.from({ length: 16 }, (_, i) => W(`w-${i}`, 'news', (i % 4) * 6, Math.floor(i / 4) * 5, 6, 5)))
+    open()
+    await waitFor(() => expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(16))
+    tool('Compare Symbols')
+    expect(screen.getByText(/There is no room left on this board/)).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Overlay' })).toBeNull()
   })
 })

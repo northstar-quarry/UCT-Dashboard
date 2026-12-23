@@ -218,6 +218,15 @@ export function roomFor(widgets, type, types) {
   const { place, mutations } = planPlacement(widgets, type, COLS, ROWS, types)
   return place ? { box: place, resize: mutations } : null
 }
+// Beside the widest widget, on its left and as tall: where the Charts board docks a ranking, a long list that needs the
+// height. Null when that widget cannot spare the width.
+export function roomBeside(widgets, type, types) {
+  const near = widgets.reduce((a, b) => (a && a.w >= b.w ? a : b), null), size = types[type]
+  if (!near || near.h < size.minH) return null
+  const w = Math.max(size.minW, Math.min(size.w, Math.floor(near.w / 2)))
+  if (near.w - w < (types[near.type]?.minW || 2)) return null
+  return { box: { x: near.x, y: near.y, w, h: near.h }, resize: [{ id: near.id, x: near.x + w, y: near.y, w: near.w - w, h: near.h }] }
+}
 // `chosen`: a place the member was shown and chose (the ghost), in roomFor's shape.
 export function addWidget(state, type, seed, types, extra = null, chosen = null) {
   if (!typeOk(type)) return state

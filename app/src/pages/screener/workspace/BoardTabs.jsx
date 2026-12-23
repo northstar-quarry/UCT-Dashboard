@@ -2,6 +2,7 @@
 // Right-click a tab (or hold it on touch) for rename, duplicate, move and delete; double-click renames. The
 // Layouts menu beside the tabs has the same for the open board, in sight on every device.
 import { useEffect, useRef, useState } from 'react'
+import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
 import dock from '../../charts/LayoutDock.module.css'
@@ -71,7 +72,7 @@ export default function BoardTabs({ boards, openId, api, onPick, naming, setNami
       <div ref={strip} className={`${dock.strip} ${css.strip}`} role="tablist" aria-label="Boards">
         {boards.map((b, i) => (naming?.id === b.id ? (
           <span key={b.id} className={`${dock.item} ${dock.itemCreating}`}>
-            <input className={dock.nameInput} value={naming.text} maxLength={MAX_NAME} aria-label="Board name" autoFocus onFocus={e => e.target.select()}
+            <Input className={dock.nameInput} value={naming.text} maxLength={MAX_NAME} aria-label="Board name" autoFocus onFocus={e => e.target.select()}
               onChange={e => setNaming({ id: b.id, text: e.target.value })} onBlur={() => endName(true)}
               onKeyDown={e => { if (e.key === 'Enter') endName(true); if (e.key === 'Escape') { e.stopPropagation(); endName(false) } }} />
           </span>

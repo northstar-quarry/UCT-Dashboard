@@ -27,6 +27,10 @@
 .name:hover, .name:focus { border-color: var(--scr-outline); background: var(--scr-well); }
 .found { display: flex; flex-direction: column; gap: 6px; transition: opacity 0.12s; }
 .found[aria-busy='true'] { opacity: 0.55; }
+/* The receipt unfolds under its line, in the panel, which would cut a menu off and keep the keyboard to itself. */
+.tally { composes: line; flex-wrap: wrap; row-gap: 8px; }
+.tally > span { display: contents; }
+.tally > span > [role='region'] { position: static; flex: 1 0 100%; box-sizing: border-box; width: auto; min-width: 0; max-height: none; border: 0; background: var(--scr-card); box-shadow: none; }
 .count { margin: 0; color: var(--scr-dim); }
 .count b { color: var(--scr-bright); font-variant-numeric: tabular-nums; }
 .first { display: flex; flex-wrap: wrap; gap: 6px; }

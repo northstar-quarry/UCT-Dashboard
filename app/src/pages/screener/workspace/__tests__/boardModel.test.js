@@ -121,6 +121,19 @@ describe('adding a widget', () => {
   })
 })
 
+describe('a ranking docked beside the widest widget', () => {
+  const SIZE = { big: { w: 12, h: 10, minW: 6, minH: 4 }, long: { w: 6, h: 12, minW: 3, minH: 5 } }
+  const at = (id, x, w, h = 20) => ({ id, type: 'big', x, y: 0, w, h })
+  it('takes its left side, as tall as it is, and nothing else moves', () => {
+    expect(m.roomBeside([at('a', 0, 8), at('b', 8, 16)], 'long', SIZE)).toEqual({ box: { x: 8, y: 0, w: 6, h: 20 }, resize: [{ id: 'b', x: 14, y: 0, w: 10, h: 20 }] })
+  })
+  it('is refused where that widget would get too narrow, or is too short for it, and on an empty board', () => {
+    expect(m.roomBeside([at('a', 0, 8)], 'long', SIZE)).toBeNull()
+    expect(m.roomBeside([at('a', 0, 16, 4)], 'long', SIZE)).toBeNull()
+    expect(m.roomBeside([], 'long', SIZE)).toBeNull()
+  })
+})
+
 describe('a widget in the tabs of another', () => {
   const tab = (id, type, over = {}) => ({ id, type, color: 'A', opts: {}, ...over })
   const pair = (a = {}, b = {}) => boardOf([one({ id: 'w-1', w: 10, ...a }), one({ id: 'w-2', x: 12, w: 10, ...b })])

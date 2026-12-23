@@ -125,6 +125,9 @@
   overflow: hidden;
 }
 /* Count uses the widget's Text Color (same var + font as the row data). */
+/* what the scan looked at, on the count's own inset; nothing at all while there is none to show */
+.scanReceipt { flex: 0 0 auto; padding: 0 16px 6px; }
+.scanReceipt:empty { display: none; }
 .scanCount { font-weight: 600; color: var(--wl-sym, var(--text-bright)); flex: 0 0 auto; }
 .scanUpdated { overflow: hidden; text-overflow: ellipsis; }
 .scanRefresh {

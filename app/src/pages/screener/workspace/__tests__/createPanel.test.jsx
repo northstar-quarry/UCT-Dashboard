@@ -81,6 +81,12 @@ describe('a sentence', () => {
     await settle(700)
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
   })
+  test('carries the receipt of its count: how many stocks could not be checked, one press away', async () => {
+    net.scan = () => ({ rows: [row('F', 12)], total: 1, coverage: { evaluated: 5277, answered: 4932, dropped: 65, not_computable: 280 } })
+    const plan = await start('cheap leaders')
+    fireEvent.click(await plan.findByRole('button', { name: /latest close/ }))
+    expect(await screen.findByRole('region', { name: 'About this data' })).toHaveTextContent(/280\s*not computable/)
+  })
   test('opens as a new list, under the name the member gave it, without the part they took out', async () => {
     const plan = await start('cheap leaders')
     fireEvent.click(plan.getByRole('checkbox', { name: /^RS Rank/ }))

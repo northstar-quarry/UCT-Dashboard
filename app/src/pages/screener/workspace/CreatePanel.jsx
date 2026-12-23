@@ -7,6 +7,7 @@ import Input from '../../../components/ui/Input'
 import Textarea from '../../../components/ui/Textarea'
 import { COLUMN_DEFS } from '../columnDefs'
 import { capToTopN } from '../focus/counts'
+import DataReceipt from '../focus/DataReceipt'
 import { emptyReason, presenceKeys, reasonBody, usePresence } from '../focus/emptyReason'
 import { fmtChg } from '../focus/rowNumbers'
 import { DESCRIBE_BUSY, DESCRIBE_DOWN } from '../focus/useDescribe'
@@ -155,7 +156,10 @@ function Matches({ spec, meta }) {
   const n = capToTopN(result.total, spec)
   return (
     <div className={css.found} aria-busy={isLoading || !fresh}>
+      <div className={css.tally}>
       <p className={css.count} role="status">{n === 0 ? checking ? 'Checking why no stock passes' : why || 'No stock passes all of this right now. Take a part out to loosen it.' : <><b>{n.toLocaleString('en-US')}</b> {n === 1 ? 'stock' : 'stocks'} right now</>}</p>
+      <DataReceipt snapshotDate={result.snapshot_date} live={result.snapshot?.live} premarket={result.snapshot?.premarket} coverage={result.coverage} />
+      </div>
       {n > 0 && <ol className={css.first} aria-label="The first of them">{result.rows.slice(0, Math.min(n, 8)).map(r => <li key={r.ticker}><b>{r.ticker}</b> <span data-way={r.chg_pct_1d > 0 ? 'up' : r.chg_pct_1d < 0 ? 'down' : undefined}>{fmtChg(r.chg_pct_1d)}</span></li>)}</ol>}
     </div>
   )

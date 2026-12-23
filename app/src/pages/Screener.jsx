@@ -17,7 +17,8 @@ import { useScreenerWorkspaceFlag } from './screener/workspace/workspaceFlag'
 // is owner-only behind a flag, so most members never need its code, and vice versa).
 const ScannerShell = lazy(() => import('./screener/shell/ScannerShell'))
 const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
-const ScreenerWorkspace = lazy(() => import('./screener/workspace/ScreenerWorkspace'))
+// Through a door of its own: this chunk would otherwise carry the names of all the boards' files, and a phone loads it.
+const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
 
 // ── ScannerShell error fallback — defense-in-depth (the stress-sweep's
 // blank-root finding traced to the SPA's static asset delivery, not a React

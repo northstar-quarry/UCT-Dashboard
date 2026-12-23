@@ -14,7 +14,7 @@ export default function AddGhost({ widgets, pending, setPending, onPlace, body, 
   const moved = dir => nudgePlan(widgets, pending, dir, COLS, ROWS, TYPES)
   return (
     <GhostPreview bodyRef={{ current: body }} widgets={widgets} plan={pending} rowHeight={rowHeight} gap={gap} cols={COLS} light={prefs?.theme === 'light'}
-      label={pending.extra?.opts?.screen?.name || typeName(pending.type)} onConfirm={onPlace} onCancel={() => setPending(null)}
+      label={pending.name || typeName(pending.type)} onConfirm={onPlace} onCancel={() => setPending(null)}
       onNudge={dir => { const next = moved(dir); if (next) setPending({ ...pending, ...next }) }}
       arrows={Object.fromEntries(DIRS.map(dir => [dir, !!moved(dir)]))} />
   )
