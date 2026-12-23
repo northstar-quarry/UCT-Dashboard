@@ -484,12 +484,11 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       return
     }
     if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
-    // the first measure (a mount) climbs in its own commit chain, as before: its steps' renders are synchronous (a layout
-    // effect's update), all of them before any microtask
-    if (measuredRef.current === null && !mountChainRef.current) {
-      mountChainRef.current = true
-      queueMicrotask(() => { mountChainRef.current = false })
-    }
-    act(read(), (fn) => fn())
+    // the first measure (a mount) climbs in its own commit chain, as before: each step is a layout effect's update, rendered
+    // synchronously right after this commit, and the chain ends at the first read that takes no step
+    if (measuredRef.current === null) mountChainRef.current = true
+    let stepped = false
+    act(read(), (fn) => { stepped = true; fn() })
+    if (!stepped) mountChainRef.current = false
   })
 }
