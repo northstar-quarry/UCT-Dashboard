@@ -1,3 +1,4 @@
+import { basicLookStyle } from '../../../charts/density/basicLookStyle'
 import styles from './FrozenList.module.css'
 
 // Journal Widgets — the shared FROZEN LIST renderer for list-shaped captures
@@ -16,10 +17,11 @@ const fmtChg = (v) => {
   return `${n > 0 ? '+' : ''}${n.toFixed(Math.abs(n) < 10 ? 2 : 1)}%`
 }
 
-export default function FrozenList({ title, subtitle, asOf, rows, extraLabel }) {
+export default function FrozenList({ title, subtitle, asOf, rows, extraLabel, look = null }) {
   const list = Array.isArray(rows) ? rows : []
   return (
-    <div className={styles.root}>
+    // `look`: the member's own list of this kind on /charts (useBoardWidgetLook); null = the site theme.
+    <div className={`${styles.root} ${look ? styles.dressed : ''}`} style={basicLookStyle(look) || undefined}>
       <div className={styles.head}>
         <span className={styles.title}>{title}</span>
         {subtitle ? <span className={styles.subtitle}>{subtitle}</span> : null}
