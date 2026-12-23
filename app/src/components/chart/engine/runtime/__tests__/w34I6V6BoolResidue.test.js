@@ -91,8 +91,10 @@ describe('W34-I6b item 1 — a tail block whose value is never read needs no typ
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(V6_SENTENCE)
   })
-  it('a call that is the LAST line of another function is that function\'s value: refuses', () => {
-    const r = refusalOf(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)'))
+  it('a call that is the LAST line of another function is that function\'s value: refuses where that value is read', () => {
+    // (small built-ins: `g(close)` on a line of its own reads neither value, and is served)
+    expect(build(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)')).ok).toBe(true)
+    const r = refusalOf(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)\nplot(na(g(open)) ? 1 : 0)'))
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(V6_SENTENCE)
   })
