@@ -18,6 +18,7 @@ for _p in (str(ROOT), str(ROOT / "tools")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import conftest  # noqa: E402,F401  the shared-data-root census, before any `api.*` import (never on a production pod)
 import ast_conformance as conf                                     # noqa: E402
 from api.services import script_server_lane as lane                # noqa: E402
 
