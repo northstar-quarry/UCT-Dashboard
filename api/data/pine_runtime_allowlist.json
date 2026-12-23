@@ -600,6 +600,7 @@
     "calc-bars": {
       "status": "conformant",
       "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "0ab3bab5960413c4928f206ecf3e175cf1d5b173b65c1b021fbbe7d79669b0f9"},
       "evidence": [
         {
           "capture": "breakout-boxes-chartprime-b27d58-spy-1d-2026-12-23",
@@ -635,6 +636,7 @@
     "collections:map": {
       "status": "conformant",
       "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "30bb3a4f3e5cddbcd20c0d2c0687e4d119d3e5237b71adbcb9a021020a994e12"},
       "evidence": [
         {"capture": "opening-auction-ledger-joat-6fa75b-rddt-1d-2026-12-23", "script": "OAL[JOAT]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
         {"capture": "hist-check-39-rddt-1d-2026-12-22", "script": "Hist Check 39", "community": false, "verdict": "MATCH", "runtimePane": "on"},
@@ -645,6 +647,7 @@
     "enum": {
       "status": "conformant",
       "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "b32e573d500564f13691d879356afdee703b5e400bce01f390605dd107b18d6a"},
       "evidence": [
         {"capture": "ict-equal-highs-lows-eqheql-liquidity-pools-a63732-rddt-1d-2026-12-23", "script": "Equal Highs & Lows (kronos)", "community": true, "verdict": "MATCH", "runtimePane": "on"},
         {"capture": "hist-check-216-rddt-1d-2026-12-23", "script": "Hist Check 216", "community": false, "verdict": "MATCH", "runtimePane": "on"}
@@ -654,6 +657,7 @@
     "varip": {
       "status": "conformant",
       "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "242f15c7f09741fccbb83970c550156b146c092bbf1863430c2211daf8b8779c"},
       "scope": "closed-bar-history",
       "evidence": [
         {"capture": "absorbing-system-d4786a-rddt-1d-2026-12-23", "script": "Absorbing System", "community": true, "verdict": "MATCH", "runtimePane": "on"},
@@ -665,6 +669,7 @@
     "obj:polyline": {
       "status": "conformant",
       "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "f7aed7708f655a018e3d3a2258e3c63548a2bc8006d44b43a233c0844057c957"},
       "evidence": [
         {"capture": "anchored-vwap-suite-flux-charts-79c7f5-rddt-1d-2026-12-23", "script": "Anchored VWAP Suite | Flux Charts", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 7, "objectsX": "MATCH"},
         {"capture": "double-tap-3d-indicator-neblok-633eef-rddt-1d-2026-12-23", "script": "Double Tap 3D [Neblok]", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 10, "objectsX": "MATCH"},
