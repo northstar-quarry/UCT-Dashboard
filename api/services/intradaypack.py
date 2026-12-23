@@ -418,9 +418,9 @@ def _republish_refusal(version: str, session: int, revision: int, live) -> str |
         return f"the live version {lv} is later than {version}"
     if lv != str(version):
         return None
-    if live.get("session") is None:
-        return f"version {lv} was published by the code before the gate: never republished under it"
-    if int(live.get("session") or 0) != int(session):
+    if int(live.get("session") or 0) != int(session):     # ONE check: a pre-gate manifest names no session
+        if live.get("session") is None:
+            return f"version {lv} was published by the code before the gate: never republished under it"
         return f"version {lv} holds session {live.get('session')}, not {session}"
     if int(live.get("revision") or 0) > int(revision):
         return f"version {lv} is at revision {live.get('revision')}, later than {revision}"
