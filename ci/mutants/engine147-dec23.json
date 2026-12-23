@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, the preview of a script too large to store, and the size a document with a run half may take. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "LB-1",
+   "mutant": "any field write moves the bound",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))",
+   "to": "n.kind === STMT.FIELD_SET && (heap.has('*') || heap.has('field'))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "runs in a function over a handed record"
+  },
+  {
+   "id": "LB-2",
+   "mutant": "no field write moves the bound",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))",
+   "to": "n.kind === STMT.FIELD_SET && heap.has('*')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "stays refused by name when the body writes the field the bound reads"
+  },
+  {
+   "id": "FD-1",
+   "mutant": "a missing colour is faded to black",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)",
+   "to": "      return withTransparency(Number.isNaN(Number(a[0])) ? 0 : a[0], t)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a bar whose colour is `na` stays undrawn"
+  },
+  {
+   "id": "FD-2",
+   "mutant": "a colour with its own transparency is faded too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| transpNode.type === 'number' || desc.colourOpaque !== true) return null",
+   "to": "|| transpNode.type === 'number') return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a colour that may carry its own transparency keeps the named reason"
+  },
+  {
+   "id": "FD-3",
+   "mutant": "the author's constant stays beside the faded band",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    delete desc.fixedColour\n    return colourCall(COLOUR_STYLE_FADE",
+   "to": "    return colourCall(COLOUR_STYLE_FADE",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a one-colour band too"
+  },
+  {
+   "id": "FD-4",
+   "mutant": "the page still reads the transparency as unread",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    desc.transp = 0\n    delete desc.fixedColour",
+   "to": "    delete desc.fixedColour",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "is drawn at the member's value, not the author's default"
+  },
+  {
+   "id": "OS-1",
+   "mutant": "an incomplete preview stays beside the kept form",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "      if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size') return run\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
+   "expectRed": "the preview is the form Add keeps, and it fits"
+  },
+  {
+   "id": "SZ-1",
+   "mutant": "a document with a run half keeps the formula cap",
+   "file": "api/services/user_definitions.py",
+   "from": "    if not (isinstance(compute, dict) and isinstance(compute.get(\"runtimeObjects\"), dict)):",
+   "to": "    if True:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_a_document_with_a_run_half_may_take_what_a_run_document_may"
+  },
+  {
+   "id": "SZ-2",
+   "mutant": "the host part may be any size",
+   "file": "api/services/user_definitions.py",
+   "from": "        if part > MAX_DEFINITION_BYTES:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_its_host_part_alone_keeps_the_formula_cap"
+  },
+  {
+   "id": "SZ-3",
+   "mutant": "the run cap is not asked",
+   "file": "api/services/user_definitions.py",
+   "from": "    if size > runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_past_that_cap_it_is_refused_in_the_members_words"
+  }
+ ]
+}
