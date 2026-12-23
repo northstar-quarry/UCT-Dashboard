@@ -1,0 +1,86 @@
+/* A Results widget as a table (TableRows.jsx) and the panel that chooses its columns (ColumnChooser.jsx).
+   Row colours, the selection's gold bar and the text sizes are the board rows' own (focus/board/Board.module.css). */
+.list { overflow: auto; }
+.head, .row { display: grid !important; grid-template-columns: var(--tcols); min-width: var(--tmin); gap: 0 !important; padding: 0 !important; }
+.head { position: sticky; top: 0; z-index: 3; align-items: stretch; min-height: calc(29px * var(--scr-size, 1)); border-bottom: 1px solid var(--scr-line); background: var(--scr-pane, var(--widget-canvas, var(--bg-elevated))); font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); }
+.row { align-items: center; }
+.row > * { box-sizing: border-box; padding: 0 8px; }
+
+.sym { position: sticky; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; box-sizing: border-box; min-width: 0; padding: 0 4px 0 8px !important; }
+.head .sym { padding-left: 20px !important; }
+/* Scrolled sideways, the symbols stay and the numbers pass under them. */
+.list[data-scrolled] .sym { background: var(--scr-pane, var(--widget-canvas, var(--bg-elevated))); box-shadow: 1px 0 0 var(--scr-line); }
+.list[data-scrolled] .row:hover .sym { background: var(--scr-raised); }
+.list[data-scrolled] .row[aria-selected='true'] .sym { background: var(--scr-selected); box-shadow: inset 2px 0 0 var(--ut-gold), 1px 0 0 var(--scr-line); }
+.ticker { min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* new today: a dot after the symbol, its words in the title */
+.tag { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--scr-dim); }
+.spark { display: flex; align-items: center; padding: 0 4px !important; }
+.num, .text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num { text-align: right; font-size: calc(12.5px * var(--scr-size, 1)) !important; font-weight: 400 !important; font-variant-numeric: tabular-nums; }
+.text { color: var(--scr-dim); }
+.top { color: var(--scr-bright); font-weight: 700 !important; }
+.none { color: var(--scr-faint); }
+
+.cell { position: relative; display: flex; align-items: stretch; min-width: 0; }
+.name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 3px; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; touch-action: pan-x pan-y; }
+.cell[data-text] .name { justify-content: flex-start; }
+.name:hover, .cell[data-on] .name { color: var(--scr-bright); }
+.name:focus-visible, .moreBtn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; border-radius: 5px; }
+.label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell[data-lifted] { opacity: 0.4; }
+.cell[data-drop]::before { content: ''; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--scr-bright); }
+.cell[data-drop='before']::before { left: -1px; }
+.cell[data-drop='after']::before { right: -1px; }
+/* The column's menu shows under the pointer, at the end its name does not start from: the name stays readable. */
+.more { position: absolute; left: 3px; top: 0; bottom: 0; display: flex; align-items: center; opacity: 0; pointer-events: none; }
+.cell[data-text] .more { left: auto; right: 6px; }
+.cell[data-lifted] .more { display: none; }
+.cell:hover .more, .more:focus-within, .more:has([aria-expanded='true']) { opacity: 1; pointer-events: auto; }
+.moreBtn { height: calc(100% - 6px); min-width: 20px; padding: 0 4px; border: 0; border-radius: 5px; background: var(--scr-raised); color: var(--scr-rest); font: inherit; cursor: pointer; }
+.moreBtn:hover { color: var(--scr-bright); }
+.grip { position: absolute; right: -4px; top: 0; bottom: 0; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; }
+.grip::after { content: ''; position: absolute; left: 3px; top: 6px; bottom: 6px; width: 1px; background: var(--scr-outline); opacity: 0; }
+.head:hover .grip::after { opacity: 1; }
+.grip:hover::after { top: 0; bottom: 0; width: 2px; background: var(--scr-rest); }
+
+/* ── the columns panel ── */
+.panel { display: flex !important; flex-direction: column; gap: 0 !important; padding: 0 !important; overflow: hidden !important; }
+.search { flex: none; margin: 10px 10px 6px; height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--scr-outline); border-radius: 8px; background: var(--scr-well); color: var(--scr-text); font: 500 13px/1 var(--font-sans); }
+.search:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 6px; }
+.group { margin: 0; padding: 10px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--scr-faint); }
+.pick { position: relative; display: flex; align-items: center; gap: 9px; min-height: 30px; box-sizing: border-box; padding: 3px 8px; border-radius: 7px; font-size: 13px; color: var(--scr-text); cursor: pointer; }
+.pick:hover { background: var(--scr-card); }
+.pick input { appearance: none; flex: none; position: relative; width: 18px; height: 18px; margin: 0; border-radius: 5px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--scr-outline); cursor: pointer; }
+.pick:hover input { box-shadow: inset 0 0 0 1.5px var(--scr-faint); }
+.pick input:checked { background: var(--scr-selected); box-shadow: inset 0 0 0 1px var(--scr-faint); }
+.pick input:checked::after { content: ''; position: absolute; left: 6.5px; top: 3.5px; width: 3px; height: 7px; border: solid var(--scr-bright); border-width: 0 1.8px 1.8px 0; transform: rotate(42deg); }
+.pick input:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
+.pick input:disabled { opacity: 0.45; cursor: default; }
+.pick label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.pickName { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pickHead { flex: none; margin-left: auto; font-size: 11.5px; color: var(--scr-faint); }
+.nudge { position: absolute; right: 6px; display: flex; gap: 2px; opacity: 0; }
+.pick:hover .pickHead:has(~ .nudge), .pickHead:has(~ .nudge:focus-within) { visibility: hidden; }
+.pick:hover .nudge, .nudge:focus-within { opacity: 1; }
+.nudge button { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--scr-rest); cursor: pointer; }
+.nudge button:hover:not(:disabled) { background: var(--scr-soft-hi); color: var(--scr-bright); }
+.nudge button:disabled { opacity: 0.3; cursor: default; }
+.foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); }
+.foot > :last-child { margin-left: auto; }
+.nothing { margin: 0; padding: 14px 10px; font-size: 13px; color: var(--scr-dim); }
+
+@media (hover: none) {
+  .cell .more, .pick .nudge { opacity: 1; pointer-events: auto; }
+  .pickHead:has(~ .nudge) { display: none; }
+  .cell .name { padding-left: 26px; }
+  .cell[data-text] .name { padding: 0 26px 0 8px; }
+}
+@media (max-width: 1024px) {
+  .head { min-height: var(--tap-min); }
+  .pick, .search { min-height: var(--tap-min); }
+  .moreBtn, .nudge button { min-width: 36px; height: 40px; }
+  .moreBtn { background: transparent; }
+  .search { font-size: 16px; }
+}
