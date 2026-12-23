@@ -53,6 +53,7 @@ import { runtimeErrorStopFor } from './runtimeErrorStop'
 import { semanticsOptsFor } from './definitionSemantics.js'
 import { foldBound } from './ast/bind'
 import { barOpenInstant, keepsMidnightInstants } from '../indicators.js'
+import { clockColumnsOf } from './clockMemo.js'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registeredObjectComputeFor } from './objectRuntimeSeam.js'
 
 // ─── ⭐⭐ C18 — THE RUNTIME LANE, FOR THE VALUES ONLY AN IMPERATIVE RUN COMPUTES ──
@@ -232,6 +233,17 @@ const sameValue = (a, b) => a === b || (a !== a && b !== b)
  *  `memos` is keyed by the probed length, then by the probe value (one memo per
  *  value, `probeValuesOf`), because a memoised column is only valid for the
  *  series and the prefix it was computed over. */
+/** ⭐⭐ (engine 131) A CHECK THAT COULD NOT FINISH IS RECORDED BY NAME. Each mask below withholds a whole series when its own
+ *  evaluation throws, and said nothing: ⚰️ `trend-duration-forecast` lost 24 right labels to a node budget with no reason
+ *  anywhere. `iopts.maskFailed` puts it with the pass's `refusals`: the node, the guard, and which check it was. */
+const noteMask = (iopts, check, err) => {
+  if (iopts && typeof iopts.maskFailed === 'function') iopts.maskFailed(check, err)
+}
+const maskFailedInto = (refusals, node) => (check, err) => {
+  refusals.push({ node, check, guard: (err && err.guard) || 'error',
+    message: `the ${check} check of this value could not finish, so it is withheld on every bar: ${String((err && err.message) || err)}` })
+}
+
 export function unknownMask(tree, col, bars, inputs, budget, iopts, memos = new Map()) {
   if (!col || !readsBoundedState(tree)) return null
   let reach
@@ -262,7 +274,8 @@ export function unknownMask(tree, col, bars, inputs, budget, iopts, memos = new 
     if (!memos.has('c12s-dep')) memos.set('c12s-dep', new Map())
     try {
       dep = switchedDependencyMask(tree, bars, inputs, budget, undefined, { ...iopts, crossMemo: memos.get('c12s-dep') })
-    } catch {
+    } catch (err) {
+      noteMask(iopts, 'switched-state', err)
       dep = new Uint8Array(col.length).fill(1)
     }
   }
@@ -278,7 +291,7 @@ export function unknownMask(tree, col, bars, inputs, budget, iopts, memos = new 
     // (`interpret.js::evaluationUnits`) and a probe against its own, so a tree
     // the pass admitted can be refused here; the safe direction is every bar
     // withheld, never the `null` below (which publishes every bar).
-    if (err && err.guard === 'budget:nodes') return new Uint8Array(col.length).fill(1)
+    if (err && err.guard === 'budget:nodes') { noteMask(iopts, 'seed-probe', err); return new Uint8Array(col.length).fill(1) }
     if (!dep) return null
     probed.length = 0
   }
@@ -323,7 +336,8 @@ function withLowerTfMask(mask, tree, bars, iopts) {
   let lm
   try {
     lm = lowerTfMask(tree, bars, iopts)
-  } catch {
+  } catch (err) {
+    noteMask(iopts, 'lower-timeframe', err)
     // a mask that cannot be computed withholds the whole series — the safe side
     lm = new Uint8Array(bars.length).fill(1)
   }
@@ -348,7 +362,8 @@ function withPeriodAnchorMask(mask, tree, bars, inputs, budget, iopts) {
   let am
   try {
     am = withheldReadMask(tree, bars, inputs, budget, undefined, iopts)
-  } catch {
+  } catch (err) {
+    noteMask(iopts, 'withheld-reads', err)
     // a mask that cannot be computed withholds the whole series — the safe side
     am = new Uint8Array(bars.length).fill(1)
   }
@@ -527,6 +542,10 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
   // THESE bars, THESE inputs and THIS fold; a memo that outlived the pass would
   // serve stale numbers with nothing red anywhere.
   const crossMemo = new Map()
+  // ⭐ PERF — what every call of this pass is handed beside its options, values and masks alike: the clock's columns once per
+  // bars (`clockMemo.js`), and ONE store of the values held from a reset (`interpret.js::heldFromReset`: the same for every
+  // tree, seed and probe over these bars). A mask call has no `crossMemo`, so without it each one worked them out again.
+  const shared = { clockOf: clockColumnsOf, switchedKept: new Map() }
   const unknown = new Map()
   // ⭐ ONE MEMO PER PROBE SIGN (and probed length) for the whole pass, beside `crossMemo` — a probe
   // value must never be served to the real column, nor one sign to the other.
@@ -554,7 +573,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
         refusals.push({ node, guard: symWhy.guard, message: symWhy.message })
         continue
       }
-      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null,
+      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...shared, maskFailed: maskFailedInto(refusals, node),
         ...pineCompareOptsOf(opts), ...varOriginOpts(opts),
         ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
@@ -590,7 +609,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
   // ⭐ C48 — a value read from a `var` its block fills on only some bars (above).
   withholdBlockRuns(program, { columns, failed, refusals, unknown, barCount: Array.isArray(bars) ? bars.length : 0 },
     (guard) => interpret(intern(fold(guard)), bars, opts.inputs || {}, opts.budget, undefined, {
-      tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...pineCompareOptsOf(opts),
+      tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...shared, ...pineCompareOptsOf(opts),
       ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
       ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
       ...(opts.historyFromListing === true && opts.naConditionFalse === true ? { naConditionFalse: true } : {}),
@@ -851,6 +870,10 @@ function objectReaderOf(definition, bars, opts = {}) {
   const refusals = []
   // ⭐ THE SAME ONE-MEMO-PER-PASS ON THE V1 FORM, for the same reason.
   const crossMemo = new Map()
+  // ⭐ PERF — what every call of this pass is handed beside its options, values and masks alike: the clock's columns once per
+  // bars (`clockMemo.js`), and ONE store of the values held from a reset (`interpret.js::heldFromReset`: the same for every
+  // tree, seed and probe over these bars). A mask call has no `crossMemo`, so without it each one worked them out again.
+  const shared = { clockOf: clockColumnsOf, switchedKept: new Map() }
   const unknown = new Map()
   const probeMemos = new Map()
   const chartClock = clockNotes()
@@ -883,7 +906,7 @@ function objectReaderOf(definition, bars, opts = {}) {
         refusals.push({ node: i, guard: symWhy.guard, message: symWhy.message })
         continue
       }
-      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming,
+      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...shared, maskFailed: maskFailedInto(refusals, i),
         ...pineCompareOptsOf(evalOpts), ...varOriginOpts(evalOpts),
         ...(evalOpts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(evalOpts.listingStart === true && evalOpts.historyFromListing !== true ? { listingStart: true } : {}),
@@ -914,7 +937,7 @@ function objectReaderOf(definition, bars, opts = {}) {
   // (`withholdBlockRuns`), on the V1 form too.
   withholdBlockRuns(bound, { columns, failed, refusals, unknown, barCount },
     (guard) => interpret(intern(fold(guard)), bars, evalOpts.inputs, evalOpts.budget, undefined, {
-      tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...pineCompareOptsOf(evalOpts),
+      tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...shared, ...pineCompareOptsOf(evalOpts),
       ...(evalOpts.historyFromListing === true ? { historyFromListing: true } : {}),
       ...(evalOpts.listingStart === true && evalOpts.historyFromListing !== true ? { listingStart: true } : {}),
       ...(evalOpts.naConditionFalse === true ? { naConditionFalse: true } : {}),

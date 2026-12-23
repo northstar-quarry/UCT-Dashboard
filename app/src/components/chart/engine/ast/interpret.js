@@ -1207,9 +1207,17 @@ function lastUnsettled(read, bars, inputs, budget, scalars, opts, valueOf) {
   // (it took a right `✦ OB` label off `artemis-oscillator-pro`'s graded capture); what a reset may HOLD for ever is.
   const strict = { ...asked, varOriginOnly: undefined }
   const heldOf = (node) => (node.type === 'call' && own(RECURRENCES, node.name) ? resetsOf(node, bars, inputs, budget, scalars, asked).held : null)
+  // one answer per node and question: the `var`s of a document read the same few inputs
   const maskOf = (node, column, how) => {
-    const masks = [withheldReadMask(node, bars, inputs, budget, scalars, how, column),
-      treeReadsSym(node) ? symAlignmentMask(node, bars, asked) : null].filter(Boolean)
+    const name = how === strict ? 'masks:strict' : 'masks'
+    if (!store.has(name)) store.set(name, new Map())
+    if (!store.get(name).has(bars)) store.get(name).set(bars, new Map())
+    const byNode = store.get(name).get(bars)
+    if (!byNode.has(node)) {
+      byNode.set(node, [withheldReadMask(node, bars, inputs, budget, scalars, how, column),
+        treeReadsSym(node) ? symAlignmentMask(node, bars, asked) : null].filter(Boolean))
+    }
+    const masks = byNode.get(node)
     return (i) => masks.some((m) => m[i])
   }
   if (!store.has('unanswered')) store.set('unanswered', new Map())
