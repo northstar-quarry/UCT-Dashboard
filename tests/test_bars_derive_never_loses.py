@@ -92,7 +92,7 @@ def test_a_rebuild_that_loses_prints_is_never_planned(sq, monkeypatch, make):
     was = stored(sq, make.__name__.upper(), "15")[q]
     changes, counts = plan(make.__name__.upper(), q)
     assert changes["15"] == [] and counts["15"]["base_short"] == 1, (changes, counts)
-    monkeypatch.setattr(bars_fetch, "_derive_volume", lambda tf, b, r: (b, False))   # the rule as it was (#5276's
+    monkeypatch.setattr(bars_fetch, "_derive_volume", lambda tf, b, r, whole=False: (b, False))   # the rule as it was (#5276's
     monkeypatch.setattr(bars_fetch, "_derive_eth", lambda b0: False)           # aside: it keeps a thin TENB's low)
     changes, _c = plan(make.__name__.upper(), q)
     assert [(t, old, as_row(n)) for t, old, n in changes["15"]] == [(q, was, lossy)], "not vacuous: the dry line's loss"
