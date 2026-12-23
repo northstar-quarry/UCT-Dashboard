@@ -17,15 +17,9 @@ import { _resetBoundAlertSync } from '../../../../components/chart/useBoundDrawi
 const ChartPlanPanel = panelModule.default
 const { noteAsOfDay, windowAfterNote } = panelModule
 
-vi.mock('lightweight-charts', () => ({
-  createChart: () => ({
-    addSeries: () => ({ setData: () => {}, update: () => {}, createPriceLine: () => {} }),
-    timeScale: () => ({ setVisibleRange: () => {} }),
-    remove: () => {},
-  }),
-  createSeriesMarkers: () => ({ setMarkers: () => {} }),
-  CandlestickSeries: {}, LineStyle: { Dashed: 2 }, ColorType: { Solid: 'solid' },
-}))
+// The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
+const chart = vi.hoisted(() => ({ props: null, all: [] }))
+vi.mock('./ReplayChart', () => ({ default: (props) => { chart.props = props; chart.all.push(props); return <div data-testid="replay-chart" /> } }))
 // ChartEmbed pulls the whole chart pane in; this file only wants its day function.
 vi.mock('../../../../components/chart/pane/ChartPane', () => ({ default: () => null }))
 

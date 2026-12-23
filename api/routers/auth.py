@@ -3528,6 +3528,9 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    # The chart(s) the member chose as their main chart, newest first (ownChartSettings.js), written by the chart menu's
+    # "Use as my main chart". Added in the same commit as its writer (2026-12-22): an unlisted key answers 400.
+    "charts_default_chart_widget": _PREF_OPAQUE,
     "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
