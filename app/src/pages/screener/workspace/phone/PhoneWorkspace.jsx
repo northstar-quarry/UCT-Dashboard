@@ -32,6 +32,7 @@ import { presetsFor } from '../presets'
 import ScanBuilder from '../ScanBuilder'
 import { ScreenerBoardContext, useBus } from '../screenBus'
 import useActs from '../useActs'
+import useCommunity from '../useCommunity'
 import useScreenerWorkspace from '../useScreenerWorkspace'
 import useSharedBoard, { UNSAVED } from '../useSharedBoard'
 import { PHONE_TYPES, RESULTS, typeMeta, typeName, typesFor } from '../widgetTypes'
@@ -127,6 +128,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const [askName, nameDialog] = useNameDialog()
   const name = async (title, initial, submitLabel, then) => { const n = await askName({ title, label: 'Board name', initial, submitLabel, maxLength: MAX_NAME }); if (n) then(n) }
   const pickBoard = id => { visit.leave(); setNote(null); api.pickBoard(id) }
+  const [community, communityDialog] = useCommunity({ workspace, phone: true, onUse: made => { visit.leave(); setNote(null); return api.addPresetBoard(made) } })
   // The list's own title says which screen it has open; two lists are told apart by it here too.
   const nameOf = w => (w.type === RESULTS && lists.length > 1 && (bus.get(w.id)?.screenName || w.opts?.screen?.name) || typeName(w.type))
   const remove = w => { api.removeWidget(w.id); setNote({ text: `${nameOf(w)} is off this board.`, undo: true }) }
@@ -134,7 +136,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
     workspace, api, presets: presetsFor(TIER), tidy: false, onPick: pickBoard,
     onRename: () => name('Rename this board', board.name, 'Rename', n => api.renameBoard(board.id, n)),
     onNew: () => name('A blank board', 'New board', 'Make it', n => { visit.leave(); if (api.addBoard(n)) setSheet({ of: 'add' }) }),
-    onStart: p => { visit.leave(); api.addPresetBoard(p) },
+    onStart: p => { visit.leave(); api.addPresetBoard(p) }, community,
     others: (computer?.boards || []).flatMap(b => { const col = asColumn(b, PHONE_TYPES); return col ? [{ id: b.id, name: b.name, copy: () => { visit.leave(); api.addPresetBoard(col) } }] : [] }),
   })
   const adding = () => [{ label: '', rows: TYPES.map(type => ({ key: type, icon: typeMeta(type).icon, label: typeName(type), hint: typeMeta(type).blurb, run: () => add(type) })) }]
@@ -228,6 +230,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
             {creating !== null && <Suspense fallback={null}><CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door} types={TYPES} place={place} /></Suspense>}
             {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
             {nameDialog}
+            {communityDialog}
             <AgentBridge bus={bus} onScreen={doors.showList} />
           </div>
         </ScreenerBoardContext.Provider>
