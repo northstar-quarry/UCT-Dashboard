@@ -1,4 +1,5 @@
 import FrozenList from './FrozenList'
+import useBoardWidgetLook from './useBoardWidgetLook'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 
 /**
@@ -10,6 +11,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  */
 export default function ScannerEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useBoardWidgetLook('scanner')
   // The backend ET stamp when the capture carried one; otherwise the capture
   // date — a frozen list must always say WHEN it was true (panel batch 3:
   // scanner/watchlist/themes are excluded from the frame's as-of chip because
@@ -30,6 +32,7 @@ export default function ScannerEmbed({ attrs, height = 320 }) {
         subtitle={`${Array.isArray(params.rows) ? params.rows.length : 0} stocks`}
         asOf={asOf}
         rows={params.rows}
+        look={look}
       />
     </div>
   )

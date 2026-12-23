@@ -29,7 +29,7 @@
   pointer-events: auto;
   /* Owner 11-16: pairs with the A/L pill — 5px radius, and resting at half strength until the chart is hovered. */
   border-radius: 5px;
-  opacity: 0.5;
+  opacity: var(--chart-panel-rest-low, 0.5);
   transition: opacity 0.15s ease;
 }
 .wrapper:hover .rangeBar { opacity: 1; }
@@ -313,7 +313,7 @@
   cursor: pointer;
   /* Strong token + opacity (see .volLegLabel): the plain token is a dim #8a8578
      on a dark canvas, which is what made these buttons hard to pick out. */
-  color: #c9c6be;  /* UCT Signature resting ink (owner 11-16) */
+  color: var(--chart-panel-ink-low, #c9c6be);  /* UCT Signature resting ink (owner 11-16); dark on a light canvas */
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 500;
@@ -322,7 +322,7 @@
   transition: color 0.12s, background 0.12s, opacity 0.12s;
 }
 .rangeBtn:hover {
-  color: #f8f7f3;
+  color: var(--chart-panel-ink-hover-low, #f8f7f3);
   background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.07));
 }
 
@@ -1168,7 +1168,7 @@
   background: var(--chart-panel-bg-low, rgba(14, 15, 13, 0.72));
   border: 1px solid var(--chart-panel-border-low, rgba(255, 255, 255, 0.06));
   backdrop-filter: blur(2px);
-  opacity: 0.5;
+  opacity: var(--chart-panel-rest-low, 0.5);
   transition: opacity 0.15s ease;
   pointer-events: auto;
 }
@@ -1190,7 +1190,7 @@
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--chart-panel-ink-low, var(--text-muted));
   opacity: 1;
   min-width: 24px;
   min-height: 24px;
