@@ -76,8 +76,7 @@ export const BLOCK_RUNS_ADMITS = 'a `ta.*` call inside a block (an `if`, a `swit
   + '`ta.rsi`, `ta.rising`, `ta.falling`, `ta.change`, `ta.mom`, `ta.roc`, `ta.atr`, `ta.tr`, `ta.cum`, `ta.barssince`, '
   + '`ta.crossover`, `ta.crossunder`, `ta.cross` and `ta.valuewhen`, and such a script is drawn only on a daily or '
   + 'weekly chart whose bars start at the symbol\'s first bar. Still refused: any other `ta.*` call in a loop (such as '
-  + '`ta.linreg`, `ta.cci` or `ta.percentrank`), a loop of `ta.*` calls inside a value `request.security` asks for, '
-  + 'and `ta.sar` in a block that skips bars'
+  + '`ta.linreg`, `ta.cci` or `ta.percentrank`), and `ta.sar` in a block that skips bars'
 
 const stampOf = (def) => {
   const br = def && def.meta && def.meta.blockRuns

@@ -301,7 +301,9 @@ def test_engine_135_the_gate_sentence_names_the_calls_a_loop_takes():
     refused = gate[gate.index("Still refused: any other `ta.*` call in a loop"):]
     for other in ("ta.linreg", "ta.cci", "ta.percentrank"):
         assert f"`{other}`" in refused and other not in _per_loop_builtins(), other
-    assert "a loop of `ta.*` calls inside a value `request.security` asks for" in gate
+    # (a loop inside a requested value stays refused too, but reading another timeframe is not offered to the writer at all:
+    # `test_script_higher_timeframe_last_bar.py`, so the sentence never names a request)
+    assert "request" not in gate
     assert "drawn only on a daily or weekly chart whose bars start at the symbol's first bar" in gate
     # ⛔ the engine-133 limits engine 135 lifted are not said any more
     for lifted in ("a `ta.*` call inside a loop,", "`ta.vwap`", "`(close + open)[1]`"):
