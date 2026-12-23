@@ -18,6 +18,9 @@ scans, arithmetic). Changing that screen keeps those parts as they are and says 
 BOUNDS: the member's day is `nl_compile`'s own counter (one allowance for all plain-English screens), then the
 population cap; at most two asks of the model (`door_call_shape` may re-ask once inside one). The fields and the data's
 values are the cached part of the prompt; the member's words, their screen and the page's widgets come after it.
+
+SCREENS BY NAME. The page sends the names of the screens the member can open, never their rules. A plan about one of them
+says its name and only what is ADDED to it; the page, which holds the screen, puts the two together.
 """
 from __future__ import annotations
 
@@ -37,6 +40,9 @@ TURN_S = 70.0
 MAX_COLUMNS = 30
 MAX_TICKERS = 200
 KINDS = ("screen", "columns", "widget", "formula", "cannot")
+#: what a widget can say about a field: the statistics of `analysis`
+STATS = ("count", "avg", "median", "share", "max", "min", "sum")
+MAX_MEASURES = 6
 #: columns a table can show that are not filters: what each one is, for the model
 SHOW_ONLY = {"company": "Company name", "base_render": "Chart structure in words (its base)", "candle_label": "Today's candle pattern",
              "bar_character_label": "Today's bar in words", "prev_day_high": "Previous day's high", "prev_day_low": "Previous day's low",
@@ -62,13 +68,19 @@ SYSTEM = """You plan one change to a stock trader's screener board from one sent
 KINDS
 - screen: a list of stocks. Rules, order, ranking, columns, or a change to the open screen.
 - columns: only "show me X as well" for the open screen's table. Put the fields in columns.
-- widget: the person asks for a thing on the board (a chart, a breakdown, news, a number). widget is one key from the WIDGETS list in the message. fields are the fields it should measure or group by, in the order its description names them, or empty. Fill the screen parts too only if they describe a new set of stocks.
+- widget: the person asks for a thing on the board (a chart, a breakdown, news, a number). widget is one key from the WIDGETS list in the message. fields are the fields it groups by, spreads, plots, sizes or colors by, in the order its description names them. measures are the numbers it works out, each a stat and its field: avg, median, max, min or sum of a number, share of a yes/no field (the percent of stocks where it is true), count with an empty field. Fill the screen parts too only if they describe a set of stocks of its own; a widget about the open screen leaves them empty.
 - formula: the request needs something no field holds: events in order ("crossed the 50-day, then a volume dry-up within 10 days"), a lookback no field has, or a calculation of their own. Put the request in formula as one precise sentence. Never approximate it with a field that means something else.
 - cannot: it is not about finding, ranking, showing or charting stocks. Say so in say.
 
 THE OPEN SCREEN
 - If the request changes or narrows it ("now only tech", "drop the price rule", "sort by volume"), set from_open true and return the WHOLE new screen: every rule it should have afterwards, its order, ranking and columns, with only what was asked changed.
 - Otherwise set from_open false and leave the open screen out of it.
+
+THE NAMED SCREENS
+- screens: names from the SCREENS list that the request is about, spelled exactly, or empty. "Every stock" is the whole market. Only ones the person means: "gap movers" means the screen of that name, "stocks gapping up" describes stocks and is rules.
+- To open one, kind is screen and screens holds its name. If the request adds to it ("gap movers, but only tech"), the screen parts hold ONLY what is added.
+- A widget about a named screen puts it in screens. A comparison of two names both, the first named first; with one name, the other is the open screen.
+- You cannot see the rules of a named screen. If the request takes something out of one that is not open, answer cannot and say it has to be opened first.
 
 THE PARTS OF A SCREEN
 - name: two to five words a trader would use for it, sentence case. No quotes.
@@ -116,6 +128,10 @@ _TOOL = {
             "as_table": {"type": "boolean"},
             "widget": {"type": "string"},
             "fields": {"type": "array", "items": {"type": "string"}},
+            "measures": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {"stat": {"type": "string", "enum": list(STATS)}, "field": {"type": "string"}}, "required": ["stat", "field"]}},
+            "screens": {"type": "array", "items": {"type": "string"}},
             "formula": {"type": "string"},
             "notes": {"type": "array", "items": {"type": "string"}},
             "say": {"type": "string"},
@@ -227,7 +243,7 @@ def _split_open(screen: dict) -> tuple[str, list[dict], dict | None]:
     return " and ".join(said), kept, tree or None
 
 
-def _message(text: str, screen: dict | None, widgets: list[dict]) -> str:
+def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[str]) -> str:
     parts = []
     if screen:
         rules, kept, tree = _split_open(screen)
@@ -241,6 +257,8 @@ def _message(text: str, screen: dict | None, widgets: list[dict]) -> str:
               if kept or tree else ""))
     if widgets:
         parts.append("WIDGETS (key | name | what it shows)\n" + "\n".join(f"{w['type']} | {w['name']} | {w['about']}" for w in widgets))
+    if screens:
+        parts.append("SCREENS (names)\n" + "\n".join(screens))
     return "\n\n".join(parts + [f"REQUEST\n{text}"])
 
 
@@ -292,7 +310,34 @@ def _said(node: dict) -> dict:
     return {"text": head["text"], "sub": ["\u2003" * (r["depth"] - 1) + r["text"] for r in under]}
 
 
-def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) -> tuple[dict, list[str]]:
+def _measure(m: dict, problems: list[str]) -> dict:
+    """One figure as the page asks for it. A statistic of a field it cannot be worked out for is a problem, by name."""
+    stat, key = m.get("stat"), str(m.get("field") or "").strip()
+    if stat not in STATS:
+        problems.append(f"'{stat}' is not a stat")
+    if stat not in STATS or stat == "count":
+        return {"stat": "count", "field": None}
+    f, wants = filters.FILTERS.get(key), "bool" if stat == "share" else "range"
+    if not f:
+        problems.append(f"'{key}' is not a field{_near(key, list(filters.FILTERS))}")
+    elif f["type"] != wants:
+        problems.append(f"{stat} of {key}: {key} is not a {'yes/no field' if wants == 'bool' else 'number'}")
+    return {"stat": stat, "field": key}
+
+
+def _named(names: list[str], known: list[str], problems: list[str]) -> list[str]:
+    by_name = {k.strip().lower(): k for k in reversed(known)}
+    out = []
+    for n in names:
+        hit = by_name.get(n.strip('"').lower())
+        if hit is None:
+            problems.append(f"'{n}' is not one of the SCREENS{_near(n, known)}")
+        elif hit not in out:
+            out.append(hit)
+    return out[:2]
+
+
+def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[str] | None = None, user_id=None) -> tuple[dict, list[str]]:
     """The model's plan -> (what the page places, what is wrong with it). `problems` empty = every part runs."""
     problems: list[str] = []
     text = lambda k: str(raw.get(k) or "").strip()      # noqa: E731
@@ -324,8 +369,11 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
             problems.append(f"'{plan['widget']}' is not one of the WIDGETS")
         plan["fields"] = many("fields")[:4]
         problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in plan["fields"] if k not in filters.FILTERS]
+        plan["measures"] = [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]
+    named = plan["screens"] = _named(many("screens"), screens or [], problems)
 
-    from_open = bool(raw.get("from_open") and screen)
+    # Built on a screen of another name, it is not a change to the open one.
+    from_open = bool(raw.get("from_open") and screen and not named)
     flat: list[dict] = []
     tree = said_tree = None
     kept, kept_tree = [], None
@@ -381,7 +429,7 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
         sort = screen.get("sort")
     spec = {"filters": flat, "logic": tree, "sort": sort, "rank": rank}
     has_screen = bool(tree or rank or sort or [f for f in flat if f["key"] != "universe"])
-    if kind == "screen" and not has_screen and not (from_open or pool in ("all", "uct")):
+    if kind == "screen" and not has_screen and not (from_open or named or pool in ("all", "uct")):
         problems.append("a screen needs at least one rule, ranking, order, ticker or list")
     if kind == "screen" or (text("criteria") or rank or tickers or lists):
         plan.update(spec=spec, rules=rules, lists=lists, from_open=from_open, kept=bool(kept or kept_tree))
@@ -406,7 +454,7 @@ def _call(messages: list[dict]) -> dict:
     raise CompileError("That could not be read as a request for the Screener. Try saying it another way.")
 
 
-def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None = None, user_id=None,
+def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None = None, screens: list[str] | None = None, user_id=None,
            caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
     """The sentence -> a plan (see `check`). Raises CompileError with a sentence for the member. Does not meter."""
     text = (text or "").strip()
@@ -415,9 +463,9 @@ def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None 
     if len(text) > nl_compile.MAX_ENGLISH:
         raise CompileError(f"Keep it under {nl_compile.MAX_ENGLISH} characters.")
     caller, widgets = caller or _call, widgets or []
-    messages = [{"role": "user", "content": _message(text, screen, widgets)}]
+    messages = [{"role": "user", "content": _message(text, screen, widgets, screens or [])}]
     out = caller(messages)
-    plan, problems = check(out["input"], screen=screen, widgets=widgets, user_id=user_id)
+    plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id)
     if problems:
         messages = messages + [
             {"role": "assistant", "content": [{"type": "tool_use", "id": out["id"], "name": TOOL_NAME, "input": out["input"]}]},
@@ -425,7 +473,7 @@ def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None 
                                           "content": "The screener refused this plan:\n- " + "\n- ".join(problems)
                                                      + "\nSend the whole plan again, corrected."}]}]
         out = caller(messages)
-        plan, problems = check(out["input"], screen=screen, widgets=widgets, user_id=user_id)
+        plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id)
         if problems:
             raise CompileError(f"That could not be turned into something the Screener can run ({problems[0]}). Try saying it another way.")
     return plan

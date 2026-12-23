@@ -106,3 +106,14 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
   there until a note can hold it.
 - **First-load budget.** The new code loads on demand (`boardLists.js`, `boardPlots.js`); only the catalogue rows are in the
   first open, and the catalogue writes its shared values once to pay for them.
+
+## Part 7 — picture cards in a note (2026-12-23)
+
+- **Four rendered pictures from the `/` menu:** Breadth heat ribbon, Breadth today, Market Tide, The week ahead. The owner turned
+  down more data commands and asked for "the simple and rendered ones": one command, nothing to set up.
+- **One widget kind, `visual`, with four views** (`captures/visualCapture.js` builds, `VisualEmbed.jsx` draws). Another picture is
+  one builder, one view and one menu row. The note saves finished figures, not a live feed.
+- **The card sets its own height.** The note's box has one fixed height for every live card, which cut the tall ones off on a
+  phone; `WidgetEmbedView` leaves the height to `visual`.
+- **A new widget kind has two SERVER lists too:** `public_note_payload.MARKET_DATA_VENDORS` (what a stranger sees on a shared
+  note; `visual` is "mixed", so the neutral line) and `notebook_event_schemas` `block_inserted.kind`.

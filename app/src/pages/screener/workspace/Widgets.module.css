@@ -8,6 +8,7 @@
 
 /* the open screen's name, in the frame's title row */
 .head { display: flex; align-items: center; min-width: 0; flex: 1; }
+.head > :global(*) { min-width: 0; }
 .head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 0 7px; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
 
 /* One line of controls; in a narrow widget it takes a second line rather than cutting anything off. */
@@ -25,6 +26,15 @@
 .spacer + *, .spacer + * button { flex: none; white-space: nowrap; }
 .note { display: flex; align-items: center; gap: 10px; flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; line-height: 1.45; color: var(--scr-dim); }
 
+/* Only part of the list is on show: which part, and the ways back. */
+.parts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex: none; min-height: 34px; box-sizing: border-box; padding: 3px 8px 3px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
+.part { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; box-sizing: border-box; padding-left: 9px; border-radius: 7px; background: var(--scr-selected); color: var(--scr-bright); }
+.part > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part > button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; color: var(--scr-dim); cursor: pointer; }
+.part > button:hover { color: var(--scr-bright); }
+.part > button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; }
+@media (max-width: 1024px) { .part, .part > button { height: var(--tap-min); min-width: var(--tap-min); } }
+
 /* Why it's here, Screens: a root of their own to wear colours on */
 .reader { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .reader > * { flex: 1 1 auto; min-height: 0; }
@@ -38,6 +48,8 @@
 .head :global([data-guide='screener.screens'] > svg) { flex: none; }
 /* the frame's own icon stands in front of it */
 .head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }
+/* at its narrowest the row is the name's (the frame's own rule steps its + and pop-out aside there too) */
+@container uctw (max-width: 240px) { .head :global([data-guide='screener.screens'] > [data-testid='screen-count']) { display: none; } }
 
 /* The day a list is on (Charts' own button). */
 .day { display: inline-flex; }
@@ -48,6 +60,10 @@
   .bar .quiet { padding: 0 4px; }
   .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
   .day:not([data-past]) > button > :not(:first-child) { display: none; }
+}
+@container screener-results (max-width: 270px) {
+  .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
+  .note > :global([role='note']) > :first-child { flex: 1 0 100%; }
 }
 /* A short one gives its height to the stocks: the controls stay on one line and slide sideways, with Save and the
    rest always in view, and the market sentence takes one line; at the shortest it waits for a taller widget. */

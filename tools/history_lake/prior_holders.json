@@ -39,7 +39,27 @@
     "composite_figi": "BBG01YZNRVY0",
     "type": "ETF",
     "list_date": "2025-12-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-22",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-22",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "AAAD": {
    "asof": "2026-10-16",
@@ -54,7 +74,36 @@
     "composite_figi": "BBG0228JHX39",
     "type": "ETF",
     "list_date": "2026-06-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "HOID",
+     "asof": "2026-11-16",
+     "name": "Tuttle - Rareview Humanoid Robotics ETF",
+     "cik": null,
+     "composite_figi": "BBG025RVNPM3",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "WBEM",
+     "asof": "2026-11-16",
+     "name": "William Blair Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025VXD497",
+     "type": "ETF",
+     "list_date": "2026-10-14"
+    },
+    {
+     "sym": "XLYM",
+     "asof": "2026-11-16",
+     "name": "State Street S&P 500 Consumer Discretionary Market Sector SPDR ETF",
+     "cik": "0001064641",
+     "composite_figi": "BBG025SYZ4H6",
+     "type": "ETF",
+     "list_date": "2026-10-13"
+    }
+   ]
   },
   "AAAP": {
    "asof": "2018-02-09",
@@ -155,7 +204,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-19"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-03",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-03",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "AACOW": {
    "asof": "2012-10-15",
@@ -417,7 +486,18 @@
     "composite_figi": "BBG024W74YB7",
     "type": "ETF",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "OGSP",
+     "asof": "2025-08-10",
+     "name": "Obra High Grade Structured Products ETF",
+     "cik": null,
+     "composite_figi": "BBG01M81R3B1",
+     "type": "ETF",
+     "list_date": "2024-04-10"
+    }
+   ]
   },
   "ACP": {
    "asof": "2007-09-17",
@@ -595,7 +675,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-04",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "AEC": {
    "asof": "2015-08-06",
@@ -619,7 +710,27 @@
    "cik": "0000927003",
    "composite_figi": "BBG000FKMP26",
    "type": null,
-   "list_date": "1995-11-17"
+   "list_date": "1995-11-17",
+   "via": [
+    {
+     "sym": "AEISE",
+     "asof": "2005-06-11",
+     "name": "ADVANCED ENERGY INDS INC",
+     "cik": "0000927003",
+     "composite_figi": "BBG000FKMP26",
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "INTNE",
+     "asof": "2005-06-11",
+     "name": "INTAC INTERNATIONAL",
+     "cik": "0001127439",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "AEMC": {
    "asof": "2026-10-15",
@@ -634,7 +745,18 @@
     "composite_figi": "BBG024M7HPC2",
     "type": "ETF",
     "list_date": "2026-08-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-04",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "AEMG": {
    "asof": "2026-11-23",
@@ -649,7 +771,18 @@
     "composite_figi": "BBG024M7FML1",
     "type": "ETF",
     "list_date": "2026-08-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-04",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "AEMV": {
    "asof": "2026-10-16",
@@ -664,7 +797,18 @@
     "composite_figi": "BBG024LKBRB7",
     "type": "ETF",
     "list_date": "2026-08-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-07",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "AERO": {
    "asof": "2009-05-01",
@@ -695,7 +839,18 @@
     "composite_figi": "BBG024LKNMN2",
     "type": "ETF",
     "list_date": "2026-08-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-02",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "AESG": {
    "asof": "2026-10-01",
@@ -725,7 +880,18 @@
     "composite_figi": "BBG024LKGGF2",
     "type": "ETF",
     "list_date": "2026-08-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "IPXGU",
+     "asof": "2026-11-10",
+     "name": "Inflection Point Acquisition Corp. VII Unit",
+     "cik": "0002088805",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-02-11"
+    }
+   ]
   },
   "AESP": {
    "asof": "2004-08-18",
@@ -964,7 +1130,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "AMCN",
+     "asof": "2013-08-28",
+     "name": "AIRMEDIA GROUP INC SPONSORED ADR (CAYMAN ISLANDS)",
+     "cik": "0001413745",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "AHL": {
    "asof": "2019-02-14",
@@ -1105,7 +1282,27 @@
     "composite_figi": "BBG01VS3BCZ6",
     "type": "ETF",
     "list_date": "2025-06-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "AKTS": {
    "asof": "2024-12-17",
@@ -1227,7 +1424,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "AXB",
+     "asof": "2009-01-17",
+     "name": "ALEXANDER & BALDWIN INC",
+     "cik": "0000003453",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "ALF": {
    "asof": "2022-10-24",
@@ -1242,7 +1450,27 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2024-08-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "SLNA",
+     "asof": "2023-09-12",
+     "name": "Selina Hospitality PLC Ordinary Shares",
+     "cik": "0001909417",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2022-10-27"
+    },
+    {
+     "sym": "SLNAW",
+     "asof": "2023-09-12",
+     "name": "Selina Hospitality PLC Warrant",
+     "cik": "0001909417",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2022-10-27"
+    }
+   ]
   },
   "ALFUU": {
    "asof": "2026-07-27",
@@ -1250,7 +1478,27 @@
    "cik": "0002010930",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2024-06-11"
+   "list_date": "2024-06-11",
+   "via": [
+    {
+     "sym": "SKHA",
+     "asof": "2026-09-19",
+     "name": "Tradr 2X Long SK hynix Daily ETF",
+     "cik": null,
+     "composite_figi": "BBG023ZBG8G6",
+     "type": "ETF",
+     "list_date": "2026-07-27"
+    },
+    {
+     "sym": "SKHN",
+     "asof": "2026-09-19",
+     "name": "Tradr 2X Short SK hynix Daily ETF",
+     "cik": null,
+     "composite_figi": "BBG023Z9W542",
+     "type": "ETF",
+     "list_date": "2026-07-27"
+    }
+   ]
   },
   "ALISU": {
    "asof": "2026-07-22",
@@ -1289,7 +1537,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-17",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-17",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "ALOY": {
    "asof": "2010-11-09",
@@ -1429,7 +1697,18 @@
    "cik": "0001508475",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2010-08-05"
+   "list_date": "2010-08-05",
+   "via": [
+    {
+     "sym": "OAKS",
+     "asof": "2015-10-26",
+     "name": "FIVE OAKS INVT CORP COM STK (MD)",
+     "cik": "0001547546",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "AMC": {
    "asof": "2008-10-29",
@@ -1547,7 +1826,18 @@
    "cik": "0000897448",
    "composite_figi": null,
    "type": null,
-   "list_date": "1993-04-01"
+   "list_date": "1993-04-01",
+   "via": [
+    {
+     "sym": "AMRND",
+     "asof": "2008-02-02",
+     "name": "AMARIN CORP PLC SPONSORED ADR (NEW)",
+     "cik": "0000897448",
+     "composite_figi": "BBG000BPYG99",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "AMTD": {
    "asof": "2020-10-05",
@@ -1753,7 +2043,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-09-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-05",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "APC": {
    "asof": "2019-08-08",
@@ -1777,7 +2078,18 @@
    "cik": "0001944885",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2023-03-30"
+   "list_date": "2023-03-30",
+   "via": [
+    {
+     "sym": "EMOr",
+     "asof": "2025-10-01",
+     "name": "ClearBridge Energy Midstream Opportunity Fund Inc. Rights (expiring October 10, 2025)",
+     "cik": "0001517518",
+     "composite_figi": "BBG01X10LXJ8",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "APLX": {
    "asof": "2007-10-25",
@@ -1917,7 +2229,18 @@
     "composite_figi": "BBG022Q17MD2",
     "type": "ETF",
     "list_date": "2026-06-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "LCIV",
+     "asof": "2026-11-03",
+     "name": "Logan Capital International ETF",
+     "cik": "0001027596",
+     "composite_figi": "BBG024X14T66",
+     "type": "ETF",
+     "list_date": "2026-09-25"
+    }
+   ]
   },
   "ARB": {
    "asof": "2013-09-27",
@@ -1978,7 +2301,27 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-01",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-01",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "ARCLU": {
    "asof": "2026-10-30",
@@ -1993,7 +2336,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-04-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-16",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "ARCLW": {
    "asof": "2026-11-11",
@@ -2008,7 +2362,36 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-05-28"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-28",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "SCQCR",
+     "asof": "2026-11-28",
+     "name": "SPACCircle Acquisition Corp. Rights",
+     "cik": "0002131303",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "ARCM": {
    "asof": "2024-09-09",
@@ -2152,7 +2535,36 @@
     "composite_figi": "BBG021CYYMV7",
     "type": "ETF",
     "list_date": "2025-09-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "DLAY",
+     "asof": "2026-11-25",
+     "name": "Tuttle Capital AI Bottleneck ETF",
+     "cik": "0001484018",
+     "composite_figi": "BBG0254N03B2",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "EMIL",
+     "asof": "2026-11-25",
+     "name": "VanEck EM Focus Inflation Bond ETF",
+     "cik": "0001137360",
+     "composite_figi": "BBG026F6PQD5",
+     "type": "ETF",
+     "list_date": "2026-11-02"
+    },
+    {
+     "sym": "LEDRW",
+     "asof": "2026-11-25",
+     "name": "Leader's Advantage Acquisition Corp. Warrants",
+     "cik": "0002109823",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "ARKT": {
    "asof": "2026-11-09",
@@ -2167,7 +2579,36 @@
     "composite_figi": "BBG01XMLZ5K3",
     "type": "ETF",
     "list_date": "2025-09-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0SD50",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "CBXY",
+     "asof": "2026-11-28",
+     "name": "Calamos Bitcoin 90 Series Structured Alt Protection ETF - July",
+     "cik": "0001579881",
+     "composite_figi": "BBG01VWLCTD7",
+     "type": "ETF",
+     "list_date": "2025-07-07"
+    },
+    {
+     "sym": "LOVI",
+     "asof": "2026-11-28",
+     "name": "Live Oak Acquisition Corp. VI Class A Ordinary Shares",
+     "cik": "0002115191",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-11-13"
+    }
+   ]
   },
   "ARKY": {
    "asof": "2025-03-25",
@@ -2253,7 +2694,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-19",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "ARTL": {
    "asof": "2009-11-16",
@@ -2284,7 +2736,18 @@
    "cik": "0000879407",
    "composite_figi": null,
    "type": null,
-   "list_date": "1997-01-06"
+   "list_date": "1997-01-06",
+   "via": [
+    {
+     "sym": "ARWRD",
+     "asof": "2011-12-01",
+     "name": "ARROWHEAD RESH CORP COM STK NEW (DE)",
+     "cik": "0000879407",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "ARX": {
    "asof": "2014-09-12",
@@ -2330,7 +2793,27 @@
     "composite_figi": "BBG022H8NZF8",
     "type": "ETF",
     "list_date": "2026-05-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-27",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "SCQCR",
+     "asof": "2026-11-27",
+     "name": "SPACCircle Acquisition Corp. Rights",
+     "cik": "0002131303",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "ASGM": {
    "asof": "2025-09-15",
@@ -2345,7 +2828,18 @@
     "composite_figi": "BBG01W92SSN7",
     "type": "ETF",
     "list_date": "2025-08-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "EMOr",
+     "asof": "2025-09-29",
+     "name": "ClearBridge Energy Midstream Opportunity Fund Inc. Rights (expiring October 10, 2025)",
+     "cik": "0001517518",
+     "composite_figi": "BBG01X10LXJ8",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "ASIA": {
    "asof": "2014-01-15",
@@ -2361,7 +2855,27 @@
    "cik": "0000937966",
    "composite_figi": null,
    "type": null,
-   "list_date": "1995-03-15"
+   "list_date": "1995-03-15",
+   "via": [
+    {
+     "sym": "ASMLD",
+     "asof": "2007-10-13",
+     "name": "ASML HOLDING NV NY REG SHS NEW",
+     "cik": "0000937966",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "GRIND",
+     "asof": "2007-10-13",
+     "name": "GRAND  TOYS INTL LTD SPONS ADR NEW (HK)",
+     "cik": "0001285066",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "ASNS": {
    "asof": "2019-03-13",
@@ -2545,7 +3059,36 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-06-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-25",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-25",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "IQES",
+     "asof": "2026-11-25",
+     "name": "Invesco U.S. Small Cap Enhanced ETF",
+     "cik": null,
+     "composite_figi": "BBG026F6NJV3",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "ATS": {
    "asof": "2008-08-06",
@@ -2561,7 +3104,18 @@
    "cik": "0001606457",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2014-10-02"
+   "list_date": "2014-10-02",
+   "via": [
+    {
+     "sym": "KVACU",
+     "asof": "2025-01-26",
+     "name": "Keen Vision Acquisition Corporation Units",
+     "cik": "0001889983",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2023-07-25"
+    }
+   ]
   },
   "AUGC": {
    "asof": "2026-08-25",
@@ -3124,7 +3678,36 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-09-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "BRRK",
+     "asof": "2026-11-29",
+     "name": "Bluerock Acquisition Corp. II Class A Ordinary Shares",
+     "cik": "0002098410",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-11-16"
+    },
+    {
+     "sym": "CBOL",
+     "asof": "2026-11-29",
+     "name": "Calamos Laddered Bitcoin Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0SD50",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "CBXY",
+     "asof": "2026-11-29",
+     "name": "Calamos Bitcoin 90 Series Structured Alt Protection ETF - July",
+     "cik": "0001579881",
+     "composite_figi": "BBG01VWLCTD7",
+     "type": "ETF",
+     "list_date": "2025-07-07"
+    }
+   ]
   },
   "BDJ": {
    "asof": "2004-04-29",
@@ -3163,7 +3746,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-10-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-21",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "BEAM": {
    "asof": "2014-04-30",
@@ -3262,7 +3856,27 @@
     "composite_figi": "BBG0244Z9KX7",
     "type": "ETF",
     "list_date": "2026-08-13"
-   }
+   },
+   "via": [
+    {
+     "sym": "WBEM",
+     "asof": "2026-11-13",
+     "name": "William Blair Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025VXD497",
+     "type": "ETF",
+     "list_date": "2026-10-14"
+    },
+    {
+     "sym": "XLYM",
+     "asof": "2026-11-13",
+     "name": "State Street S&P 500 Consumer Discretionary Market Sector SPDR ETF",
+     "cik": "0001064641",
+     "composite_figi": "BBG025SYZ4H6",
+     "type": "ETF",
+     "list_date": "2026-10-13"
+    }
+   ]
   },
   "BEP": {
    "asof": "2010-01-29",
@@ -3486,7 +4100,18 @@
     "composite_figi": "BBG023VZL283",
     "type": "ETF",
     "list_date": "2026-07-28"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-24",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "BGY": {
    "asof": "2004-09-27",
@@ -3547,7 +4172,18 @@
     "composite_figi": "BBG018DZJPN8",
     "type": "WARRANT",
     "list_date": "2022-08-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "BITr",
+     "asof": "2025-09-01",
+     "name": "BlackRock Multi-Sector Income Trust Rights (expiring September 9, 2025)",
+     "cik": "0001562818",
+     "composite_figi": "BBG01WK0KV68",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "BID": {
    "asof": "2019-10-02",
@@ -3592,7 +4228,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-05-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "BIGY": {
    "asof": "2022-04-28",
@@ -3600,7 +4256,18 @@
    "cik": null,
    "composite_figi": null,
    "type": "ETF",
-   "list_date": "2021-07-14"
+   "list_date": "2021-07-14",
+   "via": [
+    {
+     "sym": "PLAOW",
+     "asof": "2023-08-10",
+     "name": "Patria Latin American Opportunity Acquisition Corp. Warrant",
+     "cik": "0001849737",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2022-05-04"
+    }
+   ]
   },
   "BIII.U": {
    "asof": "2026-09-24",
@@ -3608,7 +4275,18 @@
    "cik": "0002087087",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-01-06"
+   "list_date": "2026-01-06",
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-07",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "BILD": {
    "asof": "2026-09-14",
@@ -3638,7 +4316,36 @@
     "composite_figi": "BBG000BD6WM7",
     "type": "CS",
     "list_date": "1900-01-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOL",
+     "asof": "2026-11-30",
+     "name": "Calamos Laddered Bitcoin Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0SD50",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "CBOT",
+     "asof": "2026-11-30",
+     "name": "Corgi Robots & Humanoids ETF",
+     "cik": "0002078265",
+     "composite_figi": "BBG0223995Y2",
+     "type": "ETF",
+     "list_date": "2026-05-05"
+    },
+    {
+     "sym": "CBXY",
+     "asof": "2026-11-30",
+     "name": "Calamos Bitcoin 90 Series Structured Alt Protection ETF - July",
+     "cik": "0001579881",
+     "composite_figi": "BBG01VWLCTD7",
+     "type": "ETF",
+     "list_date": "2025-07-07"
+    }
+   ]
   },
   "BIOA": {
    "asof": "2018-02-08",
@@ -3725,7 +4432,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "BJ": {
    "asof": "2011-09-30",
@@ -3835,7 +4553,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-06-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-26",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-26",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "BLUWW": {
    "asof": "2021-09-09",
@@ -3905,7 +4643,27 @@
     "composite_figi": "BBG023WGN7V5",
     "type": "ETF",
     "list_date": "2026-07-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "BN": {
    "asof": "2007-01-09",
@@ -4076,7 +4834,18 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-04",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "BPACU": {
    "asof": "2026-10-12",
@@ -4091,7 +4860,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-11-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "BPH": {
    "asof": "2008-04-17",
@@ -4386,7 +5175,18 @@
    "cik": "0001343793",
    "composite_figi": "BBG000BWS336",
    "type": "FUND",
-   "list_date": "2006-02-24"
+   "list_date": "2006-02-24",
+   "via": [
+    {
+     "sym": "GGRP",
+     "asof": "2026-05-24",
+     "name": "The Glimpse Group, Inc. Common Stock",
+     "cik": "0001854445",
+     "composite_figi": "BBG00FHS6535",
+     "type": "CS",
+     "list_date": "2021-07-01"
+    }
+   ]
   },
   "BTBDW": {
    "asof": "2024-11-25",
@@ -4502,7 +5302,18 @@
     "composite_figi": "BBG016PG3268",
     "type": "ETF",
     "list_date": "2022-05-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "FTREV",
+     "asof": "2023-06-24",
+     "name": "Fortrea Holdings Inc. Common Stock When Issued",
+     "cik": "0001965040",
+     "composite_figi": "BBG01GZF9VY6",
+     "type": "CS",
+     "list_date": "2023-06-16"
+    }
+   ]
   },
   "BULL": {
    "asof": "2004-01-14",
@@ -4666,7 +5477,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "IFNr",
+     "asof": "2024-05-04",
+     "name": "The India Fund, Inc. Rights (expiring May 14, 2024)",
+     "cik": "0000917100",
+     "composite_figi": "BBG01MBPB090",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "CACC": {
    "asof": "2005-04-06",
@@ -4704,7 +5526,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-04-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-10",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "CAL": {
    "asof": "2010-09-30",
@@ -4751,7 +5584,18 @@
     "composite_figi": "BBG024FGFHL0",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "SBEV",
+     "asof": "2024-01-17",
+     "name": "Splash Beverage Group, Inc.",
+     "cik": "0001553788",
+     "composite_figi": "BBG0036FGH17",
+     "type": "CS",
+     "list_date": "2018-07-06"
+    }
+   ]
   },
   "CAPN": {
    "asof": "2017-05-11",
@@ -4834,7 +5678,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "IPXGU",
+     "asof": "2026-11-13",
+     "name": "Inflection Point Acquisition Corp. VII Unit",
+     "cik": "0002088805",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-02-11"
+    }
+   ]
   },
   "CARE": {
    "asof": "2003-09-18",
@@ -5083,7 +5938,18 @@
     "composite_figi": "BBG01VC55Y14",
     "type": "ETF",
     "list_date": "2025-06-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "IQES",
+     "asof": "2026-11-23",
+     "name": "Invesco U.S. Small Cap Enhanced ETF",
+     "cik": null,
+     "composite_figi": "BBG026F6NJV3",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "CCG": {
    "asof": "2016-03-02",
@@ -5106,7 +5972,27 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2023-09-18"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-05",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-05",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "CCIIU": {
    "asof": "2026-08-25",
@@ -5181,7 +6067,27 @@
     "composite_figi": "BBG022KDL3K0",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "WBEM",
+     "asof": "2026-11-13",
+     "name": "William Blair Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025VXD497",
+     "type": "ETF",
+     "list_date": "2026-10-14"
+    },
+    {
+     "sym": "XLYM",
+     "asof": "2026-11-13",
+     "name": "State Street S&P 500 Consumer Discretionary Market Sector SPDR ETF",
+     "cik": "0001064641",
+     "composite_figi": "BBG025SYZ4H6",
+     "type": "ETF",
+     "list_date": "2026-10-13"
+    }
+   ]
   },
   "CCRP": {
    "asof": "2026-10-13",
@@ -5196,7 +6102,18 @@
     "composite_figi": "BBG01YZNRYN6",
     "type": "ETF",
     "list_date": "2025-12-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "CCS": {
    "asof": "2012-06-22",
@@ -5234,7 +6151,36 @@
     "composite_figi": null,
     "type": "SP",
     "list_date": "1999-11-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-19",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-19",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-19",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "CDC": {
    "asof": "2005-10-12",
@@ -5265,7 +6211,18 @@
     "composite_figi": "BBG023CZJPF8",
     "type": "ETF",
     "list_date": "2026-07-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-24",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "CDT": {
    "asof": "2004-07-15",
@@ -5491,7 +6448,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-10-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-30",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-30",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "CHEC": {
    "asof": "2026-05-13",
@@ -5606,7 +6583,18 @@
    "cik": "0001132924",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2003-07-17"
+   "list_date": "2003-07-17",
+   "via": [
+    {
+     "sym": "MSGNV",
+     "asof": "2010-01-31",
+     "name": "MADISON SQUARE GARDEN INC CL A COM STK (DE) W.I.",
+     "cik": "0001469372",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "CHTR": {
    "asof": "2009-04-06",
@@ -5645,7 +6633,18 @@
    "cik": "0002001794",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2025-04-22"
+   "list_date": "2025-04-22",
+   "via": [
+    {
+     "sym": "YOOV",
+     "asof": "2026-05-31",
+     "name": "Concorde International Group Ltd Class A Ordinary Shares",
+     "cik": "0002001794",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2025-04-22"
+    }
+   ]
   },
   "CIL": {
    "asof": "2011-03-24",
@@ -5721,7 +6720,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "CLDB",
+     "asof": "2020-07-04",
+     "name": "CORTLAND BNCP CRTLD OHIO",
+     "cik": "0000774569",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "CLBK": {
    "asof": "2007-06-01",
@@ -5807,7 +6817,18 @@
     "composite_figi": "BBG01J1GXTN5",
     "type": "ETF",
     "list_date": "2023-08-21"
-   }
+   },
+   "via": [
+    {
+     "sym": "EMOr",
+     "asof": "2025-09-29",
+     "name": "ClearBridge Energy Midstream Opportunity Fund Inc. Rights (expiring October 10, 2025)",
+     "cik": "0001517518",
+     "composite_figi": "BBG01X10LXJ8",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "CMDT": {
    "asof": "2018-10-10",
@@ -5955,7 +6976,18 @@
    "cik": "0001270436",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2004-03-17"
+   "list_date": "2004-03-17",
+   "via": [
+    {
+     "sym": "IFMI",
+     "asof": "2014-05-14",
+     "name": "INSTITUTIONAL FINL MKTS INC COM (MD)",
+     "cik": "0001270436",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "COHR": {
    "asof": "2022-06-30",
@@ -5986,7 +7018,18 @@
     "composite_figi": "BBG02310LQL5",
     "type": "ETF",
     "list_date": "2026-06-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-23",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "COLAR": {
    "asof": "2025-04-01",
@@ -6056,7 +7099,27 @@
    "cik": "0001829953",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2021-02-08"
+   "list_date": "2021-02-08",
+   "via": [
+    {
+     "sym": "VSEE",
+     "asof": "2025-07-19",
+     "name": "VSee Health, Inc. Common Stock",
+     "cik": "0001864531",
+     "composite_figi": "BBG0130V90C0",
+     "type": "CS",
+     "list_date": "2024-06-25"
+    },
+    {
+     "sym": "VSEEW",
+     "asof": "2025-07-19",
+     "name": "VSee Health, Inc. Warrant",
+     "cik": "0001864531",
+     "composite_figi": "BBG0149QDRN4",
+     "type": "WARRANT",
+     "list_date": "2024-06-25"
+    }
+   ]
   },
   "COPL.U": {
    "asof": "2026-07-21",
@@ -6195,7 +7258,36 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-11-07"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-24",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-24",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-24",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "CRAN": {
    "asof": "2004-10-25",
@@ -6218,7 +7310,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-16"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "CRAQU": {
    "asof": "2026-09-30",
@@ -6226,7 +7329,18 @@
    "cik": "0002058359",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2025-05-23"
+   "list_date": "2025-05-23",
+   "via": [
+    {
+     "sym": "BCATr",
+     "asof": "2026-10-13",
+     "name": "BlackRock Capital Allocation Term Trust Rights (expiring October 21, 2026)",
+     "cik": "0001809541",
+     "composite_figi": "BBG0254NBGL0",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "CRC": {
    "asof": "2020-07-15",
@@ -6304,7 +7418,27 @@
    "cik": "0000874866",
    "composite_figi": "BBG000CVKZY0",
    "type": null,
-   "list_date": "1991-06-28"
+   "list_date": "1991-06-28",
+   "via": [
+    {
+     "sym": "ABCWE",
+     "asof": "2005-07-20",
+     "name": "ANCHOR BANCORP WISC INC",
+     "cik": "0000885322",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "CRVLE",
+     "asof": "2005-07-20",
+     "name": "CORVEL CORP",
+     "cik": "0000874866",
+     "composite_figi": "BBG000CVKZY0",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "CRXP": {
    "asof": "2026-06-12",
@@ -6350,7 +7484,18 @@
     "composite_figi": "BBG01NT05JR0",
     "type": "ETF",
     "list_date": "2024-07-17"
-   }
+   },
+   "via": [
+    {
+     "sym": "SCDr",
+     "asof": "2025-06-27",
+     "name": "LMP Capital and Income Fund Inc. Rights (expiring July 11, 2025)",
+     "cik": "0001270131",
+     "composite_figi": "BBG01VC5KTX3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "CSM": {
    "asof": "2007-11-16",
@@ -6428,7 +7573,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-29",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "CTEC": {
    "asof": "2007-09-12",
@@ -6451,7 +7607,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "GRALV",
+     "asof": "2024-06-19",
+     "name": "GRAIL, Inc. Common Stock When Issued",
+     "cik": "0001699031",
+     "composite_figi": "BBG01N6CGW43",
+     "type": "CS",
+     "list_date": "2024-06-12"
+    }
+   ]
   },
   "CTJL": {
    "asof": "2026-09-23",
@@ -6565,7 +7732,27 @@
     "composite_figi": "BBG022KDTKB4",
     "type": "ETF",
     "list_date": "2026-06-03"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-24",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-24",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "CV": {
    "asof": "2012-06-27",
@@ -6745,7 +7932,18 @@
    "cik": "0002095161",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-02-11"
+   "list_date": "2026-02-11",
+   "via": [
+    {
+     "sym": "TCBIpB",
+     "asof": "2026-10-22",
+     "name": "Texas Capital Bancshares, Inc. Depositary Shares Each Representing a 1/40th Interest in a Share of 5.75% Fixed-Rate Non-Cumulative Perpetual Preferred Stock, Series B",
+     "cik": "0001077428",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2021-02-24"
+    }
+   ]
   },
   "DBD": {
    "asof": "2023-05-30",
@@ -6801,7 +7999,18 @@
    "cik": "0000841071",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "FLFR",
+     "asof": "2020-11-08",
+     "name": "Franklin FTSE France ETF",
+     "cik": "0001551895",
+     "composite_figi": "BBG00J3MMXJ9",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "DDI": {
    "asof": "2010-03-24",
@@ -6971,7 +8180,27 @@
     "composite_figi": "BBG01WHYNN18",
     "type": "ETF",
     "list_date": "2025-08-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "BITr",
+     "asof": "2025-08-31",
+     "name": "BlackRock Multi-Sector Income Trust Rights (expiring September 9, 2025)",
+     "cik": "0001562818",
+     "composite_figi": "BBG01WK0KV68",
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "HSONP",
+     "asof": "2025-08-31",
+     "name": "Hudson Global, Inc. 10% Series A Cumulative Perpetual Preferred Stock",
+     "cik": "0001210708",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2025-08-22"
+    }
+   ]
   },
   "DHC": {
    "asof": "2005-10-04",
@@ -7156,7 +8385,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-01-28"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-03",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "DMAX": {
    "asof": "2006-07-07",
@@ -7179,7 +8419,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-09-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-23",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-23",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "DMRC": {
    "asof": "2008-08-13",
@@ -7288,7 +8548,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-12-13"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-24",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "DRIV": {
    "asof": "2015-02-12",
@@ -7350,7 +8621,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-09"
-   }
+   },
+   "via": [
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-23",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "DSACW": {
    "asof": "2022-07-29",
@@ -7561,7 +8843,18 @@
     "composite_figi": "BBG01R78HZM4",
     "type": "ETF",
     "list_date": "2024-12-16"
-   }
+   },
+   "via": [
+    {
+     "sym": "BITr",
+     "asof": "2025-09-01",
+     "name": "BlackRock Multi-Sector Income Trust Rights (expiring September 9, 2025)",
+     "cik": "0001562818",
+     "composite_figi": "BBG01WK0KV68",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "DVRE": {
    "asof": "2026-06-09",
@@ -7621,7 +8914,27 @@
     "composite_figi": "BBG020TZHHD8",
     "type": "ETF",
     "list_date": "2026-03-16"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-02",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-02",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "DVXB": {
    "asof": "2026-03-26",
@@ -7681,7 +8994,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "TSIr",
+     "asof": "2026-03-09",
+     "name": "TCW Strategic Income Fund, Inc. Rights (expiring March 18, 2026)",
+     "cik": "0000809559",
+     "composite_figi": "BBG02049WCG4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "DVXK": {
    "asof": "2025-11-18",
@@ -7726,7 +9050,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "EOSER",
+     "asof": "2026-07-10",
+     "name": "Eos Energy Enterprises, Inc. Right",
+     "cik": "0001805077",
+     "composite_figi": "BBG023CCCY30",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "DVXY": {
    "asof": "2026-07-08",
@@ -7756,7 +9091,36 @@
     "composite_figi": "BBG00LNNW5B8",
     "type": "ETF",
     "list_date": "2018-08-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "AIMCV",
+     "asof": "2018-09-24",
+     "name": "Altra Industrial Motion Corp. Common Stock Additional Shares When Issued",
+     "cik": "0001374535",
+     "composite_figi": "BBG000Q26KW0",
+     "type": "CS",
+     "list_date": null
+    },
+    {
+     "sym": "FTDRV",
+     "asof": "2018-09-24",
+     "name": "frontdoor, inc. Common Stock When Issued",
+     "cik": "0001727263",
+     "composite_figi": "BBG00H9MNDZ2",
+     "type": "CS",
+     "list_date": null
+    },
+    {
+     "sym": "GTXw",
+     "asof": "2018-09-24",
+     "name": "Garrett Motion Inc.",
+     "cik": "0001735707",
+     "composite_figi": "BBG00HY28P97",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "DWWN": {
    "asof": "2026-11-06",
@@ -7771,7 +9135,18 @@
     "composite_figi": "BBG022DQWK92",
     "type": "ETF",
     "list_date": "2026-05-21"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-19",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "DXF": {
    "asof": "2024-09-16",
@@ -7825,7 +9200,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-08",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "DYORU": {
    "asof": "2026-11-25",
@@ -7988,7 +9374,18 @@
     "composite_figi": "BBG01ZY1KD46",
     "type": "ETF",
     "list_date": "2026-01-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-21",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "EEMO": {
    "asof": "2017-03-01",
@@ -7996,7 +9393,18 @@
    "cik": "0001224696",
    "composite_figi": null,
    "type": "ETF",
-   "list_date": "2012-02-24"
+   "list_date": "2012-02-24",
+   "via": [
+    {
+     "sym": "KRCpG.CL",
+     "asof": "2017-03-18",
+     "name": "Kilroy Realty Corp",
+     "cik": "0001033984",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    }
+   ]
   },
   "EET": {
    "asof": "2007-03-14",
@@ -8012,7 +9420,18 @@
    "cik": "0001047947",
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "UAUA",
+     "asof": "2008-06-02",
+     "name": "UAL CORPORATION NEW",
+     "cik": "0000100517",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "EFFE": {
    "asof": "2026-07-30",
@@ -8027,7 +9446,36 @@
     "composite_figi": "BBG01R50YX67",
     "type": "ETF",
     "list_date": "2024-12-18"
-   }
+   },
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    },
+    {
+     "sym": "JABRR",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Rights",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "JABRW",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Warrants",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "EFOI": {
    "asof": "2011-11-28",
@@ -8066,7 +9514,18 @@
    "cik": "0002052547",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2025-05-09"
+   "list_date": "2025-05-09",
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-26",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "EGLE": {
    "asof": "2024-04-08",
@@ -8161,7 +9620,27 @@
    "cik": "0001137360",
    "composite_figi": null,
    "type": "ETF",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "ASTLW",
+     "asof": "2024-04-18",
+     "name": "Algoma Steel Group Inc. Warrant",
+     "cik": "0001860805",
+     "composite_figi": "BBG0133BZQ71",
+     "type": "WARRANT",
+     "list_date": "2021-10-20"
+    },
+    {
+     "sym": "SEATW",
+     "asof": "2024-04-18",
+     "name": "Vivid Seats Inc. Warrant",
+     "cik": "0001856031",
+     "composite_figi": "BBG012F629S2",
+     "type": "WARRANT",
+     "list_date": "2021-10-19"
+    }
+   ]
   },
   "EMAU": {
    "asof": "2026-08-07",
@@ -8237,7 +9716,18 @@
     "composite_figi": "BBG01TXBDD29",
     "type": "ETF",
     "list_date": "2025-05-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "TYGr",
+     "asof": "2026-06-03",
+     "name": "Tortoise Energy Infrastructure Corporation Rights (expiring June 17, 2026)",
+     "cik": "0001268533",
+     "composite_figi": "BBG0226DWMJ4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "EMIS": {
    "asof": "2009-06-08",
@@ -8283,7 +9773,18 @@
     "composite_figi": "BBG022KFCNP6",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-03",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "ENGN": {
    "asof": "2015-08-21",
@@ -8306,7 +9807,18 @@
     "composite_figi": "BBG025H4BPP4",
     "type": "ETF",
     "list_date": "2026-09-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-11-30",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "ENLV": {
    "asof": "2008-10-02",
@@ -8369,7 +9881,36 @@
    "cik": "0001805077",
    "composite_figi": "BBG00V5MVWM8",
    "type": "WARRANT",
-   "list_date": "2020-11-17"
+   "list_date": "2020-11-17",
+   "via": [
+    {
+     "sym": "ABNG",
+     "asof": "2026-03-27",
+     "name": "Leverage Shares 2x Long ABNB Daily ETF",
+     "cik": "0001976322",
+     "composite_figi": "BBG01YJKQMJ2",
+     "type": "ETF",
+     "list_date": "2025-11-14"
+    },
+    {
+     "sym": "CMGG",
+     "asof": "2026-03-27",
+     "name": "Leverage Shares 2X Long CMG Daily ETF",
+     "cik": "0001976322",
+     "composite_figi": "BBG01YJKGV58",
+     "type": "ETF",
+     "list_date": "2025-11-14"
+    },
+    {
+     "sym": "SBU",
+     "asof": "2026-03-27",
+     "name": "Leverage Shares 2X Long SBUX Daily ETF",
+     "cik": null,
+     "composite_figi": "BBG01YJKPVS3",
+     "type": "ETF",
+     "list_date": "2025-11-14"
+    }
+   ]
   },
   "EP": {
    "asof": "2012-05-24",
@@ -8753,7 +10294,18 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2024-09-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "IQES",
+     "asof": "2026-11-27",
+     "name": "Invesco U.S. Small Cap Enhanced ETF",
+     "cik": null,
+     "composite_figi": "BBG026F6NJV3",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "EURKR": {
    "asof": "2026-08-27",
@@ -8806,7 +10358,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-07-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-07",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "EVER": {
    "asof": "2017-06-08",
@@ -8814,7 +10377,18 @@
    "cik": "0001502749",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "CLNSpI",
+     "asof": "2017-12-17",
+     "name": "Colony NorthStar, Inc.",
+     "cik": "0001679688",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    }
+   ]
   },
   "EVG": {
    "asof": "2004-09-28",
@@ -8830,7 +10404,18 @@
    "cik": "0000870826",
    "composite_figi": "BBG00JRQC3C8",
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "GXGXW",
+     "asof": "2020-07-17",
+     "name": "GX Acquisiton Corp. Warrant",
+     "cik": "0001752828",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": null
+    }
+   ]
   },
   "EVO": {
    "asof": "2019-01-18",
@@ -8991,7 +10576,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-11-26"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-25",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "SCQCR",
+     "asof": "2026-11-25",
+     "name": "SPACCircle Acquisition Corp. Rights",
+     "cik": "0002131303",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "FBK": {
    "asof": "2004-12-03",
@@ -9030,7 +10635,18 @@
     "composite_figi": "BBG019WPZMJ1",
     "type": "WARRANT",
     "list_date": "2023-10-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-29",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "FCAL": {
    "asof": "2013-05-31",
@@ -9223,7 +10839,27 @@
    "cik": "0001864943",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2022-01-25"
+   "list_date": "2022-01-25",
+   "via": [
+    {
+     "sym": "JFRr",
+     "asof": "2025-02-06",
+     "name": "Nuveen Floating Rate Income Fund Rights (expiring February 19, 2025)",
+     "cik": "0001276533",
+     "composite_figi": "BBG01RP6KV61",
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "NROr",
+     "asof": "2025-02-06",
+     "name": "Neuberger Berman Real Estate Securities Income Fund Inc Rights (expiring February 19, 2025)",
+     "cik": "0001261166",
+     "composite_figi": "BBG01RR0KZ63",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "FGL": {
    "asof": "2017-11-30",
@@ -9231,7 +10867,18 @@
    "cik": "0001585064",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "EEMD",
+     "asof": "2021-05-12",
+     "name": "AAM S&P Emerging Markets High Dividend Value ETF",
+     "cik": "0000810972",
+     "composite_figi": "BBG00JC12QF6",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "FGM": {
    "asof": "2012-04-24",
@@ -9368,7 +11015,18 @@
     "composite_figi": "BBG0253BK8Y1",
     "type": "ETF",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "SLDPW",
+     "asof": "2024-06-12",
+     "name": "Solid Power, Inc. Warrant",
+     "cik": "0001844862",
+     "composite_figi": "BBG0112KCNG8",
+     "type": "WARRANT",
+     "list_date": "2021-12-09"
+    }
+   ]
   },
   "FIVG": {
    "asof": "2024-07-19",
@@ -9414,7 +11072,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BBBYW",
+     "asof": "2026-09-12",
+     "name": "Neighborhood Intelligence, Inc. Warrants",
+     "cik": "0001130713",
+     "composite_figi": "BBG01XHHMYF5",
+     "type": "WARRANT",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "FJDIW": {
    "asof": "2026-11-11",
@@ -9598,7 +11267,18 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-23",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "FMACU": {
    "asof": "2026-08-13",
@@ -9682,7 +11362,18 @@
     "composite_figi": "BBG01J1G1X42",
     "type": "WARRANT",
     "list_date": "2023-08-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "RSTN",
+     "asof": "2024-08-21",
+     "name": "RDE, Inc. Common Stock",
+     "cik": "0001760233",
+     "composite_figi": "BBG000K9G9Z2",
+     "type": "CS",
+     "list_date": "2011-06-01"
+    }
+   ]
   },
   "FNG": {
    "asof": "2019-10-04",
@@ -9729,7 +11420,36 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "FONRD",
+     "asof": "2007-04-30",
+     "name": "FONARD CORPORATION NEW COM",
+     "cik": "0000355019",
+     "composite_figi": "BBG000BJQYS2",
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "PBCTD",
+     "asof": "2007-04-30",
+     "name": "PEOPLE'S UNITED FINANCIAL INC",
+     "cik": "0001378946",
+     "composite_figi": "BBG008B8NDF2",
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "VSGND",
+     "asof": "2007-04-30",
+     "name": "VASOGEN INC (NEW) COM",
+     "cik": "0001474835",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "FOX": {
    "asof": "2005-03-21",
@@ -9868,7 +11588,18 @@
    "cik": "0001850059",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2024-06-18"
+   "list_date": "2024-06-18",
+   "via": [
+    {
+     "sym": "TCBIpB",
+     "asof": "2026-10-26",
+     "name": "Texas Capital Bancshares, Inc. Depositary Shares Each Representing a 1/40th Interest in a Share of 5.75% Fixed-Rate Non-Cumulative Perpetual Preferred Stock, Series B",
+     "cik": "0001077428",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2021-02-24"
+    }
+   ]
   },
   "FSM": {
    "asof": "2006-07-12",
@@ -9899,7 +11630,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-04-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-05",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "FTN": {
    "asof": "2026-11-11",
@@ -10000,7 +11742,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-06-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "TCBIpB",
+     "asof": "2026-10-21",
+     "name": "Texas Capital Bancshares, Inc. Depositary Shares Each Representing a 1/40th Interest in a Share of 5.75% Fixed-Rate Non-Cumulative Perpetual Preferred Stock, Series B",
+     "cik": "0001077428",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2021-02-24"
+    }
+   ]
   },
   "FWACW": {
    "asof": "2026-11-18",
@@ -10015,7 +11768,27 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-07-31"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "IQES",
+     "asof": "2026-11-28",
+     "name": "Invesco U.S. Small Cap Enhanced ETF",
+     "cik": null,
+     "composite_figi": "BBG026F6NJV3",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "FWDI": {
    "asof": "2019-03-22",
@@ -10121,7 +11894,27 @@
     "composite_figi": "BBG0249ZDHT9",
     "type": "ETF",
     "list_date": "2026-08-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-02",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-02",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "GAME": {
    "asof": "2015-11-18",
@@ -10129,7 +11922,18 @@
    "cik": "0001470157",
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "UZC",
+     "asof": "2018-09-02",
+     "name": "United States Cellular Corp",
+     "cik": "0000821130",
+     "composite_figi": null,
+     "type": "SP",
+     "list_date": null
+    }
+   ]
   },
   "GARA": {
    "asof": "2026-09-24",
@@ -10322,7 +12126,27 @@
     "composite_figi": "BBG024TMSWV4",
     "type": "ETF",
     "list_date": "2026-09-09"
-   }
+   },
+   "via": [
+    {
+     "sym": "IDSE",
+     "asof": "2026-10-27",
+     "name": "Corgi International Developed Equities 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024S50TW8",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    },
+    {
+     "sym": "QQSE",
+     "asof": "2026-10-27",
+     "name": "Corgi Growth & Technology 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024R5GCT3",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    }
+   ]
   },
   "GENT": {
    "asof": "2014-03-07",
@@ -10543,7 +12367,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "TCOA.U",
+     "asof": "2023-04-25",
+     "name": "Trajectory Alpha Acquisition Corp. Units, each consisting of one share of Class A Common Stock and one-half of one redeemable public warrant",
+     "cik": "0001846750",
+     "composite_figi": "BBG00ZKVXYJ0",
+     "type": "UNIT",
+     "list_date": "2021-12-10"
+    }
+   ]
   },
   "GIGGU": {
    "asof": "2026-03-26",
@@ -10573,7 +12408,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "TCOA.U",
+     "asof": "2023-04-25",
+     "name": "Trajectory Alpha Acquisition Corp. Units, each consisting of one share of Class A Common Stock and one-half of one redeemable public warrant",
+     "cik": "0001846750",
+     "composite_figi": "BBG00ZKVXYJ0",
+     "type": "UNIT",
+     "list_date": "2021-12-10"
+    }
+   ]
   },
   "GIPRW": {
    "asof": "2026-01-14",
@@ -10611,7 +12457,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-10-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-22",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "GIX": {
    "asof": "2021-06-09",
@@ -10672,7 +12529,18 @@
     "composite_figi": null,
     "type": "SP",
     "list_date": "2006-05-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "DLPHw",
+     "asof": "2017-11-28",
+     "name": "Delphi Technologies PLC",
+     "cik": "0001707092",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "GK": {
    "asof": "2017-03-21",
@@ -10804,7 +12672,36 @@
     "composite_figi": null,
     "type": "PFD",
     "list_date": "2018-12-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-17",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    },
+    {
+     "sym": "JABRR",
+     "asof": "2026-08-17",
+     "name": "JAB Acquisition Corp I Rights",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "JABRW",
+     "asof": "2026-08-17",
+     "name": "JAB Acquisition Corp I Warrants",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "GM": {
    "asof": "2009-06-01",
@@ -10975,7 +12872,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-03"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-27",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-27",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "GPACW": {
    "asof": "2026-05-29",
@@ -11021,7 +12938,18 @@
    "cik": "0001309402",
    "composite_figi": "BBG000KYNTQ5",
    "type": null,
-   "list_date": "2006-03-15"
+   "list_date": "2006-03-15",
+   "via": [
+    {
+     "sym": "GPRED",
+     "asof": "2008-10-27",
+     "name": "GREEN PLAINS RENEWABLE ENERGY INC",
+     "cik": "0001309402",
+     "composite_figi": "BBG000KYNTQ5",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "GPRO": {
    "asof": "2012-07-31",
@@ -11044,7 +12972,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BTEK",
+     "asof": "2022-09-07",
+     "name": "BlackRock Future Tech ETF",
+     "cik": "0001761055",
+     "composite_figi": "BBG00XLX6TZ3",
+     "type": "ETF",
+     "list_date": "2020-10-01"
+    },
+    {
+     "sym": "IWFH",
+     "asof": "2022-09-07",
+     "name": "iShares Virtual Work and Life Multisector ETF",
+     "cik": "0001100663",
+     "composite_figi": "BBG00XJFGPD6",
+     "type": "ETF",
+     "list_date": "2020-10-01"
+    }
+   ]
   },
   "GRAF.U": {
    "asof": "2026-06-24",
@@ -11074,7 +13022,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BTEK",
+     "asof": "2022-09-07",
+     "name": "BlackRock Future Tech ETF",
+     "cik": "0001761055",
+     "composite_figi": "BBG00XLX6TZ3",
+     "type": "ETF",
+     "list_date": "2020-10-01"
+    },
+    {
+     "sym": "IWFH",
+     "asof": "2022-09-07",
+     "name": "iShares Virtual Work and Life Multisector ETF",
+     "cik": "0001100663",
+     "composite_figi": "BBG00XJFGPD6",
+     "type": "ETF",
+     "list_date": "2020-10-01"
+    }
+   ]
   },
   "GRAN": {
    "asof": "2011-10-21",
@@ -11090,7 +13058,18 @@
    "cik": null,
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "NTIID",
+     "asof": "2007-09-29",
+     "name": "NEUROBIOLOGICAL TECHNOLOGS INC NEW",
+     "cik": "0000918112",
+     "composite_figi": "BBG000BHM0J4",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "GRIN": {
    "asof": "2024-08-15",
@@ -11345,7 +13324,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-05-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "GTENW": {
    "asof": "2026-02-05",
@@ -11437,7 +13436,18 @@
    "cik": null,
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "ABSp",
+     "asof": "2005-09-04",
+     "name": "ALBERTSON'S INC. CORPORATE UNITS",
+     "cik": "0000003333",
+     "composite_figi": null,
+     "type": "SP",
+     "list_date": null
+    }
+   ]
   },
   "GXLC": {
    "asof": "2026-04-14",
@@ -11528,7 +13538,36 @@
     "composite_figi": "BBG01G1RQD96",
     "type": "ETF",
     "list_date": "2023-04-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-19",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-19",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-19",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "HAVAR": {
    "asof": "2026-10-22",
@@ -11589,7 +13628,18 @@
     "composite_figi": "BBG0248HCZ93",
     "type": "ETF",
     "list_date": "2026-08-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-07",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "HBRD": {
    "asof": "2026-05-21",
@@ -11863,7 +13913,36 @@
     "composite_figi": "BBG025SZ3175",
     "type": "ETF",
     "list_date": "2026-10-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-26",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-26",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-26",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "HHH": {
    "asof": "2022-07-15",
@@ -11871,7 +13950,18 @@
    "cik": null,
    "composite_figi": "BBG0133BSYJ9",
    "type": "ETF",
-   "list_date": "2021-10-20"
+   "list_date": "2021-10-20",
+   "via": [
+    {
+     "sym": "PYPT",
+     "asof": "2023-01-28",
+     "name": "AXS 1.5X PYPL Bull Daily ETF",
+     "cik": null,
+     "composite_figi": "BBG018RC2BZ0",
+     "type": "ETS",
+     "list_date": "2022-07-14"
+    }
+   ]
   },
   "HHS": {
    "asof": "2020-07-10",
@@ -11987,7 +14077,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "QRTEV",
+     "asof": "2020-09-09",
+     "name": "Qurate Retail, Inc. 8.0% Fixed Rate Cumulative Redeemable Preferred Stock When Issued",
+     "cik": "0001355096",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    }
+   ]
   },
   "HMH": {
    "asof": "2014-08-12",
@@ -12041,7 +14142,36 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "CWII",
+     "asof": "2026-02-20",
+     "name": "REX CRWV Growth & Income ETF",
+     "cik": null,
+     "composite_figi": "BBG01XT04JH0",
+     "type": "ETF",
+     "list_date": "2025-11-04"
+    },
+    {
+     "sym": "HOII",
+     "asof": "2026-02-20",
+     "name": "REX HOOD Growth & Income ETF",
+     "cik": null,
+     "composite_figi": "BBG01XSS2QB2",
+     "type": "ETF",
+     "list_date": "2025-11-04"
+    },
+    {
+     "sym": "LLII",
+     "asof": "2026-02-20",
+     "name": "REX LLY Growth & Income ETF",
+     "cik": null,
+     "composite_figi": "BBG01XT017D3",
+     "type": "ETF",
+     "list_date": "2025-11-04"
+    }
+   ]
   },
   "HSCSW": {
    "asof": "2026-03-24",
@@ -12140,7 +14270,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2023-03-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-09",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "HULL": {
    "asof": "2026-10-20",
@@ -12185,7 +14326,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-08-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-07",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "HVT.A": {
    "asof": "2026-05-12",
@@ -12260,7 +14412,18 @@
     "composite_figi": "BBG024G4C7M0",
     "type": "ETF",
     "list_date": "2026-08-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-03",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "HXE": {
    "asof": "2026-11-25",
@@ -12275,7 +14438,27 @@
     "composite_figi": "BBG024G4GVQ9",
     "type": "ETF",
     "list_date": "2026-08-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "DINK",
+     "asof": "2026-12-08",
+     "name": "Roundhill S&P 500 Defensive Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZHLPY2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "QSPC.WS",
+     "asof": "2026-12-08",
+     "name": "Quantum Space, Inc. Warrants, each whole warrant exercisable for one share of Class A-1 Common Stock at an exercise price of $11.50 per share",
+     "cik": "0002145371",
+     "composite_figi": "BBG026ZHH9N5",
+     "type": "WARRANT",
+     "list_date": "2026-11-24"
+    }
+   ]
   },
   "HXF": {
    "asof": "2004-04-23",
@@ -12374,7 +14557,18 @@
     "composite_figi": "BBG0247LGPH4",
     "type": "ETF",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-24",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "HYI": {
    "asof": "2009-06-15",
@@ -12473,7 +14667,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "KLXER",
+     "asof": "2026-09-09",
+     "name": "KLX Energy Services Holdings, Inc. Rights",
+     "cik": "0001738827",
+     "composite_figi": "BBG0249FMYZ9",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "IAM": {
    "asof": "2018-11-21",
@@ -12521,7 +14726,18 @@
    "cik": "0001100663",
    "composite_figi": null,
    "type": "ETF",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "CMCAU",
+     "asof": "2023-02-08",
+     "name": "Capitalworks Emerging Markets Acquisition Corp Unit",
+     "cik": "0001865248",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2021-12-01"
+    }
+   ]
   },
   "ICOM": {
    "asof": "2026-10-29",
@@ -12644,7 +14860,27 @@
     "composite_figi": "BBG0223FJH53",
     "type": "ETF",
     "list_date": "2026-05-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "IDR": {
    "asof": "2006-10-26",
@@ -12866,7 +15102,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-27",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-27",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "IMA": {
    "asof": "2010-07-16",
@@ -12898,7 +15154,18 @@
    "cik": null,
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "IMKTE",
+     "asof": "2005-02-13",
+     "name": "INGLES MARKETS INC CL-A",
+     "cik": "0000050493",
+     "composite_figi": "BBG000BLXDJ5",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "IMOS": {
    "asof": "2011-01-21",
@@ -12906,7 +15173,18 @@
    "cik": "0001133478",
    "composite_figi": null,
    "type": null,
-   "list_date": "2001-06-19"
+   "list_date": "2001-06-19",
+   "via": [
+    {
+     "sym": "IMOSD",
+     "asof": "2011-02-10",
+     "name": "CHIPMOS TECHNOLOGIES BERMUDA LTD NEW",
+     "cik": "0001133478",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "IMRA": {
    "asof": "2023-02-23",
@@ -12937,7 +15215,18 @@
    "cik": "0001668438",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2017-08-03"
+   "list_date": "2017-08-03",
+   "via": [
+    {
+     "sym": "RMNIW",
+     "asof": "2017-10-29",
+     "name": "Rimini Street, Inc. Warrants",
+     "cik": "0001635282",
+     "composite_figi": "BBG009KGZR31",
+     "type": "WARRANT",
+     "list_date": null
+    }
+   ]
   },
   "INACU": {
    "asof": "2026-08-26",
@@ -12976,7 +15265,18 @@
     "composite_figi": "BBG021D24ST9",
     "type": "ETF",
     "list_date": "2026-04-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "EOSER",
+     "asof": "2026-07-11",
+     "name": "Eos Energy Enterprises, Inc. Right",
+     "cik": "0001805077",
+     "composite_figi": "BBG023CCCY30",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "INDZ": {
    "asof": "2012-09-05",
@@ -13218,7 +15518,36 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    },
+    {
+     "sym": "JABRR",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Rights",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "JABRW",
+     "asof": "2026-08-16",
+     "name": "JAB Acquisition Corp I Warrants",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "IPFXU": {
    "asof": "2026-09-16",
@@ -13294,7 +15623,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-07-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-23",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "IPW": {
    "asof": "2017-07-24",
@@ -13515,7 +15855,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-12-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-22",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "ITHAW": {
    "asof": "2026-10-30",
@@ -13530,7 +15881,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-01-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-11",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "ITOL": {
    "asof": "2026-03-20",
@@ -13629,7 +15991,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "GEHCV",
+     "asof": "2022-12-24",
+     "name": "GE HealthCare Technologies Inc. Common Stock When-Issued",
+     "cik": "0001932393",
+     "composite_figi": "BBG01BFR8YV1",
+     "type": "CS",
+     "list_date": "2022-12-15"
+    }
+   ]
   },
   "JACS.U": {
    "asof": "2026-07-13",
@@ -14069,7 +16442,36 @@
     "composite_figi": "BBG022MHXBB8",
     "type": "ETF",
     "list_date": "2026-06-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-03",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-03",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    },
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-03",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "JUNZ": {
    "asof": "2024-01-31",
@@ -14185,7 +16587,18 @@
     "composite_figi": "BBG014638BV0",
     "type": "ETF",
     "list_date": "2021-12-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-05",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "KE": {
    "asof": "2004-06-30",
@@ -14254,7 +16667,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-02-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-30",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-11-30",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "KG": {
    "asof": "2011-02-28",
@@ -14471,7 +16904,36 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-22",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-22",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-22",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "KVACU": {
    "asof": "2026-06-23",
@@ -14602,7 +17064,18 @@
    "cik": "0001758057",
    "composite_figi": "BBG00MS90LK2",
    "type": "CS",
-   "list_date": "2020-12-03"
+   "list_date": "2020-12-03",
+   "via": [
+    {
+     "sym": "GAID",
+     "asof": "2026-03-27",
+     "name": "Guinness Atkinson International Dividend Builder ETF",
+     "cik": null,
+     "composite_figi": "BBG01Z1R4L90",
+     "type": "ETF",
+     "list_date": "2025-12-19"
+    }
+   ]
   },
   "LB": {
    "asof": "2021-08-02",
@@ -14618,7 +17091,27 @@
    "cik": "0001570585",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "2004-06-08"
+   "list_date": "2004-06-08",
+   "via": [
+    {
+     "sym": "FTREV",
+     "asof": "2023-06-26",
+     "name": "Fortrea Holdings Inc. Common Stock When Issued",
+     "cik": "0001965040",
+     "composite_figi": "BBG01GZF9VY6",
+     "type": "CS",
+     "list_date": "2023-06-16"
+    },
+    {
+     "sym": "LHw",
+     "asof": "2023-06-26",
+     "name": "Laboratory Corporation of America Holdings",
+     "cik": "0000920148",
+     "composite_figi": "BBG01H065MB1",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "LC": {
    "asof": "2006-01-31",
@@ -14664,7 +17157,18 @@
    "cik": "0001875547",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2022-03-24"
+   "list_date": "2022-03-24",
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-14",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "LCO": {
    "asof": "2026-08-24",
@@ -14870,7 +17374,27 @@
     "composite_figi": "BBG01PQJJZV1",
     "type": "ETF",
     "list_date": "2024-01-08"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-19",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-19",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "LFBE": {
    "asof": "2026-11-02",
@@ -14885,7 +17409,27 @@
     "composite_figi": "BBG01RLZ0VP2",
     "type": "ETF",
     "list_date": "2025-01-03"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "LFDR": {
    "asof": "2025-05-16",
@@ -15053,7 +17597,18 @@
     "composite_figi": "BBG01PQJK7L2",
     "type": "ETF",
     "list_date": "2024-01-17"
-   }
+   },
+   "via": [
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "LIBD": {
    "asof": "2026-10-05",
@@ -15177,7 +17732,18 @@
    "cik": "0001045742",
    "composite_figi": null,
    "type": null,
-   "list_date": "1995-08-18"
+   "list_date": "1995-08-18",
+   "via": [
+    {
+     "sym": "LIVED",
+     "asof": "2010-09-19",
+     "name": "LIVEDEAL, INC. NEW COMMON STOCK",
+     "cik": "0001045742",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "LKSPU": {
    "asof": "2026-08-10",
@@ -15382,7 +17948,27 @@
     "composite_figi": "BBG0247LDWG3",
     "type": "ETF",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-23",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-23",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "LQDU": {
    "asof": "2026-11-09",
@@ -15427,7 +18013,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "JRIr",
+     "asof": "2026-02-23",
+     "name": "Nuveen Real Asset Income and Growth Fund Rights (expiring March 9, 2026)",
+     "cik": "0001539337",
+     "composite_figi": "BBG01ZWFZZH8",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "LRE": {
    "asof": "2015-10-05",
@@ -15526,7 +18123,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-06-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-23",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "LTM": {
    "asof": "2020-06-09",
@@ -15620,7 +18228,18 @@
    "cik": "0002016221",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2024-06-18"
+   "list_date": "2024-06-18",
+   "via": [
+    {
+     "sym": "BBBYW",
+     "asof": "2026-09-12",
+     "name": "Neighborhood Intelligence, Inc. Warrants",
+     "cik": "0001130713",
+     "composite_figi": "BBG01XHHMYF5",
+     "type": "WARRANT",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "MAIN": {
    "asof": "2006-06-30",
@@ -15821,7 +18440,18 @@
    "cik": null,
    "composite_figi": null,
    "type": "SP",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "CHIE",
+     "asof": "2017-01-17",
+     "name": "Global X China Energy ETF",
+     "cik": "0001432353",
+     "composite_figi": "BBG000B9X6L4",
+     "type": "ETF",
+     "list_date": "2009-12-16"
+    }
+   ]
   },
   "MBVIU": {
    "asof": "2026-11-11",
@@ -15836,7 +18466,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-08-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-27",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-27",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "MC": {
    "asof": "2008-09-30",
@@ -15867,7 +18517,27 @@
    "cik": "0002109876",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-04-30"
+   "list_date": "2026-04-30",
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-11-28",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "MCB": {
    "asof": "2009-07-01",
@@ -15929,7 +18599,27 @@
     "composite_figi": "BBG01XQ54GV2",
     "type": "ETF",
     "list_date": "2025-10-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MDCR": {
    "asof": "2026-10-14",
@@ -15944,7 +18634,27 @@
     "composite_figi": "BBG022YN03K6",
     "type": "ETF",
     "list_date": "2026-06-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-11-01",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-11-01",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "MDST": {
    "asof": "2007-04-30",
@@ -16028,7 +18738,18 @@
     "composite_figi": "BBG022L1MG16",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-22",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "MEM": {
    "asof": "2008-02-11",
@@ -16105,7 +18826,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-15",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-15",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MFEB": {
    "asof": "2026-10-14",
@@ -16120,7 +18861,36 @@
     "composite_figi": "BBG02204H381",
     "type": "ETF",
     "list_date": "2026-04-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "HOID",
+     "asof": "2026-11-15",
+     "name": "Tuttle - Rareview Humanoid Robotics ETF",
+     "cik": null,
+     "composite_figi": "BBG025RVNPM3",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "WBEM",
+     "asof": "2026-11-15",
+     "name": "William Blair Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025VXD497",
+     "type": "ETF",
+     "list_date": "2026-10-14"
+    },
+    {
+     "sym": "XLYM",
+     "asof": "2026-11-15",
+     "name": "State Street S&P 500 Consumer Discretionary Market Sector SPDR ETF",
+     "cik": "0001064641",
+     "composite_figi": "BBG025SYZ4H6",
+     "type": "ETF",
+     "list_date": "2026-10-13"
+    }
+   ]
   },
   "MFI": {
    "asof": "2015-01-23",
@@ -16191,7 +18961,27 @@
    "cik": "0001337068",
    "composite_figi": null,
    "type": null,
-   "list_date": "2006-01-24"
+   "list_date": "2006-01-24",
+   "via": [
+    {
+     "sym": "CHKw",
+     "asof": "2014-06-22",
+     "name": "CHESAPEAKE ENERGY CORPORATION EX DIST W.I.",
+     "cik": "0000895126",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "RYAMw",
+     "asof": "2014-06-22",
+     "name": "RAYONIER ADVANCED MATERIALS INC COM W.I.SPIN OFF",
+     "cik": "0001597672",
+     "composite_figi": "BBG005XVML66",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "MHIG": {
    "asof": "2026-09-30",
@@ -16206,7 +18996,18 @@
     "composite_figi": "BBG0217L9SP3",
     "type": "ETF",
     "list_date": "2026-04-20"
-   }
+   },
+   "via": [
+    {
+     "sym": "BCATr",
+     "asof": "2026-10-14",
+     "name": "BlackRock Capital Allocation Term Trust Rights (expiring October 21, 2026)",
+     "cik": "0001809541",
+     "composite_figi": "BBG0254NBGL0",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MHIP": {
    "asof": "2026-09-16",
@@ -16260,7 +19061,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-07-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-04",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "MIC": {
    "asof": "2022-07-20",
@@ -16383,7 +19195,36 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-21",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-21",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-21",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MLAC": {
    "asof": "2023-06-15",
@@ -16443,7 +19284,18 @@
     "composite_figi": "BBG01PLZZ2M5",
     "type": "ETF",
     "list_date": "2024-09-09"
-   }
+   },
+   "via": [
+    {
+     "sym": "BCATr",
+     "asof": "2026-10-13",
+     "name": "BlackRock Capital Allocation Term Trust Rights (expiring October 21, 2026)",
+     "cik": "0001809541",
+     "composite_figi": "BBG0254NBGL0",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MLN": {
    "asof": "2007-03-02",
@@ -16482,7 +19334,18 @@
     "composite_figi": "BBG022YMNT80",
     "type": "ETF",
     "list_date": "2026-06-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-01",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "MMAY": {
    "asof": "2026-09-22",
@@ -16583,7 +19446,18 @@
    "cik": "0000067625",
    "composite_figi": "BBG00JRSWBJ7",
    "type": "CS",
-   "list_date": "1981-08-28"
+   "list_date": "1981-08-28",
+   "via": [
+    {
+     "sym": "CXAC",
+     "asof": "2022-12-25",
+     "name": "C5 Acquisition Corporation",
+     "cik": "0001856242",
+     "composite_figi": "BBG0156KRYM8",
+     "type": "CS",
+     "list_date": "2022-02-28"
+    }
+   ]
   },
   "MNST": {
    "asof": "2008-11-07",
@@ -16715,7 +19589,18 @@
    "cik": "0001280452",
    "composite_figi": "BBG000C30L48",
    "type": null,
-   "list_date": "2004-11-19"
+   "list_date": "2004-11-19",
+   "via": [
+    {
+     "sym": "MPWRE",
+     "asof": "2006-01-29",
+     "name": "MONOLITHIC POWER SYSTEMS, INC",
+     "cik": "0001280452",
+     "composite_figi": "BBG000C30L48",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "MRA": {
    "asof": "2007-11-20",
@@ -16746,7 +19631,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-07-09"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-24",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-24",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "MRDN": {
    "asof": "2018-04-30",
@@ -16826,7 +19731,18 @@
    "cik": "0000093631",
    "composite_figi": null,
    "type": null,
-   "list_date": "1991-09-20"
+   "list_date": "1991-09-20",
+   "via": [
+    {
+     "sym": "HLpC",
+     "asof": "2009-07-17",
+     "name": "Hecla Mining Company Pfd Conv %",
+     "cik": "0000719413",
+     "composite_figi": null,
+     "type": "SP",
+     "list_date": null
+    }
+   ]
   },
   "MSII": {
    "asof": "2010-07-21",
@@ -16918,7 +19834,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-03-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-16",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MTAL.WS": {
    "asof": "2026-07-29",
@@ -16933,7 +19860,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-04-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "MUAr",
+     "asof": "2026-08-11",
+     "name": "BlackRock MuniAssets Fund, Inc. Rights (expiring August 20, 2026)",
+     "cik": "0000901243",
+     "composite_figi": "BBG023TNBJ78",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MTC": {
    "asof": "2010-11-03",
@@ -16964,7 +19902,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-05-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-03",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "MTSI": {
    "asof": "2009-12-22",
@@ -17032,7 +19981,18 @@
     "composite_figi": "BBG01WMDWL76",
     "type": "ETF",
     "list_date": "2025-08-18"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "MUNC": {
    "asof": "2026-10-30",
@@ -17077,7 +20037,18 @@
     "composite_figi": "BBG024NX8663",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "EAFH",
+     "asof": "2026-11-18",
+     "name": "Xtrackers MSCI EAFE 50% Hedged Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025J50085",
+     "type": "ETF",
+     "list_date": "2026-09-30"
+    }
+   ]
   },
   "MUNG": {
    "asof": "2026-09-11",
@@ -17092,7 +20063,36 @@
     "composite_figi": "BBG024NX8333",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "EMSE",
+     "asof": "2026-10-28",
+     "name": "Corgi Emerging Markets Equities 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024R5LF74",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    },
+    {
+     "sym": "GEMQ",
+     "asof": "2026-10-28",
+     "name": "Goldman Sachs Data Enhanced Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG024TMSWV4",
+     "type": "ETF",
+     "list_date": "2026-09-09"
+    },
+    {
+     "sym": "QSE",
+     "asof": "2026-10-28",
+     "name": "Corgi Growth & Technology 10% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024S578Y5",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    }
+   ]
   },
   "MUNH": {
    "asof": "2026-10-20",
@@ -17107,7 +20107,18 @@
     "composite_figi": "BBG024NX8N84",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "EAFH",
+     "asof": "2026-11-15",
+     "name": "Xtrackers MSCI EAFE 50% Hedged Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025J50085",
+     "type": "ETF",
+     "list_date": "2026-09-30"
+    }
+   ]
   },
   "MUNJ": {
    "asof": "2026-10-29",
@@ -17122,7 +20133,36 @@
     "composite_figi": "BBG024NX7165",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACJL",
+     "asof": "2026-11-25",
+     "name": "Buffered Bulldog ETF by C.J. Lawrence, a division of Apollon",
+     "cik": null,
+     "composite_figi": "BBG025ZWVPF1",
+     "type": "ETF",
+     "list_date": "2026-10-29"
+    },
+    {
+     "sym": "AIBE",
+     "asof": "2026-11-25",
+     "name": "FINQ CORE U.S. Large Cap AI-Managed Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG026172G27",
+     "type": "ETF",
+     "list_date": "2026-10-30"
+    },
+    {
+     "sym": "BHAIU",
+     "asof": "2026-11-25",
+     "name": "BHAV Acquisition Corp II Unit",
+     "cik": "0002142627",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-10-29"
+    }
+   ]
   },
   "MUSA": {
    "asof": "2013-04-12",
@@ -17259,7 +20299,18 @@
     "composite_figi": "BBG020JFR4X9",
     "type": "ETF",
     "list_date": "2026-02-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-11",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "MYHF": {
    "asof": "2026-10-20",
@@ -17319,7 +20370,27 @@
     "composite_figi": "BBG01PZT8G61",
     "type": "ETF",
     "list_date": "2024-09-23"
-   }
+   },
+   "via": [
+    {
+     "sym": "AVKr",
+     "asof": "2024-10-05",
+     "name": "Advent Convertible and Income Fund Rights (expiring October 17, 2024)",
+     "cik": "0001219120",
+     "composite_figi": "BBG01PP5N2M0",
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "SEGr",
+     "asof": "2024-10-05",
+     "name": "Seaport Entertainment Group Inc. Rights (expiring October 10, 2024)",
+     "cik": "0002009684",
+     "composite_figi": "BBG01P52X1C1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "MYMK": {
    "asof": "2025-09-19",
@@ -17349,7 +20420,36 @@
     "composite_figi": "BBG025BJLVC7",
     "type": "ETF",
     "list_date": "2026-09-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "BRRK",
+     "asof": "2026-12-04",
+     "name": "Bluerock Acquisition Corp. II Class A Ordinary Shares",
+     "cik": "0002098410",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-11-16"
+    },
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-04",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "CWPG",
+     "asof": "2026-12-04",
+     "name": "CWP Premium Growth ETF",
+     "cik": null,
+     "composite_figi": "BBG026N8H6T8",
+     "type": "ETF",
+     "list_date": "2026-11-16"
+    }
+   ]
   },
   "MYND": {
    "asof": "2019-07-17",
@@ -17440,7 +20540,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-04",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "NANO": {
    "asof": "2019-10-25",
@@ -17548,7 +20659,18 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2026-07-31"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "NCOOR": {
    "asof": "2026-11-09",
@@ -17578,7 +20700,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-07-21"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "NCOOW": {
    "asof": "2026-10-20",
@@ -17787,7 +20920,18 @@
     "composite_figi": "BBG02289YD36",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TCBIpB",
+     "asof": "2026-10-25",
+     "name": "Texas Capital Bancshares, Inc. Depositary Shares Each Representing a 1/40th Interest in a Share of 5.75% Fixed-Rate Non-Cumulative Perpetual Preferred Stock, Series B",
+     "cik": "0001077428",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2021-02-24"
+    }
+   ]
   },
   "NHIC": {
    "asof": "2023-04-25",
@@ -17832,7 +20976,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "VSNTV",
+     "asof": "2025-12-25",
+     "name": "Versant Media Group, Inc. Class A Common Stock When-Issued",
+     "cik": "0002067876",
+     "composite_figi": "BBG01Y0M8K11",
+     "type": "CS",
+     "list_date": "2025-12-15"
+    }
+   ]
   },
   "NHIVU": {
    "asof": "2026-08-24",
@@ -18017,7 +21172,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-07-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-09",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "NOBL": {
    "asof": "2009-05-12",
@@ -18040,7 +21206,18 @@
     "composite_figi": "BBG01FN105B3",
     "type": "UNIT",
     "list_date": "2024-11-21"
-   }
+   },
+   "via": [
+    {
+     "sym": "EAFH",
+     "asof": "2026-11-16",
+     "name": "Xtrackers MSCI EAFE 50% Hedged Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025J50085",
+     "type": "ETF",
+     "list_date": "2026-09-30"
+    }
+   ]
   },
   "NOEMW": {
    "asof": "2026-10-28",
@@ -18279,7 +21456,36 @@
     "composite_figi": "BBG000BCLG92",
     "type": "ADRC",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "AEMC",
+     "asof": "2026-10-23",
+     "name": "Harbor AlphaEdge Mid Cap Core ETF",
+     "cik": "0001882781",
+     "composite_figi": "BBG024M7HPC2",
+     "type": "ETF",
+     "list_date": "2026-08-26"
+    },
+    {
+     "sym": "AEMG",
+     "asof": "2026-10-23",
+     "name": "Harbor AlphaEdge Mid Cap Growth ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG024M7FML1",
+     "type": "ETF",
+     "list_date": "2026-08-26"
+    },
+    {
+     "sym": "MUNG",
+     "asof": "2026-10-23",
+     "name": "Northern Trust 2046 Tax-Exempt Distributing Ladder ETF",
+     "cik": null,
+     "composite_figi": "BBG024NX8333",
+     "type": "ETF",
+     "list_date": "2026-08-25"
+    }
+   ]
   },
   "NU": {
    "asof": "2015-02-18",
@@ -18325,7 +21531,27 @@
     "composite_figi": "BBG022MGMWH0",
     "type": "ETF",
     "list_date": "2026-06-17"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "NUSB": {
    "asof": "2025-05-06",
@@ -18418,7 +21644,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BKTr",
+     "asof": "2025-10-11",
+     "name": "BlackRock Income Trust, Inc. Rights (expiring October 20, 2025)",
+     "cik": "0000832327",
+     "composite_figi": "BBG01X7TQBQ4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "NXE": {
    "asof": "2013-04-05",
@@ -18557,7 +21794,36 @@
     "composite_figi": "BBG0222XNDG7",
     "type": "ETF",
     "list_date": "2026-05-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "DLAY",
+     "asof": "2026-11-26",
+     "name": "Tuttle Capital AI Bottleneck ETF",
+     "cik": "0001484018",
+     "composite_figi": "BBG0254N03B2",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "LEDRW",
+     "asof": "2026-11-26",
+     "name": "Leader's Advantage Acquisition Corp. Warrants",
+     "cik": "0002109823",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-11-06"
+    },
+    {
+     "sym": "RECM",
+     "asof": "2026-11-26",
+     "name": "Columbia RECS Laddered Moderate Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268D4V13",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "NYV": {
    "asof": "2021-04-09",
@@ -18602,7 +21868,18 @@
     "composite_figi": "BBG012QXTPF0",
     "type": "WARRANT",
     "list_date": "2022-11-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-13",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "OACCU": {
    "asof": "2026-10-22",
@@ -18655,7 +21932,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "EZRAW",
+     "asof": "2026-02-04",
+     "name": "Reliance Global Group, Inc. Series A Warrants",
+     "cik": "0001812727",
+     "composite_figi": "BBG00Z5L38W4",
+     "type": "WARRANT",
+     "list_date": "2021-02-09"
+    }
+   ]
   },
   "OBAWU": {
    "asof": "2026-10-15",
@@ -18670,7 +21958,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-06-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-02",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "OBE": {
    "asof": "2020-04-01",
@@ -18701,7 +22000,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-06-09"
-   }
+   },
+   "via": [
+    {
+     "sym": "BCATr",
+     "asof": "2026-10-10",
+     "name": "BlackRock Capital Allocation Term Trust Rights (expiring October 21, 2026)",
+     "cik": "0001809541",
+     "composite_figi": "BBG0254NBGL0",
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "MMEDV",
+     "asof": "2026-10-10",
+     "name": "MiniMed Group, Inc. Common Stock When Issued",
+     "cik": "0002062583",
+     "composite_figi": "BBG01Z6N2YW2",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "OCAC.WS": {
    "asof": "2026-11-19",
@@ -18716,7 +22035,27 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-08-03"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-02",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-02",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "OCSAW": {
    "asof": "2025-06-12",
@@ -18724,7 +22063,18 @@
    "cik": "0001953530",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2023-03-03"
+   "list_date": "2023-03-03",
+   "via": [
+    {
+     "sym": "SCDr",
+     "asof": "2025-06-26",
+     "name": "LMP Capital and Income Fund Inc. Rights (expiring July 11, 2025)",
+     "cik": "0001270131",
+     "composite_figi": "BBG01VC5KTX3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "OCTZ": {
    "asof": "2024-07-31",
@@ -18769,7 +22119,36 @@
     "composite_figi": "BBG0223BFSK5",
     "type": "ETF",
     "list_date": "2026-05-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "DINK",
+     "asof": "2026-12-07",
+     "name": "Roundhill S&P 500 Defensive Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZHLPY2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "JIDG",
+     "asof": "2026-12-07",
+     "name": "John Hancock International Dynamic Growth Select ETF",
+     "cik": null,
+     "composite_figi": "BBG026HKRRT1",
+     "type": "ETF",
+     "list_date": "2026-12-01"
+    },
+    {
+     "sym": "NDII",
+     "asof": "2026-12-07",
+     "name": "REX Nasdaq-100 Growth & Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZGJDY4",
+     "type": "ETF",
+     "list_date": "2026-12-01"
+    }
+   ]
   },
   "ODHY": {
    "asof": "2026-08-03",
@@ -18784,7 +22163,18 @@
     "composite_figi": "BBG01RF3BPT7",
     "type": "ETF",
     "list_date": "2025-06-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "SCAU",
+     "asof": "2026-10-03",
+     "name": "Corgi U.S. Small-Cap 15% Structured Buffer ETF - August Series",
+     "cik": null,
+     "composite_figi": "BBG023Y8L351",
+     "type": "ETF",
+     "list_date": "2026-08-03"
+    }
+   ]
   },
   "OGCP": {
    "asof": "2025-05-15",
@@ -18884,7 +22274,18 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2026-01-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "OIMAW": {
    "asof": "2026-07-14",
@@ -18914,7 +22315,27 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2023-08-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-05",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-05",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "OMFS": {
    "asof": "2018-08-30",
@@ -18960,7 +22381,18 @@
     "composite_figi": "BBG00BL3NDG4",
     "type": "ETF",
     "list_date": "2015-12-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "AFIw",
+     "asof": "2016-03-24",
+     "name": "ARMSTRONG FLOORING INC  COM WHEN ISSUED",
+     "cik": "0001655075",
+     "composite_figi": "BBG0085ZZXW3",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "ONG": {
    "asof": "2023-04-21",
@@ -18992,7 +22424,18 @@
    "cik": "0001125914",
    "composite_figi": null,
    "type": null,
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "WFCpT",
+     "asof": "2017-10-06",
+     "name": "Wells Fargo & Company",
+     "cik": "0000105598",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    }
+   ]
   },
   "OPENW": {
    "asof": "2021-07-09",
@@ -19008,7 +22451,18 @@
    "cik": "0001288855",
    "composite_figi": null,
    "type": null,
-   "list_date": "2003-05-08"
+   "list_date": "2003-05-08",
+   "via": [
+    {
+     "sym": "MAJCD",
+     "asof": "2010-11-20",
+     "name": "MAJESTIC CAPITAL LTD  NEW (BMU)",
+     "cik": "0001338949",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "OPI": {
    "asof": "2025-10-06",
@@ -19076,7 +22530,18 @@
     "composite_figi": "BBG01XS48KG7",
     "type": "ETF",
     "list_date": "2025-10-16"
-   }
+   },
+   "via": [
+    {
+     "sym": "APURU",
+     "asof": "2026-06-01",
+     "name": "Aperture AC Unit",
+     "cik": "0002093524",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-05-21"
+    }
+   ]
   },
   "OS": {
    "asof": "2007-01-23",
@@ -19137,7 +22602,18 @@
    "cik": "0001584831",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2014-05-09"
+   "list_date": "2014-05-09",
+   "via": [
+    {
+     "sym": "BANCpC.CL",
+     "asof": "2018-09-02",
+     "name": "Banc of California, Inc.",
+     "cik": "0001169770",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    }
+   ]
   },
   "OXLCM": {
    "asof": "2024-06-28",
@@ -19267,7 +22743,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-06-18"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-21",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-21",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "PAII.U": {
    "asof": "2026-07-28",
@@ -19513,7 +23009,36 @@
     "composite_figi": "BBG025325PS7",
     "type": "ETF",
     "list_date": "2026-09-24"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-24",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    },
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-24",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-24",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "PCAP": {
    "asof": "2009-12-02",
@@ -19552,7 +23077,18 @@
    "cik": "0001004980",
    "composite_figi": null,
    "type": "PFD",
-   "list_date": "1972-01-03"
+   "list_date": "1972-01-03",
+   "via": [
+    {
+     "sym": "BUIr",
+     "asof": "2026-03-25",
+     "name": "BlackRock Utilities, Infrastructure & Power Opportunities Trust Rights (expiring April 2, 2026)",
+     "cik": "0001528988",
+     "composite_figi": "BBG020PZVVW4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PCGpH": {
    "asof": "2022-09-30",
@@ -19613,7 +23149,18 @@
     "composite_figi": "BBG01XSWKWM8",
     "type": "ETF",
     "list_date": "2025-10-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "TSIr",
+     "asof": "2026-03-11",
+     "name": "TCW Strategic Income Fund, Inc. Rights (expiring March 18, 2026)",
+     "cik": "0000809559",
+     "composite_figi": "BBG02049WCG4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PCOR": {
    "asof": "2004-01-16",
@@ -19868,7 +23415,27 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-17",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-17",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PGACU": {
    "asof": "2026-09-04",
@@ -19986,7 +23553,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "TYGr",
+     "asof": "2026-06-03",
+     "name": "Tortoise Energy Infrastructure Corporation Rights (expiring June 17, 2026)",
+     "cik": "0001268533",
+     "composite_figi": "BBG0226DWMJ4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PJFM": {
    "asof": "2026-05-12",
@@ -20109,7 +23687,18 @@
    "cik": "0002030482",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2025-01-15"
+   "list_date": "2025-01-15",
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-06",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PLT": {
    "asof": "2021-05-21",
@@ -20162,7 +23751,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-04-28"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-01",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-01",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "PLUNr": {
    "asof": "2026-07-15",
@@ -20525,7 +24134,18 @@
    "cik": "0001137774",
    "composite_figi": null,
    "type": "SP",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "GOAC",
+     "asof": "2021-09-05",
+     "name": "GO Acquisition Corp. Class A Common Stock",
+     "cik": "0001816176",
+     "composite_figi": "BBG00VTLKG78",
+     "type": "CS",
+     "list_date": "2020-09-25"
+    }
+   ]
   },
   "PRI": {
    "asof": "2004-04-23",
@@ -20549,7 +24169,18 @@
    "cik": "0001517936",
    "composite_figi": null,
    "type": "ETF",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "PING",
+     "asof": "2021-04-01",
+     "name": "Ping Identity Holding Corp.",
+     "cik": "0001679826",
+     "composite_figi": "BBG00Q3GDB13",
+     "type": "CS",
+     "list_date": "2019-09-19"
+    }
+   ]
   },
   "PRPL": {
    "asof": "2009-11-25",
@@ -20715,7 +24346,18 @@
    "cik": "0000225775",
    "composite_figi": null,
    "type": "PFD",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "WALA",
+     "asof": "2019-03-08",
+     "name": "Western Alliance Bancorporation",
+     "cik": "0001212545",
+     "composite_figi": null,
+     "type": "SP",
+     "list_date": null
+    }
+   ]
   },
   "PSApS": {
    "asof": "2017-06-23",
@@ -20762,7 +24404,18 @@
     "composite_figi": "BBG011MMZ6S1",
     "type": "ETF",
     "list_date": "2021-06-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-05",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PSCX": {
    "asof": "2024-09-19",
@@ -20777,7 +24430,27 @@
     "composite_figi": "BBG00YN7CS36",
     "type": "ETF",
     "list_date": "2020-12-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "AVKr",
+     "asof": "2024-10-03",
+     "name": "Advent Convertible and Income Fund Rights (expiring October 17, 2024)",
+     "cik": "0001219120",
+     "composite_figi": "BBG01PP5N2M0",
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "SEGr",
+     "asof": "2024-10-03",
+     "name": "Seaport Entertainment Group Inc. Rights (expiring October 10, 2024)",
+     "cik": "0002009684",
+     "composite_figi": "BBG01P52X1C1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PSET": {
    "asof": "2019-03-14",
@@ -20807,7 +24480,27 @@
     "composite_figi": "BBG00ZNLMR60",
     "type": "ETF",
     "list_date": "2021-03-31"
-   }
+   },
+   "via": [
+    {
+     "sym": "BBWIw",
+     "asof": "2021-07-25",
+     "name": "Bath & Body Works, Inc.",
+     "cik": null,
+     "composite_figi": "BBG000BNGTQ7",
+     "type": "CS",
+     "list_date": null
+    },
+    {
+     "sym": "VSCOw",
+     "asof": "2021-07-25",
+     "name": "Victoria's Secret & Co.",
+     "cik": null,
+     "composite_figi": "BBG01103B471",
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "PSIX": {
    "asof": "2017-04-18",
@@ -20907,7 +24600,18 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2026-07-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-23",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "PTACU": {
    "asof": "2026-07-31",
@@ -20915,7 +24619,18 @@
    "cik": "0002099095",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-05-15"
+   "list_date": "2026-05-15",
+   "via": [
+    {
+     "sym": "MUAr",
+     "asof": "2026-08-12",
+     "name": "BlackRock MuniAssets Fund, Inc. Rights (expiring August 20, 2026)",
+     "cik": "0000901243",
+     "composite_figi": "BBG023TNBJ78",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "PTACW": {
    "asof": "2026-11-10",
@@ -20998,7 +24713,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-01-23"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-11",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "PULS": {
    "asof": "2014-10-16",
@@ -21069,7 +24795,27 @@
    "cik": "0001040161",
    "composite_figi": null,
    "type": null,
-   "list_date": "2000-05-19"
+   "list_date": "2000-05-19",
+   "via": [
+    {
+     "sym": "PFSWD",
+     "asof": "2008-06-17",
+     "name": "PFSWEB, INC COM STK",
+     "cik": "0001095315",
+     "composite_figi": "BBG000C2J395",
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "PXLWD",
+     "asof": "2008-06-17",
+     "name": "PIXELWORKS INC COM NEW",
+     "cik": "0001040161",
+     "composite_figi": "BBG000BQSKV0",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "PY": {
    "asof": "2003-11-24",
@@ -21146,7 +24892,27 @@
     "composite_figi": "BBG023XBCVW3",
     "type": "ETF",
     "list_date": "2026-08-03"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-02",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-02",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "QB": {
    "asof": "2026-01-30",
@@ -21259,7 +25025,36 @@
     "composite_figi": "BBG022MJ0WL3",
     "type": "ETF",
     "list_date": "2026-06-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "BRRK",
+     "asof": "2026-12-04",
+     "name": "Bluerock Acquisition Corp. II Class A Ordinary Shares",
+     "cik": "0002098410",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-11-16"
+    },
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-04",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "CWPG",
+     "asof": "2026-12-04",
+     "name": "CWP Premium Growth ETF",
+     "cik": null,
+     "composite_figi": "BBG026N8H6T8",
+     "type": "ETF",
+     "list_date": "2026-11-16"
+    }
+   ]
   },
   "QLTI": {
    "asof": "2016-11-29",
@@ -21358,7 +25153,36 @@
     "composite_figi": "BBG021ZY6X85",
     "type": "ETF",
     "list_date": "2026-04-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "JALL",
+     "asof": "2026-12-06",
+     "name": "JPMorgan All Country Research Enhanced Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025KV8J41",
+     "type": "ETF",
+     "list_date": "2026-11-18"
+    },
+    {
+     "sym": "QSPC.WS",
+     "asof": "2026-12-06",
+     "name": "Quantum Space, Inc. Warrants, each whole warrant exercisable for one share of Class A-1 Common Stock at an exercise price of $11.50 per share",
+     "cik": "0002145371",
+     "composite_figi": "BBG026ZHH9N5",
+     "type": "WARRANT",
+     "list_date": "2026-11-24"
+    },
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-06",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "QQQ": {
    "asof": "2004-11-30",
@@ -21366,7 +25190,18 @@
    "cik": null,
    "composite_figi": "BBG000F1C7Y4",
    "type": "INDEX",
-   "list_date": "1999-03-10"
+   "list_date": "1999-03-10",
+   "via": [
+    {
+     "sym": "QQQQ",
+     "asof": "2008-01-26",
+     "name": "POWERSHARES QQQ TR UNIT SER 1",
+     "cik": "0001067839",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "QQQM": {
    "asof": "2012-10-12",
@@ -21541,7 +25376,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-02-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-28",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-11-28",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "RAC.WS": {
    "asof": "2026-05-28",
@@ -21695,7 +25550,36 @@
     "composite_figi": "BBG01ZHGB7Q1",
     "type": "ETF",
     "list_date": "2026-02-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "CPQL",
+     "asof": "2026-12-08",
+     "name": "Counterpoint Quantitative Large Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG026XNJ4F2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "DINK",
+     "asof": "2026-12-08",
+     "name": "Roundhill S&P 500 Defensive Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZHLPY2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "EVRLW",
+     "asof": "2026-12-08",
+     "name": "Everli Global Holdings Inc. Warrant",
+     "cik": "0002016221",
+     "composite_figi": "BBG01NCGVR32",
+     "type": "WARRANT",
+     "list_date": "2026-11-23"
+    }
+   ]
   },
   "RDACR": {
    "asof": "2025-06-17",
@@ -21710,7 +25594,18 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": "2024-12-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "SCDr",
+     "asof": "2025-07-01",
+     "name": "LMP Capital and Income Fund Inc. Rights (expiring July 11, 2025)",
+     "cik": "0001270131",
+     "composite_figi": "BBG01VC5KTX3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "RDACU": {
    "asof": "2026-10-06",
@@ -21771,7 +25666,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "HXC",
+     "asof": "2026-09-20",
+     "name": "Mast HedgeIndex Strategic Commodities ETF",
+     "cik": null,
+     "composite_figi": "BBG024G4C7M0",
+     "type": "ETF",
+     "list_date": "2026-08-20"
+    },
+    {
+     "sym": "SNUSpI",
+     "asof": "2026-09-20",
+     "name": "Santander Holdings USA, Inc. Depositary Shares, Each Representing a 1/40th Interest in a Share of Fixed-Rate Reset Non-Cumulative Perpetual Preferred Stock, Series I",
+     "cik": "0000811830",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2026-08-20"
+    }
+   ]
   },
   "REAL": {
    "asof": "2005-02-23",
@@ -21794,7 +25709,18 @@
     "composite_figi": "BBG023CC5Z17",
     "type": "ETF",
     "list_date": "2026-07-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-21",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "RECM": {
    "asof": "2026-11-19",
@@ -21809,7 +25735,36 @@
     "composite_figi": "BBG0268D4V13",
     "type": "ETF",
     "list_date": "2026-11-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-03",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-03",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    },
+    {
+     "sym": "NTCR",
+     "asof": "2026-12-03",
+     "name": "Nuveen Technology & Infrastructure Credit ETF",
+     "cik": null,
+     "composite_figi": "BBG0266M0GM9",
+     "type": "ETF",
+     "list_date": "2026-11-16"
+    }
+   ]
   },
   "REE": {
    "asof": "2016-02-26",
@@ -21855,7 +25810,18 @@
     "composite_figi": "BBG01YZNS3H0",
     "type": "ETF",
     "list_date": "2025-12-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "REK": {
    "asof": "2008-11-06",
@@ -21886,7 +25852,27 @@
    "cik": "0000355948",
    "composite_figi": "BBG000BS1WR4",
    "type": null,
-   "list_date": "1983-10-27"
+   "list_date": "1983-10-27",
+   "via": [
+    {
+     "sym": "CTIBE",
+     "asof": "2005-05-08",
+     "name": "CTI INDUSTRIES CORP",
+     "cik": "0001042187",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "RELLE",
+     "asof": "2005-05-08",
+     "name": "RICHARDSON ELECTRONICS LTD",
+     "cik": "0000355948",
+     "composite_figi": "BBG000BS1WR4",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "RELY": {
    "asof": "2017-11-27",
@@ -21980,7 +25966,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-13"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-25",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    }
+   ]
   },
   "RFEU": {
    "asof": "2025-08-19",
@@ -21995,7 +25992,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BITr",
+     "asof": "2025-09-01",
+     "name": "BlackRock Multi-Sector Income Trust Rights (expiring September 9, 2025)",
+     "cik": "0001562818",
+     "composite_figi": "BBG01WK0KV68",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "RFL": {
    "asof": "2010-05-21",
@@ -22011,7 +26019,18 @@
    "cik": "0000898174",
    "composite_figi": null,
    "type": "CS",
-   "list_date": "1993-05-07"
+   "list_date": "1993-05-07",
+   "via": [
+    {
+     "sym": "RGA.A",
+     "asof": "2008-10-19",
+     "name": "REINSURANCE GROUP OF AMER INC CL A COM STK (US)",
+     "cik": "0000898174",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": null
+    }
+   ]
   },
   "RGC": {
    "asof": "2018-02-28",
@@ -22112,7 +26131,27 @@
     "composite_figi": null,
     "type": "CS",
     "list_date": "2024-08-23"
-   }
+   },
+   "via": [
+    {
+     "sym": "IDSE",
+     "asof": "2026-10-27",
+     "name": "Corgi International Developed Equities 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024S50TW8",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    },
+    {
+     "sym": "QQSE",
+     "asof": "2026-10-27",
+     "name": "Corgi Growth & Technology 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024R5GCT3",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    }
+   ]
   },
   "RIV": {
    "asof": "2009-06-25",
@@ -22120,7 +26159,18 @@
    "cik": "0000899647",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "SKBI",
+     "asof": "2012-09-23",
+     "name": "SKYSTAR BIO-PHARMACEUTICAL CO COM PAR $.001 (NV)",
+     "cik": "0001076939",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "RIVr": {
    "asof": "2025-10-03",
@@ -22173,7 +26223,18 @@
     "composite_figi": "BBG021BFNCD3",
     "type": "ETF",
     "list_date": "2026-04-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-06",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "RKT": {
    "asof": "2015-07-01",
@@ -22274,7 +26335,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-09-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-26",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "RNGTU": {
    "asof": "2026-09-02",
@@ -22444,7 +26516,18 @@
    "cik": "0002123969",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-04-30"
+   "list_date": "2026-04-30",
+   "via": [
+    {
+     "sym": "MUAr",
+     "asof": "2026-08-09",
+     "name": "BlackRock MuniAssets Fund, Inc. Rights (expiring August 20, 2026)",
+     "cik": "0000901243",
+     "composite_figi": "BBG023TNBJ78",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "RRR": {
    "asof": "2012-04-30",
@@ -22608,7 +26691,18 @@
    "cik": "0002083452",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-05-07"
+   "list_date": "2026-05-07",
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-22",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "SAGUr": {
    "asof": "2026-08-31",
@@ -22656,7 +26750,18 @@
    "cik": "0000897723",
    "composite_figi": null,
    "type": null,
-   "list_date": "1993-04-14"
+   "list_date": "1993-04-14",
+   "via": [
+    {
+     "sym": "SANMD",
+     "asof": "2009-08-29",
+     "name": "SANMINA-SCI CORP COM STK NEW (DE)",
+     "cik": "0000850141",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "SAR": {
    "asof": "2009-08-26",
@@ -22726,7 +26831,18 @@
     "composite_figi": "BBG015CDY4D5",
     "type": "WARRANT",
     "list_date": "2022-02-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "SBIT": {
    "asof": "2006-12-08",
@@ -22872,7 +26988,18 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-02",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "SCIIU": {
    "asof": "2026-10-06",
@@ -22987,7 +27114,18 @@
     "composite_figi": "BBG01WYPLHW9",
     "type": "ETF",
     "list_date": "2025-08-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-06",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "SCPQW": {
    "asof": "2026-10-14",
@@ -23002,7 +27140,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-02-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "SD": {
    "asof": "2016-01-06",
@@ -23094,7 +27243,18 @@
    "cik": "0001744866",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "FMTX",
+     "asof": "2021-08-16",
+     "name": "Forma Therapeutics Holdings, Inc. Common Stock",
+     "cik": "0001538927",
+     "composite_figi": "BBG00VHK1BD8",
+     "type": "CS",
+     "list_date": "2020-06-19"
+    }
+   ]
   },
   "SDS": {
    "asof": "2005-08-11",
@@ -23195,7 +27355,36 @@
     "composite_figi": "BBG024S18VK7",
     "type": "ETF",
     "list_date": "2026-09-14"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-05",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "CWPG",
+     "asof": "2026-12-05",
+     "name": "CWP Premium Growth ETF",
+     "cik": null,
+     "composite_figi": "BBG026N8H6T8",
+     "type": "ETF",
+     "list_date": "2026-11-16"
+    },
+    {
+     "sym": "GQGG",
+     "asof": "2026-12-05",
+     "name": "GQG Global Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG02690Q6R3",
+     "type": "ETF",
+     "list_date": "2026-11-16"
+    }
+   ]
   },
   "SES": {
    "asof": "2020-05-15",
@@ -23306,7 +27495,27 @@
    "cik": "0001390707",
    "composite_figi": null,
    "type": null,
-   "list_date": "2008-01-30"
+   "list_date": "2008-01-30",
+   "via": [
+    {
+     "sym": "BXCr",
+     "asof": "2011-07-10",
+     "name": "BLUELINX HLDGS INC RTS (DE)EXP 7/22/2011",
+     "cik": "0001301787",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "SHIPD",
+     "asof": "2011-07-10",
+     "name": "SEANERGY MARITIME  HLDG CORP COM STK NEW  (MH )",
+     "cik": "0001448397",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "SHLD": {
    "asof": "2021-10-08",
@@ -23383,7 +27592,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-06-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "TNTW",
+     "asof": "2026-11-03",
+     "name": "Corgi FTSE 10-20 Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWPP49",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "SHPP": {
    "asof": "2026-05-18",
@@ -23398,7 +27618,18 @@
     "composite_figi": "BBG017ZLG5Q1",
     "type": "ETF",
     "list_date": "2022-06-08"
-   }
+   },
+   "via": [
+    {
+     "sym": "TYGr",
+     "asof": "2026-06-02",
+     "name": "Tortoise Energy Infrastructure Corporation Rights (expiring June 17, 2026)",
+     "cik": "0001268533",
+     "composite_figi": "BBG0226DWMJ4",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "SHUS": {
    "asof": "2026-06-04",
@@ -23497,7 +27728,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-07-10"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-22",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "SINT": {
    "asof": "2008-12-29",
@@ -23513,7 +27755,18 @@
    "cik": "0000701374",
    "composite_figi": "BBG000F4W0M4",
    "type": "CS",
-   "list_date": "2010-06-21"
+   "list_date": "2010-06-21",
+   "via": [
+    {
+     "sym": "EURKU",
+     "asof": "2025-09-02",
+     "name": "Eureka Acquisition Corp Unit",
+     "cik": "0002000410",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2024-07-02"
+    }
+   ]
   },
   "SIXD": {
    "asof": "2015-10-28",
@@ -24125,7 +28378,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-07-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "STLNW",
+     "asof": "2026-09-23",
+     "name": "Starling Oncology, Inc. Warrant",
+     "cik": "0001799191",
+     "composite_figi": "BBG00TL95RL5",
+     "type": "WARRANT",
+     "list_date": "2021-11-15"
+    }
+   ]
   },
   "SPIR": {
    "asof": "2013-07-03",
@@ -24248,7 +28512,18 @@
     "composite_figi": "BBG0219LQPL2",
     "type": "ETF",
     "list_date": "2026-03-31"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-09",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "SR": {
    "asof": "2015-03-03",
@@ -24395,7 +28670,27 @@
     "composite_figi": "BBG01ZY19984",
     "type": "ETF",
     "list_date": "2026-01-29"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "SSTI": {
    "asof": "2010-04-08",
@@ -24505,7 +28800,18 @@
    "cik": null,
    "composite_figi": "BBG00ZN9F4M8",
    "type": "ETF",
-   "list_date": "2021-03-16"
+   "list_date": "2021-03-16",
+   "via": [
+    {
+     "sym": "TIGOR",
+     "asof": "2022-06-05",
+     "name": "Millicom International Cellular S.A. Rights",
+     "cik": "0000912958",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "STRD": {
    "asof": "2007-03-28",
@@ -24552,7 +28858,18 @@
     "composite_figi": null,
     "type": "RIGHT",
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-04",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "SUMAU": {
    "asof": "2026-10-09",
@@ -24712,7 +29029,27 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-01-30"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-20",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-20",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "SVIVU": {
    "asof": "2026-08-13",
@@ -24821,7 +29158,18 @@
    "cik": "0002030663",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2025-04-02"
+   "list_date": "2025-04-02",
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-27",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "TACHU": {
    "asof": "2026-10-14",
@@ -24935,7 +29283,18 @@
     "composite_figi": "BBG000KBCNV4",
     "type": "CS",
     "list_date": "2006-02-27"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-08",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "TAPR": {
    "asof": "2020-11-30",
@@ -24974,7 +29333,27 @@
    "cik": null,
    "composite_figi": null,
    "type": null,
-   "list_date": "2004-02-03"
+   "list_date": "2004-02-03",
+   "via": [
+    {
+     "sym": "GLGSD",
+     "asof": "2005-01-07",
+     "name": "GLYCOGENESYS INC. NEW",
+     "cik": "0000946661",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "TBBKD",
+     "asof": "2005-01-07",
+     "name": "THE BANCORP BANK",
+     "cik": "0001295401",
+     "composite_figi": "BBG000Q50XK4",
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "TBH": {
    "asof": "2011-07-15",
@@ -25005,7 +29384,18 @@
    "cik": null,
    "composite_figi": "BBG00FYJCH33",
    "type": "ETF",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "EBLU",
+     "asof": "2022-09-10",
+     "name": "Ecofin Global Water ESG Fund",
+     "cik": null,
+     "composite_figi": "BBG00FYJCH33",
+     "type": "ETF",
+     "list_date": "2017-02-15"
+    }
+   ]
   },
   "TBRG": {
    "asof": "2019-07-11",
@@ -25075,7 +29465,18 @@
    "cik": "0001926599",
    "composite_figi": null,
    "type": "WARRANT",
-   "list_date": "2025-02-13"
+   "list_date": "2025-02-13",
+   "via": [
+    {
+     "sym": "MPTIr",
+     "asof": "2026-04-07",
+     "name": "M-tron Industries, Inc. Rights (expiring April 15, 2026)",
+     "cik": "0001902314",
+     "composite_figi": "BBG01SGPRMG9",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "TDV": {
    "asof": "2015-05-18",
@@ -25091,7 +29492,18 @@
    "cik": "0002076616",
    "composite_figi": null,
    "type": "RIGHT",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "MUAr",
+     "asof": "2026-08-09",
+     "name": "BlackRock MuniAssets Fund, Inc. Rights (expiring August 20, 2026)",
+     "cik": "0000901243",
+     "composite_figi": "BBG023TNBJ78",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "TDWDU": {
    "asof": "2026-09-30",
@@ -25228,7 +29640,18 @@
     "composite_figi": "BBG0211K4ZD3",
     "type": "ETF",
     "list_date": "2026-03-31"
-   }
+   },
+   "via": [
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-06",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "TGE": {
    "asof": "2020-04-17",
@@ -25458,7 +29881,36 @@
     "composite_figi": "BBG024NX6LW3",
     "type": "ETF",
     "list_date": "2026-08-25"
-   }
+   },
+   "via": [
+    {
+     "sym": "EMSE",
+     "asof": "2026-10-30",
+     "name": "Corgi Emerging Markets Equities 15% Structured Buffer ETF - September Series",
+     "cik": null,
+     "composite_figi": "BBG024R5LF74",
+     "type": "ETF",
+     "list_date": "2026-09-14"
+    },
+    {
+     "sym": "GEMQ",
+     "asof": "2026-10-30",
+     "name": "Goldman Sachs Data Enhanced Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG024TMSWV4",
+     "type": "ETF",
+     "list_date": "2026-09-09"
+    },
+    {
+     "sym": "QQQB",
+     "asof": "2026-10-30",
+     "name": "VistaShares Shield Nasdaq 100 Enhanced Protection ETF",
+     "cik": "0001722388",
+     "composite_figi": "BBG024Y1BBV8",
+     "type": "ETF",
+     "list_date": "2026-09-21"
+    }
+   ]
   },
   "TJUN": {
    "asof": "2026-04-17",
@@ -25542,7 +29994,36 @@
     "composite_figi": "BBG025DGKH42",
     "type": "ETF",
     "list_date": "2026-09-23"
-   }
+   },
+   "via": [
+    {
+     "sym": "BRRK",
+     "asof": "2026-12-01",
+     "name": "Bluerock Acquisition Corp. II Class A Ordinary Shares",
+     "cik": "0002098410",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-11-16"
+    },
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-01",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "CBOL",
+     "asof": "2026-12-01",
+     "name": "Calamos Laddered Bitcoin Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0SD50",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "TLN": {
    "asof": "2016-12-05",
@@ -25689,7 +30170,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-11"
-   }
+   },
+   "via": [
+    {
+     "sym": "AELV",
+     "asof": "2026-09-21",
+     "name": "Harbor AlphaEdge Large Cap Value ETF",
+     "cik": "0001860434",
+     "composite_figi": "BBG01PBSNW67",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "TMTSW": {
    "asof": "2021-10-28",
@@ -25774,7 +30266,18 @@
    "cik": "0001296484",
    "composite_figi": null,
    "type": null,
-   "list_date": "2004-07-23"
+   "list_date": "2004-07-23",
+   "via": [
+    {
+     "sym": "BXCr",
+     "asof": "2011-07-09",
+     "name": "BLUELINX HLDGS INC RTS (DE)EXP 7/22/2011",
+     "cik": "0001301787",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "TOPT": {
    "asof": "2008-01-02",
@@ -25961,7 +30464,27 @@
     "composite_figi": "BBG0207G7L91",
     "type": "ETF",
     "list_date": "2026-02-23"
-   }
+   },
+   "via": [
+    {
+     "sym": "ICOM",
+     "asof": "2026-11-20",
+     "name": "Tema Commodity Income ETF",
+     "cik": "0002056807",
+     "composite_figi": "BBG025VX6VV0",
+     "type": "ETF",
+     "list_date": null
+    },
+    {
+     "sym": "SCQCU",
+     "asof": "2026-11-20",
+     "name": "SPACCircle Acquisition Corp. Units",
+     "cik": "0002131303",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-10-27"
+    }
+   ]
   },
   "TRSY": {
    "asof": "2014-03-10",
@@ -26007,7 +30530,36 @@
     "composite_figi": "BBG023GBFY99",
     "type": "ETF",
     "list_date": "2026-07-07"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBOA",
+     "asof": "2026-12-04",
+     "name": "Calamos Bitcoin Structured Alt Protection ETF - April",
+     "cik": "0001579881",
+     "composite_figi": "BBG01T2FVRC2",
+     "type": "ETF",
+     "list_date": "2025-04-04"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-04",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    },
+    {
+     "sym": "SHLA",
+     "asof": "2026-12-04",
+     "name": "Global X Asia Defense Tech ETF",
+     "cik": null,
+     "composite_figi": "BBG026PYH8T5",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "TRUU": {
    "asof": "2026-07-28",
@@ -26176,7 +30728,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-05-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "HYFY",
+     "asof": "2026-11-23",
+     "name": "Lazard Hybrid Financial Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026945VH4",
+     "type": "ETF",
+     "list_date": "2026-11-06"
+    }
+   ]
   },
   "TW": {
    "asof": "2016-01-04",
@@ -26215,7 +30778,18 @@
    "cik": "0002052243",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2025-12-12"
+   "list_date": "2025-12-12",
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-26",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "TXCA": {
    "asof": "2026-09-28",
@@ -26245,7 +30819,18 @@
     "composite_figi": "BBG01RXH48X7",
     "type": "ETF",
     "list_date": "2025-01-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "USMX",
+     "asof": "2026-10-16",
+     "name": "Corgi U.S. Mid-Cap 2x Daily ETF",
+     "cik": null,
+     "composite_figi": "BBG022KDKQH4",
+     "type": "ETF",
+     "list_date": "2026-06-02"
+    }
+   ]
   },
   "TZA": {
    "asof": "2005-07-15",
@@ -26253,7 +30838,18 @@
    "cik": "0001023025",
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "FCMC",
+     "asof": "2007-03-11",
+     "name": "FRANKLIN CREDIT MGMT CORP",
+     "cik": "0000831246",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "UAC.U": {
    "asof": "2026-10-16",
@@ -26283,7 +30879,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-02-18"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-04",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    }
+   ]
   },
   "UB": {
    "asof": "2026-10-22",
@@ -26298,7 +30905,36 @@
     "composite_figi": "BBG025SYWHS8",
     "type": "ETF",
     "list_date": "2026-10-15"
-   }
+   },
+   "via": [
+    {
+     "sym": "ICOM",
+     "asof": "2026-11-21",
+     "name": "Tema Commodity Income ETF",
+     "cik": "0002056807",
+     "composite_figi": "BBG025VX6VV0",
+     "type": "ETF",
+     "list_date": null
+    },
+    {
+     "sym": "PAXGR",
+     "asof": "2026-11-21",
+     "name": "Pine Tree Acquisition Corp. Rights",
+     "cik": "0002076561",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "SCQCU",
+     "asof": "2026-11-21",
+     "name": "SPACCircle Acquisition Corp. Units",
+     "cik": "0002131303",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2026-10-27"
+    }
+   ]
   },
   "UBND": {
    "asof": "2017-08-11",
@@ -26407,7 +31043,18 @@
    "cik": null,
    "composite_figi": "BBG00JR3V1L2",
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "LIXT",
+     "asof": "2023-09-17",
+     "name": "Lixte Biotechnology Holdings, Inc. Common Stock",
+     "cik": "0001335105",
+     "composite_figi": "BBG000TC15T7",
+     "type": "CS",
+     "list_date": "2007-09-05"
+    }
+   ]
   },
   "UNIY": {
    "asof": "2025-08-13",
@@ -26430,7 +31077,36 @@
    "cik": null,
    "composite_figi": null,
    "type": "CS",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "JKD",
+     "asof": "2012-11-10",
+     "name": "ISHARES MORNINGSTAR LARGE CORE INDEX FUND",
+     "cik": "0001100663",
+     "composite_figi": "BBG000BRJ943",
+     "type": "INDEX",
+     "list_date": null
+    },
+    {
+     "sym": "JKE",
+     "asof": "2012-11-10",
+     "name": "ISHARE MORNINGSTAR LARGE GROWTH INDEX FUND",
+     "cik": "0001100663",
+     "composite_figi": "BBG000BRL209",
+     "type": "INDEX",
+     "list_date": null
+    },
+    {
+     "sym": "JKF",
+     "asof": "2012-11-10",
+     "name": "ISHARES MORNINGSTAR LARGE VALUE INDEX FUND",
+     "cik": "0001100663",
+     "composite_figi": "BBG000BRLDW0",
+     "type": "INDEX",
+     "list_date": null
+    }
+   ]
   },
   "USBpA": {
    "asof": "2015-08-26",
@@ -26483,7 +31159,36 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-19",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    },
+    {
+     "sym": "JABRR",
+     "asof": "2026-08-19",
+     "name": "JAB Acquisition Corp I Rights",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "JABRW",
+     "asof": "2026-08-19",
+     "name": "JAB Acquisition Corp I Warrants",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "USFR": {
    "asof": "2017-05-24",
@@ -26521,7 +31226,18 @@
     "composite_figi": "BBG022KFV0T1",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TCBIpB",
+     "asof": "2026-10-23",
+     "name": "Texas Capital Bancshares, Inc. Depositary Shares Each Representing a 1/40th Interest in a Share of 5.75% Fixed-Rate Non-Cumulative Perpetual Preferred Stock, Series B",
+     "cik": "0001077428",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2021-02-24"
+    }
+   ]
   },
   "USIN": {
    "asof": "2025-03-14",
@@ -26635,7 +31351,36 @@
     "composite_figi": "BBG022KDFBX5",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ALLZ",
+     "asof": "2026-12-08",
+     "name": "Zacks All-Cap Core ETF",
+     "cik": null,
+     "composite_figi": "BBG026K387G4",
+     "type": "ETF",
+     "list_date": "2005-12-05"
+    },
+    {
+     "sym": "DINK",
+     "asof": "2026-12-08",
+     "name": "Roundhill S&P 500 Defensive Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZHLPY2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "EVRLW",
+     "asof": "2026-12-08",
+     "name": "Everli Global Holdings Inc. Warrant",
+     "cik": "0002016221",
+     "composite_figi": "BBG01NCGVR32",
+     "type": "WARRANT",
+     "list_date": "2026-11-23"
+    }
+   ]
   },
   "UST": {
    "asof": "2009-01-05",
@@ -26658,7 +31403,18 @@
     "composite_figi": "BBG022KDYDQ8",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "UUPP": {
    "asof": "2026-11-20",
@@ -26673,7 +31429,27 @@
     "composite_figi": "BBG022DQW247",
     "type": "ETF",
     "list_date": "2026-05-21"
-   }
+   },
+   "via": [
+    {
+     "sym": "BFLR",
+     "asof": "2026-12-02",
+     "name": "BlueFlare, Inc. Common Stock",
+     "cik": "0001602409",
+     "composite_figi": "BBG006LF1D81",
+     "type": "CS",
+     "list_date": "2014-09-23"
+    },
+    {
+     "sym": "FDGXU",
+     "asof": "2026-12-02",
+     "name": "First Digital Acquisition Corp Ltd. Units",
+     "cik": "0002068454",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": "2025-08-27"
+    }
+   ]
   },
   "UXAP": {
    "asof": "2025-10-30",
@@ -26779,7 +31555,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "VSNTV",
+     "asof": "2025-12-22",
+     "name": "Versant Media Group, Inc. Class A Common Stock When-Issued",
+     "cik": "0002067876",
+     "composite_figi": "BBG01Y0M8K11",
+     "type": "CS",
+     "list_date": "2025-12-15"
+    }
+   ]
   },
   "VAL": {
    "asof": "2020-08-17",
@@ -26787,7 +31574,18 @@
    "cik": "0000314808",
    "composite_figi": null,
    "type": "ADRC",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "STPK.U",
+     "asof": "2020-12-24",
+     "name": "Star Peak Energy Transition Corp. Units, each consisting of one share of Class A common stock, and o",
+     "cik": "0001758766",
+     "composite_figi": null,
+     "type": "UNIT",
+     "list_date": null
+    }
+   ]
   },
   "VBR": {
    "asof": "2003-09-24",
@@ -27003,7 +31801,18 @@
    "cik": "0001450704",
    "composite_figi": "BBG000NHCWQ4",
    "type": "CS",
-   "list_date": "2009-09-03"
+   "list_date": "2009-09-03",
+   "via": [
+    {
+     "sym": "BTFL",
+     "asof": "2026-02-24",
+     "name": "Defiance Daily Target 2X Long BITF ETF",
+     "cik": null,
+     "composite_figi": "BBG01Z5RWL95",
+     "type": "ETF",
+     "list_date": "2025-12-30"
+    }
+   ]
   },
   "VJET": {
    "asof": "2024-03-22",
@@ -27041,7 +31850,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2024-08-01"
-   }
+   },
+   "via": [
+    {
+     "sym": "EAFH",
+     "asof": "2026-11-17",
+     "name": "Xtrackers MSCI EAFE 50% Hedged Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025J50085",
+     "type": "ETF",
+     "list_date": "2026-09-30"
+    }
+   ]
   },
   "VMAX": {
    "asof": "2025-12-17",
@@ -27056,7 +31876,18 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "VSNTV",
+     "asof": "2025-12-28",
+     "name": "Versant Media Group, Inc. Class A Common Stock When-Issued",
+     "cik": "0002067876",
+     "composite_figi": "BBG01Y0M8K11",
+     "type": "CS",
+     "list_date": "2025-12-15"
+    }
+   ]
   },
   "VMSB": {
    "asof": "2026-11-06",
@@ -27071,7 +31902,36 @@
     "composite_figi": "BBG01XNHC134",
     "type": "ETF",
     "list_date": "2025-12-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "AGLTW",
+     "asof": "2026-11-29",
+     "name": "Agility Robotics, Inc. Warrants",
+     "cik": "0002074973",
+     "composite_figi": "BBG01Z2SYWF3",
+     "type": "WARRANT",
+     "list_date": "2026-11-05"
+    },
+    {
+     "sym": "BBLX",
+     "asof": "2026-11-29",
+     "name": "BondBloxx Core Plus ETF",
+     "cik": null,
+     "composite_figi": "BBG026BVVDB8",
+     "type": "ETF",
+     "list_date": "2026-11-03"
+    },
+    {
+     "sym": "BFHpC",
+     "asof": "2026-11-29",
+     "name": "Bread Financial Holdings, Inc. Depositary Shares, each representing a 1/40th interest in a share of 9.375% Fixed Rate Reset Non-Cumulative Perpetual Preferred Stock, Series C",
+     "cik": "0001101215",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2026-10-27"
+    }
+   ]
   },
   "VNIE": {
    "asof": "2026-08-27",
@@ -27109,7 +31969,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-07-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "TTTT",
+     "asof": "2026-10-25",
+     "name": "Corgi FTSE U.S. TIPS Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025SYRT80",
+     "type": "ETF",
+     "list_date": null
+    }
+   ]
   },
   "VNMEW": {
    "asof": "2026-10-30",
@@ -27124,7 +31995,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2025-08-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-11",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "VNT": {
    "asof": "2007-05-08",
@@ -27388,7 +32270,36 @@
     "composite_figi": "BBG022KD7ZB5",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACYB",
+     "asof": "2026-11-14",
+     "name": "FT Vest Laddered Autocallable Buffer & Resilient Income ETF",
+     "cik": "0001329377",
+     "composite_figi": "BBG025P4G0W7",
+     "type": "ETF",
+     "list_date": "2026-10-06"
+    },
+    {
+     "sym": "BBCIW",
+     "asof": "2026-11-14",
+     "name": "Bradbury Capital Inc. Warrants",
+     "cik": "0001986694",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-10-07"
+    },
+    {
+     "sym": "OPTO",
+     "asof": "2026-11-14",
+     "name": "Tuttle Capital Photonics Income Blast ETF",
+     "cik": null,
+     "composite_figi": "BBG024Y1FC42",
+     "type": "ETF",
+     "list_date": "2026-10-08"
+    }
+   ]
   },
   "WENNU": {
    "asof": "2026-10-21",
@@ -27427,7 +32338,27 @@
    "cik": null,
    "composite_figi": null,
    "type": "ADRC",
-   "list_date": null
+   "list_date": null,
+   "via": [
+    {
+     "sym": "CpL.CL",
+     "asof": "2019-01-27",
+     "name": "Citigroup Inc.",
+     "cik": "0000831001",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": null
+    },
+    {
+     "sym": "WFw",
+     "asof": "2019-01-27",
+     "name": "Woori Financial Group Inc.",
+     "cik": null,
+     "composite_figi": "BBG00MYXJJ27",
+     "type": "ADRC",
+     "list_date": null
+    }
+   ]
   },
   "WH": {
    "asof": "2014-09-15",
@@ -27526,7 +32457,36 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2022-09-13"
-   }
+   },
+   "via": [
+    {
+     "sym": "JAB",
+     "asof": "2026-08-20",
+     "name": "JAB Acquisition Corp I Class A Ordinary Shares",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "CS",
+     "list_date": "2026-08-05"
+    },
+    {
+     "sym": "JABRR",
+     "asof": "2026-08-20",
+     "name": "JAB Acquisition Corp I Rights",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "RIGHT",
+     "list_date": null
+    },
+    {
+     "sym": "JABRW",
+     "asof": "2026-08-20",
+     "name": "JAB Acquisition Corp I Warrants",
+     "cik": "0002128739",
+     "composite_figi": null,
+     "type": "WARRANT",
+     "list_date": "2026-08-05"
+    }
+   ]
   },
   "WLIIU": {
    "asof": "2026-08-13",
@@ -27588,7 +32548,36 @@
     "composite_figi": "BBG0223B8PH3",
     "type": "ETF",
     "list_date": "2026-05-05"
-   }
+   },
+   "via": [
+    {
+     "sym": "DINK",
+     "asof": "2026-12-07",
+     "name": "Roundhill S&P 500 Defensive Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZHLPY2",
+     "type": "ETF",
+     "list_date": "2026-11-30"
+    },
+    {
+     "sym": "JIDG",
+     "asof": "2026-12-07",
+     "name": "John Hancock International Dynamic Growth Select ETF",
+     "cik": null,
+     "composite_figi": "BBG026HKRRT1",
+     "type": "ETF",
+     "list_date": "2026-12-01"
+    },
+    {
+     "sym": "NDII",
+     "asof": "2026-12-07",
+     "name": "REX Nasdaq-100 Growth & Income ETF",
+     "cik": null,
+     "composite_figi": "BBG026ZGJDY4",
+     "type": "ETF",
+     "list_date": "2026-12-01"
+    }
+   ]
   },
   "WOLF": {
    "asof": "2012-05-04",
@@ -27727,7 +32716,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2025-11-04"
-   }
+   },
+   "via": [
+    {
+     "sym": "BBBYW",
+     "asof": "2026-09-12",
+     "name": "Neighborhood Intelligence, Inc. Warrants",
+     "cik": "0001130713",
+     "composite_figi": "BBG01XHHMYF5",
+     "type": "WARRANT",
+     "list_date": "2025-10-13"
+    }
+   ]
   },
   "WTGUR": {
    "asof": "2026-08-14",
@@ -27781,7 +32781,18 @@
    "cik": "0000838875",
    "composite_figi": null,
    "type": "PFD",
-   "list_date": "2015-11-02"
+   "list_date": "2015-11-02",
+   "via": [
+    {
+     "sym": "AFW.CL",
+     "asof": "2017-06-10",
+     "name": "American Financial Group Inc",
+     "cik": "0001042046",
+     "composite_figi": null,
+     "type": "SP",
+     "list_date": null
+    }
+   ]
   },
   "WW": {
    "asof": "2025-05-15",
@@ -27842,7 +32853,18 @@
     "composite_figi": null,
     "type": "WARRANT",
     "list_date": "2026-03-13"
-   }
+   },
+   "via": [
+    {
+     "sym": "RECD",
+     "asof": "2026-11-10",
+     "name": "Columbia RECS Laddered Deep Buffer ETF",
+     "cik": "0001551950",
+     "composite_figi": "BBG0268KPVX9",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    }
+   ]
   },
   "XCH": {
    "asof": "2007-06-28",
@@ -27911,7 +32933,18 @@
     "composite_figi": "BBG01Z5RDNN6",
     "type": "ETF",
     "list_date": "2025-12-22"
-   }
+   },
+   "via": [
+    {
+     "sym": "EAFH",
+     "asof": "2026-11-17",
+     "name": "Xtrackers MSCI EAFE 50% Hedged Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG025J50085",
+     "type": "ETF",
+     "list_date": "2026-09-30"
+    }
+   ]
   },
   "XEUR": {
    "asof": "2026-10-15",
@@ -27926,7 +32959,18 @@
     "composite_figi": "BBG022KDJPH8",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "LTB",
+     "asof": "2026-11-02",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "XEY": {
    "asof": "2026-10-12",
@@ -27941,7 +32985,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "LIGB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 10+ Year IG Corporate Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RXK2Y0",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    },
+    {
+     "sym": "LTB",
+     "asof": "2026-10-31",
+     "name": "Corgi FTSE 20+ Year U.S. Treasury Bond ETF",
+     "cik": null,
+     "composite_figi": "BBG025RWGMN5",
+     "type": "ETF",
+     "list_date": "2026-10-15"
+    }
+   ]
   },
   "XFIX": {
    "asof": "2024-11-07",
@@ -27971,7 +33035,18 @@
     "composite_figi": null,
     "type": "UNIT",
     "list_date": "2026-02-12"
-   }
+   },
+   "via": [
+    {
+     "sym": "ASGIr",
+     "asof": "2026-10-08",
+     "name": "abrdn Global Infrastructure Income Fund Rights (expiring October 15, 2026)",
+     "cik": "0001793855",
+     "composite_figi": "BBG0251DMTN3",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "XHOA": {
    "asof": "2026-11-05",
@@ -27986,7 +33061,27 @@
     "composite_figi": "BBG022KDV187",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "XHYC": {
    "asof": "2025-09-10",
@@ -28122,7 +33217,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "VTROD",
+     "asof": "2010-09-01",
+     "name": "VERTRO, INC COM NEW (DELAWARE)",
+     "cik": "0001094808",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    },
+    {
+     "sym": "XOMAD",
+     "asof": "2010-09-01",
+     "name": "XOMA LTD. NEW COM STK",
+     "cik": "0000791908",
+     "composite_figi": null,
+     "type": null,
+     "list_date": null
+    }
+   ]
   },
   "XOMZ": {
    "asof": "2025-10-06",
@@ -28137,7 +33252,27 @@
     "composite_figi": null,
     "type": null,
     "list_date": null
-   }
+   },
+   "via": [
+    {
+     "sym": "BNKKW",
+     "asof": "2025-10-20",
+     "name": "Bonk, Inc. Warrant",
+     "cik": "0001760903",
+     "composite_figi": "BBG00XVCPC20",
+     "type": "WARRANT",
+     "list_date": "2020-10-16"
+    },
+    {
+     "sym": "BRWr",
+     "asof": "2025-10-20",
+     "name": "Saba Capital Income & Opportunities Fund Rights (expiring October 28, 2025)",
+     "cik": "0000826020",
+     "composite_figi": "BBG01XK1B6W0",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "XONE": {
    "asof": "2021-11-11",
@@ -28168,7 +33303,27 @@
     "composite_figi": "BBG022KDJQL1",
     "type": "ETF",
     "list_date": "2026-06-02"
-   }
+   },
+   "via": [
+    {
+     "sym": "ACEM",
+     "asof": "2026-11-18",
+     "name": "American Century Emerging Markets Insights ETF",
+     "cik": null,
+     "composite_figi": "BBG026926QJ6",
+     "type": "ETF",
+     "list_date": "2026-11-04"
+    },
+    {
+     "sym": "NMZr",
+     "asof": "2026-11-18",
+     "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026)",
+     "cik": "0001266585",
+     "composite_figi": "BBG0266Q53G1",
+     "type": "RIGHT",
+     "list_date": null
+    }
+   ]
   },
   "XPP": {
    "asof": "2006-02-08",
@@ -28413,7 +33568,18 @@
    "cik": "0002130386",
    "composite_figi": null,
    "type": "UNIT",
-   "list_date": "2026-06-16"
+   "list_date": "2026-06-16",
+   "via": [
+    {
+     "sym": "SNUSpI",
+     "asof": "2026-09-17",
+     "name": "Santander Holdings USA, Inc. Depositary Shares, Each Representing a 1/40th Interest in a Share of Fixed-Rate Reset Non-Cumulative Perpetual Preferred Stock, Series I",
+     "cik": "0000811830",
+     "composite_figi": null,
+     "type": "PFD",
+     "list_date": "2026-08-20"
+    }
+   ]
   },
   "YYY": {
    "asof": "2008-09-30",
@@ -28460,7 +33626,18 @@
     "composite_figi": "BBG01ZBCG282",
     "type": "ETF",
     "list_date": "2026-01-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "BGRD",
+     "asof": "2026-11-25",
+     "name": "BNY Mellon Power Ecosystem ETF",
+     "cik": null,
+     "composite_figi": "BBG026GYW7S1",
+     "type": "ETF",
+     "list_date": "2026-11-09"
+    }
+   ]
   },
   "ZCBB": {
    "asof": "2026-06-09",
@@ -28490,7 +33667,27 @@
     "composite_figi": "BBG01ZBCJFG1",
     "type": "ETF",
     "list_date": "2026-01-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "GEMQ",
+     "asof": "2026-10-31",
+     "name": "Goldman Sachs Data Enhanced Emerging Markets Equity ETF",
+     "cik": null,
+     "composite_figi": "BBG024TMSWV4",
+     "type": "ETF",
+     "list_date": "2026-09-09"
+    },
+    {
+     "sym": "QQQB",
+     "asof": "2026-10-31",
+     "name": "VistaShares Shield Nasdaq 100 Enhanced Protection ETF",
+     "cik": "0001722388",
+     "composite_figi": "BBG024Y1BBV8",
+     "type": "ETF",
+     "list_date": "2026-09-21"
+    }
+   ]
   },
   "ZCBE": {
    "asof": "2026-04-10",
@@ -28535,7 +33732,27 @@
     "composite_figi": "BBG01ZBD2KR4",
     "type": "ETF",
     "list_date": "2026-01-06"
-   }
+   },
+   "via": [
+    {
+     "sym": "CBXL",
+     "asof": "2026-11-25",
+     "name": "Calamos Laddered Bitcoin 90 Series Structured Alt Protection ETF",
+     "cik": "0001579881",
+     "composite_figi": "BBG01XT0WLT1",
+     "type": "ETF",
+     "list_date": "2025-10-13"
+    },
+    {
+     "sym": "IQES",
+     "asof": "2026-11-25",
+     "name": "Invesco U.S. Small Cap Enhanced ETF",
+     "cik": null,
+     "composite_figi": "BBG026F6NJV3",
+     "type": "ETF",
+     "list_date": "2026-11-17"
+    }
+   ]
   },
   "ZINC": {
    "asof": "2016-02-10",
