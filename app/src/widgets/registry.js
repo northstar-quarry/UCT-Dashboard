@@ -297,7 +297,9 @@ export function validatePanelManifest(id, manifest) {
 /** Validate `manifest` and return its normalized copy (`menus.terminal` defaulted
  *  to false); throws PanelManifestError naming every problem at once. The input is
  *  never mutated and every other field is carried by identity. */
-export function registerPanel(id, manifest) {
+export function registerPanel(id, given) {
+  // What all but one entry answer; an entry says only where it differs (bytes in the Notebook's first open).
+  const manifest = { themeFollow: true, liveCapable: false, ...given }
   const problems = validatePanelManifest(id, manifest)
   if (problems.length) throw new PanelManifestError(id, problems)
   return { ...manifest, menus: { ...manifest.menus, terminal: manifest.menus.terminal === true } }
@@ -411,7 +413,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
-    themeFollow: true,
     paramsSchema: [
       _key('watchKey', 'string', true),  // 'flagged' | user:<id> | community:<id> | tag:<color>
       ..._keys('string', 'watchName', 'watchTab'),
@@ -427,14 +428,12 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[watchlist: ${p.watchName || p.watchKey}${Array.isArray(p.symbols) ? ` — ${p.symbols.length} symbols` : ''}]`,
     reconstructable: (p) => _hasRows(p?.rows),
-    liveCapable: false,
   },
   themes: {
     labels: { header: 'Themes', menu: 'Theme Tracker', tab: 'Themes' },
     defaults: { w: 6, h: 10, minW: 3, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
-    themeFollow: true,
     paramsSchema: [
       { key: 'period', type: 'enum', options: ['1d', '1w', '1m', '3m', '1y', 'ytd'], default: '1d' },
       { key: 'sortDir', type: 'enum', options: ['asc', 'desc'], default: 'desc' },
@@ -450,7 +449,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[themes: ${p.period}${p.openTheme ? ` — ${p.openTheme}` : ''}]`,
     reconstructable: (p) => _hasRows(p?.rows),
-    liveCapable: false,
   },
   scanner: {
     labels: { header: 'Scanner', menu: 'Scanner', tab: 'Scanner' },
@@ -459,7 +457,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 8, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
-    themeFollow: true,
     paramsSchema: [
       _key('scanKey', 'string', true),   // the WIRE contract (names get re-copywritten)
       _key('scanName', 'string'),                   // display copy at capture
@@ -474,7 +471,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[scanner: ${p.scanName || p.scanKey}]`,
     reconstructable: (p) => _hasRows(p?.rows),                     // scans are strictly as-of-now, no date parameter
-    liveCapable: false,
   },
   fundamentals: {
     labels: { header: 'Fundamentals', menu: 'Fundamentals', tab: 'Fundamentals' },
@@ -485,7 +481,6 @@ const PANEL_MANIFESTS = {
     // exists (a short full-width strip beneath it), not into the sidebar rail.
     placement: { family: 'panel', fill: 'wide', dock: 'below-chart' },
     menus: _ON_BOARD_AND_PHONE,
-    themeFollow: true,
     paramsSchema: [
       _key('symbol', 'symbol', true),
       // Freeze the EFFECTIVE view — the widget silently falls annual↔quarterly
@@ -500,14 +495,12 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[fundamentals: ${p.symbol} — ${String(p.view || 'quarterly').replace(/^./, c => c.toUpperCase())}]`,
     reconstructable: (p) => !!(p?.data && (p.data.annual?.length || p.data.quarterly?.length)),
-    liveCapable: false,
   },
   breadth: {
     labels: { header: 'Breadth', menu: 'Breadth', tab: 'Breadth' },
     defaults: { w: 8, h: 10, minW: 4, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'hiddenMetrics', type: 'json', default: [] },
       { key: 'tileStyle', type: 'enum', options: ['values', 'spark', 'area', 'ghost'], default: 'values' },
@@ -524,14 +517,12 @@ const PANEL_MANIFESTS = {
     // render the captured heat-map verbatim — including a mid-session live
     // row the 4:15 collector discards, which exists nowhere else.
     reconstructable: (p) => !!(p?.row && typeof p.row === 'object'),
-    liveCapable: false,
   },
   indexes: {
     labels: { header: 'Indexes', menu: 'Indexes', tab: 'Indexes' },
     defaults: { w: 6, h: 6, minW: 3, minH: 3 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'hiddenSymbols', type: 'json', default: [] },
       // The captured READINGS as they stood: {sym, price, chg} per index.
@@ -557,14 +548,12 @@ const PANEL_MANIFESTS = {
     // purpose. Re-fetching would quietly substitute one number for another
     // under the same caption. The frozen rows are the only honest record.
     reconstructable: (p) => _hasRows(p?.rows),
-    liveCapable: false,
   },
   marketcontext: {
     labels: { header: 'Market Context', menu: 'Market Context', tab: 'Context' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       // The captured market state: {marketPhase, exposureScore, exposureDelta,
       // breadthScore, distributionDays, pctAbove50, pctAbove200, powerTrend}.
@@ -606,14 +595,12 @@ const PANEL_MANIFESTS = {
     // its sentence from params alone, never a re-fetch.
     reconstructable: (p) => p?.uncaptured === true
       || !!(p?.readings && typeof p.readings === 'object' && !Array.isArray(p.readings)),
-    liveCapable: false,
   },
   aisearch: {
     labels: { header: 'AI Search', menu: 'AI Search', tab: 'AI Search' },
     defaults: { w: 7, h: 10, minW: 3, minH: 3 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       // The widget already supports thread restore first-class (initialThread
       // + chrome={false}); the frozen thread is the whole capture.
@@ -628,14 +615,12 @@ const PANEL_MANIFESTS = {
     // return a DIFFERENT answer): AiSearchEmbed re-renders the stored
     // conversation read-only via the widget's own initialThread seam.
     reconstructable: (p) => _hasRows(p?.thread),
-    liveCapable: false,
   },
   news: {
     labels: { header: 'News', menu: 'News & Catalysts', tab: 'News' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       _key('symbol', 'symbol', true),
       { key: 'filter', type: 'enum', options: ['all', 'up', 'down'], default: 'all', live: true },
@@ -647,7 +632,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[news: ${p.symbol}${p.filter && p.filter !== 'all' ? ` · ${p.filter}` : ''}]`,
     reconstructable: (p) => _hasRows(p?.events),
-    liveCapable: false,
   },
 
   notebook: {
@@ -655,7 +639,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 5, h: 11, minW: 3, minH: 5 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     // Per-widget nav (selected folder + open note) + appearance; no symbol.
     paramsSchema: [
       ..._keys('string', 'folderId', 'noteId'),
@@ -663,14 +646,12 @@ const PANEL_MANIFESTS = {
     ],
     plainText: () => '[notebook]',
     reconstructable: false,
-    liveCapable: false,
   },
   profile: {
     labels: { header: 'Profile', menu: 'Stock Profile', tab: 'Profile' },
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       _key('symbol', 'symbol', true),
       _key('company', 'string'),
@@ -680,14 +661,12 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[profile: ${p.symbol}${p.company ? ` — ${p.company}` : ''}]`,
     reconstructable: (p) => !!p?.stats || !!p?.profile || _hasRows(p?.earnings),   // YTD stats have no as-of parameter
-    liveCapable: false,
   },
   alerts: {
     labels: { header: 'Alerts', menu: 'Alerts', tab: 'Alerts' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       // The payload IS the params: the user's mutable alert list × the live
       // price at that instant. levelAtCapture/priceAtCapture per row are
@@ -700,7 +679,6 @@ const PANEL_MANIFESTS = {
     // priceAtCapture per row) renders verbatim — deleted alerts are gone from
     // the server, so the embed is the only durable record of the list.
     reconstructable: (p) => _hasRows(p?.alerts),
-    liveCapable: false,
   },
   calendar: {
     // Owner 2026-11-13: the widget is called "Calendar" (the /terminal PAGE keeps "UCT Terminal").
@@ -712,7 +690,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       // The widget renders ONE DAY (the week is only the fetch granularity).
       _key('date', 'string', true),       // 'YYYY-MM-DD'
@@ -738,14 +715,12 @@ const PANEL_MANIFESTS = {
     // Day precision is the honest precision: `date` is 'YYYY-MM-DD' and the
     // widget renders one ET session, so no finer claim is available here.
     asOfDay: (p) => (typeof p?.date === 'string' ? p.date : null),
-    liveCapable: false,
   },
   optionsflow: {
     labels: { header: 'Options Flow', menu: 'Options Flow', tab: 'Flow' },
     defaults: { w: 8, h: 12, minW: 4, minH: 5 },
     placement: _WIDE,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'lead', type: 'enum', options: ['tape', 'biggest', 'sentiment'], default: 'tape', live: true },
       { key: 'scope', type: 'enum', options: ['market', 'symbol'], default: 'market', live: true },
@@ -756,7 +731,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[flow: ${p.scope === 'symbol' && p.symbol ? p.symbol : 'market'} · ${p.lead}${_names(p.rows)}]`,
     reconstructable: (p) => _hasRows(p?.rows),  // flow at a past instant is not replayable: the captured rows are
-    liveCapable: false,
   },
   periodsort: {
     // ~fits Flag·Symbol·%·Industry with no blank filler
@@ -764,7 +738,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
     placement: _NARROW,
     menus: _NO_MENU,
-    themeFollow: true,
     paramsSchema: [
       _key('start', 'number', true),      // YYYYMMDD int (the widget's wire format)
       _key('end', 'number', true),        // YYYYMMDD int
@@ -775,7 +748,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[periodsort: ${ymdText(p.start)} → ${ymdText(p.end)}${p.group ? ` · ${p.group}` : ''}${_names(p.rows)}]`,
     reconstructable: (p) => _hasRows(p?.rows),  // the captured ranking; the widget's own renderer is the Watchlists page
-    liveCapable: false,
   },
   nhnl: {
     // First "Situational Awareness" tool: live intraday New-High / New-Low
@@ -784,7 +756,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 8, h: 12, minW: 3, minH: 5 },
     placement: _WIDE,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'minPrice', type: 'number', default: 0 },
       { key: 'minCount', type: 'number', default: 1, min: 1, max: 260, integer: true },  // StockChart buildFutureWhitespace: Math.min(260, Math.max(1, n))
@@ -793,7 +764,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[new highs / lows${p?.highs ? `: ${p.highs_total} highs${_names(p.highs)} · ${p.lows_total} lows${_names(p.lows)}` : ''}]`,
     reconstructable: (p) => _hasRows(p?.highs) || _hasRows(p?.lows),   // a live event stream is not replayable
-    liveCapable: false,
   },
   nhnlPulse: {
     // "H/L Pulse": the live New-Highs-vs-New-Lows line chart companion to the
@@ -802,14 +772,12 @@ const PANEL_MANIFESTS = {
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
     placement: _WIDE,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       _SETTINGS,
       ..._keys('json', 'window', 'asof', 'series', 'stats'),
     ],
     plainText: () => '[h/l pulse]',
     reconstructable: (p) => _hasRows(p?.series),   // the server keeps ~4 hours of it
-    liveCapable: false,
   },
   volumescan: {
     // "Volume Surge": live relative-volume leaderboard (sustained volume spike +
@@ -819,7 +787,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 6, h: 12, minW: 2, minH: 5 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'minRvol', type: 'number', default: 2 },
       { key: 'minMove', type: 'number', default: 0.25 },
@@ -830,7 +797,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[volume surge${_names(p?.rows)}]`,
     reconstructable: (p) => _hasRows(p?.rows),  // a live surge leaderboard is not replayable
-    liveCapable: false,
   },
   scatter: {
     // "Market Map": a scatter/bubble chart of a whole universe on user-chosen
@@ -840,7 +806,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 10, h: 12, minW: 5, minH: 6 },
     placement: { family: 'chart', fill: 'wide' },
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       { key: 'source', type: 'string', default: 'index' },   // universe descriptor
       { key: 'value', type: 'string', default: 'sp500' },
@@ -852,7 +817,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: (p) => `[market map: ${p.value || p.source || 'market'} — ${p.yKey || 'y'} vs ${p.xKey || 'x'}]`,
     reconstructable: (p) => _hasRows(p?.points),   // a live market map is not replayable
-    liveCapable: false,
   },
 
   tradeExchangeNews: {
@@ -867,7 +831,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _ON_BOARD,
-    themeFollow: true,
     paramsSchema: [
       _SETTINGS,
       { key: 'follow', type: 'boolean', default: true, live: true },
@@ -878,7 +841,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: () => '[news: Trade Exchange headlines]',
     reconstructable: false,                     // a live feed at a past instant is not replayable here
-    liveCapable: false,
   },
   researchLibrary: {
     // ⛔ RETIRED from every menu (UCT News V2): Saved Headlines now lives INSIDE UCT News
@@ -892,7 +854,6 @@ const PANEL_MANIFESTS = {
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
     placement: _NARROW,
     menus: _NO_MENU,
-    themeFollow: true,
     paramsSchema: [
       _SETTINGS,
       ..._keys('string', 'collection', 'ticker', 'from', 'to', 'sort', 'view'),
@@ -902,7 +863,6 @@ const PANEL_MANIFESTS = {
     ],
     plainText: () => '[library: saved UCT News headlines]',
     reconstructable: false,                     // personal, server-side state
-    liveCapable: false,
   },
 
   // ── G-040 (wave 10, lane CX): the three trader-specific capture doors ───────
@@ -918,7 +878,6 @@ const PANEL_MANIFESTS = {
     placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
-    themeFollow: true,
     paramsSchema: [
       // Ruling 1: a FROZEN SNAPSHOT of the result set as the member saw it. It
       // never re-runs on open — "Run this scan now" is a NEW run, labelled so.
@@ -945,7 +904,6 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => Array.isArray(p?.rows) && p.rows.length <= SCREENER_CAPTURE_ROW_CAP
       && Array.isArray(p?.columns) && p.columns.length > 0
       && typeof p?.total === 'number' && Number.isFinite(p.total) && p.total >= 0,
-    liveCapable: false,
   },
   cot: {
     labels: { header: 'COT Positioning', menu: 'COT Positioning', tab: 'COT' },
@@ -953,7 +911,6 @@ const PANEL_MANIFESTS = {
     placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
-    themeFollow: true,
     paramsSchema: [
       // ⛔ `market`, NEVER `symbol`. A CFTC code ('ES', 'CL') is not an equity
       // ticker, and `notes._sync_note_sidecars` files any `params.symbol` into
@@ -976,7 +933,6 @@ const PANEL_MANIFESTS = {
     // silently disagree with what the member saw; the frozen figures are the record.
     reconstructable: (p) => _isIsoDay(p?.reportDate) && _isRecord(p?.groups)
       && COT_CAPTURE_GROUPS.every((k) => _isRecord(p.groups[k])),
-    liveCapable: false,
   },
   modelbook: {
     labels: { header: 'Model Book', menu: 'Model Book', tab: 'Model Book' },
@@ -984,7 +940,6 @@ const PANEL_MANIFESTS = {
     placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
-    themeFollow: true,
     paramsSchema: [
       // Ruling 3: a REFERENCE to the canonical stock (year + symbol) and, if one
       // was selected, the setup. It re-renders from the Model Book store.
@@ -1004,7 +959,6 @@ const PANEL_MANIFESTS = {
     // A reference to curated, static data: re-rendered from the store, with a
     // tombstone when the entry is gone (ModelBookEmbed) — never an error.
     reconstructable: (p) => Number.isInteger(p?.year) && typeof p?.symbol === 'string' && p.symbol !== '',
-    liveCapable: false,
   },
   // UCT News V2: "Send to Notebook" on a Trade Exchange headline (lib/tradeExchangeNewsNotebook.js
   // -> sendCaptureToJournal). A FROZEN reference: the headline verbatim, UCT's receipt time, the
@@ -1018,7 +972,6 @@ const PANEL_MANIFESTS = {
     placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
-    themeFollow: true,
     paramsSchema: [
       _key('eventId', 'string', true),     // the permanent archive reference
       _key('content', 'string', true),     // the headline, verbatim
@@ -1033,7 +986,6 @@ const PANEL_MANIFESTS = {
     },
     reconstructable: (p) => typeof p?.eventId === 'string' && p.eventId !== ''
       && typeof p?.content === 'string' && Number.isFinite(p?.receivedAtMs),
-    liveCapable: false,
   },
   // ── Notebook widgets (Task 6): five SNAPSHOT kinds. ⛔ CAPTURE-ONLY and not blocks: each is
   // fetched once by its own slash item (GET /api/j2/notebook-widgets/{kind}), frozen into the

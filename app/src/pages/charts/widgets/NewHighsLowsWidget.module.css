@@ -49,8 +49,8 @@
 }
 .uniTab:hover { background: var(--nh-row-hover, var(--widget-row-hover, rgba(255, 255, 255, 0.06))); }
 .uniTabActive, .uniTabActive:hover {
-  border-color: var(--ut-gold); color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold));
+  background: color-mix(in srgb, var(--widget-accent, var(--ut-gold)) 12%, transparent);
 }
 .uniTabLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 .uniTabCount { font-size: 9px; font-weight: 700; opacity: 0.72; font-variant-numeric: tabular-nums; }
@@ -68,7 +68,7 @@
   background: transparent; color: var(--nh-sym, var(--text-bright)); cursor: pointer;
   transition: border-color .12s, color .12s;
 }
-.uniAdd:hover { border-color: var(--ut-gold); color: var(--ut-gold); }
+.uniAdd:hover { border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold)); }
 
 .live {
   display: inline-flex;

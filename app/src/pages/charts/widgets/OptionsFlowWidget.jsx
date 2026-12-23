@@ -471,10 +471,10 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange, frozen = 
           title="Filters"
           disabled={lead === 'sentiment' && scope === 'market'}
         >
-          <UIcon name="filter" size={12} gold={false} />
+          <UIcon name="screener" size={12} gold={false} />
           {activeFilterCount > 0 && <span className={styles.funnelCount}>{activeFilterCount}</span>}
         </button>
-        <JournalDoor widgetId="optionsflow" what="this flow" ready={canSend} build={buildCapture} />
+        <UctCtrlPortal><JournalDoor widgetId="optionsflow" what="this flow" ready={canSend} build={buildCapture} /></UctCtrlPortal>
       </div>}
 
       {/* Filter strip (collapsible) */}
