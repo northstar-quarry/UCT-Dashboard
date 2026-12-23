@@ -1,0 +1,258 @@
+//@version=6
+indicator("Hist Check 236", overlay = false)
+type H
+    array<float> l
+    float m
+h1 = H.new(array.from(1.0, 2.0, 3.0), 4)
+float r1 = 0
+for v in h1.l
+    r1 := r1 * 10 + v
+    if v == 1
+        h1.l.set(1, 7)
+plot(r1 + h1.m / 10, "h1")
+h2 = H.new(array.from(1.0, 2.0, 3.0), 4)
+float r2 = 0
+for v in h2.l
+    r2 := r2 * 10 + v
+    if v == 1
+        h2.l.set(1, 7)
+plot(r2 + h2.l.size() / 10, "h2")
+var h3 = H.new(array.from(1.0, 2.0, 3.0), 4)
+float r3 = 0
+for v in h3.l
+    r3 := r3 * 10 + v
+    if v == 1
+        h3.l.set(1, 7)
+plot(r3, "h3")
+f(H p) =>
+    float r = 0
+    for v in p.l
+        r := r * 10 + v
+        if v == 1
+            p.l.set(1, 7)
+    r
+plot(f(H.new(array.from(1.0, 2.0, 3.0), 4)), "h4")
+g() =>
+    H p = H.new(array.from(1.0, 2.0, 3.0), 4)
+    float r = 0
+    for v in p.l
+        r := r * 10 + v
+        if v == 1
+            p.l.set(1, 7)
+    r
+plot(g(), "h5")
+b1 = array.from(1.0, 2.0, 3.0)
+float r_b1 = 0
+for v in b1
+    r_b1 := r_b1 * 10 + v
+    if v == 5
+        r_b1 := r_b1 + 0
+    else
+        b1.set(1, 7)
+plot(r_b1, "b1")
+b2 = array.from(1.0, 2.0, 3.0)
+float r_b2 = 0
+for v in b2
+    r_b2 := r_b2 * 10 + v
+    if v == 5
+        r_b2 := r_b2 + 0
+    else if v == 1
+        b2.set(1, 7)
+plot(r_b2, "b2")
+b3 = array.from(1.0, 2.0, 3.0)
+float r_b3 = 0
+for v in b3
+    r_b3 := r_b3 * 10 + v
+    if v == 1
+        b3.set(1, 7)
+    else if v == 5
+        r_b3 := r_b3 + 0
+plot(r_b3, "b3")
+b4 = array.from(1.0, 2.0, 3.0)
+float r_b4 = 0
+for v in b4
+    r_b4 := r_b4 * 10 + v
+    if v == 5
+        z = 1
+    else if v == 1
+        b4.set(1, 7)
+plot(r_b4, "b4")
+b5 = array.from(1.0, 2.0, 3.0)
+float r_b5 = 0
+for v in b5
+    r_b5 := r_b5 * 10 + v
+    if v == 5
+        r_b5 := r_b5 + 0
+    else if v == 1
+        b5.set(1, 7)
+    else
+        r_b5 := r_b5 + 0
+plot(r_b5, "b5")
+b6 = array.from(1.0, 2.0, 3.0)
+float r_b6 = 0
+for v in b6
+    r_b6 := r_b6 * 10 + v
+    switch
+        v == 5 => r_b6 := r_b6 + 0
+        v == 1 => b6.set(1, 7)
+plot(r_b6, "b6")
+b7 = array.from(1.0, 2.0, 3.0)
+float r_b7 = 0
+for v in b7
+    r_b7 := r_b7 * 10 + v
+    switch
+        v == 1 => b7.set(1, 7)
+        v == 5 => r_b7 := r_b7 + 0
+plot(r_b7, "b7")
+b8 = array.from(1.0, 2.0, 3.0)
+float r_b8 = 0
+for v in b8
+    r_b8 := r_b8 * 10 + v
+    if v == 5
+        b8.clear()
+    else if v == 1
+        b8.set(1, 7)
+plot(r_b8, "b8")
+b9 = array.from(1.0, 2.0, 3.0)
+float r_b9 = 0
+for v in b9
+    r_b9 := r_b9 * 10 + v
+    if v == 5
+        r_b9 := r_b9 + 0
+    else
+        if v == 1
+            b9.set(1, 7)
+plot(r_b9, "b9")
+b10 = array.from(1.0, 2.0, 3.0)
+float r_b10 = 0
+for v in b10
+    r_b10 := r_b10 * 10 + v
+    if v > 0
+        if v == 1
+            b10.set(1, 7)
+        else
+            r_b10 := r_b10 + 0
+plot(r_b10, "b10")
+b11 = array.from(1.0, 2.0, 3.0)
+float r_b11 = 0
+for v in b11
+    r_b11 := r_b11 * 10 + v
+    if v == 5
+        r_b11
+    else if v == 1
+        b11.set(1, 7)
+plot(r_b11, "b11")
+b12 = array.from(1.0, 2.0, 3.0)
+float r_b12 = 0
+for v in b12
+    r_b12 := r_b12 * 10 + v
+    if v == 5
+        "x"
+    else if v == 1
+        b12.set(1, 7)
+plot(r_b12, "b12")
+b13 = array.from(1.0, 2.0, 3.0)
+float r_b13 = 0
+for v in b13
+    r_b13 := r_b13 * 10 + v
+    if v == 5
+        label.new(bar_index, close)
+    else if v == 1
+        b13.set(1, 7)
+plot(r_b13, "b13")
+b14 = array.from(1.0, 2.0, 3.0)
+float r_b14 = 0
+for v in b14
+    r_b14 := r_b14 * 10 + v
+    if v == 1
+        b14.set(1, 7)
+    else
+        b14.clear()
+plot(r_b14, "b14")
+b15 = array.from(1.0, 2.0, 3.0)
+float r_b15 = 0
+for v in b15
+    r_b15 := r_b15 * 10 + v
+    if v == 1
+        b15.set(1, 7)
+    else if v == 5
+        b15.clear()
+plot(r_b15, "b15")
+b16 = array.from(1.0, 2.0, 3.0)
+float r_b16 = 0
+for v in b16
+    r_b16 := r_b16 * 10 + v
+    if v == 5
+        for k = 0 to 0
+            b16.clear()
+    else if v == 1
+        b16.set(1, 7)
+plot(r_b16, "b16")
+b17 = array.from(1.0, 2.0, 3.0)
+float r_b17 = 0
+for v in b17
+    r_b17 := r_b17 * 10 + v
+    if v == 2
+        r_b17 := r_b17 + 0
+    else if v == 1
+        r_b17 := r_b17 + 0
+        b17.set(1, 7)
+plot(r_b17, "b17")
+zz1 = array.from(1.0, 2.0, 3.0)
+c1 = array.copy(zz1)
+float r_c1 = 0
+for v in c1
+    r_c1 := r_c1 * 10 + v
+    if v == 1
+        c1.set(1, 7)
+plot(r_c1, "c1")
+c2 = array.copy(array.from(1.0, 2.0, 3.0))
+float r_c2 = 0
+for v in c2
+    r_c2 := r_c2 * 10 + v
+    if v == 1
+        c2.set(1, 7)
+plot(r_c2, "c2")
+c3 = array.new<float>(0)
+c3.push(1)
+c3.push(2)
+c3.push(3)
+float r_c3 = 0
+for v in c3
+    r_c3 := r_c3 * 10 + v
+    if v == 1
+        c3.set(1, 7)
+plot(r_c3, "c3")
+zz4 = array.from(1.0, 2.0, 3.0, 4.0)
+c4 = zz4.slice(0, 3)
+float r_c4 = 0
+for v in c4
+    r_c4 := r_c4 * 10 + v
+    if v == 1
+        c4.set(1, 7)
+plot(r_c4, "c4")
+array<float> e1 = na
+e1 := array.from(1.0, 2.0, 3.0)
+float r_e1 = 0
+for v in e1
+    r_e1 := r_e1 * 10 + v
+    if v == 1
+        e1.set(1, 7)
+plot(r_e1, "e1")
+var array<float> e2 = array.new<float>()
+e2 := array.from(1.0, 2.0, 3.0)
+float r_e2 = 0
+for v in e2
+    r_e2 := r_e2 * 10 + v
+    if v == 1
+        e2.set(1, 7)
+plot(r_e2, "e2")
+e3 = array.from(1.0, 2.0, 3.0)
+if close < 0
+    e3 := array.from(3.0, 2.0, 1.0)
+float r_e3 = 0
+for v in e3
+    r_e3 := r_e3 * 10 + v
+    if v == 1
+        e3.set(1, 7)
+plot(r_e3, "e3")

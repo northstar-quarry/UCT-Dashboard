@@ -168,3 +168,35 @@ describe('polyline — MATCH: TradingView\'s two probes on their own bars', () =
     expect(pl.props.line_width).toBe(W.scripts['vw-zigzag-polyline'].polylines[0].w)
   })
 })
+
+describe('a width that is missing, 0 or below it (hist-check-248, NYSE:RDDT 1D, 2026-12-23)', () => {
+  const cap = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../../../../tests/fixtures/vendor/harness/hist-check-248-rddt-1d-2026-12-23.json'), 'utf8'))
+  const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
+  const fin = run(cap.source.text.split(/\r?\n/).slice(2).filter((l) => !l.startsWith('plot(')).join('\n'), { bars, tf: 'D', decl: ', max_lines_count = 100, max_boxes_count = 100, max_polylines_count = 20' })
+  const widths = (family, prop) => fin.live.filter((o) => o.family === family).map((o) => o.props[prop])
+  const read = cap.objects.records
+  it('is held as TradingView holds it: a missing width is 0', () => {
+    expect(widths('line', 'width')).toEqual(read.lines.map((l) => l.w))
+    expect(widths('box', 'border_width')).toEqual(read.boxes.map((b) => b.w))
+    expect(widths('polyline', 'line_width')).toEqual(read.polylines.map((q) => q.w))
+    expect([...widths('table', 'frame_width'), ...widths('table', 'border_width')]).toEqual([read.tables[0].frmw, read.tables[0].brdw])
+    expect(read.lines.map((l) => l.w)).toEqual([0, 0, 1, 3, 0, 0, -2])
+  })
+  it('a line and a polyline are still drawn, thin; a box has an edge only where its width is above 0', () => {
+    const state = toRenderState(fin.live, { bars, tf: 'D', pineVersion: 6 })
+    const strokes = []
+    let at = {}
+    const ctx = new Proxy({}, {
+      get: (t, k) => (k in t ? t[k] : (...a) => {
+        if (k === 'stroke' || k === 'strokeRect') strokes.push([at.strokeStyle, at.lineWidth])
+        return k === 'measureText' ? { width: 10 } : a.length * 0
+      }),
+      set: (t, k, v) => { at = { ...at, [k]: v }; return true },
+    })
+    paintObjects(ctx, state, { timeToX: (s) => (s - bars[0].t) / 86400, priceToY: (q) => 500 - q, width: 2000, height: 600 })
+    const of = (hex) => strokes.filter(([c]) => String(c).toUpperCase().startsWith(hex)).map(([, w]) => w)
+    expect(of(state.lines[0].color.toUpperCase())).toEqual([1, 1, 1, 3, 1, 1, 1])
+    expect(of(state.polylines[0].line_color.toUpperCase())).toEqual([1, 1, 1])
+    expect(of(state.boxes[0].border_color.toUpperCase())).toEqual([1])
+  })
+})

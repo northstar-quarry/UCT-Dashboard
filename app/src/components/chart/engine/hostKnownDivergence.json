@@ -18,7 +18,7 @@
    "sha256": "d8504953783816d4008864a5ae376302412761ca0ab22561ed84f4be4c0f6404",
    "title": "Multi MA Signals",
    "source": "corpus/committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tables count of tables held: TradingView 1, ours 0",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 14, ours 11",
    "evidence": {
     "diverge": [
      {
@@ -26,14 +26,14 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      },
      {
       "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      }
     ],
     "match": [],
