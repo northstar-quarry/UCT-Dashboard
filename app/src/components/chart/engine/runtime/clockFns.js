@@ -233,6 +233,18 @@ export function instantField(field, ms, zone) {
   return p === null ? NaN : f(p)
 }
 
+/** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with
+ *  `tf` a function's parameter, an auto-chosen higher timeframe): one column each, the same one the timeframe written out answers, and
+ *  the text says which is read. A timeframe that is not here, or that this chart cannot answer, stops the script by name. */
+export const PICKED_TFS = Object.freeze(['', '1', '2', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180', '240', '360', '480',
+  '720', 'D', 'W', 'M', '3M', '6M', '12M'])
+const PICKED_AT = new Map(PICKED_TFS.map((code, i) => [code, i]))
+const PICKED_ALIAS = Object.freeze({ __proto__: null, '1D': 'D', 1440: 'D', '1W': 'W', '1M': 'M', '1H': '60', '4H': '240' })
+export const pickedTfAt = (text) => {
+  const code = String(text).trim().toUpperCase()
+  const i = PICKED_AT.get(PICKED_ALIAS[code] || code)
+  return i === undefined ? -1 : i
+}
 /** ⭐⭐ ENGINE 139 — A SESSION TEXT, READ: `{ spans: [{ start, end, wraps }], days }`, or a sentence saying why it is not one read here.
  *  `days` is the set of Pine's weekdays (1 = Sunday), or null for every day; `weekdays` is what a text without a day list means before
  *  Pine v5. The one grammar for a session known only while the script runs; `pine.js::sessionClockOf` holds the same one as a tree for a
