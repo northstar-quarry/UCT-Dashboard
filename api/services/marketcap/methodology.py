@@ -34,6 +34,15 @@ MCAP_V1-M3.2 (2026-12-22, A SHARE FIELD IS JUDGED BY ITS OWN TIME): build.py onl
 byte-identical to M3.1. The multi-class detector compares a reference version's share-class figure with the counts
 public when that version was pulled, not with the newest count. Under M3.1 any later > 5% change in an issuer's count
 re-read its accepted history as MULTI_CLASS (MNST, FMC, MLM, PSA, RHP, BANR ...), and gates R / HISTORY refused the build.
+
+MCAP_V1-M3.3 (2026-12-23, SHARES FOLLOW A SPLIT THE PRICES WERE RE-BASED FOR; A COMPANY KEEPS ITS OWN HISTORY): build.py and identity.py only;
+every other pinned file is byte-identical to M3.2. (1) splits are taken through the last one the price authority re-based a ticker's rows for, not
+only through its last row (JOB, TOVX, KALA: 30x high over their whole history). (2) a renamed symbol's old rows follow a
+split under the new symbol. Both read `basis_applied` in the price input; without it (the root) they do nothing.
+(3) a Form 25 / 15 after which the predecessor kept reporting is not its end (Navient, 2017), and a buyer that already
+reported for itself is no evidence about the symbol (Supernus / Indivior). (4) a rename is also read from the provider's
+list_dates when its change event is missing or misdated (VRME -> OPNW, MIMI -> AXNX). (5) rows that begin on the record's
+own list_date and stop shortly before a change event stay this company's (EFTY).
 """
 from __future__ import annotations
 
@@ -42,20 +51,20 @@ import os
 
 from .extreme_steps import SEMANTICS_VERSION
 
-METHODOLOGY_VERSION = "MCAP_V1-M3.2"
-METHODOLOGY_PREVIOUS = "MCAP_V1-M3.1"
-METHODOLOGY_COMMIT = "a05f3fa936208ca3a6e60d408909cffbb7f38cc8"            # M3.2 pinned here (M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
+METHODOLOGY_VERSION = "MCAP_V1-M3.3"
+METHODOLOGY_PREVIOUS = "MCAP_V1-M3.2"
+METHODOLOGY_COMMIT = "386eebee3eaa95ccb284123650c8a425e792b405"            # M3.3 pinned here (M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
 EXTREME_STEP_SEMANTICS = SEMANTICS_VERSION
 SAFETY_BOUND_DAYS = 456
 
 METHODOLOGY_FILES = {
-    "build.py": "e787ff1c2ebf332b7c8fcc5644e956a1982ee62abf60a6f378efe169b93225b5",
+    "build.py": "a22abd6be34989be9ce07cb492f7abeed7324db9e40849240f2d352e7c16a0b7",
     "adr.py": "86e2f49155abd4f4ff9120aa33149a592b5751441cb8c2a2b21f2f3573df3bde",
     "classecon.py": "69979a2e7a67737ce6f21e9b48ad1a73eb5812043de5192f0c813fcbc9a09886",
     "cover.py": "35de23bf13fe0311fe65141ef19e5ec37cd65afeed25e54410e51a2edd42b261",
     "engine.py": "c62a28193f24e7855d469926527cb2ad940bfc4e68e3ffbfaf3052b8669fe158",
     "extreme_steps.py": "e2c1a42b4b1b4dd8d1c1a15018e972fb8c322a3a592303a108dadccd3d71bf72",
-    "identity.py": "cf3b193026f2232d9b10ce35bbdea26500b5086ec86d0382b5d888cb25aad687",
+    "identity.py": "2f2aa6e86dc99399a697982aa277f415f4944cd532a11aff54dd8f5288e660b1",
     "reasons.py": "4f78ff04b8e38d3a4b83185968319c09370e8a16fb6e96f7714be3af8650c1dc",
     "state.py": "352e8f5f9dc7e8d859d1279cb3cca483f9275be6e14720027c627504f9efc994",
     "structure.py": "d664a0ce2740478a0fd5e96ad445181e7bfc5147eb08131c220a164797c8fb6b",

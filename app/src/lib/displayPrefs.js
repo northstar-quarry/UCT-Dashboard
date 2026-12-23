@@ -13,9 +13,9 @@
 //
 // ⛔ Candles on the price chart are NOT tokens: they are the member's Chart Settings colours (Chart Settings > Candles),
 //   so this does not repaint them. Settings says so next to the picker.
-// ⛔ Red up / green down (some Asian markets) is deliberately NOT offered: `--loss` is also the app's error colour
-//   (`--color-danger: var(--loss)`), so swapping the pair would paint every error green. It needs the error colour split
-//   from the down colour first.
+// Red up / green down (mainland China, Japan, Korea, Taiwan) is offered because the ERROR colour is its own token
+//   (`--color-danger: var(--error)`, styles/tokens.css): no palette repaints an error, so errors stay red under every
+//   pick. styles/upDownPalettes.test.js proves it in every theme.
 //
 // Pure, no React. `components/a11y/DisplayPrefsHost.jsx` applies it for the signed-in member.
 
@@ -26,6 +26,7 @@ export const UPDOWN_DEFAULT = 'green-red'
 export const UPDOWN_PALETTES = Object.freeze([
   Object.freeze({ id: 'green-red', label: 'Green up, red down', hint: 'The standard colours.' }),
   Object.freeze({ id: 'blue-orange', label: 'Blue up, orange down', hint: 'Easier to tell apart with red-green colour blindness.' }),
+  Object.freeze({ id: 'red-green', label: 'Red up, green down', hint: 'As in China, Japan, Korea and Taiwan. Errors stay red.' }),
 ])
 
 const IDS = new Set(UPDOWN_PALETTES.map((p) => p.id))
