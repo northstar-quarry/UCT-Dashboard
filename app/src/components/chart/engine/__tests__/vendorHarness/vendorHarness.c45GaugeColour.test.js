@@ -62,7 +62,9 @@ describe('C45 · 1 — a variable named `color` is a variable', () => {
     for (const w of ['line', 'label', 'box', 'table', 'float', 'int', 'bool', 'string']) {
       expect(boundName([id(w), eq], 1).value, w).toBe(w)
     }
-    for (const w of ['array', 'matrix', 'map']) expect(boundName([id(w), eq], 1), w).toBeNull()
+    // (small built-ins: `map` and `matrix` are names in published scripts, `smallBuiltins.test.js`)
+    for (const w of ['matrix', 'map']) expect(boundName([id(w), eq], 1).value, w).toBe(w)
+    for (const w of ['array', 'polyline', 'linefill']) expect(boundName([id(w), eq], 1), w).toBeNull()
   })
 
   it('a plot coloured by it builds the document the same script builds with any other name', () => {

@@ -88,12 +88,13 @@ def test_settings_timeframes_are_all_accepted():
 # ── accepted ─────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("key,value", (
-    [("theme", v) for v in ("dark", "oled", "light", "uct:slate", "uct:paper", "uct:mint", "midnight", "dim", "system")]
+    [("theme", v) for v in ("dark", "oled", "light", "auto", "uct:slate", "uct:paper", "uct:mint", "midnight", "dim", "system")]
     + [("default_chart_tf", v) for v in ("5", "30", "60", "D", "W", "1", "M")]
     + [("alert_sound", v) for v in ("on", "off")]
     + [("alert_sound_type", v) for v in auth_router._ALERT_SOUNDS]
-    + [("updown_colors", v) for v in ("green-red", "blue-orange")]
-    + [(k, "") for k in ("theme", "default_chart_tf", "alert_sound", "alert_sound_type", "updown_colors")]   # cleared
+    + [("updown_colors", v) for v in ("green-red", "blue-orange", "red-green")]
+    + [("privacy_mode", v) for v in ("on", "off")]
+    + [(k, "") for k in ("theme", "default_chart_tf", "alert_sound", "alert_sound_type", "updown_colors", "privacy_mode")]   # cleared
 ))
 def test_every_offered_legacy_and_cleared_value_is_accepted_and_stored(client, key, value):
     r = _post(client, key, value)
@@ -109,7 +110,8 @@ def test_every_offered_legacy_and_cleared_value_is_accepted_and_stored(client, k
     ("default_chart_tf", "2"), ("default_chart_tf", "d"), ("default_chart_tf", "daily"),
     ("alert_sound", "yes"), ("alert_sound", "ON"), ("alert_sound", "true"),
     ("alert_sound_type", "airhorn"), ("alert_sound_type", "<script>"),
-    ("updown_colors", "red-green"), ("updown_colors", "Blue-Orange"), ("updown_colors", "purple"),
+    ("updown_colors", "Red-Green"), ("updown_colors", "green-blue"), ("updown_colors", "Blue-Orange"), ("updown_colors", "purple"),
+    ("privacy_mode", "true"), ("privacy_mode", "ON"), ("privacy_mode", "1"),
 ])
 def test_an_unknown_value_is_refused_before_any_write(client, key, value):
     assert _post(client, key, {"theme": "light"}.get(key, "") or "").status_code == 200   # a known start

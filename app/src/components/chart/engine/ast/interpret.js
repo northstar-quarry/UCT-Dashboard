@@ -91,7 +91,7 @@ import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import {
   computeRSI, computeMACD, computeATR, computeADX, computeStochastic,
   computeCCI, computeWilliamsR, computeMFI, computeDonchian, computeIchimoku,
-  computeClock, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
+  computeClock, barOpenInstants, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
   CLOCK_PERIOD_SECONDS, computePeriodCalendar,
   computeSessionRegular, openingRangeRefusal, OPENING_RANGE_BARS_LONGER, OPENING_RANGE_BARS_DO_NOT_DIVIDE,
 } from '../../indicators.js'
@@ -2380,15 +2380,6 @@ function windowMean(series, lo, hi) {
   return exactSum(series, lo, hi) / (hi - lo + 1)
 }
 
-/** The left-to-right mean `ta.dev` and `ta.stdev` centre on, UNCHANGED by SMA-EXACT: neither has a
- *  capture that separates the two sums yet (`ta.stdev`'s one probe misses for both, its own formula
- *  is the open question), so each keeps the number it drew. */
-function windowMeanNaive(series, lo, hi) {
-  let sum = 0
-  for (let i = lo; i <= hi; i++) sum += series[i]
-  return sum / (hi - lo + 1)
-}
-
 function windowExtreme(series, lo, hi, better) {
   let best = series[lo]
   for (let i = lo; i <= hi; i++) {
@@ -2692,9 +2683,11 @@ function barsAgo(src, back, limit) {
  *  plausible CCI that is wrong on every bar, which is precisely the look-alike
  *  failure the PCF refusal table exists to prevent. */
 function windowMeanAbsDev(series, lo, hi) {
-  const avg = windowMeanNaive(series, lo, hi)
+  // ⭐ (2026-12-23) TO THE LAST DIGIT: about the exactly rounded mean, added from the newest bar back
+  // (`hist-check-119` a5, 674 of 674 bars equal; oldest first about the left-to-right mean, 361)
+  const avg = exactSum(series, lo, hi) / (hi - lo + 1)
   let total = 0
-  for (let i = lo; i <= hi; i++) total += Math.abs(series[i] - avg)
+  for (let i = hi; i >= lo; i--) total += Math.abs(series[i] - avg)
   return total / (hi - lo + 1)
 }
 
@@ -2711,13 +2704,22 @@ function windowMeanAbsDev(series, lo, hi) {
  *  column length and the same NaN pad, and shows up only in the number. This
  *  matches `indicators.js::computeBB` (`Math.sqrt(sqSum / period)`), so a
  *  user's `sma(close,20) + 2*stdev(close,20)` draws the same band the native
- *  Bollinger definition draws. The Python lane must use the same divisor. */
+ *  Bollinger definition draws. The Python lane must use the same divisor.
+ *
+ *  ⭐⭐ (2026-12-23) AND TO THE LAST DIGIT IT IS THE MEAN OF THE SQUARES LESS THE SQUARE OF THE MEAN, both sums exactly
+ *  rounded, nothing below 0. MEASURED, NYSE:RDDT 1D: every bar of `ta.stdev(close, 20)`, `(volume, 50)`, a flat series,
+ *  a stepped one and one with holes (`hist-check-119`: 674, 644, 674, 688 and 682 bars) and of a length read per bar
+ *  (`hist-check-118`: 691) is this double. ⚰️ The squared distances added up, the form before, was TradingView's on 4 to
+ *  13 of them: off in the last digits only, and enough to move a gradient's colour by one (`supertrend-volume`). */
 function windowStdev(series, lo, hi) {
-  const avg = windowMeanNaive(series, lo, hi)
-  let sq = 0
-  for (let i = lo; i <= hi; i++) sq += (series[i] - avg) ** 2
-  return Math.sqrt(sq / (hi - lo + 1))
+  const n = hi - lo + 1
+  if (_squares.length < n) _squares = new Float64Array(2 * n)
+  for (let i = 0; i < n; i++) _squares[i] = series[lo + i] * series[lo + i]
+  const avg = exactSum(series, lo, hi) / n
+  const v = exactSum(_squares, 0, n - 1) / n - avg * avg
+  return v < 0 ? 0 : Math.sqrt(v)
 }
+let _squares = new Float64Array(64)
 
 // ⚰️⚰️ `windowRisingMonotone` AND `windowFallingMonotone` LIVED HERE AND ARE GONE
 // (2026-09-08). They were correct about STRICTNESS and wrong about FAMILY.
@@ -2771,34 +2773,37 @@ function windowMedian(series, lo, hi) {
   return (a + b) / 2
 }
 
-/** `ta.percentile_linear_interpolation(source, length, percentage)` — TradingView's
- *  own page: "Calculates percentile using method of linear interpolation between
- *  the two nearest ranks" and "na values in the source series are included in
- *  calculations and will produce an na result" — PROPAGATE, not SKIP, unlike
- *  `sma`/`stdev`/`median` beside it (`ta.correlation`'s own page states the
- *  opposite convention for `sma`/`stdev`, so this is not a copy-paste default).
- *
- *  ⭐⭐ AT `percentage = 50` THIS IS `windowMedian`, BY CONSTRUCTION, NOT BY
- *  COINCIDENCE. The standard rank position is `pos = (n-1) * percentage/100`;
- *  at 50 with even `n`, `pos` lands exactly halfway between the two middle
- *  ranks, so `sorted[lower] + frac*(sorted[upper]-sorted[lower])` is exactly
- *  `(sorted[n/2-1] + sorted[n/2]) / 2` — `windowMedian`'s own even-length
- *  answer, which that function's header cites a real vendor capture for. The
- *  parity test below asserts this rather than assuming it. */
-function windowPercentileLinear(series, lo, hi, percentage) {
+/** The window's values for a percentile, lowest first, or null when one of them is `na`.
+ *  ⛔ TradingView answers over some windows with a hole: `na`s from before the source's first value rank below every number
+ *  and still count (`hist-check-124` h1, h2: numbers from bar 10 on, three `na`s in the window), and a later hole follows no
+ *  rule the reading shows (`hist-check-122` c4). The first needs the listing's own first bar, which a chart that loads part
+ *  of the history cannot know from here, so both stay `na`. */
+function percentileWindow(series, lo, hi) {
   const vals = []
   for (let i = lo; i <= hi; i++) {
-    const v = series[i]
-    if (Number.isNaN(v)) return NaN
-    vals.push(v)
+    if (Number.isNaN(series[i])) return null
+    vals.push(series[i])
   }
-  vals.sort((a, b) => a - b)
+  return vals.sort((a, b) => a - b)
+}
+
+/** `ta.percentile_linear_interpolation(source, length, percentage)`.
+ *
+ *  ⭐⭐⭐ (2026-12-23) THE RANK IS `length * percentage / 100 - 0.5`, held between the lowest and the highest value.
+ *  MEASURED in Pine v4, v5 and v6 (`hist-check-121`, `-122`, `-123`; NYSE:RDDT 1D), every bar, at 0, 1, 30, 37, 50, 99 and 100
+ *  percent over lengths 1, 7, 8, 10 and 20. ⚰️ It was `(length - 1) * percentage / 100`, the textbook's other definition: the
+ *  same number at 50 percent, which is where it had been checked, and up to 3% away everywhere else.
+ *  ⭐ AT 50 IT IS `windowMedian`: with an even length the rank lands halfway between the two middle values. */
+function windowPercentileLinear(series, lo, hi, percentage) {
+  const vals = percentileWindow(series, lo, hi)
+  if (!vals) return NaN
   const n = vals.length
-  const pos = ((n - 1) * percentage) / 100
+  const pos = (n * percentage) / 100 - 0.5
+  if (!(pos > 0)) return Number.isNaN(pos) ? NaN : vals[0]
+  if (pos >= n - 1) return vals[n - 1]
   const lower = Math.floor(pos)
-  const upper = Math.ceil(pos)
-  if (lower === upper) return vals[lower]
-  return vals[lower] + (pos - lower) * (vals[upper] - vals[lower])
+  const part = pos - lower
+  return part === 0 ? vals[lower] : vals[lower] * (1 - part) + vals[lower + 1] * part
 }
 
 /** ⭐ PHASE 1 (2026-10-30) — `ta.percentile_nearest_rank(source, length,
@@ -2807,18 +2812,11 @@ function windowPercentileLinear(series, lo, hi, percentage) {
  *  that the 100th percentile is the largest value. The ordinal rank is
  *  `ceil(percentage / 100 × n)`, clamped into `1..n` (so the 0th percentile is
  *  the smallest — the boundary the linear sibling measured for itself).
- *  ⚠️ `na` PROPAGATES, the convention TradingView publishes for the LINEAR
- *  sibling. UNCONFIRMED UNTIL CAPTURED: this function's own `na` rule is not
- *  published, and a window holding an `na` may be skipped there. Python twin:
+ *  `na`: `percentileWindow`. Python twin:
  *  `ast_interpret._window_percentile_nearest`. */
 function windowPercentileNearest(series, lo, hi, percentage) {
-  const vals = []
-  for (let i = lo; i <= hi; i++) {
-    const v = series[i]
-    if (Number.isNaN(v)) return NaN
-    vals.push(v)
-  }
-  vals.sort((a, b) => a - b)
+  const vals = percentileWindow(series, lo, hi)
+  if (!vals) return NaN
   const n = vals.length
   const rank = Math.min(n, Math.max(1, Math.ceil((percentage / 100) * n)))
   return vals[rank - 1]
@@ -2926,13 +2924,14 @@ function almaCol(series, n, offset, sigma) {
         norm += w
         weights[k] = w
       }
+      // ⭐ (2026-12-23) each weight is made a share of the whole first: `hist-check-121` a6 and `-122` b8, b9, every bar
+      for (let k = 0; k <= n - 1; k++) weights[k] /= norm
       cacheOff = off
       cacheSig = sg
     }
     let sum = 0
     for (let k = 0; k <= n - 1; k++) sum += series[i - (n - 1 - k)] * weights[k]
-    const v = sum / norm
-    if (Number.isFinite(v)) out[i] = v
+    if (Number.isFinite(sum)) out[i] = sum
   }
   return out
 }
@@ -2993,9 +2992,9 @@ function percentrankAt(series, i, length, le = (a, b) => a <= b) {
  *  per symbol; handing this function an object per call would put the collector
  *  in the bar loop, which is the cost Phase 1 measured and rejected.
  */
-const SMOOTH_CELLS = 3            // [prev, count, sum]
+const SMOOTH_CELLS = 4            // [prev, count, sum, what the sum's rounding left out]
 
-function smoothInit(st, o) { st[o] = NaN; st[o + 1] = 0; st[o + 2] = 0 }
+function smoothInit(st, o) { st[o] = NaN; st[o + 1] = 0; st[o + 2] = 0; st[o + 3] = 0 }
 
 /** ⭐⭐ RMA-SEED (engine 92) — THE ONE SEED RULE OF EVERY WILDER SMOOTHER A PINE DOCUMENT IS SERVED:
  *  `ta.rma`'s first value is the EXACTLY ROUNDED sum of its first `n` values, divided by `n` (`exactSum`).
@@ -3014,8 +3013,7 @@ export const rmaSeedMean = (values, lo, n) => exactSum(values, lo, lo + n - 1) /
 const rmaSeedCells = (n) => (Number.isInteger(n) && n > 0 ? n : 0)
 
 /** One bar of a smoother. Returns the value to emit (NaN while warming). `exactSeed` keeps the first `n`
- *  values after the three scalars and seeds with `rmaSeedMean` (RMA-SEED); without it the seed is the
- *  running sum in cell 2 (`ema`, unmeasured, unchanged). */
+ *  values after the four scalars and seeds with `rmaSeedMean` (RMA-SEED); without it the sum carries its own remainder. */
 const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o, v, n, k) {
   if (!Number.isFinite(v)) {
     // ⭐⭐⭐ HOLD. VENDOR-PINNED 2026-09-08, AND WE USED TO RESET HERE.
@@ -3045,14 +3043,18 @@ const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o
   }
   if (Number.isNaN(st[o])) {
     const seen = st[o + 1]
-    if (!exactSeed) st[o + 2] += v
-    else if (seen < rmaSeedCells(n)) st[o + SMOOTH_CELLS + seen] = v
+    if (!exactSeed) {
+      const sum = st[o + 2] + v
+      st[o + 3] += Math.abs(st[o + 2]) >= Math.abs(v) ? (st[o + 2] - sum) + v : (v - sum) + st[o + 2]
+      st[o + 2] = sum
+    } else if (seen < rmaSeedCells(n)) st[o + SMOOTH_CELLS + seen] = v
     st[o + 1] = seen + 1
     if (seen + 1 === n) {
-      st[o] = exactSeed ? rmaSeedMean(st, o + SMOOTH_CELLS, n) : st[o + 2] / n
+      st[o] = exactSeed ? rmaSeedMean(st, o + SMOOTH_CELLS, n) : (st[o + 2] + st[o + 3]) / n
       // ⭐ the seed values are spent: cleared, so the state after the seed is the recurrence's alone (two runs
       // whose `prev` agree hold the same state, which the warm-up curtain's early stop reads, `warmupProbe.js`)
       if (exactSeed) st.fill(0, o + SMOOTH_CELLS, o + SMOOTH_CELLS + n)
+      else st[o + 3] = 0
       return st[o]
     }
     return NaN
@@ -3060,9 +3062,12 @@ const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o
   st[o] = recur(st[o], v, n, k)
   return st[o]
 }
-/** The exponential step (`ema`, alpha `2 / (n + 1)`). ⚠️ Its last bit is NOT measured against
- *  TradingView (tracked: "ta.ema / ta.rsi last-bit agreement: untested"). */
-const smoothStep = smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)
+/** The exponential step (`ema`, alpha `2 / (n + 1)`). ⭐⭐ (2026-12-23) TO THE LAST BIT: the last value plus alpha times
+ *  the step away from it. `hist-check-121` (NYSE:RDDT 1D): `ta.ema(close, 20)` on 674 of 674 bars, `ta.macd`, `ta.tsi`,
+ *  `ta.kc` with it, whose seeds (12, 26, 9, 20 bars) are the exactly rounded sum `ta.rma` starts from; here the sum
+ *  and its remainder, so an average holds four numbers whatever its length.
+ *  ⚰️ `prev * (1 - k) + v * k` was TradingView's on 231. */
+const smoothStep = smoothStepOf((prev, v, n, k) => prev + k * (v - prev))
 /** ⭐⭐ LANDING TRAIN 1 — `ta.rma`, IN TRADINGVIEW'S OWN ARITHMETIC: `(prev * (n - 1) + src) / n`.
  *  The same seed, hold and NaN prefix as `smoothStep`; only the recurrence's order of operations.
  *  WITNESSED BIT FOR BIT (float64 patterns, not a tolerance) on 4,063 of 4,063 TradingView values:
@@ -3077,7 +3082,7 @@ const smoothStep = smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)
  *  ⭐⭐ RMA-SEED (engine 92): its SEED is `rmaSeedMean` (the exactly rounded sum of the first `n`
  *  values / `n`), not the running sum `smoothStep` keeps, so it holds those `n` values (`RMA_CELLS`). */
 const rmaStep = smoothStepOf((prev, v, n) => (prev * (n - 1) + v) / n, true)
-/** `rmaStep`'s cells: the three scalars, then the seed values. `bars` (the column driver's series length)
+/** `rmaStep`'s cells: the four scalars, then the seed values. `bars` (the column driver's series length)
  *  caps the seed store where the length is longer than the series, which then never seeds anyway; the
  *  runtime VM passes the length alone, as it does for every member whose cells grow with it. */
 const RMA_CELLS = (n, bars = Infinity) => SMOOTH_CELLS + Math.min(rmaSeedCells(n), bars)
@@ -3296,7 +3301,7 @@ const CROSS_UNDER_FIRED = (an, bn, ap, bp) => an < bn && ap >= bp
  *  the side it had come from. TradingView fires only when the SIDE changes, a tie keeping the last one (our probe
  *  `vw-cross-whole`, v4 / v5 / v6, RDDT and SPY daily, 0 misses). `crossAnyStep` is the one rule: the column below drives it,
  *  the runtime VM steps it (`CARRIED2.crossAny`), and the Python twin is `ast_interpret._crossing_any`.
- *  The na shape is the directional pair's: `na` on a bar whose pair, or the pair before it, is not known. */
+ *  The na shape is the directional step's (`crossStep`): `na` until a pair is known and on the bar that first knows one. */
 
 function crossingAny(a, b) {
   const st = new Float64Array(CROSS_ANY_CELLS())
@@ -3306,6 +3311,15 @@ function crossingAny(a, b) {
   return out
 }
 
+/** Pine's `ta.crossover` / `ta.crossunder` as a column: the runtime VM's own step (`crossStep`), bar by bar. */
+function crossingHeld(a, b, step) {
+  const st = Float64Array.of(NaN, NaN)
+  const out = nan(a.length)
+  for (let i = 0; i < a.length; i += 1) out[i] = step(st, 0, a[i], b[i])
+  return out
+}
+
+/** The formula language's own crossing: this bar's pair against the bar before's. (Pine's is `crossingHeld`.) */
 function crossing(a, b, fired) {
   const out = nan(a.length)
   for (let i = 1; i < a.length; i++) {
@@ -3471,8 +3485,11 @@ const POINTWISE = Object.freeze({
   // ⭐⭐ THE TWO THAT DO NOT PROPAGATE, AND THEY ARE THE ONLY TWO. `na` INSPECTS
   // not-computable and `nz` REPLACES it — see `_functions_na` for why a table
   // built entirely around NaN meaning "we do not know" declares them anyway.
-  na: (x) => (Number.isNaN(x) ? 1 : 0),
-  nz: (x, y) => (Number.isNaN(x) ? y : x),
+  // ⭐ (2026-12-23) AN INFINITE VALUE IS `na` TO BOTH. MEASURED (`hist-check-113` v5, `hist-check-114` v6): with
+  // `up = close / 0`, `up > 100` is true and `1 / up` is 0, while `na(up)` is true and `nz(up, 5)` is 5; so is
+  // `nz(1 / 0)`, an overflow and `math.log(0)`. A column never held one (`toColumn`); a value inside a function did.
+  na: (x) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? 1 : 0),
+  nz: (x, y) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? y : x),
   // ⭐ ENGINE 56 (A3) — the marker is its value on every bar; WHICH bars a member is not
   // shown is `boolNaMask`'s, over the whole tree (see `boolNaWithheld` in the table).
   boolNaWithheld: (x, _flag) => x,
@@ -4165,31 +4182,36 @@ const CROSS_CELLS = () => 2
 
 function crossInit(st, off) { st[off] = NaN; st[off + 1] = NaN }
 
-/** ⛔ THE PAIR IS STORED AFTER IT IS READ, and both halves are stored every bar
- *  whether or not the answer is computable — a NaN input is still this bar's
- *  value, and skipping the store would compare against a stale pair two bars
- *  back and report a crossing that never happened. */
-const crossStep = (fired) => (st, off, a, b) => {
+/** ⭐⭐⭐ (2026-12-23) TRADINGVIEW'S CROSSING COMPARES WITH THE LAST PAIR IT KNEW, however many bars back: a bar where either side is
+ *  `na` answers false and is not remembered. MEASURED in Pine v4, v5 and v6 (`hist-check-996` to `-998`, NYSE:RDDT 1D: 24 columns
+ *  each, every bar, ties and gaps of one to four bars). ⚰️ We kept the pair of the bar before whatever it was, so the crossing
+ *  after a gap was lost: up to 48 of 693 bars, and a bar in the gap read `na`, so `== false` was false there. Until the first
+ *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say.
+ *  ⭐ (engine 144) `listed` says the run starts at the listing, where the first pair ever known is no crossing (`false`, not `na`), and
+ *  what a bar with a side missing holds: 1 `false` (Pine 6, and every reader that tests it), 2 `na` (v4 / v5: `hist-check-131`,
+ *  `-207`, `-214`: `na()` is true there, `== false` is not, it prints `NaN`). */
+const crossStep = (fired) => (st, off, a, b, listed = 0) => {
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && Number.isNaN(st[off])) ? NaN : 0
   const ap = st[off]
   const bp = st[off + 1]
   st[off] = a
   st[off + 1] = b
-  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  if (Number.isNaN(ap)) return listed ? 0 : NaN
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
 /** `ta.cross`, a bar at a time: the directional pair's state and, third, the side last held (1 above, -1 below, 0 none yet). */
 const CROSS_ANY_CELLS = () => 3
 function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
-function crossAnyStep(st, off, a, b) {
-  const ap = st[off]
-  const bp = st[off + 1]
+function crossAnyStep(st, off, a, b, listed = 0) {   // (`listed`: `crossStep`)
+  const first = Number.isNaN(st[off])
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && first) ? NaN : 0
   const held = st[off + 2]
   st[off] = a
   st[off + 1] = b
   const side = a > b ? 1 : a < b ? -1 : 0
   if (side !== 0) st[off + 2] = side
-  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  if (first) return listed ? 0 : NaN
   return side !== 0 && held === -side ? 1 : 0
 }
 
@@ -4420,8 +4442,9 @@ function pineMfiPoints(bars, n) {
     prevTp = tp
   }
   for (let i = n - 1; i < len; i++) {
-    let pmf = 0, nmf = 0
-    for (let j = i - n + 1; j <= i; j++) { pmf += up[j]; nmf += down[j] }
+    // both sums exactly rounded, as every `math.sum` there is (`hist-check-121` b2)
+    const pmf = exactSum(up, i - n + 1, i)
+    const nmf = exactSum(down, i - n + 1, i)
     out[i] = { value: nmf === 0 ? 100 : 100 - 100 / (1 + pmf / nmf) }
   }
   return out
@@ -4507,7 +4530,8 @@ export const FN = Object.freeze({
     for (let i = 0; i < series.length; i++) {
       const s = sd[i], a = avg[i]
       if (Number.isNaN(s) || Number.isNaN(a) || a === 0) continue
-      out[i] = ((2 * mult * s) / a) * 100
+      // (the two bands made first, to the last digit: `hist-check-119` a8, every bar)
+      out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
     }
     return out
   },
@@ -4764,6 +4788,7 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 /** ⭐ RMA-SEED — Pine's `ta.rsi` seeds its two averages as `ta.rma` does (`rmaSeedMean`); `FN.rsi`, the
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
+const FALSE_AT_LISTING = new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])
 export const FN_PINE = Object.freeze({
   rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
   rising: carriedFn('rising', CARRIED_PINE),
@@ -4776,6 +4801,14 @@ export const FN_PINE = Object.freeze({
   adx: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).adx),
   plusDI: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).plusDI),
   minusDI: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).minusDI),
+  // ⭐ (2026-12-23) `ta.macd`'s line is one `ta.ema` less the other, to the last digit, whichever length is the longer
+  // (`hist-check-121` c8, c9, d1: every bar). The chart's own MACD keeps `computeMACD`.
+  crossOver: (a, b) => crossingHeld(a, b, CARRIED2.crossOver.step),
+  crossUnder: (a, b) => crossingHeld(a, b, CARRIED2.crossUnder.step),
+  macd: (s, fast, slow) => {
+    const [a, b] = [FN.ema(s, fast), FN.ema(s, slow)]
+    return a.map((v, i) => v - b[i])
+  },
 })
 
 /** One line of the Ichimoku family, with `_functions_domain`'s guard in front.
@@ -5660,7 +5693,8 @@ function windowLiteral(node, index) {
   // ⚠️ NOT CAPPED AT 100 HERE. Above-100 behaviour is unmeasured, and refusing
   // it would be a guess wearing a guard; the manifest declares no upper bound
   // either, so this stays a floor.
-  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage'])
+  // (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage', 'leftPeriod', 'rightPeriod'])
   const min = ZERO_IS_IN_DOMAIN.has(role) ? 0 : 1
   if (!arg || arg.type !== 'num' || typeof arg.value !== 'number'
       || !Number.isInteger(arg.value) || arg.value < min) {
@@ -7010,6 +7044,38 @@ export function dayAnchorNode(ms) {
   const secs = ccOp('+', [ccLeaf('dayopentime'), ccNum(SESSION_OPEN_SECONDS)])
   return ms ? ccOp('*', [secs, ccNum(1000)]) : secs
 }
+/** ⭐⭐ ENGINE 139 — the open, in seconds, of the `minutes`-long bar each bar sits in: such bars are counted from the open of the day's
+ *  session (`hist-check-51`, `-57`), which is the anchor above. Written over the anchor, so the chart-clock mask serves it and withholds
+ *  it, and the evaluator reads 04:00 on an extended-hours chart, exactly as for `time("D")`. */
+export const minuteBarOpenNode = (minutes) => dayClockGateNode(minuteBarOpen(minutes))
+function minuteBarOpen(minutes) {
+  const length = () => ccNum(minutes * 60)
+  return ccOp('+', [dayAnchorNode(false), ccOp('*', [
+    ccCall('floor', [ccOp('/', [ccOp('-', [ccLeaf('time'), dayAnchorNode(false)]), length()])]), length()])])
+}
+/** ⭐⭐ ENGINE 139 — the end of that bar, cut short by the end of the day's session: the exchange's own close on a regular-hours chart and
+ *  20:00 on an extended-hours one, 17:00 on a half day (`hist-check-57` b7, 1,272 bars, Friday 27 November 2026 among them). A chart of
+ *  whole days answers its own bar's close (`hist-check-51` b9, b10, RDDT 1D). `dayclosetime` is blank outside regular hours, so on an
+ *  extended chart the half days are the exchange's three: the Friday after Thanksgiving, 24 December and 3 July. */
+export function minuteBarCloseNode(minutes, ms) {
+  const end = ccOp('?:', [ccOp('<', [ccLeaf('periodseconds'), ccNum(CLOCK_PERIOD_SECONDS.D)]),
+    ccCall('min', [ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)]), dayClose()]), ccLeaf('timeclose')])
+  return dayClockGateNode(ms ? ccOp('*', [end, ccNum(1000)]) : end)
+}
+/** ⭐ ENGINE 139 — is this bar's day one on which the exchange closes at 13:00: the Friday after Thanksgiving, 24 December, 3 July. */
+export function halfDayNode() {
+  const on = (month, day) => ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(month)]), ccOp('==', [ccLeaf('dayofmonth'), ccNum(day)])])
+  const blackFriday = ccOp('&&', [ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(11)]), ccOp('==', [ccLeaf('dayofweek'), ccNum(6)])]),
+    ccOp('&&', [ccOp('>=', [ccLeaf('dayofmonth'), ccNum(23)]), ccOp('<=', [ccLeaf('dayofmonth'), ccNum(29)])])])
+  return ccOp('||', [blackFriday, ccOp('||', [on(12, 24), on(7, 3)])])
+}
+/** ⭐ ENGINE 139 — `time_close("D")`: that close of the day (`hist-check-72` t12: 20:00 on an extended-hours chart, on every bar of 1,322). */
+export const dayCloseNode = (ms) => dayClockGateNode(ms ? ccOp('*', [dayClose(), ccNum(1000)]) : dayClose())
+function dayClose() {
+  const extended = ccOp('<', [ccOp('-', [dayAnchorNode(false), ccLeaf('dayopentime')]), ccNum(SESSION_OPEN_SECONDS)])
+  const halfDay = halfDayNode()
+  return ccOp('?:', [extended, ccOp('+', [dayAnchorNode(false), ccOp('?:', [halfDay, ccNum(46800), ccNum(57600)])]), ccLeaf('dayclosetime')])
+}
 const DAY_ANCHOR_SHAPES = [true, false].map((ms) => dayAnchorNode(ms))
 /** Is this node the `time("D")` anchor tree above — node for node? */
 export function isDayAnchor(node) {
@@ -7038,6 +7104,21 @@ const SESSION_DAY_GATE_COND = ccOp('==', [ccNum(CLOCK_PERIOD_SECONDS.D), ccLeaf(
 export function isSessionDayGate(node) {
   return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
     && matchesShape(node.args[0], SESSION_DAY_GATE_COND) && matchesShape(node.args[2], ccNa())
+}
+
+/** ⭐⭐ ENGINE 139 — A CLOCK READING THAT HOLDS WHEREVER THE DAY'S SESSION DOES: `dayopentime == dayopentime ? child : na`, the child as
+ *  written wherever a bar has a day. What the shape carries is WHERE it is served: every chart that serves `time("D")` (`DAY_SERVED_KINDS`),
+ *  withheld by name on one that trades around the clock (TradingView reads the exchange's zone there, and this engine New York) and on an
+ *  OVERNIGHT bar of an extended-hours chart, which carries the value of the last bar TradingView holds, so a read one bar back is exact.
+ *  `pine.js` puts `time(<minutes or a day>, <session>)`, the bars of a number of minutes and the day's close behind it. */
+export function dayClockGateNode(child) {
+  return ccOp('?:', [ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')]), child, ccNa()])
+}
+const DAY_CLOCK_GATE_COND = ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')])
+/** Is this node the gate above (any child)? */
+export function isDayClockGate(node) {
+  return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
+    && matchesShape(node.args[0], DAY_CLOCK_GATE_COND) && matchesShape(node.args[2], ccNa())
 }
 
 /** ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — `time("D", session)` FOR A WINDOW OF ONE DAY IN THE EXCHANGE'S ZONE:
@@ -7168,6 +7249,7 @@ function dayRegimeServes(kind, opts) {
  *  Anything else is withheld by name (`time-session:day-on-other-chart`). Unlike the anchor this asks no Pine
  *  evaluation: the value read through the gate is the gated tree's own, the same formula whoever evaluates it. */
 function sessionDayGateServed(gate, kind) {
+  if (isDayClockGate(gate)) return DAY_SERVED_KINDS.includes(kind)
   const w = sessionDayWindowOf(gate)
   if (!w) return false
   if (kind === 'extended') return w.start * 60 >= EXTENDED_OPEN_SECONDS && w.start * 60 < EXTENDED_CLOSE_SECONDS
@@ -7367,9 +7449,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'chart there is no answer to copy: what this indicator draws from `time("D")` is withheld on them (and, for a '
     + 'value read further back, on the bars that read them), and every other bar draws. What would settle it: '
     + 'nothing to capture; TradingView shows no such bar.',
-  [DAY_NO_TIMEFRAME]: () => '`time("D")` and `time("D", session)` are read on a chart: the open of the '
+  [DAY_NO_TIMEFRAME]: () => '`time("D")`, a session window and the time of day (`time`, `hour`) are read on a chart: the open of the '
     + 'session a bar is in, and whether the bar falls in a window of that day. These bars state no timeframe '
-    + '(an alert or a scan reading a saved indicator), so neither has an answer here, and everything this '
+    + '(an alert or a scan reading a saved indicator), so none has an answer here, and everything this '
     + 'indicator draws from them is withheld rather than read as `na`. On a chart it draws. What would settle '
     + 'it: nothing to capture; the bars need their timeframe.',
   [DAY_SESSION_OTHER_CHART]: (tf) => '`time("D", session)` is the start of the window on the bar\'s day, measured '
@@ -7406,7 +7488,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + `timeframe is ${tfSpelled(tf)}, so everything this indicator draws from them is withheld on this chart `
     + 'rather than assumed. What would settle it here: the `vw-time-tf` probe measured on this timeframe.',
   'time-clock:unreadable': () => `${ANCHOR_SPELLED}, ${CLOSE_SPELLED}, \`time(timeframe.period)\` and `
-    + '`time("60")` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
+    + '`time("60")`, a session window and `hour` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
     + '(they are keyed by a date number, not a date, or reach back before 1883), so the day of the week a bar '
     + 'falls on — and whether the symbol trades weekends — cannot be told, and everything this indicator draws '
     + 'from them is withheld. What would settle it: nothing to capture — the bars\' own keys.',
@@ -7681,6 +7763,13 @@ export const SESSION_CLOCK_LEAVES = Object.freeze(['time', 'hour', 'minute', 'ti
  *  under `tf` / `tf_live` / `sym` — and the base periods of its gated requests
  *  (`requestBaseOf`), which are walked THROUGH: the request's own tree may read a
  *  clock of its own. */
+/** Days between two times, `(time - time[1]) / 86400`: the `time` in it is a DATE. A formula made for daily rows reads it
+ *  and falls back by itself where a bar holds none (`post_earnings_adr_recipe.json`); every other clock read asks the
+ *  time of day (`scan.ofDay`). So does a guard that asks whether the bar holds a time at all, `na(time)`, `na(time[1])`. */
+const countsDays = (node) => (node.type === 'op' && node.name === '/' && !!node.args && !!node.args[1] && node.args[1].value === 86400)
+  || (node.type === 'call' && node.name === 'na' && isPlainTime(node.args && node.args[0]))
+const isPlainTime = (n) => !!n && (n.type === 'series' ? n.name === 'time' : n.type === 'offset' && isPlainTime(n.args && n.args[0]))
+
 function scanChartClock(tree) {
   const anchors = []
   const closes = []
@@ -7688,17 +7777,20 @@ function scanChartClock(tree) {
   const sixties = []
   const folds = []
   const leaves = []
+  let ofDay = false
   const ranges = []
   // ⭐ U-BUILTIN T-D — the `time("D")` anchor and the `time("D", session)` gate
   const days = []
   const dayGates = []
   let nested = false
-  const stack = [[tree, false]]
+  const stack = [[tree, false, false]]
   const seen = new Set()
+  const seenAsDate = new Set()   // (one node object can stand in both places)
   while (stack.length) {
-    const [node, under] = stack.pop()
-    if (!node || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
+    const [node, under, date] = stack.pop()
+    const met = date ? seenAsDate : seen
+    if (!node || typeof node !== 'object' || met.has(node)) continue
+    met.add(node)
     if (isDayAnchor(node)) {
       if (under) nested = true
       days.push(node)
@@ -7709,9 +7801,11 @@ function scanChartClock(tree) {
       dayGates.push(node)
       continue
     }
+    if (isDayClockGate(node)) dayGates.push(node)   // (read on: its child holds the anchor and the clock leaves)
     // a time-of-day leaf (`SESSION_CLOCK_LEAVES`) — read, never descended into
     if (node.type === 'series' && SESSION_CLOCK_LEAVES.includes(node.name)) {
       leaves.push(node)
+      if (!date || node.name !== 'time') ofDay = true
       continue
     }
     if (isPeriodAnchor(node)) {
@@ -7744,9 +7838,10 @@ function scanChartClock(tree) {
     // C41: an `ltf` child runs on the symbol's INTRADAY series, another clock, so a
     // chart-clock node under one is nested exactly as it is under a request.
     const into = under || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === LTF
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
+    const asDate = date || countsDays(node)
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, asDate])
   }
-  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates }
+  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates, ofDay }
 }
 
 /** One clock leaf (or small clock tree) over the chart's own bars, as a column. */
@@ -7854,7 +7949,11 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // ⭐ 2026-11-17 — an opening range is asked about on a chart that STATES its timeframe. An
   // unstated one is the server's daily consumers: the reader itself answers nothing there.
   const ranged = scan.ranges.length > 0 && typeof tf === 'string' && tf !== ''
-  if (!clocked && !scan.folds.length && !dayLeaves && !ranged) return null
+  // ⭐ ENGINE 139 — bars that hold no time of day (a date number; a date and no timeframe stated, as a saved pane's alert
+  // reads them) leave `time` and `hour` blank, and `na(time(timeframe.period, "0930-1600"))` read a confident "outside" on
+  // every bar: said by name. One bar settles it (`barOpenInstants`, the clock's own rule: the key's kind is the same on every bar).
+  const noClock = scan.ofDay && Array.isArray(bars) && bars.length > 0 && barOpenInstants(bars.slice(0, 1), tf) === null
+  if (!clocked && !scan.folds.length && !dayLeaves && !ranged && !noClock) return null
   const why = []
   const add = (code) => { if (!why.includes(code)) why.push(code) }
   if (ranged) {
@@ -7867,6 +7966,7 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // another timeframe: those are not the bars it asked for (`requestBaseNode`). An
   // unstated timeframe is the server's daily consumers, and is served as it always was.
   if (typeof tf === 'string' && tf && scan.folds.some((base) => base !== tf)) add('request:other-timeframe')
+  if (noClock) add(typeof tf === 'string' && tf !== '' ? 'time-clock:unreadable' : DAY_NO_TIMEFRAME)
   if (!clocked) {
     // a tree reading only plain clock leaves: withheld on an FX-shaped daily chart,
     // and nothing else changes for it (it reported no regime before, and still does)
@@ -7913,8 +8013,8 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   if (day && day.kind === 'around-the-clock') add(DAY_EXCHANGE_ZONE)
   else if (day) {
     if (scan.days.length && !dayRegimeServes(day.kind, opts)) add(DAY_OFF_SESSION)
-    if (scan.dayGates.length && tf !== 'D' && !scan.dayGates.every((g) => sessionDayGateServed(g, day.kind))) {
-      add(DAY_SESSION_OTHER_CHART)
+    if (scan.dayGates.length && tf !== 'D') {
+      for (const g of scan.dayGates) if (!sessionDayGateServed(g, day.kind)) add(isDayClockGate(g) ? DAY_OFF_SESSION : DAY_SESSION_OTHER_CHART)
     }
   }
   nameChartClock(opts, why, tf)
@@ -8289,23 +8389,49 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
   // ⭐⭐ (A) audit — each code's own bars, for the per-bar channel (`sinkPerBar`)
   const byCode = new Map()
   const rootReach = maxLookback(tree)
-  for (const { t, nested, unbounded } of found) {
-    if (nested || readsRecurrenceBinding(t.node)) return whole()
+  if (found.some(({ t, nested }) => nested || readsRecurrenceBinding(t.node))) return whole()
+  // each test's uncertain bars, worked out once
+  const doubts = new Map()
+  const doubtOf = (t) => {
+    if (!doubts.has(t.node)) {
+      const cmp = t.node.type === 'series' ? FIRST_BAR_TEST : t.node
+      // ⛔ No `try`: a gap this pass cannot compute refuses the tree, by its own
+      // guard — it is the comparison's two sides, which the tree's own run computed.
+      const gap = toColumn(interpretOnce({ type: 'op', name: '-', args: [cmp.args[0], cmp.args[1]] },
+        bars, inputs, budget, scalars,
+        { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }), n)
+      const doubt = new Float64Array(n)
+      for (let i = 0; i < n; i++) doubt[i] = thresholdUnknown(cmp.name, t.sign, gap[i]) ? 1 : 0
+      doubts.set(t.node, doubt)
+    }
+    return doubts.get(t.node)
+  }
+  let walked = null
+  const carried = () => {
+    if (walked === null) {
+      walked = witnessMask(tree, bars, inputs, budget, scalars, { ...opts, chartClockSink: undefined, withheldBarsSink: undefined },
+        (x) => wanted.has(x), (x) => doubtOf(wanted.get(x)), 'bar-index:early-bars') || new Float64Array(n)
+    }
+    return walked
+  }
+  for (const { t, unbounded } of found) {
     // ⭐ 2026-11-09 — `isfirst` is the threshold `bar_index < 1` (`FIRST_BAR_TEST`)
     const first = t.node.type === 'series'
-    const cmp = first ? FIRST_BAR_TEST : t.node
-    // ⛔ No `try`: a gap this pass cannot compute refuses the tree, by its own
-    // guard — it is the comparison's two sides, which the tree's own run computed.
-    const gap = toColumn(interpretOnce({ type: 'op', name: '-', args: [cmp.args[0], cmp.args[1]] },
-      bars, inputs, budget, scalars,
-      { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }), n)
     const reach = Math.max(0, rootReach - maxLookback(t.node))
     const code = first ? 'bar-index:first-bar'
       : readsRunningTotal(t.node) ? 'running-total:early-bars' : 'bar-index:early-bars'
+    // ⭐⭐ (engine 140) UNDER A CALL WITH A MEMORY THE DOUBT ENDS WHERE THE MEMORY DOES. `ta.valuewhen(bar_index > 1, x, 99)` reads the 100th
+    // newest bar where the test holds; once 100 bars that are certain to hold follow the last uncertain one, no bar before
+    // them is read, whatever TradingView's longer history says; `ta.barssince` starts again at a certain true. Carried forever, the length of a 100-slot list
+    // (`artemis-oscillator-pro`'s "100 bars") was withheld on every bar though the last 998 are certain. The rule is
+    // `witnessMask`'s own, asked with every such test of the tree as an uncertain place; a bar is withheld where BOTH rules withhold it
+    // (each is a bound from above). Rail: `barIndexShift.test.js`; Python twin: `ast_interpret.bar_index_mask`.
+    const doubt = doubtOf(t)
+    const reached = unbounded ? carried() : null
     let last = -Infinity
     for (let i = 0; i < n; i++) {
-      if (thresholdUnknown(cmp.name, t.sign, gap[i])) last = unbounded && last !== -Infinity ? last : i
-      if (last !== -Infinity && (unbounded || i - last <= reach)) {
+      if (doubt[i]) last = unbounded && last !== -Infinity ? last : i
+      if (last !== -Infinity && (unbounded || i - last <= reach) && (reached === null || reached[i])) {
         mask[i] = 1; any = true; codes.add(code)
         if (!byCode.has(code)) byCode.set(code, new Float64Array(n))
         byCode.get(code)[i] = 1
@@ -9923,10 +10049,13 @@ function witnessMask(tree, bars, inputs, budget, scalars, opts, isSite, flagged,
     }
     // ⭐ (2026-12-12) `ta.cross` KEEPS THE SIDE IT LAST HELD THROUGH A TIE, so on a chart that opens on a tie the first bar
     // to leave it may cross or not: the side before the chart decides, and no bar here holds it
-    if (node.name === 'crossAny') {
+    // ⭐ (2026-12-23) and every crossing keeps the last pair it knew over missing bars, so where the chart opens on missing
+    // ones the first pair known is held against one no bar here holds
+    if (node.name === 'crossAny' || node.name === 'crossOver' || node.name === 'crossUnder') {
       const [a, b] = node.args.map((x) => (x && x.type === 'num' ? { at: () => x.value } : ((c) => ({ at: (i) => c[i] }))(colOf(x))))
       let j = f
-      while (j < n && !(a.at(j) > b.at(j)) && !(a.at(j) < b.at(j))) j++
+      const ties = node.name !== 'crossAny'
+      while (j < n && !(a.at(j) > b.at(j)) && !(a.at(j) < b.at(j)) && !(ties && a.at(j) === b.at(j))) j++
       if (j > f && j < n) { if (!out) out = new Float64Array(n); out[j] = 1 }
     }
     return out
@@ -11628,7 +11757,13 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (own(FN_BAR_PRICE_NEWEST, n.name) && isBarPriceTree(n.args[0])) return FN_BAR_PRICE_NEWEST[n.name](...args)
         // ⭐⭐ engine 78 (#1858) — a PINE document's built-ins whose inside compares with TradingView's
         // epsilon (`FN_PINE`, Q-FCMP2); every other built-in, and every native document, reads `FN`.
-        return (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        const column = (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        // ⭐ ENGINE 144 — from the listing a crossing is `false`, never `na`, on the first bar that knows both sides, and a rise over
+        // too few bars is too (`hist-check-131` c3, c1). (Where a side is missing v4 / v5 read `na`: the tree says so, `pine.js::naInfo`.)
+        if (pineFn && opts && opts.historyFromListing === true && FALSE_AT_LISTING.has(n.name)) {
+          for (let i = 0; i < column.length; i++) if (Number.isNaN(column[i])) column[i] = 0
+        }
+        return column
       }
       case 'str':
       case 'symtext':

@@ -88,6 +88,18 @@ describe('a new alert', () => {
 })
 
 describe('editing in the sheet', () => {
+  it('editId (the stock page\'s "Your context" row) opens straight on that alert\'s editor', async () => {
+    listRows = [{ id: 'a1', sym: 'NVDA', alert_type: 'price', target_price: 190, direction: 'above', is_active: 1 },
+      { id: 'a9', sym: 'NVDA', alert_type: 'price', target_price: 150, direction: 'below', is_active: 1 }]
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MobileAlertSheet open onClose={() => {}} sym="NVDA" editId="a9" />
+      </SWRConfig>,
+    )
+    const ed = within(await screen.findByTestId('alert-editor'))
+    expect(ed.getByLabelText('Alert price').value).toBe('150.00')
+  })
+
   it('opens the alert in its own editor and saves level, side, every time and expiry in one PATCH', async () => {
     listRows = [{ id: 'a1', sym: 'NVDA', alert_type: 'price', target_price: 190, direction: 'above', is_active: 1 }]
     open()
@@ -144,11 +156,12 @@ describe('editing in the sheet', () => {
 
 describe('expiryFor', () => {
   it('maps each choice to an instant; never is null', () => {
-    const now = new Date('2026-12-22T15:00:00')
+    const now = new Date('2026-12-22T15:00:00Z')
     expect(expiryFor('never', now)).toBeNull()
-    expect(new Date(expiryFor('today', now)).getHours()).toBe(23)
-    expect(new Date(expiryFor('week', now)).getDate()).toBe(29)
-    expect(new Date(expiryFor('month', now)).getMonth()).toBe(0)
+    // "Ends today" = 11:59:59 PM ET on the ET day, whatever the device's zone (marketTime.etEndOfDay.test.js)
+    expect(expiryFor('today', now)).toBe('2026-12-23T04:59:59.000Z')
+    expect(expiryFor('week', now)).toBe('2026-12-29T15:00:00.000Z')
+    expect(expiryFor('month', now)).toBe('2027-01-22T15:00:00.000Z')
   })
 })
 

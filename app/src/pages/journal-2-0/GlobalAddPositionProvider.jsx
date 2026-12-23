@@ -22,6 +22,8 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useTickerTags from '../../hooks/useTickerTags'
 import useTagColors from '../../hooks/useTagColors'
 import useJ2Settings from './hooks/useJ2Settings'
+import { invalidateJournal } from './lib/invalidateJournal'
+import { todayET } from './lib/calendar'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
@@ -141,7 +143,7 @@ export default function GlobalAddPositionProvider() {
   const handleSaveToNotebook = useCallback(async () => {
     if (!menu) return
     const ticker = menu.sym
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayET()     // the trading day: by UTC an evening's note was dated tomorrow
 
     // Capture the chart screenshot up front (synchronous-ish; needs canvas
     // pixels before we navigate away). If anything fails, fall through
@@ -200,7 +202,7 @@ export default function GlobalAddPositionProvider() {
   const handleCreate = useCallback(async (payload) => {
     const acctId = payload.accountId || accountId || accounts[0]?.id || null
     const created = await postPosition({ ...payload, accountId: acctId })
-    await mutate('/api/j2/positions')
+    await invalidateJournal(mutate)
     const acctName = accounts.find((a) => a.id === acctId)?.name
     setToast({
       message: `Added ${payload.symbol} ${payload.side.toLowerCase()} to ${acctName || 'account'}`,
@@ -228,13 +230,13 @@ export default function GlobalAddPositionProvider() {
     const direction = menu.currentPrice != null && p < menu.currentPrice ? 'below' : 'above'
     const alertItem = {
       id: 'set-alert',
-      label: `🔔 Alert when ${direction} $${fmt}`,
+      label: `🔔 Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
       onSelect: () => {
         const sym = menu.sym
         Promise.resolve(createAlert(sym, p, direction)).then((r) => {
           const refused = alertRefusal(r)
           setToast(refused ? { message: refused, tone: 'error' }
-            : { message: `Alert set: ${sym} ${direction} $${fmt}`, tone: 'success' })
+            : { message: `Alert set: ${sym} ${direction} $${/* privacy: alert price level */ fmt}`, tone: 'success' })
         })
       },
     }
@@ -242,7 +244,7 @@ export default function GlobalAddPositionProvider() {
     if (idx >= 0) {
       regionSections = regionSections.map((s, i) => i === idx ? { ...s, items: [...s.items, alertItem] } : s)
     } else {
-      regionSections = [{ id: 'priceactions', title: `At $${fmt}`, items: [alertItem] }, ...regionSections]
+      regionSections = [{ id: 'priceactions', title: `At $${/* privacy: alert price level */ fmt}`, items: [alertItem] }, ...regionSections]
     }
   }
 

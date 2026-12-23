@@ -15,6 +15,9 @@ import {
   fmtSignedPct,
   fmtSignedR,
 } from '../../lib/calendar'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
+import { shortDollar } from '../../lib/shortDollar'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './DayCell.module.css'
 
 /**
@@ -27,6 +30,8 @@ import styles from './DayCell.module.css'
  */
 export default function DayCell({ cell, summary, mode = 'pct', isToday = false, basis = 'closed' }) {
   const navigate = useNavigate()
+  const phone = useIsPhone()
+  const privacy = usePrivacyOn()   // privacy mode: the label never says the dollars either
   const here = useLocation()
   // Tilt is a psychology signal — gate its glyph on the same kill-switch as the
   // Analytics psychology section so the two revert together.
@@ -55,8 +60,9 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
       type="button"
       className={`${styles.cell} ${isToday ? styles.today : ''}`}
       style={{ background: bg }}
+      data-private-tone
       onClick={onClick}
-      aria-label={`${cell.date}${summary ? `, P&L ${fmtSignedDollar(summary.pnlDollar)}` : ', no trades'}`}
+      aria-label={`${cell.date}${summary ? (privacy ? ', P&L hidden' : `, P&L ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`) : ', no trades'}`}
     >
       <div className={styles.head}>
         <span className={styles.day}>{cell.day}</span>
@@ -88,7 +94,7 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
       </div>
       {showPnl ? (
         <div className={styles.body}>
-          <div className={styles.pnlBig}>{fmtSignedDollar(summary.pnlDollar)}</div>
+          <div className={styles.pnlBig} data-private>{phone ? shortDollar(summary.pnlDollar) : fmtSignedDollar(summary.pnlDollar)}</div>
           <div className={styles.pnlSmall}>
             <span>{fmtSignedPct(summary.pnlPercent)}</span>
             {summary.rSum !== 0 && (

@@ -259,12 +259,25 @@ def format_report(res: dict, snap: dict | None = None) -> str:
 def health_report(day: str | None = None) -> str:
     from api.services import earnings_session_resolver as r
     day = day or _today().isoformat()
-    h = r.load_health().get(day) or {}
+    health = r.load_health()
+    h = health.get(day) or {}
     if not h:
         return f"Earnings sources {day}: no lookups today (nothing needed verifying, or the resolver did not run)."
     down = sorted(k for k, v in h.items() if v.get("ok", 0) == 0 and v.get("fail", 0) > 0)
+
+    def said(k: str) -> str:
+        since = day                                       # the first of the days in a row it answered nothing
+        for d in sorted((x for x in health if x < day), reverse=True):
+            v = health[d].get(k)
+            if v and v.get("ok", 0):
+                break
+            since = d if v else since
+        ew = h.get("ew") or {}
+        cover = ("; the calendar is not affected: EarningsWhispers confirms the same dates and times"
+                 if k == "nasdaq" and ew.get("ok", 0) and not ew.get("fail", 0) else "")
+        return f"{k} (since {since}{cover})"
     lines = [f"Earnings sources {day}: " + ("ALL OK" if not down and not any(
-        v.get("fail") for v in h.values()) else ("DOWN: " + ", ".join(down) if down else "some failures"))]
+        v.get("fail") for v in h.values()) else ("DOWN: " + ", ".join(map(said, down)) if down else "some failures"))]
     for k in sorted(h):
         v = h[k]
         lines.append(f"  {k}: {v.get('ok', 0)} ok, {v.get('fail', 0)} failed"

@@ -1,0 +1,7 @@
+//@version=6
+indicator("Hist Check 67")
+pick = input.int(0, "pick")
+a = array.from(5.0, na, 1.0, 3.0, 3.0)
+n = pick == 1 ? 2 : pick == 2 ? 3 : pick == 3 ? 4 : pick == 4 ? 5 : pick == 5 ? -1 : 0
+plot(pick == 6 ? array.min(a, int(na)) : array.min(a, n), "a1")
+plot(pick == 6 ? array.max(a, int(na)) : array.max(a, n), "a2")

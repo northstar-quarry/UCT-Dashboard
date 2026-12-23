@@ -166,6 +166,9 @@ const BASELINE_KEYS = {
   // Lane A 2026-12-22: Settings > Appearance "Up and down colours" (pages/settings/DisplayCard.jsx). One of the
   // closed strings 'green-red' / 'blue-orange' (api/routers/auth.py _CLOSED_VALUES), so a scalar.
   updown_colors: 'scalar',
+  // Lane A 2026-12-22: privacy mode, 'on' / 'off' (components/a11y/PrivacyToggle.jsx and the Settings row in
+  // pages/settings/DisplayCard.jsx, literal at both call sites). A scalar.
+  privacy_mode: 'scalar',
   theme_tracker_settings: 'structured',
   volume_scan_lists: 'structured',
   watchlist_digest: 'structured',
@@ -232,6 +235,12 @@ const BASELINE_OPAQUE = {
   // (pages/journal-2-0/board/boardModel.js), the constants the read and the tests import, so each key
   // has ONE spelling. Not computed. The server validates their shape (journal_two/board_prefs.py).
   'pages/journal-2-0/board/useJournalBoards.js': 2,
+  // The Screener workspace's boards (2026-12-22, dark behind screener_workspace_enabled), the shape above again: one
+  // write for the desktop boards and one for the tablet's, through `WORKSPACE_PREF = 'screener_workspace'` and
+  // `WORKSPACE_PREF_TABLET = 'screener_workspace_tablet'` (pages/screener/workspace/boardModel.js), the constants the
+  // read and the tests import. Not computed. The server validates their shape (screener/workspace_prefs.py).
+  // 2 -> 3 (2026-12-23): the phone's boards, `WORKSPACE_PREF_PHONE = 'screener_workspace_phone'`, the same way.
+  'pages/screener/workspace/useScreenerWorkspace.js': 3,
   // ⭐ DECLARED AFTER THE FACT (sweep, 2026-09-24). The screener redesign
   // (a7176a764, PR #157, 2026-09-20) added column presets written through the
   // exported constant `PRESETS_KEY = 'screener_column_presets'` — a NEW key, one

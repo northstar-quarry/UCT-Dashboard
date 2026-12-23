@@ -51,7 +51,8 @@ def test_status_and_cohort_counts():
     c = Counter(e["status"] for e in R.all())
     # 2026-09-29 rulings: USICSA+USEMPIRE enabled (adapter-verified), USRETAIL failed closed (basis conflict)
     # 2026-09-30 readiness (Gate 3, registry-corrections/readiness.json): 94 launch series enabled
-    assert c == {"enabled": 136, "disabled": 48, "unverified": 36, "excluded": 17}
+    # 2026-12-23: natural gas storage and its weekly change, verified with the EIA key (USNATGASSTOR, USNATGASCHG)
+    assert c == {"enabled": 138, "disabled": 48, "unverified": 34, "excluded": 17}
     cohort = {e["symbol"] for e in R.cohort()}
     assert cohort == COHORT_41 | {"USCORECPINSA", "USGDP"}
     enabled = {e["symbol"] for e in R.enabled()}
@@ -68,7 +69,7 @@ def test_readiness_enables_only_launch_candidates_and_keeps_retail_closed():
                                                        / "expansion_151.csv", encoding="utf-8"))}
     cohort = {e["symbol"] for e in R.cohort()}
     extra = {e["symbol"] for e in R.enabled()} - cohort
-    assert len(extra) == 94 and extra <= launch
+    assert len(extra) == 96 and extra <= launch
     for sym in ("USRETAIL", "USRETAILXA", "USRETAILCTRL", "USRETAILMOM", "USRETCTRLMOM"):
         assert R.get(sym)["status"] != "enabled", sym
     for e in R.all():

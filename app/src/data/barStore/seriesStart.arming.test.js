@@ -203,6 +203,8 @@ describe('A3: the lake\'s rows between `from` and `own` need the lake door\'s pr
     const proven = lakeOf({ since: '2021-06-30', stitched: [{ sym: 'PRE' }] })
     expect(await provenLakeFloor(proven, K, STITCHED)).toBe(FROM)
     expect(await provenLakeFloor(lakeOf(null), K, STITCHED)).toBe(OWN)
+    expect(await provenLakeFloor({ ...lakeOf(null), identityOf: async () => { throw new Error('index read failed') } }, K, STITCHED),
+      'a failed index read (historyFeed rejects it): the floor every other source has').toBe(OWN)
     expect(await provenLakeFloor(proven, K, ARMED)).toBe(OWN)
     const w = withSeriesFloor(proven, () => STITCHED)
     expect((await w.olderBars(K, MID.at(-1).t))).toMatchObject({ lakeFrom: FROM, lakeOwn: OWN })

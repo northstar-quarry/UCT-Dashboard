@@ -143,7 +143,10 @@ def test_the_router_takes_a_date_as_the_end_of_that_day_and_refuses_the_past(cli
     day = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
     r = client.post("/api/watchlist-alerts", json={"sym": "NVDA", "target_price": 100, "direction": "above",
                                                    "expires_at": day})
-    assert r.status_code == 200 and r.json()["expires_at"].startswith(day + "T23:59:59")
+    # the end of that MARKET day: 11:59:59 PM New York time, stored in UTC (tests/test_alert_expiry_et_day.py)
+    assert r.status_code == 200 and r.json()["expires_at"] == wls.utc_iso(day)
+    end = datetime.fromisoformat(r.json()["expires_at"]).astimezone(wls._ET)
+    assert end.date().isoformat() == day and (end.hour, end.minute, end.second) == (23, 59, 59)
     past = client.post("/api/watchlist-alerts", json={"sym": "NVDA", "target_price": 100, "direction": "above",
                                                       "expires_at": "2020-01-01"})
     assert past.status_code == 400
@@ -193,10 +196,10 @@ def test_the_sheet_edits_the_expiry_and_once_or_every_time(client):
     r = client.patch(f"/api/watchlist-alerts/{a['id']}", json={"target_price": 110, "direction": "above",
                                                               "expires_at": day, "repeat": True})
     assert r.status_code == 200
-    assert r.json()["target_price"] == 110 and r.json()["repeat"] == 1 and r.json()["expires_at"].startswith(day)
+    assert r.json()["target_price"] == 110 and r.json()["repeat"] == 1 and r.json()["expires_at"] == wls.utc_iso(day)
     # leaving expires_at out keeps it; sending null clears it
     r = client.patch(f"/api/watchlist-alerts/{a['id']}", json={"target_price": 111, "direction": "above"})
-    assert r.json()["expires_at"].startswith(day) and r.json()["repeat"] == 1
+    assert r.json()["expires_at"] == wls.utc_iso(day) and r.json()["repeat"] == 1
     r = client.patch(f"/api/watchlist-alerts/{a['id']}", json={"target_price": 111, "direction": "above",
                                                               "expires_at": None, "repeat": False})
     assert r.json()["expires_at"] is None and r.json()["repeat"] == 0

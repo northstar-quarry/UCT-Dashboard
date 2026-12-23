@@ -157,7 +157,7 @@ export default function MoversSidebar({ data: propData }) {
       </button>
       {open && (
         <div className={styles.body}>
-          {error ? (
+          {error && !data ? (
             <ErrorState compact message="Failed to load movers" onRetry={() => mutate()} />
           ) : !data ? (
             <SkeletonTable rows={6} cols={2} />

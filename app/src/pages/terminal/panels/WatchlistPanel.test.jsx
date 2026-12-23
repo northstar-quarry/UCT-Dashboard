@@ -160,7 +160,8 @@ describe('MON — empty and failed', () => {
   it('a failed read is an error with Retry, never "no watchlists"', async () => {
     let n = 0
     serve({
-      [LISTS_URL]: () => (++n === 1 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(LISTS), { status: 200 })),
+      // Two reads fail: the shared one, and the panel's own second look (2026-12-23), which settles a single bad read by itself.
+      [LISTS_URL]: () => (++n <= 2 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(LISTS), { status: 200 })),
       [FLAGGED_URL]: 500,
     })
     renderPanel()
@@ -213,7 +214,7 @@ describe('MON: a cold open beside the app shell (one cache key, two answer shape
     expect(screen.queryByTestId('terminal-watchlist-empty')).toBeNull()
   })
 
-  it('a bare empty array may be the shell\'s refused read: the panel asks the route itself', async () => {
+  it('the shell\'s refused read (an error, nothing kept) is not "no lists": the panel asks the route itself', async () => {
     let n = 0
     serve({
       [LISTS_URL]: () => (++n === 1 ? new Response('{"detail":"x"}', { status: 500 }) : new Response(JSON.stringify(LISTS), { status: 200 })),
@@ -222,7 +223,7 @@ describe('MON: a cold open beside the app shell (one cache key, two answer shape
     renderColdOpen()
     await screen.findByTestId('terminal-watchlist-table')
     expect(symsInTable()).toEqual(['NVDA', 'AMD'])
-    expect(listReads()).toBe(2)   // the shell's (refused, kept as []) and the panel's own
+    expect(listReads()).toBe(2)   // the shell's (refused) and the panel's own
     expect(screen.queryByTestId('terminal-watchlist-empty')).toBeNull()
   })
 

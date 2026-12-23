@@ -1,0 +1,37 @@
+//@version=5
+indicator("Hist Check 108", overlay = true, max_labels_count = 100)
+// which spellings of a label made in one arm of ?: put a label on the chart
+yes = input.bool(true, "yes")
+mk(t) => label.new(bar_index, high, t)
+if bar_index == 500
+    yes ? label.new(bar_index, high, "a1 first line, na arm") : na
+    b = close
+if bar_index == 510
+    yes ? label.new(bar_index, high, "a2 first line, two arms") : label.new(bar_index, low, "a2 other arm")
+    b = close
+if bar_index == 520
+    yes ? label.new(bar_index, high, "a3 last line, na arm") : na
+if bar_index == 530
+    t = yes ? label.new(bar_index, high, "a4 named, never read") : na
+    b = close
+if bar_index == 540
+    na(close) ? na : label.new(bar_index, high, "a5 first line, in the other arm")
+    b = close
+t7 = bar_index == 560 ? label.new(bar_index, high, "a7 top level, named") : na
+t8 = bar_index == 570 ? (yes ? label.new(bar_index, high, "a8 one inside another") : na) : na
+if bar_index == 590
+    mk("b1 function")
+    b = close
+if bar_index == 600
+    yes ? mk("b2 function in an arm") : na
+    b = close
+if bar_index == 610
+    label.new(bar_index, high, "b3 plain")
+    b = close
+var label k = na
+k := bar_index == 620 ? label.new(bar_index, high, "c1 kept") : k
+label u = na
+u := bar_index == 630 ? label.new(bar_index, high, "c2 given again, na arm") : na
+u := bar_index == 640 ? label.new(bar_index, high, "c3 given again, two arms") : bar_index == 641 ? label.new(bar_index, high, "c3 second") : u
+plot(na(k) ? 0 : 1, "k", display = display.data_window)
+plot(na(u) ? 0 : 1, "u", display = display.data_window)

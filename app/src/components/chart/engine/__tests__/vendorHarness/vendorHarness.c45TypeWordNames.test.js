@@ -116,7 +116,7 @@ describe('C45b — hand-unrolled, one word at a time', () => {
     expect(r.ok, r.reason || '').toBe(true)
   })
 
-  it.each(['array', 'matrix', 'map', 'polyline', 'linefill'])('CONTROL: `%s = close`, a type word no capture shows as a name, is refused by name', (word) => {
+  it.each(['array', 'polyline', 'linefill'])('CONTROL: `%s = close`, a type word no capture and no published script shows as a name, is refused by name', (word) => {
     const r = door(v6(`${word} = close\nplot(${word}, "x")\n`))
     expect(r.ok, word).toBe(false)
   })

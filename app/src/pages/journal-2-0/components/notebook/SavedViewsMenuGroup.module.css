@@ -57,7 +57,7 @@
   color: var(--text-bright);
 }
 .deleteBtn:hover {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .iconBtn:focus-visible {
   outline: none;

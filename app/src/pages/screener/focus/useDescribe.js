@@ -44,7 +44,8 @@ export function describeFailure(err) {
 // "Describe a setup": plain English in, a compiled screen out. Available only when
 // the server has both the grammar door and the compile door open (same two probes
 // CriteriaBox uses). `enabled` lets a closed drawer skip the probe entirely.
-export default function useDescribe(enabled = true) {
+// `ask`: the call it makes (the board's Create box has its own, workspace/createApi.js).
+export default function useDescribe(enabled = true, ask = compileEnglish) {
   const [available, setAvailable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -60,12 +61,13 @@ export default function useDescribe(enabled = true) {
     probe().then(ok => { if (live) setAvailable(ok) })
     return () => { live = false }
   }, [enabled, hardDown])
-  const run = useCallback(async text => {
+  const run = useCallback(async (...said) => {
     setBusy(true)
     setError(null)
     try {
-      return await compileEnglish(text)
+      return await ask(...said)
     } catch (e) {
+      if (e?.name === 'AbortError') return null // the member pressed Stop
       const f = describeFailure(e)
       // The box stays up for THIS open so the sentence is read; the next open hides it.
       if (f.hard) { hardDownFor = who; setOpenState(o => ({ ...o, keep: true })) }
@@ -74,6 +76,6 @@ export default function useDescribe(enabled = true) {
     } finally {
       setBusy(false)
     }
-  }, [who])
+  }, [who, ask])
   return { available: available && (!hardDown || openState.keep), busy, error, run }
 }

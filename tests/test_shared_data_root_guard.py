@@ -619,6 +619,9 @@ _ALLOWED_SHARED_SITES = {
         "a main.py `_flow_*` helper, owned elsewhere (named by this rail since it was written)",
     ("api/main.py", "_flow_optimize_sync", "/data/flow.db"):
         "a main.py `_flow_*` helper, owned elsewhere (named by this rail since it was written)",
+    ("api/services/boot_heavy_scans.py", "bars_full_check", "/data"):
+        '`env.get("DATA_DIR", "/data")` with `env = os.environ` unless a test hands its own mapping: it IS the '
+        "DATA_DIR read, spelled through a parameter the census cannot see (cc8aa3337f, 12-22)",
     ("api/services/uct_agent/scan/sat/seed.py", "check_data_dir", "/data"):
         "a REFUSAL comparison: the SAT-1 seed refuses to run against the shared root and "
         "creates nothing (1a88810ffe, 11-01)",

@@ -46,8 +46,8 @@ export const openDoor = () => {
 export const closeDoor = () => { setRuntimeDoorClock(null); vi.unstubAllEnvs() }
 
 let seq = 0
-/** @param {string} source @param {{bars: object[], supply?: object, forming?: boolean}} o */
-export const paste = (source, { bars, supply = {}, forming = false } = {}) => {
+/** @param {string} source @param {{bars: object[], supply?: object, forming?: boolean, tf?: string}} o */
+export const paste = (source, { bars, supply = {}, forming = false, tf = 'D' } = {}) => {
   const built = memberPaneDefinition({ source, id: `u_e126-${seq += 1}`, name: 'e126' })
   if (!built.ok) return { ok: false, built, reason: built.reason, guard: built.guard, declined: built.runtimeDeclined || null }
   const { installed, errors } = registry.installUserDefinitions([built.definition])
@@ -56,7 +56,7 @@ export const paste = (source, { bars, supply = {}, forming = false } = {}) => {
   const asked = otherSymbolRequestsOf(def).map((r) => r.ticker)
   // only what the DOCUMENT asks for is fetched, as on a chart
   const secondary = new Map(asked.filter((k) => supply[k]).map((k) => [k, { bars: supply[k], status: 'available', newestBarIsForming: forming }]))
-  const cols = registry.computeFor(def, bars, undefined, { tf: 'D', newestBarIsForming: forming, historyFromListing: true,
+  const cols = registry.computeFor(def, bars, undefined, { tf, newestBarIsForming: forming, historyFromListing: true,
     symbol: { ticker: 'AAPL', exchange: 'NASDAQ', tickerid: 'NASDAQ:AAPL' }, secondary, exchangeOf: () => 'NYSE Arca' })
   const keys = Object.keys(cols)
   return { ok: true, built, def, cols, asked, plots: keys.map((k) => Array.from(cols[k])), objects: runtimeObjectsOf(cols),

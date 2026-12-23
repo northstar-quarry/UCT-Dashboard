@@ -330,7 +330,7 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
         </p>
       ))}
       {hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}
-      {small.length > 0 && (
+      {small.length > 0 && !board && (
         <p className={styles.caption} data-testid="built-line-small">
           <span className={styles.badge}>{SMALL_SAMPLE}</span>{` ${small.join(', ')} (drawn hollow)`}
         </p>

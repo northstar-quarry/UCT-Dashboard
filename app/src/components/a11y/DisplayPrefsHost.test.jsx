@@ -22,10 +22,11 @@ beforeEach(() => { store.prefs = {}; auth.loading = false; auth.user = { id: 'u1
 afterEach(() => { cleanup(); delete html().dataset.updown })
 
 describe('lib/displayPrefs', () => {
-  it('offers green/red (the default) and blue/orange, and reads anything unknown as the default', () => {
-    expect(UPDOWN_PALETTES.map((p) => p.id)).toEqual(['green-red', 'blue-orange'])
+  it('offers green/red (the default), blue/orange and red/green, and reads anything unknown as the default', () => {
+    expect(UPDOWN_PALETTES.map((p) => p.id)).toEqual(['green-red', 'blue-orange', 'red-green'])
     expect(UPDOWN_DEFAULT).toBe('green-red')
     expect(upDownPalette('blue-orange')).toBe('blue-orange')
+    expect(upDownPalette('red-green')).toBe('red-green')
     for (const v of [undefined, null, '', 'purple', 42, {}]) expect(upDownPalette(v)).toBe('green-red')
   })
 
@@ -65,8 +66,8 @@ describe('DisplayPrefsHost (app root)', () => {
     expect(html().hasAttribute('data-updown')).toBe(false)
   })
 
-  it('reads only its own key (a keyed reader: another preference write does not re-render it)', () => {
-    expect(DISPLAY_PREF_KEYS).toEqual(['updown_colors'])
+  it('reads only its own keys (a keyed reader: another preference write does not re-render it)', () => {
+    expect(DISPLAY_PREF_KEYS).toEqual(['updown_colors', 'privacy_mode'])
   })
 
   it('rides the lazy MemberSync leaf at the app root, so the entry bundle pays nothing for it', () => {

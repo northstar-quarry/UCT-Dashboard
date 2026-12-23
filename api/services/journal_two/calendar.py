@@ -46,7 +46,7 @@ def _non_date_trade_where(spec: FilterSpec | None) -> tuple[str, list]:
     ``spec`` is None (every pre-A3 caller → unchanged behavior)."""
     if spec is None:
         return "", []
-    non_date = spec.model_copy(update={"date_from": None, "date_to": None})
+    non_date = spec.model_copy(update={"date_from": None, "date_to": None, "last_n": None})
     return trades_where(non_date)
 
 

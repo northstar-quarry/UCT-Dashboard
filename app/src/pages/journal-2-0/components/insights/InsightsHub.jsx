@@ -57,7 +57,7 @@ import usePreferences from '../../../../hooks/usePreferences'
 // The six hub sections. `key` is the `?ins=` value; order = the sub-nav order.
 const SECTIONS = [
   { key: 'playbook', label: 'Playbook' },
-  { key: 'exit', label: 'Exit Quality' },
+  { key: 'exit', label: 'Exit quality' },
   { key: 'edge', label: 'Edge' },
   { key: 'psychology', label: 'Psychology' },
   { key: 'regime', label: 'Regime' },

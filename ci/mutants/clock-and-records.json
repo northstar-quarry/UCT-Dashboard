@@ -1,0 +1,338 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "CR1",
+   "mutant": "a length counts from the start of the hour, not of the window",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const gone = cCall('mod', [seconds(round(cOp('-', [minuteOfDay, cNum(start)]))), gridSecs])",
+   "to": "const gone = cCall('mod', [seconds(round(minuteOfDay)), gridSecs])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-57-rddt-15-2026\"",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "CR2",
+   "mutant": "a session constant stays open until 16:00 on a half day",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(endsEarly ? cOp('?:', [halfDayNode(), cNum(780), cNum(end)]) : cNum(end))",
+   "to": "cNum(end)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-72-rddt-15-ext\"",
+   "expectRed": "hist-check-72"
+  },
+  {
+   "id": "CR3",
+   "mutant": "two windows run on every day",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "this.pineVersion < 5 || spans.length > 1 ? [2, 3, 4, 5, 6] : null",
+   "to": "this.pineVersion < 5 ? [2, 3, 4, 5, 6] : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-54\"",
+   "expectRed": "hist-check-54"
+  },
+  {
+   "id": "CR4",
+   "mutant": "on a chart of whole days a length is still a grid",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "cOp('?:', [cOp('<', [clockLeaf('periodseconds'), daySecs()]), cNum(minutes * 60), daySecs()])",
+   "to": "cNum(minutes * 60)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"a chart of whole days\"",
+   "expectRed": "a shorter length answers the window itself"
+  },
+  {
+   "id": "CR5",
+   "mutant": "the bar of a length runs past the close",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "ccCall('min', [ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)]), dayClose()])",
+   "to": "ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-57-rddt-15-2026\"",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "CR6",
+   "mutant": "bars_back is dropped",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return barsBack.back === 0 ? of : { type: 'offset', value: barsBack.back, args: [of] }",
+   "to": "return of",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-72-rddt-1d\"",
+   "expectRed": "hist-check-72"
+  },
+  {
+   "id": "CR7",
+   "mutant": "a run-time session past midnight belongs to the day it starts on",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "(now >= start && on(today % 7 + 1)) || (now < end && on(today))",
+   "to": "(now >= start && on(today)) || (now < end && on(today))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"known only while the script runs hist-check-52\"",
+   "expectRed": "hist-check-52"
+  },
+  {
+   "id": "CR8",
+   "mutant": "a run-time bar is not cut at the window's end",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "(closing ? Math.min(grid - gone, left) : -gone)",
+   "to": "(closing ? grid - gone : -gone)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"known only while the script runs hist-check-57-rddt-15-2026\"",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "CR9",
+   "mutant": "a record in the past is na on every bar",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "[program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-73\"",
+   "expectRed": "hist-check-73"
+  },
+  {
+   "id": "CR10",
+   "mutant": "both sides of a guard are read",
+   "file": "app/src/components/chart/engine/runtime/lowerIr.js",
+   "from": "if (naFalse && (canStop(e.then) || canStop(e.else))) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-73\"",
+   "expectRed": "hist-check-73"
+  },
+  {
+   "id": "CR11",
+   "mutant": "a record's past in a block counts the block's runs",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "varSlot = rootFieldPast(node.arg, scope, 'history')",
+   "to": "varSlot = fieldPastSlot(node.arg, scope, 'history')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-76\"",
+   "expectRed": "hist-check-76"
+  },
+  {
+   "id": "CR12",
+   "mutant": "a record born in a block counts bars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "path.slot === null || slotDepth[path.slot] > 0) return fieldPastSlot",
+   "to": "path.slot === null) return fieldPastSlot",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-76\"",
+   "expectRed": "hist-check-76"
+  },
+  {
+   "id": "CR13",
+   "mutant": "a drawing in a block reads every bar",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "} else if ((inLoop || loopIds.length || guards.some((g) => variesAbove([g.toks], !!g.negate))) && !definitionHeader(t, h)) {",
+   "to": "} else if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
+   "expectRed": "handed over"
+  },
+  {
+   "id": "CR14",
+   "mutant": "a later condition reads every bar",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "const cond = variesAbove(prevIfConds) ? someBarsTokens(t.slice(2), historyFns) : t.slice(2)",
+   "to": "const cond = t.slice(2)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
+   "expectRed": "a condition below another"
+  },
+  {
+   "id": "CR15",
+   "mutant": "a drawing's arm reads every bar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (this.refuseCondCalls) this.stampTernaryArms(chosen, node, test)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
+   "expectRed": "an arm of"
+  },
+  {
+   "id": "CR16",
+   "mutant": "the past of an expression in a block reads the bar before",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (!taCall && rhsToks.some((t, i) =>",
+   "to": "if (false && rhsToks.some((t, i) =>",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-76\"",
+   "expectRed": "hist-check-76"
+  },
+  {
+   "id": "CR17",
+   "mutant": "a timeframe picked as it runs is read from the next one",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "      return values[i]\n    } },\n  // (engine 139) the bar's opening",
+   "to": "      return values[i + 1]\n    } },\n  // (engine 139) the bar's opening",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"timeframe known only\"",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "CR18",
+   "mutant": "a timeframe no reading covers is answered with nothing",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (why !== undefined) throw new PineRuntimeError(`\\`${name}(\"${text}\")\\`: ${why}`)",
+   "to": "if (why !== undefined) return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"timeframe known only\"",
+   "expectRed": "stops the script by its name"
+  },
+  {
+   "id": "CR19",
+   "mutant": "a create that runs once on bar 0 is refused again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "r.onceOnBarZero = () => colourOpFirstBarOnly && r.depth === 0",
+   "to": "r.onceOnBarZero = () => false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c45ArmRuns.test.js -t \"L1\"",
+   "expectRed": "a `var` create"
+  },
+  {
+   "id": "CR20",
+   "mutant": "the once-only leave is not taken back for the next drawing",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    colourOpFirstBarOnly = false   // (the guard is read on every bar)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
+   "expectRed": "after a drawing made once"
+  },
+  {
+   "id": "CR21",
+   "mutant": "bars without a time of day answer a clock read with nothing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (noClock) add(typeof tf === 'string' && tf !== '' ? 'time-clock:unreadable' : DAY_NO_TIMEFRAME)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
+   "expectRed": "na(D rth) 139"
+  },
+  {
+   "id": "CR22",
+   "mutant": "the server answers a clock read on such bars with nothing",
+   "file": "api/services/ast_interpret.py",
+   "from": "        add(\"time-clock:unreadable\" if isinstance(tf, str) and tf != \"\" else DAY_NO_TIMEFRAME)\n    if not clocked:",
+   "to": "        pass\n    if not clocked:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
+   "expectRed": "na(hour)"
+  },
+  {
+   "id": "CR23",
+   "mutant": "a formula that reads only the date is withheld on daily rows",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "!!node.args[1] && node.args[1].value === 86400",
+   "to": "!!node.args[1] && node.args[1].value === 86401",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"time of day\"",
+   "expectRed": "is a date"
+  },
+  {
+   "id": "CR24",
+   "mutant": "the server withholds a formula that reads only the date",
+   "file": "api/services/ast_interpret.py",
+   "from": "and isinstance(args[1], dict) and args[1].get(\"value\") == 86400)",
+   "to": "and isinstance(args[1], dict) and args[1].get(\"value\") == 86401)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py -k post_earnings_adr",
+   "expectRed": "post_earnings_adr"
+  },
+  {
+   "id": "LC1",
+   "mutant": "a level cleared anywhere is taken for one cleared where it is crossed",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "if (value === 'na') return lines[h].no === no || (here.on !== null && guard.parts.some((c) => text(c) === here.on))",
+   "to": "if (value === 'na') return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "cleared somewhere else too"
+  },
+  {
+   "id": "LC2",
+   "mutant": "a level set below the test is accepted",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "      if (w.i > at.get(no)) return false      // set",
+   "to": "      // set",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "set below the test"
+  },
+  {
+   "id": "LC3",
+   "mutant": "the level need not be asked for `na`",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": " || !here.parts.some((c) => text(c) === `not na ( ${level} )`)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "no `na` test of the level"
+  },
+  {
+   "id": "LC4",
+   "mutant": "an `or` counts as one more `and`",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "t.value === 'or' || t.value === '?'",
+   "to": "t.value === '?'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "one side of an `or`"
+  },
+  {
+   "id": "LC5",
+   "mutant": "a left side that changes from bar to bar is accepted",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "parts.filter((n) => !bindTimeConstantTree(n)).length === 1 && this.levelsOf",
+   "to": "this.levelsOf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "changes from bar to bar"
+  },
+  {
+   "id": "LC6",
+   "mutant": "a deeper block counts as the `if` itself",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "toks.length !== 3 || toks[0].column !== 5) return false",
+   "to": "toks.length !== 3) return false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "a block inside the `if`"
+  },
+  {
+   "id": "LC7",
+   "mutant": "the proof is never asked",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (mapped === '&&' && this.levelOnlyCrossedAway(node, left)) return\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "cleared inside its own `if`"
+  },
+  {
+   "id": "LC8",
+   "mutant": "a two-sided cross is accepted",
+   "file": "app/src/components/chart/engine/ast/levelCross.js",
+   "from": "new Set(['ta.crossover', 'ta.crossunder'])",
+   "to": "new Set(['ta.crossover', 'ta.crossunder', 'ta.cross'])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/levelCross.test.js",
+   "expectRed": "a two-sided"
+  },
+  {
+   "id": "DG1",
+   "mutant": "a window of times forgets where the day is served",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return isOwnTf ? answer : dayClockGateNode(answer)",
+   "to": "return answer",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "trades around the clock"
+  },
+  {
+   "id": "DG2",
+   "mutant": "the day clock gate is not seen by the chart-clock rule",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (isDayClockGate(node)) dayGates.push(node)",
+   "to": "    if (false) dayGates.push(node)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "trades around the clock"
+  },
+  {
+   "id": "DG3",
+   "mutant": "an overnight bar does not carry the last value of the day",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return carryOverOvernight(evalNode(n.args[1]), kind === 'extended' ? overnight : null, length)",
+   "to": "return carryOverOvernight(evalNode(n.args[1]), null, length)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js -t \"ENGINE 139\"",
+   "expectRed": "overnight bars on the chart"
+  },
+  {
+   "id": "DG4",
+   "mutant": "the Python twin does not see the day clock gate",
+   "file": "api/services/ast_interpret.py",
+   "from": "        if is_day_clock_gate(node):  # read on",
+   "to": "        if False:  # read on",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
+   "expectRed": "around the clock"
+  },
+  {
+   "id": "DG5",
+   "mutant": "the run reads a window where the day is not served",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      minutes === 0 ? num(0) : column(",
+   "to": "      true ? num(0) : column(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"the window known only\"",
+   "expectRed": "btcusd"
+  }
+ ]
+}

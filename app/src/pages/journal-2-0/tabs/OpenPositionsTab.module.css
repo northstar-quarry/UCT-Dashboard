@@ -111,7 +111,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 13px;
 }
 
@@ -175,6 +175,8 @@
   .viewToggle {
     flex-shrink: 0;
   }
+  /* "Default size" is known after the buttons are up: on a board it goes after them, where it moves none of them. */
+  :global([data-jboard-part]) .actionGroup > span { order: 1; }
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
@@ -210,6 +212,24 @@
   color: #f8f7f3;
 }
 :global([data-jboard-part]) .stat {
-  background: rgba(248, 247, 243, 0.035);
-  border-color: transparent;
+  background: transparent;
+}
+/* One row where the card is wide enough for both, else the figures over the buttons. Decided by the card's width, never
+   by how long the figures happen to be: the strip used to wrap the moment its numbers arrived, and the table jumped. */
+:global([data-jboard-part]) .wrap { gap: 10px; }
+:global([data-jboard-part]) .statsBar,
+:global([data-jboard-part]) .statGroup { flex-wrap: nowrap; }
+:global([data-jboard-part]) .statValue { font-size: var(--text-lg); }
+@container (max-width: 1180px) {
+  :global([data-jboard-part]) .statsBar { flex-direction: column; align-items: stretch; gap: 10px; }
+}
+@container (max-width: 560px) {
+  :global([data-jboard-part]) .statGroup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  :global([data-jboard-part]) .stat { padding: 0; margin: 0; border: 0; }
+  :global([data-jboard-part]) .statSub { display: block; margin-left: 0; }
+}
+@media (min-width: 1025px) {
+  :global([data-jboard-part]) .actionGroup :global(.btn) { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+  :global([data-jboard-part]) .viewBtn,
+  :global([data-jboard-part]) .viewBtnActive { padding: 3px 10px; font-size: 12.5px; }
 }

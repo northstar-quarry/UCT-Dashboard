@@ -29,22 +29,22 @@ export default function ComparisonGrid({ accounts = [], isLoading }) {
             <span className={styles.name}>{a.name}</span>
           </div>
           <div className={styles.balanceRow}>
-            <span className={styles.balance}>{money(a.currentBalance)}</span>
+            <span data-private className={styles.balance}>{money(a.currentBalance)}</span>
             <span className={`${styles.return} ${a.totalReturn > 0 ? styles.pos : a.totalReturn < 0 ? styles.neg : ''}`}>
               {fmtPct(a.totalReturn, 2)}
             </span>
           </div>
           <div className={styles.metricsList}>
-            <Row label="Total P&L" value={fmtSignedDollar(a.totalPnl)}
+            <Row isPrivate label="Total P&L" value={fmtSignedDollar(a.totalPnl)}
                  positive={a.totalPnl > 0} negative={a.totalPnl < 0} />
             <Row label="Trades" value={a.tradeCount} />
             <Row label="Win Rate" value={fmtPct(a.winRate)} />
             <Row label="Profit Factor" value={fmtPf(a.profitFactor)} />
-            <Row label="Max DD" value={fmtSignedDollar(a.maxDrawdown)} negative={a.maxDrawdown < 0} />
+            <Row isPrivate label="Max DD" value={fmtSignedDollar(a.maxDrawdown)} negative={a.maxDrawdown < 0} />
             <Row label="Max DD %" value={fmtPct(a.maxDrawdownPct, 2)} negative={a.maxDrawdownPct < 0} />
-            <Row label="Avg Win" value={a.avgWin == null ? '—' : `+${money(a.avgWin)}`} positive={a.avgWin > 0} />
-            <Row label="Avg Loss" value={a.avgLoss == null ? '—' : money(a.avgLoss)} negative={a.avgLoss < 0} />
-            <Row label="Expectancy" value={a.expectancy == null ? '—' : fmtSignedDollar(a.expectancy)}
+            <Row isPrivate label="Avg Win" value={a.avgWin == null ? '—' : `+${money(a.avgWin)}`} positive={a.avgWin > 0} />
+            <Row isPrivate label="Avg Loss" value={a.avgLoss == null ? '—' : money(a.avgLoss)} negative={a.avgLoss < 0} />
+            <Row isPrivate label="Expectancy" value={a.expectancy == null ? '—' : fmtSignedDollar(a.expectancy)}
                  positive={a.expectancy > 0} negative={a.expectancy < 0} />
           </div>
         </div>
@@ -53,11 +53,11 @@ export default function ComparisonGrid({ accounts = [], isLoading }) {
   )
 }
 
-function Row({ label, value, positive, negative }) {
+function Row({ label, value, positive, negative, isPrivate }) {
   return (
     <div className={styles.metricRow}>
       <span className={styles.metricLabel}>{label}</span>
-      <span className={`${styles.metricValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}>
+      <span className={`${styles.metricValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`} data-private={isPrivate || undefined}>
         {value}
       </span>
     </div>

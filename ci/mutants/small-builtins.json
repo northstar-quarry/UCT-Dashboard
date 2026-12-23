@@ -1,0 +1,429 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Small built-ins: older and longer spellings, what a function hands back, and two wrong numbers (the nth smallest drawn as the smallest, two functions of one name answered by the later).",
+ "mutants": [
+  {
+   "id": "SB1",
+   "mutant": "v4 `max` of three keeps its old name",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "const V4_CALLS = { max: 'math.max', min:",
+   "to": "const V4_CALLS = { min:",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "v4 max of three"
+  },
+  {
+   "id": "SB2",
+   "mutant": "`offset(a, b)` is read as `b[a]`",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "put.set(comma, [as(tokens[comma], ')'), as(tokens[comma], '[')])",
+   "to": "put.set(comma, [as(tokens[comma], ')'), as(tokens[comma], '['), as(tokens[comma], '1', 'number'), as(tokens[comma], '+')])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "v4 offset"
+  },
+  {
+   "id": "SB3",
+   "mutant": "a script's own `max` or `offset` is renamed too",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "!WORDS.has(t.value) || own.has(t.value) ||",
+   "to": "!WORDS.has(t.value) ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "a function the script writes keeps its own meaning"
+  },
+  {
+   "id": "SB4",
+   "mutant": "`offset` is read in every version",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "} else if (name === 'offset' && v <= 4 &&",
+   "to": "} else if (name === 'offset' &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "the version bounds it"
+  },
+  {
+   "id": "SB5",
+   "mutant": "the past of `weekofyear` is dropped",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "    return tokens.slice(at, b.close + 1)",
+   "to": "    return []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "is the ISO week TradingView plots"
+  },
+  {
+   "id": "SB6",
+   "mutant": "v3 `interval` is not renamed",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "else if (t.value === 'interval' && v <= 3)",
+   "to": "else if (t.value === 'interval' && v <= 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "v3 interval"
+  },
+  {
+   "id": "SB7",
+   "mutant": "v2 `friday` is not renamed",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "else if (DAYS.has(t.value) && v <= 3)",
+   "to": "else if (DAYS.has(t.value) && v <= 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "v2 friday"
+  },
+  {
+   "id": "SB8",
+   "mutant": "two definitions with different counts keep one name",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "  if (!many.size) return tokens\n",
+   "to": "  return tokens\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "two definitions with a different number of parameters"
+  },
+  {
+   "id": "SB9",
+   "mutant": "a line that begins with an operator starts a statement",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " && !continuesLineAbove(tok)) break",
+   "to": ") break",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "a line that begins with an operator"
+  },
+  {
+   "id": "SB10",
+   "mutant": "the golden ratio is rounded",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "cNum(1.6180339887498948)",
+   "to": "cNum(1.618)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "math.phi"
+  },
+  {
+   "id": "SB11",
+   "mutant": "`map` is no name",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  'map', 'matrix', 'input']))",
+   "to": "  'matrix', 'input']))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "are names a script may take"
+  },
+  {
+   "id": "SB12",
+   "mutant": "a parameter left out may not name `timeframe.period`",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "|alert|syminfo|timeframe|chart|",
+   "to": "|alert|syminfo|chart|",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "a parameter left out"
+  },
+  {
+   "id": "SB13",
+   "mutant": "outside a run the nth smallest is the smallest",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if ((member === 'min' || member === 'max') && (node.args || []).length > 1) throw nthRefusal(member, locate(node.tok))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "outside a run is the nth value too"
+  },
+  {
+   "id": "SB14",
+   "mutant": "the nth smallest counts from the largest",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "nthOf(a[0], xs, a[1], 'array.min', (p, q) => p - q)",
+   "to": "nthOf(a[0], xs, a[1], 'array.min', (p, q) => q - p)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "counts from zero"
+  },
+  {
+   "id": "SB33",
+   "mutant": "an nth outside the array is the last value",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "  if (n < 0 || n >= arr.length) {",
+   "to": "  if (n < 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "past the values it is the last one"
+  },
+  {
+   "id": "SB34",
+   "mutant": "an nth that is na is not 0",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "Number.isNaN(nth) ? 0 : nth",
+   "to": "nth",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "past the values it is the last one"
+  },
+  {
+   "id": "SB35",
+   "mutant": "descending turns equal values round",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "(keys[i] === keys[j] ? i - j :",
+   "to": "(keys[i] === keys[j] ? (desc ? j - i : i - j) :",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "hist-check-66"
+  },
+  {
+   "id": "SB36",
+   "mutant": "na sorts lowest",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "Number.isNaN(v) ? Infinity : v",
+   "to": "Number.isNaN(v) ? -Infinity : v",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "hist-check-66"
+  },
+  {
+   "id": "SB37",
+   "mutant": "`UTC-5` is five hours east",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)",
+   "to": "  return (m[1] === '-' && !/^UTC/.test(t) ? -1 : 1) * (h * 60 + mi)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "hist-check-64"
+  },
+  {
+   "id": "SB38",
+   "mutant": "a month in capitals is no month",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "const w = word.toLowerCase()",
+   "to": "const w = word[0].toLowerCase() + word.slice(1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "hist-check-64"
+  },
+  {
+   "id": "SB39",
+   "mutant": "the 31st of June is no date",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  if (zone === null || mo < 1",
+   "to": "  if (new Date(Date.UTC(y, mo, 0)).getUTCDate() < d) return null\n  if (zone === null || mo < 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "hist-check-65"
+  },
+  {
+   "id": "SB46",
+   "mutant": "any day past the month is counted on",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  if (d > new Date(wallAsUtc(y, mo + 1, 0, 0, 0, 0)).getUTCDate() + 1) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "one reader answers"
+  },
+  {
+   "id": "SB40",
+   "mutant": "any offset is read in a time input",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "[T ]\\d{2}:\\d{2}(?::\\d{2})? ?\\+0000$/",
+   "to": "[T ]\\d{2}:\\d{2}(?::\\d{2})? ?[-+]\\d{2}:?\\d{2}$/",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "nobody read stays refused"
+  },
+  {
+   "id": "SB41",
+   "mutant": "a length of 0 is na where it runs",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "throw new PineRuntimeError(`Invalid value of the 'length'",
+   "to": "return NaN; throw new PineRuntimeError(`Invalid value of the 'length'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "where it runs it stops"
+  },
+  {
+   "id": "SB42",
+   "mutant": "a length of 0 stops the script from the settings on",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (zeroLengthName(node, scope) !== null) return true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltinReadings.test.js",
+   "expectRed": "in an arm that is not taken"
+  },
+  {
+   "id": "SB43",
+   "mutant": "three weeks are counted as two",
+   "file": "app/src/components/chart/engine/requestPeriods.js",
+   "from": "(Number(code[0]) * 7 * DAY)",
+   "to": "(14 * DAY)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
+   "expectRed": "hist-check-63"
+  },
+  {
+   "id": "SB44",
+   "mutant": "a long period opens on its last session",
+   "file": "app/src/components/chart/engine/requestPeriods.js",
+   "from": "ends.map((e) => ({ t: e[0] }))",
+   "to": "ends.map((e) => ({ t: e[1] }))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
+   "expectRed": "hist-check-63"
+  },
+  {
+   "id": "SB45",
+   "mutant": "two months are counted as three",
+   "file": "app/src/components/chart/engine/requestPeriods.js",
+   "from": "Math.floor(month / 2) + 1",
+   "to": "Math.floor(month / 3) + 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
+   "expectRed": "hist-check-63"
+  },
+  {
+   "id": "SB15",
+   "mutant": "an nth past the values is na",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "[Math.min(n, xs.length - 1)] : NaN",
+   "to": "[n] ?? NaN : NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "past the values it is the last one"
+  },
+  {
+   "id": "SB16",
+   "mutant": "weeks begin on Sunday",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "((day + 3) % 7) + 3",
+   "to": "((day + 4) % 7) + 3",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "is the ISO week TradingView plots"
+  },
+  {
+   "id": "SB17",
+   "mutant": "`string(…)` takes a number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (!holdsText(node.args[0].value, scope) && !(",
+   "to": "          if (false && !(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "hands a text back"
+  },
+  {
+   "id": "SB18",
+   "mutant": "a list of choices makes no choice of text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "textInputKindOf(node) === 'session' && plainChoice ? 'string'",
+   "to": "textInputKindOf(node) === 'session' && false ? 'string'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "a list of choices none of which is a session"
+  },
+  {
+   "id": "SB19",
+   "mutant": "`barcolor` takes its first argument",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": ": { barcolor: 'color', bgcolor: 'color', hline: 'price' }[callName]",
+   "to": ": null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "bar colours and level lines"
+  },
+  {
+   "id": "SB20",
+   "mutant": "one call that hands a number settles the parameter",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "calls.every((c) => !!c && !!c.args[i]",
+   "to": "calls.some((c) => !!c && !!c.args[i]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "one call that hands over a condition"
+  },
+  {
+   "id": "SB21",
+   "mutant": "several values handed on are the first",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!(n > 1) && !(rec && rec.tupleResult)) return given",
+   "to": "    return given",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "several values handed on whole"
+  },
+  {
+   "id": "SB22",
+   "mutant": "reading a helper that ends in a field write is allowed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "              record.valueless = true\n              record.valuelessEnd = 'field'\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "reading what it does not have"
+  },
+  {
+   "id": "SB23",
+   "mutant": "an arm that writes a field is a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!vals && !atObjectDoor && endsInFieldWrite(ht)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "may end in a write to a field"
+  },
+  {
+   "id": "SB24",
+   "mutant": "a helper that ends in one with no value is read as a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      endedValueless = rec.valuelessEnd || 'loop'\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "reading what it does not have"
+  },
+  {
+   "id": "SB25",
+   "mutant": "a half-read function stops the script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "frameSize: functions[idx].params, body: []",
+   "to": "frameSize: 0, body: []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "half read before it stopped"
+  },
+  {
+   "id": "SB26",
+   "mutant": "a function whose last line makes a drawing hands nothing back",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!objectsInRun || !lines.length || statementOnlyFn(name)) return lines",
+   "to": "    return lines",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "kept in a name and changed there"
+  },
+  {
+   "id": "SB27",
+   "mutant": "only a body that ends in the drawing itself hands it back",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      while (k >= 0 && blockKeywordOf(lines[k]) === 'else') k -= 1\n      if (k < 0 || blockKeywordOf(lines[k]) !== 'if' || !lines.slice(k)",
+   "to": "      if (true || !lines.slice(k)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "made in an `if`"
+  },
+  {
+   "id": "SB28",
+   "mutant": "two functions of one name: the later answers every call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && prevSrc && prevSrc.st !== st && sayOf(prevSrc.st) !== sayOf(st)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "two that a call tells apart by type"
+  },
+  {
+   "id": "SB29",
+   "mutant": "v3 `change` is no typed call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& !(OLD_SOURCE_TYPED.has(nm) && !(pineVersion <= 4 || pineV1))",
+   "to": "&& !OLD_SOURCE_TYPED.has(nm)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "is the number it is"
+  },
+  {
+   "id": "SB32",
+   "mutant": "v4 `ema` is no number to the reader of types",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "((pineVersion <= 4 || pineV1) && OLD_NUMERIC_CALL.test(nm))",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "is the number it is"
+  },
+  {
+   "id": "SB30",
+   "mutant": "a v4 second argument of `round` is dropped",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "const LEAST = { max: 3, min: 3, round: 2 }",
+   "to": "const LEAST = { max: 3, min: 3, round: 3 }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "v4 round to a precision"
+  },
+  {
+   "id": "SB31",
+   "mutant": "`math.round` by name keeps its names",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "  'math.round': ['number', 'precision'],\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "math.round by name"
+  },
+  {
+   "id": "SB47",
+   "mutant": "a script's own sar is linked to the built-in's source",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (at0.some((i) => definesHere(tokens, i))) return lexed\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "a function of its own by that name keeps it"
+  }
+ ]
+}
