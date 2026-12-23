@@ -785,7 +785,15 @@
  *  (D) Where the fast engine cannot follow a script's drawings, the run's are shown. Readings: hist-check-86 to 99, 110 to 129, 996 to 998
  *  (NYSE:RDDT 1D). Rails: runtime/__tests__/exactDeviation.test.js, crossingMemory.test.js, callPaths.test.js, w6ArrayMembers.test.js,
  *  tests/test_ast_interpret.py; faults: ci/mutants/library-reach-dec23.json, ci/mutants/date-text.json. */
-export const SCRIPT_ENGINE_VERSION = 142
+/** 143 = (pine/library-promote) LIBRARIES ARE OPEN, and three drawings that were lost. (A) A published library is served when every part of
+ *  Pine its pinned code uses is proven, not after two captures of its own: 167 versions instead of 8, and any of them written in v5 may be
+ *  imported by a v6 script. (B) The past of a function's answer in the test of a block inside a block (`if u` / `if f()[1] and up`): each
+ *  place keeps the last value it gave, a skipped bar leaves it alone; an arm a function's parameter picks holds its own past in the build that
+ *  draws. (C) A v6 block whose own last block can match nothing has the type its arms show: `false` for a bool, `na` for a number. (D) A list
+ *  of empty lines placed on the last bar: where the page's engine lost the calls that place them, the run's lines are shown. Readings:
+ *  hist-check-200, -201 (NYSE:RDDT 1D). Rails: runtime/__tests__/nestedBlockPast.test.js, linesPlacedByTheRun.test.js,
+ *  tests/test_pine_library_pinning.py; faults: ci/mutants/nested-block-past-dec23.json. */
+export const SCRIPT_ENGINE_VERSION = 143
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -202,6 +202,31 @@ function hostCreateSites(program) {
   return out
 }
 
+const COORDINATES = new Set(['x', 'y', 'x1', 'y1', 'x2', 'y2', 'left', 'top', 'right', 'bottom'])
+/** ⭐⭐ (2026-12-23) The families the host program can move after it made them, or null when a step's family is not known.
+ *  `line.new(na, na, na, na)` kept in a list and placed on the last bar (`line.set_xy1(array.get(ls, j), …)`) is the common
+ *  way to draw a curve: a host program that lost those calls holds every line and places none, so it draws nothing, and the
+ *  run that places them was refused as "drawn by one lane and not the other" (500 lines TradingView draws, none here). */
+function familiesPlaced(program) {
+  const of = { reg: new Map(), coll: new Map(), site: new Map(hostCreateSites(program).map((c) => [c.site, c.family])) }
+  for (const g of (program && program.regs) || []) of.reg.set(g.id, g.family)
+  for (const c of (program && program.colls) || []) of.coll.set(c.id, c.family)
+  const out = new Set()
+  let known = true
+  const walk = (ops) => {
+    for (const op of ops || []) {
+      if (!op) continue
+      if (op.k === 'update' && Object.keys(op.props || {}).some((k) => COORDINATES.has(k))) {
+        const fam = op.target && of[op.target.r] ? of[op.target.r].get(op.target.id) : undefined
+        if (fam) out.add(fam); else known = false
+      }
+      if (Array.isArray(op.body)) walk(op.body)
+    }
+  }
+  walk(program && program.ops)
+  return known ? out : null
+}
+
 /** The `col,row` addresses the host program's table ops write, or null when they are not all known from the program. */
 function hostCellAddresses(program) {
   const out = new Set()
@@ -306,6 +331,9 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   const hPos = new Map(host.map((x, i) => [x.o.id, i]))
   const rPos = new Map(run.map((x, i) => [x.o.id, i]))
   const written = hostCellAddresses(program)
+  const placed = familiesPlaced(program)
+  // a family no step of the host's moves: one of its drawings the host shows nowhere is a call it lost (a fill, by its lines)
+  const neverPlaced = (family) => placed !== null && !placed.has(family === 'linefill' ? 'line' : family)
   let lostCells = 0
   for (let i = 0; i < host.length; i += 1) {
     const h = host[i]
@@ -320,6 +348,7 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
         // ⭐⭐ ENGINE 135 — a text the host holds back (a format chosen as the script runs) is a drawing it LOST, not one it says
         // is not there: the run's stands, as at a site the host never carried
         if (rr && !hr && h.o.props && h.o.props.text === null) continue
+        if (rr && !hr && neverPlaced(h.o.family)) continue
         if (hr || rr) return refuse(RUN_HALF_OBJECT_RAIL, `${at}: drawn by one lane and not the other`)
         continue
       }

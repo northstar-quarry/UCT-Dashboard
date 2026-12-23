@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "The past of a function's answer in the test of a block inside a block, and the type of such a block when nothing matches (hist-check-200, -201). Each rule broken once must turn its rail red.",
+ "about": "The past of a function's answer in the test of a block inside a block, and the type of such a block when nothing matches (hist-check-200, -201). Each rule broken once must turn its rail red. And the lines a page makes and never places, which the run places.",
  "mutants": [
   {
    "id": "NB-1",
@@ -37,6 +37,42 @@
    "to": "if (objectsInRun && owner !== null",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/nestedBlockPast.test.js",
    "expectRed": "the build that also draws"
+  },
+  {
+   "id": "LP-1",
+   "mutant": "the run may not place a line the page lost",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "        if (rr && !hr && neverPlaced(h.o.family)) continue\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/linesPlacedByTheRun.test.js",
+   "expectRed": "each placed line stands"
+  },
+  {
+   "id": "LP-2",
+   "mutant": "a step in a loop is not seen",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "      if (Array.isArray(op.body)) walk(op.body)\n    }\n  }\n  walk(program && program.ops)\n  return known ? out : null\n}\n\n/** The `col,row`",
+   "to": "    }\n  }\n  walk(program && program.ops)\n  return known ? out : null\n}\n\n/** The `col,row`",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/linesPlacedByTheRun.test.js",
+   "expectRed": "hide in a loop"
+  },
+  {
+   "id": "LP-3",
+   "mutant": "a step on an unknown drawing is passed over",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "if (fam) out.add(fam); else known = false",
+   "to": "if (fam) out.add(fam)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/linesPlacedByTheRun.test.js",
+   "expectRed": "hide in a loop"
+  },
+  {
+   "id": "LP-4",
+   "mutant": "a line only the page draws is taken away",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "if (rr && !hr && neverPlaced(h.o.family)) continue",
+   "to": "if (neverPlaced(h.o.family)) continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/linesPlacedByTheRun.test.js",
+   "expectRed": "never taken away"
   }
  ]
 }
