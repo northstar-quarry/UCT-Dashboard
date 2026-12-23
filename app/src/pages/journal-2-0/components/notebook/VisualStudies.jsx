@@ -16,7 +16,7 @@ export function CotMap({ data }) {
     <>
       <div className={styles.cot}>
         {(data.sectors || []).map((s) => (
-          <table key={s.name} className={styles.cotSector}>
+          <table key={s.name} className={styles.cotSector} aria-label={`COT index, ${s.name}`}>
             <thead><tr><th scope="col">{s.name}</th>{SIDES.map(([short, full]) => <th key={short} scope="col" title={full}>{short}</th>)}</tr></thead>
             <tbody>
               {s.rows.map(([name, sym, ...cells]) => (

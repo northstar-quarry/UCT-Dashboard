@@ -8,6 +8,7 @@ import { labRequests, mergeAnswers } from '../../../breadth/lab/useLabHistory'
 import { computeMeasures, forwardReturn, HORIZONS as LAB_HORIZONS, measureLabel, PRICE_KEY, rawKeysFor } from '../../../breadth/lab/labMath'
 import { analoguesTabKey, fmtShare, fmtSigned, headlineFor, HORIZONS, toneOf, yearOf } from '../../../breadth/analogues/analoguesFormat'
 import { isLiveRowUsable, formatLiveClock } from '../../../../hooks/useLiveBreadth'
+import { barsUrlOf } from '../../../../data/barStore/barsUrl'
 import { todayET } from '../../../breadth/sessionDates'
 import { chgDirection, INDEX_LABELS, rowsFromSnapshot } from '../indexesModel'
 import { packDot } from './visualDots'
@@ -166,6 +167,6 @@ export function buildIndexTiles(snapshot, bars, now = Date.now()) {
 export async function indexTiles() {
   if (isOffline()) return captureFailure()
   const syms = ['SPY', 'QQQ', 'DIA', 'IWM', 'BTC', 'VIX']
-  const [snap, ...b] = await Promise.all([getJson('/api/snapshot'), ...syms.map((s) => getJson(`/api/bars/${s === 'BTC' ? 'BTCUSD' : s}?tf=5&bars=400`))])
+  const [snap, ...b] = await Promise.all([getJson('/api/snapshot'), ...syms.map((s) => getJson(barsUrlOf({ sym: s === 'BTC' ? 'BTCUSD' : s, tf: '5', intraday: true, bars: 400 })))])
   return snap.ok ? done(buildIndexTiles(snap.data, Object.fromEntries(syms.map((s, i) => [s, b[i].data?.bars])))) : failed(snap)
 }
