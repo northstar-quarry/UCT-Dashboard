@@ -17,7 +17,7 @@
 // edit made here is written TO the main chart (`writeMainChart`). A per-cell fork stored before
 // (`cell.settings`, `cell.chartType`) is not read: it stays in the member's grid state, untouched.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import StockChart from '../../../components/StockChart'
 import ErrorBoundary from '../../../components/ErrorBoundary'
 import { noteChartFault } from '../chartFaults'
@@ -43,6 +43,7 @@ import { chordById, matchesChord } from '../../command/chords.js'
 import { resolveShowExtended } from '../../../utils/viewSession'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
+import OlderBarsNote from '../../../components/chart/pane/OlderBarsNote'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
@@ -181,6 +182,8 @@ function GridChartCell({
   }, [])
 
   // What the canvas draws with: the main chart's blob over the member's seed (StockChart's own merge).
+  // ⭐ this cell's own name for its chart's notes (`OlderBarsNote`): one script id is drawn by many cells
+  const noticeScope = useId()
   const effectiveCs = useMemo(() => {
     const base = mergeChartSettings(prefs.chart_settings)
     return settingsOverride ? mergeSettingsOverride(base, settingsOverride) : base
@@ -419,6 +422,7 @@ function GridChartCell({
                one rather than a fresh per-mount guess, which is the failure the
                `chartId` prop's own comment names. */
             chartId={cell.id}
+            noticeScope={noticeScope}
             onSymbolChange={handleSymbolChange}
             onTfChange={handleTfChange}
             onOpenSettings={onOpenSettings}
@@ -463,6 +467,7 @@ function GridChartCell({
             hideExtHoursToolbarToggle
           />
           </PaintMemberContext.Provider>
+          <OlderBarsNote settings={effectiveCs} noticeScope={noticeScope} />
           {pendingCueSym ? <PendingSwitchCue sym={pendingCueSym} /> : null}
           </ErrorBoundary>
         ) : (
