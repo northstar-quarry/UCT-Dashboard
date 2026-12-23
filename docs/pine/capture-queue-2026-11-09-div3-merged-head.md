@@ -1,5 +1,10 @@
 # Capture queue: DIV-3 r1, a `table.cell` on a merged head cell (2026-11-09)
 
+**ANSWERED 2026-12-23** (`hist-check-220`, `hist-check-221`, NYSE:RDDT 1D). A `table.cell` on a merged head keeps the span and
+resets every other property; a cell the merge covers stays covered; merging the same rectangle again on every bar is
+allowed. Served since engine 145 (`objectCells.js`), so the withholding and its sentence are gone. The rest of this file is
+the question as it stood.
+
 Branch `fix/pine-table-cells`. Source: the DIV-3 review, finding N1 (`table.cell` on a merged head cell
 was SERVED with a guessed span, and the two lanes guessed differently).
 Rails: `app/src/components/chart/engine/__tests__/tableCellReplace.test.js`. Rule: `app/src/components/chart/engine/objectCells.js`.

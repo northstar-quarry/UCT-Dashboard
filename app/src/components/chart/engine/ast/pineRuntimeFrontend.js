@@ -1198,6 +1198,18 @@ function inlineArmStatement(toks) {
   return arrow >= 0 ? toks.slice(arrow + 1) : null
 }
 
+/** What stands after each comma outside every bracket of a line: its second statement on. */
+function afterCommas(toks) {
+  const out = []
+  let depth = 0
+  for (let i = 0; i < toks.length; i += 1) {
+    if (isPunct(toks[i], '(') || isPunct(toks[i], '[')) depth += 1
+    else if (isPunct(toks[i], ')') || isPunct(toks[i], ']')) depth -= 1
+    else if (depth === 0 && isPunct(toks[i], ',')) out.push(toks.slice(i + 1, i + 3))
+  }
+  return out
+}
+
 export function scanMutability(stmts, out) {
   const acc = out || { mutated: new Set(), persistent: new Set() }
   for (const st of stmts) {
@@ -1217,7 +1229,8 @@ export function scanMutability(stmts, out) {
     // ⭐ P3 WS-A (review M2) — AND THE STATEMENT AFTER AN INLINE `=>` ARM
     // (`close > 103 => c += 1`). Reading only the header's first statement left
     // a plain `c = 0` refused `runtime:unbound` when an arm wrote it.
-    for (const seg of [toks, inlineArmStatement(toks)]) {
+    // ⭐⭐ ENGINE 145 — and each statement after a comma: `m.put(i, v), total += v` writes `total`
+    for (const seg of [toks, inlineArmStatement(toks), ...afterCommas(toks)]) {
       if (!seg) continue
       const op = seg[1]
       if (seg[0] && seg[0].kind === 'ident' && op && op.kind === 'punct'
@@ -6529,7 +6542,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const positional = given.filter((a) => a && !a.name)
     if (!given.some((a) => a && a.name && pointNames.includes(a.name)) && !(positional[0] && isPoint(positional[0]))) return given
-    const order = [...pointNames, ...shape.rest]
+    // a point given by name leaves the positional tail in place: `line.new(a, xloc.bar_time, second_point = b)`
+    const named = new Set(given.filter((a) => a && a.name).map((a) => a.name))
+    const order = [...pointNames.filter((q) => !named.has(q)), ...shape.rest]
     const by = new Map()
     positional.forEach((a, k) => {
       if (!order[k]) refuseObject(fn, `more arguments than the ${order.length} it takes`, tok)
@@ -6537,7 +6552,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })
     for (const a of given) {
       if (!a || !a.name) continue
-      if (!order.includes(a.name)) refuseObject(fn, `an argument \`${a.name}\` beside a \`chart.point\``, tok)
+      if (!order.includes(a.name) && !pointNames.includes(a.name)) refuseObject(fn, `an argument \`${a.name}\` beside a \`chart.point\``, tok)
       if (by.has(a.name)) refuseObject(fn, `\`${a.name}\` is given twice`, tok)
       by.set(a.name, a)
     }
@@ -12924,6 +12939,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             if (varSlot !== null) frameGlobalBlockGuard(node.arg.name, at)
           }
           if (varSlot === null) varSlot = rootFieldPast(node.arg, scope, 'history')
+          // ⭐ ENGINE 145 — a name bound once to an enum choice is worked out in the run: its past is kept on this line
+          if (varSlot === null && !atObjectDoor && enumDecls.size && boundToEnum(node.arg.name, scope)) {
+            const kept = hoistCommittedSeries(node.arg, scope, 'text history')
+            if (kept) varSlot = kept.slot
+          }
           if (varSlot === null) throw unaddressedNameRefusal(node.arg.name, `\`${node.arg.name}[…]\``, at)
           let back
           try {
@@ -19338,6 +19358,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
         admitEnumBinding(value, scope, toks, eq)
         const mutable = mut.mutated.has(nameTok.value)
+        // ⭐⭐ ENGINE 145 — `zone = choice == Zone.exchange ? syminfo.timezone : str.tostring(choice)`: settled by the setting, so
+        // the name is the side it takes (a text, or the symbol's own), not a value worked out bar by bar
+        if (!atObjectDoor && !mutable && enumDecls.size && value && value.type === 'ternary' && enumOf(value, scope) === null
+          && holdsText(value, scope) && containsEnum(value.test, scope)) value = settledArg(value, scope)
         // ⭐⭐ ENGINE 49 — the host's v3+ `pine:cycle` refusal of a declaration that reads its own
         // history (`pine.js::selfReferencingDeclaration`), with its one sentence. This lane binds
         // the name itself (an `env` macro, or a slot declared before its initialiser is lowered),
@@ -21198,6 +21222,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** An argument that has to be known before bar 0, with every settled choice in it taken: a fixed text as the text, and
    *  `zone == tz.exch ? syminfo.timezone : …` as the side it takes. Anything else comes back as it is. */
   const settledArg = (node, scope, depth = 0) => {
+    if (!node || node.type === 'string') return node
     const text = fixedTextOf(node, scope)
     if (text !== null) return { type: 'string', value: text, tok: node.tok }
     if (!node || depth > 24) return node

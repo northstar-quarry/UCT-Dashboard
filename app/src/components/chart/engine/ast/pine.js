@@ -7394,8 +7394,28 @@ function historyReadBufferOf(source) {
     : { limit: AUTO_MAX_BARS_BACK, auto: true }
 }
 
+/** The arm a `?:` over settled numbers takes, or null when its test is not settled. */
+function settledArm(node) {
+  const [selector, whenTrue, whenFalse] = node.args
+  const sides = selector && selector.type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(selector.name)
+    ? selector.args.map((a) => constantValueOf(a)) : [null]
+  const settled = constantTestValue(sides.includes(null) ? selector : cOp(selector.name, sides.map(cNum)))
+  return settled === null ? null : settled !== 0 ? whenTrue : whenFalse
+}
+/** ⭐⭐ ENGINE 145 — `int(m / 2)` with `m = len % 2 == 0 ? len + 1 : len`: the choice stands INSIDE the length, and its test is
+ *  settled. The tree with every such choice taken; the same tree when there is none. */
+function withSettledChoices(node, depth = 0) {
+  if (!node || !Array.isArray(node.args) || depth > 64) return node
+  if (node.type === 'op' && node.name === '?:' && node.args.length === 3) {
+    const arm = settledArm(node)
+    if (arm) return withSettledChoices(arm, depth + 1)
+  }
+  const args = node.args.map((a) => withSettledChoices(a, depth + 1))
+  return args.every((a, i) => a === node.args[i]) ? node : { ...node, args }
+}
+
 function foldWindow(node) {
-  const v = constantValueOf(node)
+  const v = constantValueOf(node) ?? (node && (node.type === 'call' || (node.type === 'op' && node.name !== '?:')) ? constantValueOf(withSettledChoices(node)) : null)
   // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
   // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
   // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
@@ -7407,10 +7427,8 @@ function foldWindow(node) {
   if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
     const [selector, whenTrue, whenFalse] = node.args
     // ⭐ engine 135 — `round(n * .001) == 0 ? 1 : round(n * .001)`: a test of settled numbers takes its arm here
-    const sides = selector && selector.type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(selector.name)
-      ? selector.args.map((a) => constantValueOf(a)) : [null]
-    const settled = constantTestValue(sides.includes(null) ? selector : cOp(selector.name, sides.map(cNum)))
-    if (settled !== null) return foldWindow(settled !== 0 ? whenTrue : whenFalse)
+    const arm = settledArm(node)
+    if (arm) return foldWindow(arm)
     const a = foldWindow(whenTrue)
     const b = foldWindow(whenFalse)
     return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])

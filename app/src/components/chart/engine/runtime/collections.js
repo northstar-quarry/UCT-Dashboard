@@ -194,22 +194,15 @@ const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) &
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
 const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
 
-/** The per-element default for `array.new<T>(size)` with no initial value.
- *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a `chart.point`, a
- *  drawing and a type the script declares; the empty text for a `string` (`na(s)` and `s == ""` are both true, and it
- *  adds nothing to a text); `false` for a v6 `bool`. ⛔ A `bool` in an older script has a third state and was not read:
- *  its fill keeps `UNFILLED`, below. */
-const DEFAULT_FOR = Object.freeze({})
-
-/** ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
+/** What `array.new<T>(size)` holds with no initial value.
+ *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
+ *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
+ *  `false` for a v6 `bool`. ⛔ A `bool` in an older script has a third state and was not read: see below.
+ *
+ *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
  *
- *  `array.new_color(2)` (linear-regression-channel), `array.new_bool(n)`,
- *  `array.new_string(n)` with no initial value: what Pine fills them with has not been
- *  measured on a chart (`DEFAULT_FOR` above), and they were refused at the call — a
- *  refusal about a value the script may never read. linear-regression-channel sizes its
- *  colour array to 2, `unshift`s its two colours in FRONT, and only ever reads indices
- *  0 and 1, so the unmeasured fill at 2 and 3 is never looked at.
+ *  `array.new_bool(n)` before v6: a refusal at the call would be about a value the script may never read.
  *  So the elements are allocated holding `UNFILLED`, and every member that would READ
  *  one — hand it back (`get`, `first`, `last`, `pop`, `shift`, `remove`), compare it
  *  (`indexof`, `includes`, `sort_indices`) or reduce it — stops the run BY NAME with the
@@ -232,7 +225,7 @@ const readUnfilled = (what, v) => {
  *  scripts, `array.new_box` 83 across 27, `array.new_label` 46 across 18,
  *  `array.new_linefill` 1 across 1.
  *
- *  ⛔ THEY ARE NOT IN `DEFAULT_FOR`, AND THAT IS THE POINT. The value Pine
+ *  ⛔ OUTSIDE A RUN THAT HOLDS ITS OWN DRAWINGS THEY HAVE NO FILL. The value Pine
  *  fills an unsupplied element with is a NULL DRAWING HANDLE, and a drawing
  *  handle belongs to the object program — this lane has no value for one. The
  *  tempting answer is `na`, and it is the wrong one: it would make the standard
@@ -1120,7 +1113,7 @@ const ARRAY_NEW = {
     // `na(array.get(a, i))` is TRUE exactly for a slot no drawing has been put in.
     if (DRAWING_TYPES.includes(typeArg) && budget && budget.objectsInRun === true) return filled(n, NaN)
     if (DRAWING_TYPES.includes(typeArg)) throw new CollectionError(noDefaultReason(typeArg, n))
-    return filled(n, Object.prototype.hasOwnProperty.call(DEFAULT_FOR, typeArg) ? DEFAULT_FOR[typeArg] : NaN)
+    return filled(n, NaN)
   },
 }
 
@@ -1137,12 +1130,8 @@ const ARRAY_NEW = {
  *  type and forwards; everything else (arity, budget, the unmeasured-default
  *  refusal) is the SAME code, so a fix to either reaches both.
  *
- *  ⚠ `bool` AND `string` ARE LISTED HERE AND STILL REFUSE A MISSING INITIAL
- *  VALUE, because `DEFAULT_FOR` does not carry them — what Pine fills those with
- *  has not been measured on a chart. Listing them is not serving them: it moves
- *  the refusal from *"this engine has no such function"* to the accurate
- *  *"what Pine fills a bool array with has not been measured"*, which is a
- *  different sentence and the true one.
+ *  ⚠ `bool` BEFORE v6 IS LISTED HERE AND STILL REFUSES THE READ OF A MISSING
+ *  INITIAL VALUE: what Pine fills that with has not been measured on a chart.
  *
  *  ⭐⭐ AND THE FOUR DRAWING TYPES JOIN ON EXACTLY THAT ARGUMENT. `box`, `line`,
  *  `label` and `linefill` are listed for the same reason and serve the same
