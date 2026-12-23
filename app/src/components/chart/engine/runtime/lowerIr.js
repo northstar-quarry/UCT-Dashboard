@@ -45,6 +45,15 @@ const isBoolIr = (e) => {
   return false
 }
 
+/** ⭐ ENGINE 139 — can evaluating `e` STOP the script: a field of a record that may be `na`, or an element of a list, map or matrix that may
+ *  not be there? */
+const canStop = (e) => {
+  if (!e || typeof e !== 'object') return false
+  if (Array.isArray(e)) return e.some(canStop)
+  if (e.kind === EXPR.FIELD || e.kind === EXPR.ARRAY) return true
+  return Object.keys(e).some((k) => canStop(e[k]))
+}
+
 /** ⭐ RT1 — how many value ternaries a lowered program carries whose test is
  *  NOT provably 0/1 (`SELECT`, see `EXPR.TERNARY` below). Kept beside the frozen
  *  program rather than in it: a diagnostic the member door reads, never part of
@@ -543,6 +552,20 @@ export function lowerIrProgram(ir, opts = {}) {
         // a `NaN` test and takes the else arm, as TradingView does. ⛔ BOTH ARMS
         // STILL EVALUATE, exactly as before — only the `na` test changes answer;
         // the jump form above is for a test this lane can PROVE is 0/1.
+        // ⭐⭐ ENGINE 139 — AND THE JUMP FORM WHERE AN ARM CAN STOP THE SCRIPT, whatever the test: `na(k[1]) ? na : (k[1]).h` is the guard
+        // every record script writes, and TradingView draws it (`hist-check-73`, NYSE:RDDT 1D: 692 bars, no stop).
+        if (naFalse && (canStop(e.then) || canStop(e.else))) {
+          asCondition(e.test)
+          const toElse = here()
+          emit(OP.JUMP_IF_FALSE, 0)
+          expr(e.then)
+          const toEnd = here()
+          emit(OP.JUMP, 0)
+          patch(toElse, 1, here())
+          expr(e.else)
+          patch(toEnd, 1, here())
+          return
+        }
         if (naFalse) {
           asCondition(e.test); expr(e.then); expr(e.else); emit(OP.SELECT)
           return
