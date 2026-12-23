@@ -262,6 +262,69 @@
    "to": "min_value = 0 if role == \"occurrence\" else 1",
    "rail": "python -m pytest -q tests/test_ast_pivots.py",
    "expectRed": "test_NO_BARS_on_one_side_leaves_nothing_to_beat_there"
+  },
+  {
+   "id": "SG30",
+   "mutant": "a crossing with a missing side is `na` only before its first pair",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "t.name.startsWith('cross') && !(Number(v) > 5) ?",
+   "to": "false ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "131"
+  },
+  {
+   "id": "SG31",
+   "mutant": "the run's own crossing is false over a gap in Pine 5",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "c.n = keepBoolNa ? 2 : 1",
+   "to": "c.n = 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "of a value the run holds"
+  },
+  {
+   "id": "SG32",
+   "mutant": "the first pair of a listing is not known yet",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (Number.isNaN(ap)) return listed ? 0 : NaN",
+   "to": "if (Number.isNaN(ap)) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "from the listing"
+  },
+  {
+   "id": "SG33",
+   "mutant": "`ta.cross` too",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (first) return listed ? 0 : NaN",
+   "to": "if (first) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "from the listing"
+  },
+  {
+   "id": "SG34",
+   "mutant": "a column of crossings opens on `na` at the listing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])",
+   "to": "new Set(['rising', 'falling'])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "131"
+  },
+  {
+   "id": "SG35",
+   "mutant": "the run's crossing is not known to be a bool",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "case EXPR.CARRIED2: return crossings.has(e)",
+   "to": "case EXPR.CARRIED2: return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "of a value the run holds"
+  },
+  {
+   "id": "SG36",
+   "mutant": "a dropped last line leaves its block",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "if (sub.length && found.has(last) && isBareChoice(sub[sub.length - 1])) sub.push(nothing(last))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "108"
   }
  ]
 }

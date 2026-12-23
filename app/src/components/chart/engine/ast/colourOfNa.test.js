@@ -49,8 +49,8 @@ describe('the same rule in the lane that draws the objects', () => {
   it('a box whose colour is a name that holds a written `na` is not drawn', () => {
     expect(box(6, 'color.new(x, 50)', 'x = color(na)')).toEqual([])
     expect(box(5, 'color.new(x, 50)', 'x = color(na)')).toEqual(BLACK)
-    // (`f(na)` where the parameter is `color c` is black, and this lane puts the argument in the parameter's place)
-    expect(box(6, 'f(na)', 'f(color c) => color.new(c, 50)')).toEqual([])
+    // (`f(na)` where the parameter is `color c` is black, `hist-check-105` a4: this lane puts the argument in the parameter's place, so the run draws it)
+    expect(box(6, 'f(na)', 'f(color c) => color.new(c, 50)')).toEqual(BLACK)
   })
 })
 
