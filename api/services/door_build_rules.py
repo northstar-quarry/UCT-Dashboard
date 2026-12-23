@@ -111,7 +111,8 @@ STOP_RESTART_RULE = (
     "multiple), even when that is LOWER than the running stop. Keeping the higher of the two is a ratchet, not a "
     "restart. Say which value a max or a min keeps, as built: max(stop, new) keeps the HIGHER one (for a long stop the "
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
-    "of\" for a long stop.")
+    "of\" for a long stop. Between restarts a TRAILING stop never loosens: each bar keeps the tighter of the running "
+    "stop and the new level.")
 
 #: ⭐⭐ (2026-12-10, owner principle: lift the class) AN ORDERED SEQUENCE IS A STATE MACHINE. The 60-idea slice's weakest
 #: categories were state_machine and drawing_set: state_machine-028 was built four times as independent conditions (a
