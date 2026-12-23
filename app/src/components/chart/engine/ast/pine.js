@@ -32685,7 +32685,7 @@ function translatePineResult(source, opts = {}) {
             // ⛔ `env` TRAVELS WITH THE ARGUMENTS. The colour expression must be read
             // in the scope it was WRITTEN in, not in whatever scope the walk happens
             // to be holding when the fills are finally resolved.
-            fillRec = { a: a.name, b: b.name, args: fargs, env }
+            fillRec = { a: a.name, b: b.name, args: fargs, env, line: first.line }
             fills.push(fillRec)
           }
         } catch { /* a fill this grammar cannot read stays an ignored line */ }
@@ -34320,6 +34320,13 @@ function translatePineResult(source, opts = {}) {
       { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
     : []
   for (const p of chartOnlyPending) if (p.fillRec && levelFillRecs.includes(p.fillRec)) p.how.levels = true
+  // ⭐⭐ RUN FILLS (engine 129) — WHERE EACH BAND IS SHOWN, by source line, whether or not this lane read its two edges:
+  // the bar-by-bar lane draws a band from its own two columns and asks this one what the call's `display` says
+  // (`Resolver.displayOfNode`, the one display reader). Only a band that writes one is listed.
+  const fillDisplays = fills.flatMap((f) => {
+    const d = (f.args || []).find((x) => x && x.name === 'display')
+    return d ? [{ line: f.line, ...makeResolver().displayOfNode(d.value, f.env || env) }] : []
+  })
   sayChartOnly()
 
   const result = {
@@ -34394,6 +34401,8 @@ function translatePineResult(source, opts = {}) {
     // them into a shape a save can submit.
     inputParams: paramMint ? orderedParams(paramMint.metadata) : [],
   }
+  // ⭐ RUN FILLS — read by the bar-by-bar door only (`memberPaneDefinition.js::runFillPlan`), so never part of the shape
+  if (fillDisplays.length) Object.defineProperty(result.presentation, FILL_DISPLAYS, { value: fillDisplays, enumerable: false })
   // ⭐⭐ C43 — the `runtime.error` calls: each one this lane can place, with the
   // conditions it stands under as trees the bind evaluates per bar
   // (`engine/runtimeErrorStop.js`), and each one it cannot, by name. Present
@@ -36431,7 +36440,9 @@ export function isLegacyPineVersion(version) {
 
 /** ⭐ F2 — the transparency a v3/v4 `fill` takes with no `transp` (TradingView set F,
  *  `f2-fill-v4`: `filledAreasStyle.transparency` 90, painted alpha byte 26). */
-const V4_FILL_DEFAULT_TRANSP = 90
+export const V4_FILL_DEFAULT_TRANSP = 90
+/** Where a translation carries what each band's `display` says, by line (non-enumerable on `presentation`). */
+export const FILL_DISPLAYS = '_fillDisplays'
 
 /** ⭐⭐ ENGINE 58 — IS THIS A v1-v3 SCRIPT (or one with no `//@version`)? The ONE
  *  predicate the legacy PLOT default reads (`legacyPlotDefault`). A missing version is
@@ -36523,7 +36534,7 @@ export const COLOUR_DEFAULT_UNWITNESSED = 'pine:colour-default-unwitnessed'
  *  script BUILDS goes through TradingView's runtime, which is the floating
  *  `round((1 − t/100) × 255)` (Uncharted Clouds capture A: t = 90 → 25, t = 70 →
  *  77) — `colourHelperAlpha`, unchanged. */
-function styleTransparencyOpacity(t) {
+export function styleTransparencyOpacity(t) {
   const n = Math.max(0, Math.min(100, Number(t)))
   return (100 - n) / 100
 }
@@ -37296,6 +37307,16 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
       continue
     }
     if (bandDisplay.hidden === true && ctx && ctx.hiddenBands) ctx.hiddenBands.add(f)
+    // ⭐⭐ ENGINE 129 — THE 90 HOLDS FOR A BAND WHOSE COLOUR CHANGES PER BAR TOO. CAPTURED:
+    // `supertrend-strategy-deep-{aapl,spy}-1d-2026-11-19` (v4, `fill(mPlot, upPlot, color = longFillColor)`, no
+    // `transp`): `filledAreaState.transparency` 90 over a per-bar palette of opaque colours. ⚰️ Set F had measured static
+    // colours only, so these kept "the colours are the paint" and drew SOLID, over the candles (`pmax-explorer`,
+    // `optimized-trend-tracker`, `supertrend-explorer`). ⛔ Through the one folding rule a `transp = N` goes through: a
+    // colour that carries its own transparency keeps it (what the default does to one is in no capture).
+    if (isLegacyPineVersion(ctx && ctx.version) && !Number.isFinite(pres.opacity) && !pres.colorGradient
+      && (typeof pres.colorUp === 'string' || Array.isArray(pres.colorPalette))) {
+      foldStyleTransparency(pres, V4_FILL_DEFAULT_TRANSP, 'default')
+    }
     const pair = (typeof pres.colorUp === 'string' && typeof pres.colorDown === 'string')
       ? (pres.colorUp !== pres.colorDown ? pres : null)
       : null
@@ -37325,8 +37346,7 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
     //     `transp` default 90 (F2: `filledAreasStyle.transparency` 90, pixels
     //     alpha 0.102-0.104 → byte 26; `transp = 0` paints opaque).
     // A colour with its own alpha (`color.new(c, 50)`) or an explicit `transp`
-    // keeps exactly what it says. ⚠️ A CONDITIONAL fill keeps today's rule (its
-    // colours are the paint): set F measured static colours only.
+    // keeps exactly what it says. (A CONDITIONAL fill's 90 is folded above, engine 129.)
     const stated = !pair && pres.color && !Number.isFinite(pres.opacity)
     // ⭐ ENGINE 58 — the 90 holds at v1-v3 and unannotated too (S1 probes
     // `vw-cs1-transp-v{1,2,3}`: `filledAreasStyle` 90 between two plots and two hlines).

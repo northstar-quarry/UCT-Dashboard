@@ -206,6 +206,72 @@ describe("bar.ta.marketCycle: exit 'rallyLow', the member's own end of a confirm
   })
 })
 
+// ⭐⭐ (2026-12-22, the drive of exit 'rallyLow') THE COUNT GOES ON UNDER A SIGNAL. With the option the cycle kept no count while
+// the signal was on, so no later decline could start one and, in a rising market, the first signal stayed on for years. The
+// signal now has two ends (its own low undercut, or the next follow-through day taking over), and its low has a name of its own.
+describe("bar.ta.marketCycle: the signal's low, and the new count under a signal that is still on", () => {
+  const FULL = ['state', 'daysInRally', 'day1Bar', 'rallyLow', 'rallyLowBar', 'ftdBar', 'lastChange', 'signalLow', 'signalLowBar', 'newCount', 'distributionCount', ...EV]
+  const answers = (bars, opts = '') => { const r = runScript(Q, `indicator({ outputs: { x: { type: 'value' } }, compute(bar) { const m = bar.ta.marketCycle(${opts}); bar.alert(JSON.stringify([${FULL.map((k) => `m.${k}`).join(', ')}])); return { x: 1 } } })`, { bars, inputs: {} })
+    return bars.map((_, i) => Object.fromEntries(JSON.parse(r.alerts[i].join('')).map((v, k) => [FULL[k], v]))) }
+  const LOW = "{ exit: 'rallyLow' }", on = (m, k) => m.flatMap((x, i) => (x[k] ? [i] : []))
+  // PATH B3. Path B to bar 25 (101, low 100.5: 8% under the high 110.5), then a whole new count: 102 (bar 26, day 1), 103, 104,
+  // 106 on volume (bar 29, day 4, +1.92%: a follow-through day), 108, and 100 (bar 31, low 99.5 under the NEW low 100.5; the
+  // first signal's low, 90.5, was never touched).
+  const B3 = [...A.slice(0, 19), 98, 101, 104, 107, 110, 105, 101, 102, 103, 104, 106, 108, 100], VOL3 = { ...A_VOL, 29: 200 }
+
+  it('⭐ a later decline of the stated depth starts a new count, and its follow-through day takes the signal over', () => {
+    const m = answers(make(B3, VOL3), LOW)
+    expect(m.slice(18, 31).map((x) => x.state)).toEqual(Array(13).fill('uptrend'))          // never off in between
+    expect(m[24].newCount).toBe(null)
+    expect(m[25].newCount).toEqual({ state: 'correction', daysInRally: null, day1Bar: null, rallyLow: 100.5, rallyLowBar: 25, correction: true, day1: false, failed: false, lapsed: false })
+    expect(m[26].newCount).toEqual({ state: 'rally', daysInRally: 1, day1Bar: 26, rallyLow: 100.5, rallyLowBar: 25, correction: false, day1: true, failed: false, lapsed: false })
+    expect([m[28].newCount.daysInRally, m[29].newCount]).toEqual([3, null])
+    expect([on(m, 'day1'), on(m, 'ftd')]).toEqual([[15, 26], [18, 29]])
+    // to bar 28 the answer is the first signal's; from bar 29 the new one's
+    expect([m[28].rallyLow, m[28].ftdBar, m[28].day1Bar, m[28].daysInRally]).toEqual([90.5, 18, 15, 14])
+    expect([m[29].rallyLow, m[29].rallyLowBar, m[29].ftdBar, m[29].day1Bar, m[29].daysInRally]).toEqual([100.5, 25, 29, 26, 4])
+  })
+  it('⭐ and it ends where the NEW low is undercut, with the first low never touched: no signal outlives the one after it', () => {
+    const m = answers(make(B3, VOL3), LOW)
+    expect([m[30].state, m[31].state, on(m, 'failed'), on(m, 'correction')]).toEqual(['uptrend', 'correction', [31], [11, 31]])
+    expect(Math.min(...make(B3).slice(18).map((b) => b.l))).toBeGreaterThan(90.5)
+  })
+  it('CONTROL: a new count with no follow-through day leaves the first signal on: its attempt fails, it recovers, or it runs on', () => {
+    const quiet = answers(make(B3, A_VOL), LOW)                                             // bar 29 on no more volume: no follow-through day
+    expect([on(quiet, 'ftd'), quiet[31].state, quiet[31].rallyLow, on(quiet, 'failed')]).toEqual([[18], 'uptrend', 90.5, []])
+    expect(quiet[31].newCount).toMatchObject({ state: 'correction', rallyLow: 99.5, rallyLowBar: 31, failed: true, correction: false })
+    // a close above every high of the last 10 bars ends the count (bar 29): the signal, its low and its first day are as before
+    const up = answers(make([...B3.slice(0, 27), 107, 110, 112], A_VOL), "{ exit: 'rallyLow', highLen: 10 }")
+    expect([up[28].newCount.state, up[29].newCount, up[29].state, up[29].rallyLow, up[29].ftdBar, up[29].recovered]).toEqual(['rally', null, 'uptrend', 90.5, 18, false])
+  })
+  it("the count is the default's own: with exit 'any' the same bars have the same day 1, the same follow-through days and the same lows", () => {
+    const any = answers(make(B3, VOL3)), held = answers(make(B3, VOL3), LOW)
+    for (const k of ['day1', 'ftd', 'distDay']) expect(on(held, k), k).toEqual(on(any, k))
+    for (let i = 25; i < 29; i++) expect([held[i].newCount.state, held[i].newCount.daysInRally], `bar ${i}`).toEqual([any[i].state, any[i].daysInRally])
+    expect(any.every((x) => x.newCount === null)).toBe(true)
+  })
+  it('a distribution day of the signal is not forgotten when a count under it ends', () => {
+    // two distribution days (bars 20, 22) after the follow-through day; the count of bar 25 recovers on bar 27 (highLen 5)
+    const C = [...A.slice(0, 19), 99, 98, 110, 109, 110, 105, 101, 102, 112], V = { ...A_VOL, 20: 200, 22: 200 }
+    const m = answers(make(C, V), "{ exit: 'rallyLow', highLen: 5, distGain: 50 }")
+    expect([m[26].newCount.state, m[27].newCount, m[23].distributionCount, m[27].distributionCount]).toEqual(['rally', null, 2, 2])
+  })
+  it('⭐ signalLow is given exactly while a signal is on, on either exit: not in the attempt, not in an uptrend no follow-through day began', () => {
+    const lows = (m) => m.map((x) => x.signalLow)
+    const any = answers(make(B3, VOL3)), held = answers(make(B3, VOL3), LOW)
+    expect(lows(any)).toEqual([...Array(18).fill(null), ...Array(7).fill(90.5), ...Array(4).fill(null), 100.5, 100.5, null])
+    expect(lows(held)).toEqual([...Array(18).fill(null), ...Array(11).fill(90.5), 100.5, 100.5, null])
+    expect([held[17].rallyLow, held[18].signalLowBar, held[29].signalLowBar]).toEqual([90.5, 14, 25])
+    // path E recovers on bar 13 with no follow-through day: rallyLow is still the attempt's, signalLow is nobody's
+    const e = answers(make([100, 100, 100, ...Array.from({ length: 13 }, (_, k) => 90 + 0.5 * k)], {}, { up: 0.2 }), '{ highLen: 10 }')
+    expect([e[13].state, e[13].rallyLow !== null, e[13].signalLow]).toEqual(['uptrend', true, null])
+  })
+  it('no later bar changes an earlier answer', () => {
+    const whole = answers(make(B3, VOL3), LOW)
+    for (let n = 24; n < B3.length; n++) expect(answers(make(B3.slice(0, n), VOL3), LOW)).toEqual(whole.slice(0, n))
+  })
+})
+
 describe('bar.ta.marketCycle: distribution days and an uptrend under pressure', () => {
   // PATH F. Bar 0 = 100. Odd bars 1, 3, .. 11 close 0.5% down on volume 200 (the bar before: 100): six distribution days.
   // Even bars close flat on volume 100. The sixth (bar 11) puts the uptrend UNDER PRESSURE; flat on volume 100 from there.

@@ -1076,8 +1076,10 @@ def _bars_limiter(lane):
     return lanes[2] if lane == QUICK else (lanes[1] if lane else lanes[0])
 
 
-async def _bars_thread(lane, fn, *args, **kwargs):
-    """`fn(*args, **kwargs)` on the route's own limiter for `lane`: (its result, the ms it waited for a thread)."""
+async def _bars_thread(lane, fn, *args, _lane_token_held=False, **kwargs):
+    """`fn(*args, **kwargs)` on the route's own limiter for `lane`: (its result, the ms it waited for a thread).
+    `_lane_token_held`: the caller already holds a token of `lane` (`_take_lane_token`) and releases it itself, so the
+    thread runs on a private one-token limiter instead of queueing on the lane a second time."""
     import anyio as _anyio
     t0 = _time.perf_counter()
     waited = [0.0]
@@ -1085,7 +1087,8 @@ async def _bars_thread(lane, fn, *args, **kwargs):
     def run():
         waited[0] = (_time.perf_counter() - t0) * 1000.0
         return fn(*args, **kwargs)
-    out = await _anyio.to_thread.run_sync(run, limiter=_bars_limiter(lane))
+    limiter = _anyio.CapacityLimiter(1) if _lane_token_held else _bars_limiter(lane)
+    out = await _anyio.to_thread.run_sync(run, limiter=limiter)
     return out, waited[0]
 
 
@@ -1133,8 +1136,13 @@ def _stamp_bars_wait(resp, ms: float):
 # (barStore/network.js: a 503 that is not `warming` is a shed, retried after Retry-After). The body says NOT
 # `warming` on purpose: a `warming` 503 is an answer the chart shows and gives up on.
 # ⚠️ The signal is THIS route's own lane limiter (`_bars_limiter`, the one `_bars_thread` queues on), not the default
-# anyio pool: the default pool never runs a bars serve. Checked and acquired in the same event-loop tick (no await
-# between the check and `to_thread.run_sync`'s acquire), so a read that passes never waits for a token.
+# anyio pool: the default pool never runs a bars serve.
+# ⛔ (review of #5988 MED-2) THE TOKEN IS TAKEN, NOT CHECKED. A check followed by `to_thread.run_sync`'s own acquire is
+# not atomic: anyio checkpoints (a sleep(0)) BEFORE it acquires, so every fallback that reached the check in one loop
+# iteration passed against the same free tokens and the surplus then QUEUED (largest exactly when the loop lags). Now
+# the read takes its lane token synchronously (`_take_lane_token`, `acquire_on_behalf_of_nowait`: no token, or anyone
+# already waiting -> WouldBlock -> shed), serves on it (`_bars_thread(..., _lane_token_held=True)`) and releases it in
+# `finally`. A fallback read either holds a token or is shed; it never waits for one.
 # ⚠️ Only an edge fallback is shed: a direct web read, the desktop app, same-origin dev and in-process callers
 # (`request` None or unmarked) serve exactly as before. Kill switch: BARS_WEB_SHED_EDGE_FALLBACK=0.
 # Rail: tests/test_bars_web_shed_edge_fallback.py.
@@ -1145,17 +1153,28 @@ _shed_tally = {"busy": 0, "gone": 0, "since": 0.0}
 
 
 def _web_shed_enabled() -> bool:
-    return (os.environ.get("BARS_WEB_SHED_EDGE_FALLBACK", "1") or "1").strip() != "0"
+    """Kill switch: BARS_WEB_SHED_EDGE_FALLBACK = 0 / false / off / no (any case) turns the shed off; unset = on."""
+    return (os.environ.get("BARS_WEB_SHED_EDGE_FALLBACK", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
-def _lane_has_no_free_thread(lane) -> bool:
-    """True when a serve on `lane` would queue: no free token, or someone is already waiting for one. Abstains
-    (False: serve as before) on any error reading the limiter."""
+_LANE_WOULD_QUEUE = None        # `_take_lane_token`: no free token now (shed)
+_LANE_ABSTAIN = False           # `_take_lane_token`: the limiter could not be read (serve as before, on the lane's queue)
+
+
+def _take_lane_token(lane):
+    """One token of `lane`'s limiter, taken in THIS tick with no await: `(limiter, borrower)`, which the caller MUST
+    release (`limiter.release_on_behalf_of(borrower)`, in a `finally`). `_LANE_WOULD_QUEUE` (None) when a serve would
+    queue (no free token, or someone already waits for one); `_LANE_ABSTAIN` (False) on any other error."""
+    import anyio as _anyio
     try:
         lim = _bars_limiter(lane)
-        return lim.available_tokens < 1 or lim.statistics().tasks_waiting > 0
+        borrower = object()
+        lim.acquire_on_behalf_of_nowait(borrower)
+        return lim, borrower
+    except _anyio.WouldBlock:
+        return _LANE_WOULD_QUEUE
     except Exception:  # noqa: BLE001 - abstain
-        return False
+        return _LANE_ABSTAIN
 
 
 def _note_shed(kind: str, lane) -> None:
@@ -1307,24 +1326,31 @@ async def get_bars(
             _gate_ms += _ms
             if _shed is not None:
                 return _stamp_bars_wait(_shed, _gate_ms)
-    # ⛔⛔ (2026-12-22) an edge fallback web cannot start at once is shed, not queued (see _web_busy_response). The
-    # disconnect peek comes FIRST: nothing may await between the lane check and `_bars_thread`'s acquire.
+    # ⛔⛔ (2026-12-22) an edge fallback web cannot start at once is shed, not queued (see _web_busy_response): it takes
+    # its lane token NOW (no await between the take and the decision) or is answered the 503.
+    _held = _LANE_ABSTAIN
     if _edge_fallback and _web_shed_enabled():
         if await _edge_fallback_gone(request):
             _note_shed("gone", _warm)
             from starlette.responses import Response as _PlainResponse
             return _PlainResponse(status_code=499, headers={"Cache-Control": "no-store", "X-Bars-Shed": "client-gone"})
-        if _lane_has_no_free_thread(_warm):
+        _held = _take_lane_token(_warm)
+        if _held is _LANE_WOULD_QUEUE:
             _note_shed("busy", _warm)
             return _stamp_bars_wait(_web_busy_response(ticker, tf), _gate_ms)
     # Local serve is SYNC (SQLite/provider I/O) → run it in the threadpool so it never
     # blocks the event loop (this route is async now for the proxy path). Behaviourally
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
-    _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
-                                    *((session,) if session else ()),
-                                    **({"edge_fallback": True} if _edge_fallback else {}),
-                                    **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
+    try:
+        _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
+                                        *((session,) if session else ()),
+                                        _lane_token_held=bool(_held),
+                                        **({"edge_fallback": True} if _edge_fallback else {}),
+                                        **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
+    finally:
+        if _held:
+            _held[0].release_on_behalf_of(_held[1])
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -3390,23 +3416,10 @@ def bars_regraft(request: Request, payload: dict = Body(...)):
     One job at a time (409 while one runs); poll GET /api/admin/bars/regraft-status."""
     _check_admin_auth(request)
     from api.services import bars_regraft as _rg
-    tickers = list(dict.fromkeys(str(t).strip().upper() for t in (payload.get("tickers") or []) if str(t).strip()))
-    if not tickers or len(tickers) > _rg.MAX_TICKERS:
-        raise HTTPException(status_code=400, detail=f"tickers: 1..{_rg.MAX_TICKERS} symbols")
-    tfs = [str(t).upper() for t in (payload.get("tfs") or list(_rg.TFS))]
-    if not tfs or any(t not in _rg.TFS for t in tfs):
-        raise HTTPException(status_code=400, detail=f"tfs: a subset of {list(_rg.TFS)}")
-    dry_run = payload.get("dry_run", True) is not False
-    try:
-        interval_s = float(payload.get("interval_s", 5.0))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="interval_s: a number of seconds")
-    if not _rg.claim(len(tickers), tfs, dry_run):
-        return JSONResponse(status_code=409, content={"status": "already-running", **_rg.status()})
-    _threading.Thread(target=_cpu_pin.bg(_rg.run), args=(tickers, tfs, dry_run, interval_s), daemon=True,
-                      name="bars-regraft").start()
-    return {"status": "started", "dry_run": dry_run, "tickers": len(tickers), "tfs": tfs,
-            "interval_s": max(_rg.MIN_INTERVAL_S, interval_s), "poll": "/api/admin/bars/regraft-status"}
+    code, out = _rg.start(payload)
+    if code == 400:
+        raise HTTPException(status_code=400, detail=out["detail"])
+    return JSONResponse(status_code=code, content=out)
 
 
 @router.get("/api/admin/bars/regraft-status")

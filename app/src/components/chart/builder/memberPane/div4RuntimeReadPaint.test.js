@@ -250,7 +250,12 @@ const ST_CTX = { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, historyF
 const stDoor = () => {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
   vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
-  return memberPaneDefinition({ source: ST, id: 'u_00000000d4b1', name: 'st' })
+  const answer = memberPaneDefinition({ source: ST, id: 'u_00000000d4b1', name: 'st' })
+  // Engine 129 draws the run's bands, so the cost route now moves this script to the run (its barcolor is a run column
+  // there: `vendorHarness.runFills.test.js`). Its formula document is still what a chart that does not start at the
+  // listing draws (`costRoute.ordinary`), and it is the one that reads this colour from the run, so it is graded here.
+  const moved = answer.costRoute && answer.costRoute.moved
+  return moved ? { ...answer, definition: answer.costRoute.ordinary } : answer
 }
 
 describe('⭐⭐ DIV-4 r1 — SuperTrend STRATEGY (RDDT 1D from the listing)', () => {

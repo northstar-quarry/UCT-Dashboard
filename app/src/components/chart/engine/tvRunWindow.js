@@ -82,18 +82,10 @@ function reworded(err, message) {
   return out
 }
 
-/** What the run made, in the chart's own bars. (`widenToChart` moves a drawing's x; a polyline keeps its in `points`.) */
+/** What the run made, in the chart's own bars (`widenToChart` moves every drawing, a polyline's points included). */
 function onChart(cols, cut) {
   const out = widenToChart(cols, cut, RUNTIME_OBJECTS_KEY)
   const put = (key, value) => Object.defineProperty(out, key, { value, enumerable: false, configurable: true })
-  const drawn = out[RUNTIME_OBJECTS_KEY]
-  if (drawn && Array.isArray(drawn.live) && drawn.live.some((o) => o && o.family === 'polyline')) {
-    put(RUNTIME_OBJECTS_KEY, { ...drawn, live: drawn.live.map((o) => {
-      const p = o && o.family === 'polyline' ? o.props : null
-      if (!p || !Array.isArray(p.points) || (p.xloc !== undefined && p.xloc !== 'bar_index')) return o
-      return { ...o, props: { ...p, points: p.points.map((q) => (q && typeof q.x === 'number' ? { ...q, x: q.x + cut } : q)) } }
-    }) })
-  }
   const night = out[RUNTIME_OVERNIGHT_KEY]
   if (night && Number.isInteger(night.from)) put(RUNTIME_OVERNIGHT_KEY, { ...night, from: night.from + cut })
   return out

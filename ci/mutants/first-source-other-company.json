@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) A ticker's days under another company are refused where the first source's answer becomes rows, so a fetch without the second source cannot write the earlier company back over the company's own years (MS from 1993, not 2006).",
+  "mutants": [
+    {
+      "id": "OWN-1",
+      "mutant": "the first source's answer is stored as it came",
+      "file": "api/services/bars_fetch.py",
+      "from": "return _bid.first_source_own(ticker, session_daily(out, ticker))",
+      "to": "return session_daily(out, ticker)",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py",
+      "expectRed": "test_THE_CASE_the_companys_own_years_stay_when_a_later_fetch_has_no_second_source"
+    },
+    {
+      "id": "OWN-2",
+      "mutant": "the table of first own days is not read at the write",
+      "file": "api/services/bars_identity.py",
+      "from": "    if sym in _own_from():\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py",
+      "expectRed": "test_no_fetch_of_the_first_source_brings_the_other_company"
+    },
+    {
+      "id": "OWN-3",
+      "mutant": "the windows of bars_identity.json are not refused at the write",
+      "file": "api/services/bars_identity.py",
+      "from": "for w in windows_for(sym)]",
+      "to": "for w in ()]",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py",
+      "expectRed": "test_the_windows_of_the_identity_table_are_refused_too"
+    },
+    {
+      "id": "OWN-4",
+      "mutant": "the earlier holder's rows from before the company existed are served",
+      "file": "api/services/bars_identity.py",
+      "from": "    if born:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py",
+      "expectRed": "test_nothing_is_served_before_the_company_itself"
+    },
+    {
+      "id": "OWN-5",
+      "mutant": "SKM's last day before its share consolidation is taken from the first source, which did not consolidate it",
+      "file": "api/data/bars_own_from.json",
+      "from": "\"SKM\": {\"from\": \"2021-11-30\"",
+      "to": "\"SKM\": {\"from\": \"2021-11-29\"",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py -k consolidation",
+      "expectRed": "test_a_share_consolidation_is_no_jump_and_the_days_around_it_are_unchanged"
+    },
+    {
+      "id": "OWN-6",
+      "mutant": "UMC's last day before its share consolidation is taken from the first source, which did not consolidate it",
+      "file": "api/data/bars_own_from.json",
+      "from": "\"UMC\": {\"from\": \"2007-10-09\"",
+      "to": "\"UMC\": {\"from\": \"2007-10-08\"",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py -k consolidation",
+      "expectRed": "test_a_share_consolidation_is_no_jump_and_the_days_around_it_are_unchanged"
+    }
+  ]
+}

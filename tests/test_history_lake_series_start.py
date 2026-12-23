@@ -305,3 +305,85 @@ def test_symbol_since_reads_the_same_run_start(since, expected):
     assert symbol_since.current_since(MMA) == expected == I.current_since(MMA)
     assert symbol_since.current_since(AGILENT) is None
     assert symbol_since.build([MMA, AGILENT]) == {"2024-03-28": "MMA"}
+
+
+def test_the_table_keeps_its_version_and_rollbacks_and_a_rollback_is_recorded(tmp_path):
+    """Review of #5884, M2: a rewrite keeps the version and the `rolled_back` list of the file it replaces;
+    `rolled-back` records the current version; `--next-version` re-arms; a version past MAX_VERSION is refused."""
+    from api.services import bars_series_start as B
+    assert S.MAX_VERSION == B.MAX_VERSION
+    out = tmp_path / "t.json"
+    found = {"B": {"since": "2025-05-09", "proof": "holder"}}
+    S._write(out, S.table_doc(found, "2026-12-22", version=3, rolled_back=[2]), indent=0)
+    assert S.main(["rolled-back", "--out", str(out)]) == 0
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["version"] == 3 and doc["rolled_back"] == [2, 3]
+    with pytest.raises(SystemExit):
+        S.table_doc(found, "2026-12-22", version=S.MAX_VERSION + 1)
+    with pytest.raises(SystemExit):
+        S.main(["table", "--out", str(out)])                                  # (table needs its inputs)
+
+
+def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, monkeypatch):
+    """Review of #5949, M1: the version and the rollbacks are read from the file replaced AND the repo's table, so a
+    new --out path or a lagging checkout keeps the highest version and every rollback; `rolled-back` on a file behind
+    the repo's table is refused."""
+    repo = tmp_path / "repo.json"
+    found = {"B": {"since": "2025-05-09", "proof": "holder"}}
+    S._write(repo, S.table_doc(found, "2026-12-22", version=5, rolled_back=[3, 4]), indent=0)
+    monkeypatch.setattr(S, "TABLE", repo)
+    fresh, lagging = tmp_path / "new.json", tmp_path / "old.json"
+    S._write(lagging, S.table_doc(found, "2026-12-01", version=2, rolled_back=[]), indent=0)
+    assert S._history(fresh) == (5, {3, 4})
+    assert S._history(lagging) == (5, {3, 4})
+    monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S, "starts", lambda *a: found)
+    monkeypatch.setattr(S.identity, "load_records", lambda p: [])
+    monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
+    for out, nxt, want in ((fresh, False, 5), (lagging, True, 6)):
+        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out)]
+        assert S.main(argv + (["--next-version"] if nxt else [])) == 0
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        assert (doc["version"], doc["rolled_back"]) == (want, [3, 4]), out.name
+    S._write(lagging, S.table_doc(found, "2026-12-01", version=2, rolled_back=[]), indent=0)
+    with pytest.raises(SystemExit):
+        S.main(["rolled-back", "--out", str(lagging)])
+    assert S.main(["rolled-back", "--out", str(repo)]) == 0
+    assert json.loads(repo.read_text(encoding="utf-8"))["rolled_back"] == [3, 4, 5]
+
+
+def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch,
+                                                                                                  capsys):
+    """Review of #5949 r2, F4/F5: at the same version a device keeps its "whole from" claims at the old start (a short
+    chart), and a leaving symbol's history term would fall to 0. The tool bumps the version for either, and keeps the
+    leaving symbol in `retired` (its term stays); a symbol back in the table leaves `retired`."""
+    repo = tmp_path / "repo.json"
+    was = {"B": {"since": "2025-05-09", "proof": "holder"}, "C": {"since": "2024-03-28", "proof": "dark"},
+           "D": {"since": "2024-06-03", "proof": "dark", "from": "2020-01-02"}}
+    S._write(repo, S.table_doc(was, "2026-12-22", version=5, rolled_back=[4], retired=["E"]), indent=0)
+    monkeypatch.setattr(S, "TABLE", repo)
+    monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "load_records", lambda p: [])
+    monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
+    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]
+
+    def run(found):
+        monkeypatch.setattr(S, "starts", lambda *a: found)
+        assert S.main(argv) == 0
+        return json.loads(repo.read_text(encoding="utf-8"))
+    same = run(dict(was))
+    assert same["version"] == 5 and same["retired"] == "E"                     # nothing widened: no bump
+    later = run({**was, "B": {"since": "2025-06-02", "proof": "holder"}})
+    assert later["version"] == 5                                                # a start moving LATER: no bump
+    assert S.widened(later, {**was})[1] == ["B"]
+    capsys.readouterr()
+    earlier = run(dict(was))                                                    # B back to 05-09: earlier
+    said = capsys.readouterr().out                                              # (r3, N6: the switch rule, said)
+    assert "FORCED" in said and "NEVER while 0" in said, said
+    assert earlier["version"] == 6
+    stitched = run({**was, "D": {"since": "2024-06-03", "proof": "dark", "from": "2019-01-02"}})
+    assert stitched["version"] == 7                                             # the stitched start moved earlier
+    gone = run({k: v for k, v in was.items() if k != "C"})
+    assert gone["version"] == 8 and gone["retired"] == "C E"
+    back = run({**{k: v for k, v in was.items() if k != "C"}, "E": {"since": "2023-01-03", "proof": "dark"}})
+    assert back["version"] == 8 and back["retired"] == "C"                     # (E back in; C stays retired)

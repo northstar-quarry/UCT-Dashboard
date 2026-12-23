@@ -662,6 +662,39 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
+/** 128 = (pine/parts-under-costs; 126 and 127 are held for two other branches, so this number may land before them) SIZES AND PARTS OF A
+ *  TRADE UNDER A PERCENT COMMISSION, A SLIPPAGE OR BOTH, A PART THAT IS NOT A WHOLE NUMBER OF UNITS, TWO EXITS ON ONE LEVEL, AN ENTRY
+ *  PLACED BEFORE THE CLOSE IT MAKES NEEDLESS, AND A PERCENTAGE `strategy.close` OF ONE LONG TRADE: stops of the strategy run lifted, each
+ *  pinned by a full TradingView capture that grades MATCH (`runtime/broker.js` [B-QTY-COST], [B-QTY-SLIP], [B-QTY-PART], [B-PART-COST],
+ *  [B-SAME-STOP], [B-ENTER-CLOSE], [B-CLOSE-PCT]; docs/pine/evidence/2026-12-22-size-checks). The neighbours nobody measured stay refused
+ *  by name. The translator writes no document differently. Rails: engine/runtime/__tests__/partsUnderCosts.test.js. */
+/** 129 = (pine/biggest-causes-129; 126 and 127 are held by other open work) WHAT THE BAR-BY-BAR RUN COMPUTES IS DRAWN, AND
+ *  NO BAND IS LOST FOR SHARING A PLOT. (1) A runtime document draws the script's solid `fill()`s (`builder/memberPane/runFills.js`):
+ *  each a band between two of the run's own columns, in its one written colour (the host lane's static rule) or in the colour the
+ *  run computed on that bar; a v1-v4 band with no `transp` is 90, per bar too (`supertrend-strategy-deep-*`). What no capture
+ *  settles is named, not drawn. (2) A `barcolor` / `bgcolor` that is `na` only because a setting is off is carried, so switching
+ *  it on paints. (3) A `plotshape` / `plotchar` whose colour changes per bar is drawn with the run's colour. (4) BOTH LANES: two
+ *  bands that share a plot are both drawn (the formula lane kept the first and said nothing), and a formula-lane band whose colour
+ *  is not read says so (one that shared its plot is named, not added in the plot's colour; every column these mint comes last, so no
+ *  saved key moves). (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
+ *  (6) A FORMULA-LANE BAND of a v1-v4 script whose colour changes per bar takes the same 90 (`pmax-explorer`,
+ *  `supertrend-explorer`, `cumulative-volume-delta` drew solid over the candles). Rail: perBarBandDefaultTransparency.test.js.
+ *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
+ *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
+/** 130 = (pine/symbol-helper-and-map-loop) RUNTIME LANE: AN ORDINARY SCRIPT THAT COMPARES SEVERAL SYMBOLS AND SHOWS A TABLE.
+ *  (A) a request whose symbol or timeframe is a function's PARAMETER (`chg(sym) => request.security(sym, …)`) is read at each
+ *  call: the call compiles its own copy with the parameter fixed to its argument (`pineRuntimeFrontend.js::
+ *  requestSpecialisation`), so every rule about the request is the one a request written there has; a symbol that changes from
+ *  bar to bar stays refused. ⚰️ And a request's region is planned in the MAIN program whatever function it is written in: a
+ *  window or a carried built-in inside one read plan entry 0, so `g() => request.security("SPY", …, ta.sma(close, 9))` drew
+ *  another function's 5-bar average. (B) `for [key, value] in <map>` walks the pairs in insertion order (captured), refused by
+ *  name where the body may change the map. (C) `ta.correlation` over a value the run computes (captured), and
+ *  `syminfo.ticker(symbol)`. (D) `array.mode`, the smallest of tied values (documented). (E) where the per-bar lane stopped at
+ *  something else than the formula lane, the member reads that (`builder/memberPane/decisiveReason.js`). Moves one committed
+ *  script: camarilla-screener, its labels drawn. Rails: runtime/__tests__/requestThroughParameter.test.js,
+ *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
+ *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
+ *  builder/memberPane/decisiveReason.test.js. */
 /** 133 = (test/generated-script-parity; 131 and 132 are held by other open work) WRONG NUMBERS FOUND BY GENERATED SCRIPTS. What a saved
  *  document reads differently: (1) a `var` written whole on every bar (`var x = 0.0`, `x := close`) is that expression, not a
  *  recurrence: it was blank on the chart's first bar; (2) a v6 `and` / `or` / `not` reads a crossing's warm-up as `false`, as v4 and

@@ -1,0 +1,62 @@
+/* The stock page's blocks (top-tier audit #13). UCT Signature style: hairline rows, gold only on what is chosen.
+   Every block that lands late keeps its own height from the first frame (TickerHubSheet's fallbacks match these). */
+
+/* One line, always laid out: the chart under it never moves when the market clock or a print lands. */
+.session {
+  display: flex; align-items: baseline; gap: var(--space-sm);
+  min-height: 20px; line-height: 20px;
+  font-size: var(--text-sm); color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sessionLabel { color: var(--text-muted); }
+.sessionPrice { font-family: var(--font-mono); color: var(--text-heading); }
+.up { color: var(--m-up-ink, var(--success-ink)); }
+.down { color: var(--m-down-ink, var(--danger-ink)); }
+
+.ranges {
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px; min-height: 44px;
+}
+.range {
+  min-height: var(--tap-min, 44px); min-width: 0; padding: 0;
+  background: transparent; border: 0; border-radius: var(--radius-md);
+  color: var(--text-muted); font-size: var(--text-sm); font-weight: 600;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.range:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.rangeOn { color: var(--ut-gold); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+
+.sections { display: flex; flex-direction: column; gap: var(--space-lg); }
+.section { display: flex; flex-direction: column; gap: var(--space-sm); }
+.h { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--text-heading); }
+
+.stats {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0; column-gap: var(--space-lg);
+}
+@media (min-width: 641px) { .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stat {
+  display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm);
+  min-height: 36px; border-bottom: 1px solid var(--border);
+}
+.stat dt { color: var(--text-muted); font-size: var(--text-sm); }
+.stat dd {
+  margin: 0; color: var(--text-heading); font-family: var(--font-mono); font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+
+.where { color: var(--text-muted); font-size: var(--text-sm); }
+.about { margin: 0; color: var(--text); font-size: var(--text-sm); line-height: 1.5; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.more {
+  align-self: flex-start; min-height: var(--tap-min, 44px); padding: 0;
+  background: transparent; border: 0; color: var(--ut-gold); font-size: var(--text-sm); cursor: pointer;
+}
+.muted { margin: 0; color: var(--text-muted); font-size: var(--text-sm); min-height: 20px; }
+.panel { padding: 0; }
+.shareBtn { align-self: flex-start; }
+
+/* A pointer that hovers (an iPad trackpad): the range tab under it lights (lane R2). */
+@media (hover: hover) {
+  .range:not(.rangeOn):hover { color: var(--text-bright); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+}

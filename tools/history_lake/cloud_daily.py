@@ -22,7 +22,8 @@ ranged read of the pack's tail returns without the pieces. So one run:
      uploads the rebuilt packs first, the indexes last (publish.upload). ⛔ A pack it did not rebuild is
      NEVER uploaded: only a trailer of it is on the runner;
   7. reads SPY's live index back: its newest 1m bar must reach the newest folded day, or the run fails;
-  8. only then writes the ledger and `<prefix>state/runner.json` back to R2.
+  8. only then writes the ledger and `<prefix>state/runner.json` back to R2, then the day digests of the days it
+     folded (`state/digests/<day>.json.gz`, day_digest.py: the arbiter's per-day digest for bars-api's parity pass).
 
 LAG ALERT. Every run ends with the lag check: the lake (SPY's live index, the authority members read)
 more than one trading session behind the vendor's newest day file is exit 3 and a red run; the workflow
@@ -253,7 +254,7 @@ def _build(raw: Path, tree: Path, days: List[str], jobs: int) -> int:
     extra = ["--spike-repairs", str(spike)] if (spike / spike_repairs.ETAGS).exists() else []
     with open(Path(tree).parent / "build.log", "wb") as out:
         return subprocess.run([sys.executable, str(HERE / "build.py"), "--raw", str(raw), "--out", str(tree),
-                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), *extra],
+                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), "--digests", *extra],
                               stdout=out, stderr=subprocess.STDOUT).returncode
 
 
@@ -431,6 +432,8 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     state.put_json("runner.json", {"published_through": through, "at": time.time(), "runner": holder,
                                    "days": days, "built_at": built_at})
     log(f"[lake-cloud] published through {through} ({len(days)} days, {len(local)} packs)")
+    # the arbiter's day digests of the days folded (build.py --digests): state/digests/, never served
+    state.put_digests(tree / "digests", days, log=log)
     code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
     log(f"[lake-cloud] {msg}")
     return code
