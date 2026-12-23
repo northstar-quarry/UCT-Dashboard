@@ -92,6 +92,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 
 
 import ChartPane, { rowFitSig } from './ChartPane'
+import { frameNetPending } from './useRowLadder'
 
 const READS = { n: 0, on: false }
 for (const p of ['scrollWidth', 'clientWidth']) {
@@ -159,19 +160,35 @@ test('R7 (red first) a theme change reads again', async () => {
 
 test('R8 (red first) a digits-only tick reads no layout; a sign flip or a longer value reads', () => {
   const props = { chartId: 'r8-chart', sym: 'NVDA', tf: 'D', onSymbolChange: noop, onTfChange: noop, slots: ONE_ROW }
-  const view = render(<ChartPane {...props} />)
-  // (2026-11-30) ChartPane is memo'd on its props (samePaneProps.js): a live tick reaches it through its own hooks, so the
-  // re-render that stands for one here hands it a new callback (a host render), never the same props
-  const rerenderReads = () => { READS.n = 0; READS.on = true; view.rerender(<ChartPane {...props} onTfChange={() => {}} />); READS.on = false; return READS.n }
-  expect(rerenderReads(), 'NON-VACUITY: an unchanged render reads nothing').toBe(0)
-  Object.assign(LIVE, { gain: '+1.24 (0.46%)', clock: '10:00:06', beat: '2' })
-  expect(rerenderReads(), 'a digits-only tick (price, clock, beat) read layout').toBe(0)
-  LIVE.gain = '-1.24 (0.46%)'
-  expect(rerenderReads(), 'a sign flip').toBeGreaterThan(0)
-  LIVE.gain = '-10.24 (0.46%)'
-  expect(rerenderReads(), 'a longer value').toBeGreaterThan(0)
-  view.unmount()
-  Object.assign(LIVE, { gain: '+1.23 (0.45%)', clock: '10:00:05', beat: '1' })
+  // (2026-12-23, R2a) a read a commit owes is taken in the next frame: the frames are run here, and a read counts in either
+  const q = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { q.push(cb); return q.length })
+  const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+  try {
+    const view = render(<ChartPane {...props} />)
+    q.length = 0
+    // (2026-11-30) ChartPane is memo'd on its props (samePaneProps.js): a live tick reaches it through its own hooks, so the
+    // re-render that stands for one here hands it a new callback (a host render), never the same props
+    let inCommit = 0
+    const rerenderReads = () => {
+      READS.n = 0; READS.on = true
+      view.rerender(<ChartPane {...props} onTfChange={() => {}} />)
+      inCommit = READS.n
+      act(() => { for (const cb of q.splice(0)) cb(0) })
+      READS.on = false
+      return READS.n
+    }
+    expect(rerenderReads(), 'NON-VACUITY: an unchanged render reads nothing').toBe(0)
+    Object.assign(LIVE, { gain: '+1.24 (0.46%)', clock: '10:00:06', beat: '2' })
+    expect(rerenderReads(), 'a digits-only tick (price, clock, beat) read layout').toBe(0)
+    LIVE.gain = '-1.24 (0.46%)'
+    expect(rerenderReads(), 'a sign flip').toBeGreaterThan(0)
+    expect(inCommit, 'the sign flip read layout inside its commit (R2a)').toBe(0)
+    LIVE.gain = '-10.24 (0.46%)'
+    expect(rerenderReads(), 'a longer value').toBeGreaterThan(0)
+    expect(inCommit, 'the longer value read layout inside its commit (R2a)').toBe(0)
+    view.unmount()
+  } finally { raf.mockRestore(); caf.mockRestore(); Object.assign(LIVE, { gain: '+1.23 (0.45%)', clock: '10:00:05', beat: '1' }) }
 })
 
 test('R9 a symbol differing only in a digit reads again on the same chart', () => {
@@ -200,7 +217,11 @@ test('R10 (2026-11-29) a symbol switch on a shown pane reads its fit in the next
   } finally { raf.mockRestore(); caf.mockRestore() }
 })
 
-test('R11 (review of #3175) a live info field whose length changes reads its fit IN its commit (never a frame later)', async () => {
+// ⚡ (2026-12-23, R2a) R11 WAS "reads IN its commit": review of #3175's guard against a commit made inside a frame (the live
+// store's per-frame flushSync) leaving its read for the NEXT frame. Now every task commit's read goes to the frame, and a
+// commit made inside a frame is read on the row's ResizeObserver delivery of that same frame (useRowLadder.taskReads N1):
+// the commit reads nothing, the frame is asked for, the row is armed on the net, and the frame reads.
+test('R11 a live info field whose length changes reads its fit before the paint, not in its commit; the row is on the net', async () => {
   const { default: useFundamentalSnapshot } = await import('../../../hooks/useFundamentalSnapshot')
   const base = useFundamentalSnapshot.getMockImplementation()
   const props = { chartId: 'r11-chart', sym: 'NVDA', tf: 'D', onSymbolChange: noop, onTfChange: noop, slots: ONE_ROW }
@@ -215,9 +236,13 @@ test('R11 (review of #3175) a live info field whose length changes reads its fit
     }))
     READS.n = 0; READS.on = true
     view.rerender(<ChartPane {...props} onTfChange={() => {}} />)   // a host render (the pane is memo'd on its props)
+    expect(READS.n, 'the longer value read layout inside its commit').toBe(0)
+    expect(q.length, 'no frame asked for the read').toBe(1)
+    expect(frameNetPending(), 'the row is not on the frame-phase net').toBe(1)
+    act(() => { for (const cb of q.splice(0)) cb(0) })
     READS.on = false
-    expect(READS.n, 'the longer value is measured in its own commit').toBeGreaterThan(0)
-    expect(q.length, 'nothing deferred to a later frame').toBe(0)
+    expect(READS.n, 'the longer value is measured in the frame').toBeGreaterThan(0)
+    expect(frameNetPending(), 'the frame left the net armed').toBe(0)
     view.unmount()
   } finally { raf.mockRestore(); caf.mockRestore(); useFundamentalSnapshot.mockImplementation(base) }
 })
