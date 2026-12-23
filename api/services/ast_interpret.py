@@ -1414,15 +1414,6 @@ def _window_mean(series: Sequence[float], lo: int, hi: int) -> float:
     return _exact_sum(series, lo, hi) / (hi - lo + 1)
 
 
-def _window_mean_naive(series: Sequence[float], lo: int, hi: int) -> float:
-    """The left-to-right mean ``ta.dev`` / ``ta.stdev`` centre on, unchanged by SMA-EXACT (the twin
-    of ``interpret.js::windowMeanNaive``)."""
-    total = 0.0
-    for i in range(lo, hi + 1):
-        total += series[i]
-    return total / (hi - lo + 1)
-
-
 def _window_extreme(series: Sequence[float], lo: int, hi: int,
                     better: Callable[[float, float], bool]) -> float:
     best = series[lo]
@@ -1573,9 +1564,10 @@ def _window_mean_abs_dev(series: Sequence[float], lo: int, hi: int) -> float:
     ``stdev`` returns a plausible CCI that is wrong on every bar, the same
     look-alike failure the PCF refusal table exists to prevent.
     """
-    avg = _window_mean_naive(series, lo, hi)
+    # (to the last digit: about the exact mean, newest bar first -- hist-check-119 a5, `windowMeanAbsDev`)
+    avg = _exact_sum(series, lo, hi) / (hi - lo + 1)
     total = 0.0
-    for i in range(lo, hi + 1):
+    for i in range(hi, lo - 1, -1):
         total += abs(series[i] - avg)
     return total / (hi - lo + 1)
 
@@ -1589,12 +1581,16 @@ def _window_stdev(series: Sequence[float], lo: int, hi: int) -> float:
     matches ``indicators.js::computeBB`` and ``interpret.js::windowStdev``
     (``sqrt(sqSum / period)``), so a user's ``sma(close,20) + 2*stdev(close,20)``
     draws the same band the native Bollinger definition draws.
+
+    ⭐⭐ (2026-12-23) To the last digit: the mean of the squares less the square of the
+    mean, both sums exactly rounded, nothing below 0 (hist-check-118 and 119, every bar;
+    twin of ``interpret.js::windowStdev``, whose docstring holds the measurement).
     """
-    avg = _window_mean_naive(series, lo, hi)
-    sq = 0.0
-    for i in range(lo, hi + 1):
-        sq += (series[i] - avg) ** 2
-    return math.sqrt(sq / (hi - lo + 1))
+    n = hi - lo + 1
+    avg = _exact_sum(series, lo, hi) / n
+    squares = [x * x for x in series[lo:hi + 1]]
+    v = _exact_sum(squares, 0, n - 1) / n - avg * avg
+    return 0.0 if v < 0 else math.sqrt(v)
 
 
 # ⚰️⚰️ ``_window_rising_monotone`` AND ``_window_falling_monotone`` LIVED HERE
@@ -1856,7 +1852,8 @@ def _bbw_col(series: Sequence[float], n: int, mult: float) -> List[float]:
         s, a = sd[i], avg[i]
         if _isnan(s) or _isnan(a) or a == 0:
             continue
-        out[i] = (2 * mult * s / a) * 100
+        # (the two bands made first, to the last digit: hist-check-119 a8, every bar)
+        out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
     return out
 
 

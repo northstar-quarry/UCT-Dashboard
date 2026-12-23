@@ -9,6 +9,7 @@
 //
 // Two-input kernels in `CARRIED2`'s shape `(st, off, first, second, n)`, so the VM drives them with the opcode it has.
 // They live here, not in `interpret.js`: they have no columnar or Python twin, because a column runs on every bar.
+import { exactSum } from '../ast/interpret.js'
 
 /** ring of the last n + 1 writes: [cursor, count, bar_0, value_0, …] */
 const CARRY_CELLS = (n) => 2 + 2 * (n + 1)
@@ -65,6 +66,13 @@ function sumBarsBack(st, off, cur, bar, span, n, take) {
   }
   return total
 }
+/** the mean of the last n RUNS, exactly rounded, as `ta.sma`'s is (`hist-check-119`) */
+let _runs = new Float64Array(64)
+function runsMean(st, off, cur, n) {
+  if (_runs.length < n) _runs = new Float64Array(2 * n)
+  for (let j = 0; j < n; j += 1) _runs[j] = st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
+  return exactSum(_runs, 0, n - 1) / n
+}
 function runWmaStep(st, off, bar, value, n) {
   const live = Number.isFinite(value)
   if (live) { st[off + 2] = Math.min(n, st[off + 2] + 1); st[off + 3] = value }
@@ -84,9 +92,7 @@ function runPercentRankStep(st, off, bar, value, n) {
 function runCciStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
   if (st[off + 1] < n) return NaN
-  let mean = 0
-  for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
-  mean /= n
+  const mean = runsMean(st, off, cur, n)
   const dev = sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n
   return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
 }
@@ -96,9 +102,7 @@ function runCciStep(st, off, bar, value, n) {
 function runDevStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
   if (st[off + 1] < n) return NaN
-  let mean = 0
-  for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
-  mean /= n
+  const mean = runsMean(st, off, cur, n)
   return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n
 }
 /** `ta.cog`: weighted over the last n BARS, divided by the sum of the last n RUNS. */

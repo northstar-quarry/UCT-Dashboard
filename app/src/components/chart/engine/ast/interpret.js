@@ -2380,15 +2380,6 @@ function windowMean(series, lo, hi) {
   return exactSum(series, lo, hi) / (hi - lo + 1)
 }
 
-/** The left-to-right mean `ta.dev` and `ta.stdev` centre on, UNCHANGED by SMA-EXACT: neither has a
- *  capture that separates the two sums yet (`ta.stdev`'s one probe misses for both, its own formula
- *  is the open question), so each keeps the number it drew. */
-function windowMeanNaive(series, lo, hi) {
-  let sum = 0
-  for (let i = lo; i <= hi; i++) sum += series[i]
-  return sum / (hi - lo + 1)
-}
-
 function windowExtreme(series, lo, hi, better) {
   let best = series[lo]
   for (let i = lo; i <= hi; i++) {
@@ -2692,9 +2683,11 @@ function barsAgo(src, back, limit) {
  *  plausible CCI that is wrong on every bar, which is precisely the look-alike
  *  failure the PCF refusal table exists to prevent. */
 function windowMeanAbsDev(series, lo, hi) {
-  const avg = windowMeanNaive(series, lo, hi)
+  // ⭐ (2026-12-23) TO THE LAST DIGIT: about the exactly rounded mean, added from the newest bar back
+  // (`hist-check-119` a5, 674 of 674 bars equal; oldest first about the left-to-right mean, 361)
+  const avg = exactSum(series, lo, hi) / (hi - lo + 1)
   let total = 0
-  for (let i = lo; i <= hi; i++) total += Math.abs(series[i] - avg)
+  for (let i = hi; i >= lo; i--) total += Math.abs(series[i] - avg)
   return total / (hi - lo + 1)
 }
 
@@ -2711,13 +2704,22 @@ function windowMeanAbsDev(series, lo, hi) {
  *  column length and the same NaN pad, and shows up only in the number. This
  *  matches `indicators.js::computeBB` (`Math.sqrt(sqSum / period)`), so a
  *  user's `sma(close,20) + 2*stdev(close,20)` draws the same band the native
- *  Bollinger definition draws. The Python lane must use the same divisor. */
+ *  Bollinger definition draws. The Python lane must use the same divisor.
+ *
+ *  ⭐⭐ (2026-12-23) AND TO THE LAST DIGIT IT IS THE MEAN OF THE SQUARES LESS THE SQUARE OF THE MEAN, both sums exactly
+ *  rounded, nothing below 0. MEASURED, NYSE:RDDT 1D: every bar of `ta.stdev(close, 20)`, `(volume, 50)`, a flat series,
+ *  a stepped one and one with holes (`hist-check-119`: 674, 644, 674, 688 and 682 bars) and of a length read per bar
+ *  (`hist-check-118`: 691) is this double. ⚰️ The squared distances added up, the form before, was TradingView's on 4 to
+ *  13 of them: off in the last digits only, and enough to move a gradient's colour by one (`supertrend-volume`). */
 function windowStdev(series, lo, hi) {
-  const avg = windowMeanNaive(series, lo, hi)
-  let sq = 0
-  for (let i = lo; i <= hi; i++) sq += (series[i] - avg) ** 2
-  return Math.sqrt(sq / (hi - lo + 1))
+  const n = hi - lo + 1
+  if (_squares.length < n) _squares = new Float64Array(2 * n)
+  for (let i = 0; i < n; i++) _squares[i] = series[lo + i] * series[lo + i]
+  const avg = exactSum(series, lo, hi) / n
+  const v = exactSum(_squares, 0, n - 1) / n - avg * avg
+  return v < 0 ? 0 : Math.sqrt(v)
 }
+let _squares = new Float64Array(64)
 
 // ⚰️⚰️ `windowRisingMonotone` AND `windowFallingMonotone` LIVED HERE AND ARE GONE
 // (2026-09-08). They were correct about STRICTNESS and wrong about FAMILY.
@@ -4510,7 +4512,8 @@ export const FN = Object.freeze({
     for (let i = 0; i < series.length; i++) {
       const s = sd[i], a = avg[i]
       if (Number.isNaN(s) || Number.isNaN(a) || a === 0) continue
-      out[i] = ((2 * mult * s) / a) * 100
+      // (the two bands made first, to the last digit: `hist-check-119` a8, every bar)
+      out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
     }
     return out
   },

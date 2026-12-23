@@ -1895,3 +1895,21 @@ def test_na_and_nz_read_an_infinite_value_as_missing():
     for x in (0.0, -3.0, 1e308):
         assert ast_interpret._guarded_na(x) == 0.0
         assert ast_interpret._guarded_nz(x, 5.0) == x
+
+
+def test_a_deviation_is_tradingviews_to_the_last_digit():
+    """⭐ hist-check-119 (NYSE:RDDT 1D): `ta.stdev(close, 20)` and `ta.dev(close, 20)` on every bar, the same doubles the
+    JavaScript lane answers (`exactDeviation.test.js`). Before, 4 and 361 of the 674 bars were."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    cap = json.loads((root / "tests/fixtures/vendor/harness/hist-check-119-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+    at = cap["bars"]["fields"].index
+    rows = cap["bars"]["rows"]
+    closes = [float(r[at("close")]) for r in rows]
+    fields = cap["plotValues"]["fields"]
+    by_time = {r[0]: r for r in cap["plotValues"]["rows"]}
+    for title, reduce in (("a1", ast_interpret._window_stdev), ("a5", ast_interpret._window_mean_abs_dev)):
+        col = fields.index(next(p["id"] for p in cap["study"]["plots"] if p["title"] == title))
+        apart = [i for i in range(19, len(rows)) if reduce(closes, i - 19, i) != by_time[rows[i][at("time")]][col]]
+        assert apart == [], title
+    # a flat series has no spread at all: 0, never the root of a rounding error
+    assert ast_interpret._window_stdev([0.1] * 20, 0, 19) == 0.0

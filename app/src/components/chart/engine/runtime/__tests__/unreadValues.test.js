@@ -67,6 +67,7 @@ describe('a value nothing reads is never computed', () => {
   it('a branch left empty keeps its place, so its `else` still runs', () => {
     expect(run('float u = 0.0\nvar float s = 0.0\nif close > open\n    u := close[1]\nelse\n    s += 1\nplot(s)')[0])
       .toEqual(per((_, i) => BARS.slice(0, i + 1).filter((b) => !(b.c > b.o)).length))
+    expect(kept('if close > open\n    u = close[1]\nplot(close)'), 'a line that does nothing stands there').toEqual(['if close > open', 'na', 'plot ( close )'])
   })
   it('⛔ the last line of a function is its result: kept, and still stops the run (hist-check-95)', () => {
     expect(() => run(`${HEAD}g(s, i) =>\n    a = s[i]\n    b = s + 2\n    [a, b]\n[p, q] = g(high, k)\nplot(q)`, 5)).toThrow()

@@ -26,16 +26,15 @@
 //                                    compared site the host has more), whatever the reason:
 //                                    a warm-up, a collector, a branch the run did not take
 //   run-half:uncompared-site         the run draws an object at a site the rail did not compare (a
-//                                    call the host program lost, a family the host draws none of),
-//                                    and the host document carries NO object program of its own
-//                                    (see below); else only the Part 2 evidence hook admits it
+//                                    call the host program lost, a family the host draws none of)
+//                                    and names no call
 //   run-half:no-comparable-objects   nothing to compare: the host draws none of the run's
 //                                    sites (the verdict `removes`, a family the host withholds
 //                                    whole), or the compared sites hold no object on either
-//                                    side, and the host document carries NO object program of its
-//                                    own. The Part 2 hook (`runHalfRailSeam.runHalfEvidenceAdmits`)
-//                                    may admit such a script on recorded objects-v2 evidence;
-//                                    with none, refused.
+//                                    side, the host document carries NO object program of its
+//                                    own, and the run draws nothing. The Part 2 hook
+//                                    (`runHalfRailSeam.runHalfEvidenceAdmits`) may admit such a
+//                                    script on recorded objects-v2 evidence; with none, refused.
 //
 // ⭐⭐ PARITY UNIT 1 (`objects`, 2026-11-18) — A DRAWING THE HOST PROGRAM LOST IS THE RUN'S TO DRAW.
 // When the host document DRAWS an object program (`definition.objects` with a create site: the
@@ -50,11 +49,14 @@
 // host's, the run must equal them), and at every site the host DOES draw, the host's own objects
 // (a run that withholds one, or makes it differently, is refused as before). So nothing the host
 // draws is ever taken away, and the plots never leave the host lane.
-// ⛔ A host document with NO object program (`definition.objects` absent: the verdict `removes`,
-// a lost removal the host withholds WHOLE by name, or every drawing lost) is NOT admitted this way:
-// a by-name withholding is not traded for an unproven run (measured: a `removes` host's run kept 0
-// of TradingView's 52 objects and said nothing, `fabio-style ... rddt 1d 2026-11-15`). It stays on
-// the Part 2 evidence hook. ⛔ The document is the host's either way: the server lanes (alerts,
+// ⭐⭐ (2026-12-23) A host document with NO object program (`definition.objects` absent: the verdict `removes`, a lost
+// removal the host withholds WHOLE by name, or every drawing lost) IS ADMITTED THE SAME WAY, once the run has drawn
+// something. The drawings of a script the run draws WHOLE (`compute.kind: 'runtime'`) have never been compared with
+// anything either, and of the 36 captures where the host withholds everything and the run draws, 35 agree with
+// TradingView (docs/pine/vendor-harness, `production` against `runtime-on`). ⛔ A run that draws NOTHING there is still
+// refused, so the member keeps the sentence that names what is missing (measured: a `removes` host's run kept 0 of
+// TradingView's 52 objects, `fabio-style ... rddt 1d 2026-11-15`).
+// ⛔ The document is the host's either way: the server lanes (alerts,
 // scans, backtests, `param_inputs.specialize`) read its formula half exactly as before.
 //
 // ⭐⭐ (2026-12-12, canary strategy-003) A TABLE CELL THE HOST PROGRAM LOST IS THE RUN'S TO WRITE, by the same rule, one
@@ -241,13 +243,13 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   // never admitted this way (only the Part 2 hook, as before).
   const live = payload && Array.isArray(payload.live) ? payload.live : []
   const unnamed = live.find((o) => !(o && typeof o.site === 'string'))
-  const lostIsRuns = hostCreateSites(program).length > 0 && !unnamed
+  const lostIsRuns = (hostCreateSites(program).length > 0 || live.length > 0) && !unnamed
   // the Part 2 hook first (a recorded admission names itself), then the lost-drawings rule
   const admittedBy = () => (runHalfEvidenceAdmits(sourceSha256) ? 'evidence' : (lostIsRuns ? RUN_HALF_ADMITTED_LOST : null))
   const nothing = (why) => {
     const by = admittedBy()
     if (by) return { ok: true, compared: 0, admittedBy: by }
-    return unnamed && hostCreateSites(program).length > 0
+    return unnamed
       ? refuse(RUN_HALF_UNCOMPARED_SITE, `a ${unnamed.family || 'drawing'} of the run names no call`)
       : refuse(RUN_HALF_NO_COMPARABLE_OBJECTS, why)
   }

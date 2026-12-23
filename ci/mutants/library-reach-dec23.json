@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back. Each rule broken once must turn its rail red.",
+ "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back, a deviation to the last digit, and the run's own drawings where the fast engine has none. Each rule broken once must turn its rail red.",
  "mutants": [
   {
    "id": "CP-1",
@@ -199,6 +199,51 @@
    "to": "pushCarried2({ fn: 'openWindow', n: MBB_LIMIT,",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
    "expectRed": "hist-check-118"
+  },
+  {
+   "id": "ED-1",
+   "mutant": "the squares are added without their exact sum",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  const v = exactSum(_squares, 0, n - 1) / n - avg * avg",
+   "to": "  const v = _squares.subarray(0, n).reduce((x, y) => x + y, 0) / n - avg * avg",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a1: the same double on every bar"
+  },
+  {
+   "id": "ED-2",
+   "mutant": "ta.dev is added oldest first",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  for (let i = hi; i >= lo; i--) total += Math.abs(series[i] - avg)",
+   "to": "  for (let i = lo; i <= hi; i++) total += Math.abs(series[i] - avg)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a5: the same double on every bar"
+  },
+  {
+   "id": "ED-3",
+   "mutant": "the sample form scales the whole",
+   "file": "app/src/components/chart/engine/ast/perRunRecipes.js",
+   "from": "      : b('-', b('/', c('math.sum', sq(), a[1]), n(less)), b('/', b('*', c('math.sum', a[0], a[1]), c('ta.sma', a[0], a[1])), n(less)))",
+   "to": "      : b('/', b('-', c('math.sum', sq(), a[1]), b('*', c('math.sum', a[0], a[1]), c('ta.sma', a[0], a[1]))), n(less))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a4: the same double on every bar"
+  },
+  {
+   "id": "ED-4",
+   "mutant": "the server adds the squared distances",
+   "file": "api/services/ast_interpret.py",
+   "from": "    v = _exact_sum(squares, 0, n - 1) / n - avg * avg",
+   "to": "    v = sum((x - avg) ** 2 for x in series[lo:hi + 1]) / n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k last_digit",
+   "expectRed": "test_a_deviation_is_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "DR-1",
+   "mutant": "the run's drawings are thrown away where the fast engine has none",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "(hostCreateSites(program).length > 0 || live.length > 0) && !unnamed",
+   "to": "hostCreateSites(program).length > 0 && !unnamed",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/runHalfObjectRail.test.jsx",
+   "expectRed": "what the run draws is drawn"
   }
  ]
 }
