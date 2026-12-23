@@ -2,18 +2,18 @@
  "populations": {
   "capture": {
    "scripts": 1210,
-   "admitted": 993,
-   "runtimeLane": 379,
+   "admitted": 981,
+   "runtimeLane": 375,
    "hostLane": 355,
-   "refused": 259,
+   "refused": 251,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
-   "admitted": 210,
+   "admitted": 208,
    "runtimeLane": 66,
    "hostLane": 66,
-   "refused": 78,
+   "refused": 76,
    "coreOnly": 4
   },
   "reference": {
@@ -8171,171 +8171,6 @@
    ]
   },
   {
-   "capture": "supply-demand-mtf-flux-charts-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "supply-demand-mtf-flux-charts-rddt-1d-2026-11-17",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "supply-demand-mtf-flux-charts-spy-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "supply-demand-mtf-flux-charts-spy-1d-2026-11-17",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "supply-demand-mtf-flux-charts-spy-60-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
    "capture": "support-and-resistance-5f95e90f-rddt-1d-2026-11-13",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -8503,68 +8338,6 @@
    "caps": [
     "core",
     "ternary"
-   ]
-  },
-  {
-   "capture": "support-resistance-mtf-flux-charts-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:getter",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "support-resistance-mtf-flux-charts-spy-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:getter",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "udt",
-    "var",
-    "while"
    ]
   },
   {
@@ -11997,36 +11770,6 @@
    ]
   },
   {
-   "capture": "vw-hs4-map-color-key-rddt-1d-2026-11-15",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:map",
-    "core",
-    "generics",
-    "method-call"
-   ]
-  },
-  {
-   "capture": "vw-hs5-int-array-float-param-spy-1d-2026-11-16",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "collections:matrix",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "generics",
-    "method-call",
-    "method-def",
-    "var"
-   ]
-  },
-  {
    "capture": "vw-hs6-wrap-comment-spy-1d-2026-11-16",
    "lane": null,
    "runtimeOn": "INCONCLUSIVE",
@@ -14456,22 +14199,6 @@
    ]
   },
   {
-   "capture": "vw-w6-forin-map-rddt-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "MATCH",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:map",
-    "compound-assign",
-    "core",
-    "for-in",
-    "generics",
-    "method-call",
-    "reassign",
-    "ternary"
-   ]
-  },
-  {
    "capture": "vw-w6-forin-matrix-rddt-1d-2026-11-16",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -14500,20 +14227,6 @@
     "reassign",
     "udt",
     "var"
-   ]
-  },
-  {
-   "capture": "vw-w6-map-rddt-1d-2026-11-15",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "core",
-    "generics",
-    "method-call",
-    "ternary"
    ]
   },
   {
@@ -15815,34 +15528,6 @@
     "core",
     "reassign",
     "ternary"
-   ]
-  },
-  {
-   "capture": "swiftedge-rddt-1d-2026-12-22",
-   "lane": "runtime",
-   "runtimeOn": "MATCH",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "ternary",
-    "tuple-destructure",
-    "var",
-    "while"
    ]
   }
  ],
@@ -24558,37 +24243,6 @@
    ]
   },
   {
-   "key": "committed:supply-demand-mtf-flux-charts__7fb4bff229",
-   "lane": null,
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
    "key": "committed:support-and-resistance-logistic-regression-flux-charts__9d844269d6",
    "lane": null,
    "caps": [
@@ -24652,35 +24306,6 @@
     "realtime-state",
     "reassign",
     "ternary"
-   ]
-  },
-  {
-   "key": "committed:support-resistance-mtf-flux-charts__dd04862677",
-   "lane": null,
-   "caps": [
-    "collections:array",
-    "collections:map",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:getter",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "udt",
-    "var",
-    "while"
    ]
   },
   {
