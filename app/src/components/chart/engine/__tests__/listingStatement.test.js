@@ -23,6 +23,7 @@ import {
   CHART_CLOCK_WITHHELD, LISTING_LATER_NOTES, LISTING_UNVERIFIED_NOTE, chartClockSentence,
 } from '../ast/interpret'
 import { runHalfRefusedSentence } from '../ast/objectLoss'
+import { PLAIN_NOTES } from '../../pane/plainChartNotes'
 import { substitutionNotesFor } from '../ast/symbolSubstitution'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -111,7 +112,7 @@ describe('(b) the runtime lane says the TRUE sentence where the chart starts at 
   it('CONTROL: one starting after the listing keeps the off-listing refusal and its sentence, unchanged', () => {
     const err = run(W_CLOSED)
     expect(err && err.guard).toBe(RUNTIME_WARMUP_GUARD)
-    expect(err.message).toMatch(/does not start at the symbol's first bar/)
+    expect(err.message).toMatch(/is not known to start at the symbol's first bar/)
   })
   it('the curtain-off path says the same true sentence', () => {
     const err = run({ ...W_CLOSED, listingStart: true }, { warmupCurtain: false })
@@ -124,13 +125,13 @@ describe('(b) the runtime lane says the TRUE sentence where the chart starts at 
     const s = runHalfRefusedSentence('runtime:listing-unverified')
     expect(s).toMatch(/this chart starts at the symbol's first trading period/)
     expect(s).toMatch(/only been checked against TradingView on daily charts/)
-    expect(s).not.toMatch(/don't start/)
-    expect(runHalfRefusedSentence('runtime:history-start')).toMatch(/don't start at the symbol's first trading day/)   // CONTROL
+    expect(s).not.toMatch(/don't start|isn't known to start/)
+    expect(runHalfRefusedSentence('runtime:history-start')).toMatch(/isn't known to start where TradingView's history of this symbol starts/)   // CONTROL
   })
 })
 
 // ── (b) the host lane's notes ──────────────────────────────────────────────────────────────────────────
-describe('(b) the host lane: a note claiming the bars start later is replaced where the chart starts at the listing', () => {
+describe('(b) the host lane: a note saying the bars are not known to start there is replaced where the chart starts at the listing', () => {
   it('`chartClockSentence` gives the true note only where the fact holds and the run is not served', () => {
     for (const code of LISTING_LATER_NOTES) {
       expect(chartClockSentence(code, 'W', { listingStart: true }), code).toBe(LISTING_UNVERIFIED_NOTE('W'))
@@ -144,13 +145,29 @@ describe('(b) the host lane: a note claiming the bars start later is replaced wh
     expect(chartClockSentence('request:other-timeframe', 'W', { listingStart: true }))
       .toBe(CHART_CLOCK_WITHHELD['request:other-timeframe']('W'))
   })
-  it('⛔ DRIFT: every note whose own sentence says the loaded bars start after the listing is in the list, and the list names only real notes', () => {
+  it('⛔ DRIFT: every note whose own sentence says the loaded bars are not known to start at the listing is in the list, and the list names only real notes', () => {
     // the table's own sentences decide; a new note of this kind that is not listed fails here
-    const later = /start(s)? later|start after the symbol's listing|does not begin at the symbol's listing|count is lower than TradingView's/
+    const later = /not known to (start|begin) (there|at the symbol's listing)|count may be lower than TradingView's/
     const claimed = Object.keys(CHART_CLOCK_WITHHELD).filter((k) => later.test(CHART_CLOCK_WITHHELD[k]('W')))
     expect(claimed.length).toBeGreaterThan(5)                     // CONTROL: the matcher sees the sentences
     expect([...claimed].sort()).toEqual([...claimed].filter((k) => LISTING_LATER_NOTES.includes(k)).sort())
     for (const k of LISTING_LATER_NOTES) expect(typeof CHART_CLOCK_WITHHELD[k], k).toBe('function')
+  })
+  // ⭐ (2026-12-22) PYPL's bars DO start at its first trading day; the date we held was two weeks late, and the member read
+  // that they don't. No sentence on any lane may claim it: only a chart proven to start there is told where it starts.
+  it('⛔ no sentence claims the bars start after the first bar: nothing here can know that', () => {
+    const claims = /(do not|don't|does not|doesn't) (start|begin) (at|on|from|where)|(bars|history),? (which )?start(s)? (later|after)|count is lower|that bar isn\\?'t loaded/i
+    const said = [
+      ...Object.keys(CHART_CLOCK_WITHHELD).flatMap((k) => ['D', '60'].map((tf) => [k, chartClockSentence(k, tf, {})])),
+      ...['runtime:history-start', 'runtime:warmup-never-converges', 'runtime:listing-unverified'].map((g) => [g, runHalfRefusedSentence(g)]),
+      ['refusal', run(W_CLOSED).message],
+      ...PLAIN_NOTES.map((n) => [n.id, String(n.short)]),   // some build their words: their source is read
+    ]
+    expect(said.length).toBeGreaterThan(80)
+    expect(said.filter(([, s]) => typeof s !== 'string' || s.length < 10).map(([k]) => k)).toEqual([])
+    expect(said.filter(([, s]) => claims.test(s)).map(([k]) => k)).toEqual([])
+    expect(claims.test("this chart's bars don't start at the symbol's first trading day")).toBe(true)   // CONTROL
+    expect(claims.test("This chart's loaded bars start later, so its count is lower")).toBe(true)        // CONTROL
   })
   it('`listingOptsFor` carries the fact to a Pine document only, and never with the serving switch', () => {
     const pine = { meta: { recurrenceOrigin: 'pine' } }

@@ -2138,6 +2138,8 @@ function runOurSideOnTheParityClock(capture) {
     // output it draws instead, and is matched by that.
     const rowByOutput = new Map((built.rows || [])
       .filter((r) => Number.isInteger(r.output)).map((r) => [r.output, r]))
+    // ⭐ (engine 129) a plot its author hid that is an edge of a band: the run's document carries its column with no row
+    for (const e of built.bandEdges || []) if (!rowByOutput.has(e.output)) rowByOutput.set(e.output, { key: e.key, output: e.output })
     // ⭐ UIE PHASE 2 — a runtime run off the listing WITHHOLDS its warm-up
     // (`runtimeColumns.js::computeOffListing`): those bars are blank on the chart, so
     // they are the plot's warm-up region here, exactly as a tree's own lookback is.

@@ -177,11 +177,10 @@ describe('typed arrays in the runtime lane', () => {
     })
   })
 
-  // ⭐ W6-T7 serves `matrix.new` / `matrix.rows` (`w6Matrix.test.js`); the control is a
-  // `matrix.*` member the lane still does not hold.
-  it('CONTROL: an unserved matrix member (matrix.det) is refused BY NAME', () => {
-    const r = refusalOf('m = matrix.new<float>(2, 2, 0.0)\nplot(matrix.det(m))\n')
-    expect(r.message).toMatch(/matrix\.det/)
+  // ⭐ every real `matrix.*` member is served (engine 132); the control is a name that is none.
+  it('CONTROL: an unknown matrix member (matrix.cube) is refused BY NAME', () => {
+    const r = refusalOf('m = matrix.new<float>(2, 2, 0.0)\nplot(matrix.cube(m))\n')
+    expect(r.message).toMatch(/matrix\.cube/)
   })
 
   it('array.new<T>(size) with NO initial value is served for int and float…', () => {

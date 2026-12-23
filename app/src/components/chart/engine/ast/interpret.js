@@ -6246,12 +6246,12 @@ export function dailyReadKey(node) {
 
 /** The tree with each top-level daily read replaced by a leaf (path copy: every other node keeps its identity, so the
  *  pass's memo still shares them). The same read written twice is one leaf and one column. `reads`: [{node, name}],
- *  one per distinct read, in walk order. */
-function withDailyLeaves(tree, reads) {
+ *  one per distinct read, in walk order. `is` / `holds`: which reads (a month read on a weekly chart is another kind). */
+function withDailyLeaves(tree, reads, is = isDailyRead, holds = treeReadsDaily) {
   const named = new Map()
   const visit = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isDailyRead(n)) {
+    if (is(n)) {
       const key = dailyReadKey(n)
       let name = named.get(key)
       if (name === undefined) {
@@ -6261,7 +6261,7 @@ function withDailyLeaves(tree, reads) {
       }
       return { type: 'series', name }
     }
-    if (!Array.isArray(n.args) || !treeReadsDaily(n)) return n
+    if (!Array.isArray(n.args) || !holds(n)) return n
     return { ...n, args: n.args.map(visit) }
   }
   return visit(tree)
@@ -6344,12 +6344,93 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
   return col
 }
 
+// ─── ⭐⭐⭐ (2026-12-22) A FORMULA'S MONTH ON A WEEKLY CHART IS THE CALENDAR MONTH: `tf(x, 'M')` ───────────────────────────
+//
+// A week does not end when its month does, so months grouped from the chart's own weeks ran from Friday to Friday. The caller
+// hands the DAYS (`opts.monthDays = {bars, symbols}`: the chart's symbol, and each symbol a `sym` around such a read names)
+// and the read is computed on them exactly as on a daily chart; each week shows what its last held day shows there. No days
+// handed: the weeks are grouped as before, on every bar, and the chart says so (`monthsOnWeeks.js`). A week whose days are not
+// held has no value, nor has a bar within the tree's reach of one. ⛔ Only a formula's `tf`: Pine's reads keep their own
+// rule. Python twin: `ast_interpret._interpret_months_on_days`. The script lane's: `scriptColumns.js::monthsOnDays`.
+const isMonthRead = (n) => !!n && typeof n === 'object' && n.type === 'tf' && String(n.value) === 'M'
+
+/** Whose months this tree reads: `''` the chart's own symbol, else the ticker of the `sym` around the read. Sorted. */
+export function monthReadSymbols(tree) {
+  const out = new Set()
+  const stack = [[tree, '']]
+  while (stack.length) {
+    const [n, who] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) out.add(who)
+    const under = n.type === 'sym' && typeof n.value === 'string' ? n.value.trim().toUpperCase() : who
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, under])
+  }
+  return [...out].sort()
+}
+
+/** Does this tree read a month of the bars IN HAND (not inside another read, whose own pass places it)? */
+function readsMonthHere(tree) {
+  const stack = [tree]
+  while (stack.length) {
+    const n = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) return true
+    if (!SCOPE_TYPES.has(n.type) && Array.isArray(n.args)) for (const a of n.args) stack.push(a)
+  }
+  return false
+}
+
+/** The days handed for the bars in hand, on a weekly chart; null: the weeks are grouped. */
+function monthDaysOf(opts) {
+  const d = opts && opts.monthDays
+  return d && String(opts.tf).toUpperCase() === 'W' && Array.isArray(d.bars) && d.bars.length ? d : null
+}
+
+function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
+  assertSymPlacement(ast, refuse)
+  const days = monthDaysOf(opts).bars
+  const chart = Array.isArray(bars) ? bars : []
+  const lastDay = new Map()                         // each week's last held day
+  days.forEach((d, j) => { const iso = isoDay(d && d.t); if (iso) lastDay.set(tfBucket(iso, 'W'), j) })
+  const at = chart.map((b) => { const iso = isoDay(b && b.t); const j = iso ? lastDay.get(tfBucket(iso, 'W')) : undefined; return j === undefined ? -1 : j })
+  const reads = []
+  const leafTree = withDailyLeaves(ast, reads, isMonthRead, readsMonthHere)
+  const memo = opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let dayMemo
+  if (memo) {
+    dayMemo = memo.get('tf\u0001M\u0001days')
+    if (!(dayMemo instanceof Map)) { dayMemo = new Map(); memo.set('tf\u0001M\u0001days', dayMemo) }
+  }
+  const columns = Object.create(null)
+  for (const { node, name } of reads) {
+    const col = toColumn(interpret(node, days, inputs, budget, scalars, {
+      ...opts, tf: DAILY_READ, monthDays: undefined, symbols: undefined, frames: undefined, [DAILY_READ_COLUMNS]: undefined,
+      newestBarIsForming: null, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      lowerTf: undefined, prefixProbe: undefined, probeBase: undefined, crossMemo: dayMemo, chartClockSink: new Map(),
+      withheldBarsSink: undefined }), days.length)
+    columns[name] = Float64Array.from(at, (j) => (j >= 0 ? col[j] : NaN))
+  }
+  const out = toColumn(interpret(leafTree, bars, inputs, budget, scalars, { ...opts, [DAILY_READ_COLUMNS]: { bars: chart, columns } }), chart.length)
+  const col = Float64Array.from(out)
+  const reach = maxLookback(leafTree)
+  for (const c of Object.values(columns)) {
+    let last = -Infinity
+    for (let i = 0; i < chart.length; i++) {
+      if (!Number.isFinite(c[i])) last = i
+      if (i - last <= reach) col[i] = NaN
+    }
+  }
+  return col
+}
+
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
   if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
+  // (2026-12-22) and a month read on a weekly chart, on the days inside each week
+  if (monthDaysOf(opts) && readsMonthHere(ast)) return interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
   // be answered on THIS chart at all (it is not daily, its daily bars include one
   // weekend day but not the other, …) is withheld whole and NAMED before it is
@@ -7152,7 +7233,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // minutes on a 15 minute chart). The table is keyed by code and handed the chart's timeframe, not the read's, so the
   // sentence names the period kinds rather than one of them.
   'request:htf-first-period-partial': () => 'This indicator reads a higher-timeframe value (a week, a month, or a '
-    + 'longer intraday bar) with `request.security` (look-ahead off). This chart\'s history does not begin at the '
+    + 'longer intraday bar) with `request.security` (look-ahead off). This chart\'s history is not known to begin at the '
     + 'symbol\'s listing, and its first bar is not certainly the first bar of its period, so the first period\'s value '
     + 'would be built from only part of that period. The bars that would show it, or a value built from it, are '
     + 'withheld rather than drawn from part of a period; every other bar is drawn, and so is a value read from the '
@@ -7195,7 +7276,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'taken after the close of a bar that does not end its period.',
   // ⭐⭐ C45 — `bar_index` (see `barIndexMask`).
   'bar-index:window': () => '`bar_index` counts bars from the first bar of the symbol\'s history on '
-    + 'TradingView. This chart\'s loaded bars start later, so its count is lower by a number of bars it '
+    + 'TradingView. This chart\'s loaded bars are not known to start there, so its count may be lower by a number of bars it '
     + 'cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window '
     + 'calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test '
     + 'against one exact bar — would not be TradingView\'s, so everything this indicator draws from such a '
@@ -7203,7 +7284,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + '(`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start '
     + 'at the symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   'bar-index:early-bars': () => 'A test of `bar_index` against a fixed number (`bar_index > 100`) is answered '
-    + 'here only where TradingView\'s longer history cannot change the answer. This chart\'s count is lower '
+    + 'here only where TradingView\'s longer history cannot change the answer. This chart\'s count may be lower '
     + 'than TradingView\'s by an unknown number of bars: where the test is already true here it is true '
     + 'there, and where it is false here it may not be. What this indicator draws from such a test is '
     + 'withheld on those early bars of the loaded history (and as far forward as the script reads back to '
@@ -7212,8 +7293,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // `ta.obv`, `ta.pvt`, `ta.wad`, `ta.accdist`, `ta.nvi`, `ta.pvi`, which are built from it).
   'running-total:window': () => 'A running total — `ta.cum`, and `ta.obv`, `ta.pvt`, `ta.wad`, '
     + '`ta.accdist`, `ta.nvi` and `ta.pvi`, which are built from it — adds up every bar since the first '
-    + 'bar of the symbol\'s history on TradingView. This chart\'s loaded bars start later, so the total here '
-    + 'is missing everything before them (measured: capture `vw-bar-counters-spy-1-2026-10-02` reads '
+    + 'bar of the symbol\'s history on TradingView. This chart\'s loaded bars are not known to start there, so the total here '
+    + 'may be missing everything before them (measured: capture `vw-bar-counters-spy-1-2026-10-02` reads '
     + '`ta.cum(1)` as 11,761 on the bar this chart would show as 1). A value that depends on the total '
     + 'itself would not be TradingView\'s, so everything this indicator draws from it is withheld on this '
     + 'chart rather than drawn wrong. What compares the total with itself a few bars earlier, or with its '
@@ -7221,14 +7302,14 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'settle it: nothing to capture — bars reaching the listing.',
   'running-total:early-bars': () => 'A test of a running count (`ta.cum(1) < 16`) against a fixed number '
     + 'is answered here only where TradingView\'s longer history cannot change the answer. This chart\'s '
-    + 'count is lower than TradingView\'s by an unknown number of bars: where the test is already true here '
+    + 'count may be lower than TradingView\'s by an unknown number of bars: where the test is already true here '
     + 'it is true there, and where it is false here it may not be. What this indicator draws from such a '
     + 'test is withheld on those early bars of the loaded history (and as far forward as the script reads '
     + 'back to them); the rest is drawn. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
   // ⭐⭐ 2026-11-09 — `barstate.isfirst` (`barIndexShift.js::FIRST_BAR_LEAVES`).
   'bar-index:first-bar': () => '`barstate.isfirst` is true on the first bar of the symbol\'s history on '
-    + 'TradingView. This chart\'s loaded bars start later, so its first bar is not that bar (measured: capture '
+    + 'TradingView. This chart\'s loaded bars are not known to start there, so its first bar may not be that bar (measured: capture '
     + '`vw-bar-origin-spy-1d-300-2026-10-02` reads `barstate.isfirst` false on the bar this chart loads first, '
     + 'and `ta.barssince(barstate.isfirst)` 8,177 where this chart would count 0). It is false on every later '
     + 'bar on both platforms and is drawn there; what this indicator draws from it on the first bar, and as far '
@@ -7236,7 +7317,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'at the symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   // ⭐⭐ 2026-11-09 — a `var` that began before the loaded bars (`varOriginMask`).
   'var-origin:window': () => 'A `var` is set once, on the first bar of the symbol\'s history on '
-    + 'TradingView, and carried forward from there. This chart\'s loaded bars start later, so a `var` that '
+    + 'TradingView, and carried forward from there. This chart\'s loaded bars are not known to start there, so a `var` that '
     + 'keeps the value it was first given (`var first = time`, `var anchor = close`) or keeps counting '
     + '(`var n = 0; n += 1`) holds a number this chart cannot know (measured: capture '
     + '`vw-bar-origin-spy-1d-300-2026-10-02` reads `var first_time = time` as the listing day, 1993-01-29, '
@@ -7245,7 +7326,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'chart whose bars start at the symbol\'s listing it draws. What would settle it: nothing to capture — '
     + 'bars reaching the listing.',
   'var-origin:bars': () => 'A `var` is carried forward from the first bar of the symbol\'s history on '
-    + 'TradingView. This chart reads it from its own loaded bars, which start later: on a bar where the '
+    + 'TradingView. This chart reads it from its own loaded bars, which are not known to start there: on a bar where the '
     + '`var` was last set (or reset) inside those bars it is TradingView\'s value and is drawn; on a bar where '
     + 'it still holds what it held before them (`if close > open * 1.03` / `level := high`, on a stretch with '
     + 'no such bar; a count that has not reset yet) it is not known here, and what this indicator draws from it '
@@ -7257,8 +7338,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'read the last `length` values of their source that are not `na`, reaching back past every gap, and fewer '
     + 'while fewer exist (measured from the listing on NYSE:RDDT and AMEX:SPY 1D, captures '
     + '`vw-cs2-holed-highest-*-2026-11-15` and `vw-cs2-holed-highestbars-rddt-1d-2026-11-15`). This '
-    + 'chart\'s loaded bars start after the symbol\'s listing, so where the source has fewer than `length` such '
-    + 'values in them the window would reach bars this chart does not hold, and what this indicator draws from '
+    + 'chart\'s loaded bars are not known to start at the symbol\'s listing, so where the source has fewer than `length` such '
+    + 'values in them the window may reach bars this chart does not hold, and what this indicator draws from '
     + 'it is withheld on those bars rather than drawn from a shorter window. On a chart whose bars start at the '
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   // ⭐⭐ ENGINE 57 — `ta.stoch` (`builtinWitnessMask`).
@@ -7273,8 +7354,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // source that starts `na` on this chart.
   [STOCH_LEFT_EDGE]: () => 'TradingView\'s `ta.stoch` reads the last `length` values of its high and low that are '
     + 'not `na`, and keeps its previous value where it has none; that is measured from the symbol\'s listing. This '
-    + 'chart\'s loaded bars start later, so where fewer than `length` such values exist here — the first bars of a '
-    + 'source that is warming up on this chart, such as `ta.stoch(rsi, rsi, rsi, 14)` — TradingView also reads '
+    + 'chart\'s loaded bars are not known to start there, so where fewer than `length` such values exist here — the first bars of a '
+    + 'source that is warming up on this chart, such as `ta.stoch(rsi, rsi, rsi, 14)` — TradingView may also read '
     + 'values from before the loaded bars, which this chart does not hold. What this indicator draws from it on '
     + 'those bars is withheld rather than drawn from a shorter window, and so is each bar that reads them within '
     + 'the indicator\'s own lookback, or every later bar where a value read from them is kept for good (such as '
@@ -7283,9 +7364,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
   [RCI_LEFT_EDGE]: () => 'TradingView\'s `ta.rci` ranks an `na` of its source inside the window as the lowest '
-    + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars start later, so where the '
+    + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars are not known to start there, so where the '
     + 'window reaches the first bars of a source that is warming up on this chart, such as '
-    + '`ta.rci(ta.sma(close, 5), 10)`, TradingView has values there and this chart has `na`. What this indicator '
+    + '`ta.rci(ta.sma(close, 5), 10)`, TradingView may have values there and this chart has `na`. What this indicator '
     + 'draws from it on those bars is withheld rather than ranked differently, and so is each bar that reads them '
     + 'within the indicator\'s own lookback, or every later bar where a value read from them is kept for good '
     + '(such as `ta.valuewhen` or `ta.cum`); later bars are drawn (a smoother that carries its value forward, '
@@ -7679,18 +7760,18 @@ function nameChartClock(opts, codes, tf) {
   if (!sink || typeof sink.set !== 'function') return
   // ⭐⭐ (coordinator ruling 2026-11-20) on a chart that DOES start at the listing, on a timeframe the listing does not
   // serve yet (`opts.listingStart`: weekly / monthly, `listingSeed.listingStartOf`), a note that says "this chart's loaded
-  // bars start later" is FALSE; the true sentence is said instead (`LISTING_UNVERIFIED_NOTE`)
+  // bars are not known to start there" is FALSE; the true sentence is said instead (`LISTING_UNVERIFIED_NOTE`)
   for (const code of codes) sink.set(code, chartClockSentence(code, tf, opts))
 }
 
 /** The sentence a named withholding says on this chart: the table's, or, where the chart starts at the listing and is
- *  not served from it and the table's sentence says it starts later, `LISTING_UNVERIFIED_NOTE`. The ONE resolver. */
+ *  not served from it and the table's sentence says it is not known to, `LISTING_UNVERIFIED_NOTE`. The ONE resolver. */
 export function chartClockSentence(code, tf, opts) {
   const atListing = !!opts && opts.listingStart === true && opts.historyFromListing !== true
   return atListing && LISTING_LATER_NOTES.includes(code) ? LISTING_UNVERIFIED_NOTE(tf) : CHART_CLOCK_WITHHELD[code](tf)
 }
 
-/** ⭐⭐ (2026-11-20) THE NOTES WHOSE SENTENCE SAYS THE CHART'S LOADED BARS START AFTER THE LISTING. On a chart that starts
+/** ⭐⭐ (2026-11-20) THE NOTES WHOSE SENTENCE SAYS THE CHART'S LOADED BARS ARE NOT KNOWN TO START AT THE LISTING. On a chart that starts
  *  at the listing and is not served from it (`opts.listingStart`), each one is replaced by `LISTING_UNVERIFIED_NOTE`.
  *  ⛔ A new note of this kind joins here; `listingStatement.test.js` holds the list to the table's own sentences. */
 export const LISTING_LATER_NOTES = Object.freeze(['bar-index:window', 'bar-index:early-bars', 'running-total:window',
@@ -8999,7 +9080,7 @@ export const TF_LIVE_FIRST_CODE = 'request:htf-lookahead-first-period-partial'
  *  the host column's `CHART_CLOCK_WITHHELD` row is this sentence (mirrored in `ast_interpret.py`), so it says what is
  *  withheld, as every row does (`vendorHarness.c36TimeFollowups`, `c49CapturedClock`). */
 export const TF_LIVE_FIRST_SENTENCE = 'This indicator reads a higher-timeframe value (a week, a month, or a longer '
-  + 'intraday bar) with `request.security` (look-ahead on). The history of this chart does not begin at the listing '
+  + 'intraday bar) with `request.security` (look-ahead on). The history of this chart is not known to begin at the listing '
   + 'of its symbol, and its first bar is not certainly the first bar of its period, so the bar of the first period '
   + 'would be built from only '
   + 'part of that period. What this indicator draws from it is withheld rather than drawn from part of a period. '
@@ -9922,8 +10003,8 @@ export const HISTORY_BEFORE_CHART_SENTENCE = 'This indicator reads a bar before 
   + 'value from a few bars back, a window over the last bars (an average such as `ta.sma(close, 20)` on its first 19 '
   + 'bars, a pivot, the bars since a condition was last true), or a weekly or monthly value of the week or month '
   + 'before. On the first bars this chart '
-  + 'holds, that bar is one it does not hold: TradingView\'s history of the symbol begins at its listing and reads a '
-  + 'value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture\'s '
+  + 'holds, that bar is one it does not hold, and this chart is not known to start where TradingView\'s history of the '
+  + 'symbol does: where it starts later, TradingView reads a value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture\'s '
   + 'first bar and none is `na`), where this chart has only `na`. What this indicator draws from such a read — '
   + '`nz(close[1])`, a test such as `x != x[1]`, `na(x[1])` or `close > ta.sma(close, 20)`, a colour chosen by one — is '
   + 'withheld on those bars rather '
@@ -11056,6 +11137,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const child = toColumn(
           interpret(n.args[0], series, inputs, budget, scalars,
             { ...(opts || {}), crossMemo: scopedCrossMemo(`sym\u0001${ticker}`), probeBase: undefined,
+              // the months of THIS symbol are its own days' (`interpretMonthsOnDays`), never the chart's
+              ...(opts && opts.monthDays ? { monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } } : {}),
               historyFromListing: undefined, withheldBarsSink: undefined }),
           series.length)
 

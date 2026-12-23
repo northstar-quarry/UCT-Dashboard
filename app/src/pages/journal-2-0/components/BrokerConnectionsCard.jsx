@@ -5,7 +5,7 @@ import { useAuth } from '../../../context/AuthContext'
 import BrokerImportingBanner from './BrokerImportingBanner'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import styles from './BrokerConnectionsCard.module.css'
-import { PurchaseSurface } from '../../../lib/billingMode'
+import { PurchaseSurface, canSellOnWeb } from '../../../lib/billingMode'
 
 /**
  * Brokerage Connections (SnapTrade) — Settings panel.
@@ -235,6 +235,8 @@ export default function BrokerConnectionsCard() {
     return <TileCard icon="link" title="Brokerage Connections"><div className={styles.muted}>Loading…</div></TileCard>
   }
 
+  // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+  if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
     return (
       <TileCard icon="link" title="Brokerage Connections">

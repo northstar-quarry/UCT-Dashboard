@@ -29,8 +29,10 @@ const REPO = path.resolve(__dirname, '../../../../../..')
 const script = (slug) => fs.readFileSync(path.join(REPO, 'corpus', 'committed', `${slug}.pine`), 'utf8')
 // measured (5,000 daily bars): host 13.8 s, runtime 4.9 ms; same picture
 const TWIN_RANGE = 'twin-range-filter__xF3L2PeXm7'
-// host 6.5 s; the runtime document draws none of its ten fills
+// host 6.5 s; same picture since engine 129 (its bands were not drawn by the run before it)
 const KELTNER = 'keltner-center-of-gravity-channel__e4a81d76f6'
+// the run draws the same bands, without the member's "Fills" colour setting the host document offers
+const SESSION_HILO = 'session-hilo__WM2g5GtC4h'
 // host 17.0 s; the runtime lane declines it (`runtime:function-global-state`)
 const PMAX = 'pmax-explorer__jN9HBNhynF'
 // host 4.6 ms, no recurrence
@@ -77,12 +79,22 @@ describe('route by cost — the door', () => {
     expect(built.costRoute).toBeUndefined()
   })
 
-  it('⛔ a runtime document that draws a different picture keeps the host answer (keltner\'s fills)', () => {
+  it('⭐ engine 129: keltner moves, because the run draws every band the formula lane draws', () => {
     runtimeView()
     const built = memberPaneDefinition({ source: script(KELTNER), id: 'u_member-pane-cost' })
+    expect(kindOf(built)).toBe('runtime')
+    expect(built.costRoute).toMatchObject({ moved: true })
+    const bands = (def) => def.plots.filter((p) => p.fill).length
+    expect(bands(built.definition)).toBe(12)
+    expect(bands(built.costRoute.ordinary)).toBe(12)
+  })
+
+  it('⛔ a runtime document that draws a different picture keeps the host answer (session-hilo\'s fill colour setting)', () => {
+    runtimeView()
+    const built = memberPaneDefinition({ source: script(SESSION_HILO), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
     expect(built.costRoute).toMatchObject({ moved: false, code: COST_ROUTE_SURFACE })
-    expect(built.costRoute.why).toMatch(/fills \(10 against 0\)/)
+    expect(built.costRoute.why).toMatch(/the colour setting of its fills/)
   })
 
   it('⛔ a script the runtime lane declines keeps the host answer, with the decline\'s own code', () => {
@@ -190,4 +202,46 @@ describe('route by cost — the moved script computes the same values on both la
       for (const r of compared) expect([r.hostOnly, r.runOnly]).toEqual([0, 0])
     }
   }, 120000)
+})
+
+// ⭐⭐ ENGINE 133 — the other reason a host document moves: a call in code that runs on some bars only. The formula lane
+// refuses such a plot on every chart whose bars skip its block (`pine:block`); the run counts it as TradingView does.
+describe('a calculation in code that skips bars — the door', () => {
+  const v6 = (...body) => ['//@version=6', 'indicator("t")', ...body].join('\n')
+  const SKIPS = v6('float a = na', 'if close > open', '    a := ta.sma(close, 5)', 'plot(a, "A")', 'plot(close, "C")')
+  const door = (source) => memberPaneDefinition({ source, id: 'u_member-pane-skips' })
+
+  it('⭐ an average in an `if` on the price is drawn bar by bar, and says why', () => {
+    runtimeView()
+    const built = door(SKIPS)
+    expect(kindOf(built)).toBe('runtime')
+    expect(built.costRoute).toMatchObject({ moved: true })
+    expect(built.costRoute.cost.over).toBe(false)
+    // (a chart that does not start at the listing still draws the formula lane's form)
+    expect(built.costRoute.ordinary.meta.blockRuns.keys).toHaveLength(1)
+    const drawn = (built.notes || []).find((n) => n && n.name === 'Drawn bar by bar')
+    expect(drawn && drawn.note).toMatch(/sits in code that runs on some bars only, and is counted over those bars/)
+  })
+
+  it('⛔ an `if` on the timeframe alone never skips a bar and runs again: it stays on the formula lane', () => {
+    runtimeView()
+    const built = door(SKIPS.replace('close > open', 'timeframe.isdaily'))
+    expect(kindOf(built)).toBe('ast')
+    expect(built.costRoute).toBeUndefined()
+  })
+
+  it('⛔ nor does an `if` on the script\'s own setting (the built-in VWAP\'s "Hide VWAP on 1D or Above")', () => {
+    runtimeView()
+    const built = door(v6('hide = input(false, "Hide on 1D")', 'float a = na', 'if not (hide and timeframe.isdwm)', '    a := ta.sma(close, 5)', 'plot(a, "A")'))
+    expect(kindOf(built)).toBe('ast')
+    expect(built.definition.meta.blockRuns.keys).toHaveLength(1)
+    expect(built.costRoute).toBeUndefined()
+  })
+
+  it('⛔ with the runtime pane off nothing moves', () => {
+    memberView()
+    const built = door(SKIPS)
+    expect(kindOf(built)).toBe('ast')
+    expect(built.costRoute).toBeUndefined()
+  })
 })

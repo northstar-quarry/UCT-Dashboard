@@ -69,7 +69,7 @@ describe('/help, the public Support URL (App Store guideline 1.5)', () => {
       expect(src, f).not.toContain('UCT Intelligence LLC')
     }
     const privacy = read('Privacy.jsx')
-    expect(privacy).toContain('The iPhone, iPad and Android Apps')
+    expect(privacy).toContain('{pc.Apps}')   // the web reads 'The iPhone, iPad and Android Apps' (appPlatformCopy.test.jsx)
     expect(privacy).toMatch(/deleted within 30 days/)
     expect(privacy).toMatch(/never signs you up for a mailing list/)
   })

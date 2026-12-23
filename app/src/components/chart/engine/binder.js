@@ -153,6 +153,7 @@ import { ThinVolumeSeries } from '../thinVolumeSeries'
 import { isRthBar } from '../barTime'
 import { windowedPoints, firstIndexAtOrAfter, PLOT_WINDOW_STEP } from './plotWindow'
 import { FIRST_PAINT_MAX } from '../../../utils/barsBackfill'
+import { tvRunStartSignature } from './tvRunWindow.js'
 import { lwcSafeData } from '../renderPlan'
 
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
@@ -1947,7 +1948,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (markersHere) markOutcomes.set(inst.instanceId, marks)
       const markersCleared = () => { if (markersHere) markOutcomes.set(inst.instanceId, markersWithheldWith(marks)) }
       const markLive = marks ? attempt(() => tradeMarkerObjects(marks)).value || [] : []
-      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.props.text}`).join(',')}` : ''
+      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.blank ? '' : o.props.text}`).join(',')}` : ''
       // ⭐⭐ ENGINE 53 — A HOST DOCUMENT'S RUN HALF (`nativeRegistry.js::withRunHalf`), read off
       // the column record step 1 computed. `served`: the run's drawings, through the run's
       // branch below, and the host program's are NOT drawn (never both pictures). `pending`:
@@ -2931,7 +2932,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
       // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
-      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf)
+      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
       const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
@@ -2969,6 +2970,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         + (strategyWindow !== null ? `|hw${strategyWindow}` : '')
         + (strategyDepth !== null ? `|ld${strategyDepth}` : '')
         + (!frame && ctx.historyFromListing === true ? '|listing' : '')
+        // ⭐⭐ HISTORY PARITY — another first bar is another answer (`tvRunWindow.js`)
+        + (frame ? '' : tvRunStartSignature(ctx.tvRunStart))
         + (!frame && ctx.barIndexFromFirstBar === true ? '|bar0' : '')
         + dailySig
       // ⭐ (e85) the pane, without what the data moves (the other-symbol, live-tail and forming parts of `sig`): a run
@@ -3041,6 +3044,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             ...(!frame && ctx.historyFromListing === true ? { historyFromListing: true } : {}),
             // ⭐⭐ (2026-11-20) and the listing FACT where it is not served (W / M): the same restriction
             ...(!frame && ctx.listingStart === true ? { listingStart: true } : {}),
+            // ⭐⭐ HISTORY PARITY — TradingView's first bar describes the chart's own series only, never a frame's
+            ...(!frame && ctx.tvRunStart ? { tvRunStart: ctx.tvRunStart } : {}),
             // ⭐ C45 — the same restriction, for the same reason: a frame's bars are
             // not the series the caller described.
             ...(!frame && ctx.barIndexFromFirstBar === true ? { barIndexFromFirstBar: true } : {}),
@@ -3058,7 +3063,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             lowerTf,
             // ⭐⭐ U-DAILY (e96) — the daily bars its daily reads are computed on (absent for every other document)
             ...(daily && daily.frame ? { dailyFrame: daily.frame } : {}),
-            ...(intra ? { intrabarDays: intra.bars } : {}),
+            ...(intra ? { intrabarDays: intra.bars, intrabarSymbols: intra.symbols } : {}),
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).

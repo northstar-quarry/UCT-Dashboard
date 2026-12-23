@@ -26,7 +26,7 @@ GATE_IMPORT = re.compile(r"""from\s+['"][./]*(?:lib/)?billingMode['"]""")
 
 # path -> why it may match without importing the gate. Keep reasons true.
 EXEMPT: dict[str, str] = {
-    "app/src/App.jsx": "route level: /, /landing, /pricing, /compare, /brokers, /subscribe sit inside NoSaleInApp",
+    "app/src/App.jsx": "route level: /, /landing, /pricing, /compare, /brokers, /subscribe, /signup sit inside NoSaleInApp",
     "app/src/constants/freePages.js": "the UPGRADE_PATH constant only (the route it names is gated in App.jsx)",
     "app/src/components/AuthGuard.jsx": "redirects to UPGRADE_PATH, which is the gated /subscribe route",
     "app/src/components/auth/PublicOnly.jsx": "redirects to UPGRADE_PATH, the gated /subscribe route",
@@ -102,3 +102,43 @@ def test_rail_accepts_a_surface_that_imports_the_gate():
 def test_rail_flags_a_stale_exemption():
     assert stale_exemptions({"app/src/x.js": "nothing to sell"}, {"app/src/x.js": "r", "app/src/gone.js": "r"}) == [
         "app/src/gone.js", "app/src/x.js"]
+
+
+# --- routes that sell or lead to buying are wrapped at the route (App.jsx) ---
+
+_ROUTE = re.compile(r'<Route path="(?P<path>/[a-z-]*)" element=\{(?P<el>.*?)\} />')
+
+
+def _route_elements(text: str) -> dict[str, str]:
+    return {m["path"]: m["el"] for m in _ROUTE.finditer(text)}
+
+
+def test_signup_never_opens_inside_the_phone_app():
+    """Top-tier audit round 2, R-2 (App Store 3.1.1 / 5.1.1): /signup says "You'll choose your plan next", so inside
+    the app it would create an account that dead-ends on the no-access screen. NoSaleInApp sends it to /login there
+    (signed in: home); a browser and the desktop app keep the page."""
+    routes = _route_elements((APP_SRC / "App.jsx").read_text(encoding="utf-8"))
+    for path in ("/signup", "/subscribe", "/pricing", "/compare", "/brokers", "/landing"):
+        assert path in routes, path
+        assert routes[path].startswith("<NoSaleInApp"), f"{path} is not wrapped in NoSaleInApp: {routes[path]}"
+
+
+def test_the_route_reader_sees_an_unwrapped_route():
+    planted = '<Route path="/signup" element={<PreLaunchGate><Signup /></PreLaunchGate>} />'
+    assert not _route_elements(planted)["/signup"].startswith("<NoSaleInApp")
+
+
+# --- locked content is not drawn in the phone apps (owner decision 2026-12-22, App Store 3.1.1 / 3.1.3(b)) ---
+
+#: QA pass 2's neutral lock line. Since 2026-12-22 a locked feature is LEFT OUT in the apps instead, so the line has no
+#: surface left to appear on; a file that brings it (or its constant) back is re-drawing a lock row inside the app.
+LOCK_LINE = re.compile(r"Not included in your current plan|NOT_IN_PLAN")
+
+
+def test_no_surface_draws_the_in_app_lock_line():
+    assert sorted(path for path, text in _files().items() if LOCK_LINE.search(text)) == []
+
+
+def test_the_lock_line_rail_sees_a_planted_line():
+    assert LOCK_LINE.search("title={`Compass — ${NOT_IN_PLAN}`}")
+    assert LOCK_LINE.search("<p>Not included in your current plan.</p>")

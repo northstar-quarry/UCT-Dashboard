@@ -65,6 +65,18 @@
       "files": []
     },
     {
+      "key": "app_onboarding",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished or skipped",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
+      ]
+    },
+    {
       "key": "breadth_charts_state",
       "store": "server-preference",
       "scope": "cross-device",
@@ -2274,6 +2286,18 @@
       ]
     },
     {
+      "key": "uct.appOnboarding.done.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished on this device",
+      "pattern": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
+      ]
+    },
+    {
       "key": "uct.appTheme.v1",
       "store": "localStorage",
       "scope": "device-local",
@@ -3078,7 +3102,8 @@
       "kind": "internal",
       "label": "Debug only: log layout shifts to the console (off unless set by hand)",
       "files": [
-        "app/src/lib/clsDebug.js"
+        "app/src/lib/clsDebug.js",
+        "app/src/main.jsx"
       ]
     },
     {
@@ -5402,6 +5427,18 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tvRunStart.*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First bar a script was calculated from (this tab, today)",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/engine/tvRunStartStamp.js"
       ]
     }
   ]

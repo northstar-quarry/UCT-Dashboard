@@ -306,6 +306,9 @@ function ChartPane({
   slots = null,
   onActivate = undefined,
   showTfBar = true,
+  // false: this pane shows a PAST day (a note's chart frozen earlier). The header then drops what is only true today
+  // (the day change, the member's stats): beside an old candle they would be wrong facts. The look is unchanged.
+  liveFacts = true,
   tfCodes = null,
   identityLabel = null,
   // ⭐ May the symbol search offer ECONOMIC series (`ECON:USCPI`)? Only a surface
@@ -830,7 +833,7 @@ function ChartPane({
 
   // Info Row (the member's header stats): the fields, their data and the items, in ONE hook that Multi chart cells share
   // (useHeaderStatItems.js). Each extra data source is fetched for THIS one symbol only when a field that needs it shows.
-  const infoGate = !compact && !mini && showTfBar
+  const infoGate = !compact && !mini && showTfBar && liveFacts
   const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, customValues, statLabels } = useHeaderStatItems({
     sym, cs: chartCs, enabled: infoGate, isEcon: isEcon || isRatio, isFundLike, isDelisted, companyName,
     warmDelisted: infoGate && !(synthDailyOnly || exhibit),
@@ -1701,6 +1704,8 @@ function ChartPane({
 
   useImperativeHandle(ref, () => ({
     openSettings,
+    // a key typed at the host's frame (a selected note chart) opens this header's own ticker search with it
+    openSymbolSearch: (text) => { if (!searchRef.current?.openWith) return false; searchRef.current.openWith(text); return true },
     // ⭐ UCT Agent (C1-127): the gear's own predicate, and the dialog's open state (ChartWidget's adapter)
     canOpenSettings: () => settingsDoorRef.current,
     isSettingsOpen: () => settingsOpenRef.current,
@@ -1839,7 +1844,7 @@ function ChartPane({
           onPick={(t) => updateFromSettingsModal({ ...chartCs, chartType: t, preset: 'custom' })} />
       )}
       {!rowHideDateNav && slots?.tfBarAfterTf}
-      {!compact && !mini && !rowHideMeta && (
+      {!compact && !mini && !rowHideMeta && liveFacts && (
         /* tight: when the Time Navigator sits before the fields, drop the wide
            left margin so MARKET CAP hugs the box's divider (matches its left gap). */
         <ChartMetaRow items={metaItems} abbrev={infoAbbrev} tight={!!slots?.tfBarAfterTf} styles={styles}
@@ -1926,7 +1931,7 @@ function ChartPane({
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}
-          showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
+          showChange={liveFacts && !rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
           sourceNote={isPair ? {

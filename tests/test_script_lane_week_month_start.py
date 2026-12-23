@@ -86,7 +86,7 @@ def test_the_alert_lane_hands_it_the_daily_bars(monkeypatch):
     monkeypatch.setattr(ads, "daily_rows", lambda ticker, depth: [dict(r) for r in DAILY])
     monkeypatch.setattr(ads, "asked_on", lambda ticker: "2026-12-10")
     k = ssl.parse_read_key("|W|time")
-    assert [_iso(v) for v in aus._period_start_read(k, {"|W|close": object()}, five, "5", "AAPL")["v"]] == ["2026-11-30"] * 2 + [None]
+    assert [_iso(v) for v in aus._period_start_read(k, {"|W|close": object()}, five, "5", "AAPL")["v"]] == ["2026-11-30"] * 3
     assert aus._period_start_read(k, {}, five, "5", "AAPL")["guard"] == ssl.GUARD_READS_UNDECLARED
 
 
@@ -114,11 +114,8 @@ def test_below_a_day_it_is_read_off_the_daily_bars_and_without_them_there_is_no_
     monkeypatch.setattr(ads, "daily_rows", lambda ticker, depth: [dict(r) for r in DAILY])
     monkeypatch.setattr(ads, "asked_on", lambda ticker: "2026-12-10")
     r = _run(code, five, "5")
-    for i in range(len(five)):
+    for i in range(len(five)):               # the newest day too: ⚰️ (2026-12-22) it had no value there, and the chart did
         day = last[i // 3]
-        if i // 3 == 5:                      # the run's own newest day is still forming to this supply: no value, no date
-            assert [r[k][i] for k in ("t0", "c0", "t2", "c2")] == [None] * 4
-            continue
         assert (_iso(r["t0"][i]), r["c0"][i]) == _by_hand(code, day, 0), i
         assert (_iso(r["t2"][i]), r["c2"][i]) == _by_hand(code, day, 2), i
     assert ssl.period_starts(code, 0, five, "5", None) == [None] * len(five)

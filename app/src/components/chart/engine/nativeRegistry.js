@@ -217,6 +217,7 @@ import {
   astLanePlan,
 } from './astColumns.js'
 import { FIRST_PAGE_CODE, FIRST_PAGE_NOTE } from './firstPage.js'
+import { tvRunStartOf, tvRunStartNote, TV_RUN_START_CODE } from './tvRunWindow.js'
 // ⭐⭐ HEADLESS (R6) — `computeFor` dispatches on the ONE router the headless export asks too.
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 // ⭐⭐ HOST WORKER — a chart's costly host document, computed off the main thread.
@@ -2292,10 +2293,15 @@ export function runtimeObjectsWithheld(def, cols) {
   // only from the bar its values stop depending on where the chart starts; the object
   // program is not proven seed-free, so its drawings stay withheld, by name.
   const curtain = runtimeWarmupOf(cols)
+  // ⭐ HISTORY PARITY — the run started on TradingView's first bar; this program would start on the chart's
+  if (curtain && curtain.tvRunStart) {
+    return { guard: RUNTIME_OBJECTS_GUARD, message: "This script's drawings are not drawn on this chart: they are worked out "
+      + 'separately from its lines, and would start from an older bar than TradingView uses. Its lines are drawn.' }
+  }
   if (curtain) {
     return {
       guard: RUNTIME_OBJECTS_GUARD,
-      message: "This script's drawings are not drawn: this chart's history does not start at the symbol's "
+      message: "This script's drawings are not drawn: this chart's history is not known to start at the symbol's "
         + `first bar, so its plots are drawn only from bar ${curtain.withheldBars + 1} on, where their values `
         + 'stop depending on where the chart begins, and where its drawings land is not proven the same way. '
         + 'Nothing is drawn rather than a guess.',
@@ -2415,6 +2421,9 @@ function dataFreshnessNotices(other, held) {
 export function externalReadNotices(def, columns) {
   if (!def || !columns) return []
   const out = []
+  // ⭐⭐ HISTORY PARITY — a script started on TradingView's first bar says which bar that is, once (`tvRunWindow.js`)
+  const started = tvRunStartOf(columns)
+  if (started) out.push({ code: TV_RUN_START_CODE, reason: tvRunStartNote(started.t) })
   // ⭐⭐ (2026-12-12) a JavaScript indicator calculated on the newest bars of a longer chart says where it starts
   const win = scriptWindowNoteOf(columns)
   if (win) out.push(win)
@@ -2472,6 +2481,8 @@ export function externalReadNotices(def, columns) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
   }
+  // (2026-12-22) how a read was answered, where that is not the usual way (`scriptColumns.js::monthsOnDays`)
+  out.push(...((other && other.notes) || []))
   out.push(...dataFreshnessNotices(other, withheldBarsReport(columns) || {}))
   const errs = columnErrors(columns)
   if (Object.values(errs).some((e) => e && e.guard === FORMULA_LTF_GUARD)) {
@@ -2820,7 +2831,7 @@ function runtimeColoursAtDefaults(def, inputs) {
  *  charts do not start at the listing, so that first sentence is the one usually
  *  read: it says so calmly and that the candles simply keep their own colours. */
 const RUNTIME_COLOUR_WHY = Object.freeze({
-  'runtime:not-from-listing': "this chart's bars don't start at the symbol's first trading day, and the colours "
+  'runtime:not-from-listing': "this chart isn't known to start where TradingView's history of this symbol starts, and the colours "
     + 'are only worked out bar by bar from there, so the candles keep their own colours',
   'runtime:member-inputs': "a setting has been changed from the script's default, and the colours are only "
     + "worked out at the script's own settings, so the candles keep their own colours",
@@ -3268,7 +3279,10 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
   }
   let cols
   try {
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, ctx)
+    // ⛔ HISTORY PARITY — never from TradingView's first bar: this document's lines are formulas over every bar the chart
+    // holds, and the rails below compare the two, so its drawings answer as they did (`tvRunWindow.js`)
+    const { tvRunStart: _start, ...own } = ctx
+    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, own)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script

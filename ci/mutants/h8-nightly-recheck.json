@@ -24,7 +24,7 @@
    "id": "H8-3",
    "mutant": "the forming bar is read into the window",
    "file": "api/services/definition_recheck.py",
-   "from": "        closed = closed_only(series, tf, now)",
+   "from": "        closed = closed_only(series, tf, now, sym)",
    "to": "        closed = list(series)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k forming_bar",
    "expectRed": "forming_bar"

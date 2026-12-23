@@ -34,7 +34,7 @@ import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
 import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
-import { scriptCarrierBlock } from './authoring/workingScript'
+import { scriptCarrierBlock, currentScriptOf, isUndoAsk } from './authoring/workingScript'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing, scriptCheckLine, fixRequest } from './authoring/scriptAnswer'
@@ -48,7 +48,8 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, undoneSentence, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
+import { nameFromAssistant, settingTurn, typedUndoTurn, presetTurn, undoTurn, benchAfterScript, originalBehind } from './authoring/authoringSession'
+import { TOOK_PLACE_NOTE } from './studio/benchReplace'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -403,7 +404,10 @@ export default function ConverseBox({
       return
     }
     // ⭐ (2026-12-06, diag fc76b4b class U) a typed "undo" restores the previous build here, never asks the writer
-    const typedUndo = typedUndoTurn(before, words, gateCtx)
+    // ⭐⭐ (2026-12-22, rig idea M009) ...and the formula a script took the place of (`benchAfterScript` below), as the dock does
+    const typedUndo = originalBehind(before, transcript) && isUndoAsk(words)
+      ? (({ state: s, entry }) => ({ state: s, entries: [entry] }))(undoTurn(before, gateCtx))
+      : typedUndoTurn(before, words, gateCtx)
     if (typedUndo) {
       if (typedUndo.state) commit(typedUndo.state)
       setPartial(null)
@@ -425,8 +429,12 @@ export default function ConverseBox({
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => LOAD_FAILED)
       // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
       // ⭐ (2026-12-06, diag fc76b4b class V) ...and a companion split off beside the bench rides with it too
-      const carried = (!before.working || (workingScript && workingScript.companion)) && opensScripts
-        && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      // ⭐⭐ (2026-12-22, rig idea M009) ...and a script that took the formula's place goes with every later turn, so a
+      // follow-up changes THAT script (the door's `replaces_bench` lane), never writes the formula again from nothing
+      const tookPlace = opensScripts && originalBehind(before, transcript) ? currentScriptOf(transcript) : null
+      const carried = tookPlace && scriptCarrierBlock(tookPlace) ? { script: tookPlace }
+        : (!before.working || (workingScript && workingScript.companion)) && opensScripts
+          && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
@@ -440,6 +448,11 @@ export default function ConverseBox({
           (refusal) => converse({ message: words, state: before, gateCtx, snippets, ...carried, scriptRefusal: refusal }),
           { chart: chartRef.current || null, cancelled: () => !openRef.current })
         if (!openRef.current) return
+        // ⭐⭐ (2026-12-22, rig idea M009) THE BENCH WRITTEN AGAIN AS A SCRIPT TAKES THE FORMULA'S PLACE HERE TOO, by the
+        // dock's own rule (`authoringSession.benchAfterScript`: a `replaces_bench` script that ran, over the bench asked
+        // about). ⚰️ This box drew the formula and offered the script to add beside it, under a line saying it takes its place.
+        const taken = benchAfterScript(before, stateRef.current, settled)
+        if (taken) commit(taken)
         say(settled.entry)
         setPartial(null)
         return
@@ -598,10 +611,11 @@ export default function ConverseBox({
   const undoLast = useCallback(() => {
     const cur = stateRef.current
     if (!cur.history.length) return
-    const next = undo(cur)
-    commit(next)
+    // (2026-12-22) the dock's own Undo turn: the same sentences, and the formula a script took the place of said as what it is
+    const out = undoTurn(cur, gateCtx)
+    commit(out.state)
     setPartial(null)
-    say({ role: 'uct', kind: 'undo', lines: [next.working ? undoneSentence('Undid the last change', cur, next, gateCtx) : 'Undid the last change. The chart preview is cleared.'] })
+    say(out.entry)
   }, [commit, say, gateCtx])
 
   // ⭐ SETTINGS (2026-11-17) — the tunable numbers of the indicator this conversation built, derived
@@ -706,10 +720,15 @@ export default function ConverseBox({
 
   /** The preview draws the WHOLE working definition (every output, its
    *  presentation and placement) under its own transient id. */
+  // ⭐⭐ (2026-12-22, rig idea M009) ...and while a script stands in the formula's place (`originalBehind`), that script: the
+  // newest one that ran, under the same id, so the preview never draws the formula beside it
+  const standInEntry = useMemo(() => (originalBehind(state, transcript)
+    ? [...transcript].reverse().find((t) => t && t.kind === 'script-js' && t.jsScript && t.jsScript.runs && t.jsScript.definition) || null
+    : null), [state, transcript])
   const previewDefinition = useMemo(() => {
-    if (!state.working) return null
+    if (!state.working) return standInEntry ? { ...standInEntry.jsScript.definition, id: CONVERSE_PREVIEW_DEF_ID } : null
     return stampSemantics({ ...state.working, id: CONVERSE_PREVIEW_DEF_ID }, { prior: storedRef.current })
-  }, [state.working])
+  }, [state.working, standInEntry])
 
   const lastQuestions = transcript.length && transcript[transcript.length - 1].kind === 'question'
     ? transcript[transcript.length - 1].questions : null
@@ -796,6 +815,7 @@ export default function ConverseBox({
                 {t.jsScript && (
                   <div style={S.script} data-testid="converse-js" data-runs={t.jsScript.runs ? 'true' : 'false'}>
                     {t.said ? <p style={S.assistantReply} data-testid="converse-js-said">UCT Agent: {t.said}</p> : null}
+                    {t === standInEntry && <p style={S.muted} data-testid="converse-js-took-place">{TOOK_PLACE_NOTE}</p>}
                     {t.jsScript.runs && typeof onAttachScript === 'function' && (
                       <button type="button" style={S.button} data-testid="converse-js-add" disabled={busy || saving}
                         onClick={async () => {
@@ -805,6 +825,12 @@ export default function ConverseBox({
                             : { role: 'uct', kind: 'answer', lines: ['Added to the chart and saved to your indicators.'] })
                         }}>
                         Add to chart
+                      </button>
+                    )}
+                    {t === standInEntry && (
+                      <button type="button" style={dim(S.button, !canUndo)} data-testid="converse-keep-original"
+                        disabled={!canUndo} onClick={undoLast}>
+                        Keep the original
                       </button>
                     )}
                     <details style={S.muted} data-testid="converse-js-text">
@@ -971,7 +997,7 @@ export default function ConverseBox({
         <SettingsFields settings={numberSettings} onSet={setNumber} disabled={busy || saving} label="Numbers in this indicator" />
       )}
 
-      {state.working && (
+      {(state.working || standInEntry) && (
         <PreviewPane sym={sym} tf={tf} settings={settings} definition={previewDefinition} previewId={CONVERSE_PREVIEW_DEF_ID} />
       )}
 

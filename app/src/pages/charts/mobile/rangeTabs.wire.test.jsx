@@ -117,7 +117,7 @@ describe('touch scrub and double-tap on the phone chart', () => {
     renderShell('5')
     // 2026-12-18 10:35 ET as a chart time (pre-shifted to ET wall clock)
     act(() => { P.props.onTouchScrub({ time: Date.UTC(2026, 11, 18, 10, 35) / 1000, close: 1, base: 1 }) })
-    expect(screen.getByTestId('scrub-time').textContent).toBe('Dec 18, 10:35 AM')
+    expect(screen.getByTestId('scrub-time').textContent).toBe('Dec 18, 10:35 AM ET')
   })
 
   test('a scrub does not re-render the chart (the readout rides a store, not shell state)', () => {
@@ -141,6 +141,83 @@ describe('touch scrub and double-tap on the phone chart', () => {
 })
 
 describe('full screen', () => {
+  function appShell(caps = ['orientation']) {
+    const s = {
+      platform: 'ios', bridgeVersion: 11, capabilities: caps,
+      orientation: { lockLandscape: vi.fn(async () => ({ locked: true })), unlock: vi.fn(async () => ({ locked: false })) },
+      offline: { save: vi.fn(async () => ({ saved: true })), clear: vi.fn(async () => true) },
+    }
+    window.uctNative = s
+    return s
+  }
+  function stubFullscreenApi() {
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true })
+    document.documentElement.requestFullscreen = requestFullscreen
+    return requestFullscreen
+  }
+  afterEach(() => {
+    delete window.uctNative
+    delete document.fullscreenEnabled
+    delete document.documentElement.requestFullscreen
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  })
+
+  test('in a browser the door asks for the browser full screen (and the app is not asked)', () => {
+    const requestFullscreen = stubFullscreenApi()
+    renderShell('D')
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    expect(requestFullscreen).toHaveBeenCalledTimes(1)
+  })
+
+  test('in the phone app the door turns the screen sideways through the app, not the Fullscreen API', () => {
+    const app = appShell()
+    const requestFullscreen = stubFullscreenApi()
+    renderShell('D')
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    expect(app.orientation.lockLandscape).toHaveBeenCalledTimes(1)
+    expect(requestFullscreen).not.toHaveBeenCalled()
+    expect(app.orientation.unlock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+    expect(app.orientation.unlock).toHaveBeenCalledTimes(1)
+  })
+
+  test('putting the app away leaves full screen and lets the screen turn', () => {
+    const app = appShell()
+    const { container } = renderShell('D')
+    const shell = container.querySelector('[data-testid="mobile-charts-app"]')
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(shell.hasAttribute('data-chart-fullscreen')).toBe(false)
+    expect(app.orientation.unlock).toHaveBeenCalledTimes(1)
+  })
+
+  test('leaving the chart while full screen lets the screen turn', () => {
+    const app = appShell()
+    const { unmount } = renderShell('D')
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    unmount()
+    expect(app.orientation.unlock).toHaveBeenCalledTimes(1)
+  })
+
+  test('the offline copy of the chart: its symbol, timeframe and candles, kept when the chart is left', async () => {
+    const app = appShell(['offline-snapshot'])
+    const { setOfflineMember, saveOfflineSnapshots, __resetOfflineSnapshotForTest } = await import('../../../lib/offlineSnapshot')
+    __resetOfflineSnapshotForTest()
+    setOfflineMember('u-1')
+    const candles = Array.from({ length: 5 }, (_, i) => ({ t: 1_700_000_000 + i * 86400, o: 1, h: 2, l: 1, c: 2 }))
+    P.api.barsTail = vi.fn((n) => candles.slice(-n))
+    const { unmount } = renderShell('D')
+    unmount()
+    P.api.barsTail = vi.fn(() => [])
+    expect(await saveOfflineSnapshots({ cache: new Map(), prices: {} })).toEqual(['chart'])
+    const page = app.offline.save.mock.calls[0][0].page
+    expect(page.chart).toMatchObject({ symbol: 'NVDA', tf: 'D' })
+    expect(page.chart.bars).toHaveLength(5)
+    __resetOfflineSnapshotForTest()
+  })
+
   test('the toolbar door toggles the shell full screen and back', () => {
     const { container } = renderShell('D')
     const shell = container.querySelector('[data-testid="mobile-charts-app"]')

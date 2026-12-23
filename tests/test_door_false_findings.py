@@ -9,7 +9,7 @@ import datetime as dt
 
 import pytest
 
-from api.services import ask_parts
+from api.services import ask_part_evidence, ask_parts
 from api.services import door_false_findings as ff
 from api.services import door_repair_choice
 from api.services import door_self_verify as dsv
@@ -279,6 +279,14 @@ GRID = """indicator({ name: 'Quarterly returns', pane: 'price',
     bar.table('grid', null, [head, [String(bar.session.day.slice(0, 4)), tint(q), '', '', '', tint(y)]])
     return { ytd: y }
   } })"""
+#: (merge with #6025) the tests of this section that call `ask_parts.missing` and expect a finding test THIS layer, the
+#: wording test, so they run with #6025's evidence gate off; with it on (the default) a part naming a column names no
+#: kind a program declares and is never a finding (see the CONTRADICTION test below)
+@pytest.fixture
+def wording_only(monkeypatch):
+    monkeypatch.setenv(ask_part_evidence.STRICT_ENV, "off")
+
+
 #: the same reads with no table at all: four lines
 NO_TABLE = """indicator({ name: 'Quarterly returns', pane: 'own',
   inputs: { years: { type: 'int', default: 8, label: 'Years shown' } },
@@ -294,28 +302,45 @@ def test_THE_CASE_a_tables_columns_are_not_looked_for_as_a_word():
     assert ask_parts.missing(GRID, GRID_ASK) == []
 
 
-def test_CONTROL_with_no_table_drawn_the_column_part_is_still_missing():
+def test_THE_CASE_a_tables_columns_are_not_looked_for_with_the_wording_test_alone(wording_only):
+    """With #6025's gate on it clears this part on its own; this layer is what clears it with the gate off."""
+    assert ask_parts.missing(GRID, GRID_ASK) == []
+
+
+def test_CONTROL_with_no_table_drawn_the_column_part_is_still_missing(wording_only):
     found = ask_parts.missing(NO_TABLE, GRID_ASK)
     assert [(f.code, f.key) for f in found] == [("part-missing", "one column per quarter")]
 
 
-def test_CONTROL_what_the_columns_hold_is_still_looked_for():
+def test_CONTROL_what_the_columns_hold_is_still_looked_for(wording_only):
     by_sector = GRID_ASK.replace("one column per quarter", "one column per sector")
     found = ask_parts.missing(GRID, by_sector)
     assert [(f.code, f.key) for f in found] == [("part-missing", "one column per sector")]
 
 
-def test_the_kill_switch_restores_the_missing_column(monkeypatch):
+def test_the_kill_switch_restores_the_missing_column(monkeypatch, wording_only):
     monkeypatch.setenv(ff.ENV, "off")
     assert [f.key for f in ask_parts.missing(GRID, GRID_ASK)] == ["one column per quarter"]
 
 
-def test_CONTROL_columns_that_are_not_a_tables_are_still_looked_for():
+def test_CONTROL_columns_that_are_not_a_tables_are_still_looked_for(wording_only):
     """"Columns" is also how a trader says histogram bars: with no table asked for, a table the build happens to draw
     excuses nothing."""
     bars_ask = "Quarterly returns for the last 8 years, quarterly columns under price, and a yearly total"
     assert "quarterly columns under price" in ask_parts.checklist(bars_ask)
     assert [f.key for f in ask_parts.missing(GRID, bars_ask)] == ["quarterly columns under price"]
+
+
+@pytest.mark.parametrize("source,ask", [
+    (NO_TABLE, GRID_ASK),
+    (GRID, GRID_ASK.replace("one column per quarter", "one column per sector")),
+    (GRID, "Quarterly returns for the last 8 years, quarterly columns under price, and a yearly total"),
+])
+def test_CONTRADICTION_with_the_evidence_gate_on_a_column_part_is_never_a_finding(source, ask):
+    """(merge of #6043 with #6025, 2026-12-22) The two rules disagree here: this PR's wording test calls each of these
+    parts missing (the controls above, gate off), #6025's gate clears them because "column" names nothing a program
+    declares. With both on, the gate decides: no finding. Pinned so a change to either side shows up here."""
+    assert ask_parts.missing(source, ask) == []
 
 
 def test_layout_words_are_dropped_only_for_an_asked_table_that_is_drawn():

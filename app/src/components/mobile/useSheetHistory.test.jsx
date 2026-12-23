@@ -171,3 +171,35 @@ describe('Sheet + history', () => {
     expect(marker()).toBe(0)
   })
 })
+
+// Lane R2 (iPad hardware keyboards): Esc is the keyboard's Back for sheets. It closes the top-most sheet only, and that
+// sheet's history entry goes with it, so the next Back (or Esc) is not spent on a sheet that is already gone.
+describe('Esc on a hardware keyboard (lane R2)', () => {
+  function Two() {
+    const [outer, setOuter] = useState(true)
+    const [inner, setInner] = useState(true)
+    return (
+      <>
+        <Sheet open={outer} onClose={() => setOuter(false)} title="Outer"><p>outer body</p></Sheet>
+        <Sheet open={inner} onClose={() => setInner(false)} title="Inner"><p>inner body</p></Sheet>
+      </>
+    )
+  }
+
+  it('closes the top sheet and unwinds its entry; a second Esc closes the next one; the page stays', async () => {
+    render(<Two />)
+    await tick()
+    const opened = marker()
+    expect(opened).toBeGreaterThan(0)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('inner body')).toBeNull())
+    expect(screen.getByText('outer body')).toBeTruthy()
+    await waitFor(() => expect(marker()).toBeGreaterThan(0))
+    expect(marker()).not.toBe(opened)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('outer body')).toBeNull())
+    await waitFor(() => expect(marker()).toBe(0))
+    expect(window.location.pathname).toBe('/page')
+    expect(window.history.state.key).toBe('base')
+  })
+})
