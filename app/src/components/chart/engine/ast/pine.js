@@ -1770,16 +1770,15 @@ const BUILTIN_SERIES_TREE = Object.freeze({
   // published reference body (the "the same on pine" half of each variable's own
   // reference example; every source and second witness, name by name, is in
   // `docs/pine/evidence/2026-11-02-w1/formula-sources.md`):
-  //     ta.iii  = (2 * close - high - low) / ((high - low) * volume)
+  //     ta.iii  = (2 * close - high - low) / (high - low) * volume
   //     ta.wvad = (close - open) / (high - low) * volume
   //     ta.wad  = ta.cum(mom > 0 ? close - math.min(low, close[1])
   //                      : mom < 0 ? close - math.max(high, close[1]) : 0),  mom = ta.change(close)
-  // ⛔ W1 RE-REVIEW (2026-11-02): IN `ta.iii` THE VOLUME DIVIDES. That is the v4
-  // reference's body, PyneCore's, and the answer TradingView's own exported values
-  // give on every row of PyneCore's export fixture (100 of 100). The v5/v6 pages
-  // print `((2 * close - high - low) / (high - low)) * volume`, which W1 first built
-  // from and which those same values contradict on every row (0 of 100). A zero
-  // range or a zero volume is a division by zero, and it meets the engine's one rule
+  // ⭐⭐⭐ (2026-12-23) IN `ta.iii` THE VOLUME MULTIPLIES, in Pine v4, v5 and v6: `hist-check-121`, `-122` and `-123`
+  // (NYSE:RDDT 1D), 693 of 693 bars each, the very double. ⚰️ W1's re-review (2026-11-02) made it divide, after the v4
+  // page's printed body and PyneCore's export fixture; TradingView's own chart says otherwise on every bar, and a
+  // member saw a line about 10^15 times too small. A zero
+  // range is a division by zero, and it meets the engine's one rule
   // for that: IEEE division (`interpret.js::BINARY['/']`, mirrored by
   // `ast_interpret._binary_div`), and a non-finite answer is `na` at the column
   // (`interpret.js::toColumn`), a gap.
@@ -1787,9 +1786,12 @@ const BUILTIN_SERIES_TREE = Object.freeze({
   // running total and joins the `cum` bargain (pane only). Its bar 0 is 0, not
   // `na`: `mom` is `na` there and both comparisons answer false, exactly as the
   // reference body reads in Pine. ⚠️ No capture of ours yet (capture queue W1-C).
-  iii: () => cOp('/', [
-    cOp('-', [cOp('-', [cOp('*', [cNum(2), cSeries('close')]), cSeries('high')]), cSeries('low')]),
-    cOp('*', [cOp('-', [cSeries('high'), cSeries('low')]), cSeries('volume')]),
+  iii: () => cOp('*', [
+    cOp('/', [
+      cOp('-', [cOp('-', [cOp('*', [cNum(2), cSeries('close')]), cSeries('high')]), cSeries('low')]),
+      cOp('-', [cSeries('high'), cSeries('low')]),
+    ]),
+    cSeries('volume'),
   ]),
   wvad: () => cOp('*', [
     cOp('/', [cOp('-', [cSeries('close'), cSeries('open')]), cOp('-', [cSeries('high'), cSeries('low')])]),
@@ -2910,10 +2912,9 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const rangeEma = cCall('ema', [span, length])
     return cOp('/', [cOp('*', [cNum(2), cOp('*', [mult, rangeEma])]), basis])
   },
-  // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`, TradingView's published `pine_swma`,
-  // verbatim in its arithmetic and its order:
-  //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
-  // (`* 1` is dropped: multiplying by one is exact, so the number is the same).
+  // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`: the four values weighted 1, 2, 2, 1 over 6. ⭐ (2026-12-23) To the last
+  // digit it adds from the newest back and divides once, `(x + 2x[1] + 2x[2] + x[3]) / 6`: `hist-check-121` b5, 690 of
+  // 690 bars. ⚰️ The published `pine_swma`'s own order, each term over 6, was TradingView's on 362.
   // `na` anywhere in the four bars is `na`, by plain arithmetic, as there.
   // ⭐ COVERAGE C (2026-12-06, audit item 8) — `ta.range(source, length)`, TradingView's reference: "Returns the
   // difference between the min and max values in a series", i.e. `ta.highest(source, length) - ta.lowest(source,
@@ -2927,8 +2928,8 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     if (a.length !== 1) return null
     const x = a[0]
     const at = (k) => (k === 0 ? x : { type: 'offset', value: k, args: [x] })
-    const term = (k, w) => (w === 1 ? cOp('/', [at(k), cNum(6)]) : cOp('/', [cOp('*', [at(k), cNum(w)]), cNum(6)]))
-    return cOp('+', [cOp('+', [cOp('+', [term(3, 1), term(2, 2)]), term(1, 2)]), term(0, 1)])
+    const twice = (k) => cOp('*', [at(k), cNum(2)])
+    return cOp('/', [cOp('+', [cOp('+', [cOp('+', [at(0), twice(1)]), twice(2)]), at(3)]), cNum(6)])
   },
   // ⭐ PHASE 1 (2026-10-30) — `ta.tsi(source, short_length, long_length)`: the
   // True Strength Index as a RATIO in [-1, 1] (TradingView: "A value in range

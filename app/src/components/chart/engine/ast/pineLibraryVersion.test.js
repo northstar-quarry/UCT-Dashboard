@@ -435,14 +435,15 @@ describe('⭐⭐ a clean v5 library in a v6 script', () => {
 })
 
 describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an admitted version links across versions', () => {
-  it('a clean v5 library that is NOT admitted is refused by name in both lanes, as the committed table leaves it', () => {
+  it('a clean v5 library that is NOT admitted is refused by name in both lanes', () => {
     const src = `${V6}${USES}`
-    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(false)
-    const t = translatePine(src, { libraries: LIBS, mode: 'host' })
+    const none = { admitServed: false, admit: [] }
+    expect(crossVersionAdmitted('tester/cleanlib/1', admissionTableOf(none))).toBe(false)
+    const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: none, mode: 'host' })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe(LIBRARY_VERSION)
     expect(t.refusal.message).toMatch(/only for a version graded against TradingView in v6 scripts/)
-    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS })
+    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS, libraryCrossVersion: none })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe(LIBRARY_VERSION)
     // ⭐ CONTROL — the same library in a v5 script is the exact path and needs no admission
@@ -450,7 +451,7 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
   })
 
   it('the table fails closed: a document it cannot read admits nothing', () => {
-    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }]) {
+    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }, { admitServed: true }, { admitServed: 'yes', admit: [] }]) {
       expect(admissionTableOf(bad)).toBe(null)
       expect(crossVersionAdmitted('a/b/1', admissionTableOf(bad))).toBe(false)
     }
@@ -461,10 +462,17 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
     expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 
-  it('the committed table is readable and admits exactly its rows', () => {
-    const table = admissionTableOf(COMMITTED_ADMISSION)
-    expect(table).not.toBe(null)
-    for (const row of COMMITTED_ADMISSION.admit) expect(crossVersionAdmitted(row.path)).toBe(true)
+  it('⭐ (2026-12-23) the committed table admits every version a store serves, and a changed construct is still refused', () => {
+    expect(COMMITTED_ADMISSION.admitServed).toBe(true)
+    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(true)
+    const src = `${V6}${USES}`
+    expect(translatePine(src, { libraries: LIBS, mode: 'host' }).ok).toBe(true)
+    expect(buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS }).ok).toBe(true)
+    // v5 cuts `5 / 2` to 2 and v6 answers 2.5: the page's engine, which reads one version, refuses by name
+    const lib = '//@version=5\nlibrary("cut")\nexport f(float x) =>\n    x * (5 / 2)\n'
+    const t = translatePine(`${V6}import tester/cut/1 as c\nplot(c.f(close))\n`, { libraries: fixtureLibraries({ 'tester/cut/1': { path: 'tester/cut/1', licence: 'MPL-2.0', attribution: 'cut (test fixture)', source: lib } }), mode: 'host' })
+    expect(t.ok).toBe(false)
+    expect(t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 })
 
@@ -912,13 +920,14 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     expect(pasted.cols[0].slice(7)).toEqual(BARS.slice(7).map((b) => b.c))
   })
 
-  it('an `na` index stops as the v5 script stops; pasted into the v6 script it reads `na`', () => {
-    const use = 'plot(ir.naindex(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /array\.get: index NaN is outside an array of 2/)
-    const pasted = runStop(`${V6}${pastedLib}plot(naindex(close))\n`)
-    expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
-    expect(pasted.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
-    expect(pasted.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+  // ⚰️ (2026-12-23) the v5 script was held to stop there; TradingView reads `na` in v5 as in v6 (`hist-check-90`, `-110`)
+  it('an `na` index reads `na` in the island, in the v5 script and pasted into the v6 script', () => {
+    for (const src of [`${V6}${imp}plot(ir.naindex(close))\n`, `${V5}${imp}plot(ir.naindex(close))\n`, `${V6}${pastedLib}plot(naindex(close))\n`]) {
+      const got = runStop(src)
+      expect(got.stop, got.why || (got.stop && got.stop.message)).toBe(null)
+      expect(got.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
+      expect(got.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+    }
   })
 
   it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {
