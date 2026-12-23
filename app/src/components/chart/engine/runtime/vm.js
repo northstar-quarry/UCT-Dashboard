@@ -1163,18 +1163,18 @@ export function execute(program, ctx, limits, opts) {
           // bar is how a warm-up window silently becomes a real number, which is
           // exactly what `READ_HIST` refuses to do with a constant offset.
           //
-          // ⚠️ `n | 0` IS NOT USED. It turns 2.7 into 2 and NaN into 0 — the
-          // second of which would read bar 0 and call it an answer.
+          // ⚠️ `n | 0` IS NOT USED: it turns NaN into 0 with nothing said.
           // ⭐⭐ C29 (C9, measured 2026-09-30, `vw-offset-na-spy-1d`): an `na`
           // offset is NOT unanswerable — TradingView reads the CURRENT bar
           // (`close[na]` is `close` on all 100 na-offset bars, no error).
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          // ⭐ A1 — a STRICT read (operand -1, a copy that reads a parameter per bar) stops by name on a negative or
-          // fractional offset, as `READ_HIST_SLOT_DYN`'s strict ring does: what Pine answers there is not captured
-          if (b < 0 && (!Number.isInteger(n) || n < 0)) {
-            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${n}]: a history offset read on this bar `
-              + 'is negative or not a whole number, and what Pine answers for one is not captured')
+          // ⭐⭐ ENGINE 135 — A FRACTION IS CUT TO A WHOLE NUMBER (`hist-check-15` / `-16`: `x[k / 2]`, v5 and v6; `-17`:
+          // `x[math.abs(close - open)]`; 692 bars each, 0 misses, where rounding misses 235 and 350)
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
+          // ⭐ a STRICT read (operand -1) stops by name on a negative offset, as TradingView does (`hist-check-14`, RE10008)
+          if (b < 0 && raw < 0) {
+            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${raw}]: a history offset is negative on this bar. `
+              + 'TradingView stops the script there too: a script can only look back')
           }
           // ⭐⭐ WS-C — PAST PINE'S HISTORY BUFFER IS AN ERROR, NEVER AN ANSWER.
           // `b` is a DECLARED `max_bars_back` (0 = Pine's 5,000 ceiling). The
@@ -1193,20 +1193,17 @@ export function execute(program, ctx, limits, opts) {
           // ⭐⭐ RT3 — a variable's past at an offset only known while the bar
           // runs, under a depth the front end PROVED (`offsetRange`). The rules
           // are `READ_HIST_DYN`'s: an `na` offset reads the current bar (C29,
-          // measured), a negative or fractional one is `na`, and one that reaches
+          // measured), a fraction is cut, a negative one is `na` or stops, and one that reaches
           // before bar 0 is `na` — never a clamp. `x[0]` is the LIVE value.
           const raw = stack[--sp]
           const live = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (!Number.isInteger(n) || n < 0) {
-            // ⭐⭐ A1 — A STRICT RING (an offset read per bar from a call site's argument, whose bottom
-            // and wholeness nothing proved before bar 0) STOPS BY NAME here: what Pine answers for a
-            // negative or fractional history offset is not captured (DY1 covers the fractional half),
-            // and `na` would be this lane's guess drawn as an answer.
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)   // (a fraction is cut: see READ_HIST_DYN)
+          if (raw < 0) {
+            // ⭐⭐ A STRICT RING (nothing proved the offset's bottom before bar 0) STOPS BY NAME here, as TradingView does
+            // (`hist-check-13`: "The history-referencing length for the expression must be a value between 0 and 5000")
             if (histPlan[historyBase + a].strict === true) {
-              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${n}]: `
-                + 'a history offset read on this bar is negative or not a whole number, and what Pine '
-                + 'answers for one is not captured')
+              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${raw}]: `
+                + 'a history offset is negative on this bar. TradingView stops the script there too: a script can only look back')
             }
             stack[sp++] = NaN
             break
@@ -1236,7 +1233,7 @@ export function execute(program, ctx, limits, opts) {
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
               + `of ${b > 0 ? b : 5000} bars (max_bars_back) — TradingView stops the script on this read`)

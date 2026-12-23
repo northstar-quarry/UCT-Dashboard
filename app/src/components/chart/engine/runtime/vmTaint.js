@@ -453,10 +453,10 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 56 /* OP.READ_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colTag[a] : 2 } {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (b < 0 && (!Number.isInteger(n) || n < 0)) {
-            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${n}]: a history offset read on this bar `
-              + 'is negative or not a whole number, and what Pine answers for one is not captured')
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
+          if (b < 0 && raw < 0) {
+            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${raw}]: a history offset is negative on this bar. `
+              + 'TradingView stops the script there too: a script can only look back')
           }
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
@@ -470,12 +470,11 @@ export function executeTainted(program, ctx, limits, opts) {
         case 55 /* OP.READ_HIST_SLOT_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; let _g; if (!Number.isInteger(_n) || _n < 0) _g = 0; else if (_n === 0) _g = ts[sp - 2]; else if (_n > committed) _g = 2; else { const _hi = historyBase + a; const _d = histPlan[_hi].depth; _g = _n > _d ? 2 : th[histOffset[_hi] + ((committed - _n) % _d)] } ts[sp - 2] = ts[sp - 1] !== 0 ? 2 : _g } {
           const raw = stack[--sp]
           const live = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (!Number.isInteger(n) || n < 0) {
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)   // (a fraction is cut: see READ_HIST_DYN)
+          if (raw < 0) {
             if (histPlan[historyBase + a].strict === true) {
-              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${n}]: `
-                + 'a history offset read on this bar is negative or not a whole number, and what Pine '
-                + 'answers for one is not captured')
+              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${raw}]: `
+                + 'a history offset is negative on this bar. TradingView stops the script there too: a script can only look back')
             }
             stack[sp++] = NaN
             break
@@ -498,7 +497,7 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? 0 : 2 } {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
               + `of ${b > 0 ? b : 5000} bars (max_bars_back) — TradingView stops the script on this read`)

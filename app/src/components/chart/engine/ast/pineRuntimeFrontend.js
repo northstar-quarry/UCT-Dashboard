@@ -5221,11 +5221,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (holdsColour(node.arg, scope) || readsOtherSeriesRequest(node.arg)) return null
     const at = locate(node.tok)
     let k
-    try { k = foldOffset(node.n, at, scope) } catch (err) { if (err && typeof err.frameName === 'string') throw err; return null }
+    let open = null
+    try { k = foldOffset(node.n, at, scope) } catch (err) {
+      if (err && typeof err.frameName === 'string' && frameParameter(err.frameName, scope)) throw err
+      if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') return null
+      open = err
+    }
     if (k === 0) return lowerExpr(node.arg, scope)
     const hoisted = hoistCommittedSeries(node.arg, scope, 'history')
     if (!hoisted) return null
     slotHistoryGuard(hoisted.slot, at)
+    // (an offset that changes from bar to bar counts the same bars: `hist-check-11` / `-12`, `o_bex`)
+    if (open) return boundedSlotOffset(hoisted.slot, node.n, at, scope, open)
     return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, k, at), k), k)
   }
   /** The calls a capture shows at a site that runs on some bars (`condHistoryClaims.json::calls`), each lowered as the
@@ -10099,6 +10106,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ RT3 — `x[n]` over a variable's ring with `n` only known while the bar
    *  runs: admitted when `offsetRange` proves `0 <= n <= hi <= 5000`, with the
    *  ring sized to `hi`; otherwise the refusal `foldOffset` raised stands. */
+  /** How many look-backs only known while the bar runs have been lowered (an arm holding one is run only when chosen). */
+  let openReads = 0
+  /** Is this name a parameter of the function being compiled (a call site can fix it), not a value its body gives it? */
+  const frameParameter = (name, scope) => {
+    const s = scope ? scope.lookup(name) : null
+    return s !== null && !!slots[s] && slots[s].owner === owner && Number.isInteger(slots[s].index)
+  }
   const boundedSlotOffset = (varSlot, n, at, scope, refusal) => {
     const e = n && typeof n === 'object' ? n.expr : null
     if (!e || !(refusal instanceof RuntimeRefusal) || refusal.guard !== 'runtime:history-dynamic-offset') throw refusal
@@ -10108,8 +10122,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } catch (err) {
       // a bound a call site may fix: carry ITS name, so the call site can
       // specialise on it (`simpleSpecialisation`), as a window length's does.
-      if (err instanceof RuntimeRefusal && typeof err.frameName === 'string') throw frameBoundRefusal(err.frameName, at)
-      throw err
+      if (!(err instanceof RuntimeRefusal) || typeof err.frameName !== 'string') throw err
+      // ⭐ ENGINE 135 — one no call site can fix (a name the body itself gives a value: `i`, a counter up to one) has no range
+      if (frameParameter(err.frameName, scope)) throw frameBoundRefusal(err.frameName, at)
+      r = null
     }
     // ⭐⭐ A1 — AN OFFSET THAT RESTS ON A VALUE THE CALL SITE PASSES PER BAR (`frameSeries`, a copy
     // `seriesSpecialisation` compiles): TradingView reads the real history for an offset known
@@ -10127,11 +10143,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const h = fnHistorySlotFor(owner, varSlot, depth, at, true)
       return mbbDyn(histSlotDyn(varSlot, h, lowerExpr(e, scope), depth))
     }
-    // ⛔ the BOTTOM must always be proved: a negative offset has no answer this lane owes
-    if (!r || !Number.isFinite(r.lo) || r.lo < 0) throw refusal
-    let depth = Number.isFinite(r.hi) ? Math.ceil(r.hi) : Infinity
-    // ⭐⭐ L4b — NO PROVED TOP (or one past Pine's ceiling): a DECLARATION admits the read
-    // (`declaredBufferOf`); no declaration, the refusal stands. ⭐ (2026-11-18, M2 / Q-MBB,
+    // ⭐⭐⭐ ENGINE 135 — AN OFFSET NOTHING PROVES IS READ STRICTLY, in the main body and in a function: Pine's 5,000 bars, as A1's.
+    // TradingView answers with the real value however far back it reaches, declared buffer or none (WS-C M2 / M3 / M4 / Q-MBB,
+    // captured; `hist-check-11` / `-12`, 17 rows, 0 misses); a negative one stops the run there and here (`hist-check-13`),
+    // and a fraction is cut (`hist-check-15` / `-16` / `-17`): `READ_HIST_SLOT_DYN`.
+    // ⛔ The bottom is still what decides: only a proved one keeps a ring that answers `na` below it.
+    const strict = !r || !Number.isFinite(r.lo) || r.lo < 0
+    openReads += 1
+    if (strict && (atObjectDoor || inRequestValue)) throw refusal
+    let depth = r && Number.isFinite(r.hi) && r.hi >= 0 ? Math.ceil(r.hi) : Infinity
+    // ⭐⭐ L4b — NO PROVED TOP (or one past Pine's ceiling): the ring is Pine's whole 5,000 (at the live object door and in a
+    // request's value only under a DECLARATION, `declaredBufferOf`, as before). ⭐ (2026-11-18, M2 / Q-MBB,
     // captured) TradingView answers past a declared buffer, so the ring is Pine's 5,000, never
     // the declared number: the VM's ceiling stops a read past it before the ring could be
     // overrun. ⛔ NOT the chart's length: a build is reused over a chart that grows (a live
@@ -10139,14 +10161,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // be overrun there (the engine agent's trap A). 5,000 cells are 40 KB; the HISTORY_VALUES
     // budget still refuses, by name, a script with more such rings than it holds (~52).
     if (depth > MAX_DYNAMIC_HISTORY_DEPTH) {
-      const declared = declaredBufferOf(varSlot)
-      if (declared === null) throw refusal
+      if ((atObjectDoor || inRequestValue) && declaredBufferOf(varSlot) === null) throw refusal
       depth = MAX_BARS_BACK_CEILING
     }
     if (depth === 0) return read(varSlot)
     const h = owner !== null
-      ? fnHistorySlotFor(owner, varSlot, depth, at)
-      : historySlotFor(varSlot, depth, at)
+      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)
+      : historySlotFor(varSlot, depth, at, strict)
     return mbbDyn(histSlotDyn(varSlot, h, lowerExpr(e, scope), depth))
   }
 
@@ -10284,7 +10305,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  A script reading `x[1]` gets one cell. Reserving 5,000 bars per mutable slot
    *  "because history" is what makes a whole-market scan infeasible, and the
    *  census says the real answer is almost always 1. */
-  const historySlotFor = (varSlot, back, at) => {
+  const historySlotFor = (varSlot, back, at, strict = false) => {
     let h = historyByVarSlot.get(varSlot)
     if (h === undefined) {
       h = history.length
@@ -10298,6 +10319,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } else if (back > history[h].depth) {
       history[h].depth = back
     }
+    if (strict) history[h].strict = true    // (as `fnHistorySlotFor`'s)
     if (history.length > MAX_HISTORY_SLOTS) {
       throw new RuntimeRefusal('runtime:statement',
         `this script keeps history for more than ${MAX_HISTORY_SLOTS} values`, at)
@@ -11781,10 +11803,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         {
           const test = holdsColour(node, scope) ? binary('!=', lowerExpr(node.test, scope), num(0)) : lowerExpr(node.test, scope)
+          const before = openReads
           const chosen = ternary(test, lowerArm(node.yes, scope), lowerArm(node.no, scope))
           // ⭐ ENGINE 132 — a matrix read in an arm runs only when the arm is chosen, as Pine's does:
           // `m.rows() > 0 ? m.get(0, 0) : na` must not stop the script on the bars the matrix is empty
-          return readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen
+          // ⭐ ENGINE 135 — and a look-back that can stop the run: `k > 0 ? x[k - 1] : na`
+          return openReads > before || readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen
         }
       case 'offset': {
         // ⭐⭐⭐ ENGINE 135 — `(up ? ta.sma(close, 5) : close)[1]`: the choice is a series of its own (`hist-check-10` `r_back`)
@@ -11792,7 +11816,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const hoisted = hoistCommittedSeries(node.arg, scope, 'history')
           if (hoisted) {
             const at = locate(node.tok)
-            const k = foldOffset(node.n, at, scope)
+            let k
+            try {
+              k = foldOffset(node.n, at, scope)
+            } catch (err) {
+              if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') slotHistoryGuard(hoisted.slot, at)
+              return boundedSlotOffset(hoisted.slot, node.n, at, scope, err)
+            }
             if (k === 0) return read(hoisted.slot)
             slotHistoryGuard(hoisted.slot, at)
             return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, k, at), k), k)
@@ -11841,7 +11871,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // only known while the bar runs refuses by ITS OWN name
             // (`runtime:history-dynamic-offset`) rather than being reported as
             // the expression problem this line just solved.
-            const hb = foldOffset(node.n, at, scope)
+            let hb
+            try {
+              hb = foldOffset(node.n, at, scope)
+            } catch (err) {
+              // ⭐ ENGINE 135 — and one read per bar goes where a name's does (in a block that skips bars it is refused there)
+              if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') slotHistoryGuard(hoisted.slot, at)
+              return boundedSlotOffset(hoisted.slot, node.n, at, scope, err)
+            }
             // ⭐ `e[0]` IS `e`. Routing it through the ring would answer with
             // the PREVIOUS bar — one bar wrong in the one case nobody checks.
             if (hb === 0) return read(hoisted.slot)
@@ -11863,7 +11900,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           } catch (err) {
             // ⭐⭐ RT3 — a runtime offset this lane can BOUND is read from a ring
             // sized to the bound; anything else keeps its refusal.
-            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') blockNameAtCounterGuard(node.arg, at, scope)
+            // ⭐⭐⭐ ENGINE 135 — a block's own name is stored so that a skipped bar holds the last run's value
+            // (`slotHistoryGuard`), which is what it reads at a changing offset too (`hist-check-11` / `-12`, `o_bnm`)
+            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') {
+              slotHistoryGuard(varSlot, at)
+              if (slotLoop[varSlot] > 0 || atObjectDoor || inRequestValue) blockNameAtCounterGuard(node.arg, at, scope)
+            }
             return boundedSlotOffset(varSlot, node.n, at, scope, err)
           }
           // ⭐ `x[0]` IS `x`. Pine says so, and routing it through the ring would
@@ -11984,11 +12026,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               functions[owner].rt5History = true   // and by the drawing build
             }
           }
+          openReads += 1
           const hd = mbbDyn(histDyn(column(columnOf(node.arg, offAt)), lowerExpr(offExpr, scope)))
           // ⭐ A1 — inside a copy that reads a parameter per bar (`frameSeries`), a column's dynamic read is STRICT
           // too (`src[n]` of a parameter passed `close`, `high[j]` in a loop to a per-bar bound): the VM stops a
           // negative or fractional offset by name there instead of answering `na` (`READ_HIST_DYN`, operand -1)
-          return frameSeries && owner !== null ? { ...hd, strict: true } : hd
+          // ⭐ ENGINE 135 — everywhere but in a request's value and at the live object door
+          return (frameSeries && owner !== null) || !(inRequestValue || atObjectDoor) ? { ...hd, strict: true } : hd
         }
         let back = Number(node.n)
         // ⭐ L4b — a NAMED constant (`n63 = 63`, `spx[n63]`) is the constant it folds to
@@ -18902,9 +18946,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `p` is declared `simple` / `const` (Pine does not compile a per-bar value there); the
    *  argument reads a parameter of the calling function that its OWN call site may fix (the C35
    *  chain stays first: a fixed window is exact and cheaper); the live object door (master's
-   *  answer there). ⛔ And an argument built with `/` is REFUSED BY NAME here (DY1): which
-   *  whole number Pine reads for a fractional length or offset, and whether a whole-number
-   *  division keeps its fraction there, is not captured (capture queue Q-DYN-1).
+   *  answer there). A division is what the language computes (`hist-check-11` / `-12`: two written whole numbers are cut
+   *  before v6, anything else keeps its fraction), and a fractional offset is cut where it is read.
    *  @returns {boolean} true = read per bar; false = the caller's refusal stands; throws the DY1 refusal */
   const seriesParamOf = (node, p, arg, q, blocked, err, scope, at) => {
     if (atObjectDoor || inRequestValue) return false
@@ -18917,45 +18960,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const blockedParam = bs !== null && slots[bs] && slots[bs].owner === owner && Number.isInteger(slots[bs].index)
       if (blockedParam && !blockedSeries) return false
     }
-    const div = divisionIn(arg, scope)
-    if (div !== null) {
-      note('runtime:history-dynamic-offset')
-      throw new RuntimeRefusal('runtime:history-dynamic-offset',
-        `\`${p}\` sizes a window in \`${node.name}\`, and this call passes a value built with \`${div}\`: `
-        + 'whether Pine keeps a whole-number division\'s fraction there, and which whole number a fractional '
-        + 'length or offset becomes, is not captured yet (DY1, capture queue Q-DYN-1)', at)
-    }
     return true
-  }
-
-  /** ⭐ A1 — `/` when an argument is built with a division, read through the names bound once to
-   *  an expression (a frame local, `frameLocalDefs`; a main-body binding, `env`), or `null`. ⛔ Not
-   *  `%`: a remainder of whole numbers is whole in every version (the frozen folds keep refusing both,
-   *  T17), a TradingView capture grades a per-bar `bar_index % 3` offset MATCH on every bar
-   *  (vw-udt-fn-global-history G04), and a fractional remainder (of a price) stops by name in the VM
-   *  (`READ_HIST_SLOT_DYN`, the W4-T8 window). */
-  const divisionIn = (e, scope, d = 0) => {
-    if (!e || typeof e !== 'object' || d > 32) return null
-    if (Array.isArray(e)) {
-      for (const x of e) { const r = divisionIn(x, scope, d + 1); if (r !== null) return r }
-      return null
-    }
-    if (e.type === 'binary' && e.op === '/') return e.op
-    if (e.type === 'name' && typeof e.name === 'string') {
-      const s = scope ? scope.lookup(e.name) : null
-      if (s !== null) {
-        const def = frameLocalDefs.get(s)
-        return def !== undefined ? divisionIn(def.expr, def.scope, d + 1) : null
-      }
-      const b = env.get(e.name)
-      return b && b.kind === 'expr' && b.node ? divisionIn(b.node, root, d + 1) : null
-    }
-    for (const [k, v] of Object.entries(e)) {
-      if (k === 'tok' || !v || typeof v !== 'object') continue
-      const r = divisionIn(v, scope, d + 1)
-      if (r !== null) return r
-    }
-    return null
   }
 
   /** ⭐ C35 / A1 / A4 — the copy of `def` for this call site's fixed parameters (`consts`), the ones
