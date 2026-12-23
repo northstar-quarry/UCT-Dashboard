@@ -85,6 +85,20 @@ it('the pure half: headlines for one-way days, missing counts left out, sizes an
   expect(biggestReports({ groups: { bmo: [{ sym: 'A', capB: null }, { sym: 'B', capB: 2 }, { sym: 'C', capB: 9, reported: true }] } }, 1)).toMatchObject({ rows: [{ sym: 'B' }], more: 1 })
 })
 
+it('with every source down, each card says so with a Retry, and Retry asks again', async () => {
+  const failed = { ok: false, status: 500, headers: { get: () => null }, json: async () => ({}), text: async () => '{}' }
+  fetch.mockImplementation(async () => failed)
+  show()
+  for (const n of ['sectors', 'since', 'movers', 'themes', 'highs', 'options', 'reports']) {
+    await waitFor(() => expect(within(card(n)).getByRole('button', { name: 'Retry' }), n).toBeTruthy())
+    expect(card(n).textContent, n).toContain('could not be read just now')
+  }
+  const asked = () => fetch.mock.calls.filter(([u]) => String(u).includes('sector-strength')).length
+  const before = asked()
+  fireEvent.click(within(card('sectors')).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(asked()).toBeGreaterThan(before))
+})
+
 it('a page left open past midnight Eastern moves to the new day', () => {
   vi.useFakeTimers({ now: new Date('2030-01-05T04:59:30Z') })
   try {
