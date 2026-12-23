@@ -13,7 +13,7 @@
 .primary { border-color: var(--accent); color: var(--text-bright); }
 
 .hint { margin: 0; font-size: 12px; color: var(--text-muted); }
-.error { margin: 0; color: var(--danger-ink); font-size: 13px; }
+.error { margin: 0; color: var(--error-ink); font-size: 13px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { font-size: 12px; color: var(--text-muted); }

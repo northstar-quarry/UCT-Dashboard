@@ -334,7 +334,7 @@
 .recapError {
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--loss, #e74c3c);
+  color: var(--error, #e74c3c);
 }
 
 /* ── all-accounts lead ─────────────────────────────────────────────────────── */
