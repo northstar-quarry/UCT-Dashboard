@@ -20,10 +20,11 @@ export default function useCommunity({ workspace, phone = false, onUse }) {
   useEffect(() => {
     if (!on || !isAdmin) return undefined
     let alive = true
-    const t = setTimeout(async () => {
-      const m = await import('../focus/board/communityApi').catch(() => null)
-      const out = await m?.listCommunity({ boards: true })
-      if (alive && out?.ok) setWaiting(m.toReview(out.data.queue))
+    const t = setTimeout(() => {
+      import('../focus/board/communityApi').then(async m => {
+        const out = await m.listCommunity({ boards: true })
+        if (alive && out.ok) setWaiting(m.toReview(out.data.queue))
+      }, () => {}) // no count this time; the window itself says when it cannot load
     }, COUNT_AFTER_MS)
     return () => { alive = false; clearTimeout(t) }
   }, [on, isAdmin])

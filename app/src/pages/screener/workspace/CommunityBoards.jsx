@@ -5,6 +5,7 @@
 // A shared board carries no screen, filter or stock, so the list on it opens on the screens of whoever uses it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
+import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { REPORT_REASONS, adminAct, countUse, listCommunity, publishLayout, reportLayout, unpublishLayout } from '../focus/board/communityApi'
 import css from './Community.module.css'
@@ -84,7 +85,7 @@ function Share({ board, phone, eachOwn, onShared, onBack }) {
     <form className={css.share} onSubmit={send}>
       <Picture layout={layout} />
       <div>
-        <label>Name<input value={name} maxLength={MAX_NAME} autoFocus onChange={e => setName(e.target.value)} /></label>
+        <label>Name<Input value={name} maxLength={MAX_NAME} autoFocus onChange={e => setName(e.target.value)} /></label>
         <dl>
           <dt>Shared</dt><dd>The widgets and where they sit, how rows look, the columns and figures you chose, and colors.</dd>
           <dt>Not shared</dt><dd>Your screens and filters, the stocks on them, and any name you gave a widget.</dd>
