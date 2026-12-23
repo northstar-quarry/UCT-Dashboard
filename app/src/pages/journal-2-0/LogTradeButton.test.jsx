@@ -91,4 +91,14 @@ describe('LogTradeButton — handleCreatePosition (P0-18 fix)', () => {
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith('/journal/trades?seg=open'))
     expect(await screen.findByText(/Logged NVDA long position/i)).toBeInTheDocument()
   })
+
+  it('on a board it stays where the member is, and refreshes every number on it', async () => {
+    render(<MemoryRouter><LogTradeButton stay /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /open position/i }))
+    fireEvent.click(await screen.findByTestId('stub-save-position'))
+    await waitFor(() => expect(mutateSpy).toHaveBeenCalled())
+    expect(mutateSpy.mock.calls.some(([match]) => typeof match === 'function' && match(['/api/j2/analytics/board', '[]']))).toBe(true)
+    expect(navigateSpy).not.toHaveBeenCalled()
+  })
 })

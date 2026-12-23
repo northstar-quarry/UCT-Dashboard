@@ -46,7 +46,7 @@ from typing import Any, Callable, Iterator, Literal
 from api.services import auth_db, daily_counters, placeholder_stop
 from api.services.cache import TTLCache
 from api.services.journal_two import notebook_widgets as nw
-from api.services.journal_two import trading_days
+from api.services.journal_two import timeutil, trading_days
 from api.services.journal_two.widget_engine import aggregate as waggregate
 from api.services.journal_two.widget_engine import compile as wcompile
 from api.services.journal_two.widget_engine import payload as wpayload
@@ -730,6 +730,7 @@ def _sample_closed(book: dict) -> list[dict]:
             "id": wsources._sort_key(t["exit_at"], n - i),
             "day": t["day"],
             "hour_et": nw._num(t["hour_et"]),
+            "entry_hour_et": timeutil.compute_hour_et(t["entry_at"]),
             "symbol": t["symbol"],
             "side": t["side"],
             "setup": t["setup"] or None,
