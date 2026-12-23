@@ -452,7 +452,10 @@ def test_the_time_budget_is_checked_before_every_symbol_and_read(world):
 
 def test_the_reads_budget_stops_the_pass(world):
     tmp, per_day, lake = world
-    rows = [r for r in full_store(per_day) if r[1] != "15"]
+    rows = full_store(per_day)
+    for sym in ("AAA", "BBB"):
+        for d in (D1, D2):                      # one bar short a day: every symbol needs its 15m piece
+            rows.remove(next(r for r in rows if r[:2] == (sym, "15") and ts(d, 0, 0) <= r[2] < ts(d, 23, 59)))
     db = make_store(tmp / "rb.db", rows)
     conn = LP.open_store(db)
     rep = LP.run(conn, LP.dir_lake(lake, max_reads=6), [D1, D2, D3], as_of="2026-12-23", log=lambda *_: None)
