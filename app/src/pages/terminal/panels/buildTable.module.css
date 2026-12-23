@@ -1,0 +1,45 @@
+/* TABLE (build your own table): the grid fills the panel under its controls and scrolls inside itself, both ways, with
+   the ticker column held in place. App tokens only. */
+.fill { min-height: 100%; }
+
+.field { display: inline-flex; align-items: center; gap: var(--space-xs); min-width: 0; max-width: 100%; }
+
+.select,
+.input {
+  font: inherit;
+  font-size: var(--text-xs);
+  min-width: 0;
+  max-width: 13rem;
+  padding: 2px var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+.typed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-width: 0; }
+
+.anchor { position: relative; display: inline-block; }
+
+.filters { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
+
+.filter { display: inline-flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 2px var(--space-xs) 2px var(--space-sm); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); }
+
+/* The Screener's filter control stacks its label over its picker for a side rail; here it sits on one line. */
+.filter > div { flex-direction: row; align-items: center; gap: var(--space-xs); padding: 0; }
+
+.filter select,
+.filter input { width: auto; max-width: 9rem; min-height: 0; padding-block: 2px; }
+
+.filter input { max-width: 5rem; }
+
+.stage { flex: 1 1 auto; min-height: 18rem; display: flex; flex-direction: column; position: relative; }
+
+.stage > * { flex: 1 1 0; }
+
+@media (max-width: 640px) {
+  .select,
+  .input,
+  .filter select,
+  .filter input { min-height: var(--tap-min); max-width: 100%; }
+}
