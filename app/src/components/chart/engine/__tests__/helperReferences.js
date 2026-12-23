@@ -392,13 +392,21 @@ function marketCycle(S, o) {
       high: m.high, distributionCount: m.dist.length, distributionBars: m.dist.slice(), lastChange: m.changed, ...e,
       signalLow: up && m.ftd !== null ? m.low : null, signalLowBar: up && m.ftd !== null ? m.lowBar : null, newCount: null, bare: { low: m.low, bar: m.lowBar } } })
 }
+/** `on` and `off` by their definition: bar i is on when some follow-through day at or before it has had no low under its own rally
+ *  low since, the latest such day being the one that counts; off on the bar that low came. */
+function cycleSignal(S, M, i) {
+  const at = M.slice(0, i + 1).map((m) => m.ftd).lastIndexOf(true)
+  if (at < 0) return { on: false, off: false }
+  const under = times(i - at, (k) => at + 1 + k).filter((k) => S.high[k] !== null && S.close[k] !== null && S.low[k] !== null && S.low[k] < M[at].rallyLow)
+  return { on: under.length === 0, off: under[0] === i }
+}
 /** exit 'rallyLow', from its definition over the cycle's own answers: each follow-through day starts a signal, which ends on the
  *  first bar whose low is under its rally low, or where the next follow-through day takes over. */
 function marketCycleHeld(S, o) {
   const O = { distPct: 0.2, distLen: 25, distGain: 5, distMax: 6, ...o }, M = marketCycle(S, o), whole = (i) => S.high[i] !== null && S.low[i] !== null && S.close[i] !== null, starts = times(S.n, (i) => i).filter((i) => M[i].ftd)
   let state = 'uptrend', changed = null
   return M.map((m, i) => {
-    const { bare, ...said } = m, at = last(starts.filter((k) => k <= i)), low = at === undefined ? null : M[at].rallyLow
+    const { bare, ...bared } = m, said = { ...bared, ...cycleSignal(S, M, i) }, at = last(starts.filter((k) => k <= i)), low = at === undefined ? null : M[at].rallyLow
     const cut = at === undefined ? -1 : times(i - at, (k) => at + 1 + k).findIndex((k) => whole(k) && S.low[k] < low), on = at !== undefined && cut < 0, ends = cut >= 0 && at + 1 + cut === i
     const dist = on ? times(i - at, (k) => at + 1 + k).filter((d) => M[d].distDay && times(i - d + 1, (k) => d + k).every((k) => !whole(k) || (k - d < O.distLen && S.close[k] < S.close[d] * (1 + O.distGain / 100)))) : m.distributionBars
     const was = state; state = !on ? m.state : dist.length >= O.distMax ? 'pressure' : 'uptrend'; if (state !== was) changed = i
@@ -408,7 +416,7 @@ function marketCycleHeld(S, o) {
       distributionCount: dist.length, distributionBars: dist, correction: false, failed: false, lapsed: false, recovered: false, pressure: state === 'pressure' && was !== 'pressure', signalLow: low, signalLowBar: M[at].rallyLowBar,
       newCount: count ? { state: m.state, daysInRally: m.daysInRally, day1Bar: m.day1Bar, rallyLow: bare.low, rallyLowBar: bare.bar, correction: m.correction, day1: m.day1, failed: m.failed && !m.correction, lapsed: m.lapsed } : null } })
 }
-const cycleSaid = (S, o) => marketCycle(S, o).map(({ bare, ...said }) => said)
+const cycleSaid = (S, o) => marketCycle(S, o).map(({ bare, ...said }, i, M) => ({ ...said, ...cycleSignal(S, M, i) }))
 
 // ── bases: the shape rules, then the newest base's life
 function baseFrom(S, P, e, wk, o) {                                                       // the base from the peak at P, read over the bars to e
