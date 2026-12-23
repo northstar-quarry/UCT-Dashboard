@@ -269,16 +269,16 @@ function DayMetricsRow({ metrics }) {
               : metrics.accountBalanceChange < 0 ? styles.neg : ''
           }`}
         >
-          Account balance {fmtSignedDollar(metrics.accountBalanceChange)}
+          Account balance <span data-private>{fmtSignedDollar(metrics.accountBalanceChange)}</span>
         </span>
         <span className={styles.basisDetail}>
-          Realized {fmtSignedDollar(metrics.realizedPnl)} · Open positions{' '}
-          {fmtSignedDollar(metrics.unrealizedChange)}
+          Realized <span data-private>{fmtSignedDollar(metrics.realizedPnl)}</span> · Open positions{' '}
+          <span data-private>{fmtSignedDollar(metrics.unrealizedChange)}</span>
         </span>
       </div>
     )}
     <div className={styles.metricsRow}>
-      <Stat label="Net P&L" value={fmtSignedDollar(metrics.netPnlDollar)}
+      <Stat label="Net P&L" value={fmtSignedDollar(metrics.netPnlDollar)} money
             positive={metrics.netPnlDollar > 0} negative={metrics.netPnlDollar < 0} />
       <Stat label="P&L %" value={fmtSignedPct(metrics.pnlPercent)}
             positive={metrics.pnlPercent > 0} negative={metrics.pnlPercent < 0} />
@@ -293,12 +293,13 @@ function DayMetricsRow({ metrics }) {
   )
 }
 
-function Stat({ label, value, positive, negative }) {
+function Stat({ label, value, positive, negative, money = false }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
       <span
         className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}
+        data-private={money || undefined}
       >
         {value}
       </span>
@@ -326,6 +327,7 @@ function TradesOnDay({ trades }) {
           </span>
           <span
             className={`${styles.tradePnl} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}
+            data-private
           >
             {fmtSignedDollar(t.pnlDollar)}
           </span>
@@ -383,11 +385,11 @@ function DayTradesTable({ trades, isLoading, onRowAction }) {
                 </span>
               </td>
               <td>{t.setup || <span className={styles.dash}>—</span>}</td>
-              <td className={styles.tdRight}>{t.shares}</td>
+              <td className={styles.tdRight}><span data-private>{t.shares}</span></td>
               <td className={styles.tdRight}>${t.entryPrice.toFixed(2)}</td>
               <td className={styles.tdRight}>${t.exitPrice.toFixed(2)}</td>
               <td className={`${styles.tdRight} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(t.pnlDollar)}
+                <span data-private>{fmtSignedDollar(t.pnlDollar)}</span>
               </td>
               <td className={`${styles.tdRight} ${t.pnlPercent > 0 ? styles.pos : t.pnlPercent < 0 ? styles.neg : ''}`}>
                 {fmtSignedPct(t.pnlPercent)}

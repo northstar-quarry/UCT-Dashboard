@@ -1184,3 +1184,28 @@ body {
   --on-gain: #ffffff;
   --on-loss: #ffffff;
 }
+
+/* ── PRIVACY MODE: the member's own money hidden on screen (lib/privacyMode.js, Settings > Appearance, the eye) ──────
+   An element marked `data-private` keeps its box (visibility, so nothing reflows) but its number is not drawn and not
+   read aloud; "••••" stands in, in a neutral ink so a gain's green or a loss's red does not give the sign away. The
+   plain `content` line is for an engine without alt text in `content`. Rail: components/a11y/privacyMode.test.jsx. */
+:root[data-privacy="on"] [data-private] {
+  position: relative;
+  visibility: hidden;
+}
+:root[data-privacy="on"] [data-private]::after {
+  content: '\2022\2022\2022\2022';
+  content: '\2022\2022\2022\2022' / 'hidden';
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  display: block;
+  white-space: nowrap;
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+}
+/* a chart whose axis is the member's money (an equity curve in dollars): blurred, not removed */
+:root[data-privacy="on"] [data-private-chart] {
+  filter: blur(10px);
+  pointer-events: none;
+}

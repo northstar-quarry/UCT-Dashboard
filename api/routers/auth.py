@@ -3690,6 +3690,8 @@ _PREFERENCE_KEYS = {
     # Top-tier audit round 2, Lane A (2026-12-22): the member's up/down colours, a colour-blind option
     # (`app/src/lib/displayPrefs.js` UPDOWN_PALETTES, Settings > Appearance). Closed value: one of the palette ids.
     "updown_colors": "updown_colors",
+    # Lane A (2026-12-22): privacy mode, hide the member's own money on screen (`app/src/lib/privacyMode.js`).
+    "privacy_mode": "privacy_mode",
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
     # workspace document (`localStorage['uct.watchlist.cols']` stays the widget's own copy). The
@@ -3831,6 +3833,7 @@ _CLOSED_VALUES = {
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
     # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
     "updown_colors": frozenset(("green-red", "blue-orange")),
+    "privacy_mode": frozenset(("on", "off")),
 }
 
 

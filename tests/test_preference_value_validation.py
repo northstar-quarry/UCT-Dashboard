@@ -93,7 +93,8 @@ def test_settings_timeframes_are_all_accepted():
     + [("alert_sound", v) for v in ("on", "off")]
     + [("alert_sound_type", v) for v in auth_router._ALERT_SOUNDS]
     + [("updown_colors", v) for v in ("green-red", "blue-orange")]
-    + [(k, "") for k in ("theme", "default_chart_tf", "alert_sound", "alert_sound_type", "updown_colors")]   # cleared
+    + [("privacy_mode", v) for v in ("on", "off")]
+    + [(k, "") for k in ("theme", "default_chart_tf", "alert_sound", "alert_sound_type", "updown_colors", "privacy_mode")]   # cleared
 ))
 def test_every_offered_legacy_and_cleared_value_is_accepted_and_stored(client, key, value):
     r = _post(client, key, value)
@@ -110,6 +111,7 @@ def test_every_offered_legacy_and_cleared_value_is_accepted_and_stored(client, k
     ("alert_sound", "yes"), ("alert_sound", "ON"), ("alert_sound", "true"),
     ("alert_sound_type", "airhorn"), ("alert_sound_type", "<script>"),
     ("updown_colors", "red-green"), ("updown_colors", "Blue-Orange"), ("updown_colors", "purple"),
+    ("privacy_mode", "true"), ("privacy_mode", "ON"), ("privacy_mode", "1"),
 ])
 def test_an_unknown_value_is_refused_before_any_write(client, key, value):
     assert _post(client, key, {"theme": "light"}.get(key, "") or "").status_code == 200   # a known start
