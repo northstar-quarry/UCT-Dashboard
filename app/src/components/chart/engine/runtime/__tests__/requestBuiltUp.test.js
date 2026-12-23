@@ -30,17 +30,17 @@ const same = (got, want, at) => {
   expect(seen).toBeGreaterThan(20)
 }
 const SPYTF = { 4: 'security("SPY", timeframe.period, ', 5: 'request.security("SPY", timeframe.period, ', 6: 'request.security("SPY", timeframe.period, ' }
-const check = (lines, expr, v = 5, after = []) => {
-  const direct = paste(script(v, [...lines, `x__ = ${expr}`, ...after, 'plot(x__)']), { bars: SPY })
+const check = (lines, expr, v = 5) => {
+  const direct = paste(script(v, [...lines, `x__ = ${expr}`, 'plot(x__)']), { bars: SPY })
   expect(direct.ok, direct.reason).toBe(true)
-  const asked = paste(script(v, [...lines, `x__ = ${SPYTF[v]}${expr})`, ...after, 'plot(x__)']), { bars: CHART, supply: { SPY } })
+  const asked = paste(script(v, [...lines, `x__ = ${SPYTF[v]}${expr})`, 'plot(x__)']), { bars: CHART, supply: { SPY } })
   expect(asked.ok, asked.reason).toBe(true)
   expect(asked.errors).toEqual({})
   expect(asked.def.compute.kind).toBe('runtime')
   same(asked.plots[0], direct.plots[0])
   const own = SPYTF[v].replace('"SPY"', 'syminfo.tickerid').replace('timeframe.period', '"W"')
-  const week = paste(script(v, [...lines, `x__ = ${own}${expr})`, ...after, 'plot(x__)']), { bars: CHART })
-  const inWeeks = paste(script(v, [...lines, `x__ = ${expr}`, ...after, 'plot(x__)']), { bars: WEEKS.map(({ t, o, h, l, c, v: vol }) => ({ t, o, h, l, c, v: vol })) })
+  const week = paste(script(v, [...lines, `x__ = ${own}${expr})`, 'plot(x__)']), { bars: CHART })
+  const inWeeks = paste(script(v, [...lines, `x__ = ${expr}`, 'plot(x__)']), { bars: WEEKS.map(({ t, o, h, l, c, v: vol }) => ({ t, o, h, l, c, v: vol })) })
   expect(week.ok, week.reason).toBe(true)
   same(week.plots[0], inWeeks.plots[0].slice(0, -1), (i) => WEEKS[i].end)
 }
@@ -49,8 +49,12 @@ const TREND = ['var float trend = na', 'up = close > nz(trend[1], close)', 'if u
 describe('the lines that build a requested value run on the requested bars', () => {
   it('a `var` moved by an `if`', () => check(TREND, 'trend'))
   it('its bar before, and an average of it', () => check(TREND, 'trend[1] + ta.sma(trend, 3)'))
-  it('a value read before a later line moves it, whose past is the moved one', () => (
-    check(['float x = 0', 'x := close > open ? close : nz(x[1])'], 'x + nz(x[1]) * 10', 5, ['x := x + 1'])))
+  it('a line under the request never reaches it, its past included (`hist-check-38` `x1`)', () => {
+    const build = ['float x = 0', 'x := close > open ? close : nz(x[1])']
+    const asked = paste(script(5, [...build, 'y = request.security("SPY", timeframe.period, x + nz(x[1]) * 10)', 'x := x + 1', 'plot(y)', 'plot(x)']), { bars: CHART, supply: { SPY } })
+    expect(asked.ok, asked.reason).toBe(true)
+    same(asked.plots[0], paste(script(5, [...build, 'plot(x + nz(x[1]) * 10)']), { bars: SPY }).plots[0])
+  })
   it('a chain of values, each looked back on', () => check(['a = 0.0', 'a := nz(a[1]) * 0.9 + close * 0.1', 'b = ta.change(a)', 'c = 0.0',
     'c := nz(c[1]) + b', 'd = ta.highest(c, 4)'], 'd - c[2] + ta.ema(b, 5)'))
   it('several values at once', () => {
@@ -75,6 +79,17 @@ describe('the lines that build a requested value run on the requested bars', () 
     ['an extreme', 'e := ta.highest(5) - ta.lowest(low, 4)'], ['a volume average', 'e := ta.vwma(close, 3)'], ['a linear fit', 'e := ta.linreg(close, 4, 0)']]) {
     it(`${name} inside a block that runs on some bars`, () => check(['f(x) =>', '    var float acc = 0.0', '    acc := acc * 0.5 + x', '    acc', 'var float e = 0.0', 'if close > open', `    ${body}`], 'e'))
   }
+  const LIST = ['var xs = array.new_float(0)', 'array.push(xs, close)', 'if array.size(xs) > 5', '    array.shift(xs)']
+  for (const [name, lines, expr, v = 5] of [
+    ['a list', LIST, 'array.sum(xs) + xs.get(0)'], ['a loop over a list', [...LIST, 's = 0.0', 'for x in xs', '    s += x * 2'], 's'],
+    ['a list with a second name', ['var xs = array.new_float(0)', 'ys = xs', 'array.push(ys, close)', 'if array.size(ys) > 4', '    array.shift(ys)'], 'array.sum(xs)'],
+    ['a list a function moves', ['var xs = array.new_float(0)', 'add(a, v) =>', '    array.push(a, v)', '    if array.size(a) > 3', '        array.shift(a)', '    0', 'z = add(xs, close)'], 'array.sum(xs)'],
+    ['a matrix', ['var m = matrix.new<float>(1, 1, 0)', 'matrix.set(m, 0, 0, matrix.get(m, 0, 0) * 0.5 + close)'], 'matrix.get(m, 0, 0)'],
+    ['a map', ['var map<int, float> m = map.new<int, float>()', 'm.put(int(math.floor(close)) % 3, close)'], 'nz(m.get(1))', 6],
+    ['a record', ['type Pick', '    float px', '    int n', 'var Pick held = Pick.new(0.0, 0)', 'if close > held.px', '    held.px := close', '    held.n += 1'], 'held.px * 2 + held.n', 6],
+    ['a record with a second name', ['type P', '    float v', 'var P a = P.new(0.0)', 'P b = a', 'b.v += close'], 'a.v', 6],
+    ['a drawing kept beside it', ['var label l = na', 'e = 0.0', 'if close > open', '    l := label.new(bar_index, high, "x")', '    e := close'], 'e'],
+  ]) it(`${name}`, () => check(lines, expr, v))
   it('v4', () => check(['a = 0.0', 'a := nz(a[1]) * 0.9 + close * 0.1', 'fast = ema(a, 3)', 'macd = fast - sma(a, 7)'], 'macd', 4))
   it('v6', () => check(['var int run = 0', 'if close > close[1]', '    run += 1', 'else', '    run := 0'], 'run + ta.sma(run, 2)', 6))
   it('through a function whose value is a parameter, and one that passes it on', () => {
@@ -99,7 +114,9 @@ describe('⛔ refused by name', () => {
   }
   it('a built-in that looks back inside a block, a list, a request inside it, a name of the block', () => {
     refused(/looks back inside a loop/, 'float e = 0.0', 'for i = 0 to 2', '    e := e + ta.sma(close, 3)', 'plot(request.security("SPY", timeframe.period, e))')
-    refused(/holds a array/, 'var a = array.new<float>()', 'a.push(close)', 'plot(request.security("SPY", timeframe.period, array.sum(a)))')
+    refused(/a function of the script changes `a`/, 'var a = array.new<float>()', 'add(v) =>', '    array.push(a, v)', '    0', 'z = add(close)', 'plot(request.security("SPY", timeframe.period, array.sum(a)))')
+    refused(/the function `g` reads `t`/, 'var float t = 0', 'if close > open', '    t := close', 'g(v) => v + t', 'w = 0.0', 'w := g(open)', 'plot(request.security("SPY", timeframe.period, w))')
+    refused(/only draws|reads the drawing/, 'var label l = na', 'e = 0.0', 'if close > open', '    l := label.new(bar_index, high, "x")', 'if na(l)', '    e := close', 'plot(request.security("SPY", timeframe.period, e))')
     refused(/asks for other bars/, 'float e = 0.0', 'e := request.security("QQQ", timeframe.period, close)', 'plot(request.security("SPY", timeframe.period, e))')
   })
 })

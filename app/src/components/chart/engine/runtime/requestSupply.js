@@ -793,6 +793,11 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })
       continue
     }
+    // ⭐⭐ ENGINE 135 — `bar_index` inside the request: a count from the symbol's first bar, which only a chart that reaches it holds
+    if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
+      return refuse(`a \`request.security\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
+        + 'and this chart\'s history does not reach it')
+    }
     if (!aligned) {
       aligned = requestAlignment({
         chartBars: rows, srcBars, code, other, live: target.live === true,

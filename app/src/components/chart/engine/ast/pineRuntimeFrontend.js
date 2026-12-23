@@ -9033,7 +9033,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (b && b.kind === 'expr') {
         if (!seen.has(b)) { seen.add(b); if (!outerNamesIn(b.node, scope, out, seen, depth + 1)) return null }
       } else if (top !== null && top !== undefined) out.add(n)
-      else if (n && n.includes('.') && root.lookup(n.split('.')[0]) !== null) return noSlice(`\`${n}\` is a field of a record`)
+      else if (n && n.includes('.') && root.lookup(n.split('.')[0]) !== null) out.add(n.split('.')[0])
     }
     for (const [k, v] of Object.entries(node)) {
       if (k !== 'tok' && k !== 'at' && v && typeof v === 'object' && !outerNamesIn(v, scope, out, seen, depth + 1)) return null
@@ -9045,6 +9045,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const looksBack = (h) => h.some((x, i) => (isPunct(x, '[') && i > 0 && (h[i - 1].kind === 'ident' || isPunct(h[i - 1], ')')))
     || (x.kind === 'ident' && isPunct(h[i + 1], '(') && (isUserFn(String(x.value)) || definedNames.has(String(x.value))
       || /^ta\./.test(String(x.value)) || (!String(x.value).includes('.') && perRunName(`ta.${x.value}`)))))
+  /** The name a line keeps a drawing in (`l := label.new(…)`), or null. */
+  const keepsDrawing = (st) => {
+    const h = st.header || []
+    const at = findTop(h, (x) => x.kind === 'punct' && (x.value === '=' || x.value === ':='))
+    return at > 0 && h[at + 1] && /^(label|line|box|table|polyline|linefill)\.new$/.test(String(h[at + 1].value)) && h[at - 1].kind === 'ident'
+      && !String(h[at - 1].value).includes('.') && !(st.sub || []).length ? String(h[at - 1].value) : null
+  }
   /** One statement as the region runs it, `null` where it cannot be run there. */
   const sliceStatement = (st, nested) => {
     const h = st.header || []
@@ -9062,6 +9069,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const called = isPunct((kids[k].header || [])[1], '(') && !(kids[k].sub && kids[k].sub.length)
       // a line that only draws, plots or alerts: nothing there reads it (the last line of a block that is a VALUE stays, and refuses)
       if (called && kw && (SLICE_DRAWS.test(kw) || kw === 'alert') && !/^request\./.test(kw) && (block || k < kids.length - 1)) continue
+      if (block && keepsDrawing(kids[k])) continue
       const got = sliceStatement(kids[k], nested === 'loop' || w === 'for' || w === 'while' ? 'loop' : 'block')
       if (!got) return null
       sub.push(got)
@@ -9069,7 +9077,32 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (kids.length && !sub.length) return noSlice(`a block that builds it only draws${lineOf(st)}`)
     return sub.length === kids.length && sub.every((x, k) => x === kids[k]) ? st : { ...st, sub }
   }
-  /** `{before, after}`: the statements the region runs around the value, or `null` (refused, as it was). */
+  // ⭐⭐ A LIST, A MAP, A MATRIX OR A RECORD MOVES WITHOUT AN `=`: `xs.push(close)`, `m.put(k, v)`, a function of the script handed it,
+  // a second name for it. Every line that mentions one is run there, but a plain plot of it.
+  const MOVES = /(^|\.)(push|pop|shift|unshift|set|insert|remove|clear|sort|reverse|fill|concat|put|put_all|delete|add_row|add_col|remove_row|remove_col|swap_rows|swap_columns|reshape|set_\w+)$/
+  const mentions = (st, n) => (st.header || []).some((x) => x.kind === 'ident' && String(x.value).split('.')[0] === n) || (st.sub || []).some((s) => mentions(s, n))
+  const mayMove = (st) => (st.header || []).some((x, i, h) => x.kind === 'ident' && isPunct(h[i + 1], '(')
+    && (MOVES.test(String(x.value)) || isUserFn(String(x.value)) || definedNames.has(String(x.value)) || methodDecls.has(String(x.value).split('.').pop())))
+    || (st.sub || []).some(mayMove)
+  const onlyShows = (st) => { const w = topWord(st); return !!w && (OUTPUT_CALLS.has(w) || PRESENTATION_CALLS.has(w) || SLICE_DRAWS.test(w) || w === 'alert') && isPunct(st.header[1], '(') }
+  const HELD = ['array', 'map', 'matrix', 'udt']
+  /** The top-level name a function of the script reads from outside itself, or null: its body reads this chart's run. */
+  const readsGlobal = (def) => {
+    const h = def.header || []
+    const arrow = findTop(h, (x) => isPunct(x, '=>'))
+    const own = new Set(h.slice(1, arrow).filter((x) => x.kind === 'ident').map((x) => String(x.value)))
+    const walk = (st, from) => {
+      sliceWrites(st, own)
+      for (const x of (st.header || []).slice(from)) {
+        const base = x.kind === 'ident' ? String(x.value).split('.')[0] : null
+        if (base && !own.has(base) && root.lookup(base) !== null && root.lookup(base) !== undefined) return base
+      }
+      for (const s of st.sub || []) { const got = walk(s, 0); if (got) return got }
+      return null
+    }
+    return walk({ ...def, header: h.slice(arrow + 1) }, 0)
+  }
+  /** The statements the region runs before the value, a list of groups, or `null` (refused, as it was). */
   const requestSlice = (valueNode, scope) => {
     sliceWhy = ''
     if (atObjectDoor || rootStmtAt === null || !Array.isArray(stmts)) return null
@@ -9086,18 +9119,35 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const facts = groups.map((g) => ({ g, at: headTok(g[0]).index, def: g[0].header.some((x) => isPunct(x, '=>')) && isPunct(g[0].header[1], '('),
       writes: g.reduce((o, st) => sliceWrites(st, o), new Set()) }))
     const here = facts.filter((f) => f.at <= rootStmtAt).pop()
+    const defs = new Map(facts.filter((f) => f.def).map((f) => [String(f.g[0].header[0].value), f.g[0]]))
+    const calledDefs = new Set()
+    const calls = (st) => { for (const x of st.header || []) if (x.kind === 'ident' && defs.has(String(x.value))) callsDef(String(x.value)); (st.sub || []).forEach(calls) }
+    const callsDef = (name) => { if (!calledDefs.has(name)) { calledDefs.add(name); calls(defs.get(name)) } }
+    const calledIn = (n) => { if (!n || typeof n !== 'object') return; if (n.type === 'call' && defs.has(String(n.name))) callsDef(String(n.name)); for (const [k, v] of Object.entries(n)) if (k !== 'tok' && v && typeof v === 'object') calledIn(v) }
+    calledIn(valueNode)
     const taken = new Set()
     const queue = [...need]
     const done = new Set()
+    const drawings = new Set()
     while (queue.length) {
       const n = queue.pop()
       if (done.has(n)) continue
       done.add(n)
       const ty = slotTy(root.lookup(n))
-      if (ty && !['num', 'bool', 'text', 'colour', 'enum'].includes(ty.kind)) return noSlice(`\`${n}\` holds a ${ty.kind === 'udt' ? 'record' : ty.kind}`)
+      if (ty && ['label', 'line', 'box', 'table', 'polyline', 'linefill', 'handle'].includes(ty.kind)) { drawings.add(n); continue }
+      if (ty && !['num', 'bool', 'text', 'colour', 'enum', 'array', 'map', 'matrix', 'udt'].includes(ty.kind)) return noSlice(`\`${n}\` holds a ${ty.kind === 'udt' ? 'record' : ty.kind}`)
       let wrote = false
+      const held = !!ty && HELD.includes(ty.kind)
+      if (held && facts.some((f) => f.def && f.g.some((st) => mentions(st, n) && mayMove(st)))) return noSlice(`a function of the script changes \`${n}\``)
       for (const f of facts) {
-        if (f.def || !f.writes.has(n)) continue
+        // ⭐⭐⭐ ONLY THE LINES ABOVE THE REQUEST: a later `x := x + 1` never reaches it, its past included (`hist-check-38` `x1`,
+        // `x + nz(x[1]) * 10` with that line under it: 691 of 691 bars with the line left out, 5 with it run)
+        if (f.def || f.at > rootStmtAt) continue
+        if (!f.writes.has(n)) {
+          if (!held || !f.g.some((st) => mentions(st, n))) continue
+          if ((f === here || f.g.every(onlyShows)) && !f.g.some(mayMove)) continue
+          queue.push(...f.writes) // (a second name for it moves it too)
+        }
         if (f === here) return noSlice(`\`${n}\` is written by the statement the request stands in`)          // the block the request stands in moves it: where, only that block knows
         wrote = true
         if (taken.has(f)) continue
@@ -9113,37 +9163,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           for (const s of st.sub || []) reads(s)
         }
         f.g.forEach(reads)
+        f.g.forEach(calls)
       }
       if (!wrote) return noSlice(`no line writes \`${n}\``)
     }
-    const out = { before: [], after: [] }
+    for (const name of calledDefs) {
+      const g = readsGlobal(defs.get(name))
+      if (g) return noSlice(`the function \`${name}\` reads \`${g}\`, a value of this chart's run`)
+    }
+    const out = []
     for (const f of facts) {
       if (!taken.has(f)) continue
       const g = f.g.map((st) => sliceStatement(st, false))
       if (g.some((x) => !x)) return null
-      out[f.at < rootStmtAt ? 'before' : 'after'].push(g)
+      // (nothing is drawn there, so nothing kept may ask about a drawing)
+      for (const l of drawings) if (g.some((st) => mentions(st, l))) return noSlice(`a line that builds it reads the drawing \`${l}\`${lineOf(g[0])}`)
+      out.push(g)
     }
     return out
   }
-  /** The slice lowered into the region being built (`hoistSink`), and the value read where the request stands. */
+  /** The slice lowered into the region being built (`hoistSink`), and the value read under it. */
   const lowerRequestSlice = (slice, scope, lowerValue) => {
     const body = new Scope(scope)
     const run = (groups) => {
       // one statement at a time: what a statement needs held before it (`hoistSink`) lands after the ones above it
       for (const g of groups) for (const s of lowerStmts(g, body, true)) hoistSink.push(s)
     }
-    run(slice.before)
-    let v = lowerValue(body)
-    if (slice.after.length) {
-      const hold = (x) => {
-        const s = body.declare(`requested value ${hoistSink.length}`, newSlot(`requested value ${hoistSink.length}`, false))
-        hoistSink.push(declare(s, x))
-        return read(s)
-      }
-      v = v && v.kind === EXPR.TUPLE ? tuple(v.elements.map(hold)) : hold(v)
-      run(slice.after)
-    }
-    return v
+    run(slice)
+    return lowerValue(body)
   }
   const admitRequest = (node0, scope, callerOpts) => {
     const node = positionaliseRequest(node0)
@@ -9446,8 +9493,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let valueIr
     // ⭐⭐⭐ ENGINE 135 — the region runs once on every requested bar, whatever block the request is written in, and a block in
     // it (of a function the value calls, or of the lines that build it) runs on some of them, as one of this chart's does
-    const keep = [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink]
-    condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false; inSlice = true; sliceSink = hoistSink
+    const keep = [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn]
+    regionCounts = false; regionOwn = !!hostTarget && hostTarget.own !== null && !hostTarget.chartType; loopDepth = 0; condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false; inSlice = true; sliceSink = hoistSink
     try {
       // ⭐⭐ THE DESTRUCTURING FLAG REACHES THE VALUE, and without it a request
       // could only return a tuple written INLINE.
@@ -9462,7 +9509,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       valueIr = slice ? lowerRequestSlice(slice, inner, (sc) => requestValueIr(valueNode, sc)) : requestValueIr(valueNode, inner)
     } finally {
       inRequestValue = wasInRequest; stmtHoistSink = prevStmtSink; owner = prevRegionOwner
-      ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink] = keep
+      ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn] = keep
     }
     const hoisted = hoistSink
     hoistSink = prevSink
@@ -9542,6 +9589,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐ RS RATING L11 — a daily read of another symbol on a weekly chart (`pine.js::
         // dailyOnWeeklyTargetOf`): supplied held and sampled per week (`requestSupply.js`)
         ...(hostTarget.below === true ? { below: true } : {}),
+        // ⭐⭐ ENGINE 135 — the value counts its bars from the symbol's first one (`bar_index`)
+        ...(regionCounts ? { fromListing: true } : {}),
         // ⭐ RS RATING L12 PR 2 (U-DAILY) — a daily read above an intraday chart (`pine.js`): supplied from the
         // symbol's held daily rows, each chart bar reading the session it had completed (`requestSupply.js`)
         ...(hostTarget.above === true ? { above: true } : {}),
@@ -11165,6 +11214,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** The number of the requested bar, counted by the region itself, for the built-ins stepped there (`bar_index` as a script
    *  writes it stays refused in a request: it is the count from the first bar TradingView holds). One count a region. */
   let regionCount = null
+  /** Is the request being built one of the chart's own symbol, and does its value count bars from the listing? */
+  let regionOwn = false
+  let regionCounts = false
   let sliceSink = null
   const regionBarIndex = () => {
     const sink = sliceSink || hoistSink
@@ -11509,6 +11561,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           return objectCall(node.name, [], 'array')
         }
         if (inRequestValue && PRICE.has(node.name)) return series(node.name)
+        // ⭐⭐ ENGINE 135 — `bar_index` in a request is the number of the REQUESTED bar (`hist-check-38` `i1`: RDDT's first week
+        // is 0). It counts from the symbol's first bar, so the supply asks that this chart reaches the listing (`fromListing`)
+        // and only the chart's own symbol is held whole.
+        if (inRequestValue && hoistSink && node.name === 'bar_index' && regionOwn && scope.lookup('bar_index') === null && !env.has('bar_index')) {
+          regionCounts = true
+          return regionBarIndex()
+        }
         // ⭐⭐ AN ET CLOCK FIELD INSIDE A REQUEST. Outside one the columnar lane
         // owns these and answers them as columns; inside one that lane is barred
         // — it runs over THIS chart's bars — so the name reached
