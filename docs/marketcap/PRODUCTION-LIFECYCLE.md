@@ -701,3 +701,12 @@ C refused every refresh, correctly.
 - Two different reference splits on one day hold the TICKER; before, they stopped the refresh (run-20261106).
 Measured on run-20261222T111500Z's own inputs (30 issuers named by gates B, C, G and R): ten of the twelve gate C blocks
 clear or shrink; HOST, OFAL and RBNE stay (a listed split their own counts contradict).
+
+### 20.1 A company keeps its own history (also M3.3)
+Measured on run-20261222T111500Z's inputs, valued days before -> after:
+- SUPN 652 -> 3,628 and NAVI 716 -> 3,119. The succession boundary came from Indivior's first own filing (2014) and from a
+  Form 25 for one class of Navient's notes (2017). A termination now counts only when no periodic report follows it by more
+  than 180 days, and a successor that reported for itself for over a year before it says nothing about the symbol.
+- OPNW 36 -> 2,346 and AXNX 0 -> 138: `handover_date` reads the rename from the two records' list_dates.
+- EFTY has a coverage row again, held as SUCCESSOR_ISSUER_RELATIONSHIP_UNRESOLVED (8-K12B, 2026-10-19).
+The other pairs in that run (MF, DTSS, CLBK, UROY, GORO, CBAT, XRPN, DRK, HOST) did not move.
