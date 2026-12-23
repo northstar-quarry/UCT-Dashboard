@@ -314,6 +314,7 @@ def test_one_series_on_another_basis_leaves_the_whole_ticker(sq):
 
 @pytest.mark.parametrize("value", [None, "", "dry", "what"])
 def test_dry_is_the_default_it_names_each_bar_and_writes_nothing(sq, monkeypatch, caplog, value):
+    monkeypatch.setenv("BARS_VENDOR_CHECK_DAMAGED", "0")               # (its own line: test_bars_vendor_check_damaged.py)
     s, _v = sq
     put(sq, "XYZ", DAY)
     o, h, l, c, v = stored(s, "XYZ", "60")[ts(9, 30)]
@@ -498,6 +499,7 @@ def test_never_in_the_daytime_of_any_day(sq):
 
 
 def test_it_rests_between_tickers(sq, monkeypatch):
+    monkeypatch.setenv("BARS_VENDOR_CHECK_DAMAGED", "0")               # (its scan rests too: its own test)
     damaged(sq, "AAA", "BBB")
     slept, clock = [], iter(range(100))
     monkeypatch.setattr(vc, "REST", 3.0)
