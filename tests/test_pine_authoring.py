@@ -71,8 +71,8 @@ def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_to
 def test_CONTROL_admission_can_refuse_an_example_shaped_script():
     """The check above can fail: a script that uses a capability the server does not admit."""
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    script = "//@version=5\nindicator('x')\nvarip float n = 0.0\nn += 1\nplot(n, 'n')\n"
-    assert "varip" in set(pine_capabilities.capabilities_of(script)) - admitted
+    script = "//@version=5\nindicator('x', calc_bars_count = 500)\nplot(close, 'n')\n"
+    assert "calc-bars" in set(pine_capabilities.capabilities_of(script)) - admitted
 
 
 # ═══ 2. the document prints only what is served ══════════════════════════
@@ -263,11 +263,11 @@ def test_CONTROL_only_the_library_family_and_the_named_ids_are_not_offered():
     so the rule above still reds on an admitted capability nobody worded."""
     assert pa.not_offered("library:TradingView/ta/7") and pa.not_offered("library:Someone/Lib/12")
     assert pa.not_offered("strategy-decl")
-    for cap in ("varip", "while", "library", "library:", "library:TradingView/ta", "import"):
+    for cap in ("calc-bars", "while", "library", "library:", "library:TradingView/ta", "import"):
         assert not pa.not_offered(cap), cap
     ref = copy.deepcopy(REF)
-    ref["admitted"] = list(ref["admitted"]) + ["varip"]
-    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["varip"]
+    ref["admitted"] = list(ref["admitted"]) + ["calc-bars"]
+    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["calc-bars"]
 
 
 def test_names_the_engine_refuses_are_only_ever_under_never():

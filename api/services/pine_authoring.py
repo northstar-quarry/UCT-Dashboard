@@ -132,6 +132,15 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     # site and held by value (`tests/test_value_cases_capabilities.py`), and that can only be recorded once this is live
     "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
                            "matrices with the first recorded value case"),
+    # (engine 145) the same rule: offered with the first script the assistant wrote with it on the live site
+    "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
+                        "the first recorded value case"),
+    "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "
+             "`options` instead, which says the same thing"),
+    "obj:polyline": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered polylines "
+                     "with the first recorded value case"),
+    "varip": ("admitted for closed-bar history only: a script that uses it is refused while the chart's newest bar is "
+              "forming, so the assistant never writes one"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "

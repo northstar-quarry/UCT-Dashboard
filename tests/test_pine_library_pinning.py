@@ -763,7 +763,7 @@ def test_a_library_opened_by_its_constructs_refuses_each_way_a_row_can_be_wrong(
     """⭐⭐ (2026-12-23) the rule of `tools/pine_library/construct_rows.py`"""
     good = _construct_row()
     assert promotion_problems(_construct_doc(good), set()) == []
-    for wrong, says in ((_construct_row(constructs=("core", "varip")), "not admitted"),
+    for wrong, says in ((_construct_row(constructs=("core", "calc-bars")), "not admitted"),
                         (_construct_row(constructs=("core", "no-such-thing")), "not a capability the detector names"),
                         (_construct_row(constructs=()), "records no constructs"),
                         (_construct_row(admittedBy="somebody"), "which is no rule"),
