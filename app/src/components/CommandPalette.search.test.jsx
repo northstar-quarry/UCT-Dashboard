@@ -27,7 +27,10 @@ function renderPalette() {
 
 const openPalette = async () => {
   act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })) })
-  return screen.findByRole('combobox')
+  const input = await screen.findByRole('combobox')
+  // The search extras are their own chunk, loaded on the first open (paletteSearchKit.js); Popular is drawn once it lands.
+  await screen.findByText('Popular')
+  return input
 }
 
 let tickerAnswer
@@ -68,7 +71,7 @@ describe('before anything is typed', () => {
     renderPalette()
     await openPalette()
     expect(screen.getByText('Recent')).toBeInTheDocument()
-    expect(screen.getByText('Your lists')).toBeInTheDocument()
+    expect(await screen.findByText('Your lists')).toBeInTheDocument()
     expect(screen.getByText('Popular')).toBeInTheDocument()
     const opts = screen.getAllByRole('option').map((o) => o.id && o.getAttribute('aria-label'))
     expect(opts[0]).toMatch(/^TSLA/)

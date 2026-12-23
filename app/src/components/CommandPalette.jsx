@@ -30,20 +30,16 @@ import { SETUPS_BOARD_PATH, setupsBoardEnabled } from '../pages/journal-2-0/lib/
 import { CHARTS_PATH, INDICATOR_DOORS, requestIndicatorDoor } from './indicatorKit/indicatorDoors'
 import { useCreateIndicatorAccess } from './chart/builder/studio/createIndicatorFlag'
 import { listRecents, pushRecent, clearRecents } from '../pages/charts/mobile/mobileRecents'
-import { localMatches, mergeResults, rememberNames, knownName } from '../pages/charts/mobile/searchLocal'
-import useRowQuotes from '../pages/charts/mobile/useRowQuotes'
-import { POPULAR_RESULTS } from './chart/symbolSearchModel'
 import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../lib/presentation/quoteFormat'
 import { useFlagged } from '../hooks/useFlagged'
-import useHeldSymbols from './search/useHeldSymbols'
-import { pageCommandRows } from './search/pageCommands'
-import { emptyStateRows, EMPTY_GROUPS } from './search/searchEmpty'
-import { AlertForm, BellButton, StarButton } from './search/SearchRowActions'
 import styles from './CommandPalette.module.css'
 
-// Lane SR (2026-12-23): the Popular list's names, so a local row (Recent, the member's lists, Popular) carries one
-// before the server answers.
-rememberNames(POPULAR_RESULTS)
+// Lane SR (2026-12-23): the search extras (local matches, Popular, "Go to" pages, the empty state, the row actions)
+// are their own chunk, loaded on the first open (components/search/paletteSearchKit.js says why). Until it lands the
+// palette is exactly what it was: server answers only.
+const NO_PAGES = { lead: [], trail: [] }
+const NO_SYMBOLS = []
+const NO_QUOTE = () => null
 const ROW_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
 // "$NVDA" (a cashtag) and "^SPX" (Yahoo's index prefix) read as the symbol they name, here and on the server.
 const localText = (q) => q.replace(/^[\^$]+(?=[A-Za-z0-9])/, '')
@@ -281,7 +277,17 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   // re-read on each open; the row whose inline price-alert form is open.
   const [recents, setRecents] = useState([])
   const [alertFor, setAlertFor] = useState(null)
-  const held = useHeldSymbols(open)
+  // The member's symbols and the rows' quotes come up from the kit's PaletteSearchData (rendered below once it lands).
+  const [held, setHeld] = useState(NO_SYMBOLS)
+  const [quoteOf, setQuoteOf] = useState(() => NO_QUOTE)
+  const [kit, setKit] = useState(null)
+  useEffect(() => {
+    if (!open || kit) return undefined
+    let live = true
+    // A failed fetch leaves the palette as it was; the next open asks again.
+    import('./search/paletteSearchKit').then((m) => { if (live) setKit(m) }, () => {})
+    return () => { live = false }
+  }, [open, kit])
   const { isFlagged, toggle: toggleFlag } = useFlagged()
 
   // Lane T3 (V4): the palette is a second front end of the TERMINAL grammar. Only while
@@ -532,7 +538,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
 
   // Lane SR: "Go to" a page ("alerts", "morning wire", "settings"). Six letters that start a page's phrase LEAD (no
   // ticker is that long); a shorter match sits under the tickers and notes (components/search/pageCommands.js).
-  const pageRows = useMemo(() => (isHelp ? { lead: [], trail: [] } : pageCommandRows(qLower)), [isHelp, qLower])
+  const pageRows = useMemo(() => (isHelp || !kit ? NO_PAGES : kit.pageCommandRows(qLower)), [isHelp, qLower, kit])
   const notebookCommandRows = useMemo(() => {
     if (isHelp || !qLower) return []
     const ctx = { location, createIndicatorOn }
@@ -569,19 +575,19 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   // rule (no row from an earlier prefix) holds; and when the search FAILED the typed "Go to X" row leads them, so Enter
   // still opens the typed symbol, as the error line promises.
   const localRows = useMemo(() => {
-    if (!qUpper || isHelp) return []
-    return localMatches(localText(trimmedQuery), { recents, held, popular: POPULAR_RESULTS })
-  }, [qUpper, isHelp, trimmedQuery, recents, held])
+    if (!qUpper || isHelp || !kit) return []
+    return kit.localMatches(localText(trimmedQuery), { recents, held, popular: kit.POPULAR_RESULTS })
+  }, [qUpper, isHelp, trimmedQuery, recents, held, kit])
   const tickerRows = useMemo(() => {
     if (!qUpper) return []
     const qSym = localText(qUpper)
-    const shown = tickersFresh ? mergeResults(qSym, localRows, results) : localRows
+    const shown = !tickersFresh ? localRows : kit ? kit.mergeResults(qSym, localRows, results) : results
     const hasExact = shown.some(r => String(r.ticker).toUpperCase() === qSym)
     const typed = { ticker: qSym, name: null, _typed: true }
     let base = shown
     if (!hasExact && TICKER_LIKE.test(qSym)) base = (error && !tickersFresh) ? [typed, ...shown] : [...shown, typed]
     return base.map((r) => ({ kind: 'ticker', ...r }))
-  }, [results, qUpper, tickersFresh, localRows, error])
+  }, [results, qUpper, tickersFresh, localRows, error, kit])
 
   // Notebook COMMAND rows first — matching "trash"/"note"/"recent" etc. is a
   // far more deliberate signal than an incidental ticker-name substring
@@ -614,8 +620,9 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   const terminalRow = usePaletteCommandRow(isHelp ? '' : trimmedQuery, terminalOpen)
   // Lane SR: before anything is typed, Recent, the member's lists and Popular, with quotes (components/search/searchEmpty.js).
   const emptyRows = useMemo(
-    () => (open && !isHelp && !trimmedQuery ? emptyStateRows({ recents, held, popular: POPULAR_RESULTS, nameOf: knownName }) : []),
-    [open, isHelp, trimmedQuery, recents, held])
+    () => (open && !isHelp && !trimmedQuery && kit
+      ? kit.emptyStateRows({ recents, held, popular: kit.POPULAR_RESULTS, nameOf: kit.knownName }) : []),
+    [open, isHelp, trimmedQuery, recents, held, kit])
   const displayRows = useMemo(() => {
     if (!trimmedQuery) return emptyRows
     const trail = pageRows.trail
@@ -625,9 +632,9 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   }, [orderedRows, savedFresh, terminalRow, trimmedQuery, emptyRows, pageRows])
   // Lane SR: price and day change on every symbol row on screen (the phone sheet's hook: the REST quote store, after a
   // short settle, so typing does not register a set per key).
-  const quoteOf = useRowQuotes(open && !isHelp
+  const quoteTickers = useMemo(() => (open && !isHelp
     ? displayRows.filter((r) => r.kind === 'ticker' && !r._typed && !r.delisted && !r.breadth && !r.indicator && !r.economic).map((r) => r.ticker)
-    : [])
+    : NO_SYMBOLS), [open, isHelp, displayRows])
   // R1-N2 / R23-N4: does an Enter on the top row have to wait for the answers
   // first? For a ticker-led query, for BOTH of them.
   const mustWait = enterMustWait({
@@ -837,6 +844,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
 
   return createPortal(
     <div className={styles.backdrop} onClick={close}>
+      {kit && <kit.PaletteSearchData open={open} tickers={quoteTickers} onHeld={setHeld} onQuoteOf={setQuoteOf} />}
       <div
         className={styles.dialog}
         onClick={e => e.stopPropagation()}
@@ -904,7 +912,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
           {!isHelp && displayRows.map((r, i) => {
             const groupHead = r.group && r.group !== displayRows[i - 1]?.group ? (
               <div className={styles.groupHead} role="presentation" key={`g-${r.group}`}>
-                <span>{EMPTY_GROUPS[r.group]}</span>
+                <span>{kit?.EMPTY_GROUPS[r.group]}</span>
                 {r.group === 'recent' && (
                   <button type="button" className={styles.groupClear} onMouseDown={(e) => e.preventDefault()} onClick={clearRecent}
                     aria-label="Clear recent searches" data-testid="palette-clear-recents">Clear</button>
@@ -912,7 +920,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
               </div>
             ) : null
             const symRow = r.kind === 'ticker' && !r._typed
-            const actions = symRow && !r.breadth && !r.indicator && !r.economic
+            const actions = kit && symRow && !r.breadth && !r.indicator && !r.economic
             return [groupHead, (
             <div key={r.kind === 'ticker' ? `tk-${r.ticker}${r._typed ? '-typed' : ''}` : `${r.kind}-${r.id || r.label}-${i}`}
               className={styles.resultLine} role="presentation">
@@ -994,12 +1002,12 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
             </button>
             {actions && !r.delisted && (
               <span className={styles.resultActions}>
-                <StarButton sym={r.ticker} flagged={isFlagged(r.ticker)} onToggle={toggleFlag} />
-                <BellButton sym={r.ticker} open={alertFor === r.ticker} onToggle={(s) => setAlertFor((a) => (a === s ? null : s))} />
+                <kit.StarButton sym={r.ticker} flagged={isFlagged(r.ticker)} onToggle={toggleFlag} />
+                <kit.BellButton sym={r.ticker} open={alertFor === r.ticker} onToggle={(s) => setAlertFor((a) => (a === s ? null : s))} />
               </span>
             )}
-            {alertFor === r.ticker && symRow && (
-              <AlertForm sym={r.ticker} price={quoteNumber(quoteOf(r.ticker)?.price)} />
+            {alertFor === r.ticker && symRow && kit && (
+              <kit.AlertForm sym={r.ticker} price={quoteNumber(quoteOf(r.ticker)?.price)} />
             )}
             </div>
             )]
