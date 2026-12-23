@@ -50,3 +50,15 @@ test('pure helpers', () => {
   expect(fired.map((r) => r.id)).toEqual(['f1'])
   expect(describeRow({ ...ARMED, drawing_id: 'd1' })).toBe('When it goes above $140.00 (a line on your chart)')
 })
+
+// Lane R1 (2026-12-22): the full list, so a % move alert set on a phone is listed here, with its options.
+test('a % move alert reads as a move (never a dollar level) and every row says its options', async () => {
+  rows = [{ id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', repeat: 1, expires_at: '2026-12-29T12:00:00Z', created_at: '2026-12-20T10:00:00Z' }]
+  ui()
+  await screen.findByRole('link', { name: /NVDA: When it is up 5% on the day · every time · until Dec 29/ })
+  expect(globalThis.fetch.mock.calls[0][0]).toBe('/api/watchlist-alerts?active_only=false&include_moves=true')
+  expect(screen.getByRole('button', { name: 'Delete the NVDA alert at 5%' })).toBeTruthy()
+  expect(describeRow({ ...ARMED, repeat: 1 })).toBe('When it goes above $140.00 · every time')
+  expect(describeRow({ id: 'm2', sym: 'X', target_price: 3, direction: 'below', is_active: 0, alert_type: 'pct_move', triggered_at: '2026-12-18T19:31:00Z' }))
+    .toBe('Was down 3% on the day on Dec 18')
+})
