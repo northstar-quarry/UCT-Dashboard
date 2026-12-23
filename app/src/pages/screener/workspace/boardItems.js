@@ -5,8 +5,8 @@ import { MAX_BOARDS } from './boardModel'
 
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 
-/** `others`: boards made elsewhere that can be copied here: [{ id, name, copy }]. `tidy`: there is empty space to fill. */
-export default function boardItems({ workspace, api, presets, onPick, onRename, onNew, onStart = p => api.addPresetBoard(p), others = [], tidy = true }) {
+/** `community`: useCommunity.jsx, or null. `others`: boards made elsewhere that can be copied here: [{ id, name, copy }]. `tidy`: there is empty space to fill. */
+export default function boardItems({ workspace, api, presets, onPick, onRename, onNew, onStart = p => api.addPresetBoard(p), others = [], tidy = true, community = null }) {
   const { boards, board, canUndo, deleted } = workspace
   const full = boards.length >= MAX_BOARDS
   return [
@@ -14,7 +14,8 @@ export default function boardItems({ workspace, api, presets, onPick, onRename, 
     { label: 'Start from', rows: [
       ...presets.map(p => ({ key: p.id, icon: 'board', label: p.name, hint: p.blurb, off: full, run: () => onStart(p) })),
       { key: 'blank', icon: 'plus', label: 'Blank board', off: full, run: onNew },
-    ] },
+      community && { key: 'community', icon: 'community', label: 'Community boards…', hint: community.waiting ? `${community.waiting} waiting for review` : 'Boards other members made.', run: community.browse },
+    ].filter(Boolean) },
     { label: 'From your computer', rows: others.map(o => ({ key: `from-${o.id}`, icon: 'copy', label: o.name, off: full, run: o.copy })) },
     { label: 'This board', rows: [
       { key: 'undo', icon: 'refresh', label: 'Undo the last change', off: !canUndo, run: api.undo },
@@ -22,6 +23,7 @@ export default function boardItems({ workspace, api, presets, onPick, onRename, 
       board.preset && { key: 'reset', icon: 'refresh', label: 'Back to how it started', off: !board.changed, run: () => api.resetBoard(board.id) },
       { key: 'rename', icon: 'edit', label: 'Rename', run: () => onRename(board.id) },
       { key: 'copy', icon: 'copy', label: 'Duplicate', off: full, run: () => api.duplicateBoard(board.id) },
+      community && { key: 'share', icon: 'share', label: 'Share this board…', off: !board.widgets.length, run: community.share },
       { key: 'delete', icon: 'trash', label: 'Delete', sure: 'Delete this board?', off: boards.length <= 1, run: () => api.deleteBoard(board.id) },
     ].filter(Boolean) },
     { label: 'Recently deleted', rows: deleted.map(d => ({ key: `gone-${d.board.id}`, icon: 'clock', label: `Bring back ${d.board.name}`, hint: d.at ? DAY.format(d.at) : undefined, off: full, run: () => api.restoreBoard(d.board.id) })) },
