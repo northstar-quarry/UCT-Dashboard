@@ -189,9 +189,19 @@ export function onDesktopOpenPath(cb) {
   }))
 }
 
-/** The member's recently viewed tickers, newest first, for the desktop Jump List ([] forgets them). The shell keeps
- *  tickers only and the first six. A no-op outside a shell with `recent-symbols`. */
+// The page's copy of that list (lib/desktopRecents.js), and a count of sign-outs: [] drops the copy HERE, so the
+// sign-out path (nativeBridge.forgetAppMember, first load) never loads desktopRecents.js (Notebook byte budget).
+export const DESKTOP_RECENTS_KEY = 'uct.desktop.recentTickers'
+export let desktopRecentsEpoch = 0
+
+/** The member's recently viewed tickers, newest first, for the desktop Jump List ([] forgets them, here too). The
+ *  shell keeps tickers only and the first six. A no-op outside a shell with `recent-symbols`. */
 export function setDesktopRecentSymbols(symbols) {
+  const list = Array.isArray(symbols) ? symbols.slice(0, 12) : []
+  if (!list.length) {
+    desktopRecentsEpoch++
+    try { localStorage.removeItem(DESKTOP_RECENTS_KEY) } catch { /* nothing kept */ }
+  }
   if (!hasDesktopFeature('recent-symbols')) return
-  try { getBridge().setRecentSymbols(Array.isArray(symbols) ? symbols.slice(0, 12) : []) } catch { /* decoration */ }
+  try { getBridge().setRecentSymbols(list) } catch { /* decoration */ }
 }

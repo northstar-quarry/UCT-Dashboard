@@ -13,7 +13,6 @@
 // frame loop, light packs and the Faster-charts card: phones must never get those by accident.
 // Branch on a CAPABILITY (hasNativeCapability with a capability name), never on a platform string.
 import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge, setDesktopRecentSymbols } from './desktopBridge'
-import { forgetDesktopTickers } from './desktopRecents'
 
 export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
 
@@ -300,7 +299,7 @@ export const getWidgetConfig = () => ask('widget-config', 'widgets.getConfig')
  *  null = follow the server's default (Flagged, else the most recently edited list). true when the app took it. */
 export const setWidgetDefaultList = (list) => done('widget-config', 'widgets.setDefaultList',
   [list ? { id: String(list.id), name: String(list.name || '').trim().slice(0, 80) } : null])
-export const forgetAppMember = () => { clearAppBadge(); forgetDesktopTickers(); setQuickActionSymbols([]) }
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through

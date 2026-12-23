@@ -2,11 +2,11 @@
 // Charts board, newest first, handed to the shell through setQuickActionSymbols (lib/nativeBridge.js), the same call
 // the phone chart makes for its home-screen quick actions. A ticker counts once it has stayed on screen DWELL_MS, so
 // flicking down a list records where the member stopped, not every row passed. Kept in localStorage so the list
-// survives a reload; forgetDesktopTickers() (sign-out, nativeBridge.forgetAppMember) drops it. A no-op outside a
-// desktop shell with `recent-symbols` (0.1.25+): no storage, no timer.
-import { hasDesktopFeature, setDesktopRecentSymbols } from './desktopBridge'
+// survives a reload; sign-out (nativeBridge.forgetAppMember -> setQuickActionSymbols([])) drops it in desktopBridge.js,
+// which owns the key, and a ticker still waiting then never lands. A no-op outside a desktop shell with
+// `recent-symbols` (0.1.25+): no storage, no timer. Loaded with the Charts board only, never on first load.
+import { DESKTOP_RECENTS_KEY as KEY, desktopRecentsEpoch, hasDesktopFeature, setDesktopRecentSymbols } from './desktopBridge'
 
-const KEY = 'uct.desktop.recentTickers'
 export const DESKTOP_RECENT_CAP = 6
 export const DWELL_MS = 1500
 // The shell's own rule (uct-desktop shared/deep-links.ts cleanSymbol, the phones' UCTAppLinks.cleanSymbol): a ticker,
@@ -25,9 +25,10 @@ export function listDesktopTickers() {
   }
 }
 
-function commit(sym) {
+function commit(sym, epoch) {
   timer = null
   pending = null
+  if (epoch !== desktopRecentsEpoch) return // signed out while it waited
   const next = [sym, ...listDesktopTickers().filter((s) => s !== sym)].slice(0, DESKTOP_RECENT_CAP)
   try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* private mode: the shell still gets it */ }
   setDesktopRecentSymbols(next)
@@ -43,10 +44,11 @@ export function noteDesktopTicker(sym) {
   pending = null
   if (!TICKER.test(s) || listDesktopTickers()[0] === s) return
   pending = s
-  timer = setTimeout(() => commit(s), DWELL_MS)
+  const epoch = desktopRecentsEpoch
+  timer = setTimeout(() => commit(s, epoch), DWELL_MS)
 }
 
-/** Sign-out: forget the list here (the caller tells the shell with []). */
+/** Forget the list and any waiting ticker, without telling the shell (tests; sign-out goes through desktopBridge). */
 export function forgetDesktopTickers() {
   if (timer) clearTimeout(timer)
   timer = null
