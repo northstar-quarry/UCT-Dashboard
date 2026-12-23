@@ -192,6 +192,18 @@ def test_a_span_never_begins_before_the_floor_and_the_rows_behind_it_stay_unprov
     assert not any(intraday.covered(st.proven("REU", tf), et(D2, 14, 0), et(THU, 10, 0)) for tf in ffseed.GATED_TFS)
 
 
+def test_a_depth_request_reaching_before_the_floor_is_spanned_from_the_floor():
+    st, calls = SpanStore(), []
+    seed(st, "DEP", (D1, D2, THU))                   # D1: before the floor (an earlier company's rows)
+    kw = st.span_kw(thin_provider(calls, {"DEP": DAYS}), floor=D2)
+    kw["depth"] = {"5": 60, "15": 60}                # the depth request asks from before the floor
+    intraday.complete_session(FRI, ["DEP"], **kw)
+    start = FRI - timedelta(days=60)
+    assert sorted(calls) == [("DEP", "15", start, FRI), ("DEP", "5", start, FRI)]
+    assert {(n[2], n[3]) for n in st.notes} == {(_day0(D2), _hi())}
+    assert not any(intraday.covered(st.proven("DEP", tf), et(D1, 14, 0), et(D2, 10, 0)) for tf in ffseed.GATED_TFS)
+
+
 def test_a_listed_split_in_the_range_holds_the_re_ask_back_and_an_unreadable_list_counts_as_one(monkeypatch):
     st, calls = SpanStore(), []
     seed(st, "SPL", (D1, D2, THU))
