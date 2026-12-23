@@ -765,8 +765,8 @@ const clockTfCodeOf = (lit) => {
 /** ⭐⭐ ENGINE 139 — the length in minutes a timeframe text names, a day (1440, `"D"`) at most, or null: `"45"`, `"1440"`, `"D"`. */
 export const minutesOfTf = (raw) => {
   const key = String(raw).trim().toUpperCase()
-  const code = PINE_TF_SPELLING[key] || key
-  const n = code === 'D' ? 1440 : /^[0-9]{1,4}$/.test(code) ? Number(code) : 0
+  // `"1H"` / `"4H"`, spellings a request is read by, are not read here: no reading shows what a clock answers for them
+  const n = key === 'D' || key === '1D' ? 1440 : /^[0-9]{1,4}$/.test(key) ? Number(key) : 0
   return n >= 1 && n <= 1440 ? n : null
 }
 const TIME_ANCHOR_PERIODS = Object.freeze({ W: 'W', '1W': 'W', M: 'M', '1M': 'M', '3M': '3M', '12M': '12M' })
@@ -13467,7 +13467,7 @@ export class Resolver {
     // `num`s, which `bindTimeConstantTree` admits (an `na` test included — it takes
     // the false arm on every bar), and so is what an input or the chart's own
     // timeframe decides before bar 0.
-    if (bindTimeConstantTree(test)) return
+    if (bindTimeConstantTree(test) || (this.onceOnBarZero && this.onceOnBarZero())) return
     const fns = this.historyFnsOf ? this.historyFnsOf() : null
     const runs = []
     const what = node.ifExpr ? 'that branch' : 'that arm'
@@ -13487,7 +13487,7 @@ export class Resolver {
   stampLogicRight(out, node, left, mapped) {
     if (!(Number(this.pineVersion) >= 6)) return
     if (!out || out.type !== 'op' || out.name !== mapped || out.args[0] !== left) return
-    if (bindTimeConstantTree(left)) return
+    if (bindTimeConstantTree(left) || (this.onceOnBarZero && this.onceOnBarZero())) return
     const call = armHistoryCallOf(node.right, this.historyFnsOf ? this.historyFnsOf() : null)
     if (!call) return
     const why = armRunsWhy(call, node.tok, node.op)
@@ -13550,7 +13550,7 @@ export class Resolver {
    *  translated `ok` and disagreed with TradingView on 169 of 315 RDDT bars (bar 2:
    *  100.88 vs 92). Rails: `lenientBlockLocalHistory.test.js`. */
   blockLocalHistory(node) {
-    if (node.tok && node.tok.someBars) {
+    if (node.tok && node.tok.someBars && !(this.onceOnBarZero && this.onceOnBarZero())) {
       throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — the past of an expression, \`(…)[${node.n}]\`, ${SOME_BARS_WHY}`, locate(node.tok))
     }
     if (this.mintOnly > 0 || !(node.n >= 1) || !node.arg) return null
@@ -14126,7 +14126,7 @@ export class Resolver {
     // and that no capture reads on its first run (`pineObjects.js::walk` marks
     // the token). The every-bar value is not Pine's there, and neither lane has
     // the right one.
-    if (node.tok && node.tok.someBars) {
+    if (node.tok && node.tok.someBars && !(this.onceOnBarZero && this.onceOnBarZero())) {
       throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — \`${node.name}(…)\` ${SOME_BARS_WHY}`, locate(node.tok))
     }
     if (node.tok && node.tok.onceUnwitnessed) {
@@ -23660,6 +23660,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     // ⭐ C31 — a block local bound to a call its block does not run on every bar
     // (`condCall`, marked by the fold) is refused here, in the object lane only.
     r.refuseCondCalls = true
+    // (engine 139) …but not one written in a create that runs once, on bar 0: read at once, never through a name another drawing reads
+    r.onceOnBarZero = () => colourOpFirstBarOnly && r.depth === 0
     r.stateRunSink = stateRunSink
     r.windowReadSite = windowReadSite
     r.inlineWindows = inlineWindows
@@ -25065,7 +25067,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     // ⛔ C42 — a call the object reader marked in a block that runs once (see
     // `Resolver.resolveCall`): this reader steps into a helper's body itself,
     // so it is refused here too, by the same sentence.
-    if (node.type === 'call' && node.tok && node.tok.someBars) {
+    if (node.type === 'call' && node.tok && node.tok.someBars && !colourOpFirstBarOnly) {
       lastCanonRefusal = new PineRefusal('pine:block', `${REFUSALS['pine:block']} — \`${node.name}(…)\` ${SOME_BARS_WHY}`, locate(node.tok))
       return null
     }
@@ -29628,6 +29630,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     const brokerRefusal = brokerTaint
       ? { guard: 'pine:strategy-call', message: `${REFUSALS['pine:strategy-call']} — \`${brokerTaint.word}\`` }
       : null
+    colourOpFirstBarOnly = false   // (the guard is read on every bar)
     const g = brokerTaint ? undefined : guardOf(op.guards, op)
     // ⭐ C45 / C48 — set for EVERY op before any of its values is read (no reset needed)
     colourOpConditional = !!(g && g.varies)

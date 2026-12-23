@@ -239,7 +239,7 @@ export function instantField(field, ms, zone) {
 export const PICKED_TFS = Object.freeze(['', '1', '2', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180', '240', '360', '480',
   '720', 'D', 'W', 'M', '3M', '6M', '12M'])
 const PICKED_AT = new Map(PICKED_TFS.map((code, i) => [code, i]))
-const PICKED_ALIAS = Object.freeze({ __proto__: null, '1D': 'D', 1440: 'D', '1W': 'W', '1M': 'M', '1H': '60', '4H': '240' })
+const PICKED_ALIAS = Object.freeze({ __proto__: null, '1D': 'D', 1440: 'D', '1W': 'W', '1M': 'M' })
 export const pickedTfAt = (text) => {
   const code = String(text).trim().toUpperCase()
   const i = PICKED_AT.get(PICKED_ALIAS[code] || code)

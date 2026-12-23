@@ -29,6 +29,7 @@ import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefi
 import { objectReaderFor } from '../../objectColumns'
 import { evaluateObjects } from '../../objectRuntime'
 import { toRenderState } from '../../objectRenderState'
+import { paste, openDoor, closeDoor } from '../../runtime/__tests__/memberDoorRun.js'
 import { probeObjectRuntime } from '../../runtime/runtimeColumns'
 import { INPUT_TIMEFRAME_TEXT_WITNESS } from '../../ast/pine'
 import { decodePackedColour } from '../../../../../../../tools/vendor_harness/compare.mjs'
@@ -147,9 +148,13 @@ describe('C33 — average-day-range-adr-pivots: a helper\'s drawing pushed onto 
 describe('C33 — a fill whose transparency is an input, on a second capture', () => {
   it('⭐ institutional-smc: both zones wear TradingView\'s own fill (`color.new(c_bear_zone, zone_opacity)`)', () => {
     const cap = capOf('institutional-smc-order-flow-matrix-pro-rddt-1d-2026-09-28')
-    const { run } = runObjects(cap)
+    // engine 139: the member's picture, the bar-by-bar run included (it draws the script's structure breaks, so every id agrees)
+    openDoor()
+    const got = paste(cap.source.text, { bars: toProductBars(cap) })
+    closeDoor()
+    expect(got.ok, got.reason).toBe(true)
     const vBoxes = byId(cap.objects.records.boxes)
-    const oBoxes = byId(run.live.filter((o) => o.family === 'box'))
+    const oBoxes = byId(got.objects.live.filter((o) => o.family === 'box'))
     expect(vBoxes.length).toBe(2)
     expect(oBoxes.map((b) => b.id)).toEqual(vBoxes.map((b) => b.id))
     expect(oBoxes.map((b) => hexOf(b.props.bgcolor))).toEqual(vBoxes.map((b) => hexOf(decodePackedColour(b.bc))))

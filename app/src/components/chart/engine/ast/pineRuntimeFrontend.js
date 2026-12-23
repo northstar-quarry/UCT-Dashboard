@@ -5679,19 +5679,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  can only ever move text OUT of the columnar lane — never a number into it.
    *  Where the read is wrong, `OP.CONCAT`'s own kind check refuses by name
    *  rather than inventing an answer. */
-  /** Does this expression call a `matrix.*` member anywhere, in either spelling? Not at the object door. */
-  const readsMatrix = (node, scope, depth = 0) => {
-    if (atObjectDoor || !node || typeof node !== 'object' || depth > 48) return false
-    if (node.type === 'call' || node.type === 'method') {
-      const uf = node.type === 'method' ? null : splitMethodName(String(node.name || ''))
-      if (uf && uf.recv === 'matrix') return true
-      const recv = node.type === 'method' ? node.recv : uf && { type: 'name', name: uf.recv, tok: node.tok }
-      const ty = recv ? exprType(recv, scope) : null
-      if (ty && ty.kind === 'matrix') return true
-    }
-    return Object.keys(node).some((k) => k !== 'tok' && (Array.isArray(node[k]) ? node[k] : [node[k]])
-      .some((x) => x && typeof x === 'object' && readsMatrix(x, scope, depth + 1)))
-  }
   /** ⭐ ENGINE 132 — the kind of value a read of one matrix cell gives (`matrix.get(m, …)`, `m.get(…)`), or null
    *  when this is not such a read. */
   const matrixCellKind = (node, scope) => {
@@ -12411,7 +12398,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐⭐ ENGINE 135 — and a function of the script's own, which may change a list or draw (`hist-check-36`: `bar_index % 5 == 0 ?
           // bs.wipe() + ls.wipe() : 0` emptied the lists on every bar). Below v4 the `na` test has no rule, so nothing moves there.
           const acts = Number(pineVersion) >= 4 && !atObjectDoor && (callsOwn(chosen.then) || callsOwn(chosen.else))
-          return acts || openReads > before || readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen
+          return acts || openReads > before ? { ...chosen, lazy: true } : chosen
         }
       case 'offset': {
         // ⭐⭐⭐ ENGINE 135 — `(up ? ta.sma(close, 5) : close)[1]`: the choice is a series of its own (`hist-check-10` `r_back`)
@@ -12508,7 +12495,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // (`slotHistoryGuard`), which is what it reads at a changing offset too (`hist-check-11` / `-12`, `o_bnm`)
             if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') {
               slotHistoryGuard(varSlot, at)
-              if (slotLoop[varSlot] > 0 || atObjectDoor || inRequestValue) blockNameAtCounterGuard(node.arg, at, scope)
             }
             return boundedSlotOffset(varSlot, node.n, at, scope, err)
           }

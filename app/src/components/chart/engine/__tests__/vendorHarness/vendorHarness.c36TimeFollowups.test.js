@@ -246,11 +246,13 @@ describe('C36 · 1 — BITSTAMP:BTCUSD 1D, every day of the week: served, date f
     expect(Number.isNaN(ourCol(ROWS.W)[i])).toBe(true)
   })
 
-  it('the two partial withholdings are NAMED, and `time(timeframe.period)` / `time("60")` match on all 5,491 bars', () => {
-    expect(noteCodes(ours)).toEqual(['time-anchor:period-open-missing', 'time-anchor:utc-day-clock'])
-    for (const title of ['T05_timeSelf_minus_time_MUST_BE_0', 'T06_time60_minus_time_DAYS']) {
-      expect(byTitle.get(title).stats).toMatchObject({ matching: 5491, valueMismatches: 0, naMismatches: 0 })
-    }
+  it('the withholdings are NAMED, and `time(timeframe.period)` matches on all 5,491 bars', () => {
+    expect(noteCodes(ours)).toEqual(['time-anchor:period-open-missing', 'time-anchor:utc-day-clock', 'time-day:exchange-zone'])
+    expect(byTitle.get('T05_timeSelf_minus_time_MUST_BE_0').stats).toMatchObject({ matching: 5491, valueMismatches: 0, naMismatches: 0 })
+    // engine 139: `time("60")` counts hours from the day's open, and this chart's day is not the symbol's own (UTC): withheld by
+    // name on every bar, never a wrong value (until 139 it was taken for the bar's own time, which on a daily chart it equals)
+    expect(byTitle.get('T06_time60_minus_time_DAYS').verdict).toBe('INCONCLUSIVE')
+    expect(byTitle.get('T06_time60_minus_time_DAYS').reason).toMatch(/withheld/)
   })
 
   it('⚠️ WHY a clock change withholds: this chart\'s `time` on such a symbol is 09:30 New York, TradingView\'s 00:00 UTC — on every bar', () => {
@@ -530,27 +532,28 @@ describe('C36 · 3 — `time(timeframe.period)` and `time("60")`: the bar\'s own
     })
   })
 
-  it('a 240-minute chart is not one of the measured ones: every bar withheld, named, in both lanes', () => {
+  it('engine 139: a 240-minute chart answers the bar\'s own time for its own timeframe and for a shorter one, in both lanes', () => {
     expect(OWN_TIME_WITNESSED_TF).toEqual(['5', '15', '60', 'D', 'W', 'M'])
     expect(OWN_TIME_WITNESSED_TF_C36).toEqual(['D', '60'])
     const ours = on(R240, pine(['plot(time(timeframe.period), "own")', 'plot(time("60"), "sixty")', 'plot(time, "t")']))
     expect(ours.ok, ours.refusal).toBe(true)
-    expect(allNaN(column(ours, 0)) && allNaN(column(ours, 1))).toBe(true)
     expect(column(ours, 2).some(Number.isNaN)).toBe(false)
-    expect(noteCodes(ours)).toEqual(['time-own:chart-unwitnessed'])
-    expect(ours.notes.join('\n')).toMatch(/timeframe is `240`/)
+    expect(column(ours, 0)).toEqual(column(ours, 2))
+    expect(column(ours, 1)).toEqual(column(ours, 2))
+    expect(noteCodes(ours)).toEqual([])
     const label = on(R240, pine(['if barstate.islast', '    label.new(bar_index, high, na(time(timeframe.period)) ? "na" : "known")']))
-    expect(label.objects.counts.labels).toBe(0)
-    expect(label.objects.chartClock.map((r) => r.code)).toEqual(['time-own:chart-unwitnessed'])
+    expect(label.objects.texts.labels).toEqual(['known'])
+    expect(label.objects.chartClock).toEqual([])
   })
 
-  it('⭐ C49 — a 5-minute chart WITH extended-hours bars: `time(timeframe.period)` is the bar\'s own time; `time("60")` is withheld and named (only regular-session bars were measured)', () => {
+  it('⭐ C49 — a 5-minute chart WITH extended-hours bars: `time(timeframe.period)` is the bar\'s own time; `time("60")` the hour it sits in, counted from 04:00 (`hist-check-57`); the week is still withheld and named', () => {
     const hm = M5.bars.rows.map((r) => new Date(r[0] * 1000).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }))
     expect(hm.some((x) => x < '09:30') || hm.some((x) => x >= '16:00')).toBe(true)
     const ours = on(M5, pine(['plot(time(timeframe.period), "own")', 'plot(time("60"), "sixty")', 'plot(time, "t")', 'plot(time("W"), "w")']))
     expect(ours.ok, ours.refusal).toBe(true)
     expect(column(ours, 0)).toEqual(column(ours, 2))
-    expect(allNaN(column(ours, 1)) && allNaN(column(ours, 3))).toBe(true)
+    expect(column(ours, 1)).toEqual(column(ours, 2).map((t) => Math.floor(t / 36e5) * 36e5))
+    expect(allNaN(column(ours, 3))).toBe(true)
     expect(noteCodes(ours)).toEqual(['time-clock:outside-session'])
     expect(ours.notes.join('\n')).toMatch(/pre-market, after-hours or weekend bar/)
   })
@@ -563,22 +566,22 @@ describe('C36 · 3 — `time(timeframe.period)` and `time("60")`: the bar\'s own
     }
   })
 
-  it('the tree is the ONE builder\'s, gated on the measured bar lengths — and C36\'s two-length tree is still recognised, as what it was', () => {
+  it('engine 139: the reader writes the bar\'s own time and the hour from the open; the gated trees C36 and C49 saved are still recognised', () => {
     const S = (body, opts) => translatePine(`//@version=6\nindicator("t")\n${body}\n`, opts)
     const own = S('plot(time(timeframe.period))', { strict: true })
     expect(own.ok).toBe(true)
-    expect(own.outputs[own.selected].formula).toBe('periodseconds == 300 || periodseconds == 900 || periodseconds == 3600 '
-      + '|| periodseconds == 86400 || periodseconds == 604800 || periodseconds == 2628003 ? time * 1000 : 0 / 0')
-    expect(own.outputs[own.selected].ast).toEqual(chartOwnTimeNode(true))
-    expect(isChartOwnTime(own.outputs[own.selected].ast)).toBe(true)
-    expect(chartOwnTimeTfs(own.outputs[own.selected].ast)).toEqual(OWN_TIME_WITNESSED_TF)
+    expect(own.outputs[own.selected].formula).toBe('time * 1000')
+    // a document saved before 139 holds the gated tree, on the six lengths it was measured on
+    const saved = chartOwnTimeNode(true)
+    expect(isChartOwnTime(saved)).toBe(true)
+    expect(chartOwnTimeTfs(saved)).toEqual(OWN_TIME_WITNESSED_TF)
     // ⭐ C49 — `time("60")` writes its OWN tree: below 60 minutes it is not the bar's time
-    const sixty = S('plot(time("60"))', { strict: true }).outputs[0].ast
-    expect(sixty).toEqual(chartSixtyTimeNode(true))
+    expect(S('plot(time("60"))', { strict: true }).outputs[0].formula).toBe('(dayopentime + 34200 + floor((time - (dayopentime + 34200)) / 3600) * 3600) * 1000')
+    const sixty = chartSixtyTimeNode(true)
     expect(isChartSixtyTime(sixty)).toBe(true)
     expect(isChartOwnTime(sixty)).toBe(false)
     // a name bound to the chart's own timeframe is the same question
-    expect(S('tf = timeframe.period\nplot(time(tf))', { strict: true }).outputs[0].ast).toEqual(chartOwnTimeNode(true))
+    expect(S('tf = timeframe.period\nplot(time(tf))', { strict: true }).outputs[0].formula).toBe('time * 1000')
     // the tree C36 wrote for BOTH spellings: recognised, and still 1D and 60 minutes only
     const c36 = chartOwnTimeNode(true, OWN_TIME_WITNESSED_TF_C36)
     const on = (secs) => ({ type: 'op', name: '==', args: [{ type: 'series', name: 'periodseconds' }, { type: 'num', value: secs }] })
@@ -591,22 +594,14 @@ describe('C36 · 3 — `time(timeframe.period)` and `time("60")`: the bar\'s own
 
   it('refused by name — everything the captures do not show', () => {
     const S = (body, opts) => translatePine(`//@version=6\nindicator("t")\n${body}\n`, opts)
-    // any other literal: the probe asked "60" and nothing else below the chart
-    for (const tf of ['"15"', '"30"', '"240"', '"1H"', '"5"']) {
+    // engine 139: a number of minutes is read (`hist-check-51`, `-57`); hours, several days and several weeks are not
+    for (const tf of ['"15"', '"30"', '"240"', '"5"']) expect(S(`plot(time(${tf}))`, { strict: true }).ok, tf).toBe(true)
+    for (const tf of ['"1H"', '"2D"', '"2W"']) {
       const t = S(`plot(time(${tf}))`, { strict: true })
       expect(t.ok, tf).toBe(false)
       expect(t.refusal.guard, tf).toBe('pine:function')
     }
-    // a chart the translation is TOLD is none of the measured ones (C49: 5 / 15 / W / M joined them)
-    for (const base of ['1', '30']) {
-      for (const body of ['plot(time(timeframe.period))', 'plot(time("60"))']) {
-        const t = S(body, { strict: true, basePeriod: base })
-        expect(t.ok, `${body} on ${base}`).toBe(false)
-        expect(t.refusal.message, base).toMatch(/5-minute, 15-minute, 60-minute, 1D, 1W and 1M charts only/)
-        expect(t.refusal.message, base).toMatch(/same\s+probe on this timeframe/)
-      }
-    }
-    for (const base of ['5', '15', '60', 'D', 'W', 'M']) {
+    for (const base of ['1', '5', '15', '30', '60', 'D', 'W', 'M']) {
       for (const body of ['plot(time(timeframe.period))', 'plot(time("60"))']) expect(S(body, { strict: true, basePeriod: base }).ok, `${body} on ${base}`).toBe(true)
     }
     // a screen
@@ -723,7 +718,9 @@ describe('C36 · 5 — `time_close("W" | "M")` on AMEX:SPY 1D: the close of the 
     const req = S('plot(request.security(syminfo.tickerid, "W", time_close("M")))', { strict: true })
     expect(req.ok).toBe(false)
     expect(req.refusal.message).toMatch(/inside a `request.security` at `W`/)
-    for (const tf of ['"60"', '"240"', '"2W"']) {
+    // engine 139: a number of minutes has its captures (`hist-check-51`, `-57`)
+    for (const tf of ['"60"', '"240"']) expect(S(`plot(time_close(${tf}))`, { strict: true }).ok, tf).toBe(true)
+    for (const tf of ['"1H"', '"2W"']) {
       const t = S(`plot(time_close(${tf}))`, { strict: true })
       expect(t.ok, tf).toBe(false)
     }
