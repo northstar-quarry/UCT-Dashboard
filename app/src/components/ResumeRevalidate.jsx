@@ -16,7 +16,7 @@ const touchTier = () => { try { return window.matchMedia(MQ.touchDown).matches }
 export default function ResumeRevalidate() {
   const { mutate } = useSWRConfig()
   useEffect(() => {
-    if (!isMobileApp() && !touchTier()) return undefined
+    if (!isMobileApp() && !touchTier()) return undefined // parity:counterpart the desktop app's return is MemberSync (lib/memberSync.js, deskVisibility); iOS and Android share this bridge onResume
     return createResumeRevalidator({ revalidate: () => mutate(isResumeKey), onResume: onAppResume })
   }, [mutate])
   return null

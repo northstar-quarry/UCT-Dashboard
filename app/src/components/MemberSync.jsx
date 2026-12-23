@@ -19,5 +19,6 @@ export default function MemberSync() {
   const { cache } = useSWRConfig()
   const id = !loading && user ? user.id : null
   useEffect(() => (id == null ? undefined : startMemberSync({ cache })), [id, cache])
-  return <>{id != null && <ResumeRevalidate />}<DisplayPrefsHost /></>
+  if (id == null) return <DisplayPrefsHost />
+  return <><ResumeRevalidate /><DisplayPrefsHost /></>
 }
