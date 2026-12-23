@@ -12,7 +12,10 @@
 //
 // The walk does NOT descend into files other lanes own (the chart engine and StockChart, the
 // Options Flow page, Journal 2.0, useTapeFeed): their theming is their owners' work, and a rail
-// that reds on a file this lane may not edit is a rail somebody mutes. Theme DEFINITIONS
+// that reds on a file this lane may not edit is a rail somebody mutes. The Screener's boards
+// (pages/screener/workspace) are not followed either: Screener.jsx never draws them in a panel
+// (Screener.focusSwitch.test.jsx proves it), and it is the only way to them from here (the CONTROL
+// in themeColours.rail.test.js). Their words are measured in every theme by their own readable.test.js. Theme DEFINITIONS
 // (tokens.css, appThemes.js, lib/theme) are walked through but not scanned — a palette has to
 // spell its colours somewhere.
 import fs from 'node:fs'
@@ -28,6 +31,7 @@ export const NOT_WALKED = [
   /^components\/chart\//, /^components\/StockChart\./,
   /^pages\/OptionsFlow\./, /^pages\/optionsFlow\//,
   /^pages\/journal-2-0\//, /^hooks\/useTapeFeed\./,
+  /^pages\/screener\/workspace\//,
 ]
 /** Walked through, never scanned: the theme's own definitions. */
 export const NOT_SCANNED = [/^styles\/tokens\.css$/, /^styles\/appThemes\.js$/, /^lib\/theme\//]
@@ -41,6 +45,20 @@ export function stripComments(text, css) {
   let t = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
   if (!css) t = t.replace(/(^|[^:'"`\\/])\/\/[^\n]*/g, (m, p) => p + ' '.repeat(m.length - p.length))
   return t
+}
+
+/** The files `r` (src-relative) imports, src-relative: every edge the walk follows. */
+export function importsOf(r) {
+  const f = path.join(SRC, r)
+  const out = []
+  for (const m of stripComments(fs.readFileSync(f, 'utf8'), f.endsWith('.css')).matchAll(EDGE)) {
+    const spec = m[1] || m[2] || m[3] || m[4]
+    if (!spec || !spec.startsWith('.')) continue
+    const base = path.resolve(path.dirname(f), spec.split('?')[0])
+    const hit = EXTS.map((e) => base + e).find((p) => fs.existsSync(p) && fs.statSync(p).isFile())
+    if (hit) out.push(rel(hit))
+  }
+  return out
 }
 
 let SCOPE
@@ -59,14 +77,7 @@ export function terminalScope() {
     const r = rel(f)
     if (NOT_WALKED.some((re) => re.test(r))) continue
     seen.add(f)
-    const text = stripComments(fs.readFileSync(f, 'utf8'), f.endsWith('.css'))
-    for (const m of text.matchAll(EDGE)) {
-      const spec = m[1] || m[2] || m[3] || m[4]
-      if (!spec || !spec.startsWith('.')) continue
-      const base = path.resolve(path.dirname(f), spec.split('?')[0])
-      const hit = EXTS.map((e) => base + e).find((p) => fs.existsSync(p) && fs.statSync(p).isFile())
-      if (hit) queue.push(hit)
-    }
+    queue.push(...importsOf(r).map((i) => path.join(SRC, i)))
   }
   SCOPE = [...seen].map(rel).filter((r) => !TEST_FILE.test(r)).sort()
   return SCOPE
