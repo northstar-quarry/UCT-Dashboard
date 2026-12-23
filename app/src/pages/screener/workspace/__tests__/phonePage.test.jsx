@@ -274,7 +274,7 @@ describe('changing the board', () => {
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
   })
   test('a board from the community opens as one of the member\'s, on a screen they pinned, and is kept', async () => {
-    const wide = [{ type: 'chart', x: 0, y: 0, w: 14, h: 20, color: 'A' }, { type: RESULTS, x: 14, y: 0, w: 10, h: 20, color: 'A', opts: { nth: 1, rows: 'line' } }]
+    const wide = [{ type: 'chart', x: 0, y: 0, w: 14, h: 20, color: 'A' }, { type: RESULTS, x: 14, y: 0, w: 10, h: 10, color: 'A', opts: { nth: 1, rows: 'line' } }, { type: GROUPS, x: 14, y: 10, w: 10, h: 10, color: 'A' }]
     gallery = { items: [{ id: 'g1', name: 'Swing desk', author: 'Sam', uses: 2, status: 'approved', layout: { v: 2, for: 'wide', widgets: wide } }], mine: [] }
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Boards, Mine' }))
@@ -284,7 +284,7 @@ describe('changing the board', () => {
     press(all, 'Use this board')
     expect(await screen.findByRole('button', { name: 'Boards, Swing desk' })).toBeInTheDocument()
     await waitFor(() => expect(stocks()).toEqual(['MU', 'PFE'])) // the second screen this member pinned
-    expect(tabs()).toEqual(['Results'])
+    expect(tabs()).toEqual(['Results', 'Breakdown'])
     expect((await saved(WORKSPACE_PREF_PHONE)).boards.map(b => b.name)).toEqual(['Mine', 'Swing desk'])
   })
   test('deleting a board asks for a second press', async () => {
