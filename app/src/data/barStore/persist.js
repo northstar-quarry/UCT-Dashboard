@@ -810,12 +810,14 @@ export function createPersist({
   // is unknown the guard stands aside. And a pack's build stamp is its name, floored to the minute (`YYYYMMDDTHHMMZ`), taken
   // after its store was read: a save within SAVE_BUILD_MARGIN_MS before the stamp may hold what the pack holds, or a later
   // correction. Only a save older than that margin is held back.
+  // ONE comparison for both orders (`_builtAfterSave` too): a save stamped `at` is older than a build stamped `built`
+  const _olderThanBuild = (at, built) => Number.isFinite(at) && at + SAVE_BUILD_MARGIN_MS < built && _skewKnown()
   const _savedBeforeBuild = (key, held, at, tf) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
-    && !held.restSeen && Number.isFinite(at) && at + SAVE_BUILD_MARGIN_MS < devBuilt.get(key) && _skewKnown()
+    && !held.restSeen && _olderThanBuild(at, devBuilt.get(key))
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
-  const _builtAfterSave = (key, got, tf) => (tf === 'W' || tf === 'M') && Number.isFinite(savedAt.get(key)) && got.builtAt > savedAt.get(key)
+  const _builtAfterSave = (key, got, tf) => (tf === 'W' || tf === 'M') && _olderThanBuild(savedAt.get(key), got.builtAt)
   // key -> the entry (frozen state) and the device copy the reducer last answered with that same entry. Both held WEAKLY
   // (a memo never keeps the store's rows or the device's columns alive, persist.reuse R5); bounded like `devThrough`.
   const _sameAnswer = new Map()

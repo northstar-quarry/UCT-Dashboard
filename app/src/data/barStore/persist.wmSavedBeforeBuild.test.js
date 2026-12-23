@@ -200,8 +200,11 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     skewOn = false
     expect(weekV(memAfterDevice({ savedAt: BEFORE }).s), 'mem').toBe(OLD_V)
     expect((await idbAfterDevice({ savedAt: BEFORE })).seen, 'idb').toEqual([GOOD_V, OLD_V, OLD_V])
+    expect(await deviceAfterSaved({ savedAt: BEFORE }), 'the other order').toEqual({ source: 'mem', v: OLD_V, same: true })
   })
-  it('F1b (review of #6224) a save within the margin before the build stamp lands; one older than it is held back', () => {
+  it('F1b (review of #6224) a save within the margin before the build stamp lands; one older than it is held back', async () => {
+    expect(await deviceAfterSaved({ savedAt: BUILT - 2 * 60e3 }), 'the other order, two minutes before').toEqual({ source: 'mem', v: OLD_V, same: true })
+    expect((await deviceAfterSaved({ savedAt: BUILT - 10 * 60e3 })).source, 'the other order, ten minutes before').toBe('device')
     expect(weekV(memAfterDevice({ savedAt: BUILT - 2 * 60e3 }).s), 'two minutes before').toBe(OLD_V)
     expect(weekV(memAfterDevice({ savedAt: BUILT - 10 * 60e3 }).s), 'ten minutes before').toBe(GOOD_V)
   })
