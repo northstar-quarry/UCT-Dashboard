@@ -311,16 +311,28 @@ def take_state(meta_items: list) -> dict:
     items_with_expiry), and what the provider has proved to this process: the spans with nothing missing, without which
     an intraday series is cut at a long gap (bars_fetch `_contiguous_tail`), and the listing proofs, without which a
     young symbol's W / M is left out (`_wm_listing_start`)."""
-    from api.services import bars_fetch, ffseed_onemin_depth, proven_span_store
+    from api.services import bars_fetch, ffseed_intraday, ffseed_onemin_depth, proven_span_store
     got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
     # ⛔ (2026-12-22, review of #5984 M2) AND THE STORE'S SPANS (`proven_span_store.snapshot`: every span that still stands,
     # checked once here) WHILE THE 1m DEPTH TOP-UP IS ARMED. The memory cache keeps a proof 24 h and loses it on a
     # restart, so a build after a weekend or a worker deploy cut every topped thin series at its long quiet gaps though
     # the store held the provider's proof of them. ⛔ Gated on FFSEED_1M_DEPTH (re-review N1): unarmed, a seed build
     # still reads only its frozen state (9e3b705dce), and unsetting the flag is the rollback of this read too.
-    if ffseed_onemin_depth.enabled():
-        for k, spans in proven_span_store.snapshot().items():
-            got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
+    # (2026-12-23) ...OR WHILE THE INTRADAY PASS NOTES SPANS (ffseed_intraday SPANS, FFSEED_INTRADAY_SPANS): its 5m / 15m /
+    # 30m / 60m spans, made before the build, survive a restart between the pass and the build only in the store.
+    if ffseed_onemin_depth.enabled() or ffseed_intraday.spans_enabled():
+        snap = proven_span_store.snapshot()
+        if ffseed_intraday.spans_enabled() and proven_span_store.enabled():
+            # (2026-12-23, review of #6116 R2) THE STORE IS THE AUTHORITY while SPANS is armed: every span this process
+            # noted is in the store too (`note_provider_span` writes both), and only the store's copy is voided when rows
+            # inside it are lost (its `n`). The memory copy (24 h, never voided) would let a build splice across rows
+            # deleted between the pass and the build (a junk clean, a split heal, a wipe). A span the store does not
+            # hold, or holds voided, is no proof here: the copy is cut, as without one.
+            got = {k: v for k, v in got.items() if not k.startswith("vspan_")}
+            got.update({k: _merge_spans(list(v)) for k, v in snap.items()})
+        else:
+            for k, spans in snap.items():
+                got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
     return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
 

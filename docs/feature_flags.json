@@ -4731,6 +4731,26 @@
       "owner": "chart speed",
       "note": "DARK until armed after review (PR #5984): the 1m depth top-up (api/services/ffseed_onemin_depth.py). Armed, after a session's packs are out and its post-market 1m pass is complete, it reads a thin name's 1m from the vendor BEFORE its first stored minute until the store holds the 1m pack's depth (prepend only, seam-checked, never across a listed split, never before the symbol's current run or its served daily; at most 20,000 rows a read, 5,000 a write; 300 s a builder turn, never while the pre-open re-read is due; 2,000 symbols a night; once a symbol). It moves the night's 1m completeness/quiet proofs to the new series revision and notes a persisted provider span; while armed (only then) every seed build's frozen proofs also read the persisted span store (ffseed_parallel.take_state) and ext/1 is weighted 2000 s (ffseed_parallel.pack_weight); it never writes a whole-series claim. ARM: railway variables --service worker --set FFSEED_1M_DEPTH=1, then a manual worker deploy; read the first armed night's '[ffseed-1m-depth] sweep' lines and the ext/1 pack build time. ROLLBACK: unset FFSEED_1M_DEPTH (or set 0) on the worker: the sweep stops at its next turn; the rows it stored are the vendor's own minutes and stay. Knobs: FFSEED_1M_DEPTH_SLICE_S (300), _PER_NIGHT (2000), _ROUNDS (3), _MAX_DAYS (400)."
     },
+    "BARS_PROVEN_SPAN_IGNORE_TFS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/proven_span_store.py::ignored_tfs, read at every stored-span read (spans, snapshot)",
+      "kind": "knob",
+      "status": "dark",
+      "default": "unset = every stored span is read",
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK: the targeted rollback of the intraday pass's spans (FFSEED_INTRADAY_SPANS, review of #6116). A comma list of timeframes whose STORED proven spans every reader passes over, as if never written; nothing is deleted. 5,15,30,60 drops the SPANS rows and keeps the 1m depth top-up's (FFSEED_1M_DEPTH). Set on the worker and deploy it (the deploy clears the memory copies). Unset it to read them again."
+    },
+    "FFSEED_INTRADAY_SPANS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_intraday.py::spans_enabled, read per intraday completion pass on the worker (ffseed._nightly -> ffseed_intraday.run_pass) and per seed build (ffseed_parallel.take_state)",
+      "kind": "gate",
+      "status": "dark",
+      "default": "unset = off (only \"1\" arms it)",
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after review: the intraday pass's provider spans (api/services/ffseed_intraday.py SPANS). Armed, every 5m / 15m answer the pass writes of a series short of a pack's depth, read to its end (every page OK, no next page), notes the provider's span it covered (bars_fetch.note_provider_span, the server's own proof), only once every answer row inside it is read back from the store and never before the series' current company (its served daily's first day, bars_symbol_since, bars_series_start); the derived 30m / 60m carry the base's span. Never across a hole: a gap of over the splice gap that the store's DAILY shows traded starts the span after it (span_hole) or notes none. A short series not yet inside one standing span is asked once from its first stored day instead of its tail's (the same one request a night; FFSEED_INTRADAY_SPAN_ASKS a night per timeframe, default 3000; first half of the pass's time; never across a listed split). While armed every seed build's frozen proofs also read the persisted span store (ffseed_parallel.take_state). While armed the build takes the STORE's spans as the authority (memory-only or voided spans are no proof). It adds no new kind of whole-series claim, but two existing ones can now hold: a derived 30m / 60m re-derived over a span re-ask reaching the depth window's start records that depth day (ffseed_intraday note_depth, as after a depth request; the base timeframe's record is not moved), and a span starting at the series' floor satisfies bars_fetch._whole_from_listing on the worker (it stops partial depth refetch of that series there). ARM: railway variables --service worker --set FFSEED_INTRADAY_SPANS=1, then a manual worker deploy; read the next night's '[ffseed-intraday] pass' line (span_ask, spanned, span_unproven) and the ext packs' short / rth_whole counts. ROLLBACK: unset FFSEED_INTRADAY_SPANS on the worker: nothing is noted or re-asked from the next pass. The spans already stored stay readable by the worker's live reads; to drop them too set BARS_PROVEN_SPAN_IGNORE_TFS=5,15,30,60 on the worker and deploy it (the 1m depth top-up's spans are kept). BARS_PROVEN_SPAN_PERSIST=0 stops every stored span, 1m included. Arming probe: SELECT tf, COUNT(*) FROM proven_span GROUP BY tf (read-only)."
+    },
     "TICKER_SEARCH_CACHE_S": {
       "repo": "uct-dashboard",
       "read_at": "api/routers/ticker_search.py::_result_ttl_s, read per HTTP request to /api/ticker-search",
