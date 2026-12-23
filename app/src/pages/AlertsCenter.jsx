@@ -12,7 +12,7 @@
 // ⭐ Two panes in a landscape tablet window (lane R2, the iPad): a row opens that stock's page DOCKED on the right
 // (TickerHubSheet, MQ.dockPane), the row stays marked as the one shown, ↑/↓ walk the rows and show each in turn, and
 // Edit opens the alert on its chart as a row does everywhere else.
-import { useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useMobileSWR from '../hooks/useMobileSWR'
@@ -30,9 +30,12 @@ import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
 import { etDate, etTime } from '../lib/presentation/marketTime'
 import ErrorState from '../components/ErrorState'
 import NewAlertDoor from './NewAlertDoor'
-import IndicatorAlertsSection from './IndicatorAlertsSection'
 import { showAppToast } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
+
+// Lazy, off the /alerts route's preload list (the Notebook first-open byte budget counts the main chunk's map). It draws
+// nothing until its alerts arrive, so loading it later moves nothing on screen.
+const IndicatorAlertsSection = lazy(() => import('./IndicatorAlertsSection'))
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
 /** The bell's feed (components/AlertBell.jsx keys it `[url, userId]`): a pull here refreshes it too. */
@@ -205,7 +208,9 @@ export default function AlertsCenter() {
         </section>
       )}
       {/* Lane AL (round 3, #3): the member's indicator alerts, below the price alerts (the phone sheet's model). */}
-      <IndicatorAlertsSection docked={docked} shownSym={shownId ? null : hubSym} onShow={openTicker} />
+      <Suspense fallback={null}>
+        <IndicatorAlertsSection docked={docked} shownSym={shownId ? null : hubSym} onShow={openTicker} />
+      </Suspense>
     </div>
     </PullToRefresh>
   )
