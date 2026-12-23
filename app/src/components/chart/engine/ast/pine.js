@@ -131,7 +131,7 @@ import {
   OBJECT_NAMESPACES, OUT_OF_SCOPE_NAMESPACES, SETTER_PROPS,
 } from './pineObjects.js'
 import {
-  INLINE_SUFFIX, definitionHeader, barInvariantNames, barInvariantParams, guardIsBarInvariant, SOME_BARS_WHY,
+  INLINE_SUFFIX, definitionHeader, barInvariantNames, barInvariantParams, guardIsBarInvariant, SOME_BARS_WHY, HOLDS_TO_THE_LAST_BAR,
   guardIsLastBarOnly, oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, isHistoryCallName,
   isTaCallName, setLegacyTaCall,
   readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, mutableRootGlobalsFor, chartSeriesFor,
@@ -8397,6 +8397,12 @@ export function bindTimeConstantTree(tree) {
  *  branch declared or reassigned, which C48 marks — EXCEPT the branch of an `if`
  *  used as an EXPRESSION (`ifArm`, `foldIfChain`): that branch's value is written
  *  right there, and runs only when the branch is taken (H2). */
+/** ⭐ ENGINE 139 — is this test true on every bar but, at most, the one still forming: `barstate.isconfirmed`, `barstate.ishistory`, alone or
+ *  joined by `and`? What it guards ran on every bar before the one it is read on, so its every-bar number is its own
+ *  (`liquidity-pools-rddt-1d-2026-09-28`: `barstate.isconfirmed ? ta.pivothigh(…) : na`). `objectFnInline.js::guardHoldsToTheLastBar` asks
+ *  it of a block. */
+const holdsToTheLastBar = (n) => !!n && ((n.type === 'name' && HOLDS_TO_THE_LAST_BAR.has(n.name))
+  || (n.type === 'binary' && n.op === 'and' && holdsToTheLastBar(n.left) && holdsToTheLastBar(n.right)))
 export function armHistoryCallOf(node, historyFns, depth = 0) {
   return armHistoryWalk(node, historyFns, depth, armMemoFor(historyFns))
 }
@@ -8441,14 +8447,16 @@ function armHistoryCallAt(node, historyFns, walk) {
     case 'call': {
       const name = typeof node.name === 'string' ? node.name : ''
       // ⭐ COND-TA (engine 58, G-b) — a Pine v1-v4 bare `sma(…)` is the same call (`isTaCallName`)
-      if (isTaCallName(name)) return { name, udf: false }
-      if (isHistoryCallName(name, historyFns)) return { name, udf: true }
+      // (`written`: the script's own words, not a call this reader made to hold a list's window)
+      const written = !(node.tok && node.tok.made)
+      if (isTaCallName(name)) return { name, udf: false, written }
+      if (isHistoryCallName(name, historyFns)) return { name, udf: true, written }
       if (name.startsWith('request.')) return null
       for (const a of argsOf(node)) { const c = walk(a); if (c) return c }
       return null
     }
     case 'method': {
-      if (historyFns && historyFns.has(node.name)) return { name: node.name, udf: true }
+      if (historyFns && historyFns.has(node.name)) return { name: node.name, udf: true, written: true }
       for (const a of [node.recv, ...argsOf(node)]) { const c = walk(a); if (c) return c }
       return null
     }
@@ -12192,7 +12200,8 @@ export class Resolver {
       this.env = w.env
       try { return this.resolve(parseWholeExpression(cond)) } finally { this.env = prev }
     }
-    const vw = (src, j) => [I('ta.valuewhen'), P('('), ...cond, P(','), P('('), ...src, P(')'), P(','), N(j), P(')')]
+    // (`made`: this reader's own call, holding the list on every bar; `armHistoryCallAt`)
+    const vw = (src, j) => [{ ...I('ta.valuewhen'), made: true }, P('('), ...cond, P(','), P('('), ...src, P(')'), P(','), N(j), P(')')]
     // ⛔ A BAR TWO SITES MAY BOTH ADD ON gains two elements, which this one-per-
     // bar series cannot carry: every read is ambiguous while such a bar is among
     // the last `cap` events (after that every slot is a single add again).
@@ -13464,6 +13473,7 @@ export class Resolver {
     const what = node.ifExpr ? 'that branch' : 'that arm'
     for (const [arm, negate] of [[node.yes, false], [node.no, true]]) {
       const call = armHistoryCallOf(arm, fns)
+      if (call && this.refuseCondCalls && (!call.written || (!negate && holdsToTheLastBar(node.test)))) continue
       if (call) runs.push({ negate, what, why: armRunsWhy(call, node.tok, null, !!node.ifExpr) })
     }
     // (a drawing is not gated at the bind: the bar-by-bar engine answers it — engine 139)
@@ -13481,6 +13491,7 @@ export class Resolver {
     const call = armHistoryCallOf(node.right, this.historyFnsOf ? this.historyFnsOf() : null)
     if (!call) return
     const why = armRunsWhy(call, node.tok, node.op)
+    if (this.refuseCondCalls && (!call.written || (mapped === '&&' && holdsToTheLastBar(node.left)))) return
     if (this.refuseCondCalls) throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${why}`, locate(node.tok))
     stampArmRuns(out, [{ negate: mapped === '||', what: 'that right side', logicRight: true, why }])
   }
@@ -25303,7 +25314,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // beside the node for `fitTextNest` (the node itself is unchanged).
       const decidedNow = condTree ? decidedTest(condTree) : null
       // (a text's own arm counts its runs, as a number's does: `stampTernaryArms`, engine 139)
-      const armCall = decidedNow === null && Number(makeResolver(scope).pineVersion) >= 4 ? armHistoryCall(node.yes) || armHistoryCall(node.no) : null
+      const armCall = decidedNow === null && Number(makeResolver(scope).pineVersion) >= 4 ? (holdsToTheLastBar(node.test) ? null : armHistoryCall(node.yes)) || armHistoryCall(node.no) : null
       if (armCall) {
         lastCanonRefusal = new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${armRunsWhy({ name: armCall.name, udf: false }, node.tok, null)}`, locate(node.tok))
         return null

@@ -46,7 +46,7 @@ import {
   MAX_INLINE_DEPTH, INLINE_SUFFIX, readFunctionDefs, objectCollections, drawingFunctions,
   historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, foldTextRuns, splitArgs, definitionHeader, callsAny,
   callsMethodAny, bodyEffects, methodHead, isBuiltinMethodName, splitCommaStatements,
-  barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, someBarsTokens, oneExecutionBody, callOwnedSeriesFor,
+  barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, guardHoldsToTheLastBar, someBarsTokens, oneExecutionBody, callOwnedSeriesFor,
   oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, getterScalars, stateScalarCandidates, isBareGetterAt, isGetterValueAt, literalInit, isMutator,
   collectionFamilies, familyOfCollection, ELEMENT_METHODS,
 } from './objectFnInline.js'
@@ -527,8 +527,8 @@ export function collectObjectOps(stmts, h) {
   const historyFns = new Set([...callHistoryFunctions(fnDefs, h, callOwned)].filter((n) => !drawing.has(n)))
   /** Top-level names fixed for the whole run — see `barInvariantNames`. */
   const invariantNames = barInvariantNames(stmts, h)
-  /** Do these conditions leave out some bars (engine 139, `someBarsTokens`)? */
-  const variesAbove = (conds) => conds.some((c) => !guardIsBarInvariant(c, invariantNames))
+  /** Do these conditions, each read as it stands or negated, leave out bars before the last (engine 139, `someBarsTokens`)? */
+  const variesAbove = (conds, negated = true) => conds.some((c) => !guardIsBarInvariant(c, invariantNames) && (negated || !guardHoldsToTheLastBar(c, invariantNames)))
   /** ⭐ C14 — names that hold a number read off a drawing (`getterScalars`). */
   const scalars = getterScalars(stmts, h)
   /** ⭐ (2026-12-08, census `pine:state`) — `var` numbers a drawing may read from the object
@@ -971,7 +971,7 @@ export function collectObjectOps(stmts, h) {
           && guards.some((g) => !g.negate && guardIsLastBarOnly(g.toks))) {
         t = oneExecutionTokens(t, h, { flagRest: true, historyFns, chart: chartSeries, fnDefs, callOwned }).toks
         noteOnceLines(st)
-      } else if ((inLoop || loopIds.length || variesAbove(guards.map((g) => g.toks))) && !definitionHeader(t, h)) {
+      } else if ((inLoop || loopIds.length || guards.some((g) => variesAbove([g.toks], !!g.negate))) && !definitionHeader(t, h)) {
         t = someBarsTokens(t, historyFns)
       }
       // ⭐ O1 (step 67) — a getter read through a local (`top = box.get_top(b)` …

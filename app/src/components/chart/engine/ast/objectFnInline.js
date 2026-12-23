@@ -1503,6 +1503,21 @@ export const ONE_EXECUTION_TA = Object.freeze({
   'ta.wma': Object.freeze({ helper: true, 2: 'len' }),
 })
 
+/** ⭐ ENGINE 139 — the states of a bar that hold on every bar but the one still forming. */
+export const HOLDS_TO_THE_LAST_BAR = new Set(['barstate.isconfirmed', 'barstate.ishistory'])
+/** …and is a guard one of them, joined by `and` with nothing but tests that never change (`names`)? */
+export function guardHoldsToTheLastBar(toks, names) {
+  const parts = [[]]
+  let depth = 0
+  for (const tk of toks || []) {
+    if (tk.kind === 'punct' && (tk.value === '(' || tk.value === '[')) depth += 1
+    if (tk.kind === 'punct' && (tk.value === ')' || tk.value === ']')) depth -= 1
+    if (depth === 0 && tk.kind === 'ident' && tk.value === 'and') parts.push([])
+    else parts[parts.length - 1].push(tk)
+  }
+  return parts.every((p) => (p.length === 1 && p[0].kind === 'ident' && HOLDS_TO_THE_LAST_BAR.has(p[0].value)) || guardIsBarInvariant(p, names))
+}
+
 /** ⭐ C42 — is this guard `barstate.islast`, alone or as a top-level `and`
  *  conjunct? ⛔ Fails closed: an `or`, a ternary, a `not`, or the word inside
  *  brackets is not proof (`not barstate.islast` runs on every bar but one). */
