@@ -8325,7 +8325,7 @@ export function historyReadMask(tree, bars, inputs, budget, scalars, opts) {
     seen.get(request).add(node)
     if (node.type === 'call' && node.name === 'barsAgo') reads.push({ node, nested, unbounded, request })
     const ownSymbol = node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
-    const within = ownSymbol ? (nested ? false : { node, unbounded }) : node.type === 'sym' ? false : request
+    const within = ownSymbol ? (nested ? false : node) : node.type === 'sym' ? false : request
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const open = unbounded || !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
@@ -8342,17 +8342,18 @@ export function historyReadMask(tree, bars, inputs, budget, scalars, opts) {
     // requested bars as anywhere, so nothing is withheld for it from the listing (CAPTURED: `hist-check-444`, NYSE:RDDT 1D, by day,
     // week and month). ⚰️ The whole line was withheld: the common spelling of a request that does not repaint drew nothing.
     // Off the listing, the bars whose furthest count stands before the first requested bar held are not known (C45), and are.
-    const furthest = nested && request && !unbounded ? provedHistoryCount(node.args[1]) : null
+    const furthest = nested && request ? provedHistoryCount(node.args[1]) : null
     if (furthest !== null && furthest < limit) {
       if (historyBeforeFirstKnown(fromListing) || furthest === 0) continue
+      if (unbounded) { mask.fill(1); return mask }   // a memory with no end, in the request or over it, starts among them
       const back = { type: 'offset', value: furthest, args: [{ type: 'series', name: 'close' }] }
-      const far = toColumn(interpretOnce({ ...request.node, args: [back] }, bars, inputs, budget, scalars,
+      const far = toColumn(interpretOnce({ ...request, args: [back] }, bars, inputs, budget, scalars,
         { ...(opts || {}), crossMemo: undefined, probeBase: undefined }), n)
-      const spread = Math.max(0, rootReach - maxLookback(request.node))
+      const spread = Math.max(0, rootReach - maxLookback(request))
       let last = -Infinity
       for (let i = 0; i < n; i++) {
-        if (!Number.isFinite(far[i])) last = request.unbounded && last !== -Infinity ? last : i
-        if (last !== -Infinity && (request.unbounded || i - last <= spread)) { mask[i] = 1; any = true }
+        if (!Number.isFinite(far[i])) last = i
+        if (last !== -Infinity && i - last <= spread) { mask[i] = 1; any = true }
       }
       continue
     }

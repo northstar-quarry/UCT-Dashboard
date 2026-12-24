@@ -6822,7 +6822,7 @@ def history_read_mask(tree: Any, bars: List[dict],
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
         node, nested, unbounded, request = stack.pop()
-        here = (id(node), id(request[0]) if request else request)
+        here = (id(node), id(request) if request else request)
         if not isinstance(node, dict) or here in seen:
             continue
         seen.add(here)
@@ -6831,7 +6831,7 @@ def history_read_mask(tree: Any, bars: List[dict],
         if is_call and name == "barsAgo":
             reads.append((node, nested, unbounded, request))
         if node.get("type") in ("tf", "tf_live", "tf_merge"):
-            within: Any = False if nested else (node, unbounded)
+            within: Any = False if nested else node
         else:
             within = False if node.get("type") == "sym" else request
         into = nested or node.get("type") in ("tf", "tf_live", "tf_merge", "sym")
@@ -6851,19 +6851,20 @@ def history_read_mask(tree: Any, bars: List[dict],
     for node, nested, unbounded, request in reads:
         limit = _window_literal(node, 2)
         # ENGINE 152 -- a count PROVED readable is read on the requested bars as anywhere (``interpret.js`` holds the note)
-        furthest = proved_history_count(node["args"][1]) if nested and request and not unbounded else None
+        furthest = proved_history_count(node["args"][1]) if nested and request else None
         if furthest is not None and furthest < limit:
             if from_listing or furthest == 0:
                 continue
-            asked, opened = request
+            if unbounded:  # a memory with no end, in the request or over it, starts among the bars not known
+                return [1] * n
             back_node = {"type": "offset", "value": furthest, "args": [{"type": "series", "name": "close"}]}
-            far = _interpret_column({**asked, "args": [back_node]}, bars, inputs, budget, scalars, opts)
-            spread = max(0, root_reach - max_lookback(asked))
+            far = _interpret_column({**request, "args": [back_node]}, bars, inputs, budget, scalars, opts)
+            spread = max(0, root_reach - max_lookback(request))
             last = -math.inf
             for i in range(n):
                 if far[i] is None or not math.isfinite(far[i]):
-                    last = last if (opened and last != -math.inf) else i
-                if last != -math.inf and (opened or i - last <= spread):
+                    last = i
+                if last != -math.inf and i - last <= spread:
                     mask[i] = 1
                     held = True
             continue
