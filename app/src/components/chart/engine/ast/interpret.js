@@ -6572,6 +6572,8 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
       [DAILY_READ_COLUMNS]: undefined,
       // the newest daily bar's state is the SUPPLY's (its payload), never the chart's
       newestBarIsForming: supply ? (supply.newestFinal === true ? false : null) : null,
+      // (the evening state is about the chart's own newest bar: no read of another bar set inherits it)
+      newestBarUnconfirmed: undefined,
       // the daily bars are not the series the chart's caller described (`astColumns.listingOptsFor`)
       historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
       lowerTf: undefined, prefixProbe: undefined, probeBase: undefined,
@@ -6675,7 +6677,7 @@ function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
   for (const { node, name } of reads) {
     const col = toColumn(interpret(node, days, inputs, budget, scalars, {
       ...opts, tf: DAILY_READ, monthDays: undefined, symbols: undefined, frames: undefined, [DAILY_READ_COLUMNS]: undefined,
-      newestBarIsForming: null, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      newestBarIsForming: null, newestBarUnconfirmed: undefined, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
       lowerTf: undefined, prefixProbe: undefined, probeBase: undefined, crossMemo: dayMemo, chartClockSink: new Map(),
       withheldBarsSink: undefined }), days.length)
     columns[name] = Float64Array.from(at, (j) => (j >= 0 ? col[j] : NaN))
@@ -8729,7 +8731,7 @@ function oncePerPass(what, node, bars, scalars, opts, make) {
   const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : null
   if (store === null || typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()
   const at = (map, key) => { if (!map.has(key)) map.set(key, new Map()); return map.get(key) }
-  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.varOriginAbsolute === true,
+  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.newestBarUnconfirmed === true, opts.varOriginAbsolute === true,
     opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse].join('|'))
   if (!kept.has(node)) kept.set(node, make())
   return kept.get(node)
@@ -11380,7 +11382,9 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // per bars array and answers each ask with its own copy. The memo is not kept here: this module is pure.
     const clockOf = opts && typeof opts.clockOf === 'function' ? opts.clockOf : computeClock
     const cols = clockOf(bars, opts ? opts.tf : undefined,
-      opts ? opts.newestBarIsForming : undefined)
+      opts ? opts.newestBarIsForming : undefined,
+      // (a closed D / W / M bar before its evening confirmation: `computeClock`'s `unconfirmed`)
+      opts && opts.newestBarUnconfirmed === true ? { unconfirmed: true } : undefined)
     for (const name of Object.keys(TABLE.clock || {})) {
       const col = cols[name]
       if (!col) {
@@ -11544,7 +11548,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
             { ...(opts || {}), crossMemo: scopedCrossMemo(`sym\u0001${ticker}`), probeBase: undefined,
               // the months of THIS symbol are its own days' (`interpretMonthsOnDays`), never the chart's
               ...(opts && opts.monthDays ? { monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } } : {}),
-              historyFromListing: undefined, withheldBarsSink: undefined }),
+              historyFromListing: undefined, newestBarUnconfirmed: undefined, withheldBarsSink: undefined }),
           series.length)
 
         // ⭐ ALIGNED ON THE BAR'S OWN `t`, EXACT MATCH, NEVER FORWARD-FILLED.
@@ -11628,7 +11632,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // clock or `tf` reads the right base.
         const child = toColumn(
           interpret(n.args[0], htf, inputs, budget, scalars,
-            { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`tf\u0001${code}`), probeBase: undefined, withheldBarsSink: undefined }),
+            { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`tf\u0001${code}`), probeBase: undefined,
+              newestBarUnconfirmed: undefined, withheldBarsSink: undefined }),
           htf.length)
         // \u26d4\u26d4 THE LAST *CLOSED* BAR, AND THIS LINE IS THE REPAINT STORY. A base bar
         // in bucket `b` reads bucket `b - 1`. Reading `b` would hand a Monday its own
@@ -11704,7 +11709,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const child = toColumn(
           interpret(n.args[0], sup.bars, inputs, budget, scalars,
             { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`ltf\u0001${code}`), probeBase: undefined,
-              historyFromListing: undefined, newestBarIsForming: null, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
+              historyFromListing: undefined, newestBarIsForming: null, newestBarUnconfirmed: undefined, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
           sup.bars.length)
         const groups = sup.groups(bars, maxLookback(n.args[0]))
         const out = nan(length)

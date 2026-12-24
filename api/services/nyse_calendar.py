@@ -113,10 +113,10 @@ NYSE_CALENDAR_FROM_YYYYMMDD: int = _yyyymmdd(_calendar().coverage_start)
 #: close + the same four hours). NEITHER IS OBSERVED. The half-day figure is a
 #: guess about a guess and is the first thing to check on the next early-close day.
 #:
-#: ⛔⛔ NOTHING MEMBER-FACING READS THESE YET. They exist so ``vendor`` mode can be
-#: BUILT and replayed against the timeline; the shipped derivation is unchanged and
-#: the flag defaults to ``calendar``. A reader who finds these and assumes the
-#: product follows them is reading a switch that is off.
+#: ⭐ READ BY A MEMBER'S CHART since 2026-12-23: ``/api/bars`` sends
+#: ``newest_bar_unconfirmed`` from the close until this hour
+#: (``routers/bars._augment_with_bar_close_state``), and the chart's bar states
+#: follow it. ``vendor`` mode, which also reads it, is still switched off.
 EXTENDED_CLOSE_HOUR = 20
 
 #: The same hypothesis on an early-close day. See above: a guess about a guess.

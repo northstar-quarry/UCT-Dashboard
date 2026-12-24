@@ -2656,7 +2656,7 @@ function closedBarsOf(bars) {
   return prefix
 }
 function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
-  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false })
+  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false, newestBarUnconfirmed: undefined })
   // an off-thread run in flight answers `{}` (nothing at all): left as it is, the chart repaints when it lands
   if (!cols || typeof cols !== 'object' || Object.getOwnPropertyNames(cols).length === 0) return cols
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
@@ -2982,6 +2982,7 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
       tf: ctx && ctx.tf,
       symbol: ctx && ctx.symbol,
       newestBarIsForming: ctx && ctx.newestBarIsForming,
+      newestBarUnconfirmed: !!ctx && ctx.newestBarUnconfirmed === true,
       fromListing: historyFromListingFor(def, ctx),
       atDefaults: runtimeColoursAtDefaults(def, inputs),
     })
