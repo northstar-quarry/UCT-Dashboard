@@ -24,8 +24,8 @@
    "id": "TC-3",
    "mutant": "a blank cell is judged on the short run",
    "file": "api/services/door_self_verify.py",
-   "from": "\"state-stuck\", \"cell-empty\", \"pane-empty\")",
-   "to": "\"state-stuck\", \"pane-empty\")",
+   "from": "\"state-stuck\", \"cell-empty\", \"pane-empty\", FAMILY_NONE)",
+   "to": "\"state-stuck\", \"pane-empty\", FAMILY_NONE)",
    "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_WARM_UP\"",
    "expectRed": "test_A_WARM_UP"
   },
