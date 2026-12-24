@@ -305,7 +305,13 @@ describe('the front end\'s reads of the bars', () => {
     const KNOWN = [
       'const bars = opts.bars || []',
       '? opts.columnInterpret(folded, bars, inputs, columnOpts)',
-      ': interpret(folded, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
+      // (engine 147: a total from the listing is held from a drawing only on a chart that has bars and starts later)
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
+      // engine 148: does the chart show extended hours (`bind.js::showsExtendedHours`), one of the binding's constants: a kept build compares
+      // it (`readsHold`) and a session is keyed by it (`|xh`)
+      'bars: opts.bars,',
+      'const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : bindConstsFor({ tf: lanePeriod, inputs, symbol: opts.symbol, bars: opts.bars })',
+      ': interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',
       "if (typeof value === 'number') arr = new Float64Array(bars.length).fill(value)",
@@ -316,6 +322,8 @@ describe('the front end\'s reads of the bars', () => {
       // class and every build option but the bars and the symbol, `historyFromListing` with them, are in `buildMemoKey`; a
       // session is keyed by the listing fact too (`runKey`) and `columnsOver` refuses a build of another class
       'const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0',
+      // engine 147: the same two facts, for totals that count from the listing in a drawing
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       'if (!(Array.isArray(bars) && bars.length > MAX_BARS_BACK_CEILING)) return false',
       // engine 83/84: "are there bars at all" (the count's class: `none`), with the symbol's timezone read through
       // `bindConsts` (reported, so the memo checks it); sessionReuseIdentity.test.js lists the same line

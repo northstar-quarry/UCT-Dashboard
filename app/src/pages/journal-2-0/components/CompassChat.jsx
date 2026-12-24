@@ -346,9 +346,9 @@ export default function CompassChat({ accountId, fill = false }) {
             border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
           }}
         />
-        <div style={{ display: 'flex', justifyContent: 'space-between',
-                       alignItems: 'center', marginTop: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className={fill ? styles.boardTools : undefined} style={{ display: 'flex', justifyContent: 'space-between',
+                       alignItems: fill ? 'flex-end' : 'center', gap: fill ? 8 : undefined, marginTop: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...(fill ? { flexWrap: 'wrap', flex: 1, minWidth: 0 } : null) }}>
             <VoiceInputButton
               onTranscript={(text) => {
                 if (autoSubmitVoice) {

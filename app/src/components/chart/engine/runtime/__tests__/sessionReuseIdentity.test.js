@@ -222,13 +222,19 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
     const KNOWN = [
       'const bars = opts.bars || []',
       '? opts.columnInterpret(folded, bars, inputs, columnOpts)',
-      ': interpret(folded, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
+      // engine 148: does the chart show extended hours (`bind.js::showsExtendedHours`), one of the binding's constants: a kept build compares
+      // it (`readsHold`) and a session is keyed by it (`|xh`)
+      'bars: opts.bars,',
+      'const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : bindConstsFor({ tf: lanePeriod, inputs, symbol: opts.symbol, bars: opts.bars })',
+      ': interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',
       "if (typeof value === 'number') arr = new Float64Array(bars.length).fill(value)",
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // (engine 147: the door's own check again: a total from the listing is held from a drawing only on a chart that has bars and starts later)
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       // ⭐ engine 144: "are there bars at all" again (the class `none`): the door's own check has no listing to ask of
       'const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0',
       'if (!(Array.isArray(bars) && bars.length > MAX_BARS_BACK_CEILING)) return false',

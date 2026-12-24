@@ -75,6 +75,7 @@ def tk(store, monkeypatch):
         return [b for b in t[tf] if lo <= b["t"] < hi and b["t"] not in v.get("hole", ())]
     monkeypatch.setattr(sa, "_daily", daily)
     monkeypatch.setattr(sa, "_minutes", minutes)
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {})      # (its own tests below give it one)
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R)])
     return t, v
 
@@ -361,6 +362,33 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert not res["refused"] and res["rows"]["60"] and res["rows"]["D"]
     want = {b["t"]: b["c"] for b in t["60"]}
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
+
+
+def halted(t, days):
+    """No trade in the last `days` days before the split: neither the vendor nor the store has a bar there."""
+    lo = EX - timedelta(days=days)
+    for tf in ALL:
+        a, b = (key(lo), key(EX)) if tf in "DWM" else (start_of(lo), start_of(EX))
+        t[tf] = [x for x in t[tf] if not a <= x["t"] < b]
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>=? AND ts<?", (tf, a, b))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf IN ('W', 'M')")
+    bs._conn().commit()
+    iso = [{**x, "t": sa._iso(x["t"])} for x in t["D"]]           # the weeks and months of what did trade
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**x, "t": int(x["t"].replace("-", ""))} for x in f(iso, "SMU")]
+        bs.put_bars("SMU", tf, t[tf])
+
+
+@pytest.mark.parametrize("today", [EX, DAYS[-1]])                # its first days (`require_applied`), and after them
+def test_a_company_halted_for_two_weeks_before_its_split_is_repaired(tk, today):
+    """AZTR, DDC and ITP, 2026-12-23: 13 and 14 days without a trade, and the check looked back 12."""
+    t, _v = tk
+    halted(t, 20)
+    spoil(t, "D")
+    spoil(t, "5")
+    res = check(today=today)
+    assert res["refused"] == {}, res
+    assert right(t, "D") == [] and right(t, "5") == []
 
 
 def closes(v, monkeypatch, over):
@@ -805,6 +833,87 @@ def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch,
         return
     assert not res["refused"] and right(t, "D") == [] and right(t, "60") == []
     assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
+
+
+SECOND = sa._second_source                                         # (the fixture stubs it)
+
+
+def crashed(t, monkeypatch, at=20, held_from=30, by=4.0):
+    """The price fell to a quarter on DAYS[at]; the vendor holds DAYS[held_from] on; every timeframe is on the old scale."""
+    for tf in ALL:
+        cut = key(DAYS[at]) if tf in "DWM" else start_of(DAYS[at])
+        t[tf] = [{**b, **{k: b[k] * by for k in "ohlc"}} if b["t"] < cut else b for b in t[tf]]
+    iso = [{**b, "t": sa._iso(b["t"])} for b in t["D"]]
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**b, "t": int(b["t"].replace("-", ""))} for b in f(iso, "SMU")]
+    for tf in ("D", "W", "M"):
+        spoil(t, tf)
+    for tf in ("1", "5", "15", "30", "60"):
+        bs.put_bars("SMU", tf, t[tf])
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+
+
+def test_a_violent_day_older_than_the_vendor_is_not_taken_for_the_split(tk, monkeypatch):
+    """OPNW, ZNB, CYPH, GMHS, OLB, 2026-12-21..23: `older` stops at the crash and leaves every day before it on the old
+    scale. The second source holds those days: they are judged by it."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    asked = []
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: asked.append((sym, before)) or {
+        b["t"]: b["c"] for b in t["D"] if b["t"] < before})
+    res = check()
+    assert res["refused"] == {} and [right(t, tf) for tf in ("D", "W")] == [[], []]
+    assert asked == [("SMU", key(DAYS[29]) + 1)]
+    assert "45 proven 0 inferred" in res["facts"]["D"]
+    assert check()["rows"] == {}
+
+
+def test_and_without_one_it_is_what_it_was(tk, monkeypatch):
+    """The control of the one above: the same store with no second source is left half right."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    check()
+    wrong = right(t, "D")
+    assert wrong and max(wrong) < key(DAYS[20])
+
+
+@pytest.mark.parametrize("theirs", [
+    lambda t: {b["t"]: 77.0 + i % 9 * 11 for i, b in enumerate(t["D"])},             # another company's prices
+    lambda t: {t["D"][0]["t"]: t["D"][0]["c"]},                                      # a single day of it
+])
+def test_a_second_source_that_proves_nothing_is_not_followed(tk, monkeypatch, theirs):
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {k: c for k, c in theirs(t).items() if k < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "15 proven 30 inferred" in res["facts"]["D"]
+
+
+def test_what_the_second_source_is(monkeypatch):
+    bar = lambda d, c: {"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1}      # noqa: E731
+    full = [bs.AddOnlyBar(bar("2026-09-01", 9.0)), bar("2026-09-02", 5.0), bar("2026-09-03", 6.0), bar("2026-09-04", 7.0)]
+    monkeypatch.setattr(sa, "_take", lambda: None)
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda sym, n, deep=False: full if deep else [])
+    assert SECOND("SMU", 20260904) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer")))
+    assert SECOND("SMU", 20260904) == {}
+
+
+def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):
+    """BTLN: the second source proves its whole days, and `older` takes the ones before from there."""
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {
+        b["t"]: b["c"] for b in t["D"] if key(DAYS[10]) <= b["t"] < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "35 proven 10 inferred" in res["facts"]["D"]
 
 
 # ---- what it would change must be proven -------------------------------------------------------------------------
@@ -1531,3 +1640,90 @@ def test_a_weekly_or_monthly_step_is_taken_only_under_the_wide_move_rule():
     assert sa.older(rows6, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [r_] * 3   # 1-for-6: wide
     mixed = [rows6[0], (rows6[1][0], 1, 12.2), rows6[2]]                                 # a month that fits neither...
     assert sa.older(mixed, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [1.0, 1.0, r_]   # ...ends it
+
+
+# ---- a bar on two scales inside (2026-12-23) ---------------------------------------------------------------------
+
+def mix(b, *ks, f=R):
+    """`b` with only `ks` on the old scale, as a bar made of smaller ones while some were converted."""
+    b = {**b, **{k: round(b[k] * f, 4) for k in ks}}
+    return {**b, "h": max(b[k] for k in "ohlc"), "l": min(b[k] for k in "ohlc")}
+
+
+def store_mixed(t, tf, at, *ks):
+    bs.put_bars("SMU", tf, [mix(t[tf][i], *ks) for i in at])
+
+
+def apart(t, tf):
+    """The bars whose stored prices are not the vendor's, to the store's own grain."""
+    got = {int(r[0]): r[1:5] for r in _rows("SMU", tf)}
+    return [b["t"] for b in t[tf] if any(abs(float(p) / b[k] - 1.0) > 1e-3 for p, k in zip(got[b["t"]], "ohlc"))]
+
+
+@pytest.mark.parametrize("tf,ks", [("60", "ol"), ("30", "l"), ("15", "o"), ("5", "ol")])
+def test_a_bar_on_two_scales_is_replaced_by_the_vendors(tk, tf, ks):
+    t, _v = tk
+    store_mixed(t, tf, [3, 4, 90], *ks)
+    assert len(apart(t, tf)) == 3
+    res = check()
+    assert res["rows"] == {tf: 3} and "two scales" in res["facts"][tf]
+    assert apart(t, tf) == []
+    assert check()["rows"] == {}                                     # and it is found right from then on
+
+
+def test_a_bar_moved_whole_by_its_close_ends_right(tk):
+    """The night's order: the rescale puts the closes right, then the bar that was mixed inside is replaced."""
+    t, _v = tk
+    spoil(t, "60")
+    bs.put_bars("SMU", "60", [{**mix(t["60"][5], "h", "l", "c"), "o": t["60"][5]["o"], "h": t["60"][5]["o"]}])
+    res = check()
+    assert apart(t, "60") == [] and "two scales" in res["facts"]["60"]
+
+
+def test_undo_puts_a_mixed_bar_back(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3, 90], "o", "l")
+    was = _rows("SMU", "60")
+    check()
+    assert _rows("SMU", "60") != was
+    out = sa.undo(["SMU"])
+    assert _rows("SMU", "60") == was and out["restored"] == 2
+
+
+def test_a_dry_check_counts_them_and_writes_nothing(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3], "o", "l")
+    was = _rows("SMU", "60")
+    assert check(write=False)["rows"] == {"60": 1} and _rows("SMU", "60") == was
+
+
+@pytest.mark.parametrize("why", ["the vendor has the spike too", "another close", "the vendor has no bar", "refused",
+                                 "not a split's size"])
+def test_a_bar_that_is_not_proven_mixed_stays(tk, why, monkeypatch):
+    t, v = tk
+    i = 3
+    if why == "not a split's size":
+        bs.put_bars("SMU", "5", [mix(t["5"][i], "l", f=0.5)])
+    else:
+        store_mixed(t, "5", [i], "l")
+    if why == "the vendor has the spike too":
+        t["5"][i] = mix(t["5"][i], "l")
+    elif why == "another close":
+        t["5"][i] = {**t["5"][i], "c": t["5"][i]["c"] * 1.03}
+    elif why == "the vendor has no bar":
+        v["hole"] = (t["5"][i]["t"],)
+    was = _rows("SMU", "5")
+    if why == "refused":
+        monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": {"5": "x"}, "facts": {}, "split": []})
+        monkeypatch.setattr(sa, "alone", lambda: "on")
+    assert check()["rows"] == {} and _rows("SMU", "5") == was
+
+
+@pytest.mark.parametrize("refused,how,done", [({"60": "x"}, "on", True), ({"60": "x"}, "off", False), ({"D": "x"}, "on", False),
+                                              ({"write": "x"}, "on", False), ({}, "off", True)])
+def test_it_keeps_to_the_checks_own_rule_about_a_refused_ticker(tk, monkeypatch, refused, how, done):
+    t, _v = tk
+    store_mixed(t, "5", [3], "l")
+    monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": dict(refused), "facts": {}, "split": []})
+    monkeypatch.setattr(sa, "alone", lambda: how)
+    assert check()["rows"] == ({"5": 1} if done else {})

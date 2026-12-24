@@ -257,3 +257,41 @@ describe('the list of boards', () => {
     expect(t.boards.at(-1).changed).toBe(true)
   })
 })
+
+describe('boards handed in whole (UCT Agent)', () => {
+  const two = () => ({ boardId: 'b-1', settings: { theme: { id: 'x', name: 'X' } }, boards: [
+    { id: 'b-1', name: 'One', preset: null, changed: false, widgets: [one({ opts: { spec: { filters: [1] } } }), one({ id: 'w-2', type: 'chart', x: 7, w: 17, opts: { tf: 'D' } })] },
+    { id: 'b-2', name: 'Two', preset: null, changed: false, widgets: [] }] })
+  const take = (state, change) => m.takeBoards(state, { moved: {}, ...change }, TYPES, 5)
+  it('a board is put in place of the one it was, the rest and the settings stay, and what a widget wrote since is kept', () => {
+    const state = two(), planned = { ...state.boards[0], name: 'New', widgets: [{ ...state.boards[0].widgets[0], w: 10 }] }
+    const since = m.setWidget(state, 'w-1', { opts: { spec: { filters: [2] } } }, TYPES)
+    const next = take(since, { open: 'b-1', set: { 'b-1': planned } })
+    expect(next.boards[0]).toMatchObject({ name: 'New', widgets: [{ id: 'w-1', w: 10, opts: { spec: { filters: [2] } } }] })
+    expect(next.boards[1]).toBe(since.boards[1])
+    expect(next.settings).toBe(since.settings)
+  })
+  it('a widget that went into tabs brings what it wrote since, and out of them again', () => {
+    const state = two(), host = state.boards[0].widgets[1]
+    const tabbed = { ...state.boards[0], widgets: [{ ...host, activeWtab: 1, wtabs: [{ id: 't-1', type: RESULTS, color: 'A', opts: { spec: { filters: [1] } } }] }] }
+    const since = m.setWidget(state, 'w-1', { opts: { spec: { filters: [2] } } }, TYPES)
+    const inTabs = take(since, { open: 'b-1', set: { 'b-1': tabbed }, moved: { 'w-2:t-1': 'w-1' } })
+    expect(inTabs.boards[0].widgets[0]).toMatchObject({ id: 'w-2', opts: { tf: 'D' }, wtabs: [{ id: 't-1', opts: { spec: { filters: [2] } } }] })
+    const back = take(inTabs, { open: 'b-1', set: { 'b-1': state.boards[0] }, moved: { 'w-1': 'w-2:t-1' } })
+    expect(back.boards[0].widgets.map(w => [w.id, w.opts])).toEqual([['w-1', { spec: { filters: [2] } }], ['w-2', { tf: 'D' }]])
+  })
+  it('a new one is added at the end and opened; null takes one away, to be had back from the menu', () => {
+    const made = { id: 'b-3', name: 'Three', preset: null, changed: true, widgets: [one()] }
+    const next = take(two(), { open: 'b-3', set: { 'b-3': made } })
+    expect([next.boardId, next.boards.map(b => b.id)]).toEqual(['b-3', ['b-1', 'b-2', 'b-3']])
+    const gone = take(next, { open: 'b-1', set: { 'b-3': null } })
+    expect([gone.boardId, gone.boards.map(b => b.id)]).toEqual(['b-1', ['b-1', 'b-2']])
+    expect(m.deletedBoards(gone).map(d => [d.at, d.board.id])).toEqual([[5, 'b-3']])
+  })
+  it('never more boards than fit, and never two widgets of one id', () => {
+    const full = { boardId: 'b-1', settings: {}, boards: Array.from({ length: m.MAX_BOARDS }, (_, i) => ({ id: `b-${i + 1}`, name: `${i}`, preset: null, changed: false, widgets: [] })) }
+    expect(take(full, { open: 'b-new', set: { 'b-new': { id: 'b-new', name: 'More', widgets: [] } } })).toBe(full)
+    const odd = take(two(), { open: 'b-1', set: { 'b-1': { id: 'b-1', name: 'One', widgets: [one(), one({ x: 7 })] } } })
+    expect(odd.boards[0].widgets.map(w => w.id)).toEqual(['w-1'])
+  })
+})

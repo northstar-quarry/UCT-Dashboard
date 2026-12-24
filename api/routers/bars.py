@@ -1807,6 +1807,12 @@ def _augment_with_bar_close_state(response, tf: str):
     a clock that knew about serialisation would be a second authority over what a
     bar's instant means.
 
+    ⭐ ``newest_bar_unconfirmed: true`` is sent beside it while a closed D / W / M bar
+    waits for its evening confirmation (``confirmation_instant``: 20:00 ET, 17:00 on an
+    early-close day). TradingView reads ``barstate.isconfirmed`` = false on such a bar.
+    Absent otherwise, so every other answer is unchanged. A breadth symbol or a market
+    indicator has no evening session and never sends it.
+
     Returns the response unchanged on ANY problem. A chart serve must never fail
     because a decorative field could not be computed.
     """
@@ -1851,11 +1857,23 @@ def _augment_with_bar_close_state(response, tf: str):
         # ⚠️ `bar_close_state` reads ONLY `bars[-1]["t"]`, so a one-element list
         # carrying the instant is the whole input — not a reconstruction of the
         # series, which would invite the two to drift.
-        state = bar_close_state([{"t": newest}], tf, _time.time(),
+        now = _time.time()
+        state = bar_close_state([{"t": newest}], tf, now,
                                 NYSE_HOLIDAYS_YYYYMMDD, NYSE_EARLY_CLOSES_YYYYMMDD)
     except Exception:
         return response
     payload["newest_bar_is_forming"] = state
+    payload.pop("newest_bar_unconfirmed", None)       # about this moment, never carried over
+    if state is False and tf in ("D", "W", "M"):
+        try:
+            from api.services.indicator_compute import confirmation_instant
+            at = confirmation_instant([{"t": newest}], tf, NYSE_HOLIDAYS_YYYYMMDD, NYSE_EARLY_CLOSES_YYYYMMDD)
+            name = str(payload.get("ticker") or "")
+            if (at is not None and now < at
+                    and not (_is_breadth_symbol(name) or _is_market_indicator(name))):
+                payload["newest_bar_unconfirmed"] = True
+        except Exception:
+            pass
     return PayloadResponse(content=payload,
                         status_code=getattr(response, "status_code", 200))
 

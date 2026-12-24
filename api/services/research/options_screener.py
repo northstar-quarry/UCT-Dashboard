@@ -74,7 +74,9 @@ DATA_BASIS = "end-of-day snapshot"
 SOURCE = ("UCT options log (Massive /v3/snapshot?type=options, recorded once a trading "
           "day after the close)")
 SCREEN_RULE = ("A contract is in the screen file when it has an ask, open interest or "
-               "volume; contracts with none of the three are left out at build time.")
+               "volume; contracts with none of the three are left out at build time. Adjusted "
+               "contracts (they deliver something other than 100 shares, after a split, merger or "
+               "spin-off) and yes/no contracts are not screened.")
 VOLUME_METHOD = ("Unusual volume = the underlying's total option volume this session "
                  "divided by the mean of its own prior logged sessions (up to 90). "
                  f"Ranked only with at least {VOLUME_MIN_SESSIONS} prior sessions.")
@@ -718,8 +720,15 @@ def normalize_query(raw: dict) -> dict:
     return q
 
 
+#: An ordinary contract on 100 shares of the stock: the OCC root (what is left of `O:` + root + the 15 characters of date, type and
+#: strike) carries no digit. A digit marks an ADJUSTED contract (FDX1: it delivers other shares after a split, merger or
+#: spin-off, so its premium against today's price is not a yield; FDX, PANW and FITB led the covered calls at 300% to 5,000%
+#: a year on 2026-12-23) or a yes/no one (B1SLA). `polygon_options.is_standard_contract` is the same rule in Python.
+STANDARD_SQL = "substr({c}contract, 3, length({c}contract) - 17) NOT GLOB '*[0-9]*'"
+
+
 def _where(q: dict) -> tuple:
-    scope, scope_args = [], []
+    scope, scope_args = [STANDARD_SQL.format(c="")], []
     if q.get("underlyings"):
         scope.append(f"underlying IN ({','.join('?' * len(q['underlyings']))})")
         scope_args += q["underlyings"]

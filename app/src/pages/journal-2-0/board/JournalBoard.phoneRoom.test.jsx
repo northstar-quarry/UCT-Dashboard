@@ -1,7 +1,7 @@
 // A phone's column of cards: a card holds the room it took last time from the first paint, and the open book's card
 // starts at the least it ever takes, so the cards under it are not pushed down when the numbers arrive (2026-12-23).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('react-grid-layout', () => ({ default: ({ children }) => <div>{children}</div>, WidthProvider: C => C }))
@@ -34,6 +34,19 @@ describe('a phone column', () => {
     draw()
     expect(rooms()[at('open-book')]).toBe('900px')
     expect(rooms()[at('recent-trades')]).toBe('854px')
+  })
+  it('small figure tiles stand two to a row, their settings in the menu; an odd one keeps the whole row', () => {
+    const over = boardFromPreset(PRESETS.find(p => p.id === 'overview'), 'b-3', TYPES)
+    const halves = () => [...document.querySelectorAll('[data-half]')].map(e => e.querySelector('[data-widget]').getAttribute('data-widget'))
+    const { unmount } = draw(over)
+    expect(halves()).toHaveLength(4)
+    expect(document.querySelectorAll('[data-half] [data-slim]')).toHaveLength(4)
+    fireEvent.click(document.querySelector('[data-half] [aria-label^="More for"]'))
+    expect(screen.getByText('Widget settings')).toBeTruthy()        // the gear is not drawn there: the menu has it
+    const first = halves()[0]
+    unmount()
+    draw({ ...over, widgets: over.widgets.filter(w => w.type !== first) })
+    expect(halves()).toHaveLength(2)
   })
   it('a card that shows another of its tabs takes that tab\'s room, not the open book\'s', () => {
     const trades = boardFromPreset(PRESETS.find(p => p.id === 'trades'), 'b-2', TYPES)

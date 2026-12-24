@@ -195,8 +195,8 @@
    "id": "SG22",
    "mutant": "off the listing the `na` is held too",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "!atObjectDoor && (columnInterpretOpts.historyFromListing === true ||",
-   "to": "!atObjectDoor && (true ||",
+   "from": "const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true ||",
+   "to": "const canHold = !atObjectDoor && (true ||",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
    "expectRed": "off the listing"
   },

@@ -17,6 +17,7 @@ import useMobileSWR from '../../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../../hooks/usePreferences'
 import styles from './MetricsDashboard.module.css'
 import Input from '../../../../components/ui/Input'
+import { dateWord } from '../../../../lib/journal-2-0'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => {
@@ -204,8 +205,8 @@ function CardBody({ metricKey, p }) {
           <Stat label="Best-day share" value={pct(p.largestDayShare)}
                 title="Share of winning-day profit from your single best day" />
           <Stat label="Top-3-day share" value={pct(p.top3DayShare)} />
-          <Stat isPrivate label="Best day" value={p.bestDay ? `${usd(p.bestDay.pnl)} (${p.bestDay.date})` : '—'} />
-          <Stat isPrivate label="Worst day" value={p.worstDay ? `${usd(p.worstDay.pnl)} (${p.worstDay.date})` : '—'} neg />
+          <Stat isPrivate label="Best day" value={p.bestDay ? <>{usd(p.bestDay.pnl)}<span className={styles.statDay}>{dateWord(p.bestDay.date)}</span></> : '—'} />
+          <Stat isPrivate label="Worst day" value={p.worstDay ? <>{usd(p.worstDay.pnl)}<span className={styles.statDay}>{dateWord(p.worstDay.date)}</span></> : '—'} neg />
         </div>
       )
     case 'risk_ratios':

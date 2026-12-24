@@ -204,7 +204,7 @@ function Histogram({ about, a, field, size }) {
           onFocus={() => setOver(i)} onBlur={() => setOver(null)} onPointerEnter={e => { setOver(i); if (e.buttons === 1 && from.current != null && there(from.current)) setDrag([from.current, i]) }}
           onPointerDown={e => { if (e.pointerType !== 'touch' && !e.shiftKey) from.current = i }} onClick={e => press(i, e.shiftKey)} />
       ))}
-      {over != null && !drag && <Tip x={middleOf(over)} y={Math.max(0, up(bins[over][2]) - 14)} width={width}><b>{stocks(bins[over][2])}</b><span>{say(over)}</span><span>{formatPercent(100 * bins[over][2] / (a.n - a.blank), { decimals: 0 })} of the list</span></Tip>}
+      {over != null && !drag && <Tip x={middleOf(over)} y={up(bins[over][2]) - 14} width={width}><b>{stocks(bins[over][2])}</b><span>{say(over)}</span><span>{formatPercent(100 * bins[over][2] / (a.n - a.blank), { decimals: 0 })} of the list</span></Tip>}
     </div>
   )
 }
@@ -284,7 +284,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
         {mine && <>{dot(mine, { className: css.mineDot })}{!names.some(n => dots[n.i] === mine) && <text className={css.dotName} x={Math.min(mine.x + mine.r + 4, width - 4 - wideOf(mine.t, 11 * size.text))} y={mine.y + 4}>{mine.t}</text>}</>}
         {rect && <rect className={css.brush} x={Math.min(rect[0], rect[2])} y={Math.min(rect[1], rect[3])} width={Math.abs(rect[2] - rect[0])} height={Math.abs(rect[3] - rect[1])} />}
       </svg>
-      {seen && <Tip x={seen.x} y={Math.min(Math.max(0, seen.y - 24), height - 80)} width={width}><b>{seen.t}</b>{say(seen).map(([l, v]) => <span key={l}>{l} <em>{v}</em></span>)}</Tip>}
+      {seen && <Tip x={seen.x} y={seen.y - 24} width={width}><b>{seen.t}</b>{say(seen).map(([l, v]) => <span key={l}>{l} <em>{v}</em></span>)}</Tip>}
       <span className="sr-only" role="status">{seen ? `${seen.t}, ${say(seen).map(p => p.join(' ')).join(', ')}` : ''}</span>
     </div>
   )

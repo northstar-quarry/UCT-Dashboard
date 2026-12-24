@@ -50,3 +50,18 @@ it('CONTROL: a word that is too faint is named', () => {
   expect(failing('tile.css', `.tile { color: var(--scr-faint); background: ${tileColor('--scr-text', 1)}; }`)).toHaveLength(1)
   expect(read('../charts/density/WidgetSettingsWindow.module.css')).toMatch(/--menu-text: #ededed !important/)
 })
+
+it('a five-letter symbol fits whole in a one-line list at every width, beside the widest Windows scrollbar', () => {
+  const css = read('focus/board/Board.module.css')
+  const wide = c => Number(new RegExp(`^\\.${c} \\{[^}]*?width: (?:calc\\()?(\\d+)px`, 'm').exec(css)[1])
+  const cells = ['cRadar', 'cPlace', 'cRs', 'cChg', 'cPrice']
+  const [gap, right, left] = /^\.row \{[^}]*gap: (\d+)px;[^}]*padding: 0 (\d+)px 0 (\d+)px/m.exec(css).slice(1).map(Number)
+  const rules = [...css.matchAll(/@container screener-results \(max-width: (\d+)px\) \{((?:[^{}]*\{[^}]*\})*)/g)].map(m => [Number(m[1]), m[2].match(/[^{}]*\{[^}]*display: none[^}]*\}/g)?.join('') || ''])
+  const room = w => {
+    const shown = cells.filter(c => !rules.some(([max, body]) => w <= max && body.includes(`.rLine .${c}`)))
+    return w - 17 - left - right - shown.reduce((n, c) => n + wide(c) + gap, 0)
+  }
+  const widths = Array.from({ length: 180 }, (_, i) => 221 + i)
+  expect(widths.filter(w => room(w) < 48)).toEqual([])
+  expect(room(400)).toBeGreaterThan(room(311)) // it is measuring the sheet, not a constant
+})

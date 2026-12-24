@@ -1013,8 +1013,12 @@ function _formingOf(p, state) {
   const last = rows && rows.length ? rows[rows.length - 1] : null
   const t = last && typeof last === 'object' ? normT(last.t ?? last.time, state.tf) : NaN
   if (typeof f !== 'boolean' || !finite(t)) return state.newestForming ?? null
+  // A closed D / W / M bar before its evening confirmation (`newest_bar_unconfirmed`): kept with the same bar, and only
+  // where the answer says so, so every other record keeps its shape.
+  const u = f === false && p.newest_bar_unconfirmed === true
   const held = state.newestForming
-  return held && held.t === t && held.forming === f ? held : Object.freeze({ t, forming: f })
+  return held && held.t === t && held.forming === f && (held.unconfirmed === true) === u ? held
+    : Object.freeze(u ? { t, forming: f, unconfirmed: true } : { t, forming: f })
 }
 
 /** Does answer `p` name ANOTHER row series than `state` holds: another cache_key or adj_basis (`ckChanged`, `ckWhy`),

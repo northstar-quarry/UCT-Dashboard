@@ -26,8 +26,8 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, messageDateText } from '../pineTextFormat.js'
-import { timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, PICKED_TFS, pickedTfAt } from './clockFns.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText } from '../pineTextFormat.js'
+import { canonicalZone, sessionInstantFrom, timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, PICKED_TFS, pickedTfAt } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
@@ -330,8 +330,14 @@ export const RUN_TEXT_FNS = Object.freeze({
     returns: 'string',
     fn: (v, f, tick) => {
       if (typeof v === 'string') return enumTitleOf(v)
+      // ⭐ ENGINE 148 (`hist-check-306`) — a list of numbers takes the pattern in each place, as one written there does
+      if (v !== null && typeof v === 'object') {
+        if (isMatrix(v) || !f || !isPlainNumberPattern(f)) throw new PineRuntimeError('`str.tostring` of a list or a record with a format chosen while running: TradingView was not asked what that prints')
+        return listText(v, f, 0)
+      }
       if (typeof v !== 'number') return ''
-      if (f === '') throw new PineRuntimeError('`str.tostring` with an empty format: TradingView was not asked what that prints')
+      // …and an empty or a missing format is no format
+      if (!f) return runNumberText(v)
       return f === 'mintick' ? runTickText(v, tick) : runNumberText(v, f)
     },
   },
@@ -427,9 +433,38 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   'length/zero': { args: ['string'], returns: 'number',
     fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
+  // (engine 148) a zone the script chose, as this lane names it
+  'zone/chosen': { args: ['any'], returns: 'string',
+    fn: (text) => {
+      const given = typeof text === 'string' && text !== ''
+      const zone = given ? canonicalZone(text) : null
+      if (zone === null) throw new PineRuntimeError(!given ? 'a time zone no line chose (`na`): TradingView was not asked what a missing one is' : `"${text}" is a time zone not read here`)
+      return zone
+    } },
+  // (engine 148) the daily bar, the one before it, -1 / 1 for the day before or after it, 1 for the close
+  'time/sessions': { args: ['number', 'number', 'number', 'number'], returns: 'number',
+    fn: (t, before, step, closing) => sessionInstantFrom(t, before, step, closing === 1) },
+  // (engine 148) `timeframe.change(tf)` with a timeframe that itself changes: where the text is another than on the bar before, the bar's
+  // opening time on its own timeframe against that bar's on its own (`hist-check-300` a5)
+  'timeframe/changed': { args: ['string', 'any', 'number', 'number', 'number'], returns: 'number',
+    fn: (tf, past, same, now, then) => {
+      const before = typeof past === 'string' ? past : '' // a missing one is the chart's own, whose opening time is missing on bar 0 only
+      if ((before === '' && Number.isNaN(then)) || pickedTfAt(tf) === pickedTfAt(before)) return same
+      if (Number.isNaN(now) || Number.isNaN(then)) throw new PineRuntimeError(`\`timeframe.change("${tf}")\` where the bar before asked "${before}": this chart does not hold the opening time of one of them`)
+      return now !== then ? 1 : 0
+    } },
+  // a timeframe an `if` or a `switch` chose, handed on as it is
+  'timeframe/chosen': { args: ['any', 'string'], returns: 'string',
+    fn: (v, name) => {
+      if (typeof v === 'string') return v
+      // ⭐ ENGINE 148 — `timeframe.change` reads a missing one as the chart's own (`hist-check-300` a3, a5)
+      if (name === 'timeframe.change') return ''
+      throw new PineRuntimeError('a timeframe no line chose (`na`): TradingView was not asked what a missing one is')
+    } },
   'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
     fn: (text, name, missing, ...values) => {
       const i = pickedTfAt(text)
+      if (name === '') return i < 0 || (missing !== '' && JSON.parse(missing)[PICKED_TFS[i]] !== undefined) ? NaN : values[i] // (read by `timeframe/changed`)
       const why = i < 0 ? 'it is not one of the timeframes read here' : missing === '' ? undefined : JSON.parse(missing)[PICKED_TFS[i]]
       if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)
       return values[i]

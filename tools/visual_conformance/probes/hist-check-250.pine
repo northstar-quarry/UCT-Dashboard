@@ -1,0 +1,25 @@
+//@version=6
+indicator("Hist Check 250", overlay = false, max_labels_count = 50)
+// running totals from the first bar: as plots, and printed by a label and a table cell
+o = ta.obv
+p = ta.pvt
+w = ta.wad
+a = ta.accdist
+c = ta.cum(volume)
+plot(o, "a1")
+plot(p, "a2")
+plot(w, "a3")
+plot(a, "a4")
+plot(c, "a5")
+plot(ta.change(o), "a6")
+plot(ta.sma(o, 10), "a7")
+if bar_index % 200 == 100
+    label.new(bar_index, 0, str.tostring(o, "#") + "|" + str.tostring(p, "#.##") + "|" + str.tostring(w, "#.##"))
+if barstate.islast
+    var table t = table.new(position.top_right, 1, 2)
+    table.cell(t, 0, 0, str.tostring(o, "#"))
+    table.cell(t, 0, 1, o > ta.sma(o, 10) ? "above" : "below")
+sm = 0.0
+sm := nz(sm[1]) * 0.9 + o * 0.1
+plot(sm, "b1")
+label.new(bar_index, sm > o ? 1 : -1, sm > o ? "x" : "y", xloc = xloc.bar_index)

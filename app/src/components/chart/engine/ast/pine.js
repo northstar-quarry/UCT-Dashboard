@@ -797,12 +797,21 @@ const TF_CODES = Object.freeze(new Set(Object.values(PINE_TF_SPELLING)))
  *  clock column (`hour`, `minute`, `dayofweek`) is already read in. A symbol, so
  *  no string a script could write compares equal to it. */
 const SESSION_EXCHANGE_TZ = Symbol('exchange timezone')
+/** Does this text, in a session's place, name none? An empty one, and a zone written there: `time("D", syminfo.timezone)` (`hist-check-72`
+ *  t4) and ⭐ ENGINE 147 `time("D", "Europe/London")` answer as `time("D")` does (`hist-check-253` b5, 60 minutes and 1D, 5,520 bars). */
+const isNoSession = (text, given) => text === '' || (given === 2 && (text === SESSION_EXCHANGE_TZ
+  || (typeof text === 'string' && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(text.trim()))))
 export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regular': '0930-1600', 'session.extended': '0400-2000' })
 /** ⭐⭐ ENGINE 139 — `time(<tf>, bars_back = n)` is `time(<tf>)[n]` (`hist-check-72` t14, t15: `""` and `"60"`, one bar back, on three
  *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
 export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
-  const at = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  // Pine's reference lists `time(timeframe, bars_back, timeframe_bars_back)` beside the session form, so a number standing second
+  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe
+  // (`pineRuntimeFrontend.js::barsBackPlanOf`).
+  const second = named < 0 && node.args && node.args.length === 2 && node.args[1] && !node.args[1].name ? node.args[1].value : null
+  const at = second && second.type === 'number' ? 1 : named
   const v = at < 0 ? null : node.args[at].value
   if (!v || v.type !== 'number' || !Number.isInteger(v.value) || v.value < 0) return null
   return { call: { ...node, args: node.args.filter((_, i) => i !== at) }, back: v.value }
@@ -1871,6 +1880,7 @@ const PHASE1_MODERN_SPELLING = Object.freeze({
  *  runtime lane's object door and, since the W1 re-review, a runtime build that
  *  draws its own objects (both `objectDoor`). The bounded rewrites (`obvN`,
  *  `pvtN`) are not these names and keep drawing.
+ *  ⭐ ENGINE 147: a run whose bars start at the listing draws them (`Resolver.totalsFromListing`).
  *  ⚠️ Phase 1's three (`accdist`, `nvi`, `pvi`) are running totals as well and are
  *  NOT held here: they reach drawings on master already, and withdrawing a drawing
  *  is an owner decision, not this wave's. */
@@ -2688,7 +2698,9 @@ function pivotAtConfirmation(name, args) {
  *  a versioned script's `time` began reconciling to `time * 1000`
  *  (`PINE_CLOCK_TRANSFORM`) — `year(time)` then arrived and refused as "that
  *  argument". It is now its own identity: see `isPineBarTime` below. */
-const isLastBarTime = (node) => !!node && node.type === 'series' && node.name === 'lastbartime'
+// (in a script that declares a version it arrives in Pine's milliseconds, as `time` does: asked of the transform, as `isPineBarTime` is)
+const isLastBarTime = (node) => !!node && ((node.type === 'series' && node.name === 'lastbartime')
+  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.timenow()))
 
 /** The five clock fields Pine spells both as a bare global and as a
  *  one-argument function of a timestamp, for the ONE timestamp this door
@@ -4081,6 +4093,14 @@ const danglesIntoNextLine = (tok) => {
 const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
 const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
 
+/** Does the line that starts at token `i` hold a `=>` outside brackets? */
+const startsArm = (toks, i) => {
+  const { line } = toks[i]
+  let end = i
+  while (end < toks.length && toks[end].line === line) end += 1
+  return findTop(toks.slice(i, end), (t) => isPunct(t, '=>')) >= 0
+}
+
 /**
  * Tokens → a TREE of statements: `{header, body, sub}` at every level.
  *
@@ -4111,6 +4131,11 @@ export function blockStatements(toks, indents, indent) {
       const ln = indents[tok.line - 1] || 0
       const last = header[header.length - 1]
       const firstOnLine = header.length > 0 && tok.line !== last.line
+      // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
+      // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
+      // after a comma, so the line below can only be the next arm.
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',') && startsArm(toks, i)
+        && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
@@ -9720,6 +9745,9 @@ export class Resolver {
      *  Read in ONE place, `seriesTreeOf`: a running total `PINE_DRAWING_HELD_SERIES`
      *  holds is refused there by name, exactly as the host object pass refuses it. */
     this.objectDoor = opts.objectDoor === true
+    /** ⭐⭐ ENGINE 147 — the bars start at the symbol's first one, so such a total is TradingView's own and a drawing may print it:
+     *  `hist-check-250` (NYSE:RDDT 1D, 693 bars: a label's and a cell's `ta.obv`, `ta.pvt`, `ta.wad`). */
+    this.totalsFromListing = opts.totalsFromListing === true
     /** ⭐ C22 — the op the object pass is converting (`{topTok, siteIndex}`),
      *  so a window read inside a helper is placed at its call (`windowReadPos`). */
     this.windowReadSite = null
@@ -11928,6 +11956,8 @@ export class Resolver {
     if (!node || typeof node !== 'object') return null
     const lit = this.stringValueOf(node)
     if (lit !== null) return { type: 'str', value: lit }
+    // ⭐ ENGINE 148 — `syminfo.session == session.regular`: the texts `regular` and `extended` (`hist-check-304`)
+    if (node.type === 'name' && SESSION_CONSTANTS[node.name] && !this.env.get(node.name)) return { type: 'str', value: node.name.slice(8) }
     // ⚰️ THIS RETURNED NULL FOR AN UNSERVED FIELD AND THE MEMBER GOT THE WRONG
     // SENTENCE. `str.length(syminfo.mintick)` fell out of the text branch, hit
     // the `str` namespace guard, and refused *"`str.length`"* — naming the one
@@ -14184,6 +14214,11 @@ export class Resolver {
         if (settled === 0 || settled === 1) return cNum(settled)
         return { type: 'series', name: BUILTIN_TIMEFRAME_ALIAS[name] }
       }
+      // ⭐ ENGINE 148 — before the open and after the close: false on every bar of a daily chart (`vw-bi-session-isfirstbar-spy-1d`,
+      // `vw-req-extended-own-{rddt,spy}-1d`; the manual: "on "1D" and above, this variable is always `false`"). ⛔ On an intraday
+      // chart it follows the market's own hours, which no column here holds: refused by name below.
+      if ((name === 'session.ispremarket' || name === 'session.ispostmarket') && this.chartConsts && !this.requestPeriod
+          && this.chartConsts().isdaily === 1) return cNum(0)
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
       if (own(BUILTIN_SESSION_ALIAS, name)) {
         return { type: 'series', name: BUILTIN_SESSION_ALIAS[name] }
@@ -15437,7 +15472,7 @@ export class Resolver {
     const args = (node.args || []).filter(Boolean)
     // ⭐ ENGINE 139 — a zone where the session goes is no session, and TradingView reads the call without it (`hist-check-72` t4)
     if (!isChange && args.length === 2 && !args.some((a) => a.name)
-      && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === SESSION_EXCHANGE_TZ) args.pop()
+      && isNoSession(this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]), 2)) args.pop()
     if (!isChange && this.strict && (args.length === 2 || args.length === 3)
       && !args.some((a) => a.name && !['timeframe', 'session', 'timezone'].includes(a.name))) return this.sessionClockOf(args, node.tok, true)
     if (args.some((a) => a.name && a.name !== 'timeframe')) {
@@ -15464,11 +15499,13 @@ export class Resolver {
       }
       // ⭐⭐ ENGINE 139 — a number of minutes: the bar that begins the next bar of that length (`hist-check-57` c1 to c8: 5 to 1440
       // minutes on 15-minute, hourly and extended-hours bars); a length the chart's bars reach begins one on every bar
-      const own = this.ownTimeframeOf(raw) !== null || lit === ''
+      // ⭐ ENGINE 148 — a missing timeframe is the chart's own (`hist-check-300` a3)
+      const own = this.ownTimeframeOf(raw) !== null || lit === '' || (lit === null && this.missingTextOf(raw))
       const mins = own || lit === null ? null : minutesOfTf(lit)
       if (this.strict && (own || (mins !== null && mins < 1440))) {
         // (the first bar loaded has no bar before it: TradingView answers there whether the length began after the bar before would have)
-        if (own) return cNum(1)
+        // ⭐ ENGINE 148 — the first bar loaded: false on days (`hist-check-300` a3, a4), true on minutes and hours (`hist-check-57` c8)
+        if (own) return cOp('?:', [clockLeaf('isfirst'), cOp('<', [clockLeaf('periodseconds'), cNum(86400)]), cNum(1)])
         const began = cOp('<', [cOp('-', [cSeries('time'), minuteBarOpenNode(mins)]), clockLeaf('periodseconds')])
         return cOp('?:', [clockLeaf('isfirst'), began,
           cOp('!=', [minuteBarOpenNode(mins), { type: 'offset', value: 1, args: [minuteBarOpenNode(mins)] }])])
@@ -16011,6 +16048,13 @@ export class Resolver {
     try { return fn(s.node) } finally { this.frames.pop(); this.env = callerEnv; this.stack.delete(s) }
   }
 
+  /** ⭐ ENGINE 148 — a name the script gave no text (`string none = na`). */
+  missingTextOf(node, depth = 0) {
+    if (!node || node.type !== 'name' || depth > 8) return false
+    const bound = this.env.get(node.name)
+    return bound ? this.throughBinding(bound, (b) => this.missingTextOf(b.node, depth + 1)) === true : node.name === 'na'
+  }
+
   timeframeLiteralOf(node, depth = 0, reach = undefined) {
     if (!node || depth > (reach ? reach.hops : (this.objectPass ? TF_READ_HOPS : 4))) return null
     if (node.type === 'string') return node.value
@@ -16276,6 +16320,14 @@ export class Resolver {
     const spelled = this.otherSymbolSpellingDeclineOf(node)
     if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
+    // ⭐ whether the period the bar is inside is over (`securityAsNode`): the run's to answer
+    // (the target is read only for a value that asks: reading it again here would take the words of the refusals below)
+    const read = !this.requestPeriodReads && this.asksPeriodOver(positional[2], 'W', true) ? this.requestWordsQuietly(() => this.requestTargetOf(node), null) : null
+    if (read && this.asksPeriodOver(positional[2], read.code, read.live)) {
+      return { cause: 'request:period-over', why: '`barstate.isconfirmed` asks whether the week or month this request reads is over, '
+        + 'which only a script run bar by bar answers' }
+    }
+
     // 1. THE SESSION. `ticker.new(prefix, sym, session.extended)` asks for pre- and
     //    post-market prints; `sym` serves the regular session. The rewrite keeps
     //    the symbol and states the session this engine can actually answer for.
@@ -16292,7 +16344,8 @@ export class Resolver {
         const isSession = a.name === 'session' || (!a.name && i === 2)
         if (!isSession) continue
         const spelled = a.value && a.value.type === 'name' ? a.value.name : null
-        if (spelled && spelled !== 'session.regular') {
+        // (`isess = session.regular` names the regular session: `tickerCallArg` reads the call so)
+        if (spelled && this.builtinNameThrough(a.value) !== 'session.regular') {
           return {
             cause: 'request:session',
             subject: spelled,
@@ -17176,6 +17229,8 @@ export class Resolver {
   securityAsNode(node, resolveInner) {
     const target = this.requestTargetOf(node)
     if (!target) return null
+    // ⛔ whether the week or month the bar is inside is over: the run's alone (`asksPeriodOver`)
+    if (!this.requestPeriodReads && this.asksPeriodOver(target.positional[2], target.code, target.live)) return null
     // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
     if (target.chartType) return null
     const { other, code, live } = target
@@ -17582,7 +17637,7 @@ export class Resolver {
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
-    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long ? { runOnly: true } : {}) }
+    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
@@ -17749,6 +17804,25 @@ export class Resolver {
       && this.requestLookaheadOf(args, placed) === true
   }
 
+  /** ⭐⭐ Does a look-ahead read of a higher period ask `barstate.isconfirmed`? There it answers for the REQUESTED bar, so on a
+   *  chart at rest it is still 0 on the unfinished week or month (`interpret.js::periodsOver`, captured). A column of this lane
+   *  answers the chart's own newest bar, 1. ⚰️ That was drawn: the unfinished period read as a finished one. On a pane only;
+   *  with look-ahead off the period read is always over, and both agree. */
+  asksPeriodOver(node, code, live) {
+    if (!this.strict || !live || code === null) return false
+    const asks = (n, depth, seen) => {
+      if (!n || typeof n !== 'object' || depth > 64) return false
+      if (Array.isArray(n)) return n.some((x) => asks(x, depth + 1, seen))
+      if (n.type === 'name' || n.type === 'call') {
+        if (n.name === 'barstate.isconfirmed') return true
+        const bound = !seen.has(n.name) && this.env ? this.env.get(n.name) : null
+        if (bound && bound.kind === 'expr' && asks(bound.node, depth + 1, new Set([...seen, n.name]))) return true
+      }
+      return Object.entries(n).some(([k, v]) => k !== 'tok' && v && typeof v === 'object' && asks(v, depth + 1, seen))
+    }
+    return asks(node, 0, new Set())
+  }
+
   /** ⭐ C27 — THE `lookahead` A REQUEST ASKS FOR: true (on), false (off), or null
    *  for a spelling this door cannot read (the whole call then declines). Split
    *  out of `requestTargetOf`, never copied, so `securityDeclineReason` names a
@@ -17798,11 +17872,13 @@ export class Resolver {
       // `ilookaehad = barmerge.gaps_on`; v4 types all four constants `const bool` and states no
       // value for any of them) — is not a look-ahead value this door can read, and still declines.
       // ⛔ RULED (coordinator, 2026-11-16): served only if exactly one reading MATCHes that script's own
-      // captures. Neither can be graded there (its next wall, `pine:offset-literal`, refuses first), so it
-      // stays refused; Q-REQ2 (`capture-queue-2026-11-16-request-security.md`) is the probe that parts them.
+      // captures. ⭐⭐ GRADED (2026-12-23): `barmerge.gaps_on` there is look-ahead ON in v4. Its weekly and monthly plots
+      // read the period the bar is inside (RDDT 1D 647 of 647 bars, SPY 1D 8,488); off misses 249 and 3,505 of the
+      // weekly highs. `barmerge.gaps_off` there is in no capture, and v5 types the two apart: both still decline.
       const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
       if (through === 'barmerge.lookahead_off') { live = false; continue }
+      if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }
 
       // ⛔ ANYTHING ELSE STILL DECLINES THE WHOLE CALL. This admits the two
       // declared constants and the two keywords Pine spells them with — never
@@ -18027,7 +18103,7 @@ export class Resolver {
    *  says a chart may draw it). */
   seriesTreeOf(short, pineName, tok) {
     if (!this.strict && PINE_WINDOW_DEPENDENT_SERIES.has(short)) return null
-    if ((this.objectPass || this.objectDoor) && PINE_DRAWING_HELD_SERIES.has(short)) {
+    if ((this.objectPass || (this.objectDoor && !this.totalsFromListing)) && PINE_DRAWING_HELD_SERIES.has(short)) {
       throw new PineRefusal('pine:window-dependent',
         `${REFUSALS['pine:window-dependent']} — \`${pineName}\` is a running total from the first bar `
         + 'the chart loaded, and a drawing prints it with nothing to say how much history that was '
@@ -18653,7 +18729,7 @@ export class Resolver {
       // ⭐⭐ ENGINE 135 — an EMPTY session is no session: `time("D", "", tz)` is `time("D")`, `time("W", "")` is `time("W")`
       // (`hist-check-36`: the daily bar's own time, the week's Monday open)
       const wholeDay = bare === 'time' && args.length >= 2 && args.every((a) => !a || !a.name)
-        && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === ''
+        && isNoSession(this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]), args.length)
       if (wholeDay) args = args.slice(0, 1)
       const anchorForm = bare === 'time' && args.length === 1
       // ⭐⭐ PHASE 1 (2026-10-30) — PINE'S UNBOUNDED `ta.barssince(cond)` ON A PANE,
@@ -19875,6 +19951,9 @@ const PINE_CLOCK_TRANSFORM = Object.freeze({
   // ⭐ (2026-09-28) exact for the same reason: `timeclose` is whole seconds.
   time_close: () => cOp('*', [cSeries('timeclose'), cNum(1000)]),
   last_bar_time: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
+  // `timenow` is milliseconds too (`hist-check-88`, `now`). ⚰️ Handed on in seconds, so `time > timenow - 100 * 86400000` was true on
+  // every bar. The instant itself stays the newest bar's (`PINE_TO_CLOCK_SPELLING`).
+  timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
 })
 
 /** The reconciliation decision, in ONE place because there are TWO doors.
@@ -34276,6 +34355,9 @@ function translatePineResult(source, opts = {}) {
             // never carried `hidden`, so the runtime document drew a plot
             // TradingView does not draw (nadaraya-watson's `Alert Stream`).
             Object.defineProperty(row, '_authorHidden', { value: outputHidden(pargs), enumerable: false })
+            // ⭐ and its `show_last`, by the reader a translated row's comes from (an input's value too: `show_last = bars`)
+            const lastBars = outputShowLast(pargs, out.kind, resolver)
+            if (lastBars && Number.isInteger(lastBars.value)) row.showLast = lastBars.value
             // ⭐ e98 E1 — and its `linestyle`, by the one reader (`outputLineStyleOf`): the runtime lane draws this row
             // from these fields, never solid where the author asked for a dashed or dotted line
             if (out.kind === 'plot') {

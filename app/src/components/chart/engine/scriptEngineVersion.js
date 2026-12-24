@@ -825,7 +825,31 @@
  *  `line.all.size()` and its kin anywhere (242 a20, `hist-check-248`), stopped by name where which drawings are left is not known.
  *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank, and a fixed number's past is served. Rails:
  *  runtime/__tests__/{engine146,engine145,a6ArmDrawFixedParam}.test.js; faults: ci/mutants/more-shapes.json. */
-export const SCRIPT_ENGINE_VERSION = 146
+/** 147 = (pine/loxx-open) SMALL GAPS THAT STOPPED WHOLE SCRIPTS, each read on TradingView where it was not plain. (A) A name given a text of the
+ *  symbol (`tick = syminfo.tickerid`, then `"SL " + tick`, `if kind == "forex"`) is that text wherever it is read; it was refused by name. (B) A session,
+ *  an hour or a date in a zone that keeps daylight saving has a past, under a name, in a block or a function (`hist-check-253`, D and 60). (C) A
+ *  loop whose passes are skipped or left yields its last finished pass (255); `polyline.all` is walked (252); `(x[1]).delete()`, lone values and
+ *  an alert as a function's last line are served (254); `method` is a plain name from v5 too (251). (D) `ta.obv`, `ta.pvt` and `ta.wad` are drawn
+ *  where the bars start at the listing (250) and refused by name where they do not. (E) A loop bound that reads one field of a record while the
+ *  body writes another; a transparency out of a setting; a plain `input(close)` as a source. (F) A document that carries a run half may take
+ *  128 KiB, its formula part 64 as before, and one kept only as a run is previewed as that run. (G) From the 16:00 close to the 20:00 New York
+ *  confirmation the newest daily, weekly or monthly bar is closed and not confirmed (`barstate-evening-2026-12-23.json`). Rails:
+ *  runtime/__tests__/{engine147,eveningBarStates}.test.js; faults: ci/mutants/{engine147-dec23,evening-states-dec23}.json. */
+/** 148 = (pine/loop-pasts) SHAPES THE READINGS OF DECEMBER 23 SETTLE (NYSE:RDDT, 1D and 15 minutes). (A) The past of an expression, a name or a
+ *  function's own state worked out in a loop is what the LAST pass of the bar before left, every pass alike (`hist-check-257`, `-302`); a
+ *  loop's counter has none (301). (B) `c ? line.new(…) : line(na)` as a function's last line, by a name, or with a line on both sides (303).
+ *  (C) `syminfo.session` is "extended" on a chart that shows such hours, and a session's zone may be chosen as the script runs (304). (D) The
+ *  sessions either side of a daily bar, `time("D", -1)`, `time_close("D", 0, 1)` (305, 51); a missing or empty timeframe is the chart's own
+ *  (300); a list printed with a format handed to a function (306); dates written month first (307). (E) IN A REQUEST: `barstate.*` of the
+ *  requested week, month or quarter (350, and `request:period-over` of the cloud's request work); `syminfo.*` in a value asked of another
+ *  symbol is THAT symbol's, where it was the chart's own, a wrong number (351); a requested function reads the values the script changes
+ *  outside it, worked out on the requested bars (352); a request in a block counts every bar, not the block's (258), and one in an arm the settings never take
+ *  stops nothing. (F) `session.ispremarket` / `ispostmarket` are false on a daily chart (`vw-bi-session-isfirstbar-spy-1d`), the exchange's zone
+ *  is a fixed argument of a function, `dayofmonth(time, syminfo.timezone)` and its kind answer on a daily bar (253; they were empty), and a
+ *  list's method (`m.indexof(x)`) may be an offset. A look-back a column
+ *  alone answers may reach 5,000 bars. Rails: runtime/__tests__/{engine148,cloudRequestsDec23,runtimeLookback}.test.js; faults:
+ *  ci/mutants/{engine148-dec23,cloud-requests-dec23}.json. */
+export const SCRIPT_ENGINE_VERSION = 148
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
