@@ -6132,7 +6132,8 @@ export function pineConstIntValue(node, lookup, ctx, depth = 0) {
       else if (node.op === '*') v = a * b
       else if (b === 0) return null
       else if (node.op === '%') v = a - b * Math.trunc(a / b)
-      else if (!constIntDivisionTruncates(version)) return null
+      // ⭐ ENGINE 149 — judged at the `/` itself: a v5 library's `34 / 60` is 0 inside a v6 script too (`versionAt`)
+      else if (!constIntDivisionTruncates(versionAt(node.tok, version))) return null
       else v = Math.trunc(a / b)
       return Number.isSafeInteger(v) ? v + 0 : null
     }

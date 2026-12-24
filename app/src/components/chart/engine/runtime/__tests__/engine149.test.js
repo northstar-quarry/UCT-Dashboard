@@ -135,3 +135,28 @@ describe('the clock some bars back or ahead, through a helper', () => {
     expect(intraday('plot(time(timeframe.period, -1 * (bar_index % 3 + 1)))\n').guard).toBeTruthy()
   })
 })
+
+describe('a parameter without a type, handed a record, in a copy made for another reason', () => {
+  const S = 'type S\n    array<line> fib\n    float k = 2\nvar S d = S.new(array.new<line>())\nvar S e = S.new(array.new<line>(), 5)\n'
+
+  it('beside a colour', () => {
+    const r = run(`${S}f(data, c) =>\n    data.fib.push(line.new(bar_index, low, bar_index, high, color=color.new(c, 30)))\n    data.k\n`
+      + 'x = f(d, color.red)\ny = f(e, color.blue)\nplot(x * 10 + y + d.fib.size())\n')
+    expect(r.out).toEqual([26, 27, 28, 29, 30, 31])
+    expect(r.live).toHaveLength(12)
+  })
+
+  it('beside a colour the body reads first', () => {
+    const r = run(`${S}f(data, c) =>\n    var line m = na\n    m := line.new(bar_index, low, bar_index, high, color=color.new(c, 30))\n    array.push(data.fib, m)\n    data.k\n`
+      + 'x = f(d, color.red)\nplot(x + d.fib.size())\n')
+    expect(r.out).toEqual([3, 4, 5, 6, 7, 8])
+  })
+
+  it('beside a length, and beside both', () => {
+    expect(run(`${S}f(data, n) => ta.highest(close, n) + data.k\nplot(f(d, 2) + f(e, 3))\n`).out.slice(2)).toEqual([217, 217, 217, 217])
+    const both = run(`${S}f(data, c, n) =>\n    if close > open\n        data.fib.push(line.new(bar_index, low, bar_index, high, color=color.new(c, 30)))\n    ta.highest(close, n) + data.k\n`
+      + 'plot(f(d, color.red, 2) + f(e, color.blue, 3))\n')
+    expect(both.out.slice(2)).toEqual([217, 217, 217, 217])
+    expect(both.live).toHaveLength(6)
+  })
+})

@@ -271,6 +271,42 @@
    "to": "(src[j] != \"\\n\")",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_capabilities.py -k \"one_quote or never_close\"",
    "expectRed": "one_quote"
+  },
+  {
+   "id": "HT-1",
+   "mutant": "the colour copy is not told the record it is handed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "{ colourParams, ...(paramTys.size ? { paramTys } : {}), ",
+   "to": "{ colourParams, ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "beside a colour"
+  },
+  {
+   "id": "HT-2",
+   "mutant": "the window copy is not told the record it is handed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "checked, colours, handedTypesAt(node, scope, def, params, colours))",
+   "to": "checked, colours)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "beside a length"
+  },
+  {
+   "id": "LD-1",
+   "mutant": "a v5 library's written division keeps its fraction in v6 code",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "constIntDivisionTruncates(versionAt(node.tok, version))",
+   "to": "constIntDivisionTruncates(version)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
+   "expectRed": "literal-division"
+  },
+  {
+   "id": "LD-2",
+   "mutant": "a division over a name passes the version gate as a written one",
+   "file": "app/src/components/chart/engine/ast/pineLibraryVersion.js",
+   "from": "every((x) => x.kind !== 'ident')",
+   "to": "every(() => true)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
+   "expectRed": "const int division over a name"
   }
  ]
 }

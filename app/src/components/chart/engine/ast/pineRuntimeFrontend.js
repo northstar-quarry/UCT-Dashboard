@@ -21237,7 +21237,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ (the colours unit) — a copy that meets a colour in an untyped parameter this call hands one is made again with it typed
     let colours = colourful
     for (let round = 0; ; round += 1) {
-      const rec = compileSpecialisation(node, def, consts, series, checked, colours)
+      const rec = compileSpecialisation(node, def, consts, series, checked, colours, handedTypesAt(node, scope, def, params, colours))
       if (rec.error && !colours && !atObjectDoor && rec.error.guard === 'runtime:colour') {
         const got = colourParamsAt(node, scope, def, params)
         if (got.size) { colours = got; continue }
@@ -21330,11 +21330,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐ C35 / A1 / A4 — the copy of `def` for this call site's fixed parameters (`consts`), the ones
    *  it passes per bar to an offset (`series`) and to a branch's test (`checked`), compiled once per
    *  distinct triple. `{index, error?}`. */
-  const compileSpecialisation = (node, def, consts, series, checked = new Set(), colours = null) => {
+  const compileSpecialisation = (node, def, consts, series, checked = new Set(), colours = null, paramTys = new Map()) => {
     const key = `${node.name}|${JSON.stringify([...consts].sort((x, y) => (x[0] < y[0] ? -1 : 1)))}`
       + (series.size ? `|series:${[...series].sort().join(',')}` : '')
       + (checked.size ? `|checked:${[...checked].sort().join(',')}` : '')
-      + (colours ? `|colour:${[...colours].sort().join(',')}` : '')
+      + (colours ? `|colour:${[...colours].sort().join(',')}` : '') + handedTypesKey(paramTys)
       + (perRunNext ? '|per run' : '')
     let rec = specialisations.get(key)
     if (!rec) {
@@ -21349,7 +21349,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       inRequestValue = false
       try {
         defineFunction(def.st, def.toks, def.arrow, {
-          consts, ...(series.size ? { series } : {}), ...(checked.size ? { checked } : {}), ...(colours ? { colourParams: colours } : {}), ...(perRunNext ? { perRun: true } : {}),
+          consts, ...(series.size ? { series } : {}), ...(checked.size ? { checked } : {}), ...(colours ? { colourParams: colours } : {}), ...(paramTys.size ? { paramTys } : {}), ...(perRunNext ? { perRun: true } : {}),
         })
       } catch (err) {
         rec.error = err
@@ -21634,6 +21634,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const given = node.args || []
     return new Set(params.filter((p, i) => !typed.has(p) && !!given[i] && holdsColour(argNode(given[i]), scope)))
   }
+  /** ⭐ ENGINE 149 — the records and lists this call hands to parameters written without a type (`f(data, c) =>` called with a record).
+   *  A copy compiled for another reason (a colour, a window's length) takes them too, by the manual's same sentence: Pine
+   *  compiles one body per call, with every argument's type at once. ⚰️ The colour copy knew the colour and not the record,
+   *  and `data.fib` in it was "a name the grammar does not hold". Empty = nothing to say, and the copy is what it was. */
+  const handedTypesAt = (node, scope, def, params, colours = null) => {
+    const typed = paramTypeHeads(def.toks, def.arrow)
+    const given = node.args || []
+    const out = new Map()
+    if (atObjectDoor || given.some((a) => a && a.name)) return out
+    params.forEach((p, i) => {
+      if (typed.has(p) || !given[i] || (colours && colours.has(p))) return
+      let ty = null
+      try { ty = exprType(argNode(given[i]), scope) } catch { ty = null }
+      if (ty && (isCollectionTy(ty) || ty.kind === 'udt')) out.set(p, ty)
+    })
+    return out
+  }
+  const handedTypesKey = (tys) => (tys.size ? `|types:${[...tys].map(([p, t]) => `${p}=${tyKey(t)}`).sort().join(',')}` : '')
   const colourSpecialisation = (node, scope, held, asked = false) => {
     if (atObjectDoor || inRequestValue || !held || held.guard !== 'runtime:colour') return null
     const def = deferredFnDefs.get(node.name)
@@ -21643,7 +21661,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (given.some((a) => a && a.name) || given.length !== params.length) return null
     const colourParams = colourParamsAt(node, scope, def, params)
     if (!colourParams.size) return null
-    const key = `${node.name}|colour:${[...colourParams].sort().join(',')}${perRunNext ? '|per run' : ''}`
+    const paramTys = handedTypesAt(node, scope, def, params, colourParams)
+    const key = `${node.name}|colour:${[...colourParams].sort().join(',')}${handedTypesKey(paramTys)}${perRunNext ? '|per run' : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
       rec = { index: functions.length }
@@ -21653,7 +21672,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       stmtHoistSink = null
       loopDepth = 0
       try {
-        defineFunction(def.st, def.toks, def.arrow, { colourParams, ...(perRunNext ? { perRun: true } : {}) })
+        defineFunction(def.st, def.toks, def.arrow, { colourParams, ...(paramTys.size ? { paramTys } : {}), ...(perRunNext ? { perRun: true } : {}) })
       } catch (err) {
         rec.error = err
         // ⛔ the record stays, valid and uncalled (`simpleSpecialisation`'s rule)
@@ -21731,7 +21750,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })
     if (reads ? ![...paramTys.values()].some((t) => t.kind === 'udt' || (t.elem && (t.elem.kind === 'udt' || t.elem.kind === 'drawing')))
       : !held.typeParams.some((p) => paramTys.has(p))) return null
-    const key = `${node.name}|types:${[...paramTys].map(([p, t]) => `${p}=${tyKey(t)}`).sort().join(',')}${perRunNext ? '|per run' : ''}`
+    // (engine 149) and a colour this call hands an untyped parameter: one copy takes every argument's type
+    const colourParams = reads ? colourParamsAt(node, scope, def, params) : new Set()
+    const key = `${node.name}|types:${[...paramTys].map(([p, t]) => `${p}=${tyKey(t)}`).sort().join(',')}`
+      + `${colourParams.size ? `|colour:${[...colourParams].sort().join(',')}` : ''}${perRunNext ? '|per run' : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
       rec = { index: functions.length }
@@ -21741,7 +21763,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       stmtHoistSink = null
       loopDepth = 0
       try {
-        defineFunction(def.st, def.toks, def.arrow, { paramTys, ...(perRunNext ? { perRun: true } : {}) })
+        defineFunction(def.st, def.toks, def.arrow, { paramTys, ...(colourParams.size ? { colourParams } : {}), ...(perRunNext ? { perRun: true } : {}) })
       } catch (err) {
         rec.error = err
         // ⛔ the record stays, valid and uncalled (`simpleSpecialisation`'s rule)
@@ -21762,6 +21784,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         stmtHoistSink = saved.stmtHoistSink
         loopDepth = saved.loopDepth
       }
+    }
+    if (rec.error && reads && typeof rec.error.frameName === 'string') {
+      // a parameter sizes a window in this copy: the same call settles that too
+      try { return simpleSpecialisation(node, scope, rec.error, false, colourParams.size ? colourParams : null) } catch { return null }
     }
     if (rec.error && reads) return null
     if (rec.error) throw rec.error
