@@ -37,7 +37,7 @@ def _found(drawings):
 
 def test_THE_CASE_a_sizing_table_that_reads_na_at_its_defaults_is_a_finding():
     run = ssl.run(SIZER, BARS)
-    assert run["drawings"]["blank"] == {"table": "size", "values": 1, "blank": 6}
+    assert {k: v for k, v in run["drawings"]["blank"].items() if k != "rows_na"} == {"table": "size", "values": 1, "blank": 6}
     record = sv.run_record(run["meta"], run["columns"], run["drawings"])
     found = tb.mostly_blank(record)
     assert [f.code for f in found] == ["table-blank"]
@@ -69,8 +69,8 @@ def test_as_many_blanks_as_numbers_is_a_finding_whatever_the_blank_is_written_as
 
 
 def test_CONTROL_labels_words_and_empty_cells_are_neither():
-    # the first column is never read; "None found" and "" are words and padding, not a missing number
-    assert tb.blanks(_table(["n/a", "Light", ""], ["-", "None found", ""])) == {"table": "js:t", "values": 0, "blank": 0}
+    # the first column is never read; "" is padding, not a missing value; (2026-12-24) "None found" is a value in words
+    assert tb.blanks(_table(["n/a", "Light", ""], ["-", "None found", ""])) == {"table": "js:t", "values": 2, "blank": 0}
     assert tb.blanks([]) is None and tb.blanks([{"kind": "label", "id": "x"}]) is None and tb.blanks(None) is None
 
 

@@ -115,7 +115,7 @@ def test_only_the_old_rows_are_set_aside_and_the_rest_is_judged_on_its_own():
                    ["2024-01-15", "n/a", "n/a"], ["2024-01-22", "1.2%", "n/a"])
     found = tb.mostly_blank({"drawings": {"blank": tb.blanks(worse, bars)}})
     assert codes(found) == ["table-blank"] and "5 of the 6 values" in found[0].sentence
-    assert ff.HISTORY_DETAIL in found[0].detail and tb.DETAIL in found[0].detail
+    assert ff.HISTORY_DETAIL in found[0].detail and tb.DETAIL_ONE_ROW in found[0].detail
     assert "never shorten a lookback" in dsv.repair_note({}, found)
 
 
@@ -130,8 +130,9 @@ def test_which_rows_are_before_the_run():
     assert not ff.row_before(["Stop", "n/a", "n/a"], first) and not ff.row_before(["2019", "n/a"], None)
     assert ff.first_day([{"t": 1704205800}]) == "2024-01-02" and ff.first_day([]) is None and ff.first_day(None) is None
     # with no bars handed over nothing is set aside
-    assert tb.blanks(_table(["2009-03-02", "n/a"], ["2010-03-02", "n/a"], ["2011-03-02", "n/a"])) == {
-        "table": "js:t", "values": 0, "blank": 3}
+    read = tb.blanks(_table(["2009-03-02", "n/a"], ["2010-03-02", "n/a"], ["2011-03-02", "n/a"]))
+    assert {k: read[k] for k in ("table", "values", "blank")} == {"table": "js:t", "values": 0, "blank": 3}
+    assert "unseen" not in read
 
 
 # ------------------------------------------------------------------ 2. the member's level behind a constant scale

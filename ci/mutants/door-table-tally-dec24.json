@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-24) The table tally counts the table's values (`door_table_blanks`, DOOR_TABLE_TALLY): the header row is no value and a value in words is one; no line where every n/a cell is in rows the reply already says have no value here (named under Not included, or a timeframe below the chart's in a sentence that says so); the repair writes the reason once, in one note row; the switch. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TT-1",
+   "mutant": "the header row is counted as values",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                if head is not None and r == head:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-2",
+   "mutant": "a value written in words is not counted",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                    elif (text.strip() if tally else _NUMBER.search(text)) and not old:",
+   "to": "                    elif _NUMBER.search(text) and not old:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-3",
+   "mutant": "a first row with a value in it is taken for the header",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    if right and all(t and _WORD.search(t) and not _VALUE.match(t) and not _BLANK.match(t) for t in right):",
+   "to": "    if right and all(t and not _BLANK.match(t) for t in right):",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"the_header_is_the_first_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-4",
+   "mutant": "the line is never held back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if quiet_by_design(read, said):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_rows_named or QUIET_a_timeframe or QUIET_a_row_of_another\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-5",
+   "mutant": "a reply that names the rows without saying why holds the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            below = row.get(\"below\") and any(_says(label, s) for s in sentences if _UNREAD.search(s))",
+   "to": "            below = row.get(\"below\") and any(_says(label, s) for s in sentences)",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_reply_that_does_not\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-6",
+   "mutant": "one row the reply names is enough to hold the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            if not (told or below):\n                return False\n        return True",
+   "to": "            if told or below:\n                return True\n        return False",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_reply_that_does_not\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-7",
+   "mutant": "a blank outside the all-n/a rows still holds the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    if not empty or sum(n for _, n in empty) != counted:",
+   "to": "    if not empty:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_blank_outside\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-8",
+   "mutant": "a row above the chart's timeframe counts as below it",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        rows.append({\"label\": label, \"below\": bool(bar and len(tf) == 1 and tf[0] < bar)})",
+   "to": "        rows.append({\"label\": label, \"below\": bool(bar and len(tf) == 1)})",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_row_not_below\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-9",
+   "mutant": "the repair still writes the reason in every blank cell",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        written = DETAIL_ONE_ROW if tally_on() else DETAIL",
+   "to": "        written = DETAIL",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-10",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return on() and (os.environ.get(TALLY_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return on()",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"kill_switch or the_switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-11",
+   "mutant": "the bars' length is read wrong",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return int(round(steps[len(steps) // 2])) or None",
+   "to": "        return int(round(steps[0] * 2)) or None",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"the_bars_length\"",
+   "expectRed": "failed"
+  }
+ ]
+}
