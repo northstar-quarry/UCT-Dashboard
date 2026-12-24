@@ -37,7 +37,37 @@
   flex-direction: column;
   font-family: var(--font-sans);
   font-size: 13px;
+  /* the browser's own date, time and number controls, drawn for a dark window */
+  color-scheme: dark;
 }
+:global([data-theme='light']) .modal { color-scheme: light; }
+
+/* Which account this goes to: a line of the window, not a notice. */
+.accountLine {
+  margin: 14px 22px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.accountLine strong { color: var(--text-bright); font-weight: 600; }
+
+/* A quiet second action (Check with Compass, Assist): soft fill, no outline, never gold. */
+.softBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.softBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.softBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.softBtn[data-wide] { width: 100%; margin-bottom: 8px; padding: 9px 14px; }
 
 .header {
   display: flex;
@@ -108,11 +138,13 @@
 
 .grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* A number field asks for its own width: without the 0 the second column of a phone ran off the window. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
 .field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -149,8 +181,18 @@
   outline-offset: -2px;
 }
 
+/* A list wears the app's own small arrow, in line with the fields, not the browser's. */
+.select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
 .numberInputInner {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   padding: 9px 10px;
@@ -282,15 +324,18 @@
 .infoBanner {
   padding: 10px 12px;
   background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid var(--ut-gold-glow);
   border-radius: var(--radius-lg);
-  color: var(--info);
+  color: var(--text-muted);
   font-size: 12px;
   display: flex;
   gap: 12px;
   align-items: center;
   font-variant-numeric: tabular-nums;
 }
+
+.infoBanner strong { color: var(--text-bright); }
+.infoBanner strong[data-tone='up'] { color: var(--gain); }
+.infoBanner strong[data-tone='down'] { color: var(--loss); }
 
 .footer {
   display: flex;
@@ -370,7 +415,8 @@
 @media (max-width: 1024px) {
   .primaryBtn,
   .ghostBtn,
-  .dangerBtn {
+  .dangerBtn,
+  .softBtn {
     min-height: var(--tap-min);
   }
 }

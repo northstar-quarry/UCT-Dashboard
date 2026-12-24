@@ -6,24 +6,27 @@
   box-sizing: border-box;
   color: var(--text, #e8e6e1);
 }
-.back { color: var(--accent, #dcbb5e); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
-.back:hover { text-decoration: underline; }
+.back { color: var(--text-muted, #a9a59b); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
+.back:hover { color: var(--text, #e8e6e1); }
 .head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
 .title { margin: 0; font-size: 20px; font-weight: 600; }
 .sub { margin: 6px 0 0; font-size: 13px; color: var(--text-muted, #8a8a8a); max-width: 70ch; line-height: 1.5; }
 .muted { color: var(--text-muted, #8a8a8a); font-size: 13px; }
+p.muted { margin: 0 0 12px; }
 .caption { margin: 4px 0 10px; font-size: 13px; color: var(--text-muted, #8a8a8a); }
 
 .primaryBtn {
-  border: 1px solid var(--accent, #dcbb5e);
-  background: transparent;
-  color: var(--accent, #dcbb5e);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text, #e8e6e1);
   border-radius: var(--radius-md, 8px);
-  padding: 6px 12px;
+  padding: 7px 14px;
   font: inherit;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
+.primaryBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .primaryBtn:disabled { opacity: 0.6; cursor: default; }
 
 .grid {
@@ -65,9 +68,12 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.valueBtn:hover { color: var(--accent, #dcbb5e); }
+.valueBtn:hover { text-decoration-style: solid; }
+/* A signed figure wears the up or down colour; a rate or a ratio does not. */
+.valueBtn[data-tone='up'] { color: var(--gain); }
+.valueBtn[data-tone='down'] { color: var(--loss); }
 .thin, .range { color: var(--text-muted, #8a8a8a); }
-.n { color: var(--text-muted, #8a8a8a); font-size: 12px; margin-left: 4px; }
+.n { display: inline-block; min-width: 34px; color: var(--text-muted, #8a8a8a); font-size: 12px; margin-left: 4px; }
 .reveal { display: inline-block; }
 .summary { cursor: pointer; color: var(--text-muted, #8a8a8a); }
 .reveal[open] .valueBtn { margin-left: 6px; }
@@ -82,22 +88,22 @@
 .notes { margin-top: 10px; }
 .subTitle { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
 .noteList { margin: 0; padding-left: 18px; font-size: 13px; }
-/* Links sit inside muted sentences, and gold against the muted ink is about 1.1:1: colour
-   alone does not tell them apart, so they are underlined at rest (review R4, M-10). */
-.link { color: var(--accent, #dcbb5e); text-decoration: underline; text-underline-offset: 2px; }
+/* Links sit inside muted sentences: colour alone does not tell them apart, so they are underlined at rest
+   (review R4, M-10). */
+.link { color: var(--text, #e8e6e1); text-decoration: underline; text-underline-offset: 2px; }
 .link:hover { text-decoration-thickness: 2px; }
 .linkBtn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--text, #e8e6e1);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.statusLine { margin: 0 0 8px; }
+.statusLine { margin: 0 0 12px; }
 .statusLine:empty { margin: 0; }
 .drillTitle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
 

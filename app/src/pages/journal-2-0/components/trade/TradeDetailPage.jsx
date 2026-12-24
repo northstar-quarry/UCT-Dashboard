@@ -29,6 +29,7 @@ import { filtersFromSearchParams } from '../../hooks/useJ2Filters'
 import { money, moneySigned, percent, dateShort, withResearchReturnParam } from '../../../../lib/journal-2-0'
 import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderTradeCardPng } from '../../lib/tradeCardPng'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
@@ -155,10 +156,9 @@ function ReplayButton({ trade }) {
     <>
       <button
         type="button"
-        className={styles.replayBtn}
         onClick={() => setOpen(true)}
       >
-        ▶ Replay
+        <UIcon name="play" size={12} gold={false} style={{ marginRight: 6 }} />Replay
       </button>
       {open && <Suspense fallback={null}><TradeReplay trade={trade} onClose={() => setOpen(false)} /></Suspense>}
     </>
@@ -215,20 +215,20 @@ function TradeResearchMenu({ symbol, tradeId }) {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <UIcon name="book" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="book" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
         Research
       </button>
       {open && (
         <div className={styles.researchMenu} role="menu">
           <button type="button" className={styles.researchMenuItem} onClick={goToResearch}>
-            <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
+            <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
           </button>
           <button type="button" className={styles.researchMenuItem} onClick={goToAskAi}>
-            <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
+            <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
           </button>
           {!showCompare ? (
             <button type="button" className={styles.researchMenuItem} onClick={() => setShowCompare(true)}>
-              <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {symbol} with...
+              <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {symbol} with...
             </button>
           ) : (
             <div className={styles.researchMenuCompare}>
@@ -258,7 +258,7 @@ function SaveToNotebookButton({ trade, tf }) {
           capture: { symbol: trade.symbol, tf: tf || 'D', ...tradeChartWindow(trade) },
         })}
       >
-        <UIcon name="journal" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="journal" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
         Save to Notebook
       </button>
       <JournalToast msg={journalMsg} />
@@ -329,7 +329,7 @@ function TradeCardActions({ trade }) {
           onClick={onSave}
           disabled={busy}
         >
-          <UIcon name="download" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          <UIcon name="download" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
           Save image
         </button>
         <button
@@ -338,7 +338,7 @@ function TradeCardActions({ trade }) {
           onClick={onCopy}
           disabled={busy}
         >
-          <UIcon name="copy" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          <UIcon name="copy" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
           Copy image
         </button>
       </div>
@@ -348,6 +348,7 @@ function TradeCardActions({ trade }) {
 }
 
 export default function TradeDetailPage() {
+  const onPhone = useIsPhone()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -689,7 +690,7 @@ export default function TradeDetailPage() {
               )}
             </div>
           ) : (
-            <div className={`${styles.outcomeValue} ${signClass(out.r)}`}>{out.rLabel}</div>
+            <div className={`${styles.outcomeValue} ${signClass(out.r)}`}>{out.rLabel.replace(/^R: /, '')}</div>
           )}
         </div>
         <div className={styles.outcomeCell}>
@@ -778,6 +779,8 @@ export default function TradeDetailPage() {
                 liveUpdates: false,
                 showDrawingTools: false,
                 hideJournalOverlay: true,
+                // The page names the symbol just above; on a phone the big faded name covered the candles.
+                hideWatermark: onPhone,
               }}
             />
           </Suspense>
@@ -970,7 +973,7 @@ export default function TradeDetailPage() {
             onClick={() => trade.id && generateReview(trade.id)}
             disabled={!trade.id}
           >
-            <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+            <UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
             Tell me about this trade
           </button>
         )}
@@ -986,7 +989,7 @@ export default function TradeDetailPage() {
         <div className={styles.navBtns}>
           {pageLayoutsEnabled() && (
             <button type="button" ref={customizeRef} className={styles.customizeBtn} onClick={() => setCustomizing(true)}>
-              <UIcon name="gear" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+              <UIcon name="gear" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />
               Customize
             </button>
           )}
@@ -1013,8 +1016,8 @@ export default function TradeDetailPage() {
             (lib/routeFocus.jsx). The page's actions are the next stops; the back link and
             Previous / Next are behind it. Focusable by script only. */}
         <h1 className={styles.sym} tabIndex={-1} data-route-landing="">{trade.symbol}</h1>
-        <span className={`${styles.sideBadge} ${isLong ? styles.long : styles.short}`}>
-          {(trade.side || '').toUpperCase()}
+        <span className={styles.sideBadge}>
+          {trade.side || ''}
         </span>
         {trade.result && (
           <span className={`${styles.resultBadge} ${
@@ -1029,7 +1032,7 @@ export default function TradeDetailPage() {
           <ReplayButton trade={trade} />
           <SaveToNotebookButton trade={trade} tf={tf} />
           <TradeCardActions trade={trade} />
-          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" />
+          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" quiet />
           <TradeResearchMenu symbol={trade.symbol} tradeId={trade.id} />
         </span>
       </header>

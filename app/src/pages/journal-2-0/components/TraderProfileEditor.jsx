@@ -9,12 +9,15 @@
  *   onImport?(accountId: string): Promise<void>
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { BoardPartContext } from '../lib/tabHotkey'
 import styles from './TraderProfileEditor.module.css'
 
 export default function TraderProfileEditor({
-  profile, onSave, onClear, importSources, onImport,
+  profile, onSave, onClear, importSources, onImport, alone = false,
 }) {
+  // `alone`: a board widget of its own, whose card is the frame and has the title. In a page of the board it is a section.
+  const onBoard = useContext(BoardPartContext)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(profile || '')
   const [saving, setSaving] = useState(false)
@@ -53,9 +56,13 @@ export default function TraderProfileEditor({
     await onClear()
   }
 
+  const none = 'Compass has no notes on you yet. It starts them with your first weekly review.'
+  // In a widget of its own the title is the card's, so with nothing written the sentence takes its place beside Edit.
+  const beside = alone && !profile && !editing
   return (
     <section
-      style={{
+      className={onBoard ? styles.quiet : undefined}
+      style={alone ? undefined : {
         border: '1px solid var(--border)',
         borderRadius: 8,
         padding: '12px 16px',
@@ -64,14 +71,15 @@ export default function TraderProfileEditor({
       }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0, fontSize: 14, color: 'var(--ut-gold, #c9a84c)' }}>
+        <h3 className={alone ? styles.unseen : undefined} style={{ margin: 0, fontSize: onBoard ? 13 : 14, color: onBoard ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
           Compass's notes on you
         </h3>
-        <div style={{ display: 'flex', gap: 6 }}>
+        {beside && <p style={{ margin: '0 12px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>{none}</p>}
+        <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
           {!editing && (
             <>
               <button type="button" onClick={startEdit} style={btn()}>Edit</button>
-              <button type="button" onClick={clear} style={btn('var(--loss, #ef4444)')}>Clear</button>
+              {profile && <button type="button" onClick={clear} style={btn(onBoard ? undefined : 'var(--loss, #ef4444)')}>Clear</button>}
             </>
           )}
           {editing && (
@@ -79,7 +87,7 @@ export default function TraderProfileEditor({
               <button type="button" onClick={() => setEditing(false)} style={btn()} disabled={saving}>
                 Cancel
               </button>
-              <button type="button" onClick={save} style={btn('var(--ut-gold, #c9a84c)')} disabled={saving}>
+              <button type="button" onClick={save} style={btn(onBoard ? undefined : 'var(--ut-gold, #c9a84c)')} disabled={saving}>
                 {saving ? 'Saving…' : 'Save'}
               </button>
             </>
@@ -108,13 +116,10 @@ export default function TraderProfileEditor({
             border: '1px dashed var(--border)', borderRadius: 6,
             fontFamily: 'var(--font-mono, monospace)', fontSize: 12,
             lineHeight: 1.5,
+            ...(onBoard ? { padding: 0, border: 0, color: 'var(--text)', fontFamily: 'inherit', fontSize: 13 } : null),
           }}
         >{profile}</pre>
-      ) : (
-        <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8 }}>
-          Compass hasn't built a profile yet — generate your first weekly review and it'll start.
-        </p>
-      )}
+      ) : beside ? null : <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8 }}>{none}</p>}
       {!editing && canImport && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
           <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
@@ -140,7 +145,7 @@ export default function TraderProfileEditor({
             type="button"
             onClick={doImport}
             disabled={!importId || importing}
-            style={btn('var(--ut-gold, #c9a84c)')}
+            style={btn(onBoard ? undefined : 'var(--ut-gold, #c9a84c)')}
           >
             {importing ? 'Importing…' : 'Import'}
           </button>

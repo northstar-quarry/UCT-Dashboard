@@ -44,6 +44,10 @@ const kpiName = (k) => (k.period ? `${k.name}@${k.period}` : k.name)
 
 const pct = (v, dp = 1) => (v == null ? '—' : `${(v * 100).toFixed(dp)}%`)
 const usd = (v) => (v == null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
+// A result carries its sign, and its colour only with it (docs/uct-signature-style.md); an amount that is not a result does not.
+const usdSigned = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${usd(v)}`)
+const toneOf = (v) => (typeof v !== 'number' || v === 0 ? undefined : v > 0 ? 'up' : 'down')
+const result = (v) => <span data-tone={toneOf(v)}>{usdSigned(v)}</span>
 const num = (v, dp = 2) => (v == null ? '—' : Number(v).toFixed(dp))
 
 export default function MetricsDashboard({ apiParams }) {
@@ -201,12 +205,12 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.stats}>
           <Stat label="Profitable days" value={pct(p.profitableDayPct)} />
-          <Stat isPrivate label="Daily stdev" value={usd(p.dailyStdev)} />
+          <Stat isPrivate label="Day-to-day swing" value={usd(p.dailyStdev)} />
           <Stat label="Best-day share" value={pct(p.largestDayShare)}
                 title="Share of winning-day profit from your single best day" />
           <Stat label="Top-3-day share" value={pct(p.top3DayShare)} />
-          <Stat isPrivate label="Best day" value={p.bestDay ? <>{usd(p.bestDay.pnl)}<span className={styles.statDay}>{dateWord(p.bestDay.date)}</span></> : '—'} />
-          <Stat isPrivate label="Worst day" value={p.worstDay ? <>{usd(p.worstDay.pnl)}<span className={styles.statDay}>{dateWord(p.worstDay.date)}</span></> : '—'} neg />
+          <Stat isPrivate label="Best day" value={p.bestDay ? <>{result(p.bestDay.pnl)}<span className={styles.statDay}>{dateWord(p.bestDay.date)}</span></> : '—'} />
+          <Stat isPrivate label="Worst day" value={p.worstDay ? <>{result(p.worstDay.pnl)}<span className={styles.statDay}>{dateWord(p.worstDay.date)}</span></> : '—'} />
         </div>
       )
     case 'risk_ratios':
@@ -217,7 +221,7 @@ function CardBody({ metricKey, p }) {
           <Stat label="Sortino (annualized)" value={num(p.sortino)} />
           <Stat label="Calmar" value={num(p.calmar)} />
           <Stat label="Annualized" value={pct(p.annualizedReturn)} />
-          <Stat label="Max DD" value={pct(p.maxDrawdownPct)} neg />
+          <Stat label="Max drawdown" value={pct(p.maxDrawdownPct)} neg />
           {p.sharpe == null && (
             <p className={styles.gateNote}>
               Needs {p.minTradingDays} trading days — {p.tradingDays} so far.
@@ -229,8 +233,9 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.stats}>
           <Stat label="Win rate" value={pct(p.winRate)} />
-          <Stat isPrivate label="Avg win" value={usd(p.avgWin)} />
-          <Stat isPrivate label="Avg loss" value={usd(p.avgLoss)} neg />
+          <Stat isPrivate label="Average win" value={result(p.avgWin)} />
+          {/* the server sends the size of a loss */}
+          <Stat isPrivate label="Average loss" value={result(p.avgLoss == null ? null : -Math.abs(p.avgLoss))} />
           <Stat label="Payoff" value={num(p.payoff)} />
           <Stat label="Kelly" value={pct(p.kelly)} />
           <Stat label="Half-Kelly" value={pct(p.halfKelly)} title="The practical sizing number" />
@@ -247,19 +252,19 @@ function CardBody({ metricKey, p }) {
           <MiniTable privateCols={[1]}
             title="By hour (ET)"
             cols={['Hour', 'P&L', 'Trades', 'Win %']}
-            rows={(p.byHour || []).map((b) => [`${b.hour}:00`, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
+            rows={(p.byHour || []).map((b) => [`${b.hour}:00`, result(b.pnl), b.trades, pct(b.winRate, 0)])}
             note={p.hourUnknown > 0 ? `${p.hourUnknown} trades without an hour stamp` : null}
           />
           <MiniTable privateCols={[1]}
             title="By weekday"
             cols={['Day', 'P&L', 'Trades', 'Win %']}
-            rows={(p.byWeekday || []).map((b) => [b.weekday, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
+            rows={(p.byWeekday || []).map((b) => [b.weekday, result(b.pnl), b.trades, pct(b.winRate, 0)])}
           />
           <MiniTable privateCols={[1]}
             title="By hold time"
             cols={['Hold', 'P&L', 'Trades', 'Avg R']}
             rows={(p.holdBuckets || []).filter((b) => b.trades > 0)
-              .map((b) => [b.bucket, usd(b.pnl), b.trades, num(b.avgR)])}
+              .map((b) => [b.bucket, result(b.pnl), b.trades, num(b.avgR)])}
           />
         </div>
       )
@@ -289,8 +294,8 @@ function CardBody({ metricKey, p }) {
               title={`${labelA} vs ${labelB}`}
               cols={['', 'Net P&L', 'Trades', 'Win %', 'Avg R']}
               rows={[
-                [labelA, usd(p[a]?.netPnl), p[a]?.trades ?? '—', pct(p[a]?.winRate, 0), num(p[a]?.avgR)],
-                [labelB, usd(p[b]?.netPnl), p[b]?.trades ?? '—', pct(p[b]?.winRate, 0), num(p[b]?.avgR)],
+                [labelA, result(p[a]?.netPnl), p[a]?.trades ?? '—', pct(p[a]?.winRate, 0), num(p[a]?.avgR)],
+                [labelB, result(p[b]?.netPnl), p[b]?.trades ?? '—', pct(p[b]?.winRate, 0), num(p[b]?.avgR)],
               ]}
             />
           ))}

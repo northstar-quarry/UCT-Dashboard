@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { UNSAFE_NavigationContext } from 'react-router-dom'
 import Sheet from '../../../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
@@ -25,6 +26,10 @@ import { hideIfPrivate } from '../../../../../../lib/privacyMode'
  * the window resizes. It closes ONLY on Escape or Close (focus back to the mark) or a click outside it (focus where
  * the member clicked); moving focus out with Tab leaves it open, as a non-modal dialog should. Touch: a Sheet (and a Sheet while the widget is
  * shared, `detached`: a shared widget's body is the archive image, so its trades never sit inside it).
+ *
+ * On a Journal board (`board`) it floats over the board instead: a card there can be two rows tall, and a list held
+ * inside it was cut to its title. It is drawn in the board's page (`[data-jboard]`), beside the mark, clamped to the
+ * window, and follows the mark while the page scrolls (`floatPosition`).
  *
  * `onClose(refocus)` — the host moves focus back to the mark AFTER this has unmounted, so a Sheet's own focus
  * restore (to whatever held focus when it opened, the editor perhaps) can never win.
@@ -209,6 +214,22 @@ export function anchorPosition(box, mark, panelW, frame = null) {
   return { left, top, width: Math.round(pw), maxHeight: Math.max(0, Math.min(PANEL_MAX_H, Math.max(below, floor))) }
 }
 
+const FLOAT_W = 400
+export const FLOAT_MAX_H = 420
+/** Where the floating panel stands in a window `vw` by `vh`: its left edge at the mark's, under it when there is room for
+ *  the whole panel or more room than over it, else over it; always whole inside the window. Pure. */
+export function floatPosition(mark, vw, vh, panelW = FLOAT_W) {
+  const width = Math.min(panelW, Math.max(0, vw - MARGIN * 2))
+  const left = Math.round(Math.max(MARGIN, Math.min(mark.left, vw - MARGIN - width)))
+  const below = vh - mark.bottom - GAP - MARGIN
+  const above = mark.top - GAP - MARGIN
+  const under = below >= FLOAT_MAX_H || below >= above
+  const maxHeight = Math.round(Math.max(PANEL_MIN_H, Math.min(FLOAT_MAX_H, under ? below : above)))
+  // a mark taller than the window, or scrolled out of it: the panel stays in view
+  return under ? { left, top: Math.round(Math.max(MARGIN, Math.min(mark.bottom + GAP, vh - MARGIN - maxHeight))), width, maxHeight }
+    : { left, bottom: Math.round(Math.max(MARGIN, Math.min(vh - mark.top + GAP, vh - MARGIN - maxHeight))), width, maxHeight, above: true }
+}
+
 export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null, board = false }) {
   const isTouch = useIsTouch()
   const [state, setState] = useState({ status: 'loading' })
@@ -218,6 +239,8 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
   const closeCb = useRef(onClose)
   closeCb.current = onClose
   const sheet = isTouch || detached
+  // The board's page, to float in; null in a note (and wherever a board view is drawn outside a board).
+  const [page] = useState(() => (board && !sheet ? container?.current?.closest?.('[data-jboard]') || null : null))
   // Asked once per opening: the panel is keyed on the cell, so another cell is another panel.
   useEffect(() => {
     let live = true
@@ -236,6 +259,18 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     if (sheet) return undefined
     const box = container?.current
     if (!box) return undefined
+    if (page) {
+      const float = () => {
+        const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
+        const next = floatPosition(mark, window.innerWidth, window.innerHeight)
+        setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+      }
+      float()
+      const moved = (e) => { if (!panelRef.current?.contains(e.target)) float() }       // its own list scrolling moves nothing
+      window.addEventListener('resize', float)
+      window.addEventListener('scroll', moved, { capture: true, passive: true })
+      return () => { window.removeEventListener('resize', float); window.removeEventListener('scroll', moved, { capture: true }) }
+    }
     const place = () => {
       const b = box.getBoundingClientRect()
       const o = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : b
@@ -250,11 +285,11 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
     ro?.observe(box)
     return () => { window.removeEventListener('resize', place); ro?.disconnect() }
-  }, [sheet, container, opener])
+  }, [sheet, container, opener, page])
   useEffect(() => {
     if (sheet) return undefined
-    closeRef.current?.focus()
-    panelRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    closeRef.current?.focus({ preventScroll: Boolean(page) })
+    if (!page) panelRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     // A click outside closes it (focus goes where the member clicked); a click on the mark that opened it
     // is the mark's own business.
     const away = (e) => {
@@ -268,7 +303,7 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     }
     document.addEventListener('mousedown', away)
     return () => document.removeEventListener('mousedown', away)
-  }, [sheet, opener, container])
+  }, [sheet, opener, container, page])
 
   const title = TITLE(what)
   const body = <DrillBody params={params} state={state} board={board} onLink={() => closeCb.current?.(false)} />
@@ -280,10 +315,11 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       </Sheet>
     )
   }
-  return (
+  const panel = (
     <div
       ref={panelRef}
       className={styles.drillPanel}
+      data-float={page ? '' : undefined}
       role="dialog"
       aria-label={title}
       data-testid="built-drill-panel"
@@ -301,4 +337,5 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       {body}
     </div>
   )
+  return page ? createPortal(panel, page) : panel
 }

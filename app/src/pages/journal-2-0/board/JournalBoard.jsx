@@ -229,7 +229,11 @@ function useRowHeight(ref, fit, rows, gap, boardId) {
     const measure = () => {
       if (tall && document.documentElement.hasAttribute('data-keyboard-open')) return
       const bar = tall ? document.querySelector('[data-app-tabbar]')?.offsetHeight || 0 : 0
-      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - gap, rows, gap, tall ? ROW_H : 0))
+      // The page keeps a gutter of its own under the board: leaving less made every full-screen board a few px too tall,
+      // so the wheel nudged the whole page.
+      const page = el.closest('[data-boards]')
+      const foot = Math.max(gap, (page && parseFloat(getComputedStyle(page).paddingBottom)) || 0)
+      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - foot, rows, gap, tall ? ROW_H : 0))
     }
     measure()
     window.addEventListener('resize', measure)

@@ -135,12 +135,12 @@ export function monthOffset(year, month, delta) {
 }
 
 /** Format a P&L $ value like "+$83.00" / "-$50.00" / "$0". */
-export function fmtSignedDollar(value) {
+export function fmtSignedDollar(value, dp = 2) {
   if (value == null) return ''
   if (value === 0) return '$0'
   const sign = value > 0 ? '+' : '-'
   // Grouped like every other amount in the app: +$8,454.10, never +$8454.10.
-  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
   return `${sign}$${abs}`
 }
 

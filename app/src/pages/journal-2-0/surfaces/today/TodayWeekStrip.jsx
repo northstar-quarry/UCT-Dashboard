@@ -23,6 +23,7 @@ import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Calendar from '../../hooks/useJ2Calendar'
 import { todayET, dowLabels, fmtSignedDollar, isWeekend } from '../../lib/calendar'
 import { BoardPartContext } from '../../lib/tabHotkey'
+import { WHOLE_FROM } from '../../components/notebook/widgets/builtViews/builtModel'
 import UIcon from '../../../../components/ui/UIcon'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './TodayWeekStrip.module.css'
@@ -97,6 +98,8 @@ export default function TodayWeekStrip() {
   const onBoard = useContext(BoardPartContext)
   const quiet = (date) => onBoard && isWeekend(date) && !(summaryByDate[date]?.tradeCount > 0)
   const shown = weekDates.filter((date) => !quiet(date))
+  // ...and its dollars are the board's: from $1,000 no day says its cents, so none is cut off in a narrow column.
+  const cents = onBoard && shown.some((date) => Math.abs(summaryByDate[date]?.pnlDollar ?? 0) >= WHOLE_FROM) ? 0 : 2
 
   return (
     <section className={styles.strip} aria-label="This week">
@@ -128,7 +131,7 @@ export default function TodayWeekStrip() {
               {showPnl ? (
                 <>
                   <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`} data-private>
-                    {fmtSignedDollar(s.pnlDollar)}
+                    {fmtSignedDollar(s.pnlDollar, cents)}
                   </span>
                   <span className={styles.count}>
                     {s.tradeCount > 0

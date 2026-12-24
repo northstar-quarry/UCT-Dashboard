@@ -529,7 +529,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 3,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -660,7 +660,7 @@
    "w": 4,
    "h": 4,
    "minW": 3,
-   "minH": 2,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -913,7 +913,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 3,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1289,7 +1289,7 @@
    "w": 6,
    "h": 7,
    "minW": 4,
-   "minH": 4,
+   "minH": 5,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1670,7 +1670,7 @@
    "blurb": "What you made before costs, what costs took, and what was left.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 4,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -1701,7 +1701,7 @@
    "blurb": "Days you traded, and how many of them made money.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2410,7 +2410,7 @@
    "blurb": "How steadily you keep your routines.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2472,7 +2472,7 @@
    "blurb": "Net result of your options strategies, and how many.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2525,7 +2525,7 @@
    "blurb": "Dollars won per dollar lost, and the average strategy.",
    "w": 5,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2793,7 +2793,7 @@
    "blurb": "How far the average trade ran for you and against you, in R.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2989,7 +2989,7 @@
    "blurb": "Average money at risk to the stop, and how much results vary in R.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3123,7 +3123,7 @@
    "blurb": "Your win rate against the one your payoff needs to break even.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3555,7 +3555,7 @@
    "blurb": "How sure your average trade is: the low end, the average and the high end.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 5,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3806,7 +3806,7 @@
    "blurb": "Your own trades replayed at random: the chance of a losing 100, and the drawdown to be ready for.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 5,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3838,7 +3838,7 @@
    "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 4,
    "minH": 2,
    "plan": {
     "v": 1,

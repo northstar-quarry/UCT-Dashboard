@@ -223,7 +223,7 @@ describe('PositionDetailPage', () => {
 
   it('History lists only this symbol: the open entry + the AAPL closed trade', () => {
     renderPage()
-    expect(screen.getByText('OPEN')).toBeInTheDocument()
+    expect(screen.getByText('Open')).toBeInTheDocument()
     expect(screen.getByText(/90\.00.*95\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/1\.00.*2\.00/)).toBeNull()           // MSFT trade filtered out
   })
@@ -249,7 +249,7 @@ describe('PositionDetailPage — History click-through (Journal / Trade Lifecycl
 
   it('the OPEN position row is not clickable (no navigation on click)', () => {
     renderPage()
-    fireEvent.click(screen.getByText('OPEN'))
+    fireEvent.click(screen.getByText('Open'))
     expect(navigateMock).not.toHaveBeenCalled()
   })
 

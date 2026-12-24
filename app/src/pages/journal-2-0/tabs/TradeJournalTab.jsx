@@ -26,6 +26,7 @@ import TradesTable, { buildTradesColumns } from '../components/TradesTable'
 import ColumnsPicker from '../components/ColumnsPicker'
 import ScopeBar, { ExportMenu } from '../components/scope/ScopeBar'
 import AddTradeModal from '../components/AddTradeModal'
+import OutOfCard from '../components/OutOfCard'
 import DeleteAllModal from '../components/DeleteAllModal'
 import ImportCsvModal from '../components/ImportCsvModal'
 import Toast from '../components/Toast'
@@ -497,6 +498,7 @@ export default function TradeJournalTab({ settings }) {
       )}
 
 
+      <OutOfCard>
       {addOpen && (
         <AddTradeModal
           settings={settings}
@@ -541,6 +543,7 @@ export default function TradeJournalTab({ settings }) {
         accountId={selectedAccountId}
         onClose={() => setDrawerTrade(null)}
       />
+      </OutOfCard>
     </div>
   )
 }
