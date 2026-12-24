@@ -1,7 +1,7 @@
 // Gold marks what is current or chosen, never a hover and never a button (docs/uct-signature-style.md 2b).
 // Every stylesheet of the Journal is read, so a new window cannot bring the old look back.
 import { describe, expect, it } from 'vitest'
-import { globSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const ROOT = resolve(globalThis.process.cwd(), 'src/pages/journal-2-0')
@@ -23,7 +23,7 @@ const goldButton = r => BUTTON.test(r.selector) && !CHOSEN.test(r.selector) && !
 
 const goldFill = r => [...r.body.matchAll(/(?:^|[;\s])background(?:-color|-image)?\s*:\s*([^;]*)/g)].some(m => GOLD.test(m[1]))
 
-const sheets = globSync('**/*.module.css', { cwd: ROOT }).map(f => ({ file: f.replaceAll('\\', '/'), rules: rulesOf(readFileSync(resolve(ROOT, f), 'utf8')) }))
+const sheets = readdirSync(ROOT, { recursive: true }).map(String).filter(f => f.endsWith('.module.css')).map(f => ({ file: f.replaceAll('\\', '/'), rules: rulesOf(readFileSync(resolve(ROOT, f), 'utf8')) }))
 const found = test => sheets.flatMap(s => s.rules.filter(test).map(r => `${s.file} ${r.selector}`))
 
 describe('gold in the Journal', () => {
