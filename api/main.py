@@ -7673,6 +7673,15 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
+    # This pod's stored days from before a split, read on today's scale (split_read_scale): the jobs process works the
+    # factors out; the leader only without one, or after a hand-back. BARS_SPLIT_READ=0 = off.
+    try:
+        from api.services import jobs_split as _js_srs, split_read_scale as _split_read_scale
+        _js_srs.on_handback(_split_read_scale.JOB, _split_read_scale.start_in_jobs)
+        if _js_srs.leader_runs(_split_read_scale.JOB):
+            _split_read_scale.start_in_jobs()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] split read scale start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
