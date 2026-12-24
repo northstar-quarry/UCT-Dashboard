@@ -734,6 +734,12 @@ def research_snapshot(sym: str, _get=None, response=None):
             from api.services import reference_cache
             reference_cache.allow(response, reference_cache.RESEARCH_SNAPSHOT_S,
                                   reference_cache.RESEARCH_SNAPSHOT_EDGE_STALE_S)
+            # A fund says so, as the ratings route does, so the card can leave the company blocks out
+            # instead of drawing them full of dashes.
+            from api.services.ticker_search_index import fund_not_applicable
+            na = fund_not_applicable(sym, "company ratings, growth, margins and a balance sheet do not apply to it")
+            if na:
+                snap = {**snap, **na}
         return mark_if_empty(snap, sym, empty)
     except Exception as exc:
         _logger.warning("research snapshot failed for %s: %s", sym, exc)
