@@ -5,7 +5,7 @@
  *   - who is waiting and for how long, oldest first, with a "Waiting" view and a search;
  *   - the member beside the conversation (plan, joined, their other conversations);
  *   - internal notes the member never sees, saved replies ({name} becomes the member's first name), screenshots inline,
- *     "Seen by member", and "Send and resolve" in one step;
+ *     "Seen by member", and "Close as" (Fixed, Answered, and for an idea Planned or Not planned) in one step;
  *   - the measured first-reply time and what members rated us;
  *   - feedback that can be answered: a reply opens a conversation in the member's Support page and emails them.
  *
@@ -13,6 +13,9 @@
  * the Discord notices can link straight to it; the card leads with who is waiting on us and the share of conversations
  * answered within one business day; and "Send today's digest now" posts the digest by hand. Feedback that needs no
  * answer (a thank-you, a note) is put aside with "No reply needed": until then it counts as new, here and in the digest.
+ *
+ * Release 2 (2026-12-23): every conversation has a number the member also sees (R-1042 here, "Report 1042" there), the
+ * search finds it, the drawer shows what the report carried ("What was sent"), and closing says how it ended.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -28,6 +31,11 @@ const PRIORITY_LABEL = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Ur
 const CATEGORY_LABEL = { bug: 'Broken', question: 'Question', account: 'Account', feature: 'Idea', other: 'Other', general: 'General' }
 const RATING_LABEL = { 3: 'Great', 2: 'Okay', 1: 'Not good' }
 const KIND_LABEL = { idea: 'Idea', bug: 'Something broken', praise: 'Praise', other: 'Other' }
+// How a conversation ended. The member reads the same four words in "Your reports" (the server derives theirs).
+const OUTCOME_LABEL = { fixed: 'Fixed', answered: 'Answered', planned: 'Planned', not_planned: 'Not planned' }
+// These two say "no" or "later" to an idea: the member is owed a line, and it goes out as the reply.
+const NEEDS_A_LINE = new Set(['planned', 'not_planned'])
+const CLOSE_AS_HINT = 'Add one line. It is sent as your reply.'
 const FILTERS = [
   { key: 'waiting', label: 'Waiting on us' },
   { key: 'all', label: 'All' },
@@ -40,6 +48,71 @@ const FILTERS = [
 const TICKET_ID = /^[A-Za-z0-9-]{1,64}$/
 const DIGEST_FAILED = 'It didn’t send. Try again.'
 const NOT_FOUND = Symbol('no such conversation')
+
+/** "R-1042": the number the member reads as "Report 1042". Nothing for a row without one. */
+export function refNo(no) {
+  const n = Number(no)
+  return Number.isInteger(n) && n > 0 ? `R-${n}` : ''
+}
+
+/**
+ * Does this conversation match what was typed in the search box? "R-1042", "r-1042" and "#1042" ask for a number: the
+ * digits match the START of the conversation's number, and nothing else. Digits alone match the number or the words
+ * (a subject can say "error 500"). Anything else matches the subject, the email or the name, as before.
+ */
+export function matchesSearch(t, q) {
+  const term = String(q || '').trim().toLowerCase()
+  if (!term) return true
+  const marked = /^(r-|#)/.test(term)
+  const digits = marked ? term.replace(/^(r-|#)\s*/, '') : term
+  const inWords = () => `${t.subject} ${t.email || ''} ${t.display_name || ''}`.toLowerCase().includes(term)
+  if (!/^\d+$/.test(digits)) return inWords()
+  const byNumber = t.public_no != null && String(t.public_no).startsWith(digits)
+  return marked ? byNumber : byNumber || inWords()
+}
+
+const stampOf = (at) => {
+  const n = Number(at)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  try { return new Date(n * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) } catch { return '' }
+}
+
+/**
+ * "What was sent": the rows of a report's context, in reading order. `ctx` is the admin thread's `context`
+ * ({ page_path, page_name, symbol, timeframe, build_id, client, server }); a part with nothing in it is left out, and
+ * a value that is a list (recent pages, failed requests) comes back as an array, newest first.
+ */
+export function sentRows(ctx) {
+  if (!ctx || typeof ctx !== 'object') return []
+  const c = ctx.client && typeof ctx.client === 'object' ? ctx.client : {}
+  const sv = ctx.server && typeof ctx.server === 'object' ? ctx.server : {}
+  const rows = []
+  const add = (label, value) => {
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) return
+    rows.push({ label, value })
+  }
+  const list = (v) => (Array.isArray(v) ? [...v].reverse() : [])
+  const name = ctx.page_name || c.page?.name || ''
+  const path = ctx.page_path || c.page?.path || ''
+  add('Page', name && path ? `${name} (${path})` : name || path)
+  add('Symbol', ctx.symbol || c.symbol)
+  add('Timeframe', ctx.timeframe || c.timeframe)
+  add('Indicators', Array.isArray(c.indicators) ? c.indicators.join(', ') : '')
+  add('Board', c.board)
+  const sc = c.screen
+  add('Screen', sc?.w && sc?.h
+    ? `${sc.w} × ${sc.h}${sc.dpr && sc.dpr !== 1 ? `, ${sc.dpr}x` : ''}${sc.touch ? ', touch' : ''}`
+    : '')
+  add('Build', ctx.build_id || c.build)
+  add('Client', sv.client)
+  add('Plan', sv.plan)
+  add('Errors in 24 hours', sv.errors_24h != null ? String(sv.errors_24h) : '')
+  add('Recent pages', list(c.trail).map(r => [r.path, stampOf(r.at)].filter(Boolean).join(' · ')))
+  add('Failed requests', list(c.failed).map(r => [`${r.status || 'No answer'} ${r.path}`, stampOf(r.at)].filter(Boolean).join(' · ')))
+  if (c.crash === true) add('Error screen', 'Sent from the error screen')
+  add('Browser', sv.ua)
+  return rows
+}
 
 /** "12m", "3h", "2d": how long since a server stamp. Nothing for no stamp or one that does not parse. */
 export function waitedFor(stamp, now = Date.now()) {
@@ -119,6 +192,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [savingAs, setSavingAs] = useState(null)  // null, or the name being typed for "Save as saved reply"
+  const [outcome, setOutcome] = useState('')      // "Close as": '' leaves it open; fixed | answered | planned | not_planned
   const endRef = useRef(null)
   const threadRef = useRef(null)
   useEffect(() => { threadRef.current = thread }, [thread])
@@ -148,7 +222,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
     }).catch(() => { if (!quiet && aliveRef.current) setState('failed') })
   }, [ticketId])
 
-  useEffect(() => { setText(''); setError(''); setMode('reply'); setSavingAs(null); load() }, [load])
+  useEffect(() => { setText(''); setError(''); setMode('reply'); setSavingAs(null); setOutcome(''); load() }, [load])
   useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }) }, [thread?.messages?.length])
 
   // A member writing while the drawer is open shows up within a few seconds; only while the app is visible.
@@ -179,18 +253,28 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
     } catch { setError('That change didn’t save. Try again.') }
   }
 
-  async function send({ resolve = false } = {}) {
+  // "Close as" belongs to a reply on an open conversation; a note never closes anything. Fixed and Answered can close
+  // with no words (nothing is added to the thread and no email goes out); Planned and Not planned need the line.
+  const closing = mode === 'reply' && thread?.ticket?.status !== 'resolved' ? outcome : ''
+  const closesBare = Boolean(closing) && !NEEDS_A_LINE.has(closing) && !text.trim()   // the button reads "Close"
+  const canSend = Boolean(text.trim()) || closesBare
+
+  async function send() {
     const body = text.trim()
-    if (!body || sending) return
+    if (!canSend || sending) return
     setSending(true)
     setError('')
     try {
-      await postJSON(`/api/auth/admin/tickets/${ticketId}/reply`, { message: body, note: mode === 'note', resolve: mode === 'reply' && resolve })
+      await postJSON(`/api/auth/admin/tickets/${ticketId}/reply`, {
+        message: body, note: mode === 'note', resolve: false, ...(closing ? { outcome: closing } : null),
+      })
       setText('')
+      setOutcome('')
       await load(true)
       onChanged?.()
     } catch {
-      setError(mode === 'note' ? 'The note didn’t save. It is still in the box.' : 'The reply didn’t send. It is still in the box.')
+      setError(mode === 'note' ? 'The note didn’t save. It is still in the box.'
+        : body ? 'The reply didn’t send. It is still in the box.' : 'That didn’t close. Try again.')
     } finally {
       setSending(false)
     }
@@ -213,6 +297,11 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   const lastOurs = [...msgs].reverse().find(m => m.sender_role === 'admin')
   const seenByMember = Boolean(lastOurs && t?.member_seen_at && String(t.member_seen_at) >= String(lastOurs.created_at))
   const firstName = (t?.user_display_name || '').trim().split(/\s+/)[0]
+  const no = refNo(t?.public_no)
+  const sent = sentRows(thread?.context)
+  // Planned and Not planned answer an idea. `kind` is the server's; a row from before kinds reads its category.
+  const isIdea = t?.kind ? t.kind === 'idea' : t?.category === 'feature'
+  const showCloseAs = mode === 'reply' && t?.status !== 'resolved'
 
   return (
     <>
@@ -234,7 +323,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
           </div>
         ) : (
           <div className={s.drawerBody}>
-            <h2 className={s.subject}>{t.subject}</h2>
+            <h2 className={s.subject}>{no && <span className={s.no}>{no}</span>}{t.subject}</h2>
             <div className={s.who}>
               <span className={s.whoName}>{t.user_display_name || t.email || 'Member'}</span>
               {t.email && <span className={s.mono}>{t.email}</span>}
@@ -252,11 +341,30 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 <ul>
                   {member.other_tickets.map(o => (
                     <li key={o.id}>
-                      <button type="button" className={s.linkBtn} onClick={() => onOpenTicket?.(o.id)}>{o.subject}</button>
+                      <button type="button" className={s.linkBtn} onClick={() => onOpenTicket?.(o.id)}>
+                        {refNo(o.public_no) && <span className={s.no}>{refNo(o.public_no)}</span>}{o.subject}
+                      </button>
                       <span className={s.faint}>{STATUS_LABEL[o.status] || o.status} · {timeAgo(o.created_at)}</span>
                     </li>
                   ))}
                 </ul>
+              </details>
+            )}
+            {sent.length > 0 && (
+              <details className={s.sent} data-what-was-sent="">
+                <summary>What was sent</summary>
+                <dl className={s.sentList}>
+                  {sent.map(r => (
+                    <div key={r.label} className={s.sentRow}>
+                      <dt>{r.label}</dt>
+                      <dd>
+                        {Array.isArray(r.value)
+                          ? <ul>{r.value.map((v, i) => <li key={`${i}-${v}`}>{v}</li>)}</ul>
+                          : r.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </details>
             )}
 
@@ -276,7 +384,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
             </div>
             {t.status === 'resolved' && (
               <p className={s.faint}>
-                Resolved by {t.resolved_by === 'member' ? 'the member' : 'us'}.
+                {t.resolved_by === 'member' ? 'Closed by the member.'
+                  : OUTCOME_LABEL[t.outcome] ? `Closed as ${OUTCOME_LABEL[t.outcome]} by us.` : 'Closed by us.'}
                 {t.rating ? <> Rated <strong className={t.rating === 1 ? s.bad : t.rating === 3 ? s.good : undefined}>{RATING_LABEL[t.rating]}</strong>{t.rating_comment ? `: “${t.rating_comment}”` : ''}</> : ' Not rated yet.'}
               </p>
             )}
@@ -328,8 +437,10 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 value={text}
                 onChange={e => setText(e.target.value)}
                 placeholder={mode === 'note' ? 'Only the team sees this. Nothing is emailed.' : `Write to ${firstName || 'the member'}. They get an email with a link.`}
+                aria-describedby={showCloseAs && NEEDS_A_LINE.has(outcome) ? 'inbox-close-as-hint' : undefined}
                 onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
               />
+              {showCloseAs && NEEDS_A_LINE.has(outcome) && <p id="inbox-close-as-hint" className={s.closeHint}>{CLOSE_AS_HINT}</p>}
               {error && <p className={s.error} role="alert">{error}</p>}
               <div className={s.actions}>
                 {mode === 'reply' && text.trim() && savingAs == null && (
@@ -344,11 +455,23 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                   </span>
                 )}
                 <span className={s.hint}>Ctrl Enter sends</span>
-                {mode === 'reply' && t.status !== 'resolved' && (
-                  <button type="button" className={s.btn} onClick={() => send({ resolve: true })} disabled={sending || !text.trim()}>Send and resolve</button>
+                {showCloseAs && (
+                  <label className={s.closeAs}>
+                    <span>Close as</span>
+                    <Select aria-label="Close as" className={s.select} value={outcome} onChange={e => setOutcome(e.target.value)}>
+                      <option value="">Leave open</option>
+                      <option value="fixed">{OUTCOME_LABEL.fixed}</option>
+                      <option value="answered">{OUTCOME_LABEL.answered}</option>
+                      {isIdea && <option value="planned">{OUTCOME_LABEL.planned}</option>}
+                      {isIdea && <option value="not_planned">{OUTCOME_LABEL.not_planned}</option>}
+                    </Select>
+                  </label>
                 )}
-                <button type="button" className={s.btnPrimary} onClick={() => send()} disabled={sending || !text.trim()}>
-                  {sending ? 'Sending…' : mode === 'note' ? 'Add note' : 'Send reply'}
+                {/* "Close" alone is also the drawer's own X: a screen reader hears how this one closes it. */}
+                <button type="button" className={s.btnPrimary} onClick={() => send()} disabled={sending || !canSend}
+                  aria-label={closesBare && !sending ? `Close as ${OUTCOME_LABEL[closing]}` : undefined}>
+                  {sending ? (text.trim() ? 'Sending…' : 'Closing…') : mode === 'note' ? 'Add note'
+                    : !closing ? 'Send reply' : closesBare ? 'Close' : 'Send and close'}
                 </button>
               </div>
             </div>
@@ -512,7 +635,7 @@ export default function SupportInbox({ stats, onStatsChanged }) {
       if (f === 'waiting' && !t.waiting_since) return false
       if (f !== 'waiting' && f !== 'all' && t.status !== f) return false
       if (!term) return true
-      return `${t.subject} ${t.email || ''} ${t.display_name || ''}`.toLowerCase().includes(term)
+      return matchesSearch(t, term)
     })
   }, [tickets, filter, q])
   const waitingCount = tickets.filter(t => t.waiting_since).length
@@ -601,7 +724,7 @@ export default function SupportInbox({ stats, onStatsChanged }) {
               </button>
             ))}
           </div>
-          <input className={s.search} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search subject or email" aria-label="Search conversations" />
+          <input className={s.search} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search subject, email or number" aria-label="Search conversations" />
         </div>
         {loading && tickets.length === 0 ? (
           <p className={s.empty}>Loading conversations…</p>
@@ -611,9 +734,10 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           <ul className={s.list}>
             {shown.map(t => (
               <li key={t.id}>
-                <button type="button" className={s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)} aria-label={`Open: ${t.subject}`}>
+                <button type="button" className={s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)}
+                  aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}`}>
                   <span className={s.rowMain}>
-                    <span className={s.rowSubject}>{t.subject}</span>
+                    <span className={s.rowSubject}>{refNo(t.public_no) && <span className={s.no}>{refNo(t.public_no)}</span>}{t.subject}</span>
                     <span className={s.rowSub}>
                       <span className={s.mono}>{t.email || 'unknown member'}</span>
                       <span>{CATEGORY_LABEL[t.category] || t.category}</span>
@@ -627,7 +751,9 @@ export default function SupportInbox({ stats, onStatsChanged }) {
                         Waiting {waitedFor(t.waiting_since)}
                       </span>
                     ) : (
-                      <span className={`${s.pill} ${s[`pill_${t.status}`] || ''}`}>{STATUS_LABEL[t.status] || t.status}</span>
+                      <span className={`${s.pill} ${s[`pill_${t.status}`] || ''}`}>
+                        {(t.status === 'resolved' && OUTCOME_LABEL[t.outcome]) || STATUS_LABEL[t.status] || t.status}
+                      </span>
                     )}
                     {t.priority && t.priority !== 'normal' && <span className={`${s.prio} ${s[`prio_${t.priority}`] || ''}`}>{PRIORITY_LABEL[t.priority]}</span>}
                     <span className={s.faint}>{timeAgo(t.updated_at)}</span>

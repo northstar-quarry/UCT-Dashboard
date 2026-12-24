@@ -6,8 +6,34 @@
 // can debug; in prod we show only error.name to give support tickets
 // a usable identifier without spilling sensitive data.
 
-import { useEffect, useState } from 'react'
+// "Report this" (Help, Release 2): the report panel over this screen, with the crash marked on the report. Inside the
+// shell the Help host opens it. When the whole app has fallen there is no host, so this screen loads the panel's
+// chunk itself (it needs no router and no session hook); if that chunk cannot load either, a plain link to the
+// Support page. The panel's words live in its own chunk: the three strings here are this screen's own.
+
+import { Suspense, useEffect, useRef, useState } from 'react'
 import UIcon from './ui/UIcon'
+import { feedbackMenuMounted, openReport } from './feedbackDoor'
+import { DoorBody, DoorBoundary, lazyDoor } from './lazyDoor'
+
+const reportDoor = lazyDoor(() => import('./help/ReportPanel'))
+const CRASH = { crash: true }
+const REPORT_LABEL = 'Report this'
+const REPORT_LINK_LABEL = 'Report this on the Support page'
+const REPORT_LINK_HREF = '/support?view=new'
+
+const QUIET_BUTTON = {
+  background: 'transparent',
+  color: '#e5e1d3',
+  border: '1px solid #3a3a36',
+  padding: '10px 20px',
+  minHeight: '44px',
+  borderRadius: '4px',
+  fontSize: '13px',
+  fontWeight: 600,
+  cursor: 'pointer',
+  letterSpacing: '0.3px',
+}
 
 const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false)
 
@@ -26,6 +52,20 @@ export default function AppErrorFallback({ error, inShell = false }) {
 
   const goHome = () => { window.location.href = '/charts' }
   const reload = () => { window.location.reload() }
+
+  // null: closed. Otherwise { n, returnTo }: the nth press (each one is a fresh try at the panel's chunk) and its button.
+  const [reporting, setReporting] = useState(null)
+  const presses = useRef(0)
+  const report = (e) => {
+    const returnTo = e.currentTarget
+    if (feedbackMenuMounted()) {
+      openReport({ kind: 'problem', context: CRASH, returnTo })
+      return
+    }
+    reportDoor.reset()
+    presses.current += 1
+    setReporting({ n: presses.current, returnTo })
+  }
 
   return (
     <div style={{
@@ -55,7 +95,7 @@ export default function AppErrorFallback({ error, inShell = false }) {
           Error type: <code style={{ background: '#1a1b18', padding: '2px 6px', borderRadius: '3px' }}>{errorName}</code>
         </p>
       )}
-      <div style={{ display: 'flex', gap: '12px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '12px' }}>
         <button
           onClick={reload}
           style={{
@@ -73,24 +113,27 @@ export default function AppErrorFallback({ error, inShell = false }) {
         >
           {isOffline ? 'Try again' : 'Reload page'}
         </button>
-        <button
-          onClick={goHome}
-          style={{
-            background: 'transparent',
-            color: '#e5e1d3',
-            border: '1px solid #3a3a36',
-            padding: '10px 20px',
-            minHeight: '44px',
-            borderRadius: '4px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            letterSpacing: '0.3px',
-          }}
-        >
+        <button onClick={goHome} style={QUIET_BUTTON}>
           Back to dashboard
         </button>
+        <button type="button" onClick={report} style={QUIET_BUTTON}>
+          {REPORT_LABEL}
+        </button>
       </div>
+      {reporting && (
+        <DoorBoundary key={reporting.n} door={reportDoor}
+          fallback={() => (
+            <a href={REPORT_LINK_HREF} data-report-fallback=""
+              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', marginTop: '12px', fontSize: '13px', color: '#e5e1d3' }}>
+              {REPORT_LINK_LABEL}
+            </a>
+          )}>
+          <Suspense fallback={null}>
+            <DoorBody door={reportDoor} standalone kind="problem" context={CRASH} returnTo={reporting.returnTo}
+              onClose={() => setReporting(null)} />
+          </Suspense>
+        </DoorBoundary>
+      )}
       {isDev && error?.stack && (
         <pre style={{
           marginTop: '32px',

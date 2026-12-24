@@ -874,11 +874,10 @@ describe('desktop panels, part 4: ALRT, BRKO, SENT and SCAT in a snug panel, and
     // only on a phone: the rule appears once, inside the phone block, and a flush panel (chart, calendar) is left alone
     expect((shell.match(/\.panelBody:not\(/g) || []).length).toBe(1)
     expect(shell).toMatch(/\.panelBodyFlush\s*\{[^}]*padding:\s*0/)
-    // the two numbers are the buttons' own: if either moves, measure again
+    // the two numbers are the orb's own: if either moves, measure again. (The other floating button, the corner
+    // Help "?", was deleted in Release 2 of Help, 2026-12-23; the orb was always the taller of the two.)
     const orb = stripComments(src('components/voice/FloatingOrb.module.css')).replace(/\s+/g, ' ')
     expect(orb).toMatch(/\.orb \{[^}]*width: 64px; height: 64px;/)
     expect(orb).toContain('bottom: calc(16px + env(safe-area-inset-bottom, 0px));')
-    const fab = stripComments(src('components/FeedbackWidget.module.css')).replace(/\s+/g, ' ')
-    expect(fab).toContain('bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;')
   })
 })

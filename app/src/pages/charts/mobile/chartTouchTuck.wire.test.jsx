@@ -123,17 +123,14 @@ describe('B3 · every floating button reads the one attribute', () => {
     expect(body).toMatch(/pointer-events:\s*none/)
   })
 
-  test('feedback "?": slides away like its scroll tuck, but stays while its own menu is open', () => {
-    const s = css('components/FeedbackWidget.module.css')
-    const sel = `:global(html[data-mobile-chart-shell][${CHART_TOUCH_ATTR}]) .fab:not([aria-expanded='true'])`
-    const at = s.indexOf(sel)
-    expect(at, 'the feedback rule').toBeGreaterThan(-1)
-    const body = /\{([^}]*)\}/.exec(s.slice(at))[1]
-    expect(body).toMatch(/opacity:\s*0/)
-    expect(body).toMatch(/pointer-events:\s*none/)
-    expect(body).toMatch(/transform:\s*translateY\(160%\)/)
-    // the button really does announce its menu state through that attribute
-    expect(SRC('components/FeedbackWidget.jsx')).toMatch(/aria-expanded=\{Boolean\(mode\)\}/)
+  // Release 2 of Help (2026-12-23): the corner feedback "?" is gone (its menu opens from the rail's Help row, a
+  // page's own "?" and the More sheet), so there is no third floating button to tuck. The host that replaced it
+  // (components/help/HelpHost.jsx) draws nothing until asked.
+  test('feedback "?": gone, so nothing of it floats over the chart', () => {
+    expect(() => SRC('components/FeedbackWidget.module.css')).toThrow(/ENOENT/)
+    expect(() => SRC('components/FeedbackWidget.jsx')).toThrow(/ENOENT/)
+    // CONTROL: the probe reads the tree (the host is there), and the host has no floating button of its own
+    expect(SRC('components/help/HelpHost.jsx')).not.toMatch(/className=\{[^}]*fab/)
   })
 
   test('joystick hub and its pill: HubShell fades the whole root (pad, knob, chip) from touchTucked, never while the hub is in use', () => {

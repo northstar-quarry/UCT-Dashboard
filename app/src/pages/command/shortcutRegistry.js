@@ -373,6 +373,17 @@ export const SHORTCUTS = Object.freeze([
     why: 'Cmd+Shift+X (Mac) / Ctrl+Shift+X starts or ends a Train Me session.',
   }),
 
+  // ── Help (components/help/HelpHost.jsx, mounted by Layout on every signed-in page) ──
+  // "Report a problem", from the page it happened on (Release 2 spec B7c). It toggles the report panel: pressed
+  // again, the panel closes. It fires from inside a text field too (a member reports from wherever they are), and
+  // not on auto-repeat (a held chord must not open and close the panel in a loop).
+  decl({
+    id: 'help.report',
+    chord: { code: 'KeyU', mod: 'platform', shift: true },
+    target: 'window', capture: false, inEditable: true, repeat: false,
+    why: 'Cmd+Shift+U (Mac) / Ctrl+Shift+U opens Report a problem.',
+  }),
+
   // ── the global video player (components/video/GlobalVideoLayer.jsx) ──────
   // Registered only while a video is active. None of these ever looked at a
   // modifier, so none declares one — that is preserved, and it is what the

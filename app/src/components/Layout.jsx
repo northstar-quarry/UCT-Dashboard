@@ -10,7 +10,10 @@ import CaptureHost from '../pages/journal-2-0/components/notebook/CaptureHost'
 // the engine and every tour's steps stay lazy chunks fetched only when a tour is wanted.
 import RegistryToursGate from '../pages/journal-2-0/components/notebook/onboarding/RegistryToursGate'
 import { OTHER_TOURS } from '../pages/journal-2-0/components/notebook/onboarding/tourRegistry'
-import FeedbackWidget from './FeedbackWidget'
+// The Help menu and the report panel answer from here on every page (Release 2): the host is in the entry and renders
+// nothing until asked; both are lazy chunks (components/help/HelpHost.jsx).
+import HelpHost from './help/HelpHost'
+import { notePage } from '../lib/reportTrail'
 import { registerFirstRunSlot } from './firstRun/firstRunStage'
 import ChartsDeskHost from '../pages/charts/ChartsDeskHost'
 import RouteErrorBoundary from './RouteErrorBoundary'
@@ -18,7 +21,6 @@ import { usePageKey } from '../lib/routePageKey'
 import HubRoot from '../hub/HubRoot'
 import NotebookHubSection from '../hub/sections/NotebookHubSection'
 import HomeHubSection from '../hub/sections/HomeHubSection'
-import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
 // Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
 // It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
@@ -29,7 +31,6 @@ const moreDoor = lazyDoor(() => import('./mobile/MoreSheet'))
 const warmMore = () => { moreDoor.preload().catch(() => {}) }
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
-import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
@@ -82,6 +83,8 @@ function usePageTracking() {
     const path = location.pathname
     if (path === lastPath.current) return
     lastPath.current = path
+    // the short trail a report carries: pathname only, in memory (lib/reportTrail.js)
+    notePage(path)
 
     // ⛔ DO NOT reinstate a `document.cookie` check here. `uct_session` is
     // set httponly=True (api/routers/auth.py:1657), so JS can never see it
@@ -123,14 +126,8 @@ function usePageTitle() {
 export default function Layout({ children }) {
   // the routed page's key: remounted per path under the shell's route boundary (lib/routePageKey.js)
   const pageKey = usePageKey()
-  // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
-  // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
-  // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
   const { pathname, search, hash, key: locationKey } = useLocation()
   const navigationType = useNavigationType()
-  const onCharts = /^\/charts(\/|$)/.test(pathname)
-  const onBreadth = /^\/breadth(\/|$)/.test(pathname)
-  const onScreenerBoards = useScreenerWorkspaceFlag() && /^\/screener(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -201,12 +198,7 @@ export default function Layout({ children }) {
   const paletteRef = useRef(null)
   const openPalette = () => paletteRef.current?.open()
 
-  // Spec §2 exception (a): whether the hub will actually be showing — the
-  // ONE authority for that question lives in `hub/useHubActive.js`,
-  // which already requires (max-width:1023px) and (pointer:coarse), so this
-  // single read already means "hub enabled AND the viewport is touch."
-  const hubActive = useHubActive()
-  // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
+  // Mount decisions only (never layout): the connection banner and the More sheet's idle warm are touch only.
   const isTouch = useIsTouch()
   // The More sheet's idle warm (see moreDoor above): touch only, where the tab bar and the phone chart's Menu live.
   useEffect(() => {
@@ -215,8 +207,6 @@ export default function Layout({ children }) {
     const id = ric ? ric(warmMore, { timeout: 3000 }) : setTimeout(warmMore, 1500)
     return () => (ric ? window.cancelIdleCallback?.(id) : clearTimeout(id))
   }, [isTouch])
-  // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
-  const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
@@ -369,22 +359,10 @@ export default function Layout({ children }) {
                 Driven purely by CSS `nav:hover ~ .navScrim` (a SIBLING of the nav, both
                 children of .shell: keep it so) — see Layout.module.css. */}
             <div className={styles.navScrim} aria-hidden="true" />
-            {/* Spec §2 exception (a): on a touch viewport with the hub enabled,
-                the hub IS the corner (§2c) — Voice and Feedback fold into it
-                instead of floating separately. Only the MOUNT CONDITION
-                changes here; FeedbackWidget's own internals are untouched.
-                Desktop / hub-disabled: `hubActive` is false, so this renders
-                exactly as before.
-                ⚠️ FloatingOrb (`components/voice/FloatingOrb.jsx`) is NOT
-                reachable from Layout to gate the same way — it mounts from
-                `GlobalVoiceLayer` as a SIBLING of the route tree in App.jsx
-                (`<GlobalVoiceGate/>`), never a descendant of `<Layout/>`.
-                Gating it would mean editing App.jsx or FloatingOrb.jsx, both
-                outside this file's scope — see the Wiring engineer's report. */}
-            {/* 2026-12-19 (one floating control per screen, owner decision): on touch the "?" is not drawn at all
-                (FeedbackWidget.module.css); its menu opens from More → "Help & feedback" (MoreSheet), so it is
-                mounted on every touch page, the chart and Breadth included, to answer that door. */}
-            {!hubActive && !feedbackOffHere && <FeedbackWidget />}
+            {/* Help (Release 2): the corner "?" is gone. The Help menu and the report panel open from the rail's Help
+                row, a page's own "?", the phone More sheet, the shortcut and the command bar, through
+                components/feedbackDoor.js. The host answers on EVERY page, hub or not, and draws nothing until asked. */}
+            <HelpHost />
             {/* §3.7 — the Notebook's controller mounts HERE rather than inside its page,
                 the only section that does. Rule 12 forbids editing NotebookTab.jsx, and
                 R-18's `data-note-card-id` makes the note list readable from the DOM, so the

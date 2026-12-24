@@ -55,10 +55,13 @@ function open(entry = '/support?t=t1') {
 }
 
 describe('a conversation shows where it stands', () => {
-  it('Received and Answered are done; Resolved is the current step', async () => {
+  it('its number and the server\'s word lead the head (Release 2: the three-step strip is gone)', async () => {
+    ticket = { ...ticket, public_no: 1042, kind: 'problem', status_word: 'We replied' }
     open()
-    const steps = await screen.findByRole('list', { name: 'Where this conversation is' })
-    expect(steps.querySelector('[aria-current="step"]').textContent).toBe('Resolved')
+    const subject = await screen.findByRole('heading', { level: 2, name: 'Chart froze' })
+    const lead = subject.previousElementSibling
+    expect(lead.textContent).toBe('Report 1042We replied')
+    expect(screen.queryByRole('list', { name: 'Where this conversation is' })).toBeNull()
   })
 
   it('"Seen by support" sits under the member\'s latest message once the team has opened it after that', async () => {

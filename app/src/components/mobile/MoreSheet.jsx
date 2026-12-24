@@ -10,7 +10,8 @@ import { FREE_PAGES } from '../../constants/freePages'
 import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
-import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
+import { openFeedback, openReport, feedbackMenuMounted } from '../feedbackDoor'
+import { NEW_TICKET_HREF } from '../helpAnchors'
 import { PurchaseSurface, useBillingMode } from '../../lib/billingMode'
 
 const fetcher = (url) =>
@@ -75,7 +76,7 @@ export const NAV_SECTIONS = [
       // worse, because an empty-looking library reads as "nobody uses this"
       // rather than "you have not found the door".
       { to: '/formulas/library', label: 'Formula library', icon: 'book' },
-      { to: '/support', label: 'Support', icon: 'chat' },
+      // Support has no row here (Release 2, 2026-12-23): the sheet's two footer buttons are its doors.
     ],
   },
 ]
@@ -148,8 +149,41 @@ export default function MoreSheet({ open, onClose }) {
     : isPaid ? (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : 'Pro')
     : 'Free'
 
+  // The sheet's footer (Release 2 spec B7b): exactly two buttons, always in reach of a thumb however far the list has
+  // scrolled. The menu closes first; the door then opens the panel or the Help menu on the next frame, over the page.
+  // With no Help host on the page (outside Layout) each falls back to the Support page.
+  const reportProblem = () => {
+    onClose?.()
+    if (feedbackMenuMounted()) openReport({ kind: 'problem' })
+    else navigate(NEW_TICKET_HREF)
+  }
+  const openHelp = () => {
+    onClose?.()
+    if (feedbackMenuMounted()) openFeedback('menu')
+    else navigate('/support')
+  }
+  const footer = (
+    <div className={styles.footer} data-more-footer="">
+      <button type="button" className={`${styles.footBtn} ${styles.footBtnMain}`} data-more-report="" onClick={reportProblem}>
+        Report a problem
+      </button>
+      <button
+        type="button"
+        className={styles.footBtn}
+        data-more-help=""
+        aria-label={supportUnread > 0 ? `Help, ${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'}` : undefined}
+        onClick={openHelp}
+      >
+        Help
+        {supportUnread > 0 && (
+          <span className={styles.badge} data-support-unread="" aria-hidden="true">{supportUnread > 9 ? '9+' : supportUnread}</span>
+        )}
+      </button>
+    </div>
+  )
+
   return (
-    <Sheet open onClose={onClose} variant="bottom-sheet" title="Menu">
+    <Sheet open onClose={onClose} variant="bottom-sheet" title="Menu" footer={footer}>
       {/* Identity header */}
       <div className={styles.profile}>
         <div className={styles.avatar}>
@@ -197,9 +231,6 @@ export default function MoreSheet({ open, onClose }) {
                     {!locked && l.to === '/journal' && compassUnread > 0 && (
                       <span className={styles.badge}>{compassUnread > 9 ? '9+' : compassUnread}</span>
                     )}
-                    {l.to === '/support' && supportUnread > 0 && (
-                      <span className={styles.badge} aria-label={`${supportUnread} new from support`}>{supportUnread > 9 ? '9+' : supportUnread}</span>
-                    )}
                     {trail(locked ? 'lock' : 'chevronRight')}
                   </button>
                 )
@@ -207,24 +238,6 @@ export default function MoreSheet({ open, onClose }) {
             </div>
           )
         })}
-
-        {/* 2026-12-19 (one floating control per screen): the corner "?" is not drawn on touch; this row is its door. */}
-        <div className={styles.section}>
-          <button
-            type="button"
-            className={styles.item}
-            data-more-help=""
-            onClick={() => {
-              onClose?.()
-              if (feedbackMenuMounted()) openFeedback('menu')
-              else navigate('/support')
-            }}
-          >
-            {lead("info")}
-            <span className={styles.itemLabel}>Help &amp; feedback</span>
-            {trail()}
-          </button>
-        </div>
 
         {/* Account / footer */}
         <div className={styles.section}>

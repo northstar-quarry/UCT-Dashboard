@@ -44,6 +44,7 @@ import { modesById, fanFor, isPreviewMode, setHubSurface } from './registry'
 import styles from './hub.module.css'
 import { RING_NAMES, EDGE_OFFSET_PX } from './constants'
 import { useJournalToast, JournalToast } from '../pages/journal-2-0/lib/useJournalToast'
+import { openReport } from '../components/feedbackDoor'
 
 /**
  * Resolve a `HubAction.to` value to an actual router path.
@@ -624,12 +625,12 @@ function HubShell({ setToastMsg }) {
         // G3-15 — the chip clears the Actions button by the button's own measured width.
         actionsWidthPx={actionsWidthPx}
       />
-      {/* onFeedback MUST be wired. With the hub enabled, Layout.jsx stops mounting
-          `<FeedbackWidget/>` on touch (spec 2c), so an unwired entry here would not be a
-          deferred feature — it would DELETE the only feedback path a mobile member has.
-          `/support` is that path's real destination (FeedbackWidget's own menu offers it),
-          so navigating there keeps the capability whole without reaching into that
-          component's internals. Phase 4 can restore the richer in-place form. */}
+      {/* onFeedback MUST be wired: an unwired entry here would not be a deferred feature, it
+          would DELETE the hub's feedback path. Since Release 2 (2026-12-23, spec B7f) it opens
+          the report panel IN PLACE, over the page the member is on, through the Help door
+          (components/feedbackDoor.js; components/help/HelpHost.jsx answers it on every Layout
+          page). It used to navigate to the Support page's form, which lost the page the
+          problem was on. The prefill marks the report as coming from the joystick preview. */}
       <HubActionsButton
         onBeforeOpen={focusKnob}
         onHide={hideHub}
@@ -653,7 +654,7 @@ function HubShell({ setToastMsg }) {
         // built-tested-and-unreachable — but a default is a SECOND answer to a question the member
         // already answered. Without this line, someone who turned haptics off still feels the
         // sheet buzz. Same expression `useJoystick` reads (`settings.haptics !== false`).
-        onFeedback={() => navigate('/support?view=new&prefill=%5Bjoystick%20preview%5D%20')}
+        onFeedback={() => openReport({ kind: 'problem', prefill: '[joystick preview] ' })}
         // G3-15 — the button measures itself and reports up; HubChip renders off this and
         // nothing re-types the number. See `HubChip.ACTIONS_CLEARANCE_PX`.
         onMeasure={setActionsWidthPx}

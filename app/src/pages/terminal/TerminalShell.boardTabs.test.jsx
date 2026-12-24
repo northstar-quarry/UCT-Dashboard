@@ -760,14 +760,15 @@ describe('on a phone', () => {
     expect(css).toMatch(/\.tools > \.field\s*\{\s*flex:\s*0 0 auto/)
   })
 
-  it('the floating Help button and voice orb step up over the bottom box (phone), and clear "Edit board" (desktop)', () => {
+  // Release 2 of Help (2026-12-23): the floating Help button is deleted (components/FeedbackWidget.*), so only the
+  // voice orb is left to step up. The first row's room on the right is still declared (asserted below).
+  it('the voice orb steps up over the bottom box (phone), and the first row keeps its room on the right (desktop)', () => {
     const read = (...parts) => fs.readFileSync(path.join(process.cwd(), 'src', ...parts), 'utf8').replace(/\r\n/g, '\n')
     const lifted = (css, cls) => new RegExp(
       `@media \\(max-width: 640px\\) \\{[^@]*:global\\(html\\[${BOTTOM_BOX_ATTR}\\]\\) \\.${cls} \\{\\s*bottom: calc\\(68px \\+ env\\(safe-area-inset-bottom`,
     ).test(css)
-    expect(lifted(read('components', 'FeedbackWidget.module.css'), 'fab')).toBe(true)
     expect(lifted(read('components', 'voice', 'FloatingOrb.module.css'), 'orbCluster')).toBe(true)
-    // desktop: the Help button is fixed in the top right corner; the first row leaves it room
+    // desktop: the first row leaves room in the top right corner (where the Help button was fixed)
     expect(chromeCss).toMatch(/@media \(min-width: 1025px\) \{\s*\.top \{\s*padding-right: calc\(var\(--space-md\) \+ 34px\)/)
   })
 

@@ -4,10 +4,16 @@
 // found nothing (measured on production: /api/ticker-search answers [] for all three, and no row is built locally).
 // Every `to` is a real route of App.jsx (pageCommands.test.js reads the route table).
 //
+// Release 2 (2026-12-23), spec B7d: the Help rows join them. "Report a problem", "Share an idea" and "Ask a question"
+// open the report panel over the page the member is on (`action: 'door'`: the palette asks the Help host, nothing
+// navigates); "Your reports" goes to the Support page. They say what they do, so they carry no "Go to".
+//
 // ⛔ ENTER STAYS WITH THE TICKER. A page row LEADS the palette only once the text is six letters or more and starts one
 // of the page's own phrases (the Notebook commands' KEYS3 rule: a ticker is five letters at most, so "alerts" can only
 // mean the page). A shorter match ("wire", "flow", "aler") is offered UNDER the tickers and notes, so Enter on "flow"
 // still opens what it opened before.
+
+import { HELP_DOORS } from '../feedbackDoor'
 
 export const PAGE_LEAD_MIN_CHARS = 6
 const MIN_CHARS = 3
@@ -38,25 +44,43 @@ export const PAGE_COMMANDS = Object.freeze([
   { id: 'pg-support', label: 'Support', to: '/support', icon: 'info', phrases: ['support', 'help'] },
 ])
 
+/** The Help rows. label: the row's whole text (no "Go to"); door: the Help door it opens (components/feedbackDoor.js
+ *  HELP_DOORS), or to: where it goes; phrases: what a member types for it. A list of its own, because PAGE_COMMANDS is
+ *  "every row opens a real route" (pageCommands.test.js) and three of these open no route at all. */
+export const HELP_COMMANDS = Object.freeze([
+  { id: 'help-problem', label: 'Report a problem', door: HELP_DOORS.problem, icon: 'info', phrases: ['report', 'problem', 'bug', 'broken'] },
+  { id: 'help-idea', label: 'Share an idea', door: HELP_DOORS.idea, icon: 'info', phrases: ['idea', 'feature', 'suggest', 'share'] },
+  { id: 'help-question', label: 'Ask a question', door: HELP_DOORS.question, icon: 'info', phrases: ['question', 'ask'] },
+  { id: 'help-reports', label: 'Your reports', to: '/support', icon: 'document', phrases: ['reports', 'your reports'] },
+])
+
 const norm = (q) => String(q || '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 /** Does `q` start a phrase, or a word inside one ("wire" in "morning wire")? */
 const startsPhrase = (q, phrase) => phrase.startsWith(q) || phrase.split(' ').some((w) => w.startsWith(q))
 
+/** A Help row as the palette runs it: a door (`action: 'door'`, `door`), or a place (`to`). */
+const helpRow = (p) => (p.door
+  ? { kind: 'command', id: p.id, label: p.label, icon: p.icon, action: 'door', door: p.door, keywords: [], help: true }
+  : { kind: 'command', id: p.id, label: p.label, icon: p.icon, to: p.to, keywords: [], help: true })
+const pageRow = (p) => ({ kind: 'command', id: p.id, label: `Go to ${p.label}`, icon: p.icon, to: p.to, keywords: [], page: true })
+
 /**
- * The page rows for `q`: `{ lead, trail }`. `lead` rows go above the tickers (six letters or more, the start of a
- * phrase); `trail` rows go under everything else. Each row is a palette command row (`kind: 'command'`, `to`).
+ * The page and Help rows for `q`: `{ lead, trail }`. `lead` rows go above the tickers (six letters or more, the start
+ * of a phrase); `trail` rows go under everything else. Each row is a palette command row (`kind: 'command'`, with
+ * `to`, or `action: 'door'` and `door`). One match rule for both lists; the pages come first.
  */
 export function pageCommandRows(q) {
   const ql = norm(q)
   if (ql.length < MIN_CHARS) return { lead: [], trail: [] }
   const lead = []
   const trail = []
-  for (const p of PAGE_COMMANDS) {
-    const leads = ql.length >= PAGE_LEAD_MIN_CHARS && p.phrases.some((ph) => ph.startsWith(ql))
-    if (!leads && !p.phrases.some((ph) => startsPhrase(ql, ph))) continue
-    const row = { kind: 'command', id: p.id, label: `Go to ${p.label}`, icon: p.icon, to: p.to, keywords: [], page: true }
-    ;(leads ? lead : trail).push(row)
+  for (const [list, toRow] of [[PAGE_COMMANDS, pageRow], [HELP_COMMANDS, helpRow]]) {
+    for (const p of list) {
+      const leads = ql.length >= PAGE_LEAD_MIN_CHARS && p.phrases.some((ph) => ph.startsWith(ql))
+      if (!leads && !p.phrases.some((ph) => startsPhrase(ql, ph))) continue
+      ;(leads ? lead : trail).push(toRow(p))
+    }
   }
   return { lead, trail }
 }

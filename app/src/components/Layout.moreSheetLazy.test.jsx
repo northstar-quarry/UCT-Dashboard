@@ -12,7 +12,7 @@ import { AuthContext } from '../context/AuthContext'
 const sheetLoaded = vi.hoisted(() => ({ n: 0 }))
 vi.mock('./NavBar', async (importOriginal) => ({ ...(await importOriginal()), default: () => null }))
 vi.mock('./MobileNav', () => ({ default: () => null }))
-vi.mock('./FeedbackWidget', () => ({ default: () => null }))
+vi.mock('./help/HelpHost', () => ({ default: () => null }))
 vi.mock('./mobile/MoreSheet', () => {
   sheetLoaded.n += 1
   return { default: ({ open }) => (open ? <div data-testid="more-sheet" /> : null) }

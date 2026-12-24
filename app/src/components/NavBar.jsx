@@ -1,6 +1,6 @@
 // app/src/components/NavBar.jsx
-import { useEffect, useMemo } from 'react'
-import { NavLink, Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, Link, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
 import { readCommunityEnabled, rememberCommunityEnabled } from '../lib/communityGateMemory'
 import { useAuth } from '../context/AuthContext'
@@ -13,6 +13,7 @@ import styles from './NavBar.module.css'
 import Mark3D from './brand/Mark3D'
 import useRailOpenTurn from './brand/useRailOpenTurn'
 import useSupportUnread from '../hooks/useSupportUnread'
+import { openFeedback } from './feedbackDoor'
 import { PurchaseSurface, useBillingMode } from '../lib/billingMode'
 
 const fetcher = (url) =>
@@ -60,6 +61,14 @@ export const NAV_ITEMS = [
 ]
 
 const WEBSITE_URL = 'https://whop.com/uncharted/uncharted'
+
+// The Help menu (components/help/HelpMenu.jsx, a lazy chunk) says when it opens and closes: a window CustomEvent,
+// detail { open, returnTo }. ⛔ The name is spelled out here because this file is in the entry chunk and may not
+// import from components/help (Release 2 spec E6); NavBar.test.jsx fires helpMenuRows.js's own HELP_MENU_EVENT at
+// this rail, which is what holds the two equal.
+const HELP_MENU_EVENT = 'uct:help-menu'
+// The Help row's page: where its menu's "Your reports" and "Search help" land. The row is lit there.
+const HELP_PAGE = '/support'
 
 // Lane AL (top-tier audit round 3, #3): the rail's door to /alerts. The bell left this rail (owner request, below), so
 // on a desktop or a landscape iPad the alert center had no way in. A footer row like Support, and deliberately NOT in
@@ -160,6 +169,24 @@ export default function NavBar({ onOpenPalette }) {
   // A reply from support the member has not opened yet.
   const supportUnread = useSupportUnread(Boolean(user))
 
+  // The Help row (Release 2 spec B7a): a button that opens the Help menu beside it. The menu reports its own state,
+  // so `aria-expanded` is true only while the menu THIS row opened is on screen, however it was closed.
+  const helpRowRef = useRef(null)
+  const [helpOpen, setHelpOpen] = useState(false)
+  useEffect(() => {
+    const onMenu = (e) => {
+      const d = e.detail || {}
+      if (d.returnTo && d.returnTo === helpRowRef.current) setHelpOpen(Boolean(d.open))
+    }
+    window.addEventListener(HELP_MENU_EVENT, onMenu)
+    return () => window.removeEventListener(HELP_MENU_EVENT, onMenu)
+  }, [])
+  const { pathname } = useLocation()
+  const onHelpPage = pathname === HELP_PAGE || pathname.startsWith(`${HELP_PAGE}/`)
+  const helpName = supportUnread > 0
+    ? `Help, ${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'}`
+    : 'Help'
+
   // One item's row — pulled out of the group loop below so grouping doesn't
   // duplicate the locked/badge logic per group.
   function renderItem(item) {
@@ -205,12 +232,6 @@ export default function NavBar({ onOpenPalette }) {
             {floorUnread > 9 ? '9+' : floorUnread}
           </span>
         )}
-        {item.to === '/support' && supportUnread > 0 && (
-          <span className={styles.compassBadge} data-support-unread=""
-                title={`${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'} from support`}>
-            {supportUnread > 9 ? '9+' : supportUnread}
-          </span>
-        )}
       </NavLink>
     )
   }
@@ -219,7 +240,8 @@ export default function NavBar({ onOpenPalette }) {
   const railTurn = useRailOpenTurn()
 
   return (
-    <nav data-testid="nav-sidebar" className={styles.nav} onPointerEnter={railTurn.onPointerEnter} onPointerLeave={railTurn.onPointerLeave}>
+    <nav data-testid="nav-sidebar" className={helpOpen ? `${styles.nav} ${styles.navHeld}` : styles.nav}
+      onPointerEnter={railTurn.onPointerEnter} onPointerLeave={railTurn.onPointerLeave}>
       <Link
         to="/landing"
         className={styles.brand}
@@ -252,8 +274,8 @@ export default function NavBar({ onOpenPalette }) {
         {GROUPED_NAV_ITEMS.filter((group) => group.items.some((i) => i.to !== '/support' && shown(i))).map((group) => (
           <div key={group.key} className={styles.navGroup}>
             {group.label && <div className={styles.groupLabel}>{group.label}</div>}
-            {/* Support lives in the compact utility cluster at the bottom, not the
-                main list — filter it out here so it isn't rendered twice. */}
+            {/* Support has no row of its own: the Help row in the footer opens the Help menu, whose rows lead to
+                it. NAV_ITEMS keeps the '/support' entry (page titles and the nav manifest read it). */}
             {group.items.filter((i) => i.to !== '/support').map(renderItem)}
           </div>
         ))}
@@ -329,7 +351,27 @@ export default function NavBar({ onOpenPalette }) {
           </Link>
         ) : null}
         {renderItem(ALERTS_RAIL_ITEM)}
-        {renderItem(NAV_ITEMS.find((i) => i.to === '/support'))}
+        {/* Help: a button, never a link and never locked (a member without a plan reports a problem from here too).
+            It opens the Help menu beside it (components/help/HelpHost.jsx renders it; pressed again, it closes). */}
+        <button
+          type="button"
+          ref={helpRowRef}
+          className={[styles.item, styles.helpRow, (helpOpen || onHelpPage) ? styles.active : ''].filter(Boolean).join(' ')}
+          data-help-row=""
+          aria-haspopup="menu"
+          aria-expanded={helpOpen}
+          aria-label={helpName}
+          onClick={(e) => openFeedback('menu', e.currentTarget, { toggle: true })}
+        >
+          <span className={styles.icon} aria-hidden="true"><UIcon name="info" gold={false} /></span>
+          <span className={styles.label}>Help</span>
+          {supportUnread > 0 && (
+            <span className={styles.compassBadge} data-support-unread="" aria-hidden="true"
+                  title={`${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'} from support`}>
+              {supportUnread > 9 ? '9+' : supportUnread}
+            </span>
+          )}
+        </button>
         {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
         <PurchaseSurface>
           <a
