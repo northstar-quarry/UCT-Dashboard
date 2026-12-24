@@ -5,7 +5,7 @@
 // is never written over (boardSync.js).
 // The Journal's hook (journal-2-0/board/useJournalBoards.js) is the pattern.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import usePreferences from '../../../hooks/usePreferences'
+import usePreferences, { beginPrefsOp } from '../../../hooks/usePreferences'
 import { BOARD_PREF, BOARD_PREF_TABLET } from '../focus/board/boardModel'
 import { jsonEqual } from '../../../lib/jsonMerge3'
 import { SCREENER_CHART_PREF } from '../focus/screenerChartPrefs'
@@ -65,11 +65,12 @@ export default function useScreenerWorkspace(tier = null) {
     writeRef.current = async fresh => {
       // `hydrated` is never set when the read failed, so this one guard covers both.
       if (!dirty.current || !hydrated.current) return
+      const op = beginPrefsOp() // the member these boards belong to: another one signed in while it asks is never written to
       if (fresh) {
         // With a save of this window's own on its way, the answer may be from before it: `held` and `from` agree without it.
         const quiet = !open.current, sends = writes.current
         const theirs = readBoards(await askSaved(key), ctx.types)
-        if (!dirty.current) return // it went out meanwhile, as the page was hidden
+        if (op.stale() || !dirty.current) return // it went out meanwhile, as the page was hidden
         if (theirs && quiet && sends === writes.current) held.current = theirs
       }
       const sent = stateRef.current
@@ -78,7 +79,7 @@ export default function useScreenerWorkspace(tier = null) {
       dirty.current = false
       open.current += 1
       // A call for each key, written out, so the server's preference-key rail can read them.
-      const going = phone ? setPref(WORKSPACE_PREF_PHONE, out) : tablet ? setPref(WORKSPACE_PREF_TABLET, out) : setPref(WORKSPACE_PREF, out)
+      const going = phone ? setPref(WORKSPACE_PREF_PHONE, out, op) : tablet ? setPref(WORKSPACE_PREF_TABLET, out, op) : setPref(WORKSPACE_PREF, out, op)
       const mine = ++writes.current
       // Said as saved only when the server has it. A later write holds everything an earlier one did, so the
       // last one answers for both; a change still waiting for its turn keeps "saving".

@@ -16,8 +16,9 @@ export default function FormulaDoor({ words, onClose, onScan }) {
   const saved = async () => {
     onClose()
     // Saving wrote it; the filters are read again to learn its scan. None (a formula that is not a yes or no): nothing to open.
-    // Not read: nothing is known about it yet, and that is what is said.
-    const read = await reread().catch(() => null), made = scansOf(read).find(s => !had.has(s.def_hash))
+    let read = null
+    try { read = await reread() } catch { /* nothing is known about it yet, and that is what is said */ }
+    const made = scansOf(read).find(s => !had.has(s.def_hash))
     onScan(made ? { hash: made.def_hash, name: made.name || 'My formula' } : null, !read)
   }
   return <BuilderSheet open onClose={onClose} initialDescription={words} bars={bars || null} onSaved={saved} />

@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 
-let store
-vi.mock('../../../../hooks/usePreferences', () => ({ default: () => store, parsePref: v => v }))
+let store, member = 1
+vi.mock('../../../../hooks/usePreferences', () => ({ default: () => store, parsePref: v => v, beginPrefsOp: () => { const mine = member; return { stale: () => mine !== member } } }))
 import useScreenerWorkspace, { SAVE_MS } from '../useScreenerWorkspace'
 import { WORKSPACE_PREF as KEY } from '../boardModel'
 
@@ -115,6 +115,14 @@ it('an answer from before this window\'s own last save is not believed: both of 
   await act(async () => { land() })
   await act(async () => { answer() }); await a.save()
   expect(names(JSON.parse(server.now))).toEqual(['Board 1', 'Board 2', 'First', 'Second'])
+})
+
+it('another member signed in while it asked: these boards are not written to that account', async () => {
+  const a = win()
+  a.do(api => api.addBoard('Swing'))
+  globalThis.fetch = vi.fn(async () => { member += 1; return { ok: true, json: async () => ({}) } })
+  await a.save(); await wait(5000)
+  expect(a.setPref).not.toHaveBeenCalled()
 })
 
 it('leaving at once still sends, over what this window last heard', async () => {
