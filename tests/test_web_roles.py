@@ -88,6 +88,10 @@ def test_web_workers_is_ignored_until_the_whole_topology_is_in_the_build(monkeyp
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", False)
     monkeypatch.setattr(web_roles, "_warned", [])
     monkeypatch.setenv("WEB_WORKERS", "4")
+    # a test that started a real uvicorn earlier in this process (test_serve_dual) left its logging config behind:
+    # "uvicorn" no longer propagates, and caplog, which listens at the root, saw nothing (2026-12-24)
+    for name in ("uvicorn", "uvicorn.error"):
+        monkeypatch.setattr(logging.getLogger(name), "propagate", True)
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         assert web_roles.workers() == 1
         assert not web_roles.multiprocess() and web_roles.elect() == "solo"
