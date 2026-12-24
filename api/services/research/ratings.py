@@ -281,6 +281,13 @@ def _chk(label, ok, value):
     return {"label": label, "status": status, "value": value}
 
 
+def _real(v):
+    """`v` when it is a finite number, else None. Yahoo's history (the fallback for a stock with under `_MIN_HISTORY_BARS`
+    sessions) can end in a blank row, and BNY's checklist read "nan% of high" on 2026-12-24."""
+    import math
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
 def _checkup(fund, rs, last_close, inst_pct):
     eg = fund.get("earnings_growth_pct")
     sg = fund.get("revenue_growth_pct")
@@ -422,6 +429,9 @@ def _build_ratings(sym):
         hist = f_hist.result()
         if hist is not None:
             closes, vols, price_as_of = hist
+            if closes is not None and any(_real(c) is None for c in closes):
+                kept = [(c, v) for c, v in zip(closes, vols if vols is not None else [None] * len(closes)) if _real(c) is not None]
+                closes, vols = [c for c, _v in kept], ([_real(v) for _c, v in kept] if vols is not None else None)
             last_close = closes[-1] if closes else None
     except Exception as exc:
         hist_ok = False
