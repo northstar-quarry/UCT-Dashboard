@@ -36,6 +36,7 @@ from api.services import door_followup_kept                  # (2026-12-22) an a
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_named_number
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -2476,6 +2477,24 @@ def shape_extra_fits() -> bool:
         return False
 
 
+def named_extra_fits(within_calls: bool, shape_extra_used: bool) -> bool:
+    """(2026-12-23) Does a named-number repair fit (`door_named_number`)? Inside the lane's calls, when a repair call fits
+    the turn; as the one call past them, never after a shape repair's extra call and only when it ends inside the
+    member's budget (the measure of `shape_extra_fits`). Never raises."""
+    try:
+        if within_calls:
+            return dconv.another_call_fits("js_repair")
+        if shape_extra_used:
+            return False
+        left = dconv.turn_seconds_left()
+        if left is None:
+            return True
+        return (dconv.call_fits("js_repair")
+                and (dconv.turn_ceiling_s() - left) + dconv.call_seconds("js_repair", held=False) <= member_budget_s())
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": reason or dc.REFUSALS.get(gate) or gate, **extra}
 
@@ -2521,6 +2540,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
+        named_tried = None      # (2026-12-23) the draft's run, while a named-number repair is judged (`door_named_number`)
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2649,6 +2669,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
             verdict = verified(source)
+            said = door_named_number.without_false_claim(said, verdict, trace["js"])   # (2026-12-23) a length still fixed
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
             from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
@@ -2698,7 +2719,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         shape_repaired = False                      # (2026-12-13, rank 8) has a shape failure had its repair?
         shape_extra = 0                             # the one call past `MAX_CALLS` a late shape failure may get
-        while extra_state["attempts"] < MAX_CALLS + shape_extra:
+        named_extra = 0                             # (2026-12-23) ...or a named number fixed in the script
+        while extra_state["attempts"] < MAX_CALLS + shape_extra + named_extra:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
@@ -3084,6 +3106,20 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
+                # ⭐⭐ (2026-12-23, challenge-X050) A NUMBER THE MEMBER NAMED, FIXED IN THE SCRIPT, with no self-check repair
+                # sent: ONE repair of it alone, which may be the one call past `MAX_CALLS`, while it ends inside the
+                # member's budget (`door_named_number`); this program is the fallback, kept unless the repair holds
+                if fallback is None and door_named_number.repairs(verdict.findings, verify_repaired, named_extra_fits(
+                        extra_state["attempts"] < MAX_CALLS, bool(shape_extra))):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    named_tried = verdict
+                    named_extra = 1 if extra_state["attempts"] >= MAX_CALLS else 0
+                    trace["js"]["verify_repaired"] = [f.code for f in door_named_number.named(verdict.findings)]
+                    trace["js"]["named_number_repair"] = True
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            door_named_number.repair_note(verdict.facts, verdict.findings))
+                    continue
                 # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
                 # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
                 # while a call is left and the turn has room; this program is the fallback, and it says so if it ships
@@ -3109,6 +3145,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["spec_repair"] = "tried"
                         messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
                         continue
+                # (2026-12-23) a named-number repair is kept only with the finding gone and the run unchanged at the default
+                if named_tried is not None and fallback is not None and not door_named_number.keeps_repair(named_tried, verdict):
+                    trace["js"]["named_number_kept_draft"] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041: a draft that marked every day over the member's own level
                 # was sent back and came back as a crossing that never fired, which shipped) A SELF-CHECK REPAIR THAT
                 # COMES BACK WORSE BY THE CHECK'S OWN FINDINGS IS NOT SHIPPED: the draft is, with its own honest line

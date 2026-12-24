@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23, rig challenge-X050) a number the member named, fixed in the script: ONE repair (also the one call past the lane's two), kept only with the run unchanged, and a false 'every length is a setting' sentence taken out while it stands (`door_named_number`). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "NN-1",
+   "mutant": "the repair may not be the one call past the lane's two",
+   "file": "api/services/script_js_conversation.py",
+   "from": "MAX_CALLS + shape_extra + named_extra:",
+   "to": "MAX_CALLS + shape_extra:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "after_a_shape_repair"
+  },
+  {
+   "id": "NN-2",
+   "mutant": "a repair that moves the run is kept",
+   "file": "api/services/door_named_number.py",
+   "from": "return CODE not in _codes(getattr(repaired, \"findings\", None)) and _same_run(draft, repaired)",
+   "to": "return CODE not in _codes(getattr(repaired, \"findings\", None))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "A_REPAIR_THAT_MOVES_THE_RUN"
+  },
+  {
+   "id": "NN-3",
+   "mutant": "the claim is cut with no fixed length standing",
+   "file": "api/services/door_named_number.py",
+   "from": "or not any(c in FIXED_CODES for c in _codes(getattr(verdict, \"findings\", None))):",
+   "to": ":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "CONTROL_no_finding"
+  },
+  {
+   "id": "NN-4",
+   "mutant": "a sentence about every threshold is cut too",
+   "file": "api/services/door_named_number.py",
+   "from": "(?:lengths?|numbers?|lookbacks?|periods?)",
+   "to": "(?:lengths?|numbers?|lookbacks?|periods?|thresholds?)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "the_false_claim_is_one_sentence"
+  },
+  {
+   "id": "NN-5",
+   "mutant": "the named-number repair is never sent",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if fallback is None and door_named_number.repairs(",
+   "to": "if False and door_named_number.repairs(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "THE_CASE_past_the_hint_budget"
+  },
+  {
+   "id": "NN-6",
+   "mutant": "the repair is sent with no room for it",
+   "file": "api/services/door_named_number.py",
+   "from": "return bool(named(findings)) and not already_repaired and bool(fits)",
+   "to": "return bool(named(findings)) and not already_repaired",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "WHEN_IT_SHIPS_UNREPAIRED"
+  }
+ ]
+}
