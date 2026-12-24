@@ -359,3 +359,16 @@ def test_the_auth_payload_carries_the_flag_from_the_same_reader(monkeypatch):
     assert auth._options_backtest_enabled() is False
     monkeypatch.setenv(oc.BACKTEST_ENABLED_ENV, "1")
     assert auth._options_backtest_enabled() is True
+
+
+def test_a_yes_no_contract_never_becomes_a_strike():
+    """They sort ahead of the real option at the same strike (O:B1SPY... < O:SPY...), and the
+    ladder keeps the first contract per strike."""
+    rows = {"results": [
+        {"ticker": "O:B1SPY270115C00735000", "strike_price": 735, "contract_type": "call", "expiration_date": "2027-01-15"},
+        {"ticker": "O:SPY270115C00735000", "strike_price": 735, "contract_type": "call", "expiration_date": "2027-01-15"}]}
+    day = date(2026, 12, 24)
+    want = [{"strike": 735.0, "ticker": "O:SPY270115C00735000"}]
+    v = ob.Vendor(lambda path, params: rows, 5)
+    assert ob._ladder(v, "SPY", "call", date(2027, 1, 15), day, 735.0) == want
+    assert ob._first_expiry(v, "SPY", "call", date(2027, 1, 14), day, 735.0) == (date(2027, 1, 15), want)
