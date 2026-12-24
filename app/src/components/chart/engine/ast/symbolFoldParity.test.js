@@ -44,7 +44,7 @@ const SYMBOLS = [
  *  ⛔ THE COUNTS ARE THE REASON THE CONTRACT IS TWO FIELDS AND NOT SIX. */
 const MEMBERS = ['ticker', 'tickerid', 'prefix', 'mintick', 'type', 'currency', 'session',
   // ⭐ C29 (2026-09-30) — the listing fields, per witnessed exchange.
-  'root', 'basecurrency', 'timezone', 'pointvalue']
+  'root', 'basecurrency', 'timezone', 'pointvalue', 'pricescale', 'minmove', 'volumetype', 'country']
 
 const CONTAINS = (field, needle) => ({
   type: 'textop', name: 'contains',
@@ -121,7 +121,7 @@ describe('R-K — the two lanes fold one symbol the same way', () => {
     expect([spy.currency, spy.session, spy.root, spy.basecurrency, spy.timezone, spy.pointvalue])
       .toEqual(['USD', 'regular', 'SPY', '', 'America/New_York', '1'])
     const btc = jsFold(SYMBOLS[2])
-    for (const m of ['currency', 'session', 'root', 'basecurrency', 'timezone', 'pointvalue']) {
+    for (const m of ['currency', 'session', 'root', 'basecurrency', 'timezone', 'pointvalue', 'pricescale', 'minmove', 'volumetype', 'country']) {
       expect(btc[m], `BTC/USD.${m}`).toMatch(new RegExp(`^REFUSED:syminfo\\.${m}`))
     }
   })

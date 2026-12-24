@@ -13867,7 +13867,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               return str(periodTextOf(regionTf, said))
             }
           }
-          if (regionOwn && (node.name === 'syminfo.mintick' || node.name === 'syminfo.pointvalue')) {
+          if (regionOwn && ['syminfo.mintick', 'syminfo.pointvalue', 'syminfo.pricescale', 'syminfo.minmove'].includes(node.name)) {
             // (a build over no bars, before a chart has chosen the symbol, holds no number yet)
             if (symbolLater) return naValue()
             const said = Number(typeof bindConsts[node.name] === 'string' ? bindConsts[node.name] : NaN)
@@ -15523,7 +15523,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const t = symbolTickerNode(node, scope)
           if (!t) {
             throw new RuntimeRefusal('runtime:builtin-args',
-              '`syminfo.ticker(symbol)` is answered for one plain symbol fixed before the first bar (`EXCHANGE:TICKER`, '
+              `\`${node.name}(symbol)\` is answered for one plain symbol fixed before the first bar `
+              + '(`EXCHANGE:TICKER`, '
               + 'a symbol input, or this chart\'s own), and this argument is not one', locate(node.tok))
           }
           return lowerExpr(t, scope, opts)
@@ -18100,7 +18101,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `mincontract`, are decimal text there and stay numbers). */
   const SYMINFO_TEXT_FIELDS = new Set(['syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix', 'syminfo.root',
     'syminfo.currency', 'syminfo.basecurrency', 'syminfo.timezone', 'syminfo.session', 'syminfo.description',
-    'syminfo.type', 'syminfo.industry', 'syminfo.sector'])
+    'syminfo.type', 'syminfo.industry', 'syminfo.sector', 'syminfo.volumetype', 'syminfo.country'])
   /** The text of the chart's symbol this name is (`syminfo.ticker`, or a name bound to it and never reassigned), else null. */
   const symbolTextOf = (node, scope, depth = 0) => {
     if (!node || node.type !== 'name' || depth > 32) return null
@@ -18119,7 +18120,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'time_tradingday', 'timeframe.period', 'timeframe.multiplier', 'syminfo.mintick', 'syminfo.pointvalue',
     'syminfo.pricescale', 'syminfo.minmove', 'syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix',
     'syminfo.root', 'syminfo.currency', 'syminfo.basecurrency', 'syminfo.description', 'syminfo.type',
-    'syminfo.timezone', 'syminfo.session', 'syminfo.industry', 'syminfo.sector'])
+    'syminfo.timezone', 'syminfo.session', 'syminfo.industry', 'syminfo.sector', 'syminfo.volumetype', 'syminfo.country'])
   const NUMERIC_CALL = /^(ta\.(sma|ema|rma|wma|hma|vwma|swma|alma|linreg|atr|tr|rsi|cci|mfi|stdev|variance|dev|highest|lowest|highestbars|lowestbars|mom|roc|cum|percentrank|median|mode|range|barssince|correlation|vwap|wpr|cmo|tsi|obv|pvt|accdist|iii|wvad|nvi|pvi|sar|supertrend|bb|bbw|kc|kcw|dmi|macd|stoch|pivothigh|pivotlow|max|min)|math\.[a-z_]+|input\.(int|float|source|price|string|color|timeframe|symbol|session|text_area|time)|str\.(tostring|format|length|replace|replace_all|lower|upper|substring|trim|repeat|tonumber|pos)|color\.[a-z_]+|int|float|string)$/
   // ⛔ (review 3 M-1a, re-review H-2) `ta.valuewhen`, `ta.change` and `nz` return their
   // SOURCE's type: provably non-bool exactly when that source argument is.
@@ -23530,19 +23531,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ ENGINE 130 — `syminfo.ticker(symbol)`, THE FUNCTION (v5+). The reference: "Returns symbol name without
    *  exchange prefix from the `symbol` string", e.g. "NASDAQ:MSFT" -> "MSFT". So for a symbol fixed before bar 0 it
    *  is a fixed text (`{type: 'string'}`), and for the chart's own symbol it is `syminfo.ticker`, the variable.
-   *  ⛔ DOCUMENTED, NOT MEASURED: no capture calls it (capture-queue-2026-12-22-symbol-helper-map-loop.md, Q-SHM-2).
+   *  ⭐⭐ ENGINE 152 (hist-check-459, 462), MEASURED: a text with no exchange answers `na`, letters keep their case, and `syminfo.prefix(symbol)` is
+   *  the other half. A symbol SETTING always holds its exchange on TradingView (`input.symbol("MSFT")` is "NASDAQ:MSFT" there): typed here without
+   *  one, its ticker is what was typed and its exchange is not known, refused by name.
    *  ⛔ Only a plain `[EXCHANGE:]TICKER`: a spread, a modified ticker (`ticker.new`'s text) or a text known only while
    *  the bar runs answers null and is refused by name at the call. Not at the object door (it builds what it built). */
-  const isSymbolTickerCall = (node) => !atObjectDoor && !!node && node.type === 'call' && node.name === 'syminfo.ticker'
+  const isSymbolTickerCall = (node) => !atObjectDoor && !!node && node.type === 'call' && (node.name === 'syminfo.ticker' || node.name === 'syminfo.prefix')
     && !definedNames.has(node.name) && (node.args || []).length === 1 && (!node.args[0].name || node.args[0].name === 'symbol')
   const symbolTickerNode = (node, scope) => {
     const arg = argNode(node.args[0])
-    let own = false
-    try { own = !reachesSlotThroughEnv(arg, scope) && makeResolver().ownSymbolNameOf(arg) !== null } catch { own = false }
-    if (own) return { type: 'name', name: 'syminfo.ticker', tok: node.tok }
     const text = fixedTextOf(arg, scope)
-    const m = text === null ? null : /^\s*(?:[A-Za-z0-9_]+:)?([A-Za-z0-9][A-Za-z0-9!_.]*)\s*$/.exec(text)
-    return m ? { type: 'string', value: m[1].toUpperCase(), tok: node.tok } : null
+    let own = false
+    try { own = text !== '' && !reachesSlotThroughEnv(arg, scope) && makeResolver().ownSymbolNameOf(arg) !== null } catch { own = false }
+    if (own) return { type: 'name', name: node.name, tok: node.tok }
+    if (text === null) return null
+    const m = /^\s*(?:([A-Za-z0-9_]+):)?([A-Za-z0-9][A-Za-z0-9!_.]*)?\s*$/.exec(text)
+    if (!m) return null
+    const setting = isSymbolSetting(arg, scope)
+    if (setting && m[2] && !m[1] && node.name === 'syminfo.prefix') return null
+    const said = m[2] && (m[1] || setting) ? (node.name === 'syminfo.prefix' ? m[1] : m[2]) : null
+    return said === null ? { type: 'name', name: 'na', tok: node.tok } : { type: 'string', value: setting ? said.toUpperCase() : said, tok: node.tok }
+  }
+  /** A symbol setting, or a name given one (the script's own binding, never a slot). */
+  const isSymbolSetting = (node, scope, depth = 0) => {
+    if (!node || depth > 24) return false
+    if (node.type === 'call') return textInputKindOf(node) === 'symbol'
+    if (node.type !== 'name' || (scope && scope.lookup(node.name) !== null)) return false
+    const bound = env.get(node.name)
+    return !!bound && bound.kind === 'expr' && isSymbolSetting(bound.node, scope, depth + 1)
   }
 
   /** ⭐⭐ e95 (computed number formats) — A `str.tostring` FORMAT FIXED BEFORE BAR 0, on this lane: `{text}`,

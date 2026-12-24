@@ -89,6 +89,25 @@ describe('C29 — every listing_fields row is what TradingView printed on its wi
   }
 })
 
+// ⭐⭐ ENGINE 152 — the four of hist-check-462 (what a script asks a symbol's TEXT is graded in `runtime/__tests__/symbolFacts.test.js`)
+describe('engine 152: price scale, minimum move, volume type and country', () => {
+  const at = (id) => load(`hist-check-${id}-1d-2026-12-24.json`)
+  const EXCHANGE = { 'NYSE:RDDT': 'NYSE', 'NASDAQ:AAPL': 'NASDAQ', 'AMEX:SPY': 'NYSE Arca' }
+  it.each(['462-rddt', '462-aapl', '462-spy'])('%s: the row is what TradingView printed on every bar', (id) => {
+    const cap = at(id)
+    const row = SYMBOL_LISTING_FIELDS[EXCHANGE[cap.symbol.pro_name]]
+    const cols = vendorColumns(cap)
+    const want = { E1: row.pricescale, E2: row.minmove, E3: row.volumetype === 'n/a' ? 1 : 0, E4: row.country === 'US' ? 1 : 0 }
+    for (const [t, v] of Object.entries(want)) expect([...new Set(cols.get(t))], t).toEqual([v])
+  })
+  it('the price scale and the minimum move are the tick size, taken apart: one fact, two spellings', () => {
+    for (const [k, f] of Object.entries(SYMBOL_LISTING_FIELDS)) {
+      const tick = SYMBOL_SCOPE.tick_size[k]
+      expect([f.pricescale, f.minmove], k).toEqual([tick.pricescale, tick.minmov])
+    }
+  })
+})
+
 describe('C29 — the member door plots the syminfo probe as TradingView did', () => {
   const SERVED = ['S1_base_eq_USD', 'S2_base_eq_EMPTY', 'S3_len_base', 'S4_curr_eq_USD', 'S5_len_curr',
     'S9_tz_eq_NY', 'S10_tz_eq_UTC', 'S11_tz_eq_Exchange', 'S12_len_tz', 'S13_root_eq_ticker', 'S14_len_root',

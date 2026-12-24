@@ -185,7 +185,10 @@ export const SYMBOL_EXCHANGE_CONFIRMED = Object.freeze(Object.fromEntries(
  *  witnesses (2026-09-30 captures, lane C29). `root` is `=ticker` in the data:
  *  it folds to the ticker text. Mirrors `ast_bind.py::SYMBOL_LISTING_FIELDS`;
  *  `symbolScopeListing.test.js` re-reads every witness capture. */
-export const LISTING_FIELD_NAMES = Object.freeze(['root', 'basecurrency', 'currency', 'timezone', 'session', 'pointvalue'])
+export const LISTING_FIELD_NAMES = Object.freeze(['root', 'basecurrency', 'currency', 'timezone', 'session', 'pointvalue',
+  'pricescale', 'minmove', 'volumetype', 'country'])
+/** ⭐ ENGINE 152: the ones that are a number (decimal text here, folded by `tonumber`, as `mintick`). */
+const LISTING_NUMBERS = new Set(['pointvalue', 'pricescale', 'minmove'])
 export const SYMBOL_LISTING_FIELDS = Object.freeze(Object.fromEntries(
   Object.entries((SYMBOL_SCOPE && SYMBOL_SCOPE.listing_fields) || {})
     .filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object'
@@ -369,8 +372,8 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
       const v = row[name]
       if (name === 'root') {
         if (v === '=ticker') out['syminfo.root'] = ticker
-      } else if (name === 'pointvalue') {
-        if (typeof v === 'number' && Number.isFinite(v)) out['syminfo.pointvalue'] = String(v)
+      } else if (LISTING_NUMBERS.has(name)) {
+        if (typeof v === 'number' && Number.isFinite(v)) out[`syminfo.${name}`] = String(v)
       } else if (typeof v === 'string') {
         out[`syminfo.${name}`] = v
       }

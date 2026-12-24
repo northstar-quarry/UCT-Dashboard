@@ -2374,6 +2374,9 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   'syminfo.currency': 'currency',
   'syminfo.timezone': 'timezone',
   'syminfo.session': 'session',
+  // ⭐ ENGINE 152 (hist-check-459, 462)
+  'syminfo.volumetype': 'volumetype',
+  'syminfo.country': 'country',
   // ⭐ RS RATING L3 (2026-11-15) — the classification fields (`symbolScope.json::classification`).
   // They settle per BINDING from the symbol's class and strings: TradingView's where a capture
   // witnesses it, else OUR string tagged substituted (`bind.js::classificationWith`), else refused
@@ -2414,6 +2417,9 @@ export const BUILTIN_SYMBOL_NUMERIC = Object.freeze({
   'syminfo.mintick': 'mintick',
   // ⭐ C29 — 1 on every US listing captured 2026-09-30, per witnessed exchange.
   'syminfo.pointvalue': 'pointvalue',
+  // ⭐ ENGINE 152 (hist-check-459, 462): `mintick` in its two parts
+  'syminfo.pricescale': 'pricescale',
+  'syminfo.minmove': 'minmove',
   // ⭐ W9-T4-F1 — per witnessed exchange (`symbolScope.json::min_contract`); no row
   // is served until a capture lands, so today it refuses by name from the fold.
   'syminfo.mincontract': 'mincontract',
@@ -3767,7 +3773,14 @@ export function legacyCarryStatements(stmts, version) {
  *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
 const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
 export function legacyNameTokens(tokens, version, v1Declared = false) {
-  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), tokens)
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), symbolAliasTokens(tokens))
+}
+/** ⭐ ENGINE 152 (hist-check-459, 462): `syminfo.main_tickerid` is the chart's own `tickerid`, and `syminfo.current_contract` is `na` on
+ *  everything but a continuous future, which this site has no chart of. */
+const SYMBOL_ALIASES = Object.freeze({ 'syminfo.main_tickerid': 'syminfo.tickerid', 'syminfo.current_contract': 'na' })
+function symbolAliasTokens(tokens) {
+  const is = (t) => t.kind === 'ident' && Object.prototype.hasOwnProperty.call(SYMBOL_ALIASES, t.value)
+  return tokens.some(is) ? tokens.map((t) => (is(t) ? { ...t, value: SYMBOL_ALIASES[t.value] } : t)) : tokens
 }
 
 export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 'n', is = 'bar_index') {

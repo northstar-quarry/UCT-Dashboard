@@ -111,7 +111,11 @@
         "currency": "USD",
         "timezone": "America/New_York",
         "session": "regular",
-        "pointvalue": 1
+        "pointvalue": 1,
+        "pricescale": 100,
+        "minmove": 1,
+        "volumetype": "n/a",
+        "country": "US"
       },
       "witnesses": [
         "NASDAQ:AAPL"
@@ -126,7 +130,11 @@
         "currency": "USD",
         "timezone": "America/New_York",
         "session": "regular",
-        "pointvalue": 1
+        "pointvalue": 1,
+        "pricescale": 100,
+        "minmove": 1,
+        "volumetype": "n/a",
+        "country": "US"
       },
       "witnesses": [
         "NYSE:BRK.B",
@@ -142,7 +150,11 @@
         "currency": "USD",
         "timezone": "America/New_York",
         "session": "regular",
-        "pointvalue": 1
+        "pointvalue": 1,
+        "pricescale": 100,
+        "minmove": 1,
+        "volumetype": "n/a",
+        "country": "US"
       },
       "witnesses": [
         "AMEX:SPY"
@@ -321,6 +333,10 @@
     "currency": "the symbol's quote currency — `USD` for every US listing captured 2026-09-30. Served only for a symbol whose exchange has a `listing_fields` entry; this symbol's exchange has none.",
     "timezone": "the exchange timezone — `America/New_York` for every US listing captured 2026-09-30 (a crypto pair answers `Etc/UTC`). Served only for a symbol whose exchange has a `listing_fields` entry; this symbol's exchange has none.",
     "session": "the session string — `regular` on every witness captured 2026-09-30. Served only for a symbol whose exchange has a `listing_fields` entry; this symbol's exchange has none.",
+    "pricescale": "how many price steps make one unit — 100 for every US listing captured. Served only for a symbol whose exchange has a `listing_fields` entry (hist-check-462, 2026-12-24: NYSE:RDDT, NASDAQ:AAPL, AMEX:SPY); this symbol's exchange has none.",
+    "minmove": "the numerator of the price step — 1 for every US listing captured. Served only for a symbol whose exchange has a `listing_fields` entry (hist-check-462, 2026-12-24: NYSE:RDDT, NASDAQ:AAPL, AMEX:SPY); this symbol's exchange has none.",
+    "volumetype": "what the volume counts — `n/a` for every US listing captured. Served only for a symbol whose exchange has a `listing_fields` entry (hist-check-462, 2026-12-24: NYSE:RDDT, NASDAQ:AAPL, AMEX:SPY); this symbol's exchange has none.",
+    "country": "the two-letter country of the exchange — `US` for every US listing captured. Served only for a symbol whose exchange has a `listing_fields` entry (hist-check-462, 2026-12-24: NYSE:RDDT, NASDAQ:AAPL, AMEX:SPY); this symbol's exchange has none.",
     "pointvalue": "the currency value of one point — 1 on every US listing captured 2026-09-30. Served only for a symbol whose exchange has a `listing_fields` entry; this symbol's exchange has none, and a futures contract's point value is its contract specification.",
     "mincontract": "the smallest amount of the symbol that can be traded — set by the exchange, per the Pine reference, which says only that it is \"often\" 1 outside cryptocurrencies. It is served only for a symbol whose exchange (our store's spelling) has a `min_contract` entry backed by a TradingView capture, and this symbol's exchange has none (`tools/visual_conformance/probes/syminfo-mincontract.pine` is the capture that would add one). A guessed 1 would be wrong for a cryptocurrency, which trades in fractions of a token.",
     "industry": "the symbol's industry in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it.",
@@ -330,6 +346,8 @@
   "unserved_on_a_screen": {
     "_": "⛔ FIELDS THE CHART PANE SERVES AND A SCREEN CANNOT. A screen evaluates one saved definition across many symbols on the server, and its rows carry no exchange, so a per-symbol value the fold settles from `{ticker, exchange}` has nothing to settle from there. The Pine door refuses these on the screener lane by name, with this sentence, instead of saving a screen that would refuse on every row.",
     "mintick": "the symbol's minimum price increment differs per symbol, and a screen evaluates one definition across many symbols whose rows carry no exchange, so no row could be given its own tick size — and one shared 0.01 would be wrong for every OTC, futures, forex and sub-cent name it touched. It IS served on the chart pane, for a symbol whose exchange has a vendor-measured tick size. ⭐ IN PRACTICE IT APPEARS IN ONE IDIOM — `math.max(high - low, syminfo.mintick)` — a guard against dividing by a bar whose range is zero. THIS ENGINE DOES NOT NEED THAT GUARD: a zero denominator is reported as NOT COMPUTABLE for that symbol rather than quietly replaced, so write `(close - low) / (high - low)` and a halted, zero-range bar is left unanswered instead of being scored as though it closed on its low. ⚠️ That is a REAL difference, not a simplification: Pine answers 0 on such a bar and this engine answers nothing, which is why the edit is yours to make rather than one taken silently on your behalf.",
+    "pricescale": "the price scale is settled per symbol from its exchange's `listing_fields` row, and a screen evaluates one definition across many symbols whose rows carry no exchange, so no row could be given its own. It is served on the chart pane, for a listing whose exchange is witnessed.",
+    "minmove": "the minimum move is settled per symbol from its exchange's `listing_fields` row, and a screen evaluates one definition across many symbols whose rows carry no exchange, so no row could be given its own. It is served on the chart pane, for a listing whose exchange is witnessed.",
     "pointvalue": "the currency value of one point is settled per symbol from its exchange's `listing_fields` row, and a screen evaluates one definition across many symbols whose rows carry no exchange, so no row could be given its own point value. It IS served on the chart pane, for a listing whose exchange has a vendor-measured row.",
     "mincontract": "the smallest tradable amount is settled per symbol from its exchange's `min_contract` row, and a screen evaluates one definition across many symbols whose rows carry no exchange, so no row could be given its own minimum contract. It is served on the chart pane only, for a listing whose exchange has a vendor-measured row."
   },

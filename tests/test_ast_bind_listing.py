@@ -62,3 +62,14 @@ def test_an_unwitnessed_exchange_settles_none_of_them():
             assert ("syminfo." + f) in e.what
         else:
             raise AssertionError(f + " folded on an unwitnessed exchange")
+
+
+def test_the_four_of_engine_152_are_what_tradingview_printed():
+
+    for name, ticker, exchange in (("rddt", "RDDT", "NYSE"), ("aapl", "AAPL", "NASDAQ"), ("spy", "SPY", "NYSE Arca")):
+        cap = json.loads((H / f"hist-check-462-{name}-1d-2026-12-24.json").read_text(encoding="utf-8"))
+        c = B.binding_constants(symbol={"ticker": ticker, "exchange": exchange})
+        txt = lambda f: B.fold_text({"type": "symtext", "name": f}, c)
+        assert float(txt("pricescale")) == _last(cap, "E1") and float(txt("minmove")) == _last(cap, "E2")
+        assert (txt("volumetype") == "n/a") == (_last(cap, "E3") == 1)
+        assert (txt("country") == "US") == (_last(cap, "E4") == 1)
