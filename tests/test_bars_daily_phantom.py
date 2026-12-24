@@ -335,7 +335,8 @@ def test_a_half_day_that_traded_stays(env, on, case):
     before = rows(sq, "D")
     rec = go(v, how="on")
     assert rec["count"]["removed"] == 0 and rows(sq, "D") == before
-    assert rec["count"]["rows"] == (1 if case == "vendor_has" else 0)
+    assert (rec["count"]["rows"], rec["count"]["half_rows"]) == (0, 1 if case == "vendor_has" else 0)
+    assert (rec["count"]["vendor_has"], rec["count"]["gaps_vendor_has"]) == (0, 1 if case == "vendor_has" else 0)
 
 
 def test_a_rebuilt_tickers_sessions_after_the_rebuilds_end_are_judged(env, on):    # DSGR 12-01..04, TECH 12-02
@@ -517,3 +518,172 @@ def test_gaps_dry_lists_the_week_a_held_half_day_row_would_empty(env):
     rec = go(v, how="flat")
     assert rec["gap_rows"] == {"XLP": ["2026-11-27"]} and rec["wm_orphans"] == {"XLP": ["W 2026-11-27"]}
     assert rows(sq, "W") == before and HALF in rows(sq, "D")
+
+
+# ---- 2026-12-24 review of #6399: mode 1 is the pass before it while GAPS is dry or off ----------------------------------
+
+_TIMEY = ("rev", "history_rev", "history_changed_since", "sealed_checked_at", "covered_at", "verified_checked_at",
+          "proof_floor")
+
+
+def _state(sq) -> dict:
+    """Every row of the store this pass can touch, its undo log (less its clock), and series_meta with each clock-valued
+    column reduced to its VALUE (the two runs read different clocks; history_changed_from and the rest stay exact)."""
+    c = sq._conn()
+    cols = [r[1] for r in c.execute("PRAGMA table_info(series_meta)")]
+    meta = {}
+    for r in c.execute("SELECT * FROM series_meta ORDER BY ticker, tf").fetchall():
+        meta[(r[0], r[1])] = {k: v for k, v in zip(cols, r) if k not in _TIMEY}
+        meta[(r[0], r[1])].update({k: v for k, v in zip(cols, r) if k in _TIMEY})
+    try:
+        undo = c.execute("SELECT night, ticker, tf, ts, o, h, l, c, v, po, ph, pl, pc, pv, undone FROM daily_phantom_undo "
+                         "ORDER BY ticker, tf, ts").fetchall()
+    except Exception:  # noqa: BLE001 - no table: nothing was written
+        undo = []
+    return {"ohlcv": c.execute("SELECT ticker, tf, ts, o, h, l, c, v FROM ohlcv ORDER BY ticker, tf, ts").fetchall(),
+            "undo": undo, "meta": meta}
+
+
+def _moved(before: dict, after: dict) -> dict:
+    """{(ticker, tf): {column: moved?} for the clock columns, every other column as it reads}."""
+    out = {}
+    for k, row in after["meta"].items():
+        was = before["meta"].get(k, {})
+        out[k] = {c: (row[c] != was.get(c)) if c in _TIMEY else row[c] for c in row}
+    return out
+
+
+@pytest.mark.parametrize("gaps", ["dry", "0"])
+def test_mode_1_with_gaps_dry_writes_what_the_pass_before_it_wrote(env, tmp_path, monkeypatch, gaps):
+    """The differential: tests/fixtures/bars_daily_phantom_before_6399.py (origin/master before #6399) and this module
+    on two copies of one store holding a half day's flat phantom (XLP and a ticker that has nothing else, UNIT), the
+    usual priced phantoms (XLP 12-03 / 12-04, gone), a rebuilt ticker's flat row after the rebuild's end (RBT) and a lone
+    flat week (XLP W 11-20): the same rows written, the same undo log, the same history numbers moved."""
+    import importlib.util
+    import sqlite3
+    from pathlib import Path
+    sq, v = env
+    monkeypatch.setenv("BARS_DAILY_PHANTOM_GAPS", gaps)
+    _flat(sq, HALF)
+    _flat(sq, HALF, sym="UNIT")
+    sq.put_bars("UNIT", "D", [dict(zip("ohlcv", bar(d)), t=dh._iso(d)) for d in CAL if d < HALF], date_tf=True)
+    sq.put_bars("RBT", "D", [dict(zip("ohlcv", bar(d)), t=dh._iso(d)) for d in CAL if d <= 20261203], date_tf=True)
+    _flat(sq, 20261204, sym="RBT")
+    _lone_week(sq, 20261113)
+    v["lacks"] = {HALF, *PHANTOM}
+    v["per"] = [d for d in v["per"] if d != HALF]
+    real = v["grouped_fn"]
+    v["grouped_fn"] = lambda d: {**real(d), **({"UNIT": bar(d), "RBT": bar(d)} if d not in v["lacks"] else {})}
+    sq._conn().commit()
+    copy = str(tmp_path / "before.db")
+    with sqlite3.connect(copy) as dst:
+        sq._conn().backup(dst)
+    before_state = _state(sq)
+    spec = importlib.util.spec_from_file_location(
+        "bars_daily_phantom_before", Path(__file__).parent / "fixtures" / "bars_daily_phantom_before_6399.py")
+    old = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(old)
+    old.SESSIONS = ph.SESSIONS                                         # the fixture's window, as the env sets it
+    kw = dict(grouped=v["grouped_fn"], vendor=v["vendor_fn"], ident=lambda s: v["ident"])
+    new_rec = ph.run(TODAY, "on", busy=lambda s: 20261203 if s == "RBT" else False, **kw)
+    new_state = _state(sq)
+    monkeypatch.setattr(sq, "_DB_PATH", copy)
+    sq.bump_db_epoch()
+    old_rec = old.run(TODAY, "on", busy=lambda s: s == "RBT", **kw)
+    old_state = _state(sq)
+    assert old_rec["tickers"] == {"XLP": ["2026-12-03", "2026-12-04"]}             # the scenario is not empty
+    assert new_state["ohlcv"] == old_state["ohlcv"] and new_state["undo"] == old_state["undo"]
+    assert _moved(before_state, new_state) == _moved(before_state, old_state)
+    assert {k: new_rec[k] for k in ("tickers", "empty", "renamed")} == {k: old_rec[k] for k in ("tickers", "empty", "renamed")}
+    assert {k: new_rec["count"][k] for k in old_rec["count"]} == old_rec["count"]
+    if gaps == "dry":                                     # ...and the new classes were judged all the same
+        assert new_rec["gap_rows"] == {"RBT": ["2026-12-04"], "UNIT": ["2026-11-27"], "XLP": ["2026-11-27"]}
+        assert new_rec["wm_orphans"] == {"XLP": ["W 2026-11-13"]}
+
+
+def test_a_half_days_answer_never_moves_which_sessions_are_short():
+    sizes = {20261201: 60, 20261202: 86, 20261203: 96, 20261204: 100, HALF: 10}
+    row = (0, 9.0, 9.0, 9.0, 9.0, 0)
+    out, n, _same = ph.find(sorted(sizes), grouped=lambda d: {f"O{i}": (1, 1, 1, 1, 1) for i in range(sizes[d])},
+                            stored=lambda d: {"XLP": (d, *row[1:])}, ask=lambda s: True, halves=[HALF])
+    # the full sessions' median is 96: 60 and 86 are short (with the half day's 10 in it, 86 would be judged)
+    assert 20261202 not in out.get("XLP", {}) and (n["short"], n["sessions"]) == (2, 2) and n["half_short"] == 1
+
+
+def _meta(sq, tf, sym="XLP"):
+    return sq.series_meta(sym, tf)
+
+
+def test_a_lone_removal_and_its_undo_move_history(env, on):
+    import time as _t
+    sq, v = env
+    v["lacks"] = set()
+    _lone_week(sq)
+    w0, d0 = _meta(sq, "W"), _meta(sq, "D")
+    _t.sleep(0.01)
+    rec = go(v, how="flat")
+    assert rec["wm_orphans"] == {"XLP": ["W 2026-11-20"]}
+    w1, d1 = _meta(sq, "W"), _meta(sq, "D")
+    assert w1["rev"] > w0["rev"] and w1["history_rev"] > w0["history_rev"]           # the W series' own write
+    assert d1["history_rev"] > d0["history_rev"]                                     # D / W / M told (`_after_write`)
+    _t.sleep(0.01)
+    assert ph.undo()["restored"] == 1
+    w2, d2 = _meta(sq, "W"), _meta(sq, "D")
+    assert w2["rev"] > w1["rev"] and w2["history_rev"] > w1["history_rev"] and d2["history_rev"] > d1["history_rev"]
+
+
+def test_the_lone_sweep_waits_for_a_finished_day(env, on, monkeypatch):
+    sq, v = env
+    seen = []
+    monkeypatch.setattr(ph, "MAX_READS", 0)                                          # the day ends on the cap
+    rec = go(v, how="flat", lone=lambda *a, **k: seen.append(a) or {})
+    assert rec["count"]["ended"] == "cap" and seen == []
+
+
+def test_a_lone_row_of_two_prices_is_kept(env):
+    sq, v = env
+    _lone_week(sq, 20261120)
+    sq._conn().execute("UPDATE ohlcv SET o=10, h=10, l=9, c=9, v=0 WHERE ticker='XLP' AND tf='W' AND ts=20261120")
+    sq._conn().commit()                                                              # o = h, l = c, no volume
+    assert ph.orphans(20261022, 20261204) == {}
+
+
+def test_gap_only_tickers_come_last_and_never_spend_the_pass_befores_reads(env, monkeypatch):
+    sq, v = env                                       # dry
+    _flat(sq, HALF, sym="AAA")                        # a half-day-only ticker, alphabetically first
+    sq.put_bars("AAA", "D", [dict(zip("ohlcv", bar(d)), t=dh._iso(d)) for d in CAL if d < HALF], date_tf=True)
+    v["lacks"] = {HALF, *PHANTOM}
+    real = v["grouped_fn"]
+    v["grouped_fn"] = lambda d: {**real(d), **({"AAA": bar(d)} if d not in v["lacks"] else {})}
+    monkeypatch.setattr(ph, "MAX_READS", 1)
+    rec = go(v, how="dry")
+    n = rec["count"]
+    assert v["reads"] == ["XLP"] and (n["read"], n["gaps_read"], n["ended"], n["gaps_ended"]) == (1, 0, "done", "cap")
+    assert rec["tickers"] == {"XLP": ["2026-12-03", "2026-12-04"]}
+    monkeypatch.setattr(ph, "MAX_READS", 5)
+    v["per"] = []                                     # every answer empty: a gap-only one is not remembered
+    rec = go(v, how="dry")
+    assert rec["empty"] == ["XLP"] and rec["count"]["gaps_unconfirmed"] == 1 and v["reads"][-2:] == ["XLP", "AAA"]
+    monkeypatch.setattr(ph, "MAX_READS", 2000)
+    v["per"] = [d for d in CAL if d not in v["lacks"]]
+    rec = go(v, how="dry", go=lambda: "XLP" not in v["reads"][-1:])     # time runs out once XLP is read
+    assert (rec["count"]["ended"], rec["count"]["gaps_ended"]) == ("done", "out of time")
+
+
+def test_a_lone_removal_and_its_undo_move_the_series_rev_in_their_own_transaction(env, on, monkeypatch):
+    """The ONE WRITER RULE (bars_sqlite): every row writer bumps the series' rev in the SAME transaction as the rows.
+    `_after_write`'s later bump of D / W / M is a second, separate transaction, so it is switched off here."""
+    import time as _t
+    sq, v = env
+    v["lacks"] = set()
+    _lone_week(sq)
+    monkeypatch.setattr(ph, "_after_write", lambda sym, oldest: None)
+    w0 = _meta(sq, "W")
+    _t.sleep(0.01)
+    assert go(v, how="flat")["wm_orphans"] == {"XLP": ["W 2026-11-20"]}
+    w1 = _meta(sq, "W")
+    assert w1["rev"] > w0["rev"] and w1["history_rev"] > w0["history_rev"]
+    _t.sleep(0.01)
+    assert ph.undo()["restored"] == 1
+    w2 = _meta(sq, "W")
+    assert w2["rev"] > w1["rev"] and w2["history_rev"] > w1["history_rev"]
