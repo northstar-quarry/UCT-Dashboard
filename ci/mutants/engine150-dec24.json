@@ -189,7 +189,7 @@
       "from": "if (own && (sum(targets",
       "to": "if (own && exits.length > 9 && (sum(targets",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
-      "expectRed": "takes A\\'s 1"
+      "expectRed": "takes A's 1"
     },
     {
       "id": "FUNDS-1",
