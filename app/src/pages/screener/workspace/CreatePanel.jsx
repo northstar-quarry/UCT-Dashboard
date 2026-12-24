@@ -32,7 +32,7 @@ const EXAMPLES = [
   'Stocks that crossed the 50-day, then went quiet within 10 days',
 ]
 const SAID = { [DESCRIBE_DOWN]: 'Create is not available on your account right now.', [DESCRIBE_BUSY]: 'That could not be answered just now. Try again shortly.' }
-const widgetsOf = types => types.map(type => ({ type, name: typeName(type).slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
+const widgetsOf = types => types.map(type => ({ type, name: typeMeta(type).label.slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
 const NONE = new Set()
 const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a plain list' }
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
@@ -41,8 +41,8 @@ const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the 
 const named = columns => columns.map(c => COLUMN_DEFS[c]?.label || c).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words), done?() }.
- *  `types`: the widgets this page can draw. */
-export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES }) {
+ *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). */
+export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, start = null }) {
   const list = useBus(bus, b => (open ? b.get(b.main()) : null))
   const [text, setText] = useState('')
   const [plans, setPlans] = useState([]) // the plan on show is the last; "Back" goes to the one before
@@ -65,6 +65,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const ask = async words => {
     const said = words.trim()
     if (!said || door.busy) return
+    setText(words) // an example, or words handed over: in the box until they are read, so a failure loses none
     // "Only above the 50-day" is about the plan on show; with none, about the open list.
     const onShow = plan?.kind === 'screen' && spec, now = !onShow && list ? list.acts.specNow() : null
     const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null
@@ -83,6 +84,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const back = () => { const rest = plans.slice(0, -1); setPlans(rest); show(rest.at(-1)?.plan); box.current?.focus() }
   const done = fn => { fn(); setPlans([]); show(null); onClose(); place.done?.() }
   const flip = id => setOut(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next })
+  useEffect(() => { if (start) ask(start) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it is made
 
   const title = name.trim() || plan?.name || 'My screen'
   const columns = plan?.columns || []

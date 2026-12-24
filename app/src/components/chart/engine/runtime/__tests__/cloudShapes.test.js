@@ -119,9 +119,9 @@ describe('texts', () => {
     const { live } = run('s(d, string f) => str.tostring(d, f)\nif barstate.islast\n    label.new(bar_index, close, s(12.345, "#.#") + s(12.5, format.percent) + s(2500000.0, format.volume))')
     expect(live[0].props.text).toBe('12.312.50%2.5M')
   })
-  it('a parameter declared a number is no format, and a list with a chosen format stops the run', () => {
+  it('a parameter declared a number is no format, and a list prints with the format it is handed (Hist Check 306)', () => {
     expect(why('s(d, int f) => str.tostring(d, f)\nplot(str.length(s(close, 3)))')).toMatch(/runtime:call-text-state/)
-    expect(() => run('s(d, f) => str.tostring(d, f)\nplot(str.length(s(array.from(1, 2), "#")))')).toThrow(/a list or a record/)
+    expect(cols('s(d, f) => str.tostring(d, f)\nplot(str.length(s(array.from(1, 2), "#.0")))')[0][0]).toBe('[1.0, 2.0]'.length)
   })
 })
 
@@ -185,17 +185,22 @@ describe('lengths, looks back and loops', () => {
     expect(helper).toEqual(inPlace)
     expect(helper[5]).toBeGreaterThan(0)
   })
-  it('… and so are a body of several lines, and one handed another (engine 149, `hist-check-288`)', () => {
-    const [lines, inPlace] = cols('d(v, n) =>\n    x = v * 2\n    math.sum(x, n)\nr = 0.0\nq = 0.0\nfor i = 1 to 3\n    r += nz(d(close + i, 3))\n    q += nz(math.sum((close + i) * 2, 3))\nplot(r)\nplot(q)')
-    expect(lines).toEqual(inPlace)
-    const [nested, written] = cols('e(v) => math.sum(v, 2)\nd(v) => math.sum(v * v, 3)\nr = 0.0\nq = 0.0\nfor i = 1 to 3\n    r += nz(d(e(close + i)))\n    s = math.sum(close + i, 2)\n    q += nz(math.sum(s * s, 3))\nplot(r)\nplot(q)')
-    expect(nested).toEqual(written)
-    expect(nested[9]).toBeGreaterThan(0)
+  it('… a body of several lines, and a parameter read twice that is handed a call (Hist Check 302)', () => {
+    // each sum holds the last pass's value of the bars before, and this pass's own
+    const c = BARS.map((b) => b.c)
+    const [two] = cols('d(v, n) =>\n    x = v * 2\n    math.sum(x, n)\nr = 0.0\nfor i = 1 to 3\n    r += nz(d(close + i, 3))\nplot(r)')
+    const [call] = cols('e(v) => math.sum(v, 2)\nd(v) => math.sum(v * v, 3)\nr = 0.0\nfor i = 1 to 3\n    r += nz(d(e(close + i)))\nplot(r)')
+    const e = (k, i) => c[k] + i + c[k - 1] + 3
+    for (let k = 3; k < c.length; k += 1) {
+      expect(two[k]).toBeCloseTo([1, 2, 3].reduce((s, i) => s + 2 * (c[k] + i + c[k - 1] + 3 + c[k - 2] + 3), 0), 6)
+      expect(call[k]).toBeCloseTo([1, 2, 3].reduce((s, i) => s + e(k, i) ** 2 + e(k - 1, 3) ** 2 + e(k - 2, 3) ** 2, 0), 4)
+    }
   })
-  it('the past of an expression written in a loop keeps its refusal (Hist Check 301); a name\'s is its last pass\'s on the bar before (299)', () => {
-    expect(why('a = array.from(1.0, 2.0)\nr = 0.0\nfor i = 0 to 1\n    r += nz((array.get(a, i))[1])\nplot(r)')).toMatch(/runtime:history-expression/)
-    const [named, last] = cols('r = 0.0\nfor i = 0 to 1\n    x = close + i\n    r += nz(x[1])\nplot(r)\nplot(nz(2 * (close[1] + 1)))')
-    expect(named).toEqual(last)
+  it('the past of an expression, or of a name, written in a loop is the last pass of the bar before (Hist Check 257)', () => {
+    const c = BARS.map((b) => b.c)
+    expect(cols('a = array.from(1.0, 2.0)\nr = 0.0\nfor i = 0 to 1\n    r += nz((array.get(a, i))[1])\nplot(r)')[0]).toEqual(c.map((_, k) => (k ? 4 : 0)))
+    const [x] = cols('r = 0.0\nfor i = 0 to 1\n    x = close + i\n    r += nz(x[1])\nplot(r)')
+    x.forEach((v, k) => expect(v).toBeCloseTo(k ? 2 * (c[k - 1] + 1) : 0, 6))
   })
   const TAIL = (test, no = 'line(na)') => `f(d, up) =>\n    k = int(d) % 2\n    if bar_index > 5\n        ${test} ? line.new(bar_index, low, bar_index + 1, high) : ${no}\nf(close, close > open)\nplot(close)`
   it('a drawing chosen by `?:` at the end of an `if` is made on the bars its arm is taken', () => {
@@ -203,11 +208,17 @@ describe('lengths, looks back and loops', () => {
     expect(live.map((o) => o.props.x1)).toEqual(BARS.map((_, i) => i).filter((i) => i > 5 && Math.trunc(BARS[i].c) % 2 === 1))
     expect(live.length).toBeGreaterThan(0)
   })
-  it('… not one a parameter chooses, nor one of two drawings, nor the last line of the body itself', () => {
+  it('… and one a parameter chooses, one of two drawings, and the last line of the body itself (Hist Check 303)', () => {
     const value = (src) => src.replace('\nf(close', '\nx = f(close')
-    expect(why(value(TAIL('up')))).toMatch(/runtime:object-op/)
-    expect(why(value(TAIL('k > 0', 'line.new(bar_index, low, bar_index + 1, low)')))).toMatch(/runtime:object-op/)
-    expect(why('f(d) =>\n    k = int(d) % 2\n    k > 0 ? line.new(bar_index, low, bar_index + 1, high) : line(na)\nx = f(close)\nplot(close)')).toMatch(/runtime:object-op/)
+    const made = (src) => run(src).live.map((o) => [o.props.x1, o.props.y2])
+    const bars = BARS.map((b, i) => [i, b]).filter(([i]) => i > 5)
+    const up = bars.filter(([, b]) => b.c > b.o).map(([i, b]) => [i, b.h])
+    expect(up.length).toBeGreaterThan(0)
+    expect(made(value(TAIL('up')))).toEqual(up)
+    const odd = (b) => Math.trunc(b.c) % 2 === 1
+    expect(made(value(TAIL('k > 0', 'line.new(bar_index, low, bar_index + 1, low)')))).toEqual(bars.map(([i, b]) => [i, odd(b) ? b.h : b.l]))
+    expect(made('f(d) =>\n    k = int(d) % 2\n    k > 0 ? line.new(bar_index, low, bar_index + 1, high) : line(na)\nx = f(close)\nplot(close)'))
+      .toEqual(BARS.map((b, i) => [i, b]).filter(([, b]) => odd(b)).map(([i, b]) => [i, b.h]))
   })
 })
 
@@ -224,17 +235,18 @@ describe('time', () => {
     expect(c).toEqual(d)
     expect(a[5]).toBe(BARS[4].t * 1000)
   })
-  it('… a bar to come is read (`engine149.vendor.test.js`), a third number is not', () => {
+  it('… a bar to come is read (`engine149.vendor.test.js`), two of the timeframe\'s are not', () => {
     expect(why('plot(time("D", -1))')).toBeNull()
-    expect(why('plot(time("D", 1, 1))')).toMatch(/pine:function/)
+    expect(why('plot(time("D", 1, 2))')).not.toBeNull()
   })
   it('a timeframe an `if` chose is that timeframe', () => {
     const [chosen, written] = cols('tf = if input.bool(true)\n    "W"\nelse\n    "M"\nplot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)')
     expect(chosen).toEqual(written)
     expect(new Set(chosen)).toEqual(new Set([0, 1]))
   })
-  it('… and one no line chose stops the run by name (Hist Check 300); a number is refused', () => {
-    expect(() => run('tf = if close > 1e9\n    "W"\nplot(timeframe.change(tf) ? 1 : 0)')).toThrow(/a timeframe no line chose/)
+  it('… and one no line chose is the chart\'s own (Hist Check 300); `time` of one stops the run by name, a number is refused', () => {
+    expect(cols('tf = if close > 1e9\n    "W"\nplot(timeframe.change(tf) ? 1 : 0)')[0]).toEqual(BARS.map((_, i) => (i ? 1 : 0)))
+    expect(() => run('tf = if close > 1e9\n    "W"\nplot(time(tf))')).toThrow(/a timeframe no line chose/)
     expect(why('float tf = 5\ntf += 1\nplot(timeframe.change(tf) ? 1 : 0)')).toMatch(/runtime:call-undeclared-builtin-state/)
   })
   it('the past of a clock value the run works out is the bar before', () => {
@@ -253,8 +265,9 @@ describe('time', () => {
     const at = (text) => `a = input.time(timestamp("${text}"))\nplot(a / 1000)`
     expect(cols(at('Jan 01 2023 00:00:00'))[0][0]).toBe(1672531200)
     expect(cols(at('Jun 24 2023 00:00:00'))[0][0]).toBe(1687564800)
-    expect(why(at('Jan 1 2023 00:00:00'))).toMatch(/not written in the captured form/)
-    expect(why(at('Jan 01 2023'))).toMatch(/not written in the captured form/)
+    expect(cols(at('Jan 1 2023 00:00:00'))[0][0]).toBe(1672531200) // (Hist Check 307, with the date alone)
+    expect(cols(at('Jan 01 2023'))[0][0]).toBe(1672531200)
+    expect(why(at('Jan 01, 2023'))).not.toBeNull()
   })
 })
 

@@ -170,8 +170,8 @@ describe('the scoped sub-run equals the whole one, region by region, over the in
               || scoped.requested.join() !== whole.requested.join()) {
               diffs.push(`${key} @${tf} region ${site.entry} over ${name}`)
             }
-            // a real read, not two blanks agreeing
-            if (!whole.stop) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
+            // a real read, not two blanks agreeing (a region that asks a bar's state or its clock may be blank here: this run is handed no supply)
+            if (!whole.stop && !(site.target && (site.target.barState || site.target.moments))) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
           }
         }
       }

@@ -71,3 +71,17 @@ export function gradeChecks(payload, regime) {
 
   return { live, checks, passed: checks.filter((c) => c.state === 'pass').length, total: checks.length }
 }
+
+/** The verdict's sources as a member reads them. The server's list is written for Compass and names our own functions
+ *  ("size_a_trade (regime-scaled, 2% cap)", on GRADE until 2026-12-24); one it does not know is shown as sent. */
+export function sourceWords(s) {
+  const t = String(s ?? '')
+  const m = (re) => re.exec(t)
+  let x
+  if ((x = m(/^pattern engine: (.+) \(conf (\d+)\)$/))) return Number(x[2]) > 0 ? `Chart pattern: ${x[1]} (confidence ${x[2]} of 100)` : `Chart pattern: ${x[1]}`
+  if ((x = m(/^playbook: (.+)$/))) return `Playbook: ${x[1]}`
+  if ((x = m(/^regime classifier \((.+)\)$/))) return `Market regime: ${x[1]}`
+  if (/^size_a_trade/.test(t)) return 'Position size: smaller in a weak market, at most 2% of the account at risk'
+  if (/^team archive/.test(t)) return 'Team archive (it does not change the verdict)'
+  return t
+}

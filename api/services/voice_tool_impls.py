@@ -266,8 +266,8 @@ def _get_option_chain(ticker: str = "", expiration: str = "",
     if not ticker or not (ticker := ticker.strip()):
         return {"error": "ticker required"}
     try:
-        from api.services.polygon_options import get_chain
-        result = get_chain(ticker, expiration=expiration or "",
+        from api.services.polygon_options import standard_chain
+        result = standard_chain(ticker, expiration=expiration or "",
                           strikes_around_spot=strikes_around_spot or 6)
         if result.get("error"):
             _log.info("massive chain failed for %s: %s", ticker, result.get("error"))

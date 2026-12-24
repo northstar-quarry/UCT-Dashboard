@@ -123,56 +123,39 @@ class TestThirteenFQuarterProbe:
     return nothing. The scan burned 3-4 provider calls PER SYMBOL rediscovering
     which quarter is filed — a fact identical for every symbol in the market."""
 
-    def test_quarter_is_discovered_once_then_reused_across_symbols(self, monkeypatch):
-        from api.services.research import ownership as own
+    @staticmethod
+    def _vendor(monkeypatch, held):
+        """`held(symbol, (year, quarter))` says whether the vendor has that summary; returns the calls made."""
         from api.services import fmp_client
-
         calls: list[tuple] = []
-        # Only the 3rd candidate quarter has data, as in production.
-        good = own._recent_quarters()[2]
 
         def fake_summary(symbol, year=None, quarter=None, **k):
-            calls.append((symbol, year, quarter))
-            if (year, quarter) == good:
-                return _Result([{"investorsHolding": 100, "numberOf13Fshares": 5}])
-            return _Result([])
+            calls.append((symbol, (year, quarter)))
+            return _Result([{"investorsHolding": 100, "numberOf13Fshares": 5}] if held(symbol, (year, quarter)) else [])
+        monkeypatch.setattr(fmp_client, "get_institutional_ownership_summary", fake_summary)
+        monkeypatch.setattr(fmp_client, "get_institutional_ownership_holders", lambda *a, **k: _Result([]))
+        return calls
 
-        monkeypatch.setattr(fmp_client, "get_institutional_ownership_summary",
-                            fake_summary)
-        monkeypatch.setattr(fmp_client, "get_institutional_ownership_holders",
-                            lambda *a, **k: _Result([]))
-
-        own._thirteen_f("AAA")
-        first = len(calls)
-        assert first == 3, f"first symbol should scan to the filed quarter, got {first}"
-
-        calls.clear()
-        own._thirteen_f("BBB")
-        own._thirteen_f("CCC")
-        assert len(calls) == 2, (
-            f"after the quarter is known, each further symbol should cost ONE "
-            f"call; got {len(calls)} for two symbols: {calls}")
-        assert all(c[1:] == good for c in calls), calls
-
-    def test_a_wrong_hint_still_finds_the_data(self, monkeypatch):
-        """The hint reorders the scan; it never replaces it."""
+    def test_a_symbol_costs_one_summary_call(self, monkeypatch):
         from api.services.research import ownership as own
-        from api.services.cache import cache
-        from api.services import fmp_client
+        newest = own._recent_quarters()[0]
+        calls = self._vendor(monkeypatch, lambda _s, _q: True)
+        for s in ("AAA", "BBB", "CCC"):
+            assert own._thirteen_f(s)["quarter"] == f"{newest[0]}Q{newest[1]}"
+        assert calls == [(s, newest) for s in ("AAA", "BBB", "CCC")]
 
+    def test_one_symbol_with_old_data_never_moves_the_others_back(self, monkeypatch):
+        """2026-12-24: opening BNY put every stock read after it on a quarter a year old, for hours."""
+        from api.services.research import ownership as own
         quarters = own._recent_quarters()
-        good = quarters[3]
-        cache.set(own._TF_QUARTER_HINT_KEY, quarters[0], 3600)   # stale hint
+        self._vendor(monkeypatch, lambda s, q: q == quarters[3] if s == "OLD" else True)
+        assert own._thirteen_f("OLD") is None, "a year-old record under a reused ticker is not this company's"
+        assert own._thirteen_f("NEW")["quarter"] == f"{quarters[0][0]}Q{quarters[0][1]}"
 
-        def fake_summary(symbol, year=None, quarter=None, **k):
-            if (year, quarter) == good:
-                return _Result([{"investorsHolding": 7}])
-            return _Result([])
-
-        monkeypatch.setattr(fmp_client, "get_institutional_ownership_summary",
-                            fake_summary)
-        monkeypatch.setattr(fmp_client, "get_institutional_ownership_holders",
-                            lambda *a, **k: _Result([]))
-
-        out = own._thirteen_f("DDD")
-        assert out is not None and out.get("quarter") == f"{good[0]}Q{good[1]}"
+    def test_the_quarter_before_answers_while_the_vendor_is_still_loading(self, monkeypatch):
+        from api.services.research import ownership as own
+        quarters = own._recent_quarters()
+        calls = self._vendor(monkeypatch, lambda _s, q: q == quarters[1])
+        assert own._thirteen_f("AAA")["quarter"] == f"{quarters[1][0]}Q{quarters[1][1]}"
+        assert len(calls) == 2
+        assert own._thirteen_f("BBB") is not None and len(calls) == 4

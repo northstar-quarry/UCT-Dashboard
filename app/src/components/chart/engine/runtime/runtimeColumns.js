@@ -26,7 +26,7 @@ import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, co
 import { RUNTIME_IR_VERSION } from './ir.js'
 import { runtimeClockOpts, newestBarIsFormingFrom, newestBarUnconfirmedFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
 import { interpret, isIntradayTf } from '../ast/interpret.js'
-import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'   // E1b: the runtime lane keeps the ruling's lookback cap
+import { RUNTIME_COLUMN_BUDGET } from '../ast/budget.js'   // what one column of a run may look back
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
 import { RUNTIME_START_LATCHED_GUARD, START_LATCHED_REASON, FRED_RS_SOURCE_SHA256, START_FREE_MIN_BARS,
   START_FREE_FROM_BAR, isStartFreeOnChart, isNonDailyTf, START_FREE_DOT_SHORT_REASON, startFreeSettingsAdmit,
@@ -45,7 +45,7 @@ import { EVENTS_KEY } from '../pineEvents.js'
 import { FINANCIAL_KEY } from '../pineFinancial.js'
 import { symbolConstants, minContractOf } from '../ast/bind.js'
 // ⭐ RS RATING L3 — the symbol fields the fold reads, from the one list that names them.
-import { bindSymbolOf, bindConstsFor } from '../ast/bind.js'
+import { bindSymbolOf, bindConstsFor, showsExtendedHours } from '../ast/bind.js'
 import { strategyBrokerGateOn } from '../strategyBrokerGateRegistry.js'
 import { Budget, RuntimeLimitError, DEFAULT_LIMITS, LIMIT_PLAIN, runBarCapCut, RUN_BAR_CAP_CODE, runBarCapSentence } from './limits.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS, rtLoopId } from '../ast/objectProgram.js'
@@ -1610,7 +1610,7 @@ export function buildRecorder() {
     interpret(tree, bars, inputs, interpretOpts) {
       if (seenBars === undefined && Array.isArray(bars)) seenBars = bars.length
       try {
-        const v = interpret(tree, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, interpretOpts)   // E1b: the ruling's cap
+        const v = interpret(tree, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, interpretOpts)   // what one column of a run may look back
         trees.push({ tree, inputs, interpretOpts, invariant: tickInvariant(tree) })
         return v
       } catch (e) { clean = false; throw e }
@@ -1655,7 +1655,7 @@ export function columnsOver(build, rows, prev) {   // exported for its rails, as
     // by name over THESE bars declines the run at the build (`columnOf`), so here it
     // hands back to a rebuild, which says so by name (`runtime:chart-clock`).
     const sink = new Map()
-    try { value = interpret(tree, rows, inputs, RECURRENCE_CLASS_BUDGET, undefined, { ...(interpretOpts || {}), chartClockSink: sink }) } catch { return null }
+    try { value = interpret(tree, rows, inputs, RUNTIME_COLUMN_BUDGET, undefined, { ...(interpretOpts || {}), chartClockSink: sink }) } catch { return null }
     if (columnSinkRefusal(sink, n, null)) return null
     const arr = typeof value === 'number' ? new Float64Array(n).fill(value)
       : value instanceof Float64Array ? value : Float64Array.from(value)
@@ -1718,7 +1718,7 @@ export function buildMemoKey(def, irOpts) {
   return intradayHtfAdmitted() ? `${key}|ih` : key
 }
 /** The binding constants a build with `irOpts` reads, as the front end assembles them (`bindConstsFor`). */
-const bindConstsOfOpts = (irOpts) => bindConstsFor({ tf: irOpts.tf, inputs: irOpts.inputs || {}, symbol: irOpts.symbol })
+const bindConstsOfOpts = (irOpts) => bindConstsFor({ tf: irOpts.tf, inputs: irOpts.inputs || {}, symbol: irOpts.symbol, bars: irOpts.bars })
 const bindValue = (consts, name) => (name === '*' ? JSON.stringify(Object.entries(consts).sort()) : consts[name])
 /** Does a kept entry's every read constant hold the same value under these options' binding? */
 const readsHold = (entry, consts) => entry.values.every(([name, value]) => Object.is(bindValue(consts, name), value))
@@ -2158,17 +2158,19 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⛔⛔ (re-review M1, M2) a run over a window that SLIDES: a calc_bars_count window
   // (`opts.slidingWindow`, set by the window itself) or a framed instance (`ctx.framed`)
   const slides = opts.slidingWindow === true || !!(ctx && ctx.framed === true)
+  // ⭐ ENGINE 148 — a chart that shows extended hours is another chart to `syminfo.session` (folded into the build)
+  const extended = showsExtendedHours(rows, ctx && ctx.tf) ? '|xh' : ''
   const sessionKey = opts.incremental === false || opts.limits ? null
     // ⛔ a sliding run keeps its OWN session: a build made with a ledger (a `varip` built) must
     // never be reused by a run that refuses one
     // ⭐⭐ (item 3) …and a run that reads requests keeps ONE session across its supply's changes: what it built does
     // not read the other-symbol cache (`buildRuntimeIr` is handed no other symbol's bars), and what its checkpoint
     // read of the supply is checked bar for bar before it is resumed (`acrossSupplyBlocked`)
-    : `${runKey(def, ctx, _resumeAcrossSupplyOff)}|${opts.sessionRole || 'run'}${slides ? '|slides' : ''}`
+    : `${runKey(def, ctx, _resumeAcrossSupplyOff)}|${opts.sessionRole || 'run'}${slides ? '|slides' : ''}${extended}`
   const prevSession = sessionKey ? _sessions.get(sessionKey) : null
   // ⭐⭐ (e101 S1) the same identity with the symbol facts erased (`factsSessionFor`): kept on the session this run leaves
   const factsKey = sessionKey
-    ? `${runKey(def, factsFreeCtx(ctx), _resumeAcrossSupplyOff)}|${opts.sessionRole || 'run'}${slides ? '|slides' : ''}` : null
+    ? `${runKey(def, factsFreeCtx(ctx), _resumeAcrossSupplyOff)}|${opts.sessionRole || 'run'}${slides ? '|slides' : ''}${extended}` : null
   // ⭐⭐ P3 WS-F (B5) — THE SESSION'S BUILD, REUSED: the front end is not run again, only
   // the columns are re-evaluated over THESE bars (`buildRecorder`, `columnsOver`).
   const reused = prevSession && prevSession.build && rows.length ? columnsOver(prevSession.build, rows, prevSession) : null

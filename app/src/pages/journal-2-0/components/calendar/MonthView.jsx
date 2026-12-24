@@ -3,7 +3,7 @@
  */
 
 import { useMemo } from 'react'
-import { buildMonthGrid, dowLabels, todayET } from '../../lib/calendar'
+import { buildMonthGrid, dowLabels, isWeekend, todayET } from '../../lib/calendar'
 import DayCell from './DayCell'
 import styles from './MonthView.module.css'
 
@@ -15,9 +15,11 @@ export default function MonthView({ year, month, days = [], mode = 'pct', basis 
     return map
   }, [days])
   const today = todayET()
+  // The market is shut at the weekend: on a board those two columns are narrow, unless something was traded in one.
+  const wide = days.some((d) => d.tradeCount > 0 && isWeekend(d.date))
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} data-weekends={wide ? 'wide' : undefined}>
       <div className={styles.dowRow}>
         {dowLabels().map((d) => (
           <div key={d} className={styles.dowLabel}>{d.charAt(0) + d.slice(1).toLowerCase()}</div>

@@ -72,7 +72,7 @@ const replay = (id) => {
   const d = JSON.parse(readFileSync(resolve(DIR, `${id}.json`), 'utf8'))
   const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
   const interpretOpts = { tf: 'D', newestBarIsForming: false }
-  const opts = { bars, inputs: {}, pane: true, objectsInRun: true, basePeriod: 'D', newestBarIsForming: false, historyFromListing: true, interpretOpts }
+  const opts = { bars, inputs: {}, pane: true, objectsInRun: true, basePeriod: 'D', newestBarIsForming: false, historyFromListing: true, interpretOpts, symbol: { ticker: d.symbol.name, exchange: 'NYSE' } }
   const built = buildRuntimeIr(d.source.text, opts)
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
   const program = lowerIrProgram(built.ir, { historyFromListing: true })

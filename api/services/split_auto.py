@@ -39,7 +39,8 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
   * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
     The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
-    that day and all before it are left as stored.
+    that day and all before it are left as stored. (2026-12-23) FIRST they are asked of a second source, whose days are
+    joined to the vendor's on one proven ratio (`_older_days`): a violent day is no longer taken for a split.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily (periods older than it as a daily older than the vendor's: `older`); what
 cannot be repaired is refused BY NAME, never skipped in silence.
@@ -95,6 +96,9 @@ UNRESOLVED_SHARE = 0.01
 STEP_TOL = 0.1
 #: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
 BRACKET_DAYS = 7
+#: how far back the last day before a split is looked for: a company is often HALTED for the two weeks before its reverse
+#: split. At 12 days AZTR (13 days), DDC (14) and ITP (13) were refused every night, "the vendor has no bar before its
+#: split", and their dailies stayed 8 to 40x too low in the store (2026-12-23). Also:
 #: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
@@ -226,7 +230,7 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
     ex, ratio = date.fromisoformat(events[-1][0]), events[-1][1]
     if (today - ex).days > 4:
         return
-    frm, to = (ex - timedelta(days=12)).isoformat(), (ex - timedelta(days=1)).isoformat()
+    frm, to = (ex - timedelta(days=GAP_DAYS)).isoformat(), (ex - timedelta(days=1)).isoformat()
     raw, adj = _daily(sym, frm, to, False), _daily(sym, frm, to, True)
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
@@ -251,7 +255,7 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
     recent = [e for e in events if e[0] >= first]
     if not recent:
         return None
-    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=12)).isoformat(), today.isoformat())
+    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=GAP_DAYS)).isoformat(), today.isoformat())
     for ex, ratio in recent:
         k = int(ex.replace("-", ""))
         before, after = [d for d in close if d < k], [d for d in close if d >= k]
@@ -543,6 +547,42 @@ def _scaled(rows: list, factors: Sequence) -> list:
     return [bars_sanitize.scale_bar(dict(b), f) for b, f in zip(rows, factors) if abs(f - 1.0) >= 1e-9]
 
 
+def _second_source(sym: str, before: int) -> dict:
+    """{YYYYMMDD: close} of `sym`'s days older than the vendor's first (`before`), on the vendor's scale: the app's own
+    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`). Its
+    `AddOnlyBar`s are not taken: an unproven join, or days older than a split it misses (`bars_fetch._miss_a_split`).
+    {} when there is none or it cannot be read: `older` judges alone."""
+    from api.services import bars_fetch, bars_sqlite
+    try:
+        _take()
+        full = bars_fetch._fetch_daily(sym, 12500, deep=True)
+        return {k: float(b["c"]) for b in full for k in [int(str(b["t"]).replace("-", ""))]
+                if k < before and b.get("c") and not isinstance(b, bars_sqlite.AddOnlyBar)}
+    except Exception as e:  # noqa: BLE001 - a second opinion: without it the check is what it was
+        _log.info("[split-auto] %s: no second source for its older days: %s", sym, type(e).__name__)
+        return {}
+
+
+def _older_days(sym: str, rows: Sequence, after: tuple, events: Sequence) -> tuple:
+    """([the factor of each day older than the vendor's first], how many of them are proven).
+
+    BY A SECOND SOURCE (2026-12-23). `older` alone goes back day by day and cannot tell a violent day from a split: at
+    OPNW's -73% of 2010-05-21, ZNB's -68% of 2025-08-13 and eight more it stopped, and everything before that day was
+    left on the old scale under a daily written as repaired: a jump by the split's factor in the middle of the chart, and
+    a right W or M refused night after night for not agreeing with it. The second source holds those very days, on the
+    vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it, or older than what
+    it holds whole: `older`, as before."""
+    theirs = _second_source(sym, rows[-1][1] + 1)
+    n = next((i for i, r in enumerate(rows) if r[1] in theirs), len(rows))
+    if n < len(rows):
+        try:
+            f, proven, _inferred = judge(rows[n:], theirs, events)
+            return older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + f, proven
+        except ValueError as e:
+            _log.info("[split-auto] %s: the second source does not prove its older days: %s", sym, e)
+    return older(rows, after, events), 0
+
+
 def _daily_plan(sym: str, events: Sequence) -> tuple:
     """(the D rows to rewrite, the _Facts, the whole D series once they are)."""
     ex = int(events[-1][0].replace("-", ""))
@@ -560,8 +600,8 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
     f, proven, inferred = judge(rows[n:], vendor, events)
     if n:
-        early = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events)
-        inferred += n
+        early, sure = _older_days(sym, rows[:n], (rows[n][0], rows[n][2], f[0]), events)
+        proven, inferred = proven + sure, inferred + n - sure
         f = early + f
     facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)

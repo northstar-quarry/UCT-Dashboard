@@ -171,7 +171,7 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
- *  two moments of a requested bar (engine 138: `REQUEST_SERIES_NAMES`, `supply.moments`). */
+ *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
 const _bareFields = new WeakMap()
 let _bareFieldPickOff = false
@@ -355,7 +355,8 @@ function regionScope(program, entry) {
       else if (op === OP.WINDOW) {
         const win = wins[w.windowBase + a]
         if (!win) return null
-        if (Number.isInteger(win.historySlot)) rings.add(w.historyBase + win.historySlot)
+        // (an average keeps the values it saw itself: in a program that holds no ring there is none to read)
+        if (Number.isInteger(win.historySlot) && hist.length) rings.add(w.historyBase + win.historySlot)
       } else if (op === OP.CALL) {
         const fn = fns[a]
         const site = sites[w.callBase + code[pc * 3 + 2]]

@@ -96,8 +96,8 @@
    "id": "ZONE-1",
    "mutant": "a zone held in a record is New York",
    "file": "app/src/components/chart/engine/runtime/text.js",
-   "from": "      if (z !== null) return z\n      throw new PineRuntimeError(`a clock",
-   "to": "      if (z !== null) return 'exchange'\n      throw new PineRuntimeError(`a clock",
+   "from": "      if (z !== null) return z\n      throw new PineRuntimeError(typeof v",
+   "to": "      if (z !== null) return 'exchange'\n      throw new PineRuntimeError(typeof v",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
    "expectRed": "each in its own zone"
   },
@@ -312,8 +312,8 @@
    "id": "TC-1",
    "mutant": "timeframe.change in a loop is asked against the pass before, not the bars before",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!perRunHere(node.tok) && loopDepth === 0 && pickedTfOf(node, scope) === null) return null",
-   "to": "if (!perRunHere(node.tok) && pickedTfOf(node, scope) === null) return null",
+   "from": "if (!perRunHere(node.tok) && loopDepth === 0 && (owner === null || pickedTfOf(node, scope) === null)) return null",
+   "to": "if (!perRunHere(node.tok) && (owner === null || pickedTfOf(node, scope) === null)) return null",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
    "expectRed": "hist-check-284"
   },
@@ -379,6 +379,96 @@
    "to": "(Number.isFinite(v) ? (q > 0 && pineLe(v, value) ? 1 : 0) : NaN))",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
    "expectRed": "hist-check-341"
+  },
+  {
+   "id": "END-1",
+   "mutant": "the last bar cleans up like any other",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (store && store.endsAt) store.endsAt(ctx.bars - 1)",
+   "to": "if (false) store.endsAt(ctx.bars - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "the same ones"
+  },
+  {
+   "id": "END-2",
+   "mutant": "deletes on the last bar itself count",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "d.all - (d.bar === bar ? d.on : 0)",
+   "to": "d.all",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-392"
+  },
+  {
+   "id": "LOOP-1",
+   "mutant": "ta.rising in a loop keeps one value a bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "new Set(['ta.rising', 'ta.falling',",
+   "to": "new Set(['ta.falling',",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-292"
+  },
+  {
+   "id": "LOOP-2",
+   "mutant": "a function called in a loop is the copy every call shares",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    perRunNext = inPasses() ? 'loop' : true",
+   "to": "    perRunNext = true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-2"
+  },
+  {
+   "id": "PAST-1",
+   "mutant": "the past of a loop's name waits for the bar it is read on",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "slotDepth[slot] > 0 && (slotLoop[slot] === 0 || pineVersion >= 4)",
+   "to": "slotDepth[slot] > 0 && slotLoop[slot] === 0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-299"
+  },
+  {
+   "id": "PAST-2",
+   "mutant": "`bar_index[0]` is asked as history",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(node.n === 0 || (node.n && node.n.type === 'number' && node.n.value === 0))) return lowerExpr(node.arg",
+   "to": "false) return lowerExpr(node.arg",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-299"
+  },
+  {
+   "id": "NA-2",
+   "mutant": "a colour choice whose other arm is na loses its type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!(isPlainNa(left, scope) && holdsColour(value, scope))) value = left",
+   "to": "value = left",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-103"
+  },
+  {
+   "id": "REQ-1",
+   "mutant": "how many bars come after a requested one is off by one",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "(_, j) => n - 1 - j)",
+   "to": "(_, j) => n - j)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-289"
+  },
+  {
+   "id": "TC-5",
+   "mutant": "the first bar of an intraday chart opens no period",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return two('or', changed, two('and', two('==', nm('bar_index'), zero), opensHere))",
+   "to": "return changed",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "TICK-1",
+   "mutant": "no chart is asked whether it counts ticks",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  'timeframe.isticks': timeframeIsTicks,\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-396"
   }
  ]
 }

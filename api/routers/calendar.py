@@ -2015,6 +2015,10 @@ def cached_report_session(sym: str, ds: str) -> str | None:
     path pays a dict lookup at most. ``None`` when the day is not cached, the name is not on
     that day, or its session is not known (``tbd``). Wave 5: the terminal headline's
     "earnings Thu Nov 19 AMC" reads this; a miss shows the date alone.
+
+    A session in a LATER week that contradicts the company's own last recorded report is not said: weeks out the vendor
+    fills in a default (2026-12-24: JPM, WFC and C all "after the close" on Jan 14; all three report before the open). The
+    calendar's own confirmation pass runs on the report week, so this week's session is said as it stands.
     """
     s = (sym or "").upper().strip()
     try:
@@ -2031,6 +2035,11 @@ def cached_report_session(sym: str, ds: str) -> str | None:
     day = ((wk or {}).get("days") or {}).get(d.isoformat()) or {}
     for t in ("bmo", "amc"):
         if any((e.get("sym") or "").upper() == s for e in (day.get(t) or []) if isinstance(e, dict)):
+            if monday > _week_dates()[0]:
+                from api.services.wire import store as _wire_store
+                last = _wire_store.last_timing(s, d.isoformat())
+                if last and last != t:
+                    return None
             return t
     return None
 

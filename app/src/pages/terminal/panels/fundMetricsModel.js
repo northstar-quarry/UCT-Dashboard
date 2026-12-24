@@ -724,6 +724,11 @@ export function rowWords(metric, company, prices) {
   const absent = seriesOfMetric(metric).filter((s) => !company.series.points[s])
   if (absent.length) {
     if (metric.cadence === 'daily' && !metric.compose) return `No ${metric.name} is held for ${company.sym} yet: it needs about a year of daily prices.`
+    // A company with fewer than four quarters filed (a new listing, a spin-off) reports the figure; the twelve-month one cannot exist yet.
+    const filed = company.quarters.byBucket.size
+    if (filed > 0 && filed < 4 && absent.some((x) => /_ttm$/.test(x))) {
+      return `${company.sym} has only ${filed} quarter${filed === 1 ? '' : 's'} on file here: a twelve-month figure needs four.`
+    }
     if (!metric.compose) return 'Not reported in its filings.'
     return `Not reported in its filings: ${absent.map((s) => INPUT_WORDS[s] || s).join(' and ')}, which ${metric.name} is worked out from.`
   }
@@ -904,4 +909,15 @@ export function valuationNote(metrics) {
 }
 
 /** The metric's unit and its one-line method, as a picker or a row shows it. */
-export const metricSub = (m) => [unitWords(m.unit), m.subtitle].filter(Boolean).join(', ')
+export const metricSub = (m, unit = unitWords(m.unit)) => [unit, m.subtitle].filter(Boolean).join(', ')
+
+/** The unit of one table row, in the currency its companies report in: "US dollars" sat over TSMC's TWD figures.
+ *  Two companies in two currencies: "each in its own currency". */
+export function rowUnitWords(metric, rows) {
+  if (!isMoney(metric)) return unitWords(metric.unit)
+  const codes = [...new Set((rows || []).filter((r) => !r.words).map((r) => r.currency))]
+  if (!codes.length || (codes.length === 1 && codes[0] === 'USD')) return unitWords(metric.unit)
+  const one = codes.length === 1
+  const money = one ? (isKnownCurrency(codes[0]) ? codes[0] : 'the reporting currency') : 'each in its own currency'
+  return metric.unit === 'usd_per_share' ? (one ? `${money} per share` : `per share, ${money}`) : money
+}

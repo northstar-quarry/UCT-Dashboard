@@ -384,12 +384,11 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       role="status"
       data-hint-placement="in-flow"
       style={{
-        position: 'relative', display: 'flex', alignItems: 'flex-start', gap: 4,
-        width: 250, maxWidth: '100%', boxSizing: 'border-box',
-        background: 'var(--bg-base, #1a1a1a)',
-        border: '1px solid var(--ut-gold, #c9a84c)',
-        borderRadius: 6, padding: '6px 4px 6px 10px',
-        fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
+        position: 'relative', display: 'flex', alignItems: 'center', gap: 4, order: -1,
+        flex: '1 0 100%', maxWidth: '100%', boxSizing: 'border-box',
+        background: 'color-mix(in srgb, var(--text) 6%, transparent)',
+        borderRadius: 8, padding: '2px 4px 2px 10px',
+        fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
       }}
     >
       <span style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>
@@ -414,7 +413,11 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
   ) : null)
 
   return (
-    <span style={hintInFlow
+    <span style={hintVisible && hintInFlow && !showFailure
+      // The tip is an item of the HOST's wrapping row, so it takes a whole line of it and the mic keeps its place
+      // beside the row's other buttons.
+      ? { display: 'contents' }
+      : hintInFlow
       ? { position: 'relative', display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }
       : { position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       {hintVisible && !hintInFlow && (

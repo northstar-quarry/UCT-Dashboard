@@ -530,11 +530,6 @@
   }
 }
 
-/* ── A single line's fill: drawn only where a skin shows it (the Journal board, below). ── */
-.area {
-  display: none;
-}
-
 /* ── The Journal board's skin (UCT Signature, docs/uct-signature-style.md). Everything here is scoped to a board
    (`data-jboard` on the workspace root), so a note's embedded widget is drawn exactly as before. No boxes inside
    the widget card, hairlines between rows, two greys of text, colour only on signed numbers, no gold. ── */
@@ -542,6 +537,8 @@
   grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   gap: var(--jb-s-10) 0;
 }
+/* Three figures share one line: wrapped, the third started a line of its own behind a stray divider and was cut off. */
+:global([data-jboard]) .numbers[data-n='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 :global([data-jboard]) .metric {
   gap: var(--jb-s-3);
   padding: 2px var(--jb-s-14) 2px 0;
@@ -554,13 +551,51 @@
 }
 :global([data-jboard]) .metricLabel {
   color: var(--text-dim);
+  font-size: var(--jb-fs-12_5, 12px);
+  font-weight: 500;
+}
+/* One quiet line under a board's figures; its room is there with nothing in it, so a row of tiles lines up. */
+.figFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--jb-s-10, 10px);
+  min-height: 1.45em;
+  margin: 0;
+  color: var(--text-dim);
   font-size: var(--jb-fs-11_5, 11px);
-  font-weight: 600;
+  line-height: 1.45;
+}
+/* The empty line keeps a row of tiles level; a phone's cards stand one under the other and need no such line. */
+@media (max-width: 640px) {
+  .figFoot:empty { display: none; }
+}
+.figFoot > * {
+  font-size: inherit !important;
+}
+.pair {
+  display: grid;
+  gap: var(--jb-s-3);
+  margin: var(--jb-s-6, 6px) 0 var(--jb-s-3);
+}
+.pair i {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--text-muted);
+}
+.pair i[data-dir='up'] {
+  background: var(--info);
+}
+.pair i[data-dir='down'] {
+  background: var(--ind-warn);
+}
+.pair i[data-then] {
+  background: var(--text-dim);
+  opacity: 0.45;
 }
 /* Each figure sizes to its own column, so a long dollar amount shrinks instead of breaking across two lines.
    The figure's colour is inherited (bright), so a signed one keeps its up or down tone. */
 :global([data-jboard]) .metric {
-  container-type: inline-size;
   color: var(--text-bright);
 }
 :global([data-jboard]) .metricValue {
@@ -572,7 +607,7 @@
   min-width: 0;
   overflow-wrap: normal;
   white-space: nowrap;
-  font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
+  font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), calc(15cqi / var(--jb-n, 1)), var(--jb-fs-28, 24px)));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -644,6 +679,13 @@
 :global([data-jboard]) .barPos,
 :global([data-jboard]) .barNeg {
   rx: 3px;
+  opacity: 0.88;
+}
+.valueUp {
+  fill: var(--info) !important;
+}
+.valueDown {
+  fill: var(--ind-warn) !important;
 }
 :global([data-jboard]) .hit {
   rx: 6px;
@@ -662,11 +704,67 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-:global([data-jboard]) .area {
-  display: inline;
+.lineUp,
+.lineDown,
+.lineInk {
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lineUp {
+  stroke: var(--info);
+}
+.lineDown {
+  stroke: var(--ind-warn);
+}
+.lineInk {
+  stroke: var(--text-muted);
+}
+.areaUp {
+  stop-color: var(--info);
+}
+.areaDown {
+  stop-color: var(--ind-warn);
+}
+.areaInk {
+  stop-color: var(--text-muted);
+}
+.dotInk {
+  fill: var(--text-muted);
+}
+/* the scale: a hairline at each round value, a brighter one at zero, and the tag where the line stands now */
+.rule {
+  stroke: rgba(248, 247, 243, 0.055);
+}
+.zeroRule {
+  stroke: rgba(248, 247, 243, 0.2);
+}
+.nowUp {
   fill: var(--info);
-  opacity: 0.07;
-  pointer-events: none;
+}
+.nowDown {
+  fill: var(--ind-warn);
+}
+.nowInk {
+  fill: var(--text-muted);
+}
+.nowUp text,
+.nowDown text,
+.nowInk text {
+  fill: var(--bg-elevated);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ddSoft {
+  fill: var(--ind-warn);
+  opacity: 0.13;
+}
+.ddHigh {
+  stroke: var(--ind-warn);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.55;
 }
 :global([data-jboard]) .dot,
 :global([data-jboard]) .dotNeg {
@@ -695,12 +793,40 @@
   fill: rgba(248, 247, 243, 0.06);
 }
 /* lists and notes */
+:global([data-jboard]) .list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(var(--jb-cols, 2), max-content);
+}
+:global([data-jboard]) .list[data-bars] {
+  grid-template-columns: max-content minmax(0, 1fr) repeat(var(--jb-cols, 2), max-content);
+}
 :global([data-jboard]) .listRow {
-  gap: var(--jb-s-10);
-  padding: var(--jb-s-7) var(--jb-s-6);
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: var(--jb-s-14);
+  min-height: var(--jb-row, 30px);
+  margin: 0 calc(var(--jb-s-6) * -1);
+  padding: 0 var(--jb-s-6);
   border-bottom: 1px solid #26282c;
   border-radius: 0;
   font-size: 13px;
+}
+.listTrack {
+  height: 6px;
+}
+.listTrack i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  opacity: 0.85;
+}
+.listTrack i[data-dir='up'] {
+  background: var(--info);
+}
+.listTrack i[data-dir='down'] {
+  background: var(--ind-warn);
 }
 :global([data-jboard]) .listRow:last-child {
   border-bottom: 0;
@@ -713,9 +839,15 @@
 :global([data-jboard]) .listSub {
   white-space: nowrap;
 }
+@media (max-width: 1024px) {
+  :global([data-jboard]) .listRow { min-height: max(30px, var(--jb-row, 30px)); }
+}
 @container (max-width: 300px) {
-  :global([data-jboard]) .listBar {
+  :global([data-jboard]) .listTrack {
     display: none;
+  }
+  :global([data-jboard]) .list[data-bars] {
+    grid-template-columns: minmax(0, 1fr) repeat(var(--jb-cols, 2), max-content);
   }
 }
 @container (max-width: 240px) {
@@ -723,24 +855,18 @@
     display: block;
     margin-left: 0;
   }
-  :global([data-jboard]) .listValue {
-    min-width: 0;
-  }
 }
 :global([data-jboard]) .listSub {
   color: var(--text-dim);
 }
 :global([data-jboard]) .listValue {
-  min-width: 64px;
+  min-width: 0;
   text-align: right;
   font-weight: 600;
 }
 :global([data-jboard]) .valueDimText {
   color: var(--text-dim);
   font-weight: 500;
-}
-:global([data-jboard]) .listBar rect {
-  rx: 2px;
 }
 :global([data-jboard]) .coverage,
 :global([data-jboard]) .footnotes {
@@ -756,42 +882,30 @@
 :global([data-jboard]) .compareThen {
   color: var(--text);
 }
-/* a small sample: a ring after the figure, its meaning said once below. Out of the flow, so a column's figures stay in line. */
-.ring {
-  position: relative;
+/* A figure that rests on a small sample is washed out on a board (its colour half gone, its weight light), and still
+   passes AA; what that means is said once, under the view. */
+.faint {
+  color: var(--text-dim) !important;
+  fill: var(--text-dim) !important;
+  font-weight: 400 !important;
+}
+.faint.valueUp {
+  color: color-mix(in srgb, var(--info) 50%, var(--text-dim)) !important;
+  fill: color-mix(in srgb, var(--info) 50%, var(--text-dim)) !important;
+}
+.faint.valueDown {
+  color: color-mix(in srgb, var(--ind-warn) 50%, var(--text-dim)) !important;
+  fill: color-mix(in srgb, var(--ind-warn) 50%, var(--text-dim)) !important;
+}
+rect[data-small] {
+  opacity: 0.42 !important;
+}
+.listName {
   display: inline-block;
-  width: 0;
-  height: 1em;
-  vertical-align: middle;
+  min-width: 3.4em;
 }
-.ring::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 4px;
-  width: 5px;
-  height: 5px;
-  margin-top: -4px;
-  box-sizing: border-box;
-  border: 1px solid var(--text-dim);
-  border-radius: var(--radius-pill);
-}
-.ringMark {
-  fill: none;
-  stroke: var(--text-dim);
-}
-.ringKey {
+.smallKey {
   margin: 0;
-}
-.ringKey .ring {
-  width: 12px;
-}
-.ringKey .ring::after {
-  left: 0;
-}
-[data-marked] th:last-child,
-[data-marked] td:last-child {
-  padding-right: 12px !important;
 }
 /* the trades behind a number, a line each: name, day, setup, result, R, its chart */
 .drillTrade {
@@ -879,19 +993,17 @@
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
-/* A widget that is one figure alone gives it the room: larger than a figure that shares the card. */
-:global([data-jboard]) .numbers[data-lone] .metricValue { font-size: clamp(var(--jb-fs-18, 17px), 17cqi, var(--jb-fs-34, 36px)); }
-
 :global([data-jboard]) .numbers[data-lone] .metricHidden { font-size: var(--text-md, 13px); }
 
 /* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
 .barPlain {
   fill: #c9c6be;
+  opacity: 0.42;
   rx: 3px;
 }
 :global([data-jboard]) .numbers[data-fig='s'] .metricValue { font-size: var(--jb-fs-18, 17px); }
 :global([data-jboard]) .numbers[data-fig='m'] .metricValue { font-size: 24px; }
-:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(var(--jb-fs-22, 20px), 24cqi, var(--jb-fs-40, 36px)); }
+:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(var(--jb-fs-22, 20px), calc(24cqi / var(--jb-n, 1)), var(--jb-fs-40, 36px)); }
 :global([data-jboard]) .numbers[data-fig] .metricHidden { font-size: 13px; }
 :global([data-jboard]) .numbers[data-align='center'] .metric {
   align-items: center;
@@ -904,14 +1016,21 @@
 :global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity var(--duration-fast) ease; }
 :global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
 :global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
-:global([data-jboard]) .list[data-dense] .listRow { padding: var(--jb-s-3) var(--jb-s-6); font-size: var(--jb-fs-12_5, 12px); }
+:global([data-jboard]) .list[data-dense] .listRow { min-height: 24px; font-size: var(--jb-fs-12_5, 12px); }
 
 /* A narrow widget (a tablet's three-column card) stacks its figures: there the "from 28 trades" lines are left to
    "What this shows", so two figures fit the card instead of the second being cut off. The widget's inner box is the
    size container (Board.module.css .wInner); the switch is a custom property because a figure is its own container. */
-:global([data-jboard]) .metricCount { display: var(--jb-count, block); }
+@container (max-width: 340px) {
+  :global([data-jboard]) .numbers[data-n='3'] .metric { padding-right: 8px; }
+  :global([data-jboard]) .numbers[data-n='3'] .metric + .metric { padding-left: 8px; }
+}
+@container (max-width: 200px) {
+  :global([data-jboard]) .numbers[data-n='3'] { grid-template-columns: 1fr; }
+}
 @container (max-width: 250px) {
-  :global([data-jboard]) .numbers:not([data-lone]) { --jb-count: none; --jb-fig: var(--jb-fs-16, 17px); row-gap: 4px; }
+  :global([data-jboard]) .figFoot { display: none; }
+  :global([data-jboard]) .numbers:not([data-lone]) { --jb-fig: var(--jb-fs-16, 17px); row-gap: 4px; }
   :global([data-jboard]) .numbers:not([data-lone]) .metric { gap: 0; }
   :global([data-jboard]) .numbers:not([data-lone]) .metric + .metric { padding-left: 0; border-left: 0; }
 }

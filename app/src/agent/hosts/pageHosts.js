@@ -8,6 +8,8 @@
 //                                        the member's saved screens and UCT's starters
 //                                  write: open a saved / starter screen ON THE PAGE through the page's own
 //                                         `applyScreen` door (FocusScreener / ScannerShell → useScreenSpec.applySpec)
+//              host.screenerBoard  the page's boards of widgets (pages/screener/workspace/boardAgent.js), or null: the
+//                                  Screener without boards, or its planner not loaded yet
 //   /breadth   host.breadthPage    read only: what the sheet shows (tab, window, top date, rows, columns)
 //   /calendar  host.calendarPage   read only: the loaded week (days, entries by session) and the view
 //   /journal   host.journal        read: the member's recent notes; write: CREATE a note through the
@@ -38,13 +40,14 @@ export function buildPageHost({ surface, location, navigate = null, ...rest }) {
 
 // ── /screener ──
 const ROWS_SHOWN = 25
-export function buildScreenerPageHost({ read, saved, applyScreen, quickChoices, refreshSaved, location, navigate }) {
+export function buildScreenerPageHost({ read, saved, applyScreen, canApply, quickChoices, refreshSaved, location, navigate, board = null }) {
   const readPage = fn(read, {})
   const readSaved = fn(saved, { saved: [], starters: [] })
   const applyFn = typeof applyScreen === 'function' ? applyScreen : null
   const refreshFn = fn(refreshSaved, undefined)
   const choicesFn = fn(quickChoices, false)
-  return buildPageHost({
+  const canFn = fn(canApply, true)
+  const host = buildPageHost({
     surface: 'screener', location, navigate,
     screenerPage: {
       // the screen ON THE PAGE now: name, how many matched, the first rows (tickers only — never figures)
@@ -79,14 +82,17 @@ export function buildScreenerPageHost({ read, saved, applyScreen, quickChoices, 
           starters: (lib.starters || []).map(s => one(s, 'starter')),
         }
       },
-      // the page's own door (what the Screen menu / Pinned chips call); null = this layout offers none
-      apply: applyFn ? (item) => applyFn(item.spec || { filters: [] }, item) : null,
+      // the page's own door (what the Screen menu / Pinned chips call); null = this layout offers none, or just now none (a
+      // board without a list)
+      get apply() { return applyFn && canFn() ? (item) => applyFn(item.spec || { filters: [] }, item) : null },
       // does this layout lay a quick choice named with the open (`item.choices`) over the screen? The Focus layout
       // does (its quick controls); the Table layout has none, and a choice asked there is refused, never dropped
       canChoose: () => !!applyFn && choicesFn() === true,
       refreshSaved: () => refreshFn(),
     },
   })
+  // a getter: the boards' planner loads after the page
+  return board ? Object.defineProperty(host, 'screenerBoard', { enumerable: true, get: () => board() || null }) : host
 }
 
 // ── /breadth ──

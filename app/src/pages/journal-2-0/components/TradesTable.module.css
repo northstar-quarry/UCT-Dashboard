@@ -294,9 +294,21 @@
 :global([data-jboard-part]) .tableWrap { border: 0; border-radius: 0; background: transparent; }
 :global([data-jboard-part]) .th { padding: 6px 8px; background: var(--bg-surface); font-weight: 500; }
 :global([data-jboard-part]) .td { padding: 6px 8px; }
+@container (min-width: 760px) and (max-width: 960px) {
+  :global([data-jboard-part]) :is(.th, .td) { padding-left: 5px; padding-right: 5px; font-size: 12px; }
+}
 :global([data-jboard-part]) .table tbody tr:last-child .td { border-bottom: 0; }
 :global([data-jboard-part]) .table :is(th, td):first-child { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
 :global([data-jboard-part]) .row:hover td:first-child { background: var(--bg-hover); }
 @container (min-width: 1180px) {
   :global([data-jboard-part]) .tableWrap { overflow: visible; }
 }
+/* A sorted column's arrow stands in the cell's own padding, so a heading and its figures end on one line. */
+:global([data-jboard-part]) .thBtn { position: relative; }
+/* over the next heading's own background, which cut the arrow in half where the columns stand close */
+:global([data-jboard-part]) .th[aria-sort]:not([aria-sort='none']) { z-index: 2; }
+:global([data-jboard-part]) .sortCaret { position: absolute; left: calc(100% + 1px); min-width: 0; font-size: 8px; }
+/* The setup reads as a word in the row; the box and its arrow come with the pointer. */
+:global([data-jboard-part]) .row .setupSelect { padding: 3px 20px 3px 0; background-color: transparent; background-image: none; }
+:global([data-jboard-part]) .row .setupSelect:is(:hover, :focus) { padding-left: 6px; margin-left: -6px; background-color: #0f1012; background-image: var(--jb-chevron); }
+:global([data-jboard-part]) .row .setupSelectEmpty { font-style: normal; }

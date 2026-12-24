@@ -423,7 +423,7 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-ghost"
               onClick={() => setImportOpen(true)}
             >
-              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
             </button>
           )}
           {showShares && (
@@ -432,7 +432,7 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
             </button>
           )}
         </div>

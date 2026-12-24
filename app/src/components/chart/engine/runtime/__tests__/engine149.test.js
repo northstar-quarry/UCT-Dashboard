@@ -65,9 +65,9 @@ describe('a function whose last line is two drawing calls joined by a comma', ()
 
 // one New York session of 15 minute bars, 09:30 to 16:00 on 2026-12-23
 const DAY = Array.from({ length: 26 }, (_, i) => ({ t: Date.parse('2026-12-23T14:30:00Z') / 1000 + i * 900, o: 100, h: 110, l: 90, c: 105, v: 1000 }))
-const intraday = (src, { inputs = {}, version = 6 } = {}) => {
+const intraday = (src, { inputs = {}, version = 6, symbol = { ticker: 'RDDT', exchange: 'NYSE' } } = {}) => {
   const interpretOpts = { tf: '15', newestBarIsForming: false }
-  const built = buildRuntimeIr(`//@version=${version}\nindicator("t", overlay=true)\n${src}`, { bars: DAY, inputs, objectsInRun: true, pane: true, basePeriod: '15', newestBarIsForming: false, interpretOpts })
+  const built = buildRuntimeIr(`//@version=${version}\nindicator("t", overlay=true)\n${src}`, { bars: DAY, inputs, symbol, objectsInRun: true, pane: true, basePeriod: '15', newestBarIsForming: false, interpretOpts })
   if (!built.ok) return built.refusal
   const program = lowerIrProgram(built.ir)
   const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(DAY, (b) => b[k]))
@@ -125,6 +125,10 @@ describe('the clock some bars back or ahead, through a helper', () => {
     expect(opens.slice(0, 2)).toEqual([DAY[3].t * 1000, DAY[4].t * 1000])
     expect(opens[25]).toBe(Date.parse('2026-12-24T10:00:00-05:00'))
     expect(intraday(`${NEXT}plot(b)\n`)[25]).toBe(Date.parse('2026-12-24T10:15:00-05:00'))
+  })
+
+  it('does not count the days to come of a symbol whose exchange keeps another calendar', () => {
+    expect(intraday(`${NEXT}plot(a)\n`, { symbol: { ticker: 'BTCUSD', exchange: 'BITSTAMP' } }).guard).toBe('runtime:clock-zone')
   })
 
   it('answers bars back from the chart\'s own bars', () => {

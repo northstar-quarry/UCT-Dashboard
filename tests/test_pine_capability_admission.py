@@ -2831,10 +2831,16 @@ def test_F2_a_hammering_member_cannot_keep_another_members_save_and_serve_from_b
                 break
             time.sleep(0.15)
         assert checked
+        # the hammer is held back once its runs have emptied the verdict bucket (about four of them): on a fast
+        # runner the other member's row is checked before that, so wait for it (never past the deadline)
+        held_back = lambda: any(a["missing"] == [rt.PENDING] for a in list(answers))  # noqa: E731
+        deadline = time.monotonic() + 30
+        while not held_back() and time.monotonic() < deadline:
+            time.sleep(0.05)
     finally:
         stop.set()
         h.join(30)
-    assert any(a["missing"] == [rt.PENDING] for a in answers)                 # the hammer was held back
+    assert held_back()
     spent = rt._verdict_member_spent("u-hammer", time.monotonic())
     assert spent <= rt.VERDICT_MEMBER_SECONDS + 1.0                          # its own budget, plus one run
 
