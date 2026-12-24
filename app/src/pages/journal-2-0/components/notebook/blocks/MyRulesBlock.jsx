@@ -9,10 +9,11 @@
 // ⛔ C-1: with no SPECIFIC account selected there is no rule list, so it says why, never "no rules".
 // ⛔ A write's outcome is said in a status line that belongs to the BLOCK, not to the rule's row: a
 // rule found dismissed (R-M1-1) leaves the list on the re-read, and its sentence must stay on screen.
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import Switch from '../../../../../components/ui/Switch'
 import useMyRulesSources from '../../../hooks/useMyRulesSources'
 import { BLOCK_KINDS } from '../../../lib/journalBlocks'
+import { BoardPartContext } from '../../../lib/tabHotkey'
 import { editRule, versionLine } from '../../../lib/blocks/rulesApi'
 import { BlockEmpty, BlockError, BlockLoading } from './blockStates'
 import styles from './Blocks.module.css'
@@ -38,6 +39,8 @@ const focusKey = (kind, id) => `${kind}:${id}`
 
 // `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
 export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
+  // On a board the list is read-only: a switch nobody can turn is left out, and what it says is said in words.
+  const plain = useContext(BoardPartContext) && !editable
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form
@@ -136,8 +139,12 @@ export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
                 <>
                   <p className={css.label} data-rule-label="">{rule.label}</p>
                   {rule.evidence && <p className={styles.muted}>{rule.evidence}</p>}
-                  <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>
-                  {!dismissed && (
+                  {plain ? (rule.beforeEntry === true || dismissed || Number(rule.version) > 1) && (
+                    <p className={styles.muted}>
+                      {[dismissed && 'Dismissed', rule.beforeEntry === true && 'Checked before entry', Number(rule.version) > 1 && versionLine(rule)].filter(Boolean).join(' · ')}
+                    </p>
+                  ) : <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>}
+                  {!dismissed && !plain && (
                     <div className={css.controls}>
                       <label className={styles.row}>
                         <Switch checked={rule.beforeEntry === true} aria-label={`Check ${name} before entry`}
