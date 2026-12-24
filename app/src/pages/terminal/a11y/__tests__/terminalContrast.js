@@ -29,6 +29,7 @@ import { APP_THEMES } from '../../../../styles/appThemes'
 
 const SRC = join(process.cwd(), 'src')
 export const TOKENS_CSS = join(SRC, 'styles', 'tokens.css')
+export const SIGNATURE_CSS = join(SRC, 'styles', 'signature.css')
 const posix = (p) => p.split(sep).join('/')
 
 /** The stylesheets the terminal owns: everything under pages/terminal and components/terminal. */
@@ -105,6 +106,16 @@ export function allThemes(css = readFileSync(TOKENS_CSS, 'utf8')) {
     themes[`uct:${t.id}`] = new Map([...(t.family === 'light' ? light : oled), ...Object.entries(t.tokens)])
   }
   return themes
+}
+
+/** The same themes inside a `.uct-sig` page (styles/signature.css): each also carries the --set-* names. For the terminal's
+ *  own stylesheets only: elsewhere a sheet may name them with a fallback, for when it is drawn outside such a page. */
+export function signatureThemes(css = readFileSync(SIGNATURE_CSS, 'utf8')) {
+  const text = stripComments(css)
+  const dark = customProps(blockBody(text, '.uct-sig {'))
+  const light = customProps(blockBody(text, "[data-theme='light'] .uct-sig {"))
+  const isLight = new Set(['light', ...APP_THEMES.filter((t) => t.family === 'light').map((t) => `uct:${t.id}`)])
+  return Object.fromEntries(Object.entries(allThemes()).map(([name, vars]) => [name, new Map([...vars, ...dark, ...(isLight.has(name) ? light : [])])]))
 }
 
 export function resolveVars(value, vars, depth = 0) {
@@ -220,7 +231,7 @@ function ownBackground(decls) {
  * Every text pair, every theme. Row: { file, selector, line, prop, theme, surface, ratio,
  * bar, pass }. `files` defaults to terminalCss().
  */
-export function auditTerminalContrast(files = terminalCss(), themes = allThemes()) {
+export function auditTerminalContrast(files = terminalCss(), themes = signatureThemes()) {
   return files.flatMap((file) => auditCss(file, readFileSync(join(SRC, file), 'utf8'), themes))
 }
 

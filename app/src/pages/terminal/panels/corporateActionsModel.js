@@ -8,7 +8,7 @@
 //              chart draws), not the amounts as declared. No pay date is held.
 // GET /api/research/rename-notice/{sym} (api/routers/research_notices.py) is the name and ticker
 // record: the tickers this company used before, and companies that used this ticker before.
-import { formatCurrency } from '../../../lib/presentation/presentationPrimitives'
+import { formatCurrency, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
 
 export const CACT_CODE = 'CACT'
 /** The thing read, as a failed read names it ("Corporate actions could not be read just now."). */
@@ -39,8 +39,11 @@ const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const whole = (v) => (finite(v) != null && v >= 0 ? Math.floor(v) : 0)
 
 /** A split ratio as the server labels it ("4:1", "1:10", "1.5:1") in words: "4 for 1",
- *  "1 for 10 (reverse split)". One it cannot read is shown as written; none is "Ratio not given". */
-export function splitWords(ratio) {
+ *  "1 for 10 (reverse split)". One it cannot read is shown as written; none is "Ratio not given".
+ *  A few extra shares per hundred is a stock dividend and is said as one, from `factor`, the exact number: the label
+ *  rounds it to "1.0:1" (TSM's 0.5% of 2009, production 2026-12-24). */
+export function splitWords(ratio, factor = null) {
+  if (factor > 1 && factor < 1.25) return `${formatNumberMax((factor - 1) * 100, { maxDecimals: 2 })}% stock dividend`
   const s = typeof ratio === 'string' ? ratio.trim() : ''
   if (!s) return 'Ratio not given'
   const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(s)
@@ -65,7 +68,18 @@ function section(raw, readRow) {
   const total = Math.max(whole(src.total), rows.length)
   return { rows, total, cut: total > rows.length, years: finite(src.window_years) }
 }
-const splitRow = (r) => (r && typeof r === 'object' && isDay(r.date) ? { date: r.date, ratio: typeof r.ratio === 'string' ? r.ratio : null } : null)
+const splitRow = (r) => (r && typeof r === 'object' && isDay(r.date)
+  ? { date: r.date, ratio: typeof r.ratio === 'string' ? r.ratio : null, ...(finite(r.to_factor) > 0 ? { factor: r.to_factor } : {}) } : null)
+/** Two stock dividends paid on one day (from earnings and from capital, as Taiwan's companies declare them) are one event. */
+function oneRowPerDay(view) {
+  const rows = []
+  for (const r of view.rows) {
+    const last = rows[rows.length - 1]
+    if (last?.date === r.date && last.factor < 1.25 && r.factor < 1.25) rows[rows.length - 1] = { ...last, factor: last.factor * r.factor }
+    else rows.push(r)
+  }
+  return { ...view, rows, total: view.total - (view.rows.length - rows.length) }
+}
 const dividendRow = (r) => (r && typeof r === 'object' && isDay(r.date) ? { date: r.date, amount: finite(r.amount) } : null)
 
 /** The corporate actions answer -> the panel's view. `state`: 'failed' (not the route's shape),
@@ -79,7 +93,7 @@ export function cactRead(body) {
   if (body.status === 'not_held') {
     return { state: 'not_held', reason: typeof body.reason === 'string' ? body.reason : '', heldAt: null, splits: blank, dividends: blank, empty: true }
   }
-  const splits = section(body.splits, splitRow)
+  const splits = oneRowPerDay(section(body.splits, splitRow))
   const dividends = section(body.dividends, dividendRow)
   const held = typeof body.held_at === 'string' && !Number.isNaN(new Date(body.held_at).getTime()) ? body.held_at : null
   return { state: 'ok', reason: '', heldAt: held, splits, dividends, empty: !splits.rows.length && !dividends.rows.length }

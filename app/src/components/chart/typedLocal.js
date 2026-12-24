@@ -56,7 +56,8 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   if (!clean || !_TICKER_RE.test(clean)) return []
   const up = clean.toUpperCase()
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
-  return rankedCompletions(clean, k, { score: historyScore, exclude: sym })
+  // (2026-12-23, typed T2) a unit / warrant / right / preferred typed exactly is listed too (lib/tickerUniverse rankedCompletions)
+  return rankedCompletions(clean, k, { score: historyScore, exclude: sym, exactOther: true })
 }
 
 /** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */

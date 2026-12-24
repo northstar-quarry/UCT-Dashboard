@@ -335,13 +335,13 @@ export const FUNCTIONS = [
     market: { panel: 'Movers', args: [{ kind: 'moversLens', prop: 'lens' }] } },
 
   // ── theme contribution (feature-gaps-2026-10-06 #4, Bloomberg `IMOV`): which names are driving a
-  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index or ETF
-  // is refused in the panel (no index weights are held). The ticker variant opens the theme(s)
+  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index fund or
+  // ETF (`SPY IMOV`) is broken down by its holdings, each by its weight (panels/ImovFund.jsx). The ticker variant opens the theme(s)
   // holding that name; a row CLICK loads that name into the linked group (panels/ImovPanel.jsx).
   // A theme can be NAMED (`IMOV semiconductors`, `IMOV AI / GPU Chips`): every word the window does
   // not take is the theme query (a REST spec, args.js `themeName`), resolved in the panel. `THEME`
   // (args.js THEME_MARKER) is what the panel writes back for a hand-picked theme.
-  { code: 'IMOV', label: 'Theme movers (which names drive a UCT theme)', group: 'Market',
+  { code: 'IMOV', label: 'What is moving a theme or fund', group: 'Market',
     ticker: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] },
     market: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] } },
 
@@ -412,6 +412,10 @@ export const FUNCTIONS = [
   // uses. The screens have their own server switch; off, the panel says so and runs no scan.
   { code: 'RSS', label: 'RS screens (leaders, top rating, new highs, exit warnings)', group: 'Market',
     market: { panel: 'RsScreens', args: [{ kind: 'rsScreen', prop: 'screen' }] } },
+  // TABLE (2026-12-23): build your own table: pick the stocks, the columns, the filters and your own formulas. A table is
+  // a saved screen, read through the Screener's own scan door, so its numbers are the Screener's. `TABLE 12` opens a saved one.
+  { code: 'TABLE', label: 'Your own table (your stocks, columns, filters and formulas)', group: 'Market',
+    market: { panel: 'BuildTable', args: [{ kind: 'savedTable', prop: 'tableId' }] } },
   // LEARN: the teaching UCT holds on one stock: Desk articles that chart it, Desk video moments
   // that mention it, Model Book appearances. Never the trader archive (owner ruling 2026-10-17).
   // LRN is a real ticker (Stride), so the code is the word.
@@ -424,6 +428,18 @@ export const FUNCTIONS = [
   // `PERF 2` picks the second Journal account, `PERF ALL` every account.
   { code: 'PERF', label: 'My trading stats (from your Journal)', group: 'Market',
     market: { panel: 'Performance', args: [{ kind: 'journalAccount', prop: 'account' }] } },
+  // FRONT, PAGE, TOOLS (2026-12-23): the redesign's full pages. The market, one stock, and every tool in plain words, each made of
+  // reads other tools already make (panels/pageKit.jsx). They open alone on a board: starterBoards.js, stockBoards.js.
+  { code: 'FRONT', label: 'The market on one page', group: 'Market', market: { panel: 'Front' } },
+  { code: 'PAGE', label: 'Everything on one stock, on one page', group: 'Security', ticker: { panel: 'StockPage' } },
+  { code: 'TOOLS', label: 'Every tool in plain words', group: 'Shell', market: { panel: 'Tools' } },
+  // SINCE: what changed on the member's names between two stored sessions (GET /api/research/since). `SINCE NVDA WEEK` = one stock.
+  // ⛔ No ticker variant: on a board whose panels follow a stock it would win, and a bare `SINCE` must mean the member's names.
+  { code: 'SINCE', label: 'What changed on my names (since the last session, a week, a month)', group: 'Market',
+    market: { panel: 'Since', args: [{ kind: 'sinceSpan', prop: 'span' }, { kind: 'symbol', prop: 'stock' }] } },
+  // DROP: a market move against the member's own open stocks (their sensitivity and past declines; GET /api/research/what-if).
+  { code: 'DROP', label: 'What if the market drops (your open positions)', group: 'Market',
+    market: { panel: 'WhatIf', args: [{ kind: 'journalAccount', prop: 'account' }] } },
   // FLWL: two curated options-flow lists that had no place in the app's menus: Cream of the Crop
   // (until now only a Discord card) and the open flow board (the /open-flow page).
   { code: 'FLWL', label: 'Options flow lists (Cream of the Crop, open flow board)', group: 'Options',
@@ -652,7 +668,7 @@ export const FUNCTIONS = [
   // week a year ago; two years of crude stocks (GET /api/econ/latest and /api/econ/series: the econ routes'
   // own flag and gate). `OIL 1Y` / `OIL 5Y`: the crude stocks line's span (bare: two years; settings pass 2026-11-28,
   // written back by the panel's chips). OIL is not in the site's stock universe.
-  { code: 'OIL', label: 'Weekly oil report (EIA: crude, gasoline, distillate stocks, production, refining, pump prices)', group: 'Market',
+  { code: 'OIL', label: 'Weekly oil and gas report (EIA: crude, gasoline, distillate stocks, production, refining, natural gas storage, pump prices)', group: 'Market',
     market: { panel: 'Oil', args: [{ kind: 'lineRange', prop: 'range' }] } },
   // FUND (2026-11-21): one company's metrics over time, point in time from its SEC filings (revenue, EPS,
   // margins, cash flow, and the valuation ratios composed with UCT's stored closes), one column per fiscal
@@ -660,10 +676,17 @@ export const FUNCTIONS = [
   // pit/catalog + /series/{SYM} (FUNDAMENTALS_PIT_ENABLED, the chart-data gate) and, for a valuation row, the
   // chart's weekly bars. `NVDA FUND AMD AVGO` compares (the tickers are ONE rest argument, so `FUND NVDA AMD`
   // keeps NVDA as the stock); `NVDA FUND PE` draws P/E as a line; `NVDA FUND REV+EPS+ROE` picks the rows.
-  // FUND is not in the site's universe.
+  // A company with no run of quarters there (most that report abroad) is read from its own statements instead
+  // (GET /api/research/financial-history/{SYM}), in its own currency, with no valuation. FUND is not in the site's universe.
   { code: 'FUND', label: 'Company metrics over time (revenue, EPS, margins, cash flow, valuation; point in time from SEC filings)', group: 'Security',
     ticker: { panel: 'FundMetrics', args: [{ kind: 'fundMetric', prop: 'line' }, { kind: 'fundMetrics', prop: 'metrics' },
       { kind: 'fundPeers', prop: 'peers', rest: true }] } },
+  // METR (2026-12-23): any Screener metric over time, back to 2006 where the record goes that far, for the stock, up to four
+  // more, and the median of its industry or sector (GET /api/screener/history). FUND is filings by quarter; this is the
+  // Screener's own value day by day. `NVDA METR PE 10Y AMD INDUSTRY`. METR is not in the site's universe.
+  { code: 'METR', label: 'Any Screener metric over time (P/E, RS rank, IV rank, ratings, short interest), against other stocks or its group', group: 'Security',
+    ticker: { panel: 'MetricHistory', args: [{ kind: 'metrMetric', prop: 'metric' }, { kind: 'chartSpan', prop: 'span' }, { kind: 'metrGroup', prop: 'group' },
+      { kind: 'metrPeers', prop: 'peers', rest: true }] } },
   // MKTH (2026-11-21): market history. Every decline of 10% or more in the S&P 500 or the Nasdaq-100
   // on closing prices (a correction to 20%, a bear market past it), newest first, each with its peak,
   // low, sessions down and the day the peak was regained; open one for the index 1, 3, 6 and 12 months
@@ -719,7 +742,7 @@ export const FUNCTIONS = [
   // follows and the stocks members opened EEH on; not the whole market), how many had the consensus for their next
   // fiscal quarter raised, cut or held over 7 or 30 days, by sector, with net breadth and the largest raises and cuts
   // (GET /api/research/estimate-history, the market read of EEH's own snapshot store, behind EEH's switch).
-  // `EEHSC 7D REVENUE`. Not a GRPS view: another population (at most 600 tracked stocks, not the universe) behind another
+  // `EEHSC 7D REVENUE`. Not a GRPS view: another population (at most 1,500 tracked stocks, not the universe) behind another
   // switch. EEH for one stock, EEHSC for every sector. Not in the site's universe, and no word members type is within
   // the command line's close-spelling reach of it (a four-letter EEHS came up before PEER for "peers").
   { code: 'EEHSC', label: 'Estimate revisions by sector', group: 'Market',
@@ -980,6 +1003,9 @@ for (const [code, side] of [['CAL', 'market'], ['MOST', 'market'], ['FREC', 'mar
 //   `note`     what the panel says when its feed is switched off at the server (no shell flag).
 const FUNCTION_WORDS = {
   CAL: { example: 'CAL NEXT', keywords: ['earnings', 'calendar', 'events', 'earnings this week'] },
+  FRONT: { keywords: ['home', 'market page', 'front page', 'market today', 'overview of the market'] },
+  PAGE: { keywords: ['stock page', 'full page', 'one page', 'everything on a stock'] },
+  TOOLS: { keywords: ['tools', 'all tools', 'what can i do', 'find a tool', 'menu'] },
   MYST: { keywords: ['my stocks'] },
   ERN: { keywords: ['earnings date', 'earnings report'] },
   DES: { keywords: ['overview', 'company', 'profile', 'description'] },
@@ -1060,12 +1086,12 @@ const FUNCTION_WORDS = {
   CORR: { example: 'NVDA CORR AMD AVGO', keywords: ['correlation'] },
   MOST: { example: 'MOST UP', keywords: ['movers', 'gainers', 'losers', 'unusual volume', 'top gainers', 'gappers',
     'premarket gappers', 'pre-market gappers', 'why is it gapping'] },
-  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers'] },
+  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers', 'index movers', 'what moved spy', 'fund movers'] },
   ALRT: { example: 'NVDA ALRT 950', keywords: ['alert', 'alerts', 'price alert'] },
   BRKO: { keywords: ['breakout', 'breakouts', 'pivot', 'tight', 'setups', 'near pivot'] },
   PLAN: { example: 'NVDA PLAN 203 195', keywords: ['plan', 'trade plan', 'buy point', 'stop', 'entry'] },
   MON: { keywords: ['watchlist', 'watchlists', 'monitor'] },
-  GRADE: { keywords: ['grade', 'compass', 'verdict', 'buy or skip'], note: 'Says so if grades are not available yet.' },
+  GRADE: { keywords: ['grade', 'compass', 'verdict', 'buy or skip'], note: 'Also lists the chart\'s own buy trigger, stop, room and size, and which checks they pass.' },
   UPDG: { example: 'UPDG DOWN', keywords: ['analyst actions', 'rating changes', 'target changes', 'upgrades and downgrades', 'analyst history'] },
   HILO: { example: 'HILO LOWS', keywords: ['new highs', 'new lows', 'highs and lows'],
     note: 'Says so if the live scanner is switched off or the market is closed.' },
@@ -1076,6 +1102,8 @@ const FUNCTION_WORDS = {
   H52: { example: 'H52 LOWS', keywords: ['52 week highs', '52 week lows', 'yearly highs', 'new 52 week highs'] },
   RSS: { example: 'RSS NHBP', keywords: ['rs screens', 'rs new highs', 'rs exit warnings', 'top rs rating'],
     note: 'Says so if the RS screens are switched off.' },
+  TABLE: { example: 'TABLE', keywords: ['my table', 'custom table', 'my columns'],
+    note: 'A table you save is also a screen on the Screener page.' },
   LEARN: { example: 'NVDA LEARN', keywords: ['lessons', 'desk articles', 'desk videos', 'learn about this stock'] },
   PERF: { example: 'PERF ALL', keywords: ['my stats', 'trading stats', 'win rate', 'expectancy', 'equity curve', 'my performance'] },
   FLWL: { example: 'FLWL OPEN', keywords: ['cream of the crop', 'open flow board', 'flow lists', 'open flow'] },
@@ -1151,13 +1179,16 @@ const FUNCTION_WORDS = {
   // None of these words was another code's keyword. 'spr' only reached RATES through "spreads" in its label (the
   // lowest score); RATES still follows OIL for it. No keyword makes a generic word ("prices") find OIL.
   OIL: { example: 'OIL', keywords: ['oil', 'crude', 'crude inventories', 'eia', 'oil inventories', 'gasoline', 'distillates',
-    'refinery', 'spr'],
+    'refinery', 'spr', 'natural gas storage', 'gas storage'],
     note: "The EIA's own weekly figures, with the next report's date. No futures prices and no forecasts." },
   // 'fundamentals', 'revenue', 'income statement' and 'financials' stay with FA, 'eps' with EE, 'valuation'
   // with PEER: each of those words still finds its own function first.
   FUND: { example: 'NVDA FUND', keywords: ['fundamentals history', 'metrics', 'revenue history', 'eps history', 'margins',
     'fcf', 'roe', 'pe history', 'valuation history', 'financial history'],
     note: "Point in time from SEC filings: each figure dated by when its filing became public. Valuation is composed with UCT's stored prices." },
+  METR: { example: 'NVDA METR PE 10Y', keywords: ['metric history', 'metric over time', 'pe over time', 'rs rank history', 'iv rank history',
+    'short interest history', 'market cap history', 'against its industry'],
+    note: "The Screener's own value for each stored day. The group line is the median of the companies in it today." },
   MKTH: { example: 'MKTH', keywords: ['market history', 'corrections', 'bear market', 'drawdowns', 'rallies', 'past corrections',
     'rally leaders'],
     note: 'Every decline of 10% or more on closing prices, the rally after each low and its leaders. A record, not a forecast.' },
@@ -1187,7 +1218,7 @@ const FUNCTION_WORDS = {
   // 'revisions' and 'estimate revisions' stay with EEH (one stock's history), 'breadth' with BRD.
   EEHSC: { example: 'EEHSC', keywords: ['revision breadth', 'estimate revisions by sector', 'revisions by sector', 'sector revisions',
     'earnings revisions by sector', 'estimate breadth'],
-    note: 'Among the stocks UCT tracks (the S&P 500 list and stocks members looked at), not the whole market. A change of more than 0.5% either way is a raise or a cut. One stock: NVDA EEH.' },
+    note: 'Among the stocks UCT tracks (the S&P 500, the most-traded companies and stocks members looked at), not the whole market. A change of more than 0.5% either way is a raise or a cut. One stock: NVDA EEH.' },
   // A word another panel owns keeps finding it: 'records' (in LEAD's title), 'contract' and 'contracts' (ACCUM), 'spend'
   // (ECON), 'fed' and 'federal' (FED). So no keyword here holds 'records', 'contract' or 'spend'; the label carries
   // "public records" for a one-word search on 'public'.

@@ -1,7 +1,7 @@
 // Notebook simplify, task 1: on the Notebook, on the desktop tier, the Journal header is the six section tabs and
 // Help only, and the page title reads "Notebook". Every other Journal page, and the touch tier, keep today's header.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 vi.mock('../../context/AuthContext', () => ({
@@ -73,11 +73,12 @@ beforeEach(() => {
 afterEach(() => { window.matchMedia = original })
 
 describe('quiet Journal header on the desktop Notebook', () => {
-  it('shows the six section tabs and Help only; the title reads Notebook', () => {
+  it('shows the six section tabs and Help only; the title reads Notebook', async () => {
     setViewport(true)
     renderAt('/journal/notebook')
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Notebook$/)
     expect(HELP()).not.toBeNull()
+    await act(async () => { await import('./components/accounts/AccountSelector') })     // had it been asked for, it would be here
     expect(LOG()).toBeNull()
     expect(ACCOUNT()).toBeNull()
     expect(REPORT()).toBeNull()
@@ -93,18 +94,20 @@ describe('quiet Journal header on the desktop Notebook', () => {
     expect(GEAR()).toBeNull()
   })
 
-  it('CONTROL: off the Notebook the header is unchanged and the title stays Trade Journal', () => {
+  it('CONTROL: off the Notebook the header is unchanged and the title stays Trade Journal', async () => {
     setViewport(true)
     renderAt('/journal/trades')
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Trade Journal')
+    await waitFor(() => expect(ACCOUNT()).not.toBeNull())      // the picker is its own chunk
     for (const get of [LOG, ACCOUNT, REPORT, GEAR, MORE, HELP]) expect(get()).not.toBeNull()
   })
 
-  it('CONTROL: on the touch tier the Notebook header keeps every control (the phone fold still has them)', () => {
+  it('CONTROL: on the touch tier the Notebook header keeps every control (the phone fold still has them)', async () => {
     setViewport(false)
     renderAt('/journal/notebook')
     // the page title is "Notebook" on every tier (the title is not gated on the desktop tier)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Notebook$/)
+    await waitFor(() => expect(ACCOUNT()).not.toBeNull())      // the picker is its own chunk
     for (const get of [LOG, ACCOUNT, REPORT, GEAR, MORE, HELP]) expect(get()).not.toBeNull()
   })
 })

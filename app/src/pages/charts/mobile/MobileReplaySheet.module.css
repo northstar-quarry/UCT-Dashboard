@@ -1,0 +1,41 @@
+/* The phone bar-replay start sheet (ROUND-3 #7, lane CH). 44 px targets, a 16 px date field (iOS does not zoom). */
+.quick { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 12px; }
+.chip {
+  min-height: var(--tap-min);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.dateRow { display: flex; gap: 8px; align-items: center; padding: 0 16px; }
+.date {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 10px;
+  font-size: 16px;
+  color: var(--text-bright);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color-scheme: dark;
+}
+.go {
+  min-height: var(--tap-min);
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  color: var(--text-bright);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.go:disabled { opacity: 0.45; }
+.hint { padding: 10px 16px 6px; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }

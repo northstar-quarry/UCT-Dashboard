@@ -227,3 +227,12 @@
 /* Inside the Widget settings window the panel has no title, no close and no reset of its own (the window's one Reset
    row tops every widget page, owner 12-09), so its header row would be an empty strip: it is not drawn. */
 .panel[data-docked] .head { display: none; }
+/* In a phone's sheet (the Screener's boards) every row is a finger high; a switch answers to its whole row, a swatch to the
+   space around it. */
+@media (max-width: 640px) {
+  .panel[data-docked] .body { padding: 0; }
+  .panel[data-docked] .row { min-height: 46px; }
+  .panel[data-docked] .swatch { position: relative; }
+  .panel[data-docked] .swatch::after { content: ''; position: absolute; inset: -13px; }
+  .panel[data-docked] .rowControl > .toggle::after { content: ''; position: absolute; left: -12px; top: -14px; bottom: -14px; width: 260px; }
+}

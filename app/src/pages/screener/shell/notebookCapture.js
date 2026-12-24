@@ -68,7 +68,7 @@ export function screenerCellText(row, key, livePrices) {
  */
 export function buildScreenerCapture({
   meta, filters, spec, visibleColumns, displayRows, livePrices,
-  total, snapshotDate, snapshot, scanReceipts,
+  total, snapshotDate, snapshot, scanReceipts, only,
 } = {}) {
   if (!Number.isFinite(total)) return null
   const cols = (Array.isArray(visibleColumns) && visibleColumns.length ? visibleColumns : ['ticker'])
@@ -78,7 +78,7 @@ export function buildScreenerCapture({
     .map((r) => ({ label: r.label || null, coverage: r.latest }))
   return {
     name: `Screener — ${screenerPoolLabel(filters)}`,
-    criteria: screenerCriteria(meta, filters),
+    criteria: [...screenerCriteria(meta, filters), ...(only || []).map((p) => `Only ${p.text}`)],
     spec: spec || null,
     asOf: screenerAsOf(snapshotDate, snapshot),
     columns: cols.map((c) => ({ key: c, label: COLUMN_DEFS[c]?.label || c })),

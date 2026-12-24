@@ -1019,6 +1019,11 @@ def _build_breadth_series(sym: str, metric: str,
             _fill_derived_gaps(metric, closes_by_date, ohlc_map)
         except Exception as e:
             _log.warning("[breadth_symbols] derived fill failed %s: %s", metric, e)
+    elif universe != DEFAULT_UNIVERSE and metric in _RATIO_WINDOW:
+        try:
+            _fill_library_ratio_gaps(metric, universe, closes_by_date, ohlc_map)
+        except Exception as e:
+            _log.warning("[breadth_symbols] ratio fill failed %s %s: %s", universe, metric, e)
 
     # ⭐ New highs / lows on the INTRADAY basis (`breadth_nhnl_intraday`) for every session that
     # series covers — including the collector-owned and provisional UCT sessions the store
@@ -1271,6 +1276,34 @@ def _fill_derived_gaps(metric: str, closes_by_date: dict, ohlc_map: dict) -> Non
             if v is not None:
                 closes_by_date[d] = v
                 ohlc_map.pop(d, None)
+
+
+def _fill_library_ratio_gaps(metric: str, universe: str, closes_by_date: dict, ohlc_map: dict) -> None:
+    """Fill a US / NYSE / Nasdaq 5/10-day ratio's missing sessions INSIDE its stored history, in place.
+
+    2026-12-03 was missing from US:R5 and US:R10 while that day's up-4% and down-4% counts were stored: the ratio is
+    only their sum over the window. Measured on production 2026-12-23: this derivation equals every stored ratio of
+    the three universes (28,871 of 28,871). ⛔ A FULL window of stored counts or nothing, and never past either end of
+    the stored series: a blank here is a day the producer skipped, not one it has yet to reach."""
+    from api.services import breadth_daily_ohlc as store
+    from api.services import breadth_monitor as bm
+    if not closes_by_date:
+        return
+    first, last = min(closes_by_date), max(closes_by_date)
+    up = {d: _finite(r.get("c")) for d, r in (store.history("up_4pct_today", universe=universe) or {}).items()}
+    dn = {d: _finite(r.get("c")) for d, r in (store.history("down_4pct_today", universe=universe) or {}).items()}
+    cal = sorted(set(up) | set(dn))
+    n = _RATIO_WINDOW[metric]
+    for i, d in enumerate(cal):
+        if not (first < d < last) or d in closes_by_date or i < n - 1:
+            continue
+        win = [{"u": up.get(x), "d": dn.get(x)} for x in cal[i - n + 1:i + 1]]
+        if any(w["u"] is None or w["d"] is None for w in win):
+            continue
+        v = bm._ratio(win, "u", "d")
+        if v is not None:
+            closes_by_date[d] = v
+            ohlc_map.pop(d, None)
 
 
 # ⭐ (2026-10-11) A BUILD THAT FAILED TO READ, OR CAME BACK MUCH SHORTER, IS NOT CACHED.

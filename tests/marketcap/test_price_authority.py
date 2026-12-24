@@ -450,6 +450,50 @@ def test_kust_class_split_after_the_root_with_bars_db_not_yet_rebased(st):
     assert abs(mat[-1] - (100.0 + 8 * 0.1) * 20) < 1e-9                  # today's basis
 
 
+def test_finality_of_a_rebased_row_allows_the_rounding_the_factor_carries():
+    # JOB 2026-10-09 (1-for-30 on 11-10) and KALA (1-for-30 on 11-16), as production held them on 2026-12-22
+    assert PA._finality(6.45, 3640, 6.4485, None, pre=30.0) == ("OFFICIAL", 6.45)
+    assert PA._finality(8.82, 9517, 8.8185, None, pre=30.0) == ("OFFICIAL", 8.82)
+    assert PA._finality(6.45, 3640, 6.4485, None) == (None, None)                 # no split: the cent counts
+    assert PA._finality(6.47, 3640, 6.4485, None, pre=30.0) == (None, None)       # more than the rounding
+
+
+def test_the_build_input_says_what_each_ticker_was_rebased_for(st):
+    from datetime import date
+
+    from api.services.marketcap import build as B
+    src, rows = up(st, split=("SPL", 20261001, 20.0))
+    m = PA.append(st["s"], st["root"], src, official=official_from(rows), splits={"SPL": [["2026-10-01", 20, 1], ["2026-10-01", 20, 1]]},
+                  sessions=NEW)
+    out = str(st["tmp"] / "mat.db")
+    PA.materialize(st["s"], m["version_id"], out)
+    px = sqlite3.connect(out)
+    assert B.rebased_for(px, "SPL") == [(date(2026, 10, 1), 20.0)] and B.rebased_for(px, "AAA") == []   # listed twice, applied once
+    assert px.execute("SELECT c FROM bar WHERE ticker='SPL' AND d=20260929").fetchone()[0] == pytest.approx(100.5 * 20)
+    px.close()
+    PA.materialize(st["s"], st["root"], out)                              # the root has re-based nothing
+    assert B.rebased_for(sqlite3.connect(out), "SPL") == []
+
+
+def test_two_different_splits_on_one_day_hold_the_ticker_not_the_refresh(st):
+    src, rows = up(st)
+    m = PA.append(st["s"], st["root"], src, official=official_from(rows), sessions=NEW,
+                  splits={"SPL": [["2026-10-01", 20, 1], ["2026-10-01", 10, 1]]})
+    assert m["appended"]["basis_events"] == [] and m["appended"]["holds_by_reason"] == {"PRICE_BASIS_DIVERGENCE": 1}
+    assert m["appended"]["rows"] == 12                                    # the other four tickers, three sessions
+
+
+def test_the_old_symbols_closes_follow_a_split_under_the_new_symbol():
+    from datetime import date
+
+    from api.services.marketcap import build as B
+    d1, d2, ex = date(2026, 10, 2), date(2026, 10, 5), date(2026, 12, 7)
+    old = {d1: 1.0, d2: 1.2}
+    assert B.stitched_closes([d1, d2], old, [], [(ex, 10.0)]) == {d1: 10.0, d2: 12.0}
+    assert B.stitched_closes([d1, d2], old, [(ex, 10.0)], [(ex, 10.0)]) is old      # already re-based under the old one
+    assert B.stitched_closes([d1, d2], old, [], [(date(2026, 9, 1), 3.0)]) is old   # a split its prices already carry
+
+
 def test_a_no_trade_day_absent_from_the_aggregate_is_appended(st):
     rows = upstream_rows()
     rows = [(t, d, (TICKERS["AAA"] + 5 * 0.1) if (t == "AAA" and d == 20260930) else c,

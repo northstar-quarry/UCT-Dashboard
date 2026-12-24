@@ -37,9 +37,10 @@ def _armed() -> None:
 
 
 def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
-    """Paid gate, the app-push router's sentence."""
+    """Paid gate with its own sentence (tests/test_user_definitions_auth.py: every router names the surface that
+    locked the member out; it reused the app-push router's until 2026-12-23)."""
     if not is_paid_user(user):
-        raise HTTPException(status_code=402, detail="Phone app notifications require a paid plan")
+        raise HTTPException(status_code=402, detail="Watching a ticker on the lock screen requires a paid plan")
     return user
 
 

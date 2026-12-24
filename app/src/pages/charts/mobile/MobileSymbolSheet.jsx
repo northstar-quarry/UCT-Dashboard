@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
@@ -9,6 +9,7 @@ import { buildingRatio, ratioRows, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS
 import { isRatioSymbol } from '../../../lib/ratioSymbol'
 import uctMark from '../../../components/intro/assets/compass-mark.webp'
 import { listRecents } from './mobileRecents'
+import { SearchRecentsSync } from '../../../lib/searchRecentsSync'
 import useUserTickerSet from '../../../hooks/useUserTickerSet'
 import { localMatches, mergeResults, rememberNames, knownName } from './searchLocal'
 import useRowQuotes from './useRowQuotes'
@@ -25,6 +26,8 @@ rememberNames(POPULAR_RESULTS)
 // Same shape the desktop dropdown accepts as a typeable ticker (SymbolSearch's
 // "Go to X" fallback): letters, digits, dot, hyphen — never spaces.
 const TICKERISH = /^[A-Z][A-Z0-9.-]{0,9}$/
+// The Recent rows the sheet shows (the list itself keeps more: mobileRecents CAP).
+const SHEET_RECENTS = 12
 
 /* Full-screen symbol search — the phone door onto /api/ticker-search. Opens
  * with the keyboard up (16px input so iOS never zooms), shows Recents +
@@ -164,7 +167,10 @@ function SearchBody({ onClose, onPick, economic = false }) {
     [q, localOn, held])
   const shownRows = q && localOn ? mergeResults(q, local, results) : results
   const exactShown = shownRows.some((r) => r.ticker === q || shownTicker(r) === q)
-  const recents = q ? [] : listRecents()
+  // Lane RC: the list follows the member across devices (lib/searchRecentsSync.js); a synced list re-renders the sheet.
+  const [, setSyncTick] = useState(0)
+  const onRecentsSynced = useCallback(() => setSyncTick((n) => n + 1), [])
+  const recents = q ? [] : listRecents().slice(0, SHEET_RECENTS)
   const browseRows = q ? [] : (chip === 'all' ? POPULAR_RESULTS : [])
   /* ⭐ Top-tier audit #9: PRICE AND DAY CHANGE ON EVERY RESULT ROW, for the rows on screen (useRowQuotes: the shared
      REST quote store, never the stream). A row whose quote is not known yet shows its reserved slot empty: no
@@ -231,6 +237,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
 
   return (
     <>
+      <SearchRecentsSync recents={recents} onRecents={onRecentsSynced} />
       <div className={styles.searchHead}>
         <div className={styles.searchInputWrap}>
           <UIcon name="search" size={16} gold={false} />

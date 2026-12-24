@@ -26,8 +26,8 @@
 }
 .uniTab:hover { background: var(--nh-row-hover, var(--widget-row-hover, rgba(255, 255, 255, 0.06))); }
 .uniTabActive, .uniTabActive:hover {
-  border-color: var(--ut-gold); color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold));
+  background: color-mix(in srgb, var(--widget-accent, var(--ut-gold)) 12%, transparent);
 }
 .uniTabLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 .uniTabCount { font-size: 9px; font-weight: 700; opacity: 0.72; font-variant-numeric: tabular-nums; }
@@ -45,12 +45,12 @@
   background: transparent; color: var(--nh-sym, var(--text-bright)); cursor: pointer;
   transition: border-color .12s, color .12s;
 }
-.uniAdd:hover { border-color: var(--ut-gold); color: var(--ut-gold); }
+.uniAdd:hover { border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold)); }
 /* TERM-079 — "Follow linked list": the toggle when ON, and the linked chip while it
    waits for a watchlist on this colour group to publish a list. */
 .uniFollowOn, .uniFollowOn:hover {
-  border-color: var(--ut-gold); color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold));
+  background: color-mix(in srgb, var(--widget-accent, var(--ut-gold)) 12%, transparent);
 }
 .uniTabIdle { opacity: 0.6; cursor: default; }
 
@@ -72,7 +72,7 @@
   font-family: var(--font-sans); font-size: 11px; font-weight: 700; letter-spacing: 0.2px;
   cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s, color .12s;
 }
-.axisSel:hover { border-color: var(--ut-gold); color: var(--ut-gold); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.axisSel:hover { border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold)); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .axisSel svg { opacity: 0.7; }
 .axisX { left: 50%; bottom: 4px; transform: translateX(-50%); }
 /* Y title: a full-height, ~20px-wide column at the far left, flex-centered; the
@@ -93,7 +93,7 @@
 }
 .axisSize { top: 6px; }
 .labelBtn { top: 32px; }
-.axisSize:hover, .labelBtn:hover { border-color: var(--ut-gold); color: var(--ut-gold); }
+.axisSize:hover, .labelBtn:hover { border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold)); }
 
 /* Quadrant reads — a faint corner word when both axes are signed around 0. */
 .quad {
@@ -117,7 +117,7 @@
   font-size: 15px; line-height: 1; font-weight: 600;
   transition: border-color .12s, background .12s, color .12s;
 }
-.zoomBtn:hover { border-color: var(--ut-gold); color: var(--ut-gold); }
+.zoomBtn:hover { border-color: var(--widget-accent, var(--ut-gold)); color: var(--widget-accent, var(--ut-gold)); }
 
 /* ── Shared dropdown menu (universe + metric pickers), portaled to <body> ──
    IDENTICAL to the NH/NL scanner menu (NhnlDropdown.module.css): the app --menu-*

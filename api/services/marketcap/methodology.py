@@ -34,6 +34,26 @@ MCAP_V1-M3.2 (2026-12-22, A SHARE FIELD IS JUDGED BY ITS OWN TIME): build.py onl
 byte-identical to M3.1. The multi-class detector compares a reference version's share-class figure with the counts
 public when that version was pulled, not with the newest count. Under M3.1 any later > 5% change in an issuer's count
 re-read its accepted history as MULTI_CLASS (MNST, FMC, MLM, PSA, RHP, BANR ...), and gates R / HISTORY refused the build.
+
+MCAP_V1-M3.3 (2026-12-23, SHARES FOLLOW A SPLIT THE PRICES WERE RE-BASED FOR; A COMPANY KEEPS ITS OWN HISTORY): build.py and identity.py only;
+every other pinned file is byte-identical to M3.2. (1) splits are taken through the last one the price authority re-based a ticker's rows for, not
+only through its last row (JOB, TOVX, KALA: 30x high over their whole history). (2) a renamed symbol's old rows follow a
+split under the new symbol. Both read `basis_applied` in the price input; without it (the root) they do nothing.
+(3) a Form 25 / 15 after which the predecessor kept reporting is not its end (Navient, 2017), and a buyer that already
+reported for itself is no evidence about the symbol (Supernus / Indivior). (4) a rename is also read from the provider's
+list_dates when its change event is missing or misdated (VRME -> OPNW, MIMI -> AXNX). (5) rows that begin on the record's
+own list_date and stop shortly before a change event stay this company's (EFTY).
+
+MCAP_V1-M3.4 (2026-12-23, THE RAW PRICE PROVES A SPLIT): build.py and identity.py only. (1) a split the price authority
+re-based rows for (or one read by hand before the price root: HCWC/HOST) is applied even when the issuer's counts look
+unmoved, because it sold a multiple of its shares right after. (2) a class count equal to the share on both sides of such a
+split is withheld from the split on. (3) a count from before a reverse split, over 180 days old at a later offering, is
+withheld from that offering on. (4) events that only name the record's own symbol are re-listings when its rows begin on
+its list_date (OLOX; replaces M3.3 rule 5). (5) a count that multiplied while the real price never fell by that factor is
+new shares, not a missing split (EQR/VMRK, ATER, KPLT, NFE, FTFT, GIPR). (6) a listed reverse split the counts deny but the
+rows step by: the days from it to the next count are withheld (OPNW). (7) a symbol taken from another company joins on its
+day (Indivior INDV -> SUPN), and a renamed symbol's rows run to that day. (8) a count its own offering outdated is withheld
+(BMGL). With it, reference_authority dates EVERY ticker's fields, also those that never changed (BIRK).
 """
 from __future__ import annotations
 
@@ -42,20 +62,20 @@ import os
 
 from .extreme_steps import SEMANTICS_VERSION
 
-METHODOLOGY_VERSION = "MCAP_V1-M3.2"
-METHODOLOGY_PREVIOUS = "MCAP_V1-M3.1"
-METHODOLOGY_COMMIT = "a05f3fa936208ca3a6e60d408909cffbb7f38cc8"            # M3.2 pinned here (M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
+METHODOLOGY_VERSION = "MCAP_V1-M3.4"
+METHODOLOGY_PREVIOUS = "MCAP_V1-M3.3"
+METHODOLOGY_COMMIT = "ac20b7bd7c6b5602a27c745256471d6a8c869c10"            # M3.4 pinned here (M3.3: 386eebee3, M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
 EXTREME_STEP_SEMANTICS = SEMANTICS_VERSION
 SAFETY_BOUND_DAYS = 456
 
 METHODOLOGY_FILES = {
-    "build.py": "e787ff1c2ebf332b7c8fcc5644e956a1982ee62abf60a6f378efe169b93225b5",
+    "build.py": "9816b133ae459766cc9ef31d13dd2073e5bd74ec5cfa451c2a7c3616100a8a09",
     "adr.py": "86e2f49155abd4f4ff9120aa33149a592b5751441cb8c2a2b21f2f3573df3bde",
     "classecon.py": "69979a2e7a67737ce6f21e9b48ad1a73eb5812043de5192f0c813fcbc9a09886",
     "cover.py": "35de23bf13fe0311fe65141ef19e5ec37cd65afeed25e54410e51a2edd42b261",
     "engine.py": "c62a28193f24e7855d469926527cb2ad940bfc4e68e3ffbfaf3052b8669fe158",
     "extreme_steps.py": "e2c1a42b4b1b4dd8d1c1a15018e972fb8c322a3a592303a108dadccd3d71bf72",
-    "identity.py": "cf3b193026f2232d9b10ce35bbdea26500b5086ec86d0382b5d888cb25aad687",
+    "identity.py": "48769239d4fe28a358ab9a36dfd61ea66c878c26b24390154e2ebd30732655c8",
     "reasons.py": "4f78ff04b8e38d3a4b83185968319c09370e8a16fb6e96f7714be3af8650c1dc",
     "state.py": "352e8f5f9dc7e8d859d1279cb3cca483f9275be6e14720027c627504f9efc994",
     "structure.py": "d664a0ce2740478a0fd5e96ad445181e7bfc5147eb08131c220a164797c8fb6b",

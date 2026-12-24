@@ -18,7 +18,7 @@ import styles from './DisciplineRecord.module.css'
 const ROWS = [
   { key: 'planRate', label: 'Trades with a plan' },
   { key: 'entry', label: 'Entry kept' },
-  { key: 'stop', label: 'Stop honoured' },
+  { key: 'stop', label: 'Stop honored' },
   { key: 'size_', label: 'Size kept' },
   { key: 'target', label: 'Target hit', pick: (w) => w.target?.hitRate },
   { key: 'followedPlan', label: 'Followed the whole plan' },

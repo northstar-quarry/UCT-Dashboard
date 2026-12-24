@@ -6,7 +6,7 @@
 // of each tracked stock's consensus estimate for its next fiscal quarter, by sector, and holds the answer; a request
 // never reads the store.
 //   status   'ok' | 'computing' (the first read of the store is running) | 'failed' (it could not be read)
-//   tracked  {n, cap, origins: {sp500, viewed}, no_sector}: ONLY the stocks UCT tracks (the S&P 500 list the daily job
+//   tracked  {n, cap, origins: {sp500, traded, viewed}, no_sector}: ONLY the stocks UCT tracks (the S&P 500 list the daily job
 //            seeds and the stocks members opened the estimate history of), never the whole market
 //   asof     the store's newest snapshot day; covers_from its first
 //   total    {members, counted, up, down, held, net, not_counted: {collecting, gap, not_comparable}}
@@ -155,7 +155,7 @@ export function readRevisionBreadth(body) {
     asof: isDay(body.asof) ? body.asof : null, coversFrom: isDay(body.covers_from) ? body.covers_from : null,
     builtAt: str(body.built_at), source: str(body.source),
     tolerancePct: num(body.tolerance_pct), slackDays: int(body.slack_days), minCounted: int(body.min_counted) || MIN_COUNTED,
-    tracked: { n: int(t.n) ?? 0, cap: int(t.cap), sp500: int(origins.sp500) ?? 0, viewed: int(origins.viewed) ?? 0, noSector: int(t.no_sector) ?? 0 },
+    tracked: { n: int(t.n) ?? 0, cap: int(t.cap), sp500: int(origins.sp500) ?? 0, traded: int(origins.traded) ?? 0, viewed: int(origins.viewed) ?? 0, noSector: int(t.no_sector) ?? 0 },
     total: readCounts(body.total), sectors, check: isObj(body.check) ? body.check : null,
   }
   const state = view.tracked.n === 0 ? 'empty' : view.total.counted === 0 ? 'collecting' : 'ok'
@@ -164,8 +164,9 @@ export function readRevisionBreadth(body) {
 
 /** "Among the 587 stocks UCT tracks (the S&P 500 list and stocks members have looked at), not the whole market." */
 export function trackedLine(view) {
-  const { n, sp500, viewed } = view.tracked
-  const from = sp500 && viewed ? 'the S&P 500 list and stocks members have looked at' : sp500 ? 'the S&P 500 list' : 'stocks members have looked at'
+  const { n, sp500, traded, viewed } = view.tracked
+  const named = [sp500 && 'the S&P 500 list', traded && 'the most-traded other companies', viewed && 'stocks members have looked at'].filter(Boolean)
+  const from = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0] || 'stocks members have looked at'
   return `Among the ${count(n)} ${n === 1 ? 'stock' : 'stocks'} UCT tracks (${from}), not the whole market.`
 }
 
@@ -232,9 +233,10 @@ export const countedSymbols = (view) => (view?.sectors || []).flatMap((s) => s.s
 
 /** The method line's figures in words: where the tracked stocks came from and the rule. */
 export function originWords(view) {
-  const { sp500, viewed, cap, noSector } = view.tracked
+  const { sp500, traded, viewed, cap, noSector } = view.tracked
   const parts = []
   if (sp500) parts.push(`${count(sp500)} from the S&P 500 list the daily job follows`)
+  if (traded) parts.push(`${count(traded)} more of the most-traded companies`)
   if (viewed) parts.push(`${count(viewed)} added when a member opened ${viewed === 1 ? 'its' : 'their'} estimate history`)
   const capWords = cap ? ` (at most ${count(cap)})` : ''
   const sectorWords = noSector ? ` ${plural(noSector, 'stock has', 'stocks have')} no sector on file and ${noSector === 1 ? 'is' : 'are'} listed on ${noSector === 1 ? 'its' : 'their'} own row.` : ''

@@ -48,12 +48,37 @@ export const LAZY_CHUNKS = Object.freeze({
     load: () => import('../pages/journal-2-0/components/notebook/NoteBoardView') },
   notebookAiPanel: { importer: 'pages/journal-2-0/components/notebook/NotebookAiPanelSlot.jsx', spec: './NotebookAiPanel',
     load: () => import('../pages/journal-2-0/components/notebook/NotebookAiPanel') },
+  optionsScreener: { importer: 'pages/Screener.jsx', spec: './screener/options/OptionsScreener',
+    load: () => import('../pages/screener/options/OptionsScreener') },
+  scannerShell: { importer: 'pages/screener/shell/door.js', spec: './ScannerShell',
+    load: () => import('../pages/screener/shell/ScannerShell') },
+  scanChartGrid: { importer: 'pages/screener/workspace/ResultsWidget.jsx', spec: '../focus/ScreenerChartGrid',
+    load: () => import('../pages/screener/focus/ScreenerChartGrid') },
+  scanPastDay: { importer: 'pages/screener/workspace/ResultsWidget.jsx', spec: './PastDay',
+    load: () => import('../pages/screener/workspace/PastDay') },
+  scanCreatePanel: { importer: 'pages/screener/workspace/ScreenerWorkspace.jsx', spec: './CreatePanel',
+    load: () => import('../pages/screener/workspace/CreatePanel') },
+  scanFormulaDoor: { importer: 'pages/screener/workspace/ScreenerWorkspace.jsx', spec: './FormulaDoor',
+    load: () => import('../pages/screener/workspace/FormulaDoor') },
+  scanChartTools: { importer: 'pages/screener/workspace/ScreenerWorkspace.jsx', spec: './ChartTools',
+    load: () => import('../pages/screener/workspace/ChartTools') },
+  scanStockSheet: { importer: 'pages/screener/workspace/phone/PhoneWorkspace.jsx', spec: './StockSheet',
+    load: () => import('../pages/screener/workspace/phone/StockSheet') },
+  scanPictures: { importer: 'pages/screener/workspace/screenerWidgets.js', spec: './analysis/widgets',
+    load: () => import('../pages/screener/workspace/analysis/widgets') },
+  widgetSettingsWindow: { importer: 'pages/screener/workspace/ScreenerWorkspace.jsx', spec: '../../charts/density/WidgetSettingsWindow',
+    load: () => import('../pages/charts/density/WidgetSettingsWindow') },
+  scanWidgetSettings: { importer: 'pages/screener/workspace/WidgetSettings.jsx', spec: '../../charts/widgets/NewsSettingsPanel',
+    load: () => import('../pages/charts/widgets/NewsSettingsPanel') },
 })
 
 /** The chunks the note editor's first render can wait on. */
 export const NOTE_EDITOR_CHUNKS = Object.freeze(['capturedSourceSheet', 'documentPreviewSheet', 'tableToolbar', 'tiptap'])
 /** The chunks the Notebook tab's list, bulk bar and views can wait on. */
 export const NOTEBOOK_TAB_CHUNKS = Object.freeze(['noteBatch', 'savedViewsMenuGroup', 'noteConnectorsTrustStrip', 'noteBoardView', 'notebookAiPanel'])
+
+/** The chunks a Screener board's widgets, settings and Create box can wait on. */
+export const SCREENER_BOARD_CHUNKS = Object.freeze(['scanChartGrid', 'scanPastDay', 'scanCreatePanel', 'scanFormulaDoor', 'scanChartTools', 'scanPictures', 'widgetSettingsWindow', 'scanWidgetSettings'])
 
 /** The allowance for loading them: generous, because it is the module graph's cold transform on a busy runner,
  *  and it is paid once per file, never by a test's own wait. */

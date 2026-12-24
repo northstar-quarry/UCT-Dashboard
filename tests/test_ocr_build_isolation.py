@@ -263,6 +263,11 @@ class TestStartupSemanticsAreNotForked:
         # with that switch unset must still be the shared command, character for character.
         # `_web_branch` returns a command with no `else` unchanged, so this holds for both shapes.
         actual = _normalise_port(_web_branch(_image_cmd(dockerfile)))
+        # One setting is the web's own, on purpose (c224d04e76, 2026-11-30): its deploys wait 15 s for the requests
+        # in hand, where the shared command waits 5. Pinned here by value, so neither can move unseen.
+        assert actual.endswith(" --timeout-graceful-shutdown 15"), actual
+        assert expected.endswith(" --timeout-graceful-shutdown 5"), expected
+        actual, expected = (c.rsplit(" ", 1)[0] for c in (actual, expected))
         assert actual == expected, (
             "the image's CMD is not the web branch of the shared start "
             "command:\n  image:  %s\n  shared: %s" % (actual, expected))

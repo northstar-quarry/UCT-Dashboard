@@ -1,0 +1,11 @@
+//@version=5
+indicator("Hist Check 118", max_bars_back = 20)
+// a window longer than the look-back the script declares
+plot(ta.highest(close, bar_index > 60 ? 50 : 3), "a1")
+plot(ta.sma(close, bar_index > 60 ? 50 : 3), "a2")
+plot(ta.stdev(close, bar_index > 60 ? 40 : 3), "a3")
+plot(ta.lowestbars(low, bar_index > 60 ? 50 : 3), "a4")
+plot(ta.highest(high, 45), "a5")
+f(n) => ta.highest(high, n)
+plot(f(bar_index > 60 ? 50 : 3), "a6")
+plot(ta.linreg(close, bar_index > 60 ? 50 : 3, 0), "a7")

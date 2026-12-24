@@ -1124,7 +1124,7 @@
   color: var(--ut-gold);
 }
 .exToolSave { color: var(--bg); background: linear-gradient(180deg, #6fdc94, #3cb868); border-color: #3cb868; font-weight: 700; }
-.exToolDanger:hover { color: var(--loss); border-color: var(--loss-border); }
+.exToolDanger:hover { color: var(--error); border-color: var(--loss-border); }
 .exBarsMsg {
   font-family: var(--font-mono);
   font-size: 11px;

@@ -35,6 +35,7 @@ import {
   todayET,
 } from '../lib/calendar'
 import { money } from '../../../lib/journal-2-0'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import styles from './AnalyticsTab.module.css'
 
 // ── Theme tokens for ECharts ─────────────────────────────────────────────────
@@ -70,7 +71,7 @@ const moneyAxis = {
   splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
   axisLabel: {
     color: CHART_COLORS.text,
-    formatter: (v) => `$${Math.round(v).toLocaleString()}`,
+    formatter: (v) => `$${/* privacy: chart axis; every money chart is blurred (data-private-chart) */ Math.round(v).toLocaleString()}`,
   },
 }
 
@@ -91,6 +92,7 @@ export default function AnalyticsTab() {
   const { apiParams } = useScope()
 
   const { data, isLoading, error } = useJ2Analytics(apiParams)
+  const privacyOn = usePrivacyOn()   // privacy mode: the Options meta line is a string, which the CSS mask cannot reach
 
   return (
     <div className={styles.wrap}>
@@ -108,7 +110,7 @@ export default function AnalyticsTab() {
 
       {account?.balanceSource === 'broker' && accountId && (
         <div className={styles.section}>
-          <h3 className={styles.sectionHeader}>Account Balance</h3>
+          <h3 className={styles.sectionHeader}>Account balance</h3>
           <p className={styles.sectionCaption}>
             Real net-liquidation value — cash plus open positions marked to market.
           </p>
@@ -144,7 +146,7 @@ export default function AnalyticsTab() {
 
           {/* My Metrics — the user-composable card dashboard (metric registry
               + custom KPIs). Same Scope as everything else on this tab. */}
-          <CollapsibleSection id="myMetrics" title="My Metrics" defaultOpen>
+          <CollapsibleSection id="myMetrics" title="My metrics" defaultOpen>
             <MetricsDashboard apiParams={apiParams} />
           </CollapsibleSection>
 
@@ -153,11 +155,11 @@ export default function AnalyticsTab() {
           </div>
 
           {data.edgeScore && (
-            <CollapsibleSection id="edge" title="Edge Score" defaultOpen>
+            <CollapsibleSection id="edge" title="Edge score" defaultOpen>
               <EdgeScorecard edge={data.edgeScore} />
             </CollapsibleSection>
           )}
-          <CollapsibleSection id="equity" title="Closed-Trade Equity" defaultOpen>
+          <CollapsibleSection id="equity" title="Closed-trade equity" defaultOpen>
             {/* Compact REAL account-value curve (broker snapshots) beside the
                 closed-trade curve — the two answer different questions:
                 what the ACCOUNT is worth vs what closed trades realized. */}
@@ -174,7 +176,7 @@ export default function AnalyticsTab() {
             <AttributionSection attribution={data.attribution} />
           </CollapsibleSection>
           {data.exitQuality && (
-            <CollapsibleSection id="riskExits" title="Risk & Exits">
+            <CollapsibleSection id="riskExits" title="Risk & exits">
               {/* B1 whole-branch fix: thread `risk` here too — omitting it made this
                   mount show a false "0 decisive trades" while the InsightsHub mount
                   of the SAME section showed real data (coverage-honesty violation). */}
@@ -183,10 +185,10 @@ export default function AnalyticsTab() {
           )}
           {/* Collapsed by default => TaxCenterSection stays unmounted (its
               fetch fires only when the user opens the section). */}
-          <CollapsibleSection id="taxCenter" title="Tax Center (beta)">
+          <CollapsibleSection id="taxCenter" title="Tax center (beta)">
             <TaxCenterSection />
           </CollapsibleSection>
-          <CollapsibleSection id="trackRecord" title="Public Track Record">
+          <CollapsibleSection id="trackRecord" title="Public track record">
             <TrackRecordShareCard />
           </CollapsibleSection>
         </>
@@ -194,11 +196,11 @@ export default function AnalyticsTab() {
       {data && (data.strategyCount ?? 0) > 0 && data.options && (
         <CollapsibleSection
           id="options"
-          title="Options Breakdown"
+          title="Options breakdown"
           meta={
             `${data.options.headline.count} strateg` +
             `${data.options.headline.count === 1 ? 'y' : 'ies'} · ` +
-            `${fmtSignedDollar(data.options.headline.totalPnl)} P&L` +
+            (privacyOn ? 'P&L hidden' : `${fmtSignedDollar(data.options.headline.totalPnl)} P&L`) +  // privacy: switched by usePrivacyOn
             (data.options.headline.winRate != null
               ? ` · ${(data.options.headline.winRate * 100).toFixed(0)}% win`
               : '')
@@ -262,9 +264,9 @@ function EdgeScorecard({ edge }) {
         </div>
         {c.winRate != null && (
           <div className={styles.edgeBreakdown}>
-            <Component label="Win Rate" value={`${(c.winRate * 100).toFixed(1)}%`} />
-            <Component label="Profit Factor" value={c.profitFactor === 5 ? '5.0+' : c.profitFactor.toFixed(2)} />
-            <Component label="R Consistency" value={c.rConsistency != null ? `${(c.rConsistency * 100).toFixed(0)}%` : '—'} />
+            <Component label="Win rate" value={`${(c.winRate * 100).toFixed(1)}%`} />
+            <Component label="Profit factor" value={c.profitFactor === 5 ? '5.0+' : c.profitFactor.toFixed(2)} />
+            <Component label="R consistency" value={c.rConsistency != null ? `${(c.rConsistency * 100).toFixed(0)}%` : '—'} />
             <Component label="Trades" value={c.tradeCount} />
           </div>
         )}
@@ -364,9 +366,9 @@ function EquitySection({ equity }) {
           const dd = params.find((p) => p.seriesName === 'Drawdown')
           const spy = params.find((p) => p.seriesName === 'SPY (same capital)')
           return `<div><b>${eq?.axisValue}</b><br/>` +
-            `Equity: $${(eq?.value ?? 0).toLocaleString()}<br/>` +
-            (showDD ? `Drawdown: $${(dd?.value ?? 0).toLocaleString()}<br/>` : '') +
-            (spy && spy.value != null ? `SPY: $${spy.value.toLocaleString()}` : '') +
+            `Equity: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ (eq?.value ?? 0).toLocaleString()}<br/>` +
+            (showDD ? `Drawdown: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ (dd?.value ?? 0).toLocaleString()}<br/>` : '') +
+            (spy && spy.value != null ? `SPY: $${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ spy.value.toLocaleString()}` : '') +
             `</div>`
         },
       },
@@ -437,14 +439,14 @@ function EquitySection({ equity }) {
       </p>
       <div className={styles.kpiStrip}>
         <Kpi label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} positive={kpis.peakPnl > 0} money />
-        <Kpi label="Max Drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} negative={kpis.maxDrawdown < 0} money />
+        <Kpi label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} negative={kpis.maxDrawdown < 0} money />
         <Kpi label="Max DD %" value={fmtSignedPct(kpis.maxDrawdownPct, 2)} negative={kpis.maxDrawdownPct < 0} />
         <Kpi label="Current DD" value={fmtSignedDollar(kpis.currentDrawdown)} negative={kpis.currentDrawdown < 0} money />
-        <Kpi label="Longest Underwater" value={`${kpis.longestUnderwaterDays}d`} />
+        <Kpi label="Longest underwater" value={`${kpis.longestUnderwaterDays}d`} />
       </div>
       <div className={styles.chartCard}>
         <div className={styles.chartHeader}>
-          <h4 className={styles.chartTitle}>Closed-Trade Equity Curve</h4>
+          <h4 className={styles.chartTitle}>Closed-trade equity curve</h4>
           <div className={styles.toggleGroup}>
             <button
               type="button"
@@ -570,7 +572,7 @@ function PerformanceSection({ performance }) {
           <ReactECharts option={histOption} style={{ height: 220 }} />
         </div>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>Hourly Performance (ET)</h4>
+          <h4 className={styles.chartTitle}>Hourly performance (ET)</h4>
           <div data-private-chart><ReactECharts option={hourlyOption} style={{ height: 220 }} /></div>
         </div>
         <div className={styles.chartCard}>
@@ -689,7 +691,7 @@ function DistributionSection({ distribution, rSources }) {
           <div data-private-chart><ReactECharts option={pnlDistOption} style={{ height: 240 }} /></div>
         </div>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>R-Multiple Distribution</h4>
+          <h4 className={styles.chartTitle}>R-multiple distribution</h4>
           <ReactECharts option={rDistOption} style={{ height: 220 }} />
           {/* Honest source note: broker imports carry no stop, so their R is
               True R (P&L vs the trade's own worst drawdown), never invented. */}
@@ -775,7 +777,7 @@ function AttributionSection({ attribution }) {
         </div>
         <div className={`${styles.chartCard} ${styles.full}`}>
           <div className={styles.chartHeader}>
-            <h4 className={styles.chartTitle}>Rolling Win Rate</h4>
+            <h4 className={styles.chartTitle}>Rolling win rate</h4>
             <div className={styles.miniPills}>
               {['10', '20', '50', '100', '200'].map((w) => (
                 <button
@@ -815,7 +817,7 @@ function barChart(items, labelKey, sortKey) {
         const p = params[0]
         const item = items[p.dataIndex]
         return `<b>${item[labelKey]}</b><br/>` +
-          `P&L: ${fmtSignedDollar(item.totalPnl)}<br/>` +
+          `P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(item.totalPnl)}<br/>` +
           `Trades: ${item.tradeCount}<br/>` +
           (item.winRate != null ? `Win rate: ${(item.winRate * 100).toFixed(1)}%<br/>` : '') +
           (item.avgR != null ? `Avg R: ${item.avgR.toFixed(2)}` : '')
@@ -903,7 +905,7 @@ function OptionsSection({ options }) {
       })),
       label: {
         show: true, position: 'top', color: CHART_COLORS.textBright,
-        formatter: (p) => fmtSignedDollar(p.value),
+        formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
       },
       barWidth: '45%',
     }],
@@ -924,7 +926,7 @@ function OptionsSection({ options }) {
           const e = byStrategyType[p[0].dataIndex]
           return `<strong>${prettyType(e.strategyType)}</strong><br/>
                   Count: ${e.count}<br/>
-                  P&L: ${fmtSignedDollar(e.totalPnl)}<br/>
+                  P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(e.totalPnl)}<br/>
                   Win Rate: ${e.winRate == null ? '—' : `${(e.winRate*100).toFixed(0)}%`}<br/>
                   Avg R: ${e.avgR == null ? '—' : e.avgR.toFixed(2) + 'R'}`
         },
@@ -939,7 +941,7 @@ function OptionsSection({ options }) {
         })),
         label: {
           show: true, position: 'right', color: CHART_COLORS.textBright,
-          formatter: (p) => fmtSignedDollar(p.value),
+          formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
         },
         barWidth: '55%',
       }],
@@ -979,7 +981,7 @@ function OptionsSection({ options }) {
           color: CHART_COLORS.textBright,
           formatter: (p) => {
             const data = p.name === 'Credit' ? cr : de
-            return `${p.name}\n${fmtSignedDollar(data.totalPnl)}\n(${data.count})`
+            return `${p.name}\n${/* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(data.totalPnl)}\n(${data.count})`
           },
         },
       }],
@@ -998,7 +1000,7 @@ function OptionsSection({ options }) {
           return `<strong>${d[3]} ${prettyType(d[4])}</strong><br/>
                   Days held: ${d[0]}<br/>
                   R-Multiple: ${fmtSignedR(d[1])}<br/>
-                  P&L: ${fmtSignedDollar(d[2])}`
+                  P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(d[2])}`
         },
       },
       xAxis: {
@@ -1060,7 +1062,7 @@ function OptionsSection({ options }) {
         )}
 
         {dteScatterOption && (
-          <ChartCard title="Days Held vs R-Multiple">
+          <ChartCard title="Days held vs R-multiple">
             <div data-private-chart><ReactECharts option={dteScatterOption} style={{ height: 280, width: '100%' }} /></div>
           </ChartCard>
         )}

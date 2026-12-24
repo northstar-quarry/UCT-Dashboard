@@ -19,22 +19,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Input from '../../../components/ui/Input'
 import { cleanTicker, evaluateRules, whyNotColumns, rankAheadSpec, steadyAheadSpec, rulesWithout, whyNotHeadline, NO_SUCH_STOCK, NOT_A_TICKER, COULD_NOT_CHECK } from './whyNot'
+import { fetchRow } from './stockRow'
 import focus from './FocusScreener.module.css'
 import styles from './RsScreens.module.css'
 
 const MARK = { pass: '✓', fail: '✕', unknown: '○' }
 const SAID = { pass: 'Passes: ', fail: 'Misses: ', unknown: 'Not checked: ' }
-
-// One row, by ticker. 404: the Screener holds no such stock. Anything else that is not a row
-// (a refusal, a dropped connection) is "could not be checked", never a guess.
-async function fetchRow(ticker, columns) {
-  const r = await fetch(`/api/screener/row/${encodeURIComponent(ticker)}?columns=${encodeURIComponent(columns.join(','))}`)
-  if (r.status === 404) return { missing: true }
-  if (!r.ok) throw new Error(`row ${r.status}`)
-  const body = await r.json()
-  if (!body || typeof body.row !== 'object' || !body.row) throw new Error('row shape')
-  return { row: body.row, stale: body.stale === true }
-}
 
 // How many stocks on the screen rank ahead of this one, or null when that could not be asked.
 async function countAhead(spec) {

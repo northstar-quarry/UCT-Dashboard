@@ -157,6 +157,41 @@ def resolve(key: str, title: str, lines: list, post: Optional[Callable] = None) 
     return res
 
 
+#: Live breadth hidden this long in market hours is an outage, not a pod still warming its bars.
+LIVE_HIDDEN_S = 600
+LIVE_HIDDEN_KEY = "live-breadth-hidden"
+_live_hidden_since: Optional[float] = None
+
+
+def check_live(payload: dict, post: Optional[Callable] = None, now: Optional[float] = None) -> dict:
+    """One alert when the site has been holding back today's live breadth for LIVE_HIDDEN_S.
+
+    ⭐ (2026-12-23) Live breadth was hidden from the open and nobody was told: the page falls back to
+    yesterday's row, which looks normal. Called once a minute by the session sampler. Never raises."""
+    global _live_hidden_since
+    try:
+        now = time.time() if now is None else now
+        if not (payload.get("market_open") and payload.get("session_live")) or payload.get("superseded"):
+            _live_hidden_since = None
+            return {"sent": False, "reason": "no live session"}
+        if payload.get("anchored") and not payload.get("degraded"):
+            _live_hidden_since = None
+            return resolve(LIVE_HIDDEN_KEY, "Live breadth is showing again", [str(payload.get("session_date"))], post)
+        if _live_hidden_since is None:
+            _live_hidden_since = now
+        if now - _live_hidden_since < LIVE_HIDDEN_S:
+            return {"sent": False, "reason": "waiting"}
+        cov, drift = payload.get("bars_coverage"), payload.get("list_drift")
+        return send(LIVE_HIDDEN_KEY, "Live breadth is hidden: the page is showing the last finished session", [
+            f"Session {payload.get('session_date')}, compared with {payload.get('anchored_to') or 'no stored session'}",
+            f"Prices found for {cov * 100:.1f}% of the last session's stocks" if cov is not None else "No price comparison available",
+            f"Stock list {drift * 100:+.1f}% against the last session's" if drift is not None else "No list comparison available",
+        ], post, now)
+    except Exception as e:                         # noqa: BLE001
+        _log.warning("[breadth-alerts] live check failed: %s", e)
+        return {"sent": False, "reason": f"check failed: {type(e).__name__}"}
+
+
 def clear(key: str) -> None:
     """Forget a key (and its stored signature) once its condition is resolved, so a recurrence
     alerts at once."""

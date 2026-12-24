@@ -149,8 +149,10 @@ describe('E1b: the reach class reads the chart\'s history at a bounded multiple 
         const rowsB = ROWS.slice(-(maxLookback(b) + WINDOW_PREFIX_BARS))
         small = fastest(a, rowsA, 5)
         deep = fastest(b, rowsB, 5)
-        // a collection pause lands on one side: measure the suspect again, longer, before calling it
-        if (deep / Math.max(small, FLOOR_MS) > LINEAR_BOUND) {
+        // a collection pause, or a busy runner, lands on one side: measure the suspect again, longer, before calling it.
+        // Three times: a slow spell outlasts one (`aroonUp` read 9.2x in a merge queue and 4x everywhere else); real
+        // quadratic work (~23x) stays over the bound however often it is measured.
+        for (let again = 0; again < 3 && deep / Math.max(small, FLOOR_MS) > LINEAR_BOUND; again += 1) {
           small = Math.min(small, fastest(a, rowsA, 9))
           deep = Math.min(deep, fastest(b, rowsB, 9))
         }

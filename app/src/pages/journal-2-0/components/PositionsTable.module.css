@@ -72,6 +72,11 @@
 .row:hover {
   background: var(--bg-hover);
 }
+/* The row the board's chart is showing (lib/boardChart.js). */
+.row[data-on-chart] {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
+}
 
 .td {
   padding: 9px 12px;
@@ -94,6 +99,7 @@
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.5px;
+  text-transform: uppercase;
 }
 
 .badgeLong {
@@ -150,13 +156,13 @@
 }
 
 .actionBtnDanger {
-  color: var(--loss);
+  color: var(--error);
   border-color: var(--loss-border);
 }
 
 .actionBtnDanger:hover:not(:disabled) {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--error);
 }
 
 .empty {
@@ -319,6 +325,33 @@
 }
 
 .cardBtnDanger {
-  color: var(--loss, #ef4444);
+  color: var(--error, #ef4444);
   border-color: rgba(239, 68, 68, 0.35);
 }
+
+/* ── The table in a Journal board widget: it sits on the card itself (no box in the box), its header stays in view while
+   the card scrolls, and the symbol and the row's actions stay in view while it scrolls sideways. ── */
+:global([data-jboard-part]) .tableWrap { border: 0; border-radius: 0; background: transparent; }
+:global([data-jboard-part]) .th { padding: 6px 8px; background: var(--bg-surface); font-weight: 500; }
+:global([data-jboard-part]) .td { padding: 6px 8px; }
+:global([data-jboard-part]) .table tbody tr:last-child .td { border-bottom: 0; }
+:global([data-jboard-part]) .table :is(th, td):first-child { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
+:global([data-jboard-part]) .row:hover td:first-child { background: var(--bg-hover); }
+@container (min-width: 1180px) {
+  :global([data-jboard-part]) .tableWrap { overflow: visible; }
+}
+:global([data-jboard-part]) .table :is(th, td):last-child { position: sticky; right: 0; z-index: 2; background: var(--bg-surface); }
+:global([data-jboard-part]) .row:hover td:last-child { background: var(--bg-hover); }
+/* What scrolls under the pinned buttons fades out instead of being cut through a figure. */
+@container (max-width: 1179px) {
+  :global([data-jboard-part]) .table :is(th, td):last-child::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 28px; background: linear-gradient(to right, transparent, var(--bg-surface)); pointer-events: none; }
+}
+:global([data-jboard-part]) .row[data-on-chart] :is(td:first-child, td:last-child) { background: var(--bg-hover); }
+:global([data-jboard-part]) .row[data-on-chart] td:first-child { box-shadow: inset 2px 0 0 var(--ut-gold); }
+/* Which way it is held is a word, as in the trade log: a green "Long" beside a red loss said two things at once. */
+:global([data-jboard-part]) .sideBadge { padding: 0; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+:global([data-jboard-part]) .badgeShort { color: var(--text-bright); font-weight: 700; }
+:global([data-jboard-part]) .actionsCell { gap: 0; }
+:global([data-jboard-part]) .actionBtn { padding: 3px 7px; border-color: transparent; background: transparent; color: var(--text-muted); }
+:global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.08); color: var(--text-bright); }
+:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error); }
