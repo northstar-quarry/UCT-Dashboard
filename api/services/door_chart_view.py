@@ -134,8 +134,10 @@ def regular_rows(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
 
 def rows(sym: str, tf: str, cap: int) -> Optional[List[Dict[str, Any]]]:
     """The held view's bars of ``sym`` ``tf`` (newest ``cap``), or None when the view does not change the read."""
+    if tf not in NATIVE_INTRADAY:                      # D/W/M: no view changes the read, nothing more is looked at
+        return None
     view = held(sym)
-    if view is None or tf not in NATIVE_INTRADAY:
+    if view is None:
         return None
     if view == EXTENDED:
         return clock_hours(sym.strip().upper(), cap) if tf == "60" else None

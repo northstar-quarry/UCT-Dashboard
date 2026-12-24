@@ -99,6 +99,30 @@ def test_daily_is_unchanged_on_either_view():
         assert view.few_reason("AAPL", "D") is None
 
 
+@pytest.mark.parametrize("off", [False, True])
+def test_a_daily_weekly_or_monthly_read_costs_the_view_nothing(store, monkeypatch, off):
+    # the view changes no D/W/M read, on either view or switched off: its module answers None without a store read, a
+    # route format or a session lookup, and the check's read of the chart's own symbol is the one stored read, as before
+    from api.services import extended_session
+    if off:
+        monkeypatch.setenv(view.ENV, "0")
+    reads, touched = [], []
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda sym, tf, n: reads.append(tf) or [])
+    monkeypatch.setattr(view, "_formatted", lambda *a: touched.append(a) or [])
+    monkeypatch.setattr(extended_session, "applies", lambda *a: touched.append(a) or True)
+    for tf in ("D", "W", "M"):
+        for session in ("extended", "regular", None):
+            dsv.chart_of({"sym": "AAPL", "tf": tf, **({"session": session} if session else {})})
+            assert view.rows("AAPL", tf, 1500) is None and reads == [] and touched == []
+            dsv.read_history("AAPL", tf, 1500)
+            assert reads == [tf] and touched == []
+            reads.clear()
+    # (control) the spies see a read the view does change
+    dsv.chart_of({"sym": "AAPL", "tf": "5", "session": "regular"})
+    view.rows("AAPL", "5", 10)
+    assert touched == ([] if off else [("AAPL",), ("AAPL", "5", 30)])
+
+
 def test_only_the_charts_own_symbol_is_read_on_its_view():
     dsv.chart_of({"sym": "AAPL", "tf": "60"})
     assert dsv.read_history("MSFT", "60", 400) == local_bars.read_bars("MSFT", "60", 400)
