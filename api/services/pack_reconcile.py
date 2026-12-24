@@ -1308,6 +1308,123 @@ def arbitrate_n() -> Tuple[int, int]:
                                                                       ARBITRATE_CALLS_DEFAULT)
 
 
+#: (2026-12-24, THE BACKLOG) the run 1+adopt|20261224T0303Z|20261224T0517Z arbitrated 303 symbols in ~175 min, cut
+#: by the window: 12,064 symbol-days, two vendor reads each, at the arbiter's 150 reads a minute (PACK_RECONCILE_
+#: ARB_SHARE=1.0: the whole settle share) = rate-bound. The order (the largest |dv| first) put the same symbols first
+#: every night (AMOD held 37-40 of the 50 largest flags both nights; 4,746 / 5,216 tickers and 750,000 flags both
+#: nights): their flags decide nothing that changes a store (the vendor lacks a bar bars-api holds, `vendor_lacks`
+#: 46,528; an absent bar on `dry`, 47,866; a short vendor day, 2,815) so they come back the same, and the other ~4,400
+#: tickers were never read. PACK_RECONCILE_ARB_PLAN=1 (`arb_plan`, default 0: as before):
+#:   * ROUND ROBIN (`_arb_order`): a symbol arbitrated on an earlier night goes behind every one not read since, unless
+#:     one of its flags is on a session newer than that read (new information); among equals the members' recorded hot
+#:     set first (`bars_boot_warm.hot_tickers`, the leader's `.bars-hotset.json`), then the largest |dv|. The record
+#:     (`_ARBITRATED_FILE`, {sym: read instant}) is written as the arbitration goes; a symbol one of whose flags did
+#:     not fit the object (`capped`) is not recorded, so it stays at the front.
+#:   * ONE READ A CHUNK (`_vendor_days`): a symbol's flagged sessions are read from the vendor together, every
+#:     ARB_CHUNK_DAYS calendar days in one 5m read and one native 15m read (the same `_fetch_intraday_range` call as a
+#:     day's, over a wider window; an answer not read to its end (`facts["complete"]`) decides nothing), then split
+#:     into the same per-session answers: every rule below is applied per session exactly as before. `calls` counts
+#:     these reads (a chunk, two vendor calls) against PACK_RECONCILE_ARBITRATE_CALLS.
+ARB_PLAN_ENV = "PACK_RECONCILE_ARB_PLAN"
+#: (THE BACKLOG) the calendar span one vendor read covers: 45 days of a full extended session's 1-minute base bars
+#: (~31 sessions x 960) stay under one 50,000-row page
+ARB_CHUNK_DAYS = 45
+_ARBITRATED_FILE = "pack_reconcile_arbitrated.json"
+#: (THE BACKLOG) a record older than this is dropped (the symbol is as never read)
+ARBITRATED_KEEP_S = 30 * 86400.0
+#: (THE BACKLOG) the hot set's size the order reads (bars_boot_warm.persist_hotset keeps 1,000)
+ARB_HOT_N = 1000
+#: (THE BACKLOG) the record is written every this many symbols recorded, and when the arbitration returns
+ARB_RECORD_EVERY = 25
+
+
+def arb_plan() -> bool:
+    """(2026-12-24) PACK_RECONCILE_ARB_PLAN=1: the round-robin order and one vendor read per chunk of a symbol's
+    sessions (THE BACKLOG, above). Default 0: the largest |dv| first, one read per session, as before."""
+    return os.environ.get(ARB_PLAN_ENV, "0").strip() == "1"
+
+
+def _arbitrated(now: float) -> Dict[str, float]:
+    """(THE BACKLOG) {sym: the instant its arbitration last read the vendor}, records older than ARBITRATED_KEEP_S
+    dropped."""
+    got = _read_json(_ARBITRATED_FILE).get("syms") or {}
+    out = {}
+    for s, at in got.items():
+        try:
+            if float(at) > now - ARBITRATED_KEEP_S:
+                out[str(s)] = float(at)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _hot_rank() -> Dict[str, int]:
+    """(THE BACKLOG) {sym: rank} of the members' recorded hot set (hottest 0); {} when none is readable."""
+    try:
+        from api.services import bars_boot_warm
+        return {s: i for i, s in enumerate(bars_boot_warm.hot_tickers(ARB_HOT_N)[0])}
+    except Exception:  # noqa: BLE001 - no hot set: the order falls back to the largest |dv|
+        return {}
+
+
+def _arb_order(by: Dict[str, List[dict]], refused: set, last: Dict[str, float], hot: Dict[str, int]) -> List[str]:
+    """(THE BACKLOG) the symbols in the round-robin order: refused-only last (as before); then a symbol never read, or
+    with a flag on a session that closed after its last read, before one read since; the oldest read first; then the
+    hot set's rank; then the largest |dv|."""
+    def since(s: str) -> float:
+        at = last.get(s)
+        if at is None:
+            return 0.0
+        newest = max(int(f["t"]) for f in by[s])
+        return 0.0 if newest > at else at                   # a bar newer than that read: new information
+    return sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]), since(s), hot.get(s, len(hot)),
+                                     -max(abs(f["dv"]) for f in by[s]), s))
+
+
+def _chunks(ymds: List[int]) -> List[List[int]]:
+    """(THE BACKLOG) a symbol's flagged sessions (ascending) in runs of at most ARB_CHUNK_DAYS calendar days."""
+    from datetime import date
+    out: List[List[int]] = []
+    for ymd in sorted(set(ymds)):
+        d = date(ymd // 10000, ymd // 100 % 100, ymd % 100)
+        if out:
+            f = out[-1][0]
+            if (d - date(f // 10000, f // 100 % 100, f % 100)).days < ARB_CHUNK_DAYS:
+                out[-1].append(ymd)
+                continue
+        out.append([ymd])
+    return out
+
+
+def _vendor_days(sym: str, ymds: List[int]) -> Dict[int, Tuple[List[dict], List[dict], float]]:
+    """(THE BACKLOG) `_vendor_day`'s answer for every session of `ymds` (one chunk, ascending) from ONE 5m read and ONE
+    native 15m read over the chunk's span, on the arbiter's budget (`_arb_take`, once a read). Each session gets the
+    rows inside its own extended window, as `_vendor_day` keeps. Raises on a failed read or an answer not read to its
+    end."""
+    from api.services import bars_fetch
+    days = [datetime(y // 10000, y // 100 % 100, y % 100, 12, tzinfo=_ET) for y in ymds]
+    wins = [bars_fetch._session_window(d, "eth") for d in days]
+    lo, hi = wins[0][0], wins[-1][1]
+
+    def read(tf: str) -> List[dict]:
+        facts: dict = {}
+        got = bars_fetch._fetch_intraday_range(sym, tf, str(lo * 1000), str(hi * 1000 - 1), raise_errors=True,
+                                               facts=facts)
+        if not facts.get("complete"):
+            raise RuntimeError("vendor answer not read to its end")
+        return got
+    _arb_take()
+    at = time.time()
+    five = read("5")
+    if bars_fetch.derive_mode() == "on":
+        fifteen: List[dict] = []         # (BARS_DERIVE_FROM_BASE=1) no store holds a native 15m: never read
+    else:
+        _arb_take()
+        fifteen = read("15")
+    return {y: ([b for b in five if a <= int(b["t"]) < z], [b for b in fifteen if a <= int(b["t"]) < z], at)
+            for y, (a, z) in zip(ymds, wins)}
+
+
 def _session_count(c, sym: str, ymd: int) -> int:
     """bars-api's stored 5m rows of ET day `ymd`'s whole session."""
     from api.services import bars_fetch
@@ -1319,7 +1436,8 @@ def _session_count(c, sym: str, ymd: int) -> int:
 def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, write: bool = False, cap: int = 0,
               stop: Optional[Callable[[], Optional[str]]] = None,
               vendor_day: Optional[Callable[[str, int], tuple]] = None, resume: Optional[dict] = None,
-              checkpoint: Optional[Callable[[dict, set, dict, List[str]], None]] = None) -> Tuple[dict, set, dict]:
+              checkpoint: Optional[Callable[[dict, set, dict, List[str]], None]] = None,
+              vendor_days: Optional[Callable[[str, List[int]], dict]] = None) -> Tuple[dict, set, dict]:
     """(review HIGH of 7f90b6a6cc) The vendor decides. For the largest flagged symbols (`arbitrate_n`; refused-only
     symbols last), each flagged bar's session is read from the vendor once (5m and native 15m: `calls` counts these
     symbol-days, two vendor calls each; never while the settle runs: `stopped` "settle"), then per flagged bar:
@@ -1338,8 +1456,10 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     the budget, `symbols` against `arbitrate_n`, `keys` against `cap`) go on from where it stopped (`resumed`: the
     symbols it held). `checkpoint(rows, done, counts, symbols)` is called after EVERY symbol arbitrated whole (a symbol
     cut mid-way is not one), so a run killed mid-way loses at most that symbol's reads.
+    (2026-12-24, THE BACKLOG) PACK_RECONCILE_ARB_PLAN=1 (`arb_plan`): the symbols in `_arb_order`, each one's sessions
+    read a chunk at a time (`vendor_days`, default `_vendor_days`; `calls` counts chunks), and each symbol read whole
+    with nothing capped recorded in `_ARBITRATED_FILE`.
     ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
-    from api.services import spike_share
     # (2026-12-12) NOT one connection for the whole run: a snapshot merge replaces bars.db (`bump_db_epoch`), and the
     # next `bars_sqlite._conn()` on THIS thread (a `put_bars` of `_correct_bars_api`'s) closes the old one under any
     # holder. Production's 10:13Z run died so ("correcting bars-api's KAPA failed: ProgrammingError", then the whole
@@ -1370,28 +1490,70 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     by: Dict[str, List[dict]] = {}
     for f in flags:
         by.setdefault(f["sym"], []).append(f)
-    order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
-                                      -max(abs(f["dv"]) for f in by[s]), s))
+    plan = arb_plan()
+    last: Optional[Dict[str, float]] = None
+    if plan:                                            # (THE BACKLOG) round robin, one read a chunk
+        last = _arbitrated(time.time())
+        order = _arb_order(by, refused, last, _hot_rank())
+        st["arb_plan"] = 1
+        st["never_read"] = sum(1 for s in by if s not in last)
+    else:
+        order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
+                                          -max(abs(f["dv"]) for f in by[s]), s))
+    try:
+        _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_day,
+                           (vendor_days or _vendor_days) if plan else None, rows, done, finished, checkpoint, cap,
+                           write, amode, cases, last)
+    finally:
+        if last is not None:
+            _write_json(_ARBITRATED_FILE, {"syms": last})
+    return rows, done, st
+
+
+def _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_day, vendor_days, rows, done, finished,
+                       checkpoint, cap, write, amode, cases, last) -> None:
+    """`arbitrate`'s walk over its symbols, in `order` (`vendor_days` and `last` given: THE BACKLOG's chunked reads
+    and its record)."""
+    from api.services import spike_share
     for sym in order:
         if sym in skip:                                 # an earlier attempt arbitrated it: never read again
             continue
         if st["symbols"] >= n_syms:
             break
         st["symbols"] += 1
+        capped0 = st["capped"]
         days: Dict[int, List[dict]] = {}
         for f in by[sym]:
             days.setdefault(int(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y%m%d")), []).append(f)
+        got: Dict[int, Optional[tuple]] = {}            # (THE BACKLOG) this symbol's sessions read so far
+        chunks = _chunks(list(days)) if vendor_days is not None else []
         for ymd, fs in sorted(days.items()):
             why = (stop() if stop else None) or ("settle" if settle_running() else None)
-            if why or st["calls"] >= max_calls:
+            need = vendor_days is None or ymd not in got
+            if why or (need and st["calls"] >= max_calls):
                 st["cut"] = why or "calls"
-                return rows, done, st
-            st["calls"] += 1
-            try:
-                five, fifteen, at = vendor_day(sym, ymd)
-            except Exception:  # noqa: BLE001 - not arbitrated: the bar goes only with a recorded read instant
-                st["failed"] += 1
-                continue
+                return
+            if vendor_days is None:
+                st["calls"] += 1
+                try:
+                    five, fifteen, at = vendor_day(sym, ymd)
+                except Exception:  # noqa: BLE001 - not arbitrated: the bar goes only with a recorded read instant
+                    st["failed"] += 1
+                    continue
+            else:
+                if need:
+                    st["calls"] += 1
+                    chunk = next(ch for ch in chunks if ymd in ch)
+                    try:
+                        ans = vendor_days(sym, chunk)
+                    except Exception:  # noqa: BLE001 - the chunk is not arbitrated, as a failed session's read
+                        ans = {}
+                    for d in chunk:
+                        got[d] = ans.get(d)
+                if got.get(ymd) is None:
+                    st["failed"] += 1
+                    continue
+                five, fifteen, at = got[ymd]
             short5 = len({int(b["t"]) for b in five}) < _session_count(c, sym, ymd)
             vm = _vendor_series(five, fifteen)
             short15 = not set(vm["15d"]) <= set(vm["15"])
@@ -1509,9 +1671,13 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                     st["absent_failed"] += 1
                     log.warning("[pack-reconcile] inserting into bars-api's %s failed: %s", sym, type(e).__name__)
         finished.append(sym)
+        if last is not None and st["capped"] == capped0:
+            last[sym] = time.time()                     # (THE BACKLOG) read whole: behind the ones not read since
+            st["arb_recorded"] = st.get("arb_recorded", 0) + 1
+            if st["arb_recorded"] % ARB_RECORD_EVERY == 0:  # a run a deploy kills keeps most of its record
+                _write_json(_ARBITRATED_FILE, {"syms": last})
         if checkpoint:
             checkpoint(rows, done, st, finished)
-    return rows, done, st
 
 
 def _refused_flag(f: dict, refused: set) -> bool:
