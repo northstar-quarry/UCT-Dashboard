@@ -17,23 +17,37 @@ volume is never written. Left and counted, as the intraday heal leaves them: rep
 spike-repaired keys, unpriced rows, every row of a ticker whose split is pending.
 THE WRITE (`apply` only): `intraday_precision_heal.apply_series` with the table `half_tick_undo` (bars.db): compare-and-
 set per row, each row's pre- and post-image logged BEFORE its UPDATE in the same transaction, history_rev moved ONCE per
-changed series (`changed_from` = its oldest changed key: every device holding it re-reads it), served caches dropped.
-UNDO: `python -m api.services.bars_half_tick_repair undo <run>` puts back every logged row still exactly as written.
+changed series (`changed_from` = its oldest changed key: every device holding it re-reads it). A ticker that fails
+partway still drops the caches of every series it reached, and a series cut between its parts still moves its history
+(`apply_series`). THE SERVED CACHES: this process's are dropped and the disk JSON every process shares is deleted
+(`intraday_split_heal._invalidate_served_caches`); bars-api's own in-memory copy of a changed intraday payload is NOT
+reachable from this process and lives out its `bars_fetch._CACHE_TTL` (5-10 s for 1m-60m), then the next read is the
+store's. Devices re-read through history_rev, not through that cache.
+UNDO: `python -m api.services.bars_half_tick_repair undo <run>` puts back every logged row still exactly as written (a
+row written since is `kept`, reported, left in the log). A run id with no row in `half_tick_undo` is REFUSED, loudly
+(exit 2, the runs it does hold listed): it is never a quiet {restored: 0}.
 
-HOW (bars-api, quiet hours only: never 04:00-20:00 ET, never before that night's settle is recorded, never beside the
-night fill or a split run):
+HOW (bars-api, quiet hours only: never 04:00-20:00 ET, never before that night's settle is recorded, never beside a
+night pass of the SERVER: this runs in its own process, so it reads what the server's passes record on disk
+(`server_busy`): any pass's record written in the last RECENT_S (900 s) unless that record is dry / off, the night fill
+or the vendor check (when on) without the end of the settled night logged, a split run due. Re-checked each ticker.
     python -m api.services.bars_half_tick_repair dry   2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair apply 2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair undo  <run>
 Without tickers: the tickers with a 1m / 5m row in the span whose newest close in it is under --max-price (1.0), lowest
 first, at most --max-tickers (200). Vendor pages at the settle's pace (`bars_live_store._settle_take`), at most
---max-calls (2000). `dry` makes the same reads and prints the same counts and the TOP largest changes; it writes nothing.
-Run `dry` first and read it; the run id it prints is the one `apply` would log under.
+--max-calls (2000). `dry` makes the same reads and prints the same counts and the TOP largest changes (each is one
+tick, so the largest share of its price first: the lowest prices); it writes nothing. Run `dry` first and read it.
+THE RUN ID is the minute a run STARTS (ET, YYYYMMDDHHMM): `apply` prints its own in its JSON (`run`), and that is the id
+to undo. A dry's id is only the dry's: it logged nothing, and `undo` refuses it.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import logging
+import os
+import sys
 import time
 from datetime import date, datetime
 from decimal import Decimal
@@ -48,6 +62,14 @@ MAX_PRICE_DEFAULT = 1.0
 MAX_TICKERS_DEFAULT = 200
 MAX_CALLS_DEFAULT = 2000
 TOP = 20
+RECENT_S = 900.0
+#: (what it is, module, its record's file name attribute): the server's night passes that write bars.db or read the
+#: vendor beside it. Each saves its record while it works and at its end.
+_RECORDS = (("night fill", "bars_night_fill", "_STATE_FILE"), ("vendor check", "bars_vendor_check", "_FILE"),
+            ("split run", "split_auto", "_FILE"), ("precision heal", "intraday_precision_heal", "STATE_FILE"),
+            ("regrain", "bars_regrain", "STATE_FILE"), ("junk remove", "bars_junk_remove", "STATE_FILE"),
+            ("derive backfill", "bars_derive_backfill", "STATE_FILE"), ("own wicks", "bars_own_wicks", "_FILE"),
+            ("15m from 5m", "bars_15m_from_5m", "_FILE"))
 _EPS = 1e-9
 _HALF = Decimal("0.00005")
 _COUNTS = ("tickers", "series", "rows", "fields", "written", "raced", "same", "not_half_tick", "vendor_lacks", "held",
@@ -56,6 +78,72 @@ _COUNTS = ("tickers", "series", "rows", "fields", "written", "raced", "same", "n
 
 class _Spent(Exception):
     """The run's vendor calls are spent: the ticker being read is left whole."""
+
+
+class _Partial(Exception):
+    """A ticker failed AFTER some of its series were written: `got` / `changes` hold what was."""
+
+    def __init__(self, got: dict, changes: list, cause: BaseException):
+        super().__init__(f"{type(cause).__name__}: {cause}")
+        self.got, self.changes = got, changes
+
+
+def _record_mode(path: str) -> Optional[str]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(st, dict):
+        return None
+    if st.get("mode") is not None:
+        return str(st["mode"])
+    p = st.get("pass")                                    # split_auto: [pass, mode, list]
+    return str(p[1]) if isinstance(p, list) and len(p) > 1 and p[1] is not None else None
+
+
+def server_busy(now: datetime, wall: Callable[[], float] = time.time) -> Optional[str]:
+    """Why the SERVER's night passes may be at work now, read from what they record on disk (this tool runs in a process
+    of its own: their in-memory `running` flags are never this process's), or None."""
+    from api.services import bars_live_store as bls, bars_night_fill as nf, bars_vendor_check as vc, split_auto
+    d = os.environ.get("DATA_DIR", "/data")
+    for label, mod, attr in _RECORDS:
+        try:
+            name = getattr(importlib.import_module(f"api.services.{mod}"), attr)
+        except (ImportError, AttributeError):
+            continue
+        p = os.path.join(d, name)
+        try:
+            age = wall() - os.path.getmtime(p)
+        except OSError:
+            continue
+        if age < RECENT_S and _record_mode(p) not in ("dry", "off"):
+            return f"the {label} wrote its record {int(max(0, age))} s ago: it may be at work"
+    night = int(bls._settle.get("done_ymd") or 0)
+    if night and nf.mode() == "on":
+        st = nf._load(night, "on")
+        if not st["done"] and st["attempts"] < nf.MAX_ATTEMPTS:
+            return f"the night fill has not logged its end of {night}"
+    if night and vc.mode() == "on":
+        st = vc._load()
+        if [st.get("night"), st.get("mode")] != [night, "on"] or (
+                not st.get("done") and int(st.get("attempts") or 0) < vc.MAX_ATTEMPTS):
+            return f"the vendor check has not logged its end of {night}"
+    if split_auto.pending(now):
+        return "a split run is due"
+    return None
+
+
+def _busy(now: datetime) -> Optional[str]:
+    from api.services import bars_vendor_check as vc
+    if vc._must_stop(now):
+        return "not in quiet hours (04:00-20:00 ET), or the night's settle is not recorded / due"
+    return server_busy(now)
+
+
+def _share(old: tuple, new: tuple) -> float:
+    """The change's largest share of its price (one tick of a price: the lower, the larger)."""
+    return max((abs(float(n) - float(o)) / float(o) for o, n in zip(old[:4], new[:4]) if float(o) > 0), default=0.0)
 
 
 def half_tick_low(stored: float, vendor: float) -> bool:
@@ -171,25 +259,30 @@ def repair_ticker(sym: str, lo: int, hi: int, run_id: int, how: str, read: Calla
     vendor = ip.vendor_series(sym, {tf: min(r) for tf, r in stored.items()}, hi, read, take)
     if not any(vendor.get(tf) for tf in stored):
         got["empty"] = 1
-    changes, changed = [], []
+    changes, reached = [], []
     c = bars_sqlite._conn()
-    for tf, rows in stored.items():
-        held = bars_regrain._held_keys(c, sym, tf) | spike_repair.repaired_keys(sym, tf, lo, hi)
-        plan, counts = plan_series(rows, vendor.get(tf) or {}, held)
-        for k, v in counts.items():
-            got[k] = got.get(k, 0) + v
-        if not plan:
-            continue
-        got["series"] = got.get("series", 0) + 1
-        changes += [(tf, t, old, new) for t, old, new in plan]
-        if how == "apply":
-            w, r = ip.apply_series(sym, tf, run_id, plan, table=UNDO_TABLE)
-            got["written"] = got.get("written", 0) + w
-            got["raced"] = got.get("raced", 0) + r
-            if w:
-                changed.append(tf)
-    if changed:
-        ish._invalidate_served_caches(sym, changed)
+    try:
+        for tf, rows in stored.items():
+            held = bars_regrain._held_keys(c, sym, tf) | spike_repair.repaired_keys(sym, tf, lo, hi)
+            plan, counts = plan_series(rows, vendor.get(tf) or {}, held)
+            for k, v in counts.items():
+                got[k] = got.get(k, 0) + v
+            if not plan:
+                continue
+            if how == "apply":
+                reached.append(tf)                       # before the write: a write cut partway may have committed parts
+                w, r = ip.apply_series(sym, tf, run_id, plan, table=UNDO_TABLE)
+                got["written"] = got.get("written", 0) + w
+                got["raced"] = got.get("raced", 0) + r
+            got["series"] = got.get("series", 0) + 1
+            changes += [(tf, t, old, new) for t, old, new in plan]
+    except Exception as e:  # noqa: BLE001 - re-raised: the ticker failed, what it wrote before stays counted
+        if got.get("written"):
+            raise _Partial(got, changes, e) from e
+        raise
+    finally:
+        if reached:
+            ish._invalidate_served_caches(sym, reached)
     return got, changes
 
 
@@ -197,15 +290,16 @@ def run(lo_day: str, hi_day: str, how: str = "dry", symbols: Optional[List[str]]
         max_price: float = MAX_PRICE_DEFAULT, max_tickers: int = MAX_TICKERS_DEFAULT, max_calls: int = MAX_CALLS_DEFAULT,
         clock: Optional[Callable[[], datetime]] = None, read: Optional[Callable] = None) -> dict:
     """One pass over [lo_day, hi_day]. `how`: "dry" (reads and plans, writes NOTHING) | "apply"."""
-    from api.services import bars_api_roles, bars_live_store as bls, bars_regrain, bars_vendor_check as vc
+    from api.services import bars_api_roles, bars_live_store as bls, bars_regrain
     if how not in ("dry", "apply"):
         raise ValueError("how is dry or apply")
     bars_api_roles.leader_only("half-tick repair")
     clock = clock or (lambda: datetime.now(_ET))
     if bls._settle.get("done_ymd") is None:          # an operator's process: the night's settle as bars.db records it
         bls._load_settle_marker()
-    if vc._must_stop(clock()):
-        return {"refused": "not in quiet hours (04:00-20:00 ET), or the night fill / a split run is running"}
+    why = _busy(clock())
+    if why:
+        return {"refused": why}
     if read is None:
         from api.services import bars_night_fill
         read = bars_night_fill.read_proven
@@ -227,8 +321,9 @@ def run(lo_day: str, hi_day: str, how: str = "dry", symbols: Optional[List[str]]
         spent[0] += 1
     t0 = time.monotonic()
     for sym in order:
-        if vc._must_stop(clock()):
-            ended = "out of quiet hours"
+        why = _busy(clock())
+        if why:
+            ended = f"stopped: {why}"
             break
         before = spent[0]
         try:
@@ -236,6 +331,11 @@ def run(lo_day: str, hi_day: str, how: str = "dry", symbols: Optional[List[str]]
         except _Spent:
             ended = "the run's vendor calls are spent"
             break
+        except _Partial as e:                            # written in part: that part counted, the ticker failed
+            from api.services.log_redaction import redact
+            _log.warning("[half-tick] %s written in part: %s", sym, redact(str(e)))
+            got, changes = dict(e.got, failed=1), e.changes
+            failed.append(sym)
         except Exception as e:  # noqa: BLE001 - not proven (or not written): nothing of it changed
             from api.services.log_redaction import redact
             _log.info("[half-tick] %s: %s", sym, redact(f"{type(e).__name__}: {e}"))
@@ -246,17 +346,38 @@ def run(lo_day: str, hi_day: str, how: str = "dry", symbols: Optional[List[str]]
             total[k] = total.get(k, 0) + v
         for tf, t, old, new in changes:
             per_tf[tf] += 1
-            top.append({"sym": sym, "tf": tf, "ts": int(t), "old": list(old[:4]), "new": list(new[:4])})
-    top = sorted(top, key=lambda x: (x["sym"], x["tf"], x["ts"]))[:TOP]
+            top.append({"sym": sym, "tf": tf, "ts": int(t), "old": list(old[:4]), "new": list(new[:4]),
+                        "pct": round(100 * _share(old, new), 4)})
+    top = sorted(top, key=lambda x: (-x["pct"], x["sym"], x["tf"], x["ts"]))[:TOP]
     res = {"how": how, "run": run_id, "from": lo_day, "to": hi_day, "ended": ended, "tickers_asked": len(order),
            "total": total, "per_tf": per_tf, "failed": failed[:50], "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[half-tick]%s %s", "" if how == "apply" else " (dry)", json.dumps(res, sort_keys=True))
     return dict(res, top=top)
 
 
+class UnknownRun(LookupError):
+    """No row of the run is in the undo log: a wrong id (a dry's, a typo), never "nothing to put back"."""
+
+
+def runs() -> List[int]:
+    """The run ids the undo log holds, newest first."""
+    import sqlite3
+
+    from api.services import bars_sqlite as bs
+    try:
+        return [int(r[0]) for r in bs._conn().execute(f"SELECT DISTINCT night FROM {UNDO_TABLE} ORDER BY night DESC")]
+    except sqlite3.OperationalError:                     # no run ever applied here: no table
+        return []
+
+
 def undo(run_id: int) -> dict:
-    """Put back every row run `run_id` wrote on this store, each only while it is still exactly as written."""
+    """Put back every row run `run_id` wrote on this store, each only while it is still exactly as written. Raises
+    UnknownRun when the log holds no row of `run_id`."""
     from api.services import intraday_precision_heal as ip
+    known = runs()
+    if int(run_id) not in known:
+        raise UnknownRun(f"no run {int(run_id)} in {UNDO_TABLE} (the runs it holds: {known[:10] or 'none'}); "
+                         "undo takes the `run` an APPLY printed")
     return ip.undo(int(run_id), table=UNDO_TABLE, tag="half-tick")
 
 
@@ -276,7 +397,11 @@ def main(argv: Optional[List[str]] = None) -> int:  # pragma: no cover - the ope
     u.add_argument("run", type=int)
     a = p.parse_args(argv)
     if a.cmd == "undo":
-        print(json.dumps(undo(a.run)))
+        try:
+            print(json.dumps(undo(a.run)))
+        except UnknownRun as e:
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 2
         return 0
     print(json.dumps(run(a.frm, a.to, a.cmd, a.tickers or None, max_price=a.max_price, max_tickers=a.max_tickers,
                          max_calls=a.max_calls), default=str))
