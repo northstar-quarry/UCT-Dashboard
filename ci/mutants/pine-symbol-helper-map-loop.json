@@ -123,8 +123,8 @@
    "id": "C3",
    "mutant": "syminfo.ticker(symbol) keeps the exchange",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "/^\\s*(?:[A-Za-z0-9_]+:)?([A-Za-z0-9]",
-   "to": "/^\\s*((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
+   "from": "/^\\s*(?:([A-Za-z0-9_]+):)?([A-Za-z0-9]",
+   "to": "/^\\s*(?:(\\b\\B):)?((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
    "expectRed": "with and without a prefix"
   },

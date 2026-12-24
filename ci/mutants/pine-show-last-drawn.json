@@ -15,8 +15,8 @@
    "id": "SL-2",
    "mutant": "a marker row keeps every mark (the window never reaches the markers)",
    "file": "app/src/components/chart/engine/binder.js",
-   "from": "        const own = lastBarsColumn(displacedColumn(columns.get(b.key), markShift), showLastOf(b.plot))\n",
-   "to": "        const own = displacedColumn(columns.get(b.key), markShift)\n",
+   "from": "lastBarsColumn(moved(columns.get(b.key)), lastDrawn === null ? null : lastDrawn + markAhead)",
+   "to": "moved(columns.get(b.key))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
    "expectRed": "a marker row keeps its newest marks only"
   },

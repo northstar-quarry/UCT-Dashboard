@@ -78,8 +78,8 @@
    "id": "LA9",
    "mutant": "a block that declares the name again reads the outer text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      if (aliased) return !!scope && scope.lookup(node.name) !== root.lookup(node.name)",
-   "to": "      if (aliased) return false",
+   "from": "if (aliased) return here !== null && here !== root.lookup(node.name)",
+   "to": "if (aliased) return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
    "expectRed": "in a block that declares the name again"
   },

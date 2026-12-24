@@ -438,8 +438,8 @@
    "id": "NA-2",
    "mutant": "a colour choice whose other arm is na loses its type",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!(isPlainNa(left, scope) && holdsColour(value, scope))) value = left",
-   "to": "value = left",
+   "from": "if (!(isPlainNa(left, scope) && holdsColour(value, scope))) {",
+   "to": "if (true) {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
    "expectRed": "hist-check-103"
   },
