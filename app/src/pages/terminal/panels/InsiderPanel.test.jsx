@@ -63,6 +63,23 @@ describe('INS panel', () => {
     expect(stampedKey(INSIDER_URL)).toEqual(['/api/insider/feed?scope=market', 'terminal-stamped'])
   })
 
+  it('a price that was not a price per share is put right or not known, and the foot says which', async () => {
+    const at = { title: 'director', type: 'buy', date: '2026-12-22', filing_date: '2026-12-23' }
+    jsonFetcher.mockResolvedValue([
+      { ...at, symbol: 'ZTOT', name: 'Fund LP', shares: 2350766, price: 3.8, amount: 8932398, price_note: 'total_in_price' },
+      { ...at, symbol: 'ZPESO', name: 'Jane Doe', shares: 319, price: null, amount: null, price_note: 'price_unusable' },
+    ])
+    renderPanel()
+    await screen.findByTestId('terminal-insider-table')
+    expect(screen.getByTestId('terminal-insider-row-ZTOT').textContent).toContain('$8.9')
+    const peso = screen.getByTestId('terminal-insider-row-ZPESO').textContent
+    expect(peso).toContain('not known')
+    expect(peso).not.toContain('$0')
+    const foot = screen.getByTestId('terminal-insider-method').textContent
+    expect(foot).toContain('ZTOT: the filing gives the total paid')
+    expect(foot).toContain("ZPESO: the filed price is many times the stock's own price")
+  })
+
   it('sorts by a column, and says which way', async () => {
     jsonFetcher.mockResolvedValue(BUYS)
     renderPanel()
