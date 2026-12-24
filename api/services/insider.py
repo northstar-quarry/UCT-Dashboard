@@ -248,13 +248,30 @@ def _market_symbol(r: dict) -> str | None:
     return sym
 
 
+def _one_per_trade(rows: list[dict], held) -> list[dict]:
+    """One row per trade. The vendor lists a company that changed tickers once under each of them (2026-12-24: one Mallinckrodt
+    purchase as MNK, MNKKQ and MNKPF), with the same filer, day, shares and price. The ticker kept is the one this server holds
+    a price for, else the shortest."""
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault((r.get("name"), r.get("date"), r.get("filing_date"), r.get("type"), r.get("shares"), r.get("price")), []).append(r)
+    out = []
+    for same in groups.values():
+        syms = {r["symbol"] for r in same}
+        if len(syms) > 1:
+            keep = min(syms, key=lambda s: (held(s) is None, len(s), s))
+            same = [r for r in same if r["symbol"] == keep]
+        out.extend(same)
+    return out
+
+
 def _largest_first(rows: list[dict], cap: int) -> list[dict]:
     """The `cap` largest trades by dollar value, after the price of every row that could be among them is checked
     against the stock's own close (`insider_price`). A row whose price is not a dollar price per share keeps its place in
     the list, last, with no price and no value. A wrong price only ever inflates a row, so the ones checked are the top."""
     from api.services import insider_price
     close = insider_price.memo(insider_price.held_close)
-    rows = sorted(rows, key=_by_amount, reverse=True)
+    rows = sorted(_one_per_trade(rows, close), key=_by_amount, reverse=True)
     checked = [_priced(r, close(r["symbol"])) for r in rows[:cap * 3]]
     return sorted(checked, key=_by_amount, reverse=True)[:cap]
 
@@ -472,6 +489,8 @@ def build_market_trades(side: str, days: int, *, now: datetime | None = None) ->
         out = {"status": "failed", "side": side, "window_days": days, "rows": None, "built_at": built,
                "reason": "the vendor's Form 4 feed could not be read", "source": _HELD_SOURCE}
     else:
+        from api.services import insider_price
+        rows = _one_per_trade(rows, insider_price.memo(insider_price.held_close))      # so `matched` counts trades
         out = {"status": "ok", "side": side, "window_days": days, "window_from": cutoff,
                "rows": _largest_first(rows, _MARKET_CAP), "matched": len(rows), "cap": _MARKET_CAP,
                "cut": len(rows) > _MARKET_CAP, "sides": sides, "built_at": built,

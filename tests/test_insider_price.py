@@ -42,6 +42,14 @@ def test_the_market_list_ranks_by_the_value_that_holds_up(monkeypatch):
     assert [r["symbol"] for r in insider._largest_first(rows, 2)] == ["ZBIG", "ZTOT"]
 
 
+def test_a_trade_listed_under_a_companys_old_tickers_is_one_trade(monkeypatch):
+    monkeypatch.setattr(ip, "held_close", {"ZMNK": 87.0, "ZOTH": 87.0}.get)
+    rows = [_row("ZMNKKQ", 157_000, 87.5), _row("ZMNK", 157_000, 87.5), _row("ZMNKPF", 157_000, 87.5), _row("ZOTH", 100_000, 87.5)]
+    assert [r["symbol"] for r in insider._largest_first(rows, 50)] == ["ZMNK", "ZOTH"]
+    monkeypatch.setattr(ip, "held_close", lambda _s: None)
+    assert [r["symbol"] for r in insider._largest_first(rows, 50)] == ["ZMNK", "ZOTH"]
+
+
 def test_the_sec_store_keeps_the_filing_and_every_reader_gets_the_checked_total(monkeypatch):
     txn = lambda shares, price: {"date": "2026-12-22", "shares": float(shares), "price": price}  # noqa: E731
     bad = {"accession": "a", "ticker": "ZBAD", "issuer_cik": "1", "filed": "2026-12-23", "date": "2026-12-22", "owners": [],

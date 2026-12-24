@@ -1,27 +1,27 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1385,
-   "admitted": 1191,
-   "runtimeLane": 581,
-   "hostLane": 387,
-   "refused": 223,
-   "coreOnly": 74
+   "scripts": 1400,
+   "admitted": 1210,
+   "runtimeLane": 604,
+   "hostLane": 389,
+   "refused": 217,
+   "coreOnly": 76
   },
   "committed": {
    "scripts": 266,
-   "admitted": 229,
-   "runtimeLane": 93,
+   "admitted": 230,
+   "runtimeLane": 99,
    "hostLane": 66,
-   "refused": 70,
+   "refused": 65,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 86,
+   "runtimeLane": 88,
    "hostLane": 115,
-   "refused": 59,
+   "refused": 57,
    "coreOnly": 7
   },
   "builtin": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1385,
+  "capture": 1400,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -1020,8 +1020,8 @@
   },
   {
    "capture": "auto-harmonic-patterns-open-source-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -1122,6 +1122,118 @@
     "obj:line",
     "realtime-state",
     "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "average-day-range-adr-pivots-rddt-1d-2026-09-28",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "average-day-range-adr-pivots-rddt-1d-2026-11-15",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "average-day-range-adr-pivots-spy-1d-2026-10-03",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "average-day-range-adr-pivots-spy-1d-2026-11-15",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
     "ternary",
     "tuple-destructure",
     "var"
@@ -2009,7 +2121,61 @@
    ]
   },
   {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-crcl-1d-2026-12-23",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  },
+  {
    "capture": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-09-28",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-12-23",
    "lane": "host",
    "runtimeOn": "MATCH",
    "production": "DIVERGE",
@@ -4629,6 +4795,42 @@
    ]
   },
   {
+   "capture": "hist-check-257-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "reassign",
+    "ternary",
+    "typed-array"
+   ]
+  },
+  {
+   "capture": "hist-check-258-rddt-1d-2026-12-23",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "if-block",
+    "reassign",
+    "request-other"
+   ]
+  },
+  {
    "capture": "hist-check-3-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -4665,6 +4867,116 @@
     "if-block",
     "obj:label",
     "realtime-state"
+   ]
+  },
+  {
+   "capture": "hist-check-300-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-302-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "reassign",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-303-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "method-call",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-304-rddt-15-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-304-rddt-15-ext-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-304-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-305-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-306-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-single",
+    "ternary",
+    "typed-array"
+   ]
+  },
+  {
+   "capture": "hist-check-307-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
    ]
   },
   {
@@ -4731,6 +5043,18 @@
     "ternary",
     "udt",
     "var"
+   ]
+  },
+  {
+   "capture": "hist-check-350-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "realtime-state",
+    "request-other",
+    "ternary"
    ]
   },
   {
@@ -6807,7 +7131,7 @@
   },
   {
    "capture": "machine-learning-rsi-bullvision-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7718,8 +8042,8 @@
   },
   {
    "capture": "nubia-auto-midas-anchored-vwap-xdecow-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -7736,8 +8060,8 @@
   },
   {
    "capture": "nubia-auto-midas-anchored-vwap-xdecow-rddt-1d-2026-11-17",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -7754,7 +8078,7 @@
   },
   {
    "capture": "nubia-auto-midas-anchored-vwap-xdecow-spy-1d-2026-11-17",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -8490,8 +8814,8 @@
   },
   {
    "capture": "previous-n-daysweeksmonths-high-low-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -8506,8 +8830,8 @@
   },
   {
    "capture": "previous-n-daysweeksmonths-high-low-spy-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -11573,87 +11897,6 @@
    ]
   },
   {
-   "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-14",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for-in",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-17",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for-in",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "support-and-resistance-logistic-regression-flux-charts-spy-1d-2026-11-17",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for-in",
-    "generics",
-    "if-block",
-    "method-call",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "realtime-state",
-    "reassign",
-    "ternary",
-    "tuple-destructure",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
    "capture": "support-and-resistance-multi-time-frame-rddt-1d-2026-10-02",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -13151,33 +13394,6 @@
     "request-other",
     "ternary",
     "tuple-destructure",
-    "udt",
-    "var"
-   ]
-  },
-  {
-   "capture": "volume-profile-pivot-levels-chartprime-950d0b-rddt-1d-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "MATCH",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "collections:array",
-    "core",
-    "for",
-    "for-in",
-    "generics",
-    "if-block",
-    "max_bars_back",
-    "method-call",
-    "obj:collection",
-    "obj:delete",
-    "obj:getter",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "realtime-state",
-    "reassign",
-    "ternary",
     "udt",
     "var"
    ]
@@ -19342,57 +19558,155 @@
    ]
   },
   {
-   "capture": "dual-view-htf-candlestick-patterns-theultimator5-crcl-1d-2026-12-23",
+   "capture": "hist-check-351-rddt-1d-2026-12-23",
    "lane": "host",
-   "runtimeOn": "MATCH",
-   "production": "DIVERGE",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
    "caps": [
-    "collections:array",
     "core",
     "fn-multi",
     "fn-single",
-    "for",
+    "realtime-state",
+    "request-other",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-352-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-363-aapl-1d-2026-12-23",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:line",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
     "generics",
     "if-block",
-    "obj:box",
-    "obj:collection",
+    "method-call",
     "obj:delete",
     "obj:label",
     "obj:line",
     "realtime-state",
     "reassign",
-    "request-other",
     "ternary",
     "tuple-destructure",
+    "udt",
     "var",
     "while"
    ]
   },
   {
-   "capture": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-12-23",
-   "lane": "host",
-   "runtimeOn": "MATCH",
-   "production": "DIVERGE",
+   "capture": "support-and-resistance-logistic-regression-flux-charts-rddt-1d-2026-11-17",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
+    "compound-assign",
     "core",
     "fn-multi",
     "fn-single",
-    "for",
+    "for-in",
     "generics",
     "if-block",
-    "obj:box",
-    "obj:collection",
+    "method-call",
     "obj:delete",
     "obj:label",
     "obj:line",
     "realtime-state",
     "reassign",
-    "request-other",
     "ternary",
     "tuple-destructure",
+    "udt",
     "var",
     "while"
+   ]
+  },
+  {
+   "capture": "support-and-resistance-logistic-regression-flux-charts-spy-1d-2026-11-17",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "volume-profile-pivot-levels-chartprime-950d0b-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "obj:polyline",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "udt",
+    "var"
    ]
   }
  ],
@@ -19793,9 +20107,9 @@
   },
   {
    "key": "committed:multiple-mtf-moving-average-xdecow__aArjfk9ShG",
-   "lane": null,
-   "guard": "pine:builtin",
-   "declined": "runtime:request-with-state",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "compound-assign",
     "conditional-ta",
@@ -19864,7 +20178,7 @@
    "key": "committed:optimized-trend-tracker__ZhWiFvtpwE",
    "lane": null,
    "guard": "pine:function-def",
-   "declined": "runtime:request",
+   "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
     "core",
@@ -24052,9 +24366,9 @@
   },
   {
    "key": "reference:trend-range-detector-zeiierman__56816eee0d",
-   "lane": null,
-   "guard": "pine:no-output",
-   "declined": "budget:lookback",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "collections:array",
     "core",
@@ -24270,7 +24584,7 @@
    "key": "reference:ut-bot-linreg-candles-longevity-zones-sr-dashboard__26fb08b910",
    "lane": null,
    "guard": "budget:lookback",
-   "declined": "budget:lookback",
+   "declined": "lower-tf:store-unmeasured",
    "caps": [
     "collections:array",
     "conditional-ta",
@@ -24326,9 +24640,9 @@
   },
   {
    "key": "reference:volatility-regimes-gainzalgo__31d94ea2c3",
-   "lane": null,
-   "guard": "pine:block",
-   "declined": "runtime:conditional-history",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -26746,7 +27060,7 @@
   },
   {
    "key": "committed:auto-harmonic-patterns-open-source__ca6022754b",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -26816,6 +27130,32 @@
     "obj:line",
     "realtime-state",
     "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "key": "committed:average-day-range-adr-pivots__38b8c996e9",
+   "lane": "runtime",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
     "ternary",
     "tuple-destructure",
     "var"
@@ -28066,7 +28406,7 @@
   },
   {
    "key": "committed:machine-learning-rsi-bullvision__50b4566edd",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "conditional-ta",
@@ -28465,7 +28805,7 @@
   },
   {
    "key": "committed:nubia-auto-midas-anchored-vwap-xdecow__MOpN5jQbSn",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "core",
     "fn-multi",
@@ -28694,7 +29034,7 @@
   },
   {
    "key": "committed:previous-n-daysweeksmonths-high-low__78f5b05522",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "core",
     "history-expr",

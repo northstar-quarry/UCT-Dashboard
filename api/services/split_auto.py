@@ -103,6 +103,8 @@ BRACKET_DAYS = 7
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
 INTRADAY = ("1", "5", "15", "30", "60")
+#: how far, in log, a price of a bar may be outside its own day's range (`_mixed`: hours outside the session count too)
+MIXED_ROOM = 0.25
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
 _FILE = "split_auto.json"
@@ -710,9 +712,81 @@ def _steps(sym: str, tf: str, events: Sequence, since: str) -> int:
     return n
 
 
+def _mixed(sym: str, tf: str, events: Sequence, days: dict) -> list:
+    """The bars of one intraday series that are on TWO scales inside, as the vendor has them.
+
+    ⛔ WHY (2026-12-23). A 30m or 60m bar made of smaller bars while only some of those were converted opens on one scale
+    and closes on the other (BOLD 12-21 19:45: 0.4112, 12.54, 0.411, 12.54). The check judges closes, so it moved such a
+    bar whole or called it right: 1,200 bars of 49 tickers on the chart server showed a wick to a tenth of the price.
+    A bar is one when its close is in its own day's range (`days`, the proven daily) and another of its prices is not,
+    but would be on a listed split's factor; and it is replaced only by a vendor's bar of that minute with the SAME CLOSE
+    whose every price is in the range. A real spike is the vendor's too, and stays."""
+    from api.services import bars_fetch, bars_sqlite
+    wide = [f for f in {r for _d, r in events} | {math.prod(r for _d, r in events[i:]) for i in range(len(events))}
+            if abs(math.log(f)) > MIXED_ROOM * 1.5]
+    if not wide:
+        return []
+    ex = date.fromisoformat(events[-1][0])
+    lo, hi = (datetime(d.year, d.month, d.day, tzinfo=_ET).timestamp()
+              for d in (ex - timedelta(days=WINDOW_DAYS), ex + timedelta(days=1)))
+
+    def within(p: float, day: dict) -> bool:
+        return math.log(day["l"]) - MIXED_ROOM <= math.log(p) <= math.log(day["h"]) + MIXED_ROOM
+    found: dict = {}
+    for ts, *px, _v in bars_sqlite._conn().execute(
+            "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? AND l>0 AND h>l*1.25",
+            (sym.upper(), tf, int(lo), int(hi))).fetchall():
+        day = days.get(_session(ts))
+        if day and within(px[3], day):
+            off = [p for p in px[:3] if not within(p, day)]
+            if off and all(any(within(p * f, day) or within(p / f, day) for f in wide) for p in off):
+                found[int(ts)] = (_session(ts), px[3])
+    base = tf if tf in ("1", "5") else "15"
+    out, left = [], sorted({d for d, _c in found.values()})
+    while left:
+        end = (date.fromisoformat(left[0]) + timedelta(days=_SPAN[base])).isoformat()
+        some, left = [d for d in left if d < end], [d for d in left if d >= end]
+        got = _minutes(sym, base, some[0], some[-1])
+        for b in got if tf == base else bars_fetch._resample_derived(tf, got) if got else ():
+            day, close = found.get(int(b["t"]), (None, None))
+            if day and abs(float(b["c"]) / close - 1.0) <= TOL and all(within(float(b[k]), days[day]) for k in "ohl"):
+                out.append(b)
+    return out
+
+
+def _unmix(sym: str, today: date, res: dict, *, write: bool, stop=None) -> None:
+    """`_mixed` over every intraday series of a ticker whose daily is proven, after its rows were put on one scale."""
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
+    events = _events(sym, today)
+    if not events or any(x in res["refused"] for x in ("D", *_NEVER_ALONE)) or (res["refused"] and alone() != "on"):
+        return
+    days = {_iso(b["t"]): b for b in _rows_of(sym, "D") if b["l"] and b["l"] > 0}
+    for tf in (x for x in INTRADAY if x not in res["refused"]):
+        for _attempt in range(4):
+            rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
+            rows = _mixed(sym, tf, events, days)
+            if not rows:
+                break
+            if write and stop is not None and stop():
+                raise OutOfTime(sym)
+            got = {"status": "applied"} if not write else bars_sqlite.apply_split_basis(
+                sym, {tf: {"rev": rev, "adj_events": None, "rows": rows}})["by_tf"][tf]
+            if got["status"] != "applied":
+                continue                                   # a bar landed meanwhile: judged again
+            if write:
+                _logged(sym, tf, got["at_ms"], got["rows"])
+                ish._invalidate_served_caches(sym, [tf])
+            res["rows"][tf] = res["rows"].get(tf, 0) + len(rows)
+            said = f"{len(rows)} bars held two scales, now the vendor's"
+            res["facts"][tf] = f"{res['facts'][tf]}; {said}" if tf in res["facts"] else said
+            break
+
+
 def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
-    """`_check`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
+    """`_check`, then `_unmix`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
     res = _check(sym, today, write=write, room=room, stop=stop)
+    _unmix(sym, today, res, write=write, stop=stop)
     if res["refused"]:
         held = [tf for tf in ("D", "W", "M") + INTRADAY
                 if tf in res["refused"] or any(x in res["refused"] for x in _NEVER_ALONE)]

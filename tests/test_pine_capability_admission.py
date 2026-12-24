@@ -253,7 +253,8 @@ def test_the_allow_report_carries_the_admission_only_while_ON(on):
     assert rt.graded_allow_list() == ["d0853c4724651a1d3c63542a2ae767861030137cb1c75ea57a376c53a1630499",
                                       "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0",
                                       "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
-                                      "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3"]
+                                      "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3",
+                                      "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0"]
 
 
 # ═══ A1 — a non-conformant row never admits ════════════════════════════════════
@@ -1290,7 +1291,9 @@ def _draw1_host_exempt(sha: str, host: dict, rt_verdicts: dict) -> bool:
 #: only take the run half away and leave that same picture. Named, one by one: a community script is a member-served change.
 #: Engine 147 adds the dual-view candle patterns on the same terms (owner, 2026-12-23: "full authority to keep proceeding"):
 #: the run draws all of its lines, labels and boxes on the exact bar on two listings (RDDT, CRCL).
-DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances", "dual-view-htf-candlestick-patterns-theultimator5"}
+#: Engine 148 adds the average day range pivots (same words): MATCH on all four captures, two with every position on the exact bar.
+DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances", "dual-view-htf-candlestick-patterns-theultimator5",
+                               "average-day-range-adr-pivots"}
 
 
 def _draw1_run_half_exempt(sha: str, got) -> bool:
@@ -1398,7 +1401,7 @@ def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill()
 #: capability it was. Each one with a committed capture grading DIVERGE on either lane is on the committed kill list (the
 #: DRAW-1 rule), by its sha, except rs-rating-fred6724, which is served through its own sha allowlist entry and is NOT
 #: killed (SERVED_BY_OWN_SHA names any runtime-on difference of it; none at engine 92).
-REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-pivots",
+REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro",
                               "ema-ribbon-trend-filter-strixedge",
                               "htf-liquidity-dashboard-tfo", "pmax-explorer", "position-size-calc",
                               "request-realtime-alignment", "rs-seed-rsrating", "vw-other-symbol",
