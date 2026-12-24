@@ -11,7 +11,8 @@
  *   }
  *
  * Markers are time-formatted via computeBarTime so they snap to the
- * correct bar on every timeframe (intraday through monthly).
+ * correct bar on every timeframe (intraday through monthly). An entry or
+ * exit logged with a date and no time gets its marker on D/W/M only.
  *
  * Silently returns empty results for unauth'd users (SWR fails quietly
  * on 401).
@@ -21,6 +22,7 @@ import { useMemo } from 'react'
 import useJ2Positions from './useJ2Positions'
 import useJ2Trades from './useJ2Trades'
 import { computeBarTime } from '../../../components/chart/barTime'
+import { parseFillTime } from '../../../components/chart/myTradeMarkers'
 
 const COLOR_GREEN = '#22c55e'
 const COLOR_RED = '#ef4444'
@@ -28,12 +30,17 @@ const COLOR_BE = '#eab308'
 
 const EMPTY = { markers: [], priceLines: [] }
 
+// The same rule as the trade page's markers (tradePageModel.js markerTimeFor,
+// where the reason is written out): parseFillTime reads the stamp; a fill with
+// a date and no time (stored as exactly midnight UTC) is labelled from noon
+// UTC of its own date on the bars that carry a date (D/W/M) and draws nothing
+// on an intraday chart, where it used to land on the first bar of the day.
 function markerTimeFor(tf, isoDate) {
-  if (!isoDate) return null
-  const d = new Date(isoDate)
-  const sec = Math.floor(d.getTime() / 1000)
-  if (!Number.isFinite(sec)) return null
-  return computeBarTime(tf, sec)
+  const at = parseFillTime(isoDate)
+  if (!at) return null
+  if (!at.dateOnly) return computeBarTime(tf, at.unix)
+  const t = computeBarTime(tf, Date.parse(`${at.date}T12:00:00Z`) / 1000)
+  return typeof t === 'string' ? t : null
 }
 
 function compareTime(a, b) {

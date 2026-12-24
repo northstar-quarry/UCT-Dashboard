@@ -35,7 +35,7 @@ import { renderTradeCardPng } from '../../lib/tradeCardPng'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
-import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
+import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
 import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
@@ -559,7 +559,9 @@ export default function TradeDetailPage() {
   // null when the nightly job hasn't computed it yet.
   const excursion = data?.excursion || null
   const out = outcomeModel(trade, excursion)
-  const isDateOnly = !String(trade.entryDate || '').includes('T')
+  // The markers' own reading of "a date and no time" (tradePageModel). A stored stamp always carries a 'T'
+  // (midnight UTC), so the old test for a missing 'T' never showed the caption for a saved trade.
+  const isDateOnly = hasDateOnlyFill(trade)
   const chart = buildTradeMarkers(trade, tf, excursion)
   const isBroker = trade.source === 'broker'
 

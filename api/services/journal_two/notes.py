@@ -125,7 +125,7 @@ _ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 _MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # The refusal for an image over `_MAX_IMAGE_BYTES`, said by the bytes-level
 # check below AND by the upload routes' streaming cap (wave 14), which reads
-# it from here. tiptap.js's pre-check says it too (test_inline_image_precheck_parity).
+# it from here. (tiptap.js's pre-check follows the `/images` door's 25 MB cap, not this.)
 IMAGE_TOO_BIG_SENTENCE = "Image must be < 5 MB"
 _ALLOWED_FILE_MIMES = {
     "application/pdf", "text/plain", "text/csv", "text/markdown",
