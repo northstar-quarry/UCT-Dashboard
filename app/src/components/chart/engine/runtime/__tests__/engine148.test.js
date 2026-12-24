@@ -162,6 +162,9 @@ describe('the sessions either side of a bar', () => {
   it.each(['time("D", 0, 2)', 'time("D", -1, 1)', 'time("W", 0, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
     expect(why(`plot(${x})`)).toMatch(/as far as it was read|for a day|^pine:function/)
   })
+  it('a bar ahead with a day back says so', () => {
+    expect(why('plot(time("D", -1, 1))')).toContain('from this bar or one before it')
+  })
   it('nor on a chart that is not daily', () => {
     expect(why('plot(time("D", 0, 1))', { bars: toProductBars(capture('304-rddt-15')), tf: '15' })).toContain('on a daily chart')
   })
