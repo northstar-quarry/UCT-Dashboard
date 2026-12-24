@@ -9028,20 +9028,20 @@ vw-forin-call-slice-arg-spy-1d-2026-12-18    AMEX:SPY 1D      2      MATCH      
     A00_bar_index_CONTROL                    MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
     F04_sum_over_call_with_method_chain      MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-forin-collections-2-rddt-1d-2026-10-02    NYSE:RDDT 1D     12     INCONCLUSIVE      13 of 13 items could not be compared
-    G01_forin_passes_body_removes            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:failed)
-    G02_forin_passes_body_pops               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:failed)
-    G03_forin_passes_body_unshifts           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:failed)
-    G04_forin_passes_body_inserts            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:failed)
-    G05_forin_passes_body_clears             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:failed)
-    G06_forin_passes_body_reassigns          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (runtime:failed)
-    G07_forin_passes_helper_shifts           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (runtime:failed)
-    S01_sized_with_na_size                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (runtime:failed)
-    S02_nonvar_sized_labels_held             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (runtime:failed)
-    S03_nonvar_list_size_after_push          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (runtime:failed)
-    S04_nonvar_list_lines_on_chart           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (runtime:failed)
-    C00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out12 (runtime:failed)
-    objects                                  INCONCLUSIVE  our object lane did not run: the run drew nothing (runtime:failed: this script stopped on bar 636 of 636 when drawn bar by bar (`label.all` is read, and which drawings that list holds here is not known: TradingView's collector deletes the oldest labels past 105; one it reaches here is held in an array or a user type, and no capture shows whether such an object is spared), so nothing is drawn rather than part of it.)
+vw-forin-collections-2-rddt-1d-2026-10-02    NYSE:RDDT 1D     12     INCONCLUSIVE      1 of 13 items could not be compared
+    G01_forin_passes_body_removes            MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G02_forin_passes_body_pops               MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G03_forin_passes_body_unshifts           MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G04_forin_passes_body_inserts            MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G05_forin_passes_body_clears             MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G06_forin_passes_body_reassigns          MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    G07_forin_passes_helper_shifts           MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    S01_sized_with_na_size                   MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    S02_nonvar_sized_labels_held             MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    S03_nonvar_list_size_after_push          MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    S04_nonvar_list_lines_on_chart           MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    C00_bar_index_CONTROL                    MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    objects                                  INCONCLUSIVE  our labels are withheld by name (objects:collector-held: No label is shown on this chart: TradingView removes the oldest ones once the script holds more than its limit, and which ones it spares when the script keeps them in an array, a map, a matrix or a field of its own type has not been measured yet, so none are drawn rather than a guess.); every other object family's counts and texts agree
 vw-forin-collections-rddt-1d-2026-10-01      NYSE:RDDT 1D     14     MATCH             all 15 items agree
     F01_forin_passes_5                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
     F02_forin_passes_empty                   MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
