@@ -431,3 +431,12 @@ def test_a_week_starting_inside_the_window_is_judged_though_it_ends_after_it(env
     got = ph.orphans(20261022, 20261202)
     assert {tf: [k for k, _r, _p in v] for tf, v in got["XLP"].items()} == {"M": [20261201], "W": [20261204]}
     assert ph.orphans(20261022, 20261127) == {}                       # both start after the newest session
+    assert ph.orphans(20261022, 20261202, go=lambda: False) == {}       # out of quiet time: nothing judged
+
+
+def test_the_lone_sweep_is_handed_the_days_quiet_condition(env):
+    sq, v = env
+    seen, quiet = {}, (lambda: True)
+    ph.run(TODAY, "dry", grouped=v["grouped_fn"], vendor=v["vendor_fn"], go=quiet,
+           lone=lambda lo, hi, **k: seen.update(k) or {})
+    assert seen["go"] is quiet and seen["rebuilt"] is not None

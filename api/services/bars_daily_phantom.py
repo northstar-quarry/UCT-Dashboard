@@ -261,8 +261,8 @@ def _period_end(tf: str, key: int) -> int:
 
 
 def orphans(lo: int, hi: int, *, gone: Optional[Dict[str, Sequence[int]]] = None,
-            ask: Callable[[str], bool] = askable, rebuilt: Callable[[str], object] = lambda s: False
-            ) -> Dict[str, Dict[str, list]]:
+            ask: Callable[[str], bool] = askable, rebuilt: Callable[[str], object] = lambda s: False,
+            go: Callable[[], bool] = lambda: True) -> Dict[str, Dict[str, list]]:
     """{ticker: {tf: [(key, stored row, None)]}}: the FLAT W / M rows (no volume, one price) of periods starting inside
     [lo, hi] (the window's sessions: a period starting after its newest settled session is never judged) with NO D row
     anywhere in the period (the rows of `gone`, the ones this pass removes, counted as gone), of a ticker that has D
@@ -272,10 +272,18 @@ def orphans(lo: int, hi: int, *, gone: Optional[Dict[str, Sequence[int]]] = None
     c = bs._conn()
     gone = {s.upper(): set(v) for s, v in (gone or {}).items()}
     out: Dict[str, Dict[str, list]] = {}
-    for sym, tf, k, o, h, l, cl, v in c.execute(
-            "SELECT ticker, tf, ts, o, h, l, c, v FROM ohlcv WHERE tf IN ('W', 'M') AND ts>=? AND ts<=? "
-            "AND (v IS NULL OR v=0) AND o=h AND h=l AND l=c ORDER BY ticker, tf, ts", (int(lo), _ymd(_day(hi) + timedelta(days=6)))
-    ).fetchall():
+    top = _ymd(_day(hi) + timedelta(days=6))
+    found = []
+    # ⛔ per ticker, by primary-key seeks (`iter_tickers`): one `tf IN ('W', 'M')` scan read the whole ~20 GB store on
+    # bars-api (2026-12-24, the dry replay did not finish in 5 minutes)
+    for n, sym in enumerate(bs.iter_tickers(c)):
+        if n % 500 == 0 and not go():
+            break
+        for tf in ("W", "M"):
+            found += [(sym, tf, *r) for r in c.execute(
+                "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=? "
+                "AND (v IS NULL OR v=0) AND o=h AND h=l AND l=c", (sym, tf, int(lo), top)).fetchall()]
+    for sym, tf, k, o, h, l, cl, v in found:
         start, end = bf._wm_period_start(tf, int(k)), _period_end(tf, int(k))
         if start < int(lo) or start > int(hi) or not ask(str(sym)):
             continue
@@ -536,7 +544,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
     if n["ended"] == "done" and go():
         try:
             pending = {} if how in ("on", "flat") else {s: [int(x.replace("-", "")) for x in v] for s, v in listed.items()}
-            found = lone(min(sessions), max(sessions), gone=pending, ask=ask, rebuilt=busy)
+            found = lone(min(sessions), max(sessions), gone=pending, ask=ask, rebuilt=busy, go=go)
             for sym, p in sorted(found.items()):
                 if not go():
                     n["ended"] = "out of time"
