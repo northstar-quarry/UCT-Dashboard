@@ -126,7 +126,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
         aria-expanded={menuOpen}
         title="Log a trade"
       >
-        <UIcon name="plus" size={15} aria-hidden="true" />
+        <UIcon name="plus" size={15} gold={!buttonClass} aria-hidden="true" />
         <span>Log Trade</span>
       </button>
 
@@ -144,7 +144,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
               className={styles.menuItem}
               onClick={openPosition}
             >
-              <UIcon name="equity" size={14} aria-hidden="true" />
+              <UIcon name="equity" size={14} gold={!buttonClass} aria-hidden="true" />
               Log open position
             </button>
             <button
@@ -153,7 +153,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
               className={styles.menuItem}
               onClick={openTrade}
             >
-              <UIcon name="journal" size={14} aria-hidden="true" />
+              <UIcon name="journal" size={14} gold={!buttonClass} aria-hidden="true" />
               Log closed trade
             </button>
           </div>

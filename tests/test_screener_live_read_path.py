@@ -464,7 +464,7 @@ def test_the_CONTROL_the_armed_run_scan_DOES_execute_the_join(served, monkeypatc
     # read that keeps that answer between rebuilds is the same kind of fact.
     executed = [s for c in seen for s in c.sql
                 if s.lstrip().upper().startswith("SELECT")
-                and "sqlite_master" not in s
+                and "sqlite_master" not in s and "pragma_table_info" not in s  # the catalog
                 and not s.startswith('SELECT MAX(CAST("bars_asof"')
                 and not s.startswith('SELECT COUNT(*), MAX(rowid), MAX(built_at)')]
     assert len(executed) == 2

@@ -211,6 +211,8 @@ export function releaseNote(currentness) {
   return null
 }
 
+export const STANDIN_NOTE = "The St. Louis Fed's copy: the agency's own feed is behind"
+
 const NOT_HELD_WORDS = {
   not_found: 'Not among the economic series this server publishes.',
   no_data: 'No reading published here yet.',
@@ -229,6 +231,7 @@ function readSeries(raw) {
     state: ['ok', 'no_data', 'not_found'].includes(raw.state) ? raw.state : 'not_found',
     meta: isObj(raw.meta) ? raw.meta : null,
     points: raw.points,
+    standin: isObj(raw.standin) && Array.isArray(raw.standin.points) ? raw.standin : null,
     currentness: isObj(raw.currentness) ? raw.currentness : null,
     retrievedAt: Number.isInteger(raw.retrieved_at) ? raw.retrieved_at : null,
   }
@@ -242,16 +245,19 @@ export function boardRow(spec, series, { today, columns = COLS, alt = null } = {
   }
   if (!series || series.state === 'not_found') return { ...base, state: 'not_found', words: NOT_HELD_WORDS.not_found }
   const meta = series.meta || {}
-  const pts = pointsOf(series.points, columns)
+  // the agency's own series is behind and the server sent the St. Louis Fed's copy of the same number: that is read, and said
+  const other = series.standin ? pointsOf(series.standin.points, columns) : []
+  const pts = other.length ? other : pointsOf(series.points, columns)
   const common = {
     ...base,
     meta,
     measure: measureOf(meta),
     derived: isObj(meta.derivation),
-    sourceLine: isObj(meta.source) ? str(meta.source.line) : null,
+    sourceLine: other.length ? str(series.standin.source) : isObj(meta.source) ? str(meta.source.line) : null,
+    standinNotice: other.length ? str(series.standin.notice) : null,
     frequency: frequencyOf(meta),
     next: nextReleaseOf(series.currentness, today),
-    note: releaseNote(series.currentness),
+    note: other.length ? STANDIN_NOTE : releaseNote(series.currentness),
     retrievedAt: series.retrievedAt,
   }
   if (series.state === 'no_data' || !pts.length) return { ...common, state: 'no_data', words: NOT_HELD_WORDS.no_data }
@@ -342,6 +348,9 @@ export function creditLines(rows, attributions, { today = null, publisher = ECON
     if (r.alt) add(r.alt.meta || {}, null)
   }
   const year = isDay(today) ? today.slice(0, 4) : ''
+  // FRED's own notice, shown with every FRED value (econ/licensing.py FRED_NOTICE)
+  const fred = rows.map((r) => r.standinNotice).find(Boolean)
+  const extra = fred ? [{ key: 'fred', text: fred }] : []
   return [...by.values()].map((c) => {
     const n = isObj(atts[c.key]) ? atts[c.key] : {}
     const agency = str(n.agency) || c.agency || c.derivedFrom || c.key
@@ -353,7 +362,7 @@ export function creditLines(rows, attributions, { today = null, publisher = ECON
         .replaceAll('{publisher}', publisher).replaceAll('{year}', year)
       : `Source: ${agency}.`
     return { key: c.key, agency, text, derived: c.derived }
-  })
+  }).concat(extra)
 }
 
 /**

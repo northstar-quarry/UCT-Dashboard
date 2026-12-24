@@ -114,18 +114,33 @@ export const ratingRows = (r) => [
  *  the vendor still prints them (RY: a 49.6% gross margin), so these get the measures they are judged by. */
 export const isFinancial = (r) => /^(Banks|Capital Markets|Credit Services|Insurance|Mortgage Finance)/.test(r?.industry || '')
 
-export const valueRows = (r) => (isFinancial(r) ? [
-  ['Price to expected earnings (forward P/E)', x1(num(r.pe_fwd))], ['Price to book value', x1(num(r.pb))], ['Return on equity', p1(num(r.roe))],
+/** A price is no multiple of a loss: CRWV read "-32.3" (production 2026-12-24). */
+const forwardPe = (r) => (num(r.pe_fwd) <= 0 && has(r.pe_fwd) ? 'none, a loss is expected' : x1(num(r.pe_fwd)))
+
+const FPE = 'Price to expected earnings (forward P/E)'
+const two = (v) => (has(v) ? v.toFixed(2) : 'n/a')
+
+/** A property trust pays out nearly all it earns and its earnings carry the depreciation of its buildings: `O PAGE` led with a 38 P/E and
+ *  never gave the yield (production 2026-12-24). A mortgage trust owns loans, so it is read on book value. */
+const trustRows = (r) => [
+  ['Dividend yield', p1(num(r.dividend_yield))], ['Price to book value', x1(num(r.pb))],
+  ...(/Mortgage/.test(r.industry) ? [['Return on equity', p1(num(r.roe))]] : [['Price to sales', x1(num(r.ps))], ['Net margin', p1(num(r.net_margin))], ['Free cash flow yield', p1(num(r.fcf_yield))]]),
+  ['Debt to equity', two(r.debt_to_equity)], [FPE, forwardPe(r)],
+]
+
+export const valueRows = (r) => (/^REIT/.test(r?.industry || '') ? trustRows(r) : isFinancial(r) ? [
+  [FPE, forwardPe(r)], ['Price to book value', x1(num(r.pb))], ['Return on equity', p1(num(r.roe))],
   ['Return on assets', p1(num(r.roa))], ['Dividend yield', p1(num(r.dividend_yield))],
 ] : [
-  ['Price to expected earnings (forward P/E)', x1(num(r.pe_fwd))], ['Price to sales', x1(num(r.ps))], ['Gross margin', p1(num(r.gross_margin))], ['Net margin', p1(num(r.net_margin))],
-  ['Return on invested capital', p1(num(r.roic))], ['Free cash flow yield', p1(num(r.fcf_yield))], ['Debt to equity', has(r.debt_to_equity) ? r.debt_to_equity.toFixed(2) : 'n/a'],
+  [FPE, forwardPe(r)], ['Price to sales', x1(num(r.ps))], ['Gross margin', p1(num(r.gross_margin))], ['Net margin', p1(num(r.net_margin))],
+  ['Return on invested capital', p1(num(r.roic))], ['Free cash flow yield', p1(num(r.fcf_yield))], ['Debt to equity', two(r.debt_to_equity)],
+  ...(num(r.dividend_yield) > 0 ? [['Dividend yield', p1(r.dividend_yield)]] : []),
 ])
 
 export function marketRows(r) {
   const up = num(r.pt_upside_pct)
   const rows = [
-    ['Analysts say', [r.analyst_consensus, has(r.pt_target) ? `target $${r.pt_target.toFixed(r.pt_target >= 100 ? 0 : 2)}${up === null ? '' : ` (${up >= 0 ? '+' : '-'}${n0(up)}%)`}` : null].filter(Boolean).join(', ') || 'n/a'],
+    ['Analysts say', [r.analyst_consensus, has(r.pt_target) ? `average target $${r.pt_target.toFixed(r.pt_target >= 100 ? 0 : 2)}${up === null ? '' : ` (${up >= 0 ? '+' : '-'}${n0(up)}%)`}` : null].filter(Boolean).join(', ') || 'n/a'],
     ['Owned by funds', p1(num(r.inst_pct))], ['Owned by insiders', p1(num(r.insider_own_pct))],
     ['Sold short', has(r.short_float_pct) ? `${p1(r.short_float_pct)}${has(r.short_ratio) ? `, ${x1(r.short_ratio)} days to cover` : ''}` : 'n/a'],
     ['Options price rank (IV rank)', has(r.iv_rank) ? `${Math.round(r.iv_rank)} of 100` : 'n/a'], ['Net options money, 5 days', money(num(r.opt_net_premium_5d))],

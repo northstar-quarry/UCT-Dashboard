@@ -200,7 +200,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong data-private>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private data-tone={preview.pnlD > 0 ? 'up' : preview.pnlD < 0 ? 'down' : undefined}>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{rMultiple(preview.r)}</strong></span>
             </div>
           )}

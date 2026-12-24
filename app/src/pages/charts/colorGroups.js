@@ -30,6 +30,9 @@ export const GROUP_HEX = Object.freeze({
   N: '#6b7280',
 })
 
+/** What the colours are called in words (UCT Agent, on /charts and on the Screener's boards). */
+export const GROUP_NAME = Object.freeze({ A: 'gold', B: 'blue', C: 'green', D: 'purple', E: 'red', F: 'teal', G: 'orange', H: 'pink', N: 'not linked' })
+
 export function isExtraGroup(c) {
   return EXTRA_GROUPS.includes(c)
 }

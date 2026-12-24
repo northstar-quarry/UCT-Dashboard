@@ -101,7 +101,7 @@ describe('M-16 -- before and after says the fills in text', () => {
     }))
     render(<Wrap><TradeBeforeAfter tradeId="t1" /></Wrap>)
     const fills = await screen.findByTestId('before-after-fills')
-    expect(fills).toHaveTextContent('Fills drawn: long entry at 100 on 2026-09-30, exit at 110 on 2026-10-02.')
+    expect(fills).toHaveTextContent('Fills drawn: long entry at 100 on Sep 30, exit at 110 on Oct 2.')
     const card = screen.getByTestId('trade-before-after')
     expect(card).toHaveAccessibleName('Before and after')
     expect(card.getAttribute('aria-labelledby')).not.toBe('before-after-title')

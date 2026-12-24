@@ -2114,6 +2114,7 @@ import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceW
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
+import { momentOfBars } from './chart/chartMoment'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
@@ -10755,6 +10756,10 @@ function StockChartBody({
   const filteredBarsRef = useRef(null)
   filteredBarsRef.current = filteredBars
 
+  // ⭐ (2026-12-23) THE MOMENT THIS CHART IS COMPUTED (Pine's `timenow`): one per bars array, so it moves with new data and with
+  // a tick and never with a repaint (`chart/chartMoment.js`). Null on a past view: a replay, a fixed range, bars handed in.
+  const chartMoment = momentOfBars(filteredBars, !!(replayCutoff || exactDateRange || barsOverride))
+
   // ── Custom header stats (owner 11-16) ──────────────────────────────────────────────────────────────────────────
   // The host's info row asks for "EMA 21 / RSI 14 / my formula" on the newest bar. Answered here because this is where
   // the chart's bars and the installed registry live: `computeCustomStats` runs `computeFor` over `filteredBars` (the
@@ -10770,6 +10775,7 @@ function StockChartBody({
       try {
         res = computeCustomStats(entries, __heavy.filteredBars || [], {
           sym, symbol: symbolMeta, tf: resolvedTf, newestBarIsForming: __heavy.data?.newest_bar_is_forming ?? null,
+          newestBarUnconfirmed: __heavy.data?.newest_bar_unconfirmed === true, momentMs: chartMoment,
         }, engineRegistry)
       } catch { res = {} }
     }
@@ -10778,7 +10784,7 @@ function StockChartBody({
     _hcsSigRef.current = sig
     onHeaderCustomStats(res)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is read only for its newest-bar tri-state
-  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, userDefsGeneration])
+  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, userDefsGeneration])
   // What the chart shows (any timeframe, with bars): a press from D / W / M onto an empty intraday key holds it
   if (Array.isArray(filteredBars) && filteredBars.length) _shownTfRef.current = { sym, tf: resolvedTf }
   // What THIS timeframe shows, for the next timeframe switch to complete its right edge from.
@@ -10994,11 +11000,11 @@ function StockChartBody({
     cut: !!(replayCutoff || exactDateRange || barsOverride || overnightOn),
   })), [_tvStartOn, filteredBars, resolvedTf, showExtended, sym, symbolMeta, ipoInfo?.list_date, ipoInfo?.first_trade_date, replayCutoff, exactDateRange, barsOverride, overnightOn])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
   // ⭐ 2026-11-19 -- THE CHART AS THE ENGINE SEES IT, for a check made BESIDE the chart
-  // (`chart/builder/runsHere.js`): the bars the binder computes on and the seven facts of the compute
-  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, the
+  // (`chart/builder/runsHere.js`): the bars the binder computes on and the nine facts of the compute
+  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `newestBarUnconfirmed`, `momentMs`, `historyFromListing`, the
   // listing fact where it is not served, `listingStart`, and the first bar TradingView uses, `tvRunStart`).
   // A script judged on anything else would be judged on a chart the member is not looking at.
-  // `engineChart.test.js` holds these seven to the binder's own, expression for expression.
+  // `engineChart.test.js` holds these nine to the binder's own, expression for expression.
   const engineChart = useMemo(() => ({
     bars: __heavy.filteredBars,
     ctx: {
@@ -11006,6 +11012,8 @@ function StockChartBody({
       symbol: symbolMeta,
       tf: resolvedTf,
       newestBarIsForming: __heavy.data?.newest_bar_is_forming ?? null,
+      newestBarUnconfirmed: __heavy.data?.newest_bar_unconfirmed === true,
+      momentMs: chartMoment,
       historyFromListing,
       ...(listingUnserved ? { listingStart: true } : {}),
       ...(tvRunStart ? { tvRunStart } : {}),
@@ -11014,7 +11022,7 @@ function StockChartBody({
     // beside the chart that must compute nothing (`chart/builder/authoring/emptyOnChart.js`). A getter over the
     // ref: this object's identity and its dependency list are what they were. Read-only, `[]` with no binder.
     bindings: drawnBindingsReader(engineRef),
-  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // ═══ A METADATA ANSWER LANDING BETWEEN RENDERS (metadata islands, 2026-11-20) ═══════════════════════════════
   // `ChartMetaFeed` publishes; this body is NOT re-rendered. What the answer changes on screen is redrawn here,
@@ -15400,6 +15408,12 @@ function StockChartBody({
         // ⭐ It rides WITH the payload it describes, so a cached or delta response
         // carries the state of ITS OWN newest bar rather than of the wall clock.
         newestBarIsForming: __heavy.committed.data?.newest_bar_is_forming ?? null,
+        // A closed D / W / M bar TradingView has not confirmed yet (about 16:00 to 20:00 ET). Read by the bar-state
+        // columns only; everything that asks whether the bar is forming keeps reading the line above.
+        newestBarUnconfirmed: __heavy.committed.data?.newest_bar_unconfirmed === true,
+        // The moment these bars are computed, Pine's `timenow` (see `chartMoment` above): the binder hands it to the scripts
+        // that read it and to no other.
+        momentMs: chartMoment,
         // ⭐ C12w — the listing statement (see `historyFromListing` above). The
         // engine also asks the DOCUMENT (`historyFromListingFor`), so a script from
         // another translator keeps its bounded window whatever this says.
@@ -16611,7 +16625,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran

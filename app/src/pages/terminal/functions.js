@@ -335,13 +335,13 @@ export const FUNCTIONS = [
     market: { panel: 'Movers', args: [{ kind: 'moversLens', prop: 'lens' }] } },
 
   // ── theme contribution (feature-gaps-2026-10-06 #4, Bloomberg `IMOV`): which names are driving a
-  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index or ETF
-  // is refused in the panel (no index weights are held). The ticker variant opens the theme(s)
+  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index fund or
+  // ETF (`SPY IMOV`) is broken down by its holdings, each by its weight (panels/ImovFund.jsx). The ticker variant opens the theme(s)
   // holding that name; a row CLICK loads that name into the linked group (panels/ImovPanel.jsx).
   // A theme can be NAMED (`IMOV semiconductors`, `IMOV AI / GPU Chips`): every word the window does
   // not take is the theme query (a REST spec, args.js `themeName`), resolved in the panel. `THEME`
   // (args.js THEME_MARKER) is what the panel writes back for a hand-picked theme.
-  { code: 'IMOV', label: 'Theme movers (which names drive a UCT theme)', group: 'Market',
+  { code: 'IMOV', label: 'What is moving a theme or fund', group: 'Market',
     ticker: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] },
     market: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] } },
 
@@ -742,7 +742,7 @@ export const FUNCTIONS = [
   // follows and the stocks members opened EEH on; not the whole market), how many had the consensus for their next
   // fiscal quarter raised, cut or held over 7 or 30 days, by sector, with net breadth and the largest raises and cuts
   // (GET /api/research/estimate-history, the market read of EEH's own snapshot store, behind EEH's switch).
-  // `EEHSC 7D REVENUE`. Not a GRPS view: another population (at most 600 tracked stocks, not the universe) behind another
+  // `EEHSC 7D REVENUE`. Not a GRPS view: another population (at most 1,500 tracked stocks, not the universe) behind another
   // switch. EEH for one stock, EEHSC for every sector. Not in the site's universe, and no word members type is within
   // the command line's close-spelling reach of it (a four-letter EEHS came up before PEER for "peers").
   { code: 'EEHSC', label: 'Estimate revisions by sector', group: 'Market',
@@ -1086,7 +1086,7 @@ const FUNCTION_WORDS = {
   CORR: { example: 'NVDA CORR AMD AVGO', keywords: ['correlation'] },
   MOST: { example: 'MOST UP', keywords: ['movers', 'gainers', 'losers', 'unusual volume', 'top gainers', 'gappers',
     'premarket gappers', 'pre-market gappers', 'why is it gapping'] },
-  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers'] },
+  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers', 'index movers', 'what moved spy', 'fund movers'] },
   ALRT: { example: 'NVDA ALRT 950', keywords: ['alert', 'alerts', 'price alert'] },
   BRKO: { keywords: ['breakout', 'breakouts', 'pivot', 'tight', 'setups', 'near pivot'] },
   PLAN: { example: 'NVDA PLAN 203 195', keywords: ['plan', 'trade plan', 'buy point', 'stop', 'entry'] },
@@ -1218,7 +1218,7 @@ const FUNCTION_WORDS = {
   // 'revisions' and 'estimate revisions' stay with EEH (one stock's history), 'breadth' with BRD.
   EEHSC: { example: 'EEHSC', keywords: ['revision breadth', 'estimate revisions by sector', 'revisions by sector', 'sector revisions',
     'earnings revisions by sector', 'estimate breadth'],
-    note: 'Among the stocks UCT tracks (the S&P 500 list and stocks members looked at), not the whole market. A change of more than 0.5% either way is a raise or a cut. One stock: NVDA EEH.' },
+    note: 'Among the stocks UCT tracks (the S&P 500, the most-traded companies and stocks members looked at), not the whole market. A change of more than 0.5% either way is a raise or a cut. One stock: NVDA EEH.' },
   // A word another panel owns keeps finding it: 'records' (in LEAD's title), 'contract' and 'contracts' (ACCUM), 'spend'
   // (ECON), 'fed' and 'federal' (FED). So no keyword here holds 'records', 'contract' or 'spend'; the label carries
   // "public records" for a one-word search on 'public'.

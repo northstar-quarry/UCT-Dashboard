@@ -1,0 +1,37 @@
+//@version=6
+indicator("Hist Check 303", overlay = true, max_lines_count = 500)
+// a line made by one side of a choice inside a function
+bool up = close > open
+last(bool c) =>
+    c ? line.new(bar_index, low, bar_index + 1, high) : line(na)
+inner(bool c) =>
+    if bar_index > 5
+        c ? line.new(bar_index, low, bar_index + 1, high) : line(na)
+named(bool c) =>
+    z = c ? line.new(bar_index, low, bar_index + 1, high) : line(na)
+    z
+both(bool c) =>
+    if bar_index > 5
+        c ? line.new(bar_index, low, bar_index + 1, high) : line.new(bar_index, high, bar_index + 1, low)
+n0 = array.size(line.all)
+l1 = last(up)
+n1 = array.size(line.all)
+l2 = inner(up)
+n2 = array.size(line.all)
+l3 = named(up)
+n3 = array.size(line.all)
+l4 = both(up)
+n4 = array.size(line.all)
+plot(n1 - n0, "a1 lines made, last line of the body", display = display.data_window)
+plot(n2 - n1, "a2 lines made, last line of an if", display = display.data_window)
+plot(n3 - n2, "a3 lines made, by way of a name", display = display.data_window)
+plot(n4 - n3, "a4 lines made, a line on either side", display = display.data_window)
+plot(na(l1) ? 0 : 1, "a5 a line came back from a1", display = display.data_window)
+plot(na(l2) ? 0 : 1, "a6 a line came back from a2", display = display.data_window)
+plot(na(l3) ? 0 : 1, "a7 a line came back from a3", display = display.data_window)
+plot(l4.get_y1(), "a8 the first price of the line from a4", display = display.data_window)
+plot(up ? 1 : 0, "a9 the choice", display = display.data_window)
+line.delete(l1)
+line.delete(l2)
+line.delete(l3)
+line.delete(l4)

@@ -1026,6 +1026,22 @@ def _carried(now: float) -> Optional[dict]:
 _last_good: dict = {}
 
 
+def _loses_todays_close(p: dict, now: float) -> bool:
+    """Would `p` replace a saved payload that holds today's close with one that has no row for today?
+
+    Measured 2026-12-23 21:56 ET: in the evening the vendor empties the day in its snapshot (volume 0 on all 13,211
+    names), so a recompute after a restart finds nobody traded, leaves today out and still says ok. It was saved over
+    the close, and 81 US / NYSE / Nasdaq charts ended at yesterday until bars.db held the session (alerted at 21:30 ET
+    on most evenings since 12-07). A recompute that has today's row, live or completed, replaces it as always."""
+    from api.services import breadth_live as bl
+    now_et = bl._now_et()
+    today = now_et.date().isoformat()
+    if any(r.get("date") == today for u in p["universes"].values() for r in (u or {}).get("rows") or []):
+        return False
+    c = _carried(now)
+    return c is not None and _holds_todays_close(c, now_et)
+
+
 def refresh(force: bool = False) -> dict:
     with _lock:
         try:
@@ -1034,7 +1050,7 @@ def refresh(force: bool = False) -> dict:
             _log.warning("[breadth_live_universes] compute failed: %s", e)
             p = {"ok": False, "reason": f"compute failed: {e}"}
         now = time.time()
-        if _good(p):
+        if _good(p) and not _loses_todays_close(p, now):
             _last_good["rec"] = {"saved_at": now, "payload": p}
             _save_last_good(p)
             _record_intraday(p)
@@ -1042,7 +1058,7 @@ def refresh(force: bool = False) -> dict:
         else:
             c = _carried(now)
             if c is not None:
-                c["carried_reason"] = p.get("reason")
+                c["carried_reason"] = p.get("reason") or "today's row is gone from the recompute"
                 p = c
         _payload.update(value=p, at=now)
         return p

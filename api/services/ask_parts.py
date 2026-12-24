@@ -27,7 +27,7 @@ import os
 import re
 from typing import Any, List
 
-from api.services import ask_part_evidence, output_budget
+from api.services import ask_part_evidence, door_false_findings, output_budget
 
 PARTS_ENV = "DOOR_PARTS_CHECKLIST"
 #: fewer parts than this is one thing asked, with no list to keep
@@ -125,6 +125,12 @@ def missing(source: Any, message: Any, prior: Any = None, picture: Any = None) -
         for k, part in enumerate(parts):
             others = {_stem(w) for j, ws in enumerate(words) if j != k for w in ws}
             own = [w for w in words[k] if _stem(w) not in others] or words[k]
+            # ⭐⭐ (2026-12-22, rig FV2 set x, challenge-X051: a part asking for a column per period was called missing
+            # from a build whose table had the columns) an asked table's columns are an array in the program, never the
+            # word: not looked for once the table is drawn
+            own = door_false_findings.layout_dropped(own, code, message)
+            if own is None:
+                continue
             if _NOT_A_PART.match(part) or len(set(words[k])) < MIN_PART_WORDS or any(_in_code(w, code) for w in own):
                 continue
             # a name the program spells by its initials: "Chaikin money flow" is `cmf`

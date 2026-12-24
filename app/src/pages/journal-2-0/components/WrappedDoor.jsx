@@ -42,7 +42,7 @@ export default function WrappedDoor({ accountId }) {
     <nav className={styles.door} aria-label="Your trading year" data-testid="wrapped-door">
       {cur.open ? (
         <Link className={styles.current} to={wrappedHref(cur.year, accountId)}>
-          <UIcon name="calendar" size={13} className={styles.icon} />
+          <UIcon name="calendar" size={13} gold={false} className={styles.icon} />
           {`Your ${cur.year} in trading`}
         </Link>
       ) : null}

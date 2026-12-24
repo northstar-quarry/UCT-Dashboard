@@ -232,6 +232,9 @@ describe('FUND for a company with no quarters in the SEC history: its own statem
     await screen.findByTestId('terminal-fund-table')
     // 150+160+170+180 = 660; a year before 110+120+130+140 = 500
     expect(cells('REV', 'ZQXT')[0].textContent).toContain('TWD 660.00B')
+    // The label is the figures' own unit: "US dollars" sat over TSMC's TWD (production 2026-12-24).
+    expect(row('REV', 'ZQXT').textContent).not.toContain('US dollars')
+    expect(row('EPS', 'ZQXT').textContent).toContain('TWD per share')
     expect(cells('REV', 'ZQXT')[0].textContent).toContain('quarter ended Sep 30, 2026, as the company reported it')
     expect(cells('REV', 'ZQXT')[0].textContent).not.toMatch(/public|\$/)
     expect(cells('EPS', 'ZQXT')[0].textContent).toContain('TWD 58.00')            // 13+14+15+16

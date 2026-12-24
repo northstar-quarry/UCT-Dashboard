@@ -125,3 +125,18 @@ def test_with_no_stores_at_all_nothing_is_late_and_nothing_is_built(monkeypatch,
     monkeypatch.setattr(market_history, "get_market_history", lambda **k: pytest.fail("it asked for a build"))
     late = {n: r["why"] for n, r in W.look({}, NOW).items() if r["state"] == "late"}
     assert late == {}
+
+
+@pytest.mark.parametrize("series,says", [
+    ([{"symbol": "USEFFR", "state": "VALIDATION_FAILED", "latest_period": "2026-12-09", "expected_period": "2026-12-22"}],
+     "1 series is refused by our own checks: USEFFR"),
+    ([{"symbol": "USPRIME", "state": "VALIDATION_FAILED", "latest_period": "2026-12-03", "expected_period": "2026-12-22"},
+      {"symbol": "USICSA4W", "state": "DELAYED", "latest_period": "2026-11-22", "expected_period": "2026-12-06"}],
+     "1 series is refused by our own checks: USPRIME; 1 series is late: USICSA4W"),
+    ([{"symbol": "USCPI", "state": "VALIDATION_FAILED", "latest_period": "2026-11-01", "expected_period": "2026-11-01"}], None),
+    ([{"symbol": "USCPI", "state": "CURRENT", "latest_period": "2026-11-01", "expected_period": "2026-12-01"}], None)])
+def test_a_series_our_own_checks_refuse_is_said_when_it_is_behind(monkeypatch, series, says):
+    """2026-12-24: the Fed's rates stood at their old value for two weeks in VALIDATION_FAILED, and only `late` was read."""
+    from api.services.econ import serving
+    monkeypatch.setattr(serving, "status", lambda: (200, {"service": {"published_at": NOW.timestamp()}, "series": series}, None))
+    assert W._econ().get("bad") == says

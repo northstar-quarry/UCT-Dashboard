@@ -1,0 +1,46 @@
+//@version=6
+indicator("Hist Check 352")
+// a requested function that reads a value the script changes outside it
+other = input.symbol("NASDAQ:AAPL", "Symbol")
+float moved = na
+if close > open
+    moved := ta.sma(close, 5)
+else
+    moved := ta.sma(close, 10)
+var float kept = 0.0
+kept := kept * 0.5 + close
+var int ups = 0
+if close > open
+    ups += 1
+readMoved() =>
+    moved
+readKept() =>
+    kept
+readUps() =>
+    ups
+trail() =>
+    var float t = na
+    t := na(t) ? moved : math.max(t, moved)
+    t
+plot(request.security(syminfo.tickerid, "D", readMoved()), "readMoved own D", display = display.data_window)
+plot(request.security(syminfo.tickerid, "D", readKept()), "readKept own D", display = display.data_window)
+plot(request.security(syminfo.tickerid, "D", readUps()), "readUps own D", display = display.data_window)
+plot(request.security(syminfo.tickerid, "D", trail()), "trail own D", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", readMoved()), "readMoved own W", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", readKept()), "readKept own W", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", readUps()), "readUps own W", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", trail()), "trail own W", display = display.data_window)
+plot(request.security(other, "D", readMoved()), "readMoved other D", display = display.data_window)
+plot(request.security(other, "D", readKept()), "readKept other D", display = display.data_window)
+plot(request.security(other, "D", readUps()), "readUps other D", display = display.data_window)
+plot(request.security(other, "D", trail()), "trail other D", display = display.data_window)
+plot(request.security(other, "W", readMoved()), "readMoved other W", display = display.data_window)
+plot(request.security(other, "W", readKept()), "readKept other W", display = display.data_window)
+plot(request.security(other, "W", readUps()), "readUps other W", display = display.data_window)
+plot(request.security(other, "W", trail()), "trail other W", display = display.data_window)
+plot(request.security(other, "D", moved), "direct moved", display = display.data_window)
+plot(request.security(other, "D", kept), "direct kept", display = display.data_window)
+plot(moved, "chart moved", display = display.data_window)
+plot(kept, "chart kept", display = display.data_window)
+plot(ups, "chart ups", display = display.data_window)
+plot(trail(), "chart trail", display = display.data_window)

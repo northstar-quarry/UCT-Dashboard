@@ -24,6 +24,7 @@ RECEIVER = "services/trade_exchange_news_receiver"
 STAGING = "services/trade_exchange_news_staging_web"
 WEB_FILES = {
     "api/__init__.py": "api/__init__.py",
+    "api/sqlite_one_step.py": "api/sqlite_one_step.py",
     "api/routers/__init__.py": "api/routers/__init__.py",
     "api/routers/trade_exchange_news.py": "api/routers/trade_exchange_news.py",
     "api/middleware/__init__.py": "api/middleware/__init__.py",

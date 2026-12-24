@@ -15,6 +15,7 @@
 // ⛔ IT DECIDES NOTHING AND SHOWS NOTHING: no decision, no group symbol, no settle-clock request, no network (device
 // reads only: with the device store off the member prime does nothing). What Enter selects is unchanged.
 import { chartGroupKey, primeGroupNow, tailGroup } from '../../../hooks/handoffGroups'
+import { batchDeviceReads } from '../../../data/deviceStore/readSchedule'
 
 /** Start the linked group's device reads for `sym` (the settled typed text) on board `scope` (its groupSymsStore),
  *  colour `color` (ChartWidget's active colour). No board, colour or symbol: nothing. Never throws.
@@ -24,7 +25,8 @@ import { chartGroupKey, primeGroupNow, tailGroup } from '../../../hooks/handoffG
  *  text: ChartPane / ../../../components/chart/typedLocal `linkedRead`). Undefined when nothing was read. */
 export function primeTypedIntent(scope, color, sym) {
   if (!scope || !color || !sym) return undefined
-  try { return primeGroupNow(scope, chartGroupKey(color), String(sym)) } catch { return undefined }
+  // ⭐ (2026-12-23, data/deviceStore/readSchedule) ...in ONE worker message for the whole group, not one per chart
+  try { return batchDeviceReads(() => primeGroupNow(scope, chartGroupKey(color), String(sym))) } catch { return undefined }
 }
 
 /** ⭐ (2026-12-14) ...and, for a typed text that IS a ticker (ChartPane's exact lane), the linked group's switch tails

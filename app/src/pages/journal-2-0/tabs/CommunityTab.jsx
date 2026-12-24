@@ -22,11 +22,11 @@ import TraderDetail from '../components/TraderDetail'
 import styles from './CommunityTab.module.css'
 
 const SORT_OPTIONS = [
-  { key: 'tradeCount', label: 'Most Active' },
-  { key: 'winRate', label: 'Win Rate' },
-  { key: 'avgR', label: 'Avg R' },
+  { key: 'tradeCount', label: 'Most active' },
+  { key: 'winRate', label: 'Win rate' },
+  { key: 'avgR', label: 'Average R' },
   { key: 'profitFactor', label: 'Profit factor (%)' },
-  { key: 'recent', label: 'Recent Activity' },
+  { key: 'recent', label: 'Recent activity' },
 ]
 
 function sortTraders(list, key) {
@@ -98,11 +98,11 @@ export default function CommunityTab() {
   return (
     <div className={styles.wrap}>
       <div className={styles.intro}>
-        <h3 className={styles.introTitle}>Community Traders</h3>
+        <h3 className={styles.introTitle}>Community traders</h3>
         <p className={styles.introBody}>
-          Browse traders who have opted in via Portfolio Settings. Click any
-          card to see their full trading history and analytics. Dollar amounts
-          and share counts are never shared — only scale-independent metrics.
+          Traders who chose to share their record in Portfolio Settings. Open a
+          card for their history and stats. Dollar amounts and share counts are
+          never shown.
         </p>
       </div>
 
@@ -141,9 +141,8 @@ export default function CommunityTab() {
             <>
               <p>No traders have shared yet.</p>
               <p className={styles.emptyHint}>
-                Be the first — turn on <strong>Community Sharing</strong> in
-                Portfolio Settings. Once your first trade closes, your card
-                will appear here.
+                Be the first: turn on <strong>Community Sharing</strong> in
+                Portfolio Settings. Your card appears here once a trade closes.
               </p>
             </>
           ) : (

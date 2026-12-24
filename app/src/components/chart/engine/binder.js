@@ -139,6 +139,7 @@ import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBars
 import { withheldBarsReport } from './astColumns'
 import { serverDeclares, scalarsFor, landedEnvelopeFor, noteServerHit, adoptFillStates } from './serverCompute'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane'
+import { ctxForMoment } from './clockMemo.js'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20) — columns and points computed AHEAD, in idle time, for the bars of the
 // rows a member is about to reach (`prepare` below), found by the switch instead of recomputed.
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
@@ -1269,7 +1270,7 @@ function prepInputsSig(inputs) {
  * `{key, token, lane}` for a prepared column set, or null when this instance is never prepared.
  * `sourceCols` are the source columns the compute is handed (by input key).
  */
-export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, otherSig = '', lowerSig = '' } = {}) {
+export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, unconfirmed = false, otherSig = '', lowerSig = '' } = {}) {
   if (!def || !inst || otherSig || lowerSig) return null
   const lane = computeLaneOf(def)
   if (lane !== COMPUTE_LANE.NATIVE && lane !== COMPUTE_LANE.SERVER) return null
@@ -1291,7 +1292,7 @@ export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, o
     if (!token) return null
     const live = typeof registry.computeSignature === 'function'
       ? (registry.computeSignature(def, inst.inputs, { sym: s, tf: t }) || '') : ''
-    key += `\u0002srv:${s}:${t}\u0002nbf:${forming === null || forming === undefined ? '?' : forming ? 1 : 0}\u0002live:${live}`
+    key += `\u0002srv:${s}:${t}\u0002nbf:${forming === null || forming === undefined ? '?' : forming ? 1 : 0}${unconfirmed ? 'u' : ''}\u0002live:${live}`
   }
   return { key, token, lane }
 }
@@ -2976,7 +2977,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const formingNow = frame
         ? (frameEntry && typeof frameEntry.newestBarIsForming === 'boolean' ? frameEntry.newestBarIsForming : null)
         : (ctx.newestBarIsForming ?? null)
-      const formingSig = `|nbf:${formingNow === null ? '?' : formingNow ? '1' : '0'}`
+      // A closed D / W / M bar before its evening confirmation: the chart's own newest bar only, never a frame's.
+      const unconfirmedNow = !frame && formingNow === false && ctx.newestBarUnconfirmed === true
+      const formingSig = `|nbf:${formingNow === null ? '?' : formingNow ? '1' : '0'}${unconfirmedNow ? 'u' : ''}`
+      // ⭐ (2026-12-23) THE MOMENT THE CHART IS COMPUTED (Pine's `timenow`, `chartMoment.js`), for a document that reads it and
+      // null for every other. Held beside the bars in the memo and never in `sig`: it moves with every tick, and `sig` says
+      // which picture this is (`hadPicture`).
+      const momentNow = ctxForMoment(def, { momentMs: ctx.momentMs }).momentMs ?? null
       const sig = inputsSignature(inst.inputs) + sourceSig + serverSig + formingSig + (otherSig ? `|os:${otherSig}` : '')
         + (lowerSig ? `|ltf:${lowerSig}` : '')
         + (liveSig ? `|live:${liveSig}` : '')
@@ -2999,7 +3006,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const drawn = drawnPictures.get(inst.instanceId)
       const hadPicture = !!(drawn && drawn.registry === registry && drawn.def === def && drawn.sig === sig && drawn.pic === pic)
       let cols
-      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig) {
+      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig && memo.moment === momentNow) {
         cols = memo.cols
       } else {
         // ⭐ `{sym, tf}` is the SERVER LANE's only requirement (Phase C Task 13).
@@ -3010,7 +3017,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // 16-cell Multi-Chart grid has sixteen symbols and one module.
         // ⭐⭐ NEIGHBOR FRAMES — the same compute over these very bars, done ahead in idle time (`prepare`)
         if (!frame) nfMisses += 1
-        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, otherSig, lowerSig }
+        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, unconfirmed: unconfirmedNow, otherSig, lowerSig }
         let pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
         if (pre) nfHits += 1
         // ⭐⭐ (2026-11-29) and what another binder (the other layer, a preparer) computed for these bars (`takeShared`)
@@ -3045,6 +3052,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           { sym: ctx.sym, symbol: ctx.symbol || null, tf: frame || ctx.tf,
             source: primarySource, sources: sourceCols,
             newestBarIsForming: formingNow,
+            ...(unconfirmedNow ? { newestBarUnconfirmed: true } : {}),
+            ...(momentNow !== null ? { momentMs: momentNow } : {}),
             // ⭐⭐ (2026-11-26) THE CHART'S OWN SESSION RIDES THE CTX TOO. StockChart hands `extended` to `sync`, and the
             // server lane reads `ctx.extended` (`serverCompute.serverAskOf`: an extended 4h chart's envelope is asked at
             // 30m, not 60m; `benchmarkTailFor`: the benchmark's forming bar on the chart's own grid; and the live-tail
@@ -3100,7 +3109,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // pane's last picture, and the landing (`notifyColumnsLanded`) must find no memo to repaint.
         if ((Object.keys(cols).length || runtimeObjectsOf(cols)) && !halfPending && !isHostLanePending(cols)) {
           if (sharable) cols = fileShared(registry, def, inst, calcBars, sourceCols, keyCtxNow, cols)
-          computeMemo.set(inst.instanceId, { registry, def, bars: calcBars, sig, cols })
+          computeMemo.set(inst.instanceId, { registry, def, bars: calcBars, sig, moment: momentNow, cols })
           drawnPictures.set(inst.instanceId, { registry, def, sig, pic })
         } else {
           computeMemo.delete(inst.instanceId)
@@ -4473,7 +4482,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    * (the lane cache's recency), exactly as the switch's own compute would. It never fetches (only a landed,
    * non-provisional envelope is prepared: `landedEnvelopeFor`).
    *
-   * @param {{bars: object[], sym: string, newestBarIsForming?: boolean|null, points?: boolean}} row
+   * @param {{bars: object[], sym: string, newestBarIsForming?: boolean|null, newestBarUnconfirmed?: boolean, points?: boolean}} row
    *   the bars exactly as the chart will hand them to `sync` for that row (`filteredBars`), its symbol and
    *   the payload's tri-state; `points: false` files the columns only.
    */
@@ -4486,6 +4495,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const sym = row.sym
     const tf = base.tf
     const forming = row.newestBarIsForming ?? null
+    const unconfirmed = forming === false && row.newestBarUnconfirmed === true
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
     const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
@@ -4533,7 +4543,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       if (!ok) continue
       const keyCtx = {
-        sym, tf, forming,
+        sym, tf, forming, unconfirmed,
         otherSig: otherSymbolsSignature(def, secondary, tf),
         lowerSig: lowerTfSignature(def, lowerTf),
       }
@@ -4555,6 +4565,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           sym, symbol: null, tf,
           source: primarySource, sources: sourceCols,
           newestBarIsForming: forming,
+          ...(unconfirmed ? { newestBarUnconfirmed: true } : {}),
           extended: base.extended === true,
           secondary, exchangeOf: base.exchangeOf, framed: false,
           lowerTf,

@@ -42,8 +42,8 @@
    "id": "E1B-5",
    "mutant": "the check ignores the tree's class (everything on the recurrence cap)",
    "file": "app/src/components/chart/engine/ast/budget.js",
-   "from": "  const caps = effectiveBudget(budget, budgetCeiling(ast))",
-   "to": "  const caps = effectiveBudget(budget)",
+   "from": ": effectiveBudget(budget, budgetCeiling(ast))",
+   "to": ": effectiveBudget(budget)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
    "expectRed": "failed"
   },

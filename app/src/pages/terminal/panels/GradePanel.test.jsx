@@ -54,7 +54,7 @@ describe('GradePanel', () => {
     }
     expect(screen.getByTestId('terminal-grade-basis').textContent).toBe('VCP on NVDA, graded A.')
     expect(screen.getByTestId('terminal-grade-no-flags')).toBeTruthy()
-    expect(screen.getByTestId('terminal-grade-sources').textContent).toContain('pattern engine: VCP')
+    expect(screen.getByTestId('terminal-grade-sources').textContent).toContain('Chart pattern: VCP (confidence 85 of 100)')
     expect(screen.getByTestId('terminal-grade-footnote').textContent).toContain('ET')
   })
 

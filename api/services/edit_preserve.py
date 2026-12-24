@@ -26,10 +26,28 @@ TAKES_AWAY = re.compile(r"\b(?:remove|drop|delete|hide|take\s+(?:out|off|away)|w
                         r"instead|replace|swap|turn\s+\w+(?:\s+\w+)?\s+into|convert|change|move|switch|undo|reset|"
                         r"revert|back\s+to|clear|lose|rather|just|stop|keep\s+only|in\s+place\s+of|not\s+the)\b", re.I)
 
+#: ⭐⭐ (2026-12-23, saved rig drives: "forget the <part>" removed a setting with the part, and the edit-lost repair put the
+#: setting back with nothing reading it, in every sample) more words that take something away. A reminder ("don't forget
+#: to ...", "never forget the colour") and "forgot" take nothing away. Kill switch: ``DOOR_FORGET_TAKES=off``.
+FORGET_TAKES_ENV = "DOOR_FORGET_TAKES"
+MORE_TAKES_AWAY = re.compile(r"(?<!n't )(?<!n\u2019t )(?<!not )(?<!never )\bforget\b(?!\s+to\b)|\b(?:ditch|scrap|kill|nix)\b|"
+                             r"\bno\s+need\s+for\b|\b(?:don'?t|do\s+not)\s+need\s+(?:the|that|this|those|these|it|them|any)\b", re.I)
+
+
+def takes_away(message: Any) -> bool:
+    """Do the member's words take something away (`TAKES_AWAY`, and `MORE_TAKES_AWAY` unless switched off)?"""
+    if not isinstance(message, str):
+        return False
+    if TAKES_AWAY.search(message):
+        return True
+    import os                                      # noqa: PLC0415
+    on = (os.environ.get(FORGET_TAKES_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    return on and bool(MORE_TAKES_AWAY.search(message))
+
 
 def only_adds(message: Any) -> bool:
     """Do the member's words only ADD to the indicator?"""
-    return isinstance(message, str) and bool(ADDS.search(message)) and not TAKES_AWAY.search(message)
+    return isinstance(message, str) and bool(ADDS.search(message)) and not takes_away(message)
 
 
 def _levels(view: Any) -> List[float]:

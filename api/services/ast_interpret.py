@@ -5756,7 +5756,7 @@ def _interpret_months_on_days(ast, bars, inputs, budget, scalars, opts) -> List[
     leaf_tree = _with_daily_leaves(ast, reads, None, _is_month_read, _reads_month_here)
     child_opts = {k: v for k, v in opts.items() if k not in (
         "monthDays", "symbols", "frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute", "lowerTf",
-        "prefixProbe")}
+        "prefixProbe", "newest_bar_unconfirmed", "moment_ms")}
     child_opts.update(tf=DAILY_READ, newestBarIsForming=None, chartClockSink={})
     columns: Dict[str, List[float]] = {}
     for node, name in reads:
@@ -5797,7 +5797,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
         child_bars = supply["bars"] if supply else (bars if isinstance(bars, list) else [])
         child_opts = dict(opts or {})
         for k in ("frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute",
-                  "lowerTf", "prefixProbe", "chartClockSink"):
+                  "lowerTf", "prefixProbe", "chartClockSink", "newest_bar_unconfirmed",
+                  "moment_ms"):
             child_opts.pop(k, None)
         child_opts["tf"] = DAILY_READ
         child_opts["symbols"] = (supply.get("symbols") or None) if supply else None
@@ -8661,7 +8662,7 @@ WINDOW_EXTREME_LEFT_EDGE = "window-extreme:left-edge"
 #: reading one is withheld whole (``time-clock:weekend-session``).
 SESSION_CLOCK_LEAVES = ("time", "hour", "minute", "timeclose", "dayopentime",
                         "dayclosetime", "weekfirst", "monthfirst", "lastbartime",
-                        "lastbarhour", "lastbarminute",
+                        "lastbarhour", "lastbarminute", "nowtime", "nowhour", "nowminute",
                         # 2026-11-17 -- the regular session is a time of day
                         "regularhours", "regularfirst")
 CHART_CLOCK_WITHHELD_CODES = CHART_CLOCK_WHOLE + (
@@ -9777,7 +9778,11 @@ def _interpret_column(ast: Any, bars: List[dict],
                 _o["early_closes"] if "early_closes" in _o
                 else _nyse_early_closes(),
             )
-        clock_cols = compute_clock(bars, _o.get("tf"), forming)
+        # ``newest_bar_unconfirmed``: the chart's own closed D / W / M bar before its evening confirmation (the twin of
+        # ``newestBarUnconfirmed``). Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
+        evening = {"unconfirmed": True} if _o.get("newest_bar_unconfirmed") is True else {}
+        # ``moment_ms`` (the twin of ``momentMs``, Pine's ``timenow``) is not sent by them either: there it is the newest bar's time.
+        clock_cols = compute_clock(bars, _o.get("tf"), forming, moment_ms=_o.get("moment_ms"), **evening)
         for name in TABLE.get(CLOCK_SECTION) or {}:
             col = clock_cols.get(name)
             if col is None:
@@ -10081,7 +10086,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # HTF code so a nested clock or `tf` reads the right base.
             child = _to_column(
                 interpret(n["args"][0], htf, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, tf=code)),
+                          scalars=scalars, opts=dict(opts or {}, tf=code, newest_bar_unconfirmed=None, moment_ms=None)),
                 len(htf))
 
             # \u26d4\u26d4 THE LAST *CLOSED* BAR, AND THIS LINE IS THE REPAINT STORY. A base
@@ -10157,7 +10162,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # its listing here and not in the chart lane.
             child = _to_column(
                 interpret(n["args"][0], series, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, **(
+                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, newest_bar_unconfirmed=None, moment_ms=None, **(
                               # the months of THIS symbol are its own days' (``_interpret_months_on_days``)
                               {"monthDays": {"bars": ((opts["monthDays"].get("symbols") or {}).get(ticker))}}
                               if (opts or {}).get("monthDays") else {}))),

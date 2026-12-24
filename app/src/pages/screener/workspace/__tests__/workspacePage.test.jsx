@@ -257,6 +257,25 @@ describe('the board', () => {
     expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
     expect(savedWidgets()[0].opts.settings).toBeUndefined()
   })
+  test('Widget settings, Board: a UCT theme goes on every widget, one with colours of its own too, and on the chart', async () => {
+    const own = { ...keep(ONE), ownLook: true, settings: { bg: '#334455', textColor: '#ff0000', fontSize: 13 } }
+    net.prefs = board([W('w-c', 'chart', 0, 0, 12, 20), W('w-r', RESULTS, 12, 0, 12, 10, 'A', own), W('w-y', WHY, 12, 10, 12, 10)])
+    onCharts(); open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'Widget settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Colors for every widget/ }, { timeout: 5000 }))
+    fireEvent.click(await screen.findByText(/^A UCT theme/))
+    fireEvent.click(await screen.findByTitle(/^Apply .Graphite. to all widgets/, {}, { timeout: 5000 }))
+    await waitFor(() => expect(JSON.parse(net.prefs[WORKSPACE_PREF]).settings).toMatchObject({ match: false, theme: { id: 'graphite' } }), { timeout: 3000 })
+    await waitFor(() => expect(chartsWrites().at(-1)?.key).toBe('charts_workspace_layout'), { timeout: 3000 })
+    expect(JSON.parse(chartsWrites().at(-1).value).widgets[0].opts.settings.background).not.toBe('mine')
+    const list = savedWidgets().find(w => w.id === 'w-r').opts
+    expect([list.ownLook, list.settings]).toEqual([undefined, { fontSize: 13 }])
+    const wears = widget('w-r').querySelector('[data-testid="results-w-r"]').style.background
+    expect(wears).toBeTruthy()
+    expect(wears).not.toBe('rgb(51, 68, 85)')
+    expect(screen.getByTestId('bg-A')).not.toHaveTextContent('mine')
+  })
   test('a stock clicked the moment the list is drawn stays the one on the chart', async () => {
     net.prefs = board(SIDE)
     // The click lands between the rows being drawn and what the list does after that, as a fast hand's can.
@@ -345,6 +364,15 @@ describe('the board', () => {
     await rowOf('w-r', 'NVDA')
     expect(document.querySelectorAll('.react-draggable').length).toBe(0)
     expect(screen.getByRole('button', { name: 'Unmerge Widgets' })).toHaveAttribute('aria-pressed', 'true')
+  })
+  test('is edge to edge when /charts is, until the member chooses here; /charts keeps its own', async () => {
+    net.prefs = { ...board(SIDE), charts_merged: 'true' }
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'Unmerge Widgets' }))
+    expect(screen.getByRole('button', { name: 'Merge Widgets' })).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(JSON.parse(net.prefs[WORKSPACE_PREF]).settings.merged).toBe(false), { timeout: 3000 })
+    expect(net.prefs.charts_merged).toBe('true')
   })
 })
 
