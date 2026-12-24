@@ -32,7 +32,7 @@ import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
 // can read the flag without a reload. Mirrors StockChart's uct.barsPush gate.
-import { useJ2Shell } from './pages/journal-2-0/shellFlag'
+import { useJ2Shell, resolveJ2Shell } from './pages/journal-2-0/shellFlag'
 import { useJournalWorkspace } from './pages/journal-2-0/board/workspaceFlag'
 import { useWorkspaceAhead } from './pages/journal-2-0/board/loadWorkspace'
 // The screener share link's route pattern. ⛔ DERIVED, never retyped: the copy-
@@ -81,8 +81,10 @@ import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
 // omission, so this list is free to lag behind the route table.
 const pageImporters = new Map()
 function lazyPage(path, importer) {
-  pageImporters.set(path, importer)
-  return lazy(importer)
+  // `Page.load` (utils/lazyWithRetry.js): once a warm has landed, the page renders on its first frame, no empty box.
+  const Page = lazy(importer)
+  pageImporters.set(path, Page.load)
+  return Page
 }
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
@@ -157,6 +159,10 @@ const JournalLayout = lazy(() => import('./pages/journal-2-0/JournalLayout'))
 // stay out of the entry bundle; JournalLayout wraps <Outlet/> in its own
 // Suspense so a surface chunk load never blanks the whole shell).
 const TodaySurface = lazy(() => import('./pages/journal-2-0/surfaces/TodaySurface'))
+// The Journal tab's warm (lane SP): the shell this browser gets (shellFlag.js), plus its index page when the address
+// is /journal itself, so a tap on the tab finds both in hand. A deeper address (/journal/notebook) warms the shell only.
+pageImporters.set('/journal', (path) => (resolveJ2Shell() === 'v8' ? Journal.load()
+  : (path === '/journal' && TodaySurface.load(), JournalLayout.load())))
 const TradesSurface = lazy(() => import('./pages/journal-2-0/surfaces/TradesSurface'))
 const CalendarSurface = lazy(() => import('./pages/journal-2-0/surfaces/CalendarSurface'))
 const NotebookSurface = lazy(() => import('./pages/journal-2-0/surfaces/NotebookSurface'))
@@ -835,6 +841,8 @@ export default function App() {
                   <Route path="compass" element={<CompassSurface />} />
                   <Route path="community" element={<CommunitySurface />} />
                   <Route path="accounts" element={<AccountsSurface />} />
+                  {/* A board's name typed as an address (/journal/edge), or a page that is gone: the Journal, not a 404. */}
+                  <Route path="*" element={<Navigate to="/journal" replace />} />
                 </Route>
                 <Route path="/community" element={<Community />} />
                 <Route path="/community/:threadId" element={<Community />} />

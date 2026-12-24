@@ -22,6 +22,7 @@ share the result of a single API call instead of stampeding.
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import bisect
 import json as _json
+import math
 import os as _os
 import threading as _threading
 import time as _time
@@ -2012,10 +2013,28 @@ DERIVE_VOL_TOL_PER_MIN = 1
 # fix keeps the stored shares; past the rounding the stored row stays whole (`base_short`, above). ONE AUTHORITY over a
 # derived bar's volume, `_derive_volume` (it absorbed #5311's `_base_short`), on every path of the rule (`_plan_from`:
 # the hook, `rederive_span`, the backfill). Counted per timeframe as `vol_floor`: a rebuild the stored shares raised.
-def _derive_volume(tf: str, made: dict, r) -> tuple:
+# ⛔ EXCEPT 30m / 60m (2026-12-23, the third ruling; supersedes the second for these two): their volume IS the sum of
+# the stored 15m's whole shares, exactly, inside the rounding too. WHY: the history lake and every device pack build a
+# 30m / 60m that way (`tools/history_lake/server_volume.py`, rule 1: the 15m bars' whole shares), so a stored 30m / 60m
+# the floor held up by a share or two of an older writer's rounding (the full-history fetch's trunc of the exact sum)
+# made the chart's lake / pack candle disagree with /api/bars on volume alone, prices identical: CLEAN1222's "volume
+# grain" wrong-candle switches (VOX 60m 2026-07-14 13:30 CT: stored 11,647, its own four 15m 4,813 + 2,069 + 2,355 +
+# 2,408 = 11,645 = the lake's). A public-REST sample of 2026-12-23 (15 tickers, 2026-05..07): 1,690 of 11,338 30m and
+# 395 of 6,272 60m buckets stored 1-2 shares over their own 15m, each equal to the lake. So the floor stays for the 15m
+# (the lake's 15m is the exact sum of its minutes: a stored native 15m, truncated, is that already, and the 5m's sum of
+# truncated parts is under it) and is gone for DERIVE_VOL_EXACT_TFS. Past the rounding it is `base_short` as before.
+# Pinned equal to the lake's rolled series by tests/test_bars_derive_rolled_volume.py (bars-api never imports tools/).
+# ⛔ ONLY A WHOLE GROUP (review of #6297): the exact volume is written only when the stored 15m hold EVERY 15m slot of the
+# bucket (`whole`: 4 for a 60m, 2 for a 30m and for the 60m grid's 30-minute 09:00 stub / 15:30 half bar). A bucket
+# missing a 15m part would sum fewer prints than the stored bar holds: it keeps the floor, as before.
+DERIVE_VOL_EXACT_TFS = ("30", "60")
+
+
+def _derive_volume(tf: str, made: dict, r, whole: bool = False) -> tuple:
     """(the rebuilt bar `made` as the rule may write it over the stored row `r` (ts, o, h, l, c, v), short). `short`:
     it would LOSE shares (prints) the stored row holds past the rounding (`base_short`: the stored row stays whole);
-    otherwise its volume is never under the stored one (blocks above). `r` None (a bucket the store lacks): `made`."""
+    otherwise its volume is never under the stored one (blocks above), except a 30m / 60m whose group is `whole`
+    (DERIVE_VOL_EXACT_TFS: the 15m's exact whole shares). `r` None (a bucket the store lacks): `made`."""
     if r is None:
         return made, False
     try:
@@ -2024,7 +2043,7 @@ def _derive_volume(tf: str, made: dict, r) -> tuple:
         return made, True                        # a value that cannot be compared: the stored row stays
     if new_v < old_v - DERIVE_VOL_TOL_PER_MIN * int(tf):
         return made, True
-    if new_v < old_v:
+    if new_v < old_v and not (whole and tf in DERIVE_VOL_EXACT_TFS):
         return {**made, "v": old_v}, False
     return made, False
 
@@ -2364,7 +2383,8 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
                 k["invalid"] += 1
                 continue
             r = held.get(b0)
-            bar, short = _derive_volume(tf, made[0], r)
+            whole = {int(b["t"]) for b in groups[b0]} == set(range(b0, end, 900))   # every 15m slot of the bucket
+            bar, short = _derive_volume(tf, made[0], r, whole)
             if bar is not made[0]:
                 k["vol_floor"] += 1
             if not _judge(sym, tf, b0, bar, r, span, k, insert=insert):
@@ -7241,6 +7261,47 @@ def _merge_daily_bars(yf_bars: list[dict], massive_bars: list[dict]) -> list[dic
     return older_yf + _fill_vendor_holes(yf_bars, massive_bars)
 
 
+#: A step this near (ln) the whole factor of a LATER split of 1-for-4 (4-for-1) or more: that split is missing before it.
+#: Not a smaller one: a thin stock really does double or triple in a day (JAGX x2.9 on 2019-03-18, SMX x2.9 on
+#: 2025-11-26, IMMP x3.1 on 2015-05-19).
+_MISSED_SPLIT_TOL, _MISSED_SPLIT_MIN = 0.1, 4.0
+
+
+def _miss_a_split(older: list[dict], first: dict, splits) -> int:
+    """How many of the `older` bars (oldest first, up to the vendor's `first`) lack a later split of `splits`.
+
+    ⚰️ 2026-12-23, production BTLN (1-for-8 on 2026-09-28): yfinance had applied it back to 2026-01-02 (7.60) and not
+    before (0.926 on 2025-12-31). The join is read at the vendor's first bar and held, so every deep fetch, one opened
+    chart, wrote those 1,131 days back over the repaired rows. NEXR the same, by its 1-for-14."""
+    days = [*older, first]
+    for i in range(len(older), 0, -1):
+        try:
+            day, step = str(days[i]["t"])[:10], math.log(float(days[i]["c"]) / float(days[i - 1]["c"]))
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            continue
+        if any(str(d)[:10] > day and abs(math.log(r)) >= math.log(_MISSED_SPLIT_MIN)
+               and abs(step + math.log(r)) <= _MISSED_SPLIT_TOL for d, r in splits):
+            return i
+    return 0
+
+
+def _add_only_past_missed_split(ticker: str, merged: list[dict], massive_bars: list[dict]) -> list[dict]:
+    """`_merge_daily_bars`' answer, its days before a split the second source misses add-only (`_miss_a_split`): they
+    fill dates the store lacks and never replace rows it holds."""
+    n = next((i for i, b in enumerate(merged) if massive_bars and b["t"] == massive_bars[0]["t"]), 0)
+    if not n:
+        return merged
+    try:
+        from api.services import split_known
+        meta = split_known.known(ticker)["meta"] or {}
+        cut = _miss_a_split(merged[:n], merged[n], split_known.splits(ticker, meta.get("splits")))
+    except Exception as e:  # noqa: BLE001 - without the list the join is what it was
+        import logging as _log
+        _log.getLogger(__name__).warning("[yf-join] %s: its splits cannot be read (%s)", ticker, type(e).__name__)
+        return merged
+    return [b if i >= cut else _sqlite.AddOnlyBar(b) for i, b in enumerate(merged)] if cut else merged
+
+
 def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
     """W/M resampled from a deep daily series: every period that STARTS before its first joined day
     (the first non-`AddOnlyBar`) holds unjoined graft days, so it is add-only too."""
@@ -7278,7 +7339,7 @@ def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     if deep:
         # Only nightly warmer asks for deep history — pulls yfinance and merges.
         yf_bars = _fetch_daily_yf(ticker)
-        merged = _merge_daily_bars(yf_bars, massive_bars)
+        merged = _add_only_past_missed_split(ticker, _merge_daily_bars(yf_bars, massive_bars), massive_bars)
         return merged[-max_bars:]
 
     # Cold full-fetch: heal a lagging Massive tail from yfinance for thin
@@ -10192,6 +10253,13 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
         else:
             stored_rows = _wm_completed_only(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
             _wm_cold = _wm_cold_behind(ticker_up, tf, stored_rows[-1], _d_last_wm)
+        # ONE AUTHORITY FOR A COMPLETED W / M PERIOD (api/services/wm_source.py, BARS_WM_SOURCE): the default `stored`
+        # returns the rows untouched; `dry` counts off the serving path; `d` serves the daily's resample where it wins.
+        try:
+            from api.services import wm_source as _wm_src
+            stored_rows = _wm_src.on_read(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
+        except Exception:                  # noqa: BLE001 - the read serves the store as it is
+            pass
         _time_ck("wm_drv")
 
     # SQLite has fresh data AND enough rows for this request count.

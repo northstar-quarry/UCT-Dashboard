@@ -314,7 +314,8 @@ export const SERIES_NAMES = Object.freeze(['open', 'high', 'low', 'close', 'volu
 /** ⭐⭐⭐ ENGINE 138 — and the two a REQUEST's region may read beside them: the moments a requested bar opens and closes, in
  *  milliseconds as Pine's `time` and `time_close` are (`requestPeriods.js`). Appended, so every number above keeps its place.
  *  ⛔ Only `vm.js::runRequest` hands them; the front end writes them in a request's value alone. */
-export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close'])
+// ⭐ and after them `confirmed`: 1 on a requested bar whose period is over, 0 on the newest while it is not
+export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'confirmed', 'newest', 'live'])
 
 /** The ET clock fields the runtime lane serves, in the order it indexes them.
  *  ⛔ A wire fact like `SERIES_NAMES`: appending is safe, reordering re-points
@@ -776,7 +777,7 @@ export function validateProgram(p) {
       const fn = ownerOf(pc)
       const entries = fn === null
         ? [p.history[a]]
-        : (p.callSites || []).filter((c) => c.fn === fn).map((c) => p.history[(c.historyBase || 0) + a])
+        : (p.callSites || []).filter((c) => c.fn === fn && !c.idle).map((c) => p.history[(c.historyBase || 0) + a])
       for (const entry of entries) {
         if (!entry) {
           throw new ProgramError(`pc ${pc}: READ_HIST_SLOT ${a} of \`${p.functions[fn].name}\` has no ring at one `
@@ -808,6 +809,15 @@ export function validateProgram(p) {
         throw new ProgramError(
           `pc ${pc}: CALL names function ${a} but site ${site} was allocated for function `
           + `${p.callSites[site].fn} — its persistent state belongs to a different function`)
+      }
+      // ⭐ and so must the entry every OTHER path to this call uses (`callPaths.js`)
+      const inside = ownerOf(pc)
+      for (const c of inside === null ? [] : p.callSites) {
+        const own = c.fn === inside && c.callBase ? p.callSites[c.callBase + site] : null
+        if (own !== null && (!own || own.idle || own.fn !== a)) {
+          throw new ProgramError(`pc ${pc}: CALL site ${site} has no entry of its own on a path through `
+            + `\`${p.functions[inside].name}\``)
+        }
       }
     }
     // ⛔ A JUMP TARGET IS VALIDATED HERE, not discovered by running off the end.

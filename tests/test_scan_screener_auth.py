@@ -100,7 +100,9 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 36  # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
+EXPECTED_SCREENER_ROUTES = 37  # +1 2026-12-23: POST /api/screener/days (a screen's matches on each past
+#                              # session), PAID like /asof.
+#                              # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
 #                              # spread, two lists compared). PAID like /scan, user id from the dependency.
 #                              # +2 2026-12-23: GET /api/screener/history and /api/screener/history/{column}
 #                              # (one Screener metric over time, the Terminal's METR), both paid.
@@ -201,6 +203,7 @@ BODY_SAMPLES = {
     ("POST", "/api/screener/count/batch"): {"specs": [{"filters": [], "view": "overview"}]},
     ("POST", "/api/screener/scan/batch"): {"specs": [{"filters": [], "view": "overview"}]},
     ("POST", "/api/screener/analyze"): {"asks": [{"kind": "number"}]},
+    ("POST", "/api/screener/days"): {"spec": {"filters": []}, "days": 21},
     ("POST", "/api/screener/alerts"): {"def_hash": "h", "def_id": "d",
                                        "name": "S", "mode": "both"},
     ("POST", "/api/screener/saved-screens"): {"name": "n", "spec": {"filters": []}},
@@ -409,6 +412,9 @@ def stub_services(monkeypatch):
                         lambda tickers, columns, user=None:
                         {t: {"row": {"ticker": t}, "stale": False} for t in tickers})
     monkeypatch.setattr(scr_db, "status", lambda: dict(sentinel))
+    # A past day is read from the history files, which a test machine does not have.
+    from api.services.screener import match_days
+    monkeypatch.setattr(match_days, "answer", lambda spec, days: dict(sentinel))
     monkeypatch.setattr(snapshot_builder, "run_build", lambda max_tickers=800: None)
     # rebuild-universe (#173) calls a whole-reference Massive build; stubbed with the
     # route's own keyword arguments so a route that stops passing them goes red here.

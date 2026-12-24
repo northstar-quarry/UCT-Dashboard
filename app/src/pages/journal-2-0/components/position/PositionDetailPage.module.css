@@ -8,7 +8,7 @@
 }
 
 .back {
-  color: var(--accent, #dcbb5e);
+  color: var(--text-muted, #a9a59b);
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
@@ -16,7 +16,7 @@
 }
 
 .back:hover {
-  text-decoration: underline;
+  color: var(--text, #e8e6e1);
 }
 
 .missing {
@@ -69,17 +69,17 @@
 .actionBtn {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-1, #101013);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   font-size: 12px;
   font-weight: 600;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill, 999px);
+  padding: 7px 12px;
+  border-radius: 7px;
   cursor: pointer;
 }
 
-.actionBtn:hover { border-color: var(--accent, #dcbb5e); }
+.actionBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 
 .price {
   font-size: 26px;
@@ -292,9 +292,11 @@
   margin-top: 8px;
   border: none;
   background: transparent;
-  color: var(--accent, #dcbb5e);
+  color: var(--text, #e8e6e1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 0;
   cursor: pointer;
 }
@@ -363,7 +365,8 @@
 }
 
 .newsHeadline:hover {
-  color: var(--accent, #dcbb5e);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Analyst */
@@ -433,10 +436,9 @@
 
 .uctChip {
   font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
-  color: var(--accent, #dcbb5e);
-  border: 1px solid var(--accent, #dcbb5e);
+  font-weight: 600;
+  color: var(--text, #e8e6e1);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: var(--radius-pill);
   padding: 3px 10px;
 }
@@ -512,11 +514,10 @@
 }
 
 .histOpenChip {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-  color: var(--accent, #dcbb5e);
-  border: 1px solid var(--accent, #dcbb5e);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text, #e8e6e1);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: var(--radius-pill);
   padding: 2px 8px;
 }

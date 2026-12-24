@@ -62,7 +62,7 @@ function OwnLook({ widget, api }) {
         {c.bg && <ColourRow name="Fade to" hint="The card runs from its color at the top to this one." value={c.bg2} fallback={c.bg} onChange={v => set(colourPatch('bg2', v))} />}
         <ColourRow name="Text" hint="Its name, figures and labels." value={c.ink} fallback="#ededed" onChange={v => set(colourPatch('ink', v))} />
         <ColourRow name="Up" hint="Gains: figures, bars and lines above zero." value={c.up} fallback="#3cb371" onChange={v => set(colourPatch('up', v))} />
-        <ColourRow name="Down" hint="Losses. A loss is also hatched or points down, never color alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
+        <ColourRow name="Down" hint="Losses. A loss also has a minus or points down, never color alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
       </div>
       <p className={s.group}>Layout</p>
       <div className={s.card} data-testid="widget-layout">
@@ -93,7 +93,7 @@ export function JournalSettings({ settings, api, onClose, opener, journalLook })
       <div className={s.card}>
         <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'One look for both: a change here changes your Charts board too.'}
           value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
-        <Choice name="Up and down colors" hint="Used on charts. A loss is also hatched or points down, never color alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
+        <Choice name="Up and down colors" hint="Used on charts. A loss also has a minus or points down, never color alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
       </div>
       {journalLook && (
         <div className={s.lookPage} data-testid="journal-look-page">

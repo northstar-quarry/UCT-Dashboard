@@ -30,6 +30,7 @@
 // lenient calendar does (`Date.UTC`'s rule: minute 75 is 01:15 of the next hour)
 // and reads a missing wall time at the standard-time offset, an ambiguous one at
 // the EARLIER instant.
+import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../../lib/marketClock/tradingViewSession.js'
 
 /** A zone, canonicalised: `'exchange'`, or `'fixed:<minutes east of UTC>'`, or
  *  `null` when this engine does not answer for it. */
@@ -173,6 +174,13 @@ export function constantZoneOffsetMin(name) {
   return out
 }
 
+/** Minutes east of UTC a canonical zone keeps at an instant, or NaN. */
+export function zoneOffsetMin(ms, zone) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  return Math.round((wallAsUtc(p.y, p.m, p.d, p.h, p.min, p.sec) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
 /** The wall clock `y-mo-d h:mi:s`, NORMALISED (a lenient calendar: day 32 is the
  *  1st of the next month), read as UTC milliseconds. `Date.UTC` maps years 0–99
  *  onto 1900–1999, so the year is set separately. */
@@ -231,6 +239,27 @@ export function instantField(field, ms, zone) {
   if (!f) return NaN
   const p = partsIn(ms, zone)
   return p === null ? NaN : f(p)
+}
+
+/** ⭐⭐ ENGINE 148 — THE SESSIONS EITHER SIDE OF A DAY (`hist-check-305`, NYSE:RDDT 1D, 693 bars): `time("D", 0, 1)` is the day before the
+ *  bar's on the exchange's calendar (the bar before the listing's first too), `time("D", -1)` the day after it (Thursday 24 December on
+ *  the newest bar of the 23rd), each at 09:30; the close is that day's own (13:00 on a half day). `t` is the daily bar asked about,
+ *  `before` the bar before it, `step` -1 or 1.
+ *  ⛔ The calendar and the chart must agree: a day the calendar holds and the chart has no bar for (a halt, a closure TradingView's
+ *  calendar leaves out) stops the script by name, as no reading shows which of the two is counted. */
+export function sessionInstantFrom(t, before, step, closing) {
+  if (Number.isNaN(t)) return NaN
+  const day = (ms) => Date.UTC(...['year', 'month', 'dayofmonth'].map((f, i) => instantField(f, ms, 'exchange') - (i === 1 ? 1 : 0))) / 86400000
+  const parts = (d) => { const x = new Date(d * 86400000); return [x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()] }
+  const closeOf = (d) => { const [y, m, dd] = parts(d); return tradingViewCloseMinute(y * 10000 + m * 100 + dd) }
+  const next = (d, by) => { let x = d + by; while (closeOf(x) === null) x += by; return x }
+  const today = day(t)
+  if (closeOf(today) === null || (!Number.isNaN(before) && next(today, -1) !== day(before))) {
+    throw new Error(`the day ${step > 0 ? 'after' : 'before'} ${parts(today).join('-')}: the chart's bars skip a day the exchange's calendar holds, or hold one it does not, and TradingView was not asked which it counts there`)
+  }
+  let at = today
+  for (let k = Math.abs(step); k > 0; k -= 1) at = next(at, Math.sign(step))
+  return timestampMs('exchange', ...parts(at), 0, closing ? closeOf(at) : SESSION_OPEN_MINUTE, 0)
 }
 
 /** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with

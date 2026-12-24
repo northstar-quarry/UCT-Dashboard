@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 107", overlay = false)
+// lists held in a record's field, changed by a line of their own; a drawing made by one arm of ?: as a line of its own
+type rec
+    array<float> s
+    array<line> l
+var rec r = rec.new(array.new<float>(), array.new<line>())
+up = close > open
+if up
+    r.s.push(close)
+if r.s.size() > 4
+    r.s.shift()
+plot(r.s.size(), "a1", display = display.data_window)
+plot(r.s.size() > 0 ? r.s.first() : na, "a2", display = display.data_window)
+if bar_index % 20 == 0
+    r.l.unshift(line.new(bar_index, 0, bar_index + 5, close))
+if r.l.size() > 3
+    r.l.pop().delete()
+plot(r.l.size(), "a3", display = display.data_window)
+plot(r.l.size() > 0 ? r.l.last().get_x1() : na, "a4", display = display.data_window)
+b = switch
+    up => close > high[1]
+plot(b ? 1 : 0, "d1 switch true/false", display = display.data_window)
+show = input.bool(true, "show")
+if barstate.islast
+    show ? label.new(bar_index, 0, "one") : na
+    up ? label.new(bar_index, 1, "up") : label.new(bar_index, 1, "not up")

@@ -148,7 +148,7 @@ describe('H2 — the v6 `for` guard: every way a pass can move the loop', () => 
     expect(b.refusal.guard).toMatch(/runtime:loop|runtime:function-global-state/)
   })
   it('⛔⛔ (d) a bound whose call keeps `var` state runs every pass in v6', () => {
-    const src = `${v6}tick() =>\n    var int c = 0\n    c += 1\n    3\nint n = 0\nfor i = 0 to tick()\n    n += 1\nplot(n)\n`
+    const src = `${v6}tick() =>\n    var int c = 0\n    c += 1\n    c > 99 ? 2 : 3\nint n = 0\nfor i = 0 to tick()\n    n += 1\nplot(n)\n`
     const r = refusalOf(src)
     expect(r.guard).toBe('runtime:loop')
   })
@@ -306,9 +306,9 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
   })
   // ⛔ re-review 2 M-3 — a function's own declaration of `b` (in a block the read is
   // outside) does not hide the main program's BOOL `b`: conflicting types in reach refuse
-  it('⛔⛔ re-review 2 M-3: a main-program bool read in a function that declares the name elsewhere refuses', () => {
-    const r = refusalOf(`${v6}b = close > open\nf() =>\n    if close > 1000\n        b = 1.0\n    y = if close > 102\n        b\n    y\nplot(f() ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ re-review 2 M-3: a main-program bool read in a function that declares the name elsewhere is the main program\'s (engine 144), `false` where no arm matches', () => {
+    const f = (tail) => `${v6}b = close > open\nf() =>\n    if close > 1000\n        b = 1.0\n    y = if close > 102\n        b\n${tail}    y\nplot(f() == false ? 1 : 0)\n`
+    drawsAsWritten(f(''), f('    else\n        false\n'))
   })
   // ⛔ re-review 2 L-4 — a declaration wins over a built-in of the same spelling
   it('⛔ re-review 2 L-4: a shadowed built-in (`high = close > open`) is the member\'s bool, `false` where no arm matches', () => {
@@ -463,7 +463,8 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
 
 describe('L2 — a branch ending in a loop: the refusal does not claim a loop has no value', () => {
   it('⛔ the sentence says the loop\'s value is not lowered (Pine yields its last pass)', () => {
-    const r = refusalOf(`${v5}x = if close > 103\n    for i = 0 to 2\n        if i > 0\n            break\n        0\nelse\n    0\nplot(x)\n`)
+    // (engine 147: one ending in a plain value yields it; one ending in a call of the script's own still does not)
+    const r = refusalOf(`${v5}g(y) => y\nx = if close > 103\n    for i = 0 to 2\n        g(i)\nelse\n    0\nplot(x)\n`)
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(/last pass/)
     expect(r.message).not.toMatch(/no value to yield/)

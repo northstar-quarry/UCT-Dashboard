@@ -19,6 +19,7 @@ import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
+import { modKeyLabel } from '../lib/platform'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -51,7 +52,7 @@ export default function CompassChat({ accountId, fill = false }) {
   const noHover = useHasNoHover()
   // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
   const hwKeyboard = useHardwareKeyboard()
-  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
+  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : `Type to Compass… (${modKeyLabel()}+Enter to send)`
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {
@@ -151,7 +152,7 @@ export default function CompassChat({ accountId, fill = false }) {
         ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
       }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
-          <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : fill ? 'Your trading coach' : 'Talk to Compass'}</>
+          {fill && !isOnboarding ? null : <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>}
         </div>
         <div style={{ position: 'relative' }}>
           <button
@@ -235,8 +236,8 @@ export default function CompassChat({ accountId, fill = false }) {
             <div style={{ fontSize: 14, marginBottom: 4 }}>
               <strong style={{ color: 'var(--text-bright)' }}>Welcome to Compass.</strong>
             </div>
-            <div style={{ fontSize: 12, marginBottom: 14, lineHeight: 1.6 }}>
-              Before we start coaching, I'd like to interview you for a few minutes<br/>
+            <div style={{ fontSize: 12, margin: '0 auto 14px', maxWidth: 380, lineHeight: 1.6, textWrap: 'balance' }}>
+              Before we start coaching, I'd like to interview you for a few minutes
               so I can be useful to you.
             </div>
             <button
@@ -345,9 +346,9 @@ export default function CompassChat({ accountId, fill = false }) {
             border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
           }}
         />
-        <div style={{ display: 'flex', justifyContent: 'space-between',
-                       alignItems: 'center', marginTop: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className={fill ? styles.boardTools : undefined} style={{ display: 'flex', justifyContent: 'space-between',
+                       alignItems: fill ? 'flex-end' : 'center', gap: fill ? 8 : undefined, marginTop: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...(fill ? { flexWrap: 'wrap', flex: 1, minWidth: 0 } : null) }}>
             <VoiceInputButton
               onTranscript={(text) => {
                 if (autoSubmitVoice) {
@@ -357,9 +358,11 @@ export default function CompassChat({ accountId, fill = false }) {
                 }
               }}
               disabled={composerDisabled}
+              hintInFlow={fill}
             />
             {voice && (
               <TalkToCompassButton
+                quiet={fill}
                 inVoiceSession={inVoiceSession}
                 disabled={composerDisabled && !inVoiceSession}
               />
@@ -403,7 +406,8 @@ export default function CompassChat({ accountId, fill = false }) {
  * imported eagerly but only mounted from within this child, which itself
  * is only rendered when VoiceContext has a non-null value.
  */
-function TalkToCompassButton({ inVoiceSession, disabled }) {
+// `quiet`: on a board gold means chosen, so the button is gold only during a call.
+function TalkToCompassButton({ inVoiceSession, disabled, quiet = false }) {
   // This component is only rendered when VoiceContext has a non-null value,
   // so it is safe to call useRealtimeSession (which depends on useVoice).
   const { connect, disconnect } = useRealtimeSession()
@@ -418,8 +422,8 @@ function TalkToCompassButton({ inVoiceSession, disabled }) {
       style={{
         padding: '4px 10px', fontSize: 11, fontWeight: 600,
         background: inVoiceSession ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-        color: inVoiceSession ? '#000' : 'var(--ut-gold, #c9a84c)',
-        border: '1px solid var(--ut-gold, #c9a84c)',
+        color: inVoiceSession ? '#000' : quiet ? 'var(--text-bright)' : 'var(--ut-gold, #c9a84c)',
+        border: `1px solid ${quiet && !inVoiceSession ? 'var(--border)' : 'var(--ut-gold, #c9a84c)'}`,
         borderRadius: 4,
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.4 : 1,

@@ -881,6 +881,10 @@ def wm_full_window(sym: str, tf: str, n: int, asof_ymd: int,
             _why(why, "seam")
             return [], False, False
     sel = select_window(join_daily(deep, tail), tf, n, asof_ymd)
+    # ONE AUTHORITY (api/services/wm_source.py, BARS_WM_SOURCE): `d` packs a completed period as THIS store's daily
+    # resamples it where the daily wins; `stored` (the default) packs the window as read
+    from api.services import wm_source
+    sel = wm_source.pack_window(sym, tf, sel, asof_ymd, why=why)
     return sel, raw < n, True
 
 

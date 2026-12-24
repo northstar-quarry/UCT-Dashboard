@@ -7,11 +7,11 @@
  * test that drove a `hidden` prop would have passed against that hook too, and proved nothing about
  * the case the spec names. So these cases focus and blur real elements and read the real attribute.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { renderHook } from '@testing-library/react'
 
-import useTextInputFocus, { isTextEntry } from './useTextInputFocus'
+import useTextInputFocus, { isTextEntry, PRESS_SETTLE_MS } from './useTextInputFocus'
 
 /** Mount a real element, focus it, and hand it back. */
 function mountAndFocus(html) {
@@ -120,5 +120,44 @@ describe('useTextInputFocus — real focusin/focusout', () => {
     const { result: override } = renderHook(() => store.default())
     expect(override.current, 'auto-hide wrote a session override').toBeNull()
     act(() => { el.blur() })
+  })
+})
+
+describe('a press that ends the typing lands before the pad comes back', () => {
+  const fire = (type) => act(() => { document.dispatchEvent(new Event(type, { bubbles: true })) })
+  const wait = (ms) => act(() => { vi.advanceTimersByTime(ms) })
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); vi.advanceTimersByTime(5000) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('⛔ a tap on the form\'s own button: still away when the click comes, back a moment later', () => {
+    const { result } = renderHook(() => useTextInputFocus())
+    const { el } = track(mountAndFocus('<textarea></textarea>'))
+    fire('pointerdown'); fire('pointerup')        // a finger: the browser moves focus only now, just before the click
+    act(() => { el.blur() })
+    expect(result.current, 'the pad came back under the finger').toBe(true)
+    wait(PRESS_SETTLE_MS + 10)
+    expect(result.current, 'the pad never came back').toBe(false)
+  })
+  it('a mouse held down, or a long press, waits for as long as it is held', () => {
+    const { result } = renderHook(() => useTextInputFocus())
+    const { el } = track(mountAndFocus('<textarea></textarea>'))
+    fire('pointerdown'); act(() => { el.blur() })
+    wait(PRESS_SETTLE_MS * 4)
+    expect(result.current).toBe(true)
+    fire('pointercancel'); wait(PRESS_SETTLE_MS * 2)
+    expect(result.current).toBe(false)
+  })
+  it('an old press does not hold it: focus that leaves by itself reports at once', () => {
+    const { result } = renderHook(() => useTextInputFocus())
+    const { el } = track(mountAndFocus('<textarea></textarea>'))
+    fire('pointerdown'); fire('pointerup'); wait(PRESS_SETTLE_MS + 10)
+    act(() => { el.blur() })
+    expect(result.current).toBe(false)
+  })
+  it('stops listening when it goes away', () => {
+    const off = vi.spyOn(document, 'removeEventListener')
+    renderHook(() => useTextInputFocus()).unmount()
+    expect(off.mock.calls.map(([t]) => t).sort()).toEqual(['focusin', 'focusout', 'pointercancel', 'pointerdown', 'pointerup'])
+    off.mockRestore()
   })
 })

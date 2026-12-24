@@ -41,6 +41,7 @@
 .bandName, .bandNow { display: flex; align-items: center; flex: none; white-space: nowrap; }
 .bandName { width: 68px; justify-content: flex-end; color: var(--text-muted); }
 .bandNow { width: 48px; color: var(--text-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bandNow[data-held] { color: var(--text-muted); font-style: italic; }
 .cells { flex: 1; display: grid; }
 .cells i { border-right: 1px solid transparent; background-clip: padding-box; background-color: color-mix(in srgb, var(--text) 9%, transparent); }
 .cells i[data-tier='a'] { background-color: color-mix(in srgb, var(--text) 18%, transparent); }
@@ -87,9 +88,84 @@
 .events span { color: var(--text-muted); font-size: var(--text-sm); }
 .more { margin: 0 0 var(--space-sm); color: var(--text-muted); font-size: var(--text-sm); }
 
-/* The week is as tall as its days, unless the member set a height. */
-.root[data-visual='week']:not([data-sized]) { height: auto; }
+/* Cells of a COT index: short is red, long is green, stepped toward the canvas like the ribbon. */
+.cot { flex: 1; min-height: 0; columns: 230px; column-gap: var(--space-xl); overflow: auto; }
+.cotSector { width: 100%; margin: 0 0 var(--space-md); border-spacing: 3px 2px; table-layout: fixed; break-inside: avoid; font-size: var(--text-sm); }
+.cotSector th { padding: 0; text-align: left; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cotSector thead th { width: 36px; overflow: visible; text-align: center; color: var(--text-muted); }
+.cotSector thead th:first-child { width: auto; text-align: left; font-weight: 700; color: var(--text-bright); }
+.cotSector th i { font-style: normal; color: var(--text-muted); }
+.cotSector td { padding: 0; }
+.cot b, .scale b { display: block; border-radius: var(--radius-sm); text-align: center; font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums; background-color: color-mix(in srgb, var(--text) 9%, transparent); }
+.scale { display: inline-flex; gap: 2px; }
+.scale b { width: 14px; height: 8px; }
+.root [data-cot='u1'] { background-color: color-mix(in srgb, var(--vis-up) 22%, transparent); }
+.root [data-cot='u2'] { background-color: color-mix(in srgb, var(--vis-up) 45%, transparent); }
+.root [data-cot='u3'] { background-color: color-mix(in srgb, var(--vis-up) 75%, transparent); }
+.root [data-cot='d1'] { background-color: color-mix(in srgb, var(--vis-down) 20%, transparent); }
+.root [data-cot='d2'] { background-color: color-mix(in srgb, var(--vis-down) 42%, transparent); }
+.root [data-cot='d3'] { background-color: color-mix(in srgb, var(--vis-down) 70%, transparent); }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
 
+.crowd { flex: 1; min-height: 0; padding: 0 var(--space-sm); overflow: auto; }
+.crowdRow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 104px 48px; align-items: center; gap: var(--space-lg); padding: var(--space-sm) 0; border-top: 1px solid var(--border); }
+.crowdRow:first-child { border-top: 0; }
+.crowdRow b { color: var(--text-bright); }
+.crowdName, .crowdNow { display: grid; min-width: 0; }
+.crowdName span, .crowdNow span, .crowdDate, .ends { color: var(--text-muted); font-size: var(--text-sm); }
+.crowdName > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crowdNow, .crowdDate { text-align: right; white-space: nowrap; }
+.crowdDate[data-old] { font-style: italic; }
+.track { position: relative; height: 6px; margin: var(--space-xs) 0 var(--space-sm); border-radius: var(--radius-sm); background: linear-gradient(90deg, color-mix(in srgb, var(--vis-down) 55%, transparent), color-mix(in srgb, var(--text) 14%, transparent), color-mix(in srgb, var(--vis-up) 55%, transparent)); }
+.track i, .spark i { position: absolute; border-radius: 50%; background: var(--text-bright); transform: translate(-50%, -50%); }
+.track i { top: 50%; width: 12px; height: 12px; }
+.ends { display: flex; justify-content: space-between; gap: var(--space-xs); white-space: nowrap; }
+.ends i { font-style: normal; }
+.spark { position: relative; height: 30px; }
+.spark svg { display: block; width: 100%; height: 100%; }
+.spark rect { fill: color-mix(in srgb, var(--text) 9%, transparent); }
+.spark path { fill: none; stroke: var(--text-muted); stroke-width: 1.2; }
+.spark i { width: 6px; height: 6px; }
+.spark i[data-tone='gain'], .strip i[data-tone='gain'] { background: var(--success-ink); }
+.spark i[data-tone='loss'], .strip i[data-tone='loss'] { background: var(--danger-ink); }
+
+.root[data-visual='map'] { --lo: #dd7f2e; --hi: #3f86ee; --mid: color-mix(in srgb, var(--text) 46%, var(--canvas)); }
+.dots path { fill: none; stroke-linecap: round; stroke-opacity: 0.6; }
+.dots [data-side='lo'] { stroke: color-mix(in srgb, var(--lo) var(--p), var(--mid)); }
+.dots [data-side='hi'] { stroke: color-mix(in srgb, var(--hi) var(--p), var(--mid)); }
+.trail { fill: none; stroke: var(--text-bright); stroke-width: 2; stroke-dasharray: 5 4; }
+.halo { fill: none; stroke: var(--canvas); stroke-width: 5; stroke-opacity: 0.8; }
+.here { fill: var(--text-bright); stroke: var(--canvas); stroke-width: 2.5; }
+.hereText { fill: var(--text-bright); font-weight: 700; paint-order: stroke; stroke: var(--canvas); stroke-width: 4; }
+.ramp { display: inline-block; width: 72px; height: 8px; margin: 0 var(--space-xs); border-radius: 4px; background: linear-gradient(90deg, var(--lo), var(--mid), var(--hi)); }
+
+.lead { margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--text-bright); }
+.strip { position: relative; height: 84px; }
+.strip::before { content: ''; position: absolute; top: 50%; left: 2%; right: 2%; border-top: 1px solid var(--border); }
+.strip > span { position: absolute; top: 8px; bottom: 8px; left: 50%; border-left: 1px dashed var(--text-muted); }
+.strip i { position: absolute; width: 13px; height: 13px; border-radius: 50%; background: var(--text-muted); transform: translate(-50%, -50%); }
+.stripEnds { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--text-sm); }
+
+.tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); }
+.tile { --line: var(--text-muted); display: flex; flex-direction: column; min-width: 0; padding: var(--space-sm) var(--space-md); border: 1px solid color-mix(in srgb, var(--line) 35%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--line) 7%, transparent); }
+.tile[data-tone='gain'] { --line: var(--success-ink); }
+.tile[data-tone='loss'] { --line: var(--danger-ink); }
+.tileHead, .tileNow { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-sm); }
+.tileHead span { color: var(--text-muted); font-size: var(--text-sm); }
+.tileNow b { font-size: var(--text-lg); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.tileLine { flex: 1; min-height: 44px; margin-top: var(--space-xs); }
+.tileLine svg { display: block; width: 100%; height: 100%; min-height: 44px; }
+
+/* A card made of rows never hides one: a height the member dragged only adds room (on a phone it is left out, because the
+   same rows stand taller there than on the window it was dragged on). The map needs more than the usual height. */
+.root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes']) { height: auto; }
+.root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: var(--h); }
+.root[data-visual='map']:not([data-sized]) { height: 540px; }
+
+/* "Extreme greed" between the two ends needs the room their second words take. */
+@container (max-width: 860px) {
+  .ends i { display: none; }
+}
 @container (max-width: 640px) {
   .week { grid-template-columns: 1fr; }
   .day, .day:first-child { padding: 0 0 var(--space-xs); border-left: 0; border-bottom: 1px solid var(--border); }
@@ -98,10 +174,18 @@
   .today { gap: var(--space-sm) var(--space-md); }
   .bandNow { display: none; }
   .months::after { display: none; }
+  .crowdRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-xs) var(--space-lg); }
+  .crowdTrack { grid-row: 2; }
+  .crowdDate { display: none; }
+  .cotSector thead th:not(:first-child) { width: 40px; }
+  .tiles { grid-template-columns: 1fr 1fr; }
 }
 @container (max-width: 460px) {
-  .root[data-visual='today']:not([data-sized]) { height: 620px; }
-  .root[data-visual='tide']:not([data-sized]) { height: 380px; }
+  .root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: 0; }
+  .root[data-visual='today'] { min-height: 620px; }
+  .root:is([data-visual='tide'], [data-visual='map']):not([data-sized]) { height: 380px; }
+  .head { flex-wrap: wrap; row-gap: 0; }
+  .when { order: 1; flex-basis: 100%; }
   .figures { column-gap: var(--space-md); }
   .figure { gap: var(--space-xs); }
   .cardHead { flex-wrap: wrap; column-gap: var(--space-sm); }

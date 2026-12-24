@@ -28,7 +28,9 @@ import difflib
 import json
 import os
 import time
+from datetime import date, datetime
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from . import filters, grammar, logic, nl_compile, ranking, snapshot_db
 from .nl_compile import CompileError
@@ -43,6 +45,8 @@ KINDS = ("screen", "columns", "widget", "formula", "cannot")
 #: what a widget can say about a field: the statistics of `analysis`
 STATS = ("count", "avg", "median", "share", "max", "min", "sum")
 MAX_MEASURES = 6
+#: how a list can draw its stocks ("same": nothing was said about it)
+ROWS = ("same", "list", "table", "charts")
 #: columns a table can show that are not filters: what each one is, for the model
 SHOW_ONLY = {"company": "Company name", "base_render": "Chart structure in words (its base)", "candle_label": "Today's candle pattern",
              "bar_character_label": "Today's bar in words", "prev_day_high": "Previous day's high", "prev_day_low": "Previous day's low",
@@ -67,7 +71,7 @@ SYSTEM = """You plan one change to a stock trader's screener board from one sent
 
 KINDS
 - screen: a list of stocks. Rules, order, ranking, columns, or a change to the open screen.
-- columns: only "show me X as well" for the open screen's table. Put the fields in columns.
+- columns: only how the open screen's list is shown, its stocks unchanged: "show me X as well" (put the fields in columns), "show them as charts" (rows), "what was on it last Friday" (day).
 - widget: the person asks for a thing on the board (a chart, a breakdown, news, a number). widget is one key from the WIDGETS list in the message. fields are the fields it groups by, spreads, plots, sizes or colors by, in the order its description names them. measures are the numbers it works out, each a stat and its field: avg, median, max, min or sum of a number, share of a yes/no field (the percent of stocks where it is true), count with an empty field. Fill the screen parts too only if they describe a set of stocks of its own; a widget about the open screen leaves them empty.
 - formula: the request needs something no field holds: events in order ("crossed the 50-day, then a volume dry-up within 10 days"), a lookback no field has, or a calculation of their own. Put the request in formula as one precise sentence. Never approximate it with a field that means something else.
 - cannot: it is not about finding, ranking, showing or charting stocks. Say so in say.
@@ -90,7 +94,10 @@ THE PARTS OF A SCREEN
 - pool: "uct" for liquid tradeable stocks only, "all" for the whole market, "default" when the request does not say.
 - tickers: symbols the person named, to search only among them. lists: names of the person's own watchlists they mentioned, as written. "flagged" is one of them.
 - columns: fields worth reading beside each stock for this request, at most eight, or empty. The symbol is always shown. Always include fields the person asked to see.
-- as_table: true only when the person asked to see particular numbers beside the stocks, or for a table.
+- rows: "table" only when the person asked to see particular numbers beside the stocks, or for a table; "charts" only when they asked to see the stocks as charts, a small one for each; "list" only when they asked to go back to a plain list; otherwise "same".
+- day: YYYY-MM-DD, only when the person asks which stocks were on a list on ONE past day ("what did this find on December 1"), worked out from TODAY. Otherwise empty. "Today" and "now" are empty. A rule about the past ("up 20% in a month") is a rule, not a day.
+- past_days: only for the widget about a screen's past days (how many stocks it found each day, which were new): how many trading days back, 21 for a month, 63 for three months, 126 for six, 252 for a year, 63 when the request does not say. Otherwise 0.
+- changes: true only when that widget is asked which stocks were new or gone each day, not how many were found.
 - notes: one short plain sentence for each threshold or reading you chose yourself, and for anything you left out. Empty when you chose nothing.
 - say: only for cannot. One sentence.
 
@@ -98,6 +105,7 @@ RULES
 - Use ONLY field keys and list values from the tables, spelled exactly. For a list field write the value in quotes.
 - Two limits on one field are one rule: `field between A and B`. To leave values out write `field not in ["A"]`.
 - Prefer a conventional threshold over asking. Do not add rules the request does not imply.
+- "Stocks" are companies, as on the site's own screens: a new set of stocks gets `security_type not in ["ETF"]`. Not when the request is about funds, ETFs or an index, names tickers, a list or a named screen, or changes the open screen. It needs no note.
 - Leave a part empty ("", [], 0, false) when it does not apply.
 
 LANGUAGE
@@ -125,7 +133,10 @@ _TOOL = {
             "tickers": {"type": "array", "items": {"type": "string"}},
             "lists": {"type": "array", "items": {"type": "string"}},
             "columns": {"type": "array", "items": {"type": "string"}},
-            "as_table": {"type": "boolean"},
+            "rows": {"type": "string", "enum": list(ROWS)},
+            "day": {"type": "string"},
+            "past_days": {"type": "integer"},
+            "changes": {"type": "boolean"},
             "widget": {"type": "string"},
             "fields": {"type": "array", "items": {"type": "string"}},
             "measures": {"type": "array", "items": {
@@ -164,7 +175,7 @@ def tables() -> str:
     for f in filters.field_catalog():
         if f.get("agent_omit"):
             continue
-        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else ""))
+        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else "") + nl_compile.about(f["key"]))
     lines += ["", "COLUMNS THAT ARE NOT RULES (for columns only)"] + [f"{k} | {v}" for k, v in SHOW_ONLY.items()]
     lines += ["", "VALUES OF THE LIST FIELDS"]
     for key, values in vocab.items():
@@ -259,6 +270,7 @@ def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[
         parts.append("WIDGETS (key | name | what it shows)\n" + "\n".join(f"{w['type']} | {w['name']} | {w['about']}" for w in widgets))
     if screens:
         parts.append("SCREENS (names)\n" + "\n".join(screens))
+    parts.append(f"TODAY\n{_today():%A, %Y-%m-%d}")
     return "\n\n".join(parts + [f"REQUEST\n{text}"])
 
 
@@ -337,6 +349,28 @@ def _named(names: list[str], known: list[str], problems: list[str]) -> list[str]
     return out[:2]
 
 
+def _today() -> date:
+    return datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def _past_day(said: str, problems: list[str]) -> str | None:
+    """The past day a list is asked for. Today's list is the plain one."""
+    from . import asof_scan
+    if not said:
+        return None
+    try:
+        ymd, today = asof_scan.ymd_int(said), asof_scan.ymd_int(_today().isoformat())
+    except ValueError:
+        problems.append(f"day '{said[:20]}' is not a date like 2026-12-01")
+        return None
+    if ymd == today:
+        return None
+    if ymd > today or ymd < asof_scan.EARLIEST_YMD:
+        problems.append(f"day must be a past day, from {asof_scan.ymd_text(asof_scan.EARLIEST_YMD)} on")
+        return None
+    return asof_scan.ymd_text(ymd)
+
+
 def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[str] | None = None, user_id=None) -> tuple[dict, list[str]]:
     """The model's plan -> (what the page places, what is wrong with it). `problems` empty = every part runs."""
     problems: list[str] = []
@@ -360,15 +394,17 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
             problems.append(f"'{key}' is not a column{_near(key, [*filters.FILTERS, *SHOW_ONLY])}")
         elif col not in columns:
             columns.append(col)
-    plan.update(columns=columns[:MAX_COLUMNS], as_table=bool(raw.get("as_table") and columns))
+    rows = raw.get("rows") if raw.get("rows") in ("list", "charts") or (raw.get("rows") == "table" and columns) else None
+    plan.update(columns=columns[:MAX_COLUMNS], rows=rows, day=_past_day(text("day"), problems) if kind != "widget" else None)
     if kind == "columns":
-        return plan, problems or ([] if columns else ["columns is empty"])
+        return plan, problems or ([] if columns or rows or plan["day"] else ["columns, rows and day are all empty"])
     if kind == "widget":
         plan["widget"] = text("widget")
         if plan["widget"] not in {w["type"] for w in widgets}:
             problems.append(f"'{plan['widget']}' is not one of the WIDGETS")
         plan["fields"] = many("fields")[:4]
         problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in plan["fields"] if k not in filters.FILTERS]
+        plan.update(past_days=max(0, int(raw.get("past_days") or 0)), changes=bool(raw.get("changes")))
         plan["measures"] = [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]
     named = plan["screens"] = _named(many("screens"), screens or [], problems)
 
@@ -383,6 +419,8 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
         try:
             said_tree = grammar.parse(text("criteria"))
             logic.validate(said_tree)
+            if not from_open:  # a member's own rule on the open screen stays as they wrote it
+                nl_compile.check_sides(said_tree)
             tree = settle_values(said_tree, problems)
         except ValueError as e:
             problems.append(f"criteria: {e}")

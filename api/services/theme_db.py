@@ -9,6 +9,7 @@ import logging
 import sqlite3
 from api.services import a8_taxonomy
 from api.services.auth_db import get_connection
+from api.sqlite_one_step import fetch_rows_one_step
 
 _logger = logging.getLogger(__name__)
 
@@ -202,7 +203,7 @@ def get_all_themes():
         sectors = [dict(r) for r in conn.execute("SELECT * FROM theme_sectors ORDER BY display_order").fetchall()]
         themes = [dict(r) for r in conn.execute("SELECT * FROM themes ORDER BY display_order").fetchall()]
         try:
-            memberships = [dict(r) for r in conn.execute(_MERGED_MEMBERSHIP_SQL).fetchall()]
+            memberships = fetch_rows_one_step(conn, _MERGED_MEMBERSHIP_SQL)   # thousands of rows, one GIL hand-off
         except sqlite3.OperationalError:
             # Pre-migration DB (no engine_memberships) — owner-only still serves
             memberships = [dict(r) for r in conn.execute(

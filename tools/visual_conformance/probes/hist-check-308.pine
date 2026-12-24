@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 308")
+// two names, three values, written as the last line of the body (it may not compile: that is an answer too)
+three() =>
+    [close, open, high]
+[a, b] = three()
+plot(a, "a1 the first name", display = display.data_window)
+plot(b, "a2 the second name", display = display.data_window)

@@ -231,7 +231,7 @@ def delete_tweets_by_ids(ids: list[str]) -> int:
     """Delete specific tweets by id. Cascades to tweet_tickers. Returns row
     count. Mirrors delete_tweets_older_than's shape (same _WRITE_LOCK +
     contextlib.closing pattern) — used by the X deletion-sync (PACKET-S CP4,
-    RG-21 §1d) to remove tweets TwitterAPI.io reports as no longer resolving,
+    RG-21 §1d) to remove tweets SocialData reports as no longer resolving,
     independent of the age-based sweep above."""
     ids = [str(i) for i in ids if i]
     if not ids:

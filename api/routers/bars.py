@@ -957,6 +957,19 @@ def _tier_down_cold_tail(ticker: str, tf: str, to: str):
     return resp
 
 
+def _served_here(ticker: str) -> bool:
+    """True when every `/api/bars` read of `ticker` is answered from THIS pod's store; below 100% some still are.
+    Other modules ask it through `api/services/bars_routed.py::read_here`."""
+    try:
+        if not os.environ.get("BARS_ORIGIN_URL", "").strip():
+            return True
+        if float(os.environ.get("BARS_PROXY_PCT", "0")) < 100:
+            return True
+        return not _bars_proxy_should_route(ticker, 0)
+    except Exception:  # noqa: BLE001 - unsure is "here", as before there was a tier
+        return True
+
+
 def _bars_proxy_should_route(ticker: str, warm: int) -> bool:
     """Canary gate for the hot-path proxy. Routes a real read to the tier ONLY when
     BARS_PROXY_ENABLED=1 AND a per-request draw falls under BARS_PROXY_PCT (0-100).
@@ -1233,6 +1246,21 @@ def _breadth_published_response(ticker, tf, bars):
     return resp
 
 
+async def _coin_on_follower(request, _access, ticker, tf, bars, since, to):
+    """The follower's `/api/bars/{coin}`: the leader's answer from the same prices and files, else the hand-off marker."""
+    from api.routers import crypto as _crypto
+    from api.services import crypto_mirror, web_follower_proxy
+
+    def _answer():
+        if not crypto_mirror.bars_ok(ticker, tf, to):
+            return web_follower_proxy.hand_off_response()
+        return _crypto.pair_bars_response(ticker, tf, bars, since, to)
+    if not _crypto.serves(ticker, _access):
+        return web_follower_proxy.hand_off_response()
+    _resp, _ms = await _bars_thread(False, _answer)
+    return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
@@ -1259,6 +1287,11 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐ (2026-12-23) ON A WEB FOLLOWER this route answers a coin, from what the leader wrote to RAM, or nobody (the
+    # leader answers): web_follower_proxy COIN_ONLY, api/services/crypto_mirror.py.
+    from api.services import web_roles as _web_roles
+    if _web_roles.is_follower():
+        return await _coin_on_follower(request, _access, ticker, tf, bars, since, to)
     # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
     # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
     # ⭐⭐ (2026-12-09) THE FAMILY, from the ONE table (`serve_family`, `_ROUTE_FAMILIES`): `index_alias` first, the
@@ -1787,6 +1820,12 @@ def _augment_with_bar_close_state(response, tf: str):
     a clock that knew about serialisation would be a second authority over what a
     bar's instant means.
 
+    ⭐ ``newest_bar_unconfirmed: true`` is sent beside it while a closed D / W / M bar
+    waits for its evening confirmation (``confirmation_instant``: 20:00 ET, 17:00 on an
+    early-close day). TradingView reads ``barstate.isconfirmed`` = false on such a bar.
+    Absent otherwise, so every other answer is unchanged. A breadth symbol or a market
+    indicator has no evening session and never sends it.
+
     Returns the response unchanged on ANY problem. A chart serve must never fail
     because a decorative field could not be computed.
     """
@@ -1831,11 +1870,23 @@ def _augment_with_bar_close_state(response, tf: str):
         # ⚠️ `bar_close_state` reads ONLY `bars[-1]["t"]`, so a one-element list
         # carrying the instant is the whole input — not a reconstruction of the
         # series, which would invite the two to drift.
-        state = bar_close_state([{"t": newest}], tf, _time.time(),
+        now = _time.time()
+        state = bar_close_state([{"t": newest}], tf, now,
                                 NYSE_HOLIDAYS_YYYYMMDD, NYSE_EARLY_CLOSES_YYYYMMDD)
     except Exception:
         return response
     payload["newest_bar_is_forming"] = state
+    payload.pop("newest_bar_unconfirmed", None)       # about this moment, never carried over
+    if state is False and tf in ("D", "W", "M"):
+        try:
+            from api.services.indicator_compute import confirmation_instant
+            at = confirmation_instant([{"t": newest}], tf, NYSE_HOLIDAYS_YYYYMMDD, NYSE_EARLY_CLOSES_YYYYMMDD)
+            name = str(payload.get("ticker") or "")
+            if (at is not None and now < at
+                    and not (_is_breadth_symbol(name) or _is_market_indicator(name))):
+                payload["newest_bar_unconfirmed"] = True
+        except Exception:
+            pass
     return PayloadResponse(content=payload,
                         status_code=getattr(response, "status_code", 200))
 
@@ -3173,6 +3224,14 @@ async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
     leader's (the hand-off marker)."""
     from api.services import web_follower_proxy
     from api.routers import crypto as _crypto
+    if _crypto.serves(ticker, _access):          # (2026-12-23) a coin: its own held series, when this process has it all
+        from api.services import crypto_mirror
+        tf_s = tf.strip().upper() if isinstance(tf, str) and tf.strip() else "D"
+
+        def _coin():
+            return (_crypto.pair_history_response(ticker, tf, bars) if crypto_mirror.bars_ok(ticker, tf_s)
+                    else web_follower_proxy.hand_off_response())
+        return await _history_thread(_coin)
     origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
     plain = (origin and os.environ.get("BARS_HISTORY_PROXY_ENABLED", "0") == "1"
              and not _crypto.serves(ticker, _access) and not _is_market_indicator(ticker)
@@ -3282,6 +3341,11 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
 
     Auth: Bearer PUSH_SECRET. Idempotent — rejects with 409 if a warm is
     already in progress.
+
+    Only tickers THIS pod serves are warmed. ⚰️ The nightly 02:00 ET run kept
+    re-downloading 3,639 daily histories into web long after bars-api served
+    every chart (BARS_PROXY_PCT=100): nobody read them, and the website's loop
+    was late by up to 6.3 s while it ran (2026-12-24 07:00-07:07Z).
     """
     _check_admin_auth(request)
 
@@ -3308,6 +3372,10 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     tickers = _build_universe_ticker_list()
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
+    tickers = [t for t in tickers if _served_here(t)]
+    if not tickers:
+        return {"status": "not-needed", "total_tickers": 0, "total_jobs": 0, "estimated_minutes": 0,
+                "detail": "the bars tier serves every chart; this pod's copy comes from the worker"}
 
     _threading.Thread(
         target=_cpu_pin.bg(_run_universe_warm_multi_tf),

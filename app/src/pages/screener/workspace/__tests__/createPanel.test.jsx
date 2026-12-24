@@ -8,7 +8,7 @@ vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
-vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
+vi.mock('../../../../utils/prefetchBars', () => ({ prefetchGridWarm: () => {}, prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 vi.mock('../../../../components/chart/builder/BuilderSheet', () => ({
   default: ({ initialDescription, onSaved }) => <button onClick={() => onSaved({ def_id: 'd-1' })}>save formula: {initialDescription}</button> }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
@@ -29,7 +29,7 @@ const row = (ticker, price) => ({ ticker, company: `${ticker} Inc`, price, chg_p
 const LIST = { id: 'w-r', type: RESULTS, x: 0, y: 0, w: 10, h: 8, color: 'A', opts: { spec: ONE.spec, screen: { id: ONE.id, name: ONE.name, kind: 'starter', spec: ONE.spec } } }
 const CHART = { id: 'w-c', type: 'chart', x: 10, y: 0, w: 14, h: 20, color: 'A' }
 const board = widgets => ({ [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true, widgets }] }) })
-const PLAN = { kind: 'screen', name: 'Cheap leaders', notes: ['Read cheap as under $50.'], columns: ['short_ratio'], as_table: false, lists: [], rules: [], from_open: false, kept: false,
+const PLAN = { kind: 'screen', name: 'Cheap leaders', notes: ['Read cheap as under $50.'], columns: ['short_ratio'], rows: null, lists: [], rules: [], from_open: false, kept: false,
   spec: { filters: [{ key: 'price', op: 'lte', max: 50 }, { key: 'rs_rank', op: 'gte', min: 80 }], logic: null, sort: { key: 'rs_rank', dir: 'desc' }, rank: null } }
 const box = { clientWidth: 1200, clientHeight: 800 }
 const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
@@ -48,6 +48,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (u, o) => {
     if (String(u) === '/api/screener/compile') return shut ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ available: true }) }
     if (String(u) === '/api/screener/count/batch') return { ok: true, status: 200, json: async () => ({ counts: JSON.parse(o.body).specs.map(sp => ({ count: net.count ? net.count(sp) : 2 })) }) }
+    if (String(u) === '/api/screener/days') return { ok: true, status: 200, json: async () => ({ days: [], left: 0 }) }
     if (String(u) !== '/api/screener/create') return plain(u, o)
     sent.push(JSON.parse(o.body))
     const a = typeof answer === 'function' ? await answer(o.signal) : answer
@@ -71,6 +72,8 @@ const say = async words => {
 const start = async words => { await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' })); await say(words); return within(await screen.findByRole('region', { name: 'The plan' })) }
 const lists = () => [...document.querySelectorAll('[data-widget-id]')].filter(el => el.querySelector('[data-testid^="focus-row-"]'))
 const kept = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); await settle(600); return prefPosts(WORKSPACE_PREF).at(-1).boards[0].widgets }
+
+const made = widgets => widgets.find(w => w.type === RESULTS && w.id !== 'w-r')
 
 describe('a sentence', () => {
   test('is shown as a plan: how it was read, what it finds, and nothing on the board changes', async () => {
@@ -138,13 +141,72 @@ describe('a sentence', () => {
       await waitFor(() => expect(screen.getByRole('group', { name: 'Only part of the list is shown' })).toHaveTextContent('1 of 2'))
       expect(await optsOf('w-r')).toMatchObject({ screen: { id: BEST.id }, spec: BEST.spec, part: { filters: [TECH, LOW] } })
     })
+    test('"but only tech" of the list in use, while it is on a past day, is of today: a past day is shown whole', async () => {
+      net.prefs = board([{ ...LIST, opts: { spec: BEST.spec, screen: { ...BEST, kind: 'starter' }, asOf: '2026-12-01' } }, CHART])
+      answer = { ...answer, screens: [], from_open: true, spec: { ...BEST.spec, logic: null, sort: null, filters: [TECH, ...BEST.spec.filters] } }
+      const plan = await start('only the tech ones')
+      fireEvent.click(await plan.findByRole('button', { name: `Show only these in ${BEST.name}` }))
+      const opts = await optsOf('w-r')
+      expect(opts.part).toMatchObject({ filters: [TECH] })
+      expect(opts.asOf).toBeUndefined()
+    })
   })
   test('that asked for numbers opens as a table of them', async () => {
-    answer = { ...PLAN, as_table: true }
+    answer = { ...PLAN, rows: 'table' }
     const plan = await start('cheap leaders with short interest')
     fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
     const made = (await kept()).filter(w => w.type === RESULTS).find(w => w.id !== 'w-r')
     expect([made.opts.rows, made.opts.cols]).toEqual(['table', ['short_ratio']])
+  })
+  test('asked for as charts opens as charts, unless that is taken out', async () => {
+    answer = { ...PLAN, columns: [], rows: 'charts' }
+    const plan = await start('cheap leaders as charts')
+    fireEvent.click(plan.getByRole('checkbox', { name: 'As charts, a small one for each stock' }))
+    fireEvent.click(plan.getByRole('checkbox', { name: 'As charts, a small one for each stock' }))
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(made(await kept()).opts.rows).toBe('charts')
+  })
+  test('charts taken out of it open as the list a new one is', async () => {
+    answer = { ...PLAN, columns: [], rows: 'charts' }
+    const plan = await start('cheap leaders as charts')
+    fireEvent.click(plan.getByRole('checkbox', { name: 'As charts, a small one for each stock' }))
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(made(await kept()).opts.rows).toBe('line')
+  })
+  test('of a past day says what that day is, counts nothing of today, and opens on it', async () => {
+    answer = { ...PLAN, columns: [], day: '2026-12-01' }
+    const plan = await start('cheap leaders on December 1')
+    expect(plan.getByText('The list of Tue, Dec 1, 2026 is looked up when it opens.')).toBeInTheDocument()
+    expect(plan.getByRole('checkbox', { name: 'As it was on Dec 1, 2026' })).toBeChecked()
+    expect(plan.queryByRole('list', { name: 'The first of them' })).toBeNull()
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(made(await kept()).opts.asOf).toBe('2026-12-01')
+  })
+  test('the day taken out of it is today', async () => {
+    answer = { ...PLAN, columns: [], day: '2026-12-01' }
+    const plan = await start('cheap leaders on December 1')
+    fireEvent.click(plan.getByRole('checkbox', { name: 'As it was on Dec 1, 2026' }))
+    expect(await plan.findByRole('list', { name: 'The first of them' })).toBeInTheDocument()
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(made(await kept()).opts).not.toHaveProperty('asOf')
+  })
+  test('on show can be shown another way: it stays that plan, without the part taken out, under the name it was given', async () => {
+    const plan = await start('cheap leaders')
+    fireEvent.click(plan.getByRole('checkbox', { name: /^RS Rank/ }))
+    fireEvent.change(plan.getByRole('textbox', { name: 'Name' }), { target: { value: 'Under fifty' } })
+    answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'charts', day: '2026-12-01' }
+    await say('as charts, as it was on December 1')
+    expect(await plan.findByRole('checkbox', { name: 'As charts, a small one for each stock' })).toBeChecked()
+    expect(plan.getByText(/A past day is the whole screen, in a list of its own. The charts are there when you go back to today./)).toBeInTheDocument()
+    expect(plan.queryByRole('checkbox', { name: /^RS Rank/ })).toBeNull()
+    answer = { ...PLAN, name: 'Cheap leaders', from_open: true, columns: [] } // a rule changed after that: shown the same way
+    await say('under $50 only')
+    await waitFor(() => expect(plan.getByText(/under \$50 only/)).toBeInTheDocument())
+    expect(plan.getByRole('checkbox', { name: 'As charts, a small one for each stock' })).toBeChecked()
+    expect(plan.getByRole('checkbox', { name: 'As it was on Dec 1, 2026' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the plan before' }))
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(made(await kept()).opts).toMatchObject({ rows: 'charts', asOf: '2026-12-01', screen: { name: 'Under fifty' }, spec: { filters: [PLAN.spec.filters[0]] } })
   })
   test('on a full board shows first where it goes and what gives way', async () => {
     net.prefs = board([{ ...LIST, h: 20 }, CHART])
@@ -245,7 +307,7 @@ describe('changing a plan', () => {
 
 describe('the other kinds of answer', () => {
   test('columns are added beside the ones the list shows', async () => {
-    answer = { kind: 'columns', name: '', notes: [], columns: ['short_ratio', 'days_to_earnings'], as_table: true }
+    answer = { kind: 'columns', name: '', notes: [], columns: ['short_ratio', 'days_to_earnings'], rows: 'table' }
     const plan = await start('show short interest too')
     fireEvent.click(plan.getByRole('button', { name: `Show them in ${ONE.name}` }))
     const { opts } = (await kept()).find(w => w.id === 'w-r')
@@ -253,15 +315,51 @@ describe('the other kinds of answer', () => {
     expect(opts.cols.slice(0, 3)).toEqual(['short_ratio', 'days_to_earnings', 'price']) // in front, so a narrow list shows them
     expect(opts.cols.length).toBeGreaterThan(4)
   })
+  test('the list in use is shown as charts, on a past day, and as a plain list again', async () => {
+    answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'charts', day: '2026-12-01' }
+    const plan = await start('as charts, on December 1')
+    expect(plan.getByText('As charts, a small one for each stock · As it was on Dec 1, 2026')).toBeInTheDocument()
+    expect(plan.getByText('A past day is the whole screen, in a list of its own. The charts are there when you go back to today.')).toBeInTheDocument()
+    fireEvent.click(plan.getByRole('button', { name: `Change ${ONE.name}` }))
+    expect((await kept()).find(w => w.id === 'w-r').opts).toMatchObject({ rows: 'charts', asOf: '2026-12-01', screen: { id: ONE.id } })
+    answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'list', day: null }
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await say('a plain list again')
+    fireEvent.click(await screen.findByRole('button', { name: `Change ${ONE.name}` }))
+    const { opts } = (await kept()).find(w => w.id === 'w-r')
+    expect(opts.rows).toBe('line')
+    expect(opts.asOf).toBe('2026-12-01') // nothing was said about the day
+  })
+  test('a past day by itself changes the day and nothing about how the list is drawn', async () => {
+    answer = { kind: 'columns', name: '', notes: [], columns: [], rows: null, day: '2026-12-01' }
+    const plan = await start('what was on it on December 1')
+    fireEvent.click(plan.getByRole('button', { name: `Change ${ONE.name}` }))
+    const { opts } = (await kept()).find(w => w.id === 'w-r')
+    expect([opts.asOf, opts.rows, opts.cols]).toEqual(['2026-12-01', undefined, undefined])
+  })
+  test('columns and charts asked for together are both kept: charts now, the columns in the table', async () => {
+    answer = { kind: 'columns', name: '', notes: [], columns: ['short_ratio'], rows: 'charts', day: null }
+    const plan = await start('as charts, and add days to cover')
+    fireEvent.click(plan.getByRole('button', { name: `Change ${ONE.name}` }))
+    const { opts } = (await kept()).find(w => w.id === 'w-r')
+    expect([opts.rows, opts.cols[0]]).toEqual(['charts', 'short_ratio'])
+  })
+  test('how many a screen found each day comes with the days and the question that was asked', async () => {
+    answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, day: null, widget: 'screenDays', fields: [], measures: [], screens: [TWO.name], past_days: 126, changes: true }
+    const plan = await start('which names were new on it each day for six months')
+    expect(plan.getByText('Matches by day').closest('p')).toHaveTextContent(`The stocks new and gone each day, 6 months back · ${TWO.name}`)
+    fireEvent.click(plan.getByRole('button', { name: 'Add Matches by day' }))
+    expect((await kept()).find(w => w.type === 'screenDays').opts).toEqual({ look: 126, show: 'moves', of: { id: TWO.id, name: TWO.name, kind: 'starter', spec: TWO.spec } })
+  })
   test('a widget is added', async () => {
-    answer = { kind: 'widget', name: '', notes: [], columns: [], as_table: false, widget: 'screenScreens', fields: [], spec: null }
+    answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: 'screenScreens', fields: [], spec: null }
     const plan = await start('add my screens')
     fireEvent.click(plan.getByRole('button', { name: /^Add / }))
     expect((await kept()).map(w => w.type)).toContain('screenScreens')
   })
   test('a widget comes set to what was asked, about the screen that was named', async () => {
     net.meta = { ...META, filters: [...META.filters, { key: 'sector', column: 'sector', label: 'Sector', category: 'technical', type: 'enum', presets: [] }] }
-    answer = { kind: 'widget', name: '', notes: [], columns: [], as_table: false, widget: 'screenGroups', fields: ['sector'], measures: [{ stat: 'median', field: 'rs_rank' }], screens: [TWO.name] }
+    answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: 'screenGroups', fields: ['sector'], measures: [{ stat: 'median', field: 'rs_rank' }], screens: [TWO.name] }
     const plan = await start('median RS by sector')
     expect(sent[0].screens).toEqual(expect.arrayContaining([ONE.name, TWO.name]))
     expect(plan.getByText(/Median RS rank by sector/)).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
@@ -270,7 +368,7 @@ describe('the other kinds of answer', () => {
     expect((await kept()).find(w => w.type === 'screenGroups').opts).toEqual({ by: 'sector', stat: 'median', field: 'rs_rank', of: { id: TWO.id, name: TWO.name, kind: 'starter', spec: TWO.spec } })
   })
   test('one about the list in use follows that list', async () => {
-    answer = { kind: 'widget', name: '', notes: [], columns: [], as_table: false, widget: 'screenSpread', fields: ['price'], measures: [], screens: [ONE.name] }
+    answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: 'screenSpread', fields: ['price'], measures: [], screens: [ONE.name] }
     const plan = await start('spread of price')
     fireEvent.click(plan.getByRole('button', { name: /^Add / }))
     expect((await kept()).find(w => w.type === 'screenSpread').opts).toEqual({ field: 'price' })
@@ -296,7 +394,7 @@ describe('the other kinds of answer', () => {
     expect(await plan.findByText('The Screener cannot run all of this together. Take a part out.')).toBeInTheDocument()
   })
   test('a formula goes to the formula builder in the member\'s words, and opens as a list once it is saved', async () => {
-    answer = { kind: 'formula', name: '', notes: [], columns: [], as_table: false, formula: 'crossed the 50-day within 10 days' }
+    answer = { kind: 'formula', name: '', notes: [], columns: [], rows: null, formula: 'crossed the 50-day within 10 days' }
     const plan = await start('crossed the 50 day lately')
     fireEvent.click(plan.getByRole('button', { name: 'Build the formula' }))
     const save = await screen.findByRole('button', { name: 'save formula: crossed the 50-day within 10 days' })
@@ -307,7 +405,7 @@ describe('the other kinds of answer', () => {
     expect([made.opts.spec.filters[0].value, made.opts.screen.name]).toEqual(['h1', 'Crossed'])
   })
   test('what it cannot do is said, with nothing to press', async () => {
-    answer = { kind: 'cannot', name: '', notes: [], columns: [], as_table: false, say: 'Alerts are set from the list\'s bell.' }
+    answer = { kind: 'cannot', name: '', notes: [], columns: [], rows: null, say: 'Alerts are set from the list\'s bell.' }
     const plan = await start('alert me')
     expect(plan.getByText("Alerts are set from the list's bell.")).toBeInTheDocument()
     expect(plan.queryAllByRole('button')).toEqual([])
@@ -335,4 +433,17 @@ describe('when it does not work', () => {
     await open(); await settle(100)
     expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()
   })
+})
+
+test('an example that could not be read stays in the box, and is gone from it once it was', async () => {
+  answer = { status: 503, detail: 'Busy. Try again.' }
+  await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+  const p = within(await panel()), words = 'Median RS rank of my list by sector'
+  fireEvent.click(p.getByRole('button', { name: words }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Busy. Try again.')
+  expect(p.getByRole('textbox', { name: 'What do you want to see?' })).toHaveValue(words)
+  answer = PLAN
+  fireEvent.click(p.getByRole('button', { name: 'Show the plan' }))
+  await screen.findByRole('region', { name: 'The plan' })
+  expect(p.getByRole('textbox', { name: 'What do you want to see?' })).toHaveValue('')
 })

@@ -31,6 +31,7 @@ import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -170,7 +171,7 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
- *  two moments of a requested bar (engine 138: `REQUEST_SERIES_NAMES`, `supply.moments`). */
+ *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
 const _bareFields = new WeakMap()
 let _bareFieldPickOff = false
@@ -214,7 +215,8 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const bars = supply.runBars
   const n = bars.length
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
-  const moments = supply.moments ? [supply.moments.open, supply.moments.close] : null
+  const { confirmed, newest, live } = supply.moments || {}
+  const moments = supply.moments ? [supply.moments.open, supply.moments.close, ...[confirmed, newest, live].map((x) => x || new Float64Array(n).fill(NaN))] : null
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -333,10 +335,10 @@ function regionScope(program, entry) {
   const rings = new Set()
   const outs = new Set()
   const seen = new Set()
-  const work = [{ from: entry, historyBase: 0, windowBase: 0 }]
+  const work = [{ from: entry, historyBase: 0, windowBase: 0, callBase: 0 }]
   while (work.length) {
     const w = work.pop()
-    const key = `${w.from}|${w.historyBase}|${w.windowBase}`
+    const key = `${w.from}|${w.historyBase}|${w.windowBase}|${w.callBase}`
     if (seen.has(key)) continue
     seen.add(key)
     const to = endOf(w.from)
@@ -347,12 +349,14 @@ function regionScope(program, entry) {
       else if (op === OP.WINDOW) {
         const win = wins[w.windowBase + a]
         if (!win) return null
-        if (Number.isInteger(win.historySlot)) rings.add(w.historyBase + win.historySlot)
+        // (an average keeps the values it saw itself: in a program that holds no ring there is none to read)
+        if (Number.isInteger(win.historySlot) && hist.length) rings.add(w.historyBase + win.historySlot)
       } else if (op === OP.CALL) {
         const fn = fns[a]
-        const site = sites[code[pc * 3 + 2]]
+        const site = sites[w.callBase + code[pc * 3 + 2]]
         if (!fn || !site || !Number.isInteger(fn.entry)) return null
-        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0 })
+        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0,
+          callBase: site.callBase || 0 })
       } else if (op === OP.EMIT) outs.add(a)
       else if (!SCOPE_PLAIN_OPS.has(op)) return null
     }
@@ -847,6 +851,7 @@ export function execute(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
+  const frCallBase = new Int32Array(depthLimit + 1)
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
@@ -1089,6 +1094,7 @@ export function execute(program, ctx, limits, opts) {
     let carriedBase = 0
     let carried2Base = 0
     let windowBase = 0
+    let callBase = 0
     for (;;) {
       const base = pc * 3
       const op = code[base]
@@ -1287,12 +1293,12 @@ export function execute(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: stack[sp - 1] = NOT(stack[sp - 1]); break
@@ -1352,7 +1358,8 @@ export function execute(program, ctx, limits, opts) {
         case 62 /* OP.JUMP_IF_INIT */: if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: {
           const fn = program.functions[a]
-          const site = program.callSites[b]
+          // ⭐⭐⭐ the entry of THIS PATH: the outer call says where its inner calls' entries start (`callPaths.js`)
+          const site = program.callSites[callBase + b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
           if (++cCall > capCall) { bc.CALL_COUNT = cCall - 1; budget.charge('CALL_COUNT', 1) }
           const newBase = localsTop
@@ -1384,6 +1391,8 @@ export function execute(program, ctx, limits, opts) {
           carried2Base = site.carried2Base || 0
           frWindowBase[depth - 1] = windowBase
           windowBase = site.windowBase
+          frCallBase[depth - 1] = callBase
+          callBase = site.callBase || 0
           pc = fn.entry
           break
         }
@@ -1536,6 +1545,7 @@ export function execute(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             // ⭐⭐ the version island: a v5 library's collection call inside a v6 program is judged under v5 for
@@ -1545,6 +1555,7 @@ export function execute(program, ctx, limits, opts) {
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.
@@ -1786,6 +1797,7 @@ export function execute(program, ctx, limits, opts) {
           carriedBase = frCarriedBase[depth]
           carried2Base = frCarried2Base[depth]
           windowBase = frWindowBase[depth]
+          callBase = frCallBase[depth]
           break
         }
         case 40 /* OP.EMIT */: {

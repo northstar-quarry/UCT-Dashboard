@@ -256,6 +256,25 @@ button.rowCover { border: 0; background: transparent; padding: 0; }
   }
 }
 
+/* ── Inside a Journal board widget (UCT Signature): the sort is a quiet control like the board's own; gold is only ever
+   what is chosen. ── */
+:global([data-jboard-part]) .sortSelect,
+:global([data-jboard-part]) .dirBtn {
+  border: 0;
+  border-radius: 6px;
+  background: rgba(248, 247, 243, 0.06);
+  color: #ededed;
+}
+:global([data-jboard-part]) .sortSelect option {
+  background: #111214;
+}
+:global([data-jboard-part]) .dirBtn {
+  color: #a9a59b;
+}
+:global([data-jboard-part]) :is(.sortSelect, .dirBtn):hover {
+  background: rgba(248, 247, 243, 0.11);
+}
+
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
    These selectors are declared finger targets by the PHONE block(s)
    in this file and nowhere else, so the TABLET tier (641-1024) -- which

@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import useSWR from 'swr'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import CompareSymbolSearch from '../../../../components/CompareSymbolSearch'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
@@ -100,6 +101,7 @@ export function idsBySide(rows, sym) {
 }
 
 export default function PositionDetailPage() {
+  const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
   const navigate = useNavigate()
@@ -246,14 +248,14 @@ export default function PositionDetailPage() {
 
       <div className={styles.actionsRow}>
         <button type="button" className={styles.actionBtn} onClick={goToResearch}>
-          <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
+          <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
         </button>
         <button type="button" className={styles.actionBtn} onClick={goToAskAi}>
-          <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
+          <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
         </button>
         {!showCompare ? (
           <button type="button" className={styles.actionBtn} onClick={() => setShowCompare(true)}>
-            <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
+            <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
           </button>
         ) : (
           <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
@@ -263,7 +265,7 @@ export default function PositionDetailPage() {
       {attentionError && (
         <div className={styles.attentionCard} data-testid="position-attention-unavailable">
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
           </div>
           <div className={styles.attentionNoFacts}>Could not check for updates</div>
@@ -275,7 +277,7 @@ export default function PositionDetailPage() {
           data-testid="position-attention"
         >
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
             {attentionEntry.notable && (
               <span className={styles.attentionDot} title="Notable" aria-label={`${sym} notable`} />
@@ -328,7 +330,8 @@ export default function PositionDetailPage() {
               onTfChange={setTf}
               stored={null}
               tfCodes={TF_CODES}
-              stockChartProps={{ height: '100%', showDrawingTools: false }}
+              // The page names the symbol just above; on a phone the big faded name covered the candles.
+              stockChartProps={{ height: '100%', showDrawingTools: false, hideWatermark: onPhone }}
             />
           </Suspense>
         </div>

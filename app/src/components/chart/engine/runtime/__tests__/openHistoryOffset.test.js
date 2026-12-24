@@ -96,10 +96,11 @@ describe('its limits', () => {
     }
     expect(K.some((k) => k % 2 === 1)).toBe(true)
   })
-  it('⛔ a name born in a loop of a block keeps its refusal: no reading shows its past', () => {
-    const r = build('float y = na\nif close > open\n    for i = 0 to 2\n        b = close * i\n        y := b[k + 1]\nplot(y)')
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:conditional-history')
+  it('a name born in a loop of a block holds the last pass of each run (engine 148, `hist-check-257`)', () => {
+    const got = run('float y = na\nif close > open\n    for i = 0 to 2\n        b = close * i\n        y := b[k + 1]\nplot(y)')
+    const byHand = run('var float held = na\nif close > open\n    held := close * 2\nz = held[k + 1]\nplot(close > open ? z : na)')
+    expect(byHand.filter(Number.isFinite).length).toBeGreaterThan(100)
+    expect(got).toEqual(byHand)
   })
   it('CONTROL: a negative offset is what stops it, not the shape: the same read, never negative, answers', () => {
     expect(run('plot(x[math.max(k - 1, 0)])').filter(Number.isFinite).length).toBeGreaterThan(290)

@@ -262,6 +262,7 @@
   background: #2c2e33;
   color: #f8f7f3;
 }
+:global([data-jboard-part]) .toolbarRight :global(.btn) { gap: 0; }
 :global([data-jboard-part]) .primaryBtn {
   background: rgba(248, 247, 243, 0.08);
   color: #f8f7f3;

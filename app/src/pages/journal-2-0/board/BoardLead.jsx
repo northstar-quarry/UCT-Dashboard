@@ -1,6 +1,6 @@
 // What comes before a board, only when there is something to say: a trading lock on any board, and on the Today board
 // the first steps of a member with no trades, what could not be read, and the first edge report.
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import usePreferences from '../../../hooks/usePreferences'
 import DisciplineLockStrip from '../components/DisciplineLockStrip'
@@ -17,13 +17,16 @@ export const REPORT_READY = 'Your first edge report is ready: what your trades a
 const FirstEdgeReport = lazyChunk(() => import('../components/onboarding/FirstEdgeReport'))
 const ImportCsvModal = lazyChunk(() => import('../components/ImportCsvModal'))
 
-function TodayLead({ accountId, onLogTrade }) {
+function TodayLead({ accountId, onLogTrade, onKnown }) {
   const { zeroData, isLoading, failed, failures } = useTodayState()
   const { show, dismiss } = useFirstReport()
   const { prefs, setPref } = usePreferences()
   const { mutate } = useSWRConfig()
   const [importing, setImporting] = useState(false)
   const [reading, setReading] = useState(false)
+  // What there is to say is known, or has changed (closed, read): the room held for it becomes its own height again.
+  const says = isLoading ? null : failed ? 'failed' : show ? (reading ? 'report' : 'ready') : zeroData && !onboardingDismissed(prefs) ? 'steps' : ''
+  useEffect(() => { if (says !== null) onKnown?.() }, [says, onKnown])
   if (isLoading) return null
   if (failed) return <div><LoadFailed failures={failures} /></div>
   // One line until it is asked for: the report is longer than the screen, and the board is what they came for.
@@ -50,11 +53,11 @@ function TodayLead({ accountId, onLogTrade }) {
   )
 }
 
-export default function BoardLead({ accountId, today, onLogTrade }) {
+export default function BoardLead({ accountId, today, onLogTrade, onKnown }) {
   return (
     <>
       <DisciplineLockStrip accountId={accountId} />
-      {today && <TodayLead accountId={accountId} onLogTrade={onLogTrade} />}
+      {today && <TodayLead accountId={accountId} onLogTrade={onLogTrade} onKnown={onKnown} />}
     </>
   )
 }

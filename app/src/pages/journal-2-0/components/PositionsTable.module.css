@@ -99,6 +99,7 @@
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.5px;
+  text-transform: uppercase;
 }
 
 .badgeLong {
@@ -326,4 +327,58 @@
 .cardBtnDanger {
   color: var(--error, #ef4444);
   border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* ── The table in a Journal board widget: it sits on the card itself (no box in the box), its header stays in view while
+   the card scrolls, and the symbol and the row's actions stay in view while it scrolls sideways. ── */
+:global([data-jboard-part]) .tableWrap { border: 0; border-radius: 0; background: transparent; }
+:global([data-jboard-part]) .th { padding: 6px 8px; background: var(--bg-surface); font-weight: 500; }
+:global([data-jboard-part]) .td { padding: 6px 8px; }
+/* On a laptop the same columns stand closer and a size smaller, so the last one is not cut at the card's edge. */
+@container (min-width: 760px) and (max-width: 960px) {
+  :global([data-jboard-part]) :is(.th, .td) { padding-left: 6px; padding-right: 6px; font-size: 12px; }
+}
+:global([data-jboard-part]) .table tbody tr:last-child .td { border-bottom: 0; }
+:global([data-jboard-part]) .table :is(th, td):first-child { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
+:global([data-jboard-part]) .row:hover td:first-child { background: var(--bg-hover); }
+@container (min-width: 1180px) {
+  :global([data-jboard-part]) .tableWrap { overflow: visible; }
+}
+:global([data-jboard-part]) .table :is(th, td):last-child { position: sticky; right: 0; z-index: 2; background: var(--bg-surface); }
+:global([data-jboard-part]) .row:hover td:last-child { background: var(--bg-hover); }
+/* What scrolls under the pinned buttons fades out instead of being cut through a figure. */
+@container (max-width: 1179px) {
+  :global([data-jboard-part]) .table :is(th, td):last-child::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 28px; background: linear-gradient(to right, transparent, var(--bg-surface)); pointer-events: none; }
+}
+:global([data-jboard-part]) .row[data-on-chart] :is(td:first-child, td:last-child) { background: var(--bg-hover); }
+:global([data-jboard-part]) .row[data-on-chart] td:first-child { box-shadow: inset 2px 0 0 var(--ut-gold); }
+/* Which way it is held is a word, as in the trade log: a green "Long" beside a red loss said two things at once. */
+:global([data-jboard-part]) .sideBadge { padding: 0; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+:global([data-jboard-part]) .badgeShort { color: var(--text-bright); font-weight: 700; }
+/* A sorted column's arrow stands in the cell's own padding: it used to push every heading 12 px off its figures. */
+:global([data-jboard-part]) .thBtn { position: relative; }
+/* over the next heading's own background, which cut the arrow in half where the columns stand close */
+:global([data-jboard-part]) .th[aria-sort]:not([aria-sort='none']) { z-index: 2; }
+:global([data-jboard-part]) .sortCaret { position: absolute; left: calc(100% + 1px); min-width: 0; font-size: 8px; }
+:global([data-jboard-part]) .tableWrap { scrollbar-width: thin; }
+/* What can be done with a row shows on the row in hand, with a mouse; by touch or keyboard it is always there. */
+@media (hover: hover) and (min-width: 1025px) {
+  :global([data-jboard-part]) .table :is(th, td):last-child { width: 0; padding: 0; }
+  :global([data-jboard-part]) .table :is(th, td):last-child::before { display: none; }
+  /* More columns than the card has room for: the edge fades while there is more to its right, as a card's foot does
+     (Board.module.css jbFoot). With nothing to scroll the timeline is not running, so nothing is faded. */
+  @supports (animation-timeline: scroll(x nearest)) {
+    :global([data-jboard-part]) .table :is(th, td):last-child::before { content: ''; display: block; position: absolute; top: 0; bottom: 0; right: 0; width: 30px; background: linear-gradient(to right, transparent, var(--bg-surface) 88%); opacity: 0; pointer-events: none; animation: ptEdge linear both; animation-timeline: scroll(x nearest); }
+  }
+  :global([data-jboard-part]) .table th:last-child { font-size: 0; }
+  :global([data-jboard-part]) .actionsCell { position: absolute; top: 0; right: 0; bottom: 0; align-items: center; padding: 0 6px 0 40px; background: linear-gradient(to right, transparent, var(--bg-hover) 34px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
+  :global([data-jboard-part]) .row:is(:hover, :focus-within) .actionsCell { opacity: 1; pointer-events: auto; }
+}
+:global([data-jboard-part]) .actionsCell { gap: 0; }
+:global([data-jboard-part]) .actionBtn { padding: 3px 7px; border-color: transparent; background: transparent; color: var(--text-muted); }
+:global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.08); color: var(--text-bright); }
+:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error); }
+@keyframes ptEdge {
+  from, 94% { opacity: 1; }
+  to { opacity: 0; }
 }

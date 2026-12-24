@@ -56,6 +56,23 @@ export function insCommandArgs({ side = null, window = null } = {}) {
 
 const isDefault = (side, window) => normInsSide(side) === DEFAULT_INS_SIDE && normInsWindow(window) === DEFAULT_INS_WINDOW
 
+/** Why a row's value is not simply its shares times the price as filed (`insider_price.py`). */
+export const INS_PRICE_NOTES = Object.freeze({
+  total_in_price: 'The filing gives the total paid in its price box, so the price per share here is that total divided by the shares.',
+  price_unusable: "The price in the filing is not a dollar price per share (it is many times the stock's own price), so the value is not known.",
+})
+
+/** One sentence for the foot of the list, naming the symbols whose filed price was not used as it stands; null when none. */
+export function insPriceSentence(rows) {
+  const of = (note) => [...new Set(rows.filter((r) => r.priceNote === note).map((r) => r.sym))].join(', ')
+  const total = of('total_in_price')
+  const bad = of('price_unusable')
+  const out = []
+  if (total) out.push(`${total}: the filing gives the total paid in its price box, so the price here is that total divided by the shares.`)
+  if (bad) out.push(`${bad}: the filed price is many times the stock's own price, so the value is not known.`)
+  return out.length ? out.join(' ') : null
+}
+
 /** The read: the default list route, or the held route with its side and days. */
 export function insiderUrl({ side = null, window = null } = {}) {
   if (isDefault(side, window)) return INSIDER_URL
@@ -86,6 +103,7 @@ export function insiderRead(body, { side = DEFAULT_INS_SIDE } = {}) {
       amount: num(b.amount),
       shares: num(b.shares),
       price: num(b.price),
+      priceNote: typeof b.price_note === 'string' ? b.price_note : null,
       date: String(b.date || '').slice(0, 10) || null,
       filed: String(b.filing_date || '').slice(0, 10) || null,
     }))

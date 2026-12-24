@@ -1,0 +1,65 @@
+/* The Screener's boards on a phone. Signature values (--scr-*, focus/FocusMenus.module.css). Every control is a finger
+   high; gold only on the widget that is on show. */
+.page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--scr-text); font-family: var(--font-sans); }
+
+.top { display: flex; align-items: center; gap: 4px; flex: none; min-height: 48px; box-sizing: border-box; padding: 2px 6px 2px 12px; }
+.board { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: var(--tap-min); padding: 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--scr-bright); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.board > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board > svg, .soft > svg { flex: none; }
+.soft { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: 8px; background: var(--scr-soft-top); color: var(--scr-bright); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tap-min); height: var(--tap-min); border: 0; border-radius: 8px; background: transparent; color: var(--scr-rest); cursor: pointer; }
+.board:focus-visible, .soft:focus-visible, .icon:focus-visible, .strip [role='tab']:focus-visible, .said button:focus-visible, .now button:focus-visible, .sheet button:focus-visible, .reset:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; }
+
+/* the board's widgets, by name */
+.strip { display: flex; align-items: center; flex: none; padding-right: 6px; border-bottom: 1px solid var(--scr-line); }
+.strip > div { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-left: 6px; }
+.strip > div::-webkit-scrollbar { display: none; }
+.strip [role='tab'] { position: relative; flex: none; max-width: 210px; min-height: var(--tap-min); padding: 0 12px; border: 0; background: transparent; color: var(--scr-dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.strip [role='tab'] > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip [role='tab'][aria-selected='true'] { color: var(--scr-bright); }
+.strip [role='tab'][aria-selected='true']::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 1px; background: var(--ut-gold); }
+
+/* one line, when there is something to say */
+.said, .now { display: flex; align-items: center; gap: 8px; flex: none; margin: 0; min-height: var(--tap-min); box-sizing: border-box; padding: 0 4px 0 16px; border-bottom: 1px solid var(--scr-line); font-size: 13px; line-height: 1.35; color: var(--scr-dim); }
+.said > span, .now > span { flex: 1 1 auto; min-width: 0; padding: 6px 0; }
+.now b { font-weight: 600; color: var(--scr-bright); }
+.said button, .now button { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--tap-min); min-height: var(--tap-min); padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--scr-bright); font: inherit; font-weight: 600; cursor: pointer; }
+/* over the voice button's corner it would be covered: it stands above the bar, its button at the left of that corner */
+.now { border-top: 1px solid var(--scr-line); border-bottom: 0; padding-right: 76px; }
+
+/* The widget on show, and the list in use behind it: laid out at full size so it keeps its place, and never drawn. */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.widget { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+/* never `visibility: visible` on the one in front: a chart's hidden layer would show through it (boardLayer.noInert.test.jsx) */
+.widget:not([data-shown]) { visibility: hidden; }
+.head { display: flex; align-items: center; flex: none; min-height: var(--tap-min); padding: 0 6px 0 12px; }
+.title { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; color: var(--scr-bright); }
+.title > * { min-width: 0; }
+.gear { display: flex; align-items: center; flex: none; }
+.gear button { min-width: var(--tap-min); min-height: var(--tap-min); display: inline-flex; align-items: center; justify-content: center; }
+/* the widgets measure themselves against the frame's own box (@container uctw) */
+.body { flex: 1 1 auto; min-height: 0; container: uctw / inline-size; }
+.waiting { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; font-size: 14px; color: var(--scr-dim); }
+.waiting p { margin: 0; }
+.ways { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* sheets of rows (RowSheet.jsx) */
+.sheet h3 { margin: 14px 0 2px; font-size: 12px; font-weight: 600; color: var(--scr-faint); }
+.sheet section:first-child h3 { margin-top: 0; }
+.sheet ul { margin: 0; padding: 0; list-style: none; }
+.sheet li + li { border-top: 1px solid var(--scr-line); }
+.sheet li > button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 4px; border: 0; background: transparent; color: var(--scr-text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.sheet li > button > svg { flex: none; color: var(--scr-dim); }
+.sheet li > button > span { min-width: 0; }
+.sheet li b { display: block; font-weight: 500; }
+.sheet li small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.35; color: var(--scr-dim); }
+.sheet li > button[aria-current] b { font-weight: 600; color: var(--ut-gold); }
+.sheet li > button[data-sure] b { font-weight: 600; color: var(--danger-ink); }
+.sheet li > button:disabled { opacity: 0.45; cursor: default; }
+
+.settings { padding-top: 0; }
+/* The widget's own panel, laid into the sheet: a floating box anywhere else. The Charts settings window has the same rule in
+   its own file (charts/density/WidgetSettingsWindow.module.css), which a phone never loads. */
+.settings [data-docked] { position: static !important; inset: auto !important; width: auto !important; max-height: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; animation: none !important; overflow: visible !important; }
+.reset { min-height: var(--tap-min); padding: 0; border: 0; background: transparent; color: var(--scr-rest); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sheetSaid { flex: none; margin: 0; padding: 10px 16px; font-size: 13px; color: var(--scr-text); background: var(--scr-soft); }

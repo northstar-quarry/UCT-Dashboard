@@ -58,15 +58,18 @@ import ADMISSION from './pineLibraryCrossVersion.json'
 export const LIBRARY_VERSION = 'pine:library-version'
 
 // ⭐⭐ U15 Phase B (coordinator ruling 2026-11-16) — THE ADMISSION TABLE. A v5 version is linked into a
-// v6 script only when `pineLibraryCrossVersion.json` names it: a `promote` version of the promotion
-// allowlist whose newly attaching v6 importers all grade MATCH host-only. So cross-version linking never
-// widens the reach of a version a store holds that nobody graded in a v6 script.
-/** The admission table of a parsed document: Set(path), or NULL when the document cannot be read as a
- *  list of rows that each name a path. ⛔ FAIL CLOSED: null admits NOTHING. */
+// v6 script only when `pineLibraryCrossVersion.json` admits it. ⭐ (2026-12-23) `admitServed: true` admits every
+// version a store serves: the store serves only pinned, promoted code, and `crossVersionDifference` refuses the
+// constructs whose meaning v6 changed. ⚰️ A row per version, each graded in v6 scripts, left the table empty.
+const SERVED = Object.freeze({ has: () => true, [Symbol.iterator]: () => [][Symbol.iterator]() })
+/** The admission table of a parsed document: a Set(path), every version when `admitServed` is true, or NULL when the
+ *  document cannot be read as a list of rows that each name a path. ⛔ FAIL CLOSED: null admits NOTHING. */
 export function admissionTableOf(doc) {
   const rows = doc && typeof doc === 'object' ? doc.admit : null
   if (!Array.isArray(rows)) return null
   if (rows.some((d) => !d || typeof d !== 'object' || typeof d.path !== 'string' || !d.path)) return null
+  if (doc.admitServed !== undefined && typeof doc.admitServed !== 'boolean') return null
+  if (doc.admitServed) return SERVED
   return new Set(rows.map((d) => d.path))
 }
 const ADMITTED = admissionTableOf(ADMISSION)

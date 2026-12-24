@@ -277,6 +277,7 @@
   "request:none",
   "request:other-timeframe",
   "request:period-in-context",
+  "request:period-over",
   "request:session",
   "request:symbol-computed",
   "request:symbol-unservable",

@@ -359,7 +359,7 @@ export async function answerLiquidity() {
 }
 
 // ── stock.oilReport ← market.oil ─────────────────────────────────────────────────────────────────────────────────────
-export const OIL_RECORD = `The EIA's own weekly figures; the build or draw is the econ service's weekly change of crude stocks. A record, ${NOT_ADVICE}.`
+export const OIL_RECORD = `The EIA's own weekly figures; the weekly changes in crude and natural gas stocks are the econ service's. A record, ${NOT_ADVICE}.`
 const OIL_NONE = 'No figure is stated. That is not the same as no figure published.'
 
 /** Pure: a `market.oil` envelope → the answer. */
@@ -387,6 +387,7 @@ export function answerFromOil(envl) {
     lines.push(`• ${g.title}: ${parts.join('; ')}.`)
     for (const r of g.rows) rows.push({ series: r.label, latest: r.state === 'ok' ? (num(r.latest.value) === null ? 'no figure' : r.latest.text) : notHeld.has(r.symbol) ? 'not held' : 'no reading', period: r.state === 'ok' ? r.latest.period : 'n/a', change: r.state === 'ok' && r.change ? r.change : 'n/a' })
   }
+  if (h.gasNext?.state === 'ok') lines.push(nextSentence('natural gas storage report', h.gasNext))
   if (h.pumpNext?.state === 'ok') lines.push(nextSentence('pump price survey', h.pumpNext))
   lines.push(envl.as_of ? `The newest release in this answer came out ${stampET(envl.as_of, envl.fetched_at)}; this answer never reads the econ store again.` : 'The answer carries no release time, so I cannot say how old it is.')
   lines.push(OIL_RECORD)

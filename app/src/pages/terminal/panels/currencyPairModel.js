@@ -7,7 +7,7 @@ import { PAIR_TFS, pairPrice } from '../../../lib/cryptoPairs'
 import { barsUrl } from '../../../data/barStore/network'
 import { keyOf } from '../../../data/barStore/types'
 
-/** What each panel name draws for a pair. Anything not named here draws the sentence. */
+/** What each panel name draws for a pair. Anything not named here draws the sentence. (`chart`: GP's own, ChartPanel.jsx) */
 export const PAIR_VIEWS = Object.freeze({ Chart: 'chart', Overview: 'quote' })
 export const pairViewOf = (panel) => (Object.hasOwn(PAIR_VIEWS, panel ?? '') ? PAIR_VIEWS[panel] : 'none')
 
@@ -55,7 +55,6 @@ export function pairChartTf(tf) {
   return { tf: carried ? typed : 'D', refused: carried ? null : typed }
 }
 
-export const PAIR_TF_NOTE = 'A currency pair is not charted on this timeframe, so this is the daily chart.'
 /** Pure: why this chart has weekend bars, and what one daily bar is. */
 export const pairDayNote = (pair) => `${pair?.name || 'A currency pair'} trades every day, around the clock, so its chart has a bar for Saturdays and Sundays too. Each daily bar is one calendar day as ${pair?.source || 'FMP'} dates it.`
 

@@ -40,6 +40,7 @@ import StopConfirmSheet from '../../../hub/StopConfirmSheet'
 import PlanTradeSheet from '../../../hub/PlanTradeSheet'
 import ColumnsPicker from '../components/ColumnsPicker'
 import AddPositionModal from '../components/AddPositionModal'
+import OutOfCard from '../components/OutOfCard'
 import EditPositionModal from '../components/EditPositionModal'
 import ClosePositionModal from '../components/ClosePositionModal'
 import ConfirmModal from '../components/ConfirmModal'
@@ -361,7 +362,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
       {(showShares || showOptions) && (
         (isLoading || optionsLoading) && mergedPositions.length === 0 ? (
-          <HoldingsListSkeleton />
+          <HoldingsListSkeleton rows={onBoard ? 3 : undefined} />
         ) : hidden ? (
           <p role="status">{hidden}</p>
         ) : view === 'list' ? (
@@ -416,6 +417,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
       {onBoard && <PortfolioAttentionBanner />}
 
+      <OutOfCard>
       {(addOpen || addPrefill) && (
         <AddPositionModal
           settings={settings}
@@ -543,6 +545,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
         tone={toast?.tone}
         onDismiss={() => setToast(null)}
       />
+      </OutOfCard>
     </div>
   )
 }

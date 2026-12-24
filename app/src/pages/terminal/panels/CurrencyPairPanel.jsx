@@ -1,6 +1,6 @@
-// A currency pair (Bitcoin, BTC/USD) in a terminal panel. `BTCUSD GP` is the chart, `BTCUSD DES`
-// is its price, and every other one-security function says in one sentence that it has nothing
-// for a pair.
+// A currency pair (Bitcoin, BTC/USD) in a terminal panel. `BTCUSD GP` is GP's own chart (ChartPanel.jsx,
+// which reports its as-of day through `PairAsOf` here), `BTCUSD DES` is its price, and every other
+// one-security function says in one sentence that it has nothing for a pair.
 //
 // Not a registered function: `panels.jsx` hands a panel to this component INSTEAD of its own
 // when the panel's security is a pair the server admits this member to (lib/cryptoPairs.js;
@@ -10,41 +10,26 @@
 //    holds for a few seconds), shown with FMP's own time for it. The chart is daily, weekly or
 //    monthly bars from `/api/bars`, and its header carries the newest bar's own day.
 // ⛔ A FIELD FMP DID NOT SEND IS LEFT OUT, never drawn as 0. No price is "no price", in words.
-// ⛔ THE CHART TAKES NO LIVE TICKS: the site's price stream carries stocks, not pairs. It is GP's
-//    own panel (ChartPanel.jsx), handed in by panels.jsx, with live updates switched off.
 //
 // The pure half is currencyPairModel.js. Reads go through marketRead.js and lib/cryptoPairs.js
 // (SWR, which skips ticks while the app is hidden).
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
-import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairQuoteView, pairSourceLine, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
-import {
-  PAIR_TF_NOTE, newestBarDay, pairChartTf, pairDayNote, pairNewestBarUrl, pairSentence, pairViewOf, quoteFacts,
-} from './currencyPairModel'
+import { newestBarDay, pairDayNote, pairNewestBarUrl, pairSentence, pairViewOf, quoteFacts } from './currencyPairModel'
 import market from './marketPanels.module.css'
 import styles from './CurrencyPairPanel.module.css'
 
 const BARS_POLL_MS = 5 * 60 * 1000
-const sourceOf = (pair) => pair.source || 'FMP'
 
-/** `BTCUSD GP`: the shared chart on any native timeframe (1m-60m round the clock, D, W, M), with no live ticks. */
-function PairChart({ pair, tf, Chart }) {
-  const sym = pair.symbol
-  const chart = pairChartTf(tf)
+/** A coin's chart in a panel: the header's source and the newest daily bar's own day. Draws nothing (ChartPanel mounts it
+ *  beside the chart while a coin is on screen; with a stock there it reports nothing). */
+export function PairAsOf({ sym, source }) {
   const newest = useMarketRead(pairNewestBarUrl(sym), { refreshInterval: BARS_POLL_MS })
-  const day = newestBarDay(newest.body)
-  usePanelFreshness(panelAsOf(`${sourceOf(pair)} daily bars`, day))
-  return (
-    <div className={styles.chartWrap} data-testid="terminal-pair-chart" data-sym={sym} data-tf={chart.tf}>
-      {chart.refused ? <p className={styles.strip} role="status" data-testid="terminal-pair-tf-note">{PAIR_TF_NOTE}</p> : null}
-      <div className={styles.chart}>
-        {/* GP's own panel (the shared chart), told to take no live ticks and no intraday warm-up, every hour, no session shading */}
-        {Chart ? <Chart sym={sym} tf={chart.tf} liveUpdates={false} chartProps={{ breadthSeries: true, forceExtendedHours: true, roundTheClock: true, watermarkName: pair.name }} /> : null}
-      </div>
-    </div>
-  )
+  usePanelFreshness(panelAsOf(`${source || 'FMP'} daily bars`, newestBarDay(newest.body)))
+  return null
 }
 
 /** `BTCUSD DES`: the pair's price and the day's range, with the source and its time. */
@@ -103,7 +88,7 @@ function PairQuote({ pair }) {
       ) : null}
       <p className={market.muted} data-testid="terminal-pair-source">
         {pairSourceLine(view)}. {view.stale ? 'This price is older than the newest read; the panel is asking again. ' : ''}
-        This panel asks again every {PAIR_QUOTE_POLL_MS / 1000} seconds, so the price can trail the market.{' '}
+        This panel asks again every second or two, so the price can trail the market.{' '}
         {pairDayNote(pair)} Chart: <PanelCommand cmd={`${sym} GP`} label={`Price chart for ${sym}`}>{sym} GP</PanelCommand>.
         A currency pair has no company behind it, so financials, earnings, ownership and options panels have nothing for it.
       </p>
@@ -122,10 +107,8 @@ function PairUnavailable({ panel, pair }) {
   )
 }
 
-/** `panel` is the panel name the function asked for, `Panel` that panel's own component. */
-export default function CurrencyPairPanel({ panel, pair, tf, Panel = null }) {
-  const view = pairViewOf(panel)
-  if (view === 'chart') return <PairChart pair={pair} tf={tf} Chart={Panel} />
-  if (view === 'quote') return <PairQuote pair={pair} />
+/** `panel` is the panel name the function asked for. (GP never comes here: ChartPanel draws a coin itself.) */
+export default function CurrencyPairPanel({ panel, pair }) {
+  if (pairViewOf(panel) === 'quote') return <PairQuote pair={pair} />
   return <PairUnavailable panel={panel} pair={pair} />
 }

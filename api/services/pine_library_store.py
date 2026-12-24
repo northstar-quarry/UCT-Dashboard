@@ -113,6 +113,24 @@ def promoted_versions(doc: Any = None) -> Optional[dict]:
     return out
 
 
+def construct_rows(doc: Any = None) -> dict:
+    """⭐⭐ (2026-12-23) ``{path: {"constructs": [...], "imports": [...]}}`` for each promoted version whose row records what its
+    pinned code is written in (`tools/pine_library/construct_rows.py`). `runtime_definitions.admitted_capabilities` opens such a
+    version while every construct it uses, and every library it imports, is admitted. ⛔ FAIL CLOSED: an unreadable list
+    names none, a row whose record is not two lists of names is left out, and a denied version is left out."""
+    if doc is None:
+        doc = _promotion_doc()
+    if promoted_versions(doc) is None:
+        return {}
+    out = {}
+    for r in doc["promote"]:
+        named = [r.get("constructs"), r.get("imports")]
+        if all(isinstance(v, list) and all(isinstance(x, str) and x for x in v) for v in named) and named[0] \
+                and not denied(r["path"]):
+            out[r["path"]] = {"constructs": named[0], "imports": named[1]}
+    return out
+
+
 def _member_sentence() -> str:
     return _deny_doc().get("memberSentence") or _MEMBER_SENTENCE
 

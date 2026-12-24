@@ -13,6 +13,9 @@
 }
 
 .addSelect {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--border, #2a2a2e);
   border-radius: var(--radius-lg);
@@ -105,6 +108,8 @@
 }
 
 .neg { color: var(--loss); }
+.card [data-tone='up'] { color: var(--gain); }
+.card [data-tone='down'] { color: var(--loss); }
 
 .gateNote {
   grid-column: 1 / -1;
@@ -144,6 +149,13 @@
 .miniTable td {
   padding: 4px 8px 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+/* Numbers line up on the right, their heads over them. */
+.miniTable :is(th, td):not(:first-child) {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpiRow {
@@ -228,6 +240,14 @@
 
 .card[draggable='true'] { cursor: grab; }
 .card[draggable='true']:active { cursor: grabbing; }
+
+/* The day a figure belongs to, quiet beside it. */
+.statDay {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
 
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
    text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page

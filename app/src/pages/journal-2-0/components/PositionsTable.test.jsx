@@ -70,7 +70,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
     expect(screen.getByText('No open positions.')).toBeInTheDocument()
   })
 
-  it('renders the symbol and LONG badge', () => {
+  it('renders the symbol and the side badge', () => {
     render(
       <PositionsTable
         positions={[YSS]}
@@ -80,7 +80,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
       />,
     )
     expect(screen.getByText('YSS')).toBeInTheDocument()
-    expect(screen.getByText('LONG')).toBeInTheDocument()
+    expect(screen.getByText('Long')).toBeInTheDocument()
   })
 
   it('renders Risk $417.50 from the YSS reference', () => {

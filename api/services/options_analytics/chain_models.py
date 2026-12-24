@@ -77,7 +77,7 @@ MAX_RANKED = 10
 
 def _default_chain(sym: str, expiration: str) -> dict:
     from api.services import polygon_options
-    return polygon_options.get_chain(sym, expiration=expiration, strikes_around_spot=10)
+    return polygon_options.standard_chain(sym, expiration=expiration, strikes_around_spot=10)
 
 
 def _default_realized(sym: str) -> dict:

@@ -113,6 +113,11 @@ export const PANEL_IMPORTERS = {
   Learn: () => import('./panels/LearnPanel'),
   // data wave 3 (2026-11-17)
   Performance: () => import('./panels/PerformancePanel'),
+  WhatIf: () => import('./panels/WhatIfPanel'),
+  Front: () => import('./panels/FrontPanel'),
+  StockPage: () => import('./panels/StockPagePanel'),
+  Tools: () => import('./panels/ToolsPanel'),
+  Since: () => import('./panels/SincePanel'),
   FlowLists: () => import('./panels/FlowListsPanel'),
   // data wave 4 (2026-11-17)
   Confluence: () => import('./panels/ConfluencePanel'),
@@ -234,7 +239,9 @@ export function panelNameFor(variant) {
 
 // A CURRENCY PAIR (BTCUSD; dark behind the server switch CRYPTO_BARS_ENABLED). A pair is not a
 // company, so when a panel's security is a pair the server admits this member to, the panel is
-// handed to CurrencyPairPanel: the chart for GP, the price for DES, one sentence for the rest.
+// handed to CurrencyPairPanel: the price for DES, one sentence for the rest.
+// ⛔ NEVER GP (2026-12-23): ChartPanel draws a coin itself. Swapping components on the server's answer threw the chart
+// away on every coin picked, and nothing done ahead of the pick could reach the new one.
 // `useCryptoPair` sends NOTHING for any other symbol (and nothing while a panel has no
 // security), and answers null while the switch is off, so every other panel renders its own
 // component with its own props, exactly as before.
@@ -243,7 +250,7 @@ const PairPanel = lazy(() => import('./panels/CurrencyPairPanel'))
 function pairAware(name, Panel) {
   function PairAwarePanel(props) {
     const pair = useCryptoPair(props.sym)
-    return pair ? createElement(PairPanel, { ...props, panel: name, pair, Panel }) : createElement(Panel, props)
+    return pair ? createElement(PairPanel, { ...props, panel: name, pair }) : createElement(Panel, props)
   }
   PairAwarePanel.displayName = `PairAware(${name})`
   return PairAwarePanel
@@ -255,7 +262,7 @@ const cache = new Map()
 export function panelComponent(name) {
   if (!cache.has(name)) {
     const importer = PANEL_IMPORTERS[name] || SURFACE_IMPORTERS_BY_ID[name]
-    cache.set(name, importer ? pairAware(name, lazy(importer)) : null)
+    cache.set(name, !importer ? null : name === 'Chart' ? lazy(importer) : pairAware(name, lazy(importer)))
   }
   return cache.get(name)
 }

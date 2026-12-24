@@ -224,6 +224,29 @@ describe('intraday: a known ticker asks at once (no pack read, no lake index wai
   })
 })
 
+// ⭐ (2026-12-23) a coin is in no list and no pack, and the lake has no piece of it
+describe("a typed coin is asked before Enter", () => {
+  for (const universe of [UNIVERSE, null]) {
+    it(`daily and 5m, ${universe ? 'the stock lists held' : 'no list held yet'}; the lake is never asked to vouch`, async () => {
+      const w = await boot({ universe })
+      const asked = []
+      w.store.lakeHas = (sym) => { asked.push(sym); return Promise.resolve(false) }
+      for (const [sym, tf] of [['SOLUSD', 'D'], ['ETHUSD', '5']]) {
+        w.pf.warmTypedSymbol(sym, tf, { cover: 600 })
+        await settle(w)
+        expect(w.server.calls.filter((c) => c.q.sym === sym && !c.q.history).map((c) => c.q.tf)).toEqual([tf])
+        await w.server.drain()
+      }
+      expect(asked).toEqual([])
+    })
+  }
+  it('CONTROL: a coin half typed asks nothing', async () => {
+    const w = await boot()
+    for (const text of ['SOLU', 'SOLUS', 'LUSD']) await expect(w.pf.warmTypedSymbol(text, 'D')).resolves.toBe('unknown')
+    expect(w.server.calls).toEqual([])
+  })
+})
+
 // (2026-11-28) the linked charts' fetches ride the typed text; a prime another caller joined is detached, never aborted
 describe('linked charts and joined primes', () => {
   it('a linked prime the switch joined is detached by the next text, never aborted', async () => {

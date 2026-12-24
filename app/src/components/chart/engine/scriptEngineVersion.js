@@ -775,7 +775,81 @@
  *  a length of 0 that stops the script only where it runs, and on a daily chart requests at "2D", "3D", "15D", "3W", "2M" with `time` and
  *  `time_close` of every long period. What no reading settles is refused by name (capture-queue-2026-12-23-small-builtins.md). Rails:
  *  runtime/__tests__/smallBuiltins.test.js, smallBuiltinReadings.test.js, requestPeriodCaptures.test.js. */
-export const SCRIPT_ENGINE_VERSION = 141
+/** 142 = (pine/date-text) THE SAME NUMBER AS TRADINGVIEW, TO THE LAST DIGIT, and one memory per path of calls. (A) VALUES THAT WERE WRONG:
+ *  `ta.percentile_linear_interpolation` away from 50 percent (up to 3%), `ta.iii` divided by the volume it multiplies by, a crossing after a
+ *  missing value was lost (TradingView compares with the last pair it knew; a bar in the gap is false), `str.format_time` in New York time,
+ *  `ta.stdev` and its family in the last digits, `ta.ema`, `ta.macd`, `ta.tsi`, `ta.alma`, `ta.swma`, `ta.mfi`. (B) THE RUN: a function's
+ *  memory is kept per PATH OF CALLS; a value nothing reads is never computed; a list at `na`; ties in `matrix.sort`; an infinite value is
+ *  missing to `na()` and `nz()`; list statistics over missing, whole or evenly many values; `array.percentile_linear_interpolation`,
+ *  `array.percentrank`; `array.join` writes numbers as TradingView does. (C) `str.format_time` in every letter and zone read, `time_tradingday`.
+ *  (D) Where the fast engine cannot follow a script's drawings, the run's are shown. Readings: hist-check-86 to 99, 110 to 129, 996 to 998
+ *  (NYSE:RDDT 1D). Rails: runtime/__tests__/exactDeviation.test.js, crossingMemory.test.js, callPaths.test.js, w6ArrayMembers.test.js,
+ *  tests/test_ast_interpret.py; faults: ci/mutants/library-reach-dec23.json, ci/mutants/date-text.json. */
+/** 143 = (pine/library-promote) LIBRARIES ARE OPEN, and three drawings that were lost. (A) A published library is served when every part of
+ *  Pine its pinned code uses is proven, not after two captures of its own: 167 versions instead of 8, and any of them written in v5 may be
+ *  imported by a v6 script. (B) The past of a function's answer in the test of a block inside a block (`if u` / `if f()[1] and up`): each
+ *  place keeps the last value it gave, a skipped bar leaves it alone; an arm a function's parameter picks holds its own past in the build that
+ *  draws. (C) A v6 block whose own last block can match nothing has the type its arms show: `false` for a bool, `na` for a number. (D) A list
+ *  of empty lines placed on the last bar: where the page's engine lost the calls that place them, the run's lines are shown. Readings:
+ *  hist-check-200, -201 (NYSE:RDDT 1D). Rails: runtime/__tests__/nestedBlockPast.test.js, linesPlacedByTheRun.test.js,
+ *  tests/test_pine_library_pinning.py; faults: ci/mutants/nested-block-past-dec23.json. */
+/** 144 = (pine/small-gaps, with pine/colours) COLOURS, AND THE SMALL GAPS THAT LEFT DRAWINGS OUT. (A) Two wrong pictures: where a colour is `na`,
+ *  `color.new(c, 50)` is half-transparent black on TradingView and is painted (background, bars, lines, fills, boxes); every lane drew
+ *  nothing. And `color.new(c, na)` is `c` at transparency 100, not `na`; `color.rgb` reads a `na` channel as 0; a gradient with an end that
+ *  is `na` blends with nothing. v6 alone keeps a written `na` as `na` (`ast/colourOfNa.js`), and a written `na` handed to a parameter
+ *  without a type is refused by name. (B) The run knows a colour in a field, a map, a bracket list from a function, `switch`, `if` or a
+ *  request, behind `fixnan` or `input`, in a v1-v3 name born `na`, and in a parameter however the function works it out; a name the script
+ *  declares wins over the colour word. (C) `fill(a, b)` that names no colour has its version's own. (D) THREE MORE WRONG ANSWERS: a v4 / v5
+ *  comparison with a missing side is `na` under a name, through a `switch`, a list or a function and in print, where the run said false
+ *  (off the listing it is refused by name); a fixed global read at a loop's counter in a function called on some bars is what the calls
+ *  found, not the chart's bars; and `fill(plot(a), plot(b))` on a line of its own lost both plots and the fill, `fill(plot1 = …)` the fill.
+ *  (E) Served: a pivot with no bars on one side or with named counts, a list in a record's field called as a statement, drawings in nested
+ *  arms of `?:`, records and drawings out of a `switch` or an `if`, records read through a parameter without a type, a global's past in a
+ *  function's loop, writes after a comma. (F) Up to v5 a crossing is `na` on a bar where a side is missing, and from the listing
+ *  `false` on the first bar that knows both. A choice on a line of its own runs only as the last line of an `if` block. Read on TradingView:
+ *  hist-check-80 to 82, 100 to 109, 130, 131, 207, 213 and 214. Rails: runtime/__tests__/{colourReadings,colourKinds,smallGapsReadings}.test.js,
+ *  ast/colourOfNa.test.js; mutants ci/mutants/{colours,small-gaps}.json. */
+/** 145 = (pine/run-gaps) FIFTY-NINE COMMUNITY SCRIPTS READ BESIDE TRADINGVIEW: 11 matched, 25 do. (A) VALUES THAT WERE WRONG IN THE RUN: a
+ *  built-in with a memory (`ta.change(x)`) compares with the value it was HANDED at that call, not the one the variable ended the bar with; a
+ *  change to a list that closes an `if` inside a loop and that nothing further down reads is not made, as TradingView does
+ *  (`ast/pineUnseenChange.js`); a missing number sorts as the largest, and text by its character codes; a sized list with no first value holds
+ *  `false` for a bool in v6 and a missing number. (B) NOW DRAWN: `array.slice` as the live window it is (`runtime/slices.js`), a function
+ *  handed the list a loop walks, table cells written after a merge, `chart.point` where a drawing takes one, enum titles as text, time zone
+ *  and session, `"""text over lines"""`, a settled choice inside a length, a write after a comma. (C) Polylines, maps, enums and `varip` (on
+ *  finished bars) are open to members on openly licensed scripts that match in full. Readings: hist-check-202 to 206, 216 to 237 (NYSE:RDDT
+ *  1D). Rails: runtime/__tests__/engine145.test.js; faults: ci/mutants/lists-and-handed-values-dec23.json. */
+/** 146 = (pine/more-shapes) SHAPES THE RUN STILL REFUSED, as read on TradingView. A drawing in one arm of `?:` given with `:=` in a function,
+ *  on a test that moves from bar to bar (`hist-check-132`, 1 line and 32 labels), and one made on a pass of a loop (240 a17); a list of
+ *  drawings changed as a method (238 a7); a function that ends in a price read off a drawing (244 f, h) or in a walk (246 m); a walk's or
+ *  a loop's own value taken by a name (244 z17); a list out of an `if` or a `switch` used by its methods; a sized matrix of an enum starts missing (237 m1).
+ *  `line.all.size()` and its kin anywhere (242 a20, `hist-check-248`), stopped by name where which drawings are left is not known.
+ *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank, and a fixed number's past is served. Rails:
+ *  runtime/__tests__/{engine146,engine145,a6ArmDrawFixedParam}.test.js; faults: ci/mutants/more-shapes.json. */
+/** 147 = (pine/loxx-open) SMALL GAPS THAT STOPPED WHOLE SCRIPTS, each read on TradingView where it was not plain. (A) A name given a text of the
+ *  symbol (`tick = syminfo.tickerid`, then `"SL " + tick`, `if kind == "forex"`) is that text wherever it is read; it was refused by name. (B) A session,
+ *  an hour or a date in a zone that keeps daylight saving has a past, under a name, in a block or a function (`hist-check-253`, D and 60). (C) A
+ *  loop whose passes are skipped or left yields its last finished pass (255); `polyline.all` is walked (252); `(x[1]).delete()`, lone values and
+ *  an alert as a function's last line are served (254); `method` is a plain name from v5 too (251). (D) `ta.obv`, `ta.pvt` and `ta.wad` are drawn
+ *  where the bars start at the listing (250) and refused by name where they do not. (E) A loop bound that reads one field of a record while the
+ *  body writes another; a transparency out of a setting; a plain `input(close)` as a source. (F) A document that carries a run half may take
+ *  128 KiB, its formula part 64 as before, and one kept only as a run is previewed as that run. (G) From the 16:00 close to the 20:00 New York
+ *  confirmation the newest daily, weekly or monthly bar is closed and not confirmed (`barstate-evening-2026-12-23.json`). Rails:
+ *  runtime/__tests__/{engine147,eveningBarStates}.test.js; faults: ci/mutants/{engine147-dec23,evening-states-dec23}.json. */
+/** 148 = (pine/loop-pasts) SHAPES THE READINGS OF DECEMBER 23 SETTLE (NYSE:RDDT, 1D and 15 minutes). (A) The past of an expression, a name or a
+ *  function's own state worked out in a loop is what the LAST pass of the bar before left, every pass alike (`hist-check-257`, `-302`); a
+ *  loop's counter has none (301). (B) `c ? line.new(…) : line(na)` as a function's last line, by a name, or with a line on both sides (303).
+ *  (C) `syminfo.session` is "extended" on a chart that shows such hours, and a session's zone may be chosen as the script runs (304). (D) The
+ *  sessions either side of a daily bar, `time("D", -1)`, `time_close("D", 0, 1)` (305, 51); a missing or empty timeframe is the chart's own
+ *  (300); a list printed with a format handed to a function (306); dates written month first (307). (E) IN A REQUEST: `barstate.*` of the
+ *  requested week, month or quarter (350, and `request:period-over` of the cloud's request work); `syminfo.*` in a value asked of another
+ *  symbol is THAT symbol's, where it was the chart's own, a wrong number (351); a requested function reads the values the script changes
+ *  outside it, worked out on the requested bars (352); a request in a block counts every bar, not the block's (258), and one in an arm the settings never take
+ *  stops nothing. (F) `session.ispremarket` / `ispostmarket` are false on a daily chart (`vw-bi-session-isfirstbar-spy-1d`), the exchange's zone
+ *  is a fixed argument of a function, `dayofmonth(time, syminfo.timezone)` and its kind answer on a daily bar (253; they were empty), and a
+ *  list's method (`m.indexof(x)`) may be an offset. A look-back a column
+ *  alone answers may reach 5,000 bars. Rails: runtime/__tests__/{engine148,cloudRequestsDec23,runtimeLookback}.test.js; faults:
+ *  ci/mutants/{engine148-dec23,cloud-requests-dec23}.json. */
+export const SCRIPT_ENGINE_VERSION = 148
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

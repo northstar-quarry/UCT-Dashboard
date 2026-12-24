@@ -366,8 +366,8 @@
    "id": "SB27",
    "mutant": "only a body that ends in the drawing itself hands it back",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      while (k >= 0 && blockKeywordOf(lines[k]) === 'else') k -= 1\n      if (k < 0 || blockKeywordOf(lines[k]) !== 'if' || !lines.slice(k)",
-   "to": "      if (true || !lines.slice(k)",
+   "from": "      while (k >= 0 && blockKeywordOf(list[k]) === 'else') k -= 1\n      return k >= 0",
+   "to": "      return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
    "expectRed": "made in an `if`"
   },

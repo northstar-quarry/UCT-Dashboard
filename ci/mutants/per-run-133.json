@@ -5,8 +5,8 @@
    "id": "PR1",
    "mutant": "the mean of a mean deviation divided by n + 1",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]\n  mean /= n\n  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n",
-   "to": "for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]\n  mean /= n + 1\n  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n",
+   "from": "  return exactSum(_runs, 0, n - 1) / n\n",
+   "to": "  return exactSum(_runs, 0, n - 1) / (n + 1)\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
