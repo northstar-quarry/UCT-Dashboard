@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-6",
+   "mutant": "a finished newest bar stays withheld",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "forming || sessionAfterNewest(bars, opts) !== null || newest",
+   "to": "forming || newest",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "a Wednesday inside its week and month"
+  },
+  {
+   "id": "e96-u-daily-b./UB13",
+   "mutant": "the run's request reader is never told the capability's answer",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        aboveDailyExpressions: dailyExpressionAdmitted() })",
+   "to": "        aboveDailyExpressions: false })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/dailyExpressionAbove.test.js",
+   "expectRed": "a 3 day average"
+  },
+  {
+   "id": "engine152-dec2/TU-1",
+   "mutant": "a line that opens with a bracket binds every name in it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (isPunct(ts[close + 1], '=')) for",
+   "to": "      for",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "is two requests, and binds no name"
+  },
+  {
+   "id": "engine152-dec2/CO-1",
+   "mutant": "a changing count inside a request withholds the line",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    const furthest = nested && request ? provedHistoryCount(node.args[1]) : null\n",
+   "to": "    const furthest = null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-444"
+  },
+  {
+   "id": "engine152-dec2/PY-1",
+   "mutant": "a changing count inside a request withholds the line (Python)",
+   "file": "api/services/ast_interpret.py",
+   "from": "proved_history_count(node[\"args\"][1]) if nested and request else None",
+   "to": "None",
+   "rail": "python -m pytest -q tests/test_pine_history_read_in_request.py",
+   "expectRed": "test_a_changing_count_inside_a_request"
+  },
+  {
+   "id": "engine152-dec2/RQ-1",
+   "mutant": "each use of a name is a request of its own",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (shared >= 0 && shared < site) {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "another symbol, a week, the transformed candles"
+  },
+  {
+   "id": "engine152-dec2/HA-3",
+   "mutant": "off the listing the first period is taken for the seed",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "      if (!(ctx && ctx.historyFromListing === true)) {\n        return refuse(`a \\`request.security\\`${at(site)} reads Heikin-Ashi bars of the",
+   "to": "      if (false) {\n        return refuse(`a \\`request.security\\`${at(site)} reads Heikin-Ashi bars of the",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "off the first bar of the history"
+  },
+  {
+   "id": "engine152-dec2/VL-2",
+   "mutant": "a second call on one bar is a value of its own",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "if (!(st[off + 1] > 0 && st[at(0)] === bar)) {",
+   "to": "if (true) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "in a loop, a counter for its length"
+  },
+  {
+   "id": "engine152-dec2/VL-9",
+   "mutant": "an extreme's pass with no value forgets the pass before",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {",
+   "to": "if (winLoop[wi] !== null && winObs[wi]) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-453"
+  },
+  {
+   "id": "engine152-dec2/GP-6",
+   "mutant": "a flat range off its level holds the answer before",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  else if (high === low && Number.isFinite(value) && value !== low) st[off] = Infinity\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "458 A6 to A9"
+  },
+  {
+   "id": "engine152-dec2/GP-13",
+   "mutant": "a percentile blanks every window with a missing value (Python)",
+   "file": "api/services/ast_interpret.py",
+   "from": "        if i >= n - 1:\n            out[i] = read(kept, n)\n",
+   "to": "        if i >= n - 1 and not any(_isnan(x) for x in kept):\n            out[i] = read(kept, n)\n",
+   "rail": "python -m pytest -q tests/test_engine152_missing_values.py",
+   "expectRed": "456 B1"
+  },
+  {
+   "id": "engine152-look/LK-2",
+   "mutant": "a stick is one pixel whatever its width",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      const w = Math.max(1, Math.round(width * ratio)) / ratio\n",
+   "to": "      const w = 1\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "pixels wide at any zoom"
+  },
+  {
+   "id": "engine152-look/LK-9",
+   "mutant": "a setting only a level band reads is lost",
+   "file": "app/src/components/chart/builder/builderInputs.js",
+   "from": "  for (const f of (((t.presentation || {}).levelFills) || [])) take(f)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "keeps that setting"
+  },
+  {
+   "id": "engine152-look/WL-1",
+   "mutant": "a line that begins with a colon is a statement",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "new Set(['and', 'or', '?', ':', '*',",
+   "to": "new Set(['and', 'or', '?', '*',",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with `:`"
+  },
+  {
+   "id": "engine152-look/RB-1",
+   "mutant": "the run's band between levels stops at the newest bar",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "...(across ? { across } : {}), ",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "fills the pane"
+  },
+  {
+   "id": "engine152-look/PI-2",
+   "mutant": "a join crosses a gap",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      if (b.i === a.i + 1) line(",
+   "to": "      line(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pointInk.test.js",
+   "expectRed": "stops at a gap"
+  },
+  {
+   "id": "engine152-look/LK-16",
+   "mutant": "an arrow's arms are as long as they like",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.min(5 * w, 0.35 * len)",
+   "to": "5 * w",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "two open arms"
+  },
+  {
+   "id": "engine152-look/LK-23",
+   "mutant": "`size.auto` wraps",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "o.wrap === 'auto' && o.size !== null",
+   "to": "o.wrap === 'auto'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "only when asked"
+  },
+  {
+   "id": "engine152-look/LK-30",
+   "mutant": "eight tables again",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "table: 9",
+   "to": "table: 8",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "nine places"
+  },
+  {
+   "id": "engine152-look/ST-6",
+   "mutant": "a forced plot stays behind",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "(def.placement.target === 'price' || (plot && plot.pane === 'price')) ? 'front'",
+   "to": "def.placement.target === 'price' ? 'front'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "force_overlay"
+  },
+  {
+   "id": "engine152-look/LO-3",
+   "mutant": "the arm taken is the one named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "noteLeftOut(yes ? node.no : node.yes)",
+   "to": "noteLeftOut(yes ? node.yes : node.no)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "library-reach-/BI-2",
+   "mutant": "the run's percentile takes the textbook rank",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  const at = n * m[1] / 100 - 0.5\n  if (at <= 0) return st[list]\n",
+   "to": "  const at = (n - 1) * m[1] / 100\n  if (at <= 0) return st[list]\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "b6"
+  },
+  {
+   "id": "small-gaps.jso/SG1",
+   "mutant": "no bar on either side of a pivot answers nothing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  for (let i = left; i < series.length - right; i++) {\n    const v = series[i]\n    if (Number.isNaN(v)) continue\n",
+   "to": "  for (let i = left; i < series.length - right; i++) {\n    const v = series[i]\n    if (Number.isNaN(v) || span === 1) continue\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "no bars on either side"
+  }
+ ]
+}
