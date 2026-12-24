@@ -6,7 +6,6 @@ import { Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, us
 import lazy from '../../../utils/lazyWithRetry'
 import { AgentDockButton } from '../../../agent/AgentProvider'
 import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
-import Sheet from '../../../components/mobile/Sheet'
 import { SkeletonTable } from '../../../components/Skeleton'
 import UIcon from '../../../components/ui/UIcon'
 import usePreferences from '../../../hooks/usePreferences'
@@ -44,6 +43,7 @@ import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
 import useChartTools from './useChartTools'
 import useCommunity from './useCommunity'
+import useHelp from './useHelp'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useReplay from './useReplay'
 import useScreenerWorkspace from './useScreenerWorkspace'
@@ -53,8 +53,6 @@ import { RESULTS, TYPES, typeMeta, typeName } from './widgetTypes'
 import css from './Workspace.module.css'
 
 const WidgetSettingsWindow = lazy(() => import('../../charts/density/WidgetSettingsWindow'))
-const MethodologyPanel = lazy(() => import('../../../components/screener/MethodologyPanel'))
-const StructureProvenance = lazy(() => import('../../../components/screener/StructureProvenance'))
 const CreatePanel = lazy(() => import('./CreatePanel'))
 const FormulaDoor = lazy(() => import('./FormulaDoor'))
 const ChartTools = lazy(() => import('./ChartTools'))
@@ -167,8 +165,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [community, communityDialog] = useCommunity({ workspace, onUse: made => { leave(); return api.addPresetBoard(made) } })
   const newBoard = () => { const made = api.addBoard('New board'); if (made) setNaming({ id: made.id, text: made.name }) }
   const [adding, setAdding] = useState(false)
-  const [sheet, setSheet] = useState(null) // 'methodology' | 'library'
   const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
+  const help = useHelp({ keys: !builder })
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
   const [pending, setPending] = useState(null) // { board, type, name, commit, place, mutations }
@@ -221,6 +219,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   // ── Create: plain words to a plan, and from the plan to the board (CreatePanel.jsx) ──
   const door = useDescribe(!waiting, createPlan)
   const [creating, setCreating] = useState(null) // null: not opened yet; the panel keeps its plan while it is closed
+  const [asked, setAsked] = useState({ n: 0, words: null }) // what UCT Agent was asked to make
   const [formula, setFormula] = useState(null) // the words the formula builder opens with
   const openScan = scan => {
     if (!scan) { setNote('Your formula is saved. It has no yes or no for each stock, so there is no list to open.'); return }
@@ -250,11 +249,10 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} aria-label="Widget settings" title="Widget settings" onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} /><span className={css.wideOnly}>Widget settings</span></button>
                   <ToolsMenu items={[
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
-                    ['book', 'Methodology', () => setSheet('methodology')],
-                    ['library', 'Structure library', () => setSheet('library')],
                     ['sliders', 'Custom-Period Sort', tools.arm, tools.arming],
                     ['graph', 'Compare Symbols', () => tools.compare(), !!tools.comparing],
                     ['play', 'Replay Mode', openReplay, !!replay.cutoff],
+                    ...help.rows.map(r => [r.icon, r.label, r.run, false, r.hint]),
                   ]} />
                   <span className={styles.tbSpacer} data-save-failed={save === 'failed' || undefined}>{(save === 'failed' || UNSAVED[save] || refusal || note || wereAway.length > 0) && (
                     <span className={`${styles.tbStateSeat} ${css.said}`} role="status">
@@ -292,12 +290,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                       renderPreview={w => <Preview widget={w} />} renderPlace={placeOf} />
                   </Suspense>
                 )}
-                <Sheet open={sheet === 'methodology'} onClose={() => setSheet(null)} variant="auto" title="Methodology" ariaLabel="Methodology" maxWidth={880}>
-                  {sheet === 'methodology' && <Suspense fallback={null}><MethodologyPanel /></Suspense>}
-                </Sheet>
-                <Sheet open={sheet === 'library'} onClose={() => setSheet(null)} variant="auto" title="Structure library" ariaLabel="Structure library" maxWidth={880}>
-                  {sheet === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
-                </Sheet>
+                {help.sheets}
                 {replay.asking && (
                   <ReplayPanel active={!!replay.cutoff} cutoff={replay.cutoff} onStart={startReplay} onArmPick={replay.pick} onExit={replay.exit} onClose={() => replay.setAsking(false)} />
                 )}
@@ -313,12 +306,13 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 {communityDialog}
                 {creating !== null && (
                   <Suspense fallback={null}>
-                    <CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door}
+                    <CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door}
                       place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula }} />
                   </Suspense>
                 )}
                 {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
-                <AgentBridge bus={bus} />
+                <AgentBridge share={share} workspace={workspace} api={api} tier={tier} onTake={() => { setPending(null); setNote(null) }}
+                  onCreate={door.available ? words => { setAsked(a => ({ n: a.n + 1, words })); setCreating(true) } : null} />
               </div>
             </ScreenerBoardContext.Provider>
           </WidgetDockContext.Provider>

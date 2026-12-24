@@ -2,13 +2,11 @@
 // from the computer's and the tablet's; one widget is on show at a time, the full width, and a strip names the others.
 // The widgets, the rules, the saving and everything they share are the computer's own (ScreenerWorkspace.jsx); a stock
 // that is pressed opens its chart over the board (StockSheet.jsx).
-import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useFollowMainChart from '../../../../components/chart/pane/useFollowMainChart'
-import { approvedChecklist } from '../../../../components/howTo/howToChecklists'
 import Sheet from '../../../../components/mobile/Sheet'
 import { SkeletonTable } from '../../../../components/Skeleton'
 import UIcon from '../../../../components/ui/UIcon'
-import { AuthContext } from '../../../../context/AuthContext'
 import usePreferences from '../../../../hooks/usePreferences'
 import lazy from '../../../../utils/lazyWithRetry'
 import useDrillWorkspace from '../../../breadth/drill/drillWorkspace'
@@ -33,6 +31,7 @@ import ScanBuilder from '../ScanBuilder'
 import { ScreenerBoardContext, useBus } from '../screenBus'
 import useActs from '../useActs'
 import useCommunity from '../useCommunity'
+import useHelp from '../useHelp'
 import useScreenerWorkspace from '../useScreenerWorkspace'
 import useSharedBoard, { UNSAVED } from '../useSharedBoard'
 import { PHONE_TYPES, RESULTS, typeMeta, typeName, typesFor } from '../widgetTypes'
@@ -45,8 +44,6 @@ const stockSheet = () => import('./StockSheet')
 const StockSheet = lazy(stockSheet)
 const CreatePanel = lazy(() => import('../CreatePanel'))
 const FormulaDoor = lazy(() => import('../FormulaDoor'))
-const MethodologyPanel = lazy(() => import('../../../../components/screener/MethodologyPanel'))
-const StructureProvenance = lazy(() => import('../../../../components/screener/StructureProvenance'))
 const TIER = 'phone'
 const TYPES = Object.keys(PHONE_TYPES)
 const ON_A_CHART = Object.freeze(['A']) // every widget is on this colour, and a stock's chart is one press away
@@ -58,7 +55,6 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const [workspace, api] = useScreenerWorkspace(TIER)
   const { board, settings, save, waiting } = workspace
   const { prefs } = usePreferences()
-  const howTo = useContext(AuthContext)?.howToChecklistsEnabled === true ? approvedChecklist('screener.stocks') : null
   const chartsTheme = prefs?.charts_theme || 'default'
   // The boards made on a computer: they can be copied here, and their colours are worn until a phone's are chosen.
   const stored = prefs?.[WORKSPACE_PREF]
@@ -97,9 +93,16 @@ export default function PhoneWorkspace({ modeTabs = null }) {
     api.addWidget(type, extra, roomInColumn(board.widgets))
   }
   const add = (type, opts = null) => put(type, type === RESULTS ? newResults('A', { ...ROWS, ...opts }) : { color: 'A', ...(opts ? { opts } : {}) })
+  // UCT Agent changed the boards: what it put on this one comes to the front too.
+  const onTake = ({ open, set }) => {
+    setNote(null)
+    const ids = board.widgets.map(w => w.id)
+    if (open === board.id && set[open]?.widgets.some(w => !ids.includes(w.id))) setHad(ids)
+  }
   const [sheet, setSheet] = useState(null) // { of: 'boards' | 'add' | 'widget' | 'tools', id? }
   const doors = useActs({ show, showList, widget: id => setSheet({ of: 'widget', id }) })
-  const { bus, visit, ofBoard: shared, newResults, expect } = useSharedBoard({ workspace, say, chartColors: ON_A_CHART, onScreen: doors.showList, addList: (color, opts = null, part = null) => put(RESULTS, newResults(color, { ...ROWS, ...opts }), part) })
+  const share = useSharedBoard({ workspace, say, chartColors: ON_A_CHART, onScreen: doors.showList, addList: (color, opts = null, part = null) => put(RESULTS, newResults(color, { ...ROWS, ...opts }), part) })
+  const { bus, visit, ofBoard: shared, newResults, expect } = share
 
   // ── the stock that was pressed ──
   const [stock, setStock] = useState({ open: false, pressed: null })
@@ -118,13 +121,13 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const [docked, setDocked] = useState(null)
   const [slotEl, setSlotEl] = useState(null)
   const reset = useRef(null)
-  const dock = useMemo(() => ({ open: id => setDocked(id || null), dockedId: slotEl ? docked : null, slotEl, setPanelReset: fn => { reset.current = fn } }), [docked, slotEl])
+  const dock = useMemo(() => ({ open: id => setDocked(id || null), dockedId: slotEl ? docked : null, slotEl, setPanelReset: fn => { reset.current = fn } }), [docked, slotEl, setDocked])
   const { onOpts } = useActs({
     onOpts: (id, opts) => { const w = board.widgets.find(x => x.id === id); if (w) api.setOpts(id, undress(w, { ...w, opts }, colors).opts) },
   })
 
   // ── the sheets of rows ──
-  const [page, setPage] = useState(null) // 'methodology' | 'library' | 'howto'
+  const help = useHelp()
   const [askName, nameDialog] = useNameDialog()
   const name = async (title, initial, submitLabel, then) => { const n = await askName({ title, label: 'Board name', initial, submitLabel, maxLength: MAX_NAME }); if (n) then(n) }
   const pickBoard = id => { visit.leave(); setNote(null); api.pickBoard(id) }
@@ -153,9 +156,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
   const tools = () => [{ label: '', rows: [
     { key: 'builder', icon: 'screener', label: 'Scan builder', hint: 'Write a screen rule by rule', run: () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) }) },
-    { key: 'methodology', icon: 'book', label: 'Methodology', hint: 'What every column means and where it comes from', run: () => setPage('methodology') },
-    { key: 'library', icon: 'library', label: 'Structure library', hint: 'Every setup, and how it is found', run: () => setPage('library') },
-    ...(howTo ? [{ key: 'howto', icon: 'info', label: howTo.title || 'How to use this screen', run: () => setPage('howto') }] : []),
+    ...help.rows,
   ] }]
   const SHEETS = { boards: ['Boards', boards], add: ['Add a widget', adding], widget: [sheet?.of === 'widget' ? nameOf(widgets.find(w => w.id === sheet.id) || {}) : '', ofWidget], tools: ['Tools', tools] }
   const [title, groups] = SHEETS[sheet?.of] || ['', () => []]
@@ -163,6 +164,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   // ── Create: plain words to a plan, and from the plan to the board (CreatePanel.jsx) ──
   const door = useDescribe(!waiting, createPlan)
   const [creating, setCreating] = useState(null) // null: not opened yet; the panel keeps its plan while it is closed
+  const [asked, setAsked] = useState({ n: 0, words: null }) // what UCT Agent was asked to make
   const [formula, setFormula] = useState(null)
   const addedNow = useRef(false)
   const adds = fn => (...a) => { addedNow.current = true; fn(...a) }
@@ -218,20 +220,13 @@ export default function PhoneWorkspace({ modeTabs = null }) {
               <button type="button" className={css.reset} onClick={() => reset.current?.()}>Back to the board&apos;s look</button>
               <div ref={setSlotEl} />
             </Sheet>
-            <Sheet open={page === 'howto'} onClose={() => setPage(null)} variant="auto" title={howTo?.title || 'How to use this screen'} ariaLabel="How to use this screen">
-              {page === 'howto' && <ol className={focus.howToSteps}>{howTo.steps.map((t, i) => <li key={i}>{t}</li>)}</ol>}
-            </Sheet>
-            <Sheet open={page === 'methodology'} onClose={() => setPage(null)} variant="auto" title="Methodology" ariaLabel="Methodology">
-              {page === 'methodology' && <Suspense fallback={null}><MethodologyPanel /></Suspense>}
-            </Sheet>
-            <Sheet open={page === 'library'} onClose={() => setPage(null)} variant="auto" title="Structure library" ariaLabel="Structure library">
-              {page === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
-            </Sheet>
-            {creating !== null && <Suspense fallback={null}><CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door} types={TYPES} place={place} /></Suspense>}
+            {help.sheets}
+            {creating !== null && <Suspense fallback={null}><CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door} types={TYPES} place={place} /></Suspense>}
             {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
             {nameDialog}
             {communityDialog}
-            <AgentBridge bus={bus} onScreen={doors.showList} />
+            <AgentBridge share={share} workspace={workspace} api={api} tier={TIER} onScreen={doors.showList} onTake={onTake}
+              onCreate={door.available ? words => { setAsked(a => ({ n: a.n + 1, words })); setCreating(true) } : null} />
           </div>
         </ScreenerBoardContext.Provider>
       </WidgetDockContext.Provider>

@@ -33,6 +33,8 @@ import { encodeSpec } from '../../shell/specUrl'
 import { stateOfSpec } from '../../shell/useScreenSpec'
 import { MAX_WIDGETS, WORKSPACE_PREF, WORKSPACE_PREF_PHONE } from '../boardModel'
 import { COMPARE, DAYS, GROUPS, PLOT, RESULTS, SCREENS, SPREAD } from '../widgetTypes'
+import { AgentContext } from '../../../../agent/agentApp'
+import agentOnBoard from './agentOnBoard'
 import { analyze, passes } from './fakeAnalyze'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -99,8 +101,10 @@ afterEach(async () => { await settle(550); window.matchMedia = realMatchMedia; f
 
 const address = {} // `go`: to another one, as the search bar does
 function Goer() { const go = useNavigate(); useEffect(() => { address.go = go }, [go]); return null }
+let agent = null // UCT Agent, for a member who has it (agentOnBoard.js)
+afterEach(() => { agent = null })
 const open = async (props = {}, first = 'NVDA') => { // `first`: the stock to wait for, or null on a board without any
-  render(<MemoryRouter><Goer /><AuthContext.Provider value={{ user: { id: 'member-a' }, screenerLayoutGalleryEnabled: !!gallery }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><PhoneWorkspace {...props} /></SWRConfig></AuthContext.Provider></MemoryRouter>)
+  render(<MemoryRouter><Goer /><AuthContext.Provider value={{ user: { id: 'member-a' }, screenerLayoutGalleryEnabled: !!gallery }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AgentContext.Provider value={agent?.app || null}><PhoneWorkspace {...props} /></AgentContext.Provider></SWRConfig></AuthContext.Provider></MemoryRouter>)
   return first ? screen.findByTestId(`focus-row-${first}`) : screen.findByRole('tablist', { name: 'Widgets on this board' })
 }
 const widget = id => document.querySelector(`[data-widget="${id}"]`)
@@ -412,6 +416,7 @@ describe('the rest of the page', () => {
   test('Tools open the Methodology and the scan builder, and the boards come back', async () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    expect(within(await sheet('Tools')).queryByRole('button', { name: /Keyboard/ })).toBeNull()
     press(await sheet('Tools'), /^Methodology/)
     expect(await within(await sheet('Methodology')).findByText('every column')).toBeInTheDocument()
     press(await sheet('Methodology'), 'Close')
@@ -439,5 +444,38 @@ describe('the rest of the page', () => {
   test('without the joystick no row carries its mark', async () => {
     await open()
     expect(document.querySelector('[data-hub-cursor]')).toBeNull()
+  })
+})
+
+describe('UCT Agent', () => {
+  const start = async () => { agent = agentOnBoard(); await open(); await waitFor(() => expect(agent.reads()?.writable).toBe(true)) }
+  test('reads the board as turns, and what it adds comes to the front', async () => {
+    await start()
+    expect(agent.reads()).toMatchObject({ phone: true, widgets: [{ n: 1, widget: 'Results', shows: ONE.name }, { n: 2, widget: 'Breakdown' }, { n: 3, widget: 'Matches by day' }] })
+    await agent.adds('Results', { screen: TWO.name })
+    await screen.findByTestId('focus-row-MU')
+    expect(front()).toEqual([TWO.name])
+    expect((await saved(WORKSPACE_PREF_PHONE)).boards[0].widgets.at(-1)).toMatchObject({ type: RESULTS, color: 'A', x: 0, y: 3, w: 24, h: 1, opts: { rows: 'two' } })
+  })
+  test('a turn it changes leaves what is on show where it is', async () => {
+    await start()
+    fireEvent.click(tab('Matches by day'))
+    await agent.changes(3, 'left')
+    expect(tabs()).toEqual(['Results', 'Matches by day', 'Breakdown'])
+    expect(front()).toEqual(['Matches by day'])
+  })
+  test('opens a screen on the list, which comes to the front', async () => {
+    await start()
+    fireEvent.click(tab('Breakdown'))
+    act(() => agent.host.screenerPage.apply(item(TWO)))
+    await screen.findByTestId('focus-row-MU')
+    expect(front()).toEqual(['Results'])
+  })
+  test('hands Create its words', async () => {
+    await start()
+    await waitFor(() => expect(agent.reads().canCreate).toBe(true))
+    await agent.does(['create', { words: 'my second list' }])
+    expect(await screen.findByRole('region', { name: 'The plan' })).toBeInTheDocument()
+    expect(tabs()).toHaveLength(3)
   })
 })

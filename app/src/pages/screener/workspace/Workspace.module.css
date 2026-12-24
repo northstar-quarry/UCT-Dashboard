@@ -33,3 +33,9 @@
 .place > div > button { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #202225; color: var(--menu-text, #ededed); font: 600 12.5px var(--font-sans); cursor: pointer; }
 .place > div > button:hover { background: #2a2c30; }
 .place button:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+
+/* The list of keys (KeyList.jsx). */
+.keyGroup + .keyGroup { margin-top: 18px; }
+.keyGroup h3 { margin: 0 0 8px; font: 600 13px var(--font-sans); color: var(--scr-bright); }
+.keyGroup dl { grid-template-columns: 148px 1fr; }
+.keys { display: inline-flex; gap: 2px; }

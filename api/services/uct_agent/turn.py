@@ -1730,6 +1730,50 @@ def plans_only_flow_chips(message: str, env: dict, context: dict | None) -> bool
 plans_only_flow_calls_chip = plans_only_flow_chips
 
 
+#: The Screener's page of boards (app/src/agent/capabilities/screenerBoard.js): its target kind, which is its context section
+#: too, and its actions, named HERE: what a client calls its own actions lifts no refusal (parity: test_uct_agent_screener_board).
+SCREENER_BOARD = "screenerBoard"
+SCREENER_BOARD_ACTIONS = frozenset({"screener.board", "screener.openBoard", "screener.addWidget", "screener.changeWidget",
+                                    "screener.arrangeBoard", "screener.create"})
+#: words that ask for STOCKS, never for a thing on the board ("the rs rank list", "the rs leaders screen")
+_PICKS_STOCKS = re.compile(r"\b(?:stocks|names|tickers|equities|ones|those|top \d+|highest|lowest|strongest|weakest|"
+                           r"(?:over|above|below|under|at least|at most|more than|less than|greater than) \$?\d)", re.I)
+_BOARD_THING = re.compile(r"\b(?:lists?|widgets?|boards?|tabs?|charts?|screens?)\b", re.I)
+_LOSES_OR_KEEPS = re.compile(r"^(?:(?:please|pls|now|and|ok|okay|then|can you|could you)[ ,]+)*(?:remove|drop|keep|exclude)\b", re.I)
+#: said beside the board's half of a request whose other half was a screen on a hidden field
+BOARD_HALF_ONLY = ("This is the board part only. UCT Agent can't screen on that itself: ask for the screen on its own and I open "
+                   "Create with your words.")
+
+
+def on_a_board(env: dict, msg: str, offered: set, ref: str | None) -> dict | None:
+    """What is served when the member's words name a hidden field on the Screener's page of boards, or None: the refusal
+    stands. The Agent itself still reads and runs no screen on one. A change to the board runs none, and neither does putting
+    a screen the member NAMED on it: those steps are served, and none of the model's own words with them. A screen on such a
+    field is the page's own Create's to make, from the member's words (the F-16 sentence sends them to that page anyway)."""
+    ops = [o for o in env.get("ops") or [] if isinstance(o, dict)]
+    picks, wants = bool(_PICKS_STOCKS.search(msg)), hidden_screen_request(msg)
+    names_a_thing = bool(_BOARD_THING.search(msg)) and not picks
+    of = lambda o: str(o.get("action") or "")                                                          # noqa: E731
+    # (a screen the model names for words that ask for stocks stands in for theirs: never served as what they asked for, nor what
+    # is done to its list)
+    instead = [o for o in ops if picks and of(o) in ("screener.openSaved", "screener.addWidget") and (o.get("args") or {}).get("screen")]
+    ours = [o for o in ops if o not in instead and not (instead and of(o) == "screener.changeWidget")
+            and ((of(o) in offered and o.get("target") == ref) or of(o) == "screener.openSaved")]
+    screens = [o for o in ops if of(o).startswith("screener.") and o not in ours]
+    quiet = {**env, "reply": "", "question": None, "research": None, "need_groups": None}
+    # a new widget or another board is not an answer to words that ask for stocks: at most the other half of them
+    beside = picks and all(of(o) in ("screener.addWidget", "screener.openBoard", "screener.board") for o in ours)
+    if env.get("disposition") in MUTATING and not (wants and beside) and (ours or (ops and names_a_thing and not screens)):
+        return {**quiet, "ops": [o for o in ops if o not in screens], "reply": BOARD_HALF_ONLY if screens or beside else ""}
+    if not screens and not wants:
+        return env
+    if names_a_thing and not screens and (env.get("disposition") == "clarify" or _LOSES_OR_KEEPS.search(msg)):
+        return {**env, "research": None}          # "which one: left or right?"
+    if (wants or picks) and "screener.create" in offered:
+        return {**quiet, "disposition": "apply", "ops": [{"action": "screener.create", "target": ref, "args": {"words": msg}}]}
+    return None
+
+
 def hidden_screen_request(message: str) -> bool:
     """A screen (or a refinement) over a universe, as far as words can tell — never one stock's figure ("show me the
     composite rating for NVDA"), a question or a chart control."""
@@ -3304,7 +3348,14 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         if "screener.run" in cap_names and isinstance(env, dict) and not asks_groups:
             hidden_why = scan_refine.refusal_for_text(msg)
             plans_screen = any(isinstance(o, dict) and str(o.get("action") or "").startswith("screener.") for o in env.get("ops") or [])
-            if hidden_why and (plans_screen or hidden_screen_request(msg)) and not plans_only_flow_chips(msg, env, context):
+            board_ref = next((e.get("ref") for e in context.get(SCREENER_BOARD) or [] if isinstance(e, dict)), None)
+            board_acts = SCREENER_BOARD_ACTIONS & cap_names if board_ref else set()
+            served = on_a_board(env, msg, board_acts, board_ref) if hidden_why and board_acts else None
+            if served is not None:
+                if served.get("ops") != env.get("ops"):
+                    usage["hidden_phrase"] = True
+                env = served
+            elif hidden_why and (plans_screen or hidden_screen_request(msg)) and not plans_only_flow_chips(msg, env, context):
                 usage["hidden_phrase"] = True
                 env = {**env, "disposition": "answer", "reply": f"I didn't run it: {hidden_why}", "ops": [], "question": None,
                        "research": None, "need_groups": None}

@@ -188,7 +188,12 @@ export const GROUPS = [
   // the Terminal only, so on /charts this group's manifest, title and words are exactly as before; on the Terminal its
   // words are TERMINAL_WORDS below, read only while the page host is the Terminal's (namedGroups, `names.terminal`).
   { id: 'workspace', title: 'Widgets on the board (add, remove, move, resize, arrange, link, widget tabs)', domains: ['widget'],
-    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
+    // The Screener's boards (capabilities/screenerBoard.js, offered while that page has boards) join it the same way, with no
+    // words of their own (docs/agent/PHRASE_FREEZE.md): the board IS that page, so there the model is shown what it can do to it
+    // beside whatever else the message names (`page`, read in selectGroups).
+    page: names => names?.screenerBoard === true,
+    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView',
+      'screener.board', 'screener.openBoard', 'screener.addWidget', 'screener.changeWidget', 'screener.arrangeBoard', 'screener.create'],
     // CG-14 / CG-16 (corpus #769): "get rid of the AMD chart", "give me new charts for AAPL and MSFT" (widget.addCharts — the
     // existing charts stay; chartGrid.set only with a count, grid or equal-size words, or a replace)
     words: [/\bwidgets?\b/, /\bworkspaces?\b/, /\bboard\b/, /\b(another|new|one more|second|extra) charts?\b/, /\b(add|open|close|remove|delete|get rid of|ditch|kill|lose|drop)\b.*\bcharts?\b/, /\b(move|resize|arrange|rearrange|swap|wider|narrower|taller|shorter|bigger|smaller|fill|side by side|grid of|left|right|top|bottom)\b/,
@@ -789,6 +794,9 @@ export const groupOfAction = (name) => {
   if (GROUP_MEMO.size < GROUP_MEMO_MAX) GROUP_MEMO.set(key, id)
   return id
 }
+/** An action's group on the page `names` (routingNames) is of. On the Screener's boards, opening a screen in the list is one of
+ *  the things done to the board, so it is sent with those; without it the model adds a second list. */
+export const groupOn = (names, groupOf = groupOfAction) => (names?.screenerBoard === true ? (name) => (name === 'screener.openSaved' ? 'workspace' : groupOf(name)) : groupOf)
 
 /**
  * ⭐ (AUDIT of #3066) A GUEST ACTION: `action` joins (on) or leaves (off) the existing group `id` while its capability is
@@ -941,6 +949,8 @@ export function routingNames(host) {
     replayOn: (() => { try { return !!host?.charts?.list?.()?.some(s => s?.view?.replay?.mode === true) } catch { return false } })(),
     // gap audit N-A1: the page host is the UCT Terminal's (absent on every other page, so their names are unchanged)
     ...(host?.terminalBoard ? { terminal: true } : {}),
+    // the page is a Screener with boards
+    ...(host?.screenerBoard ? { screenerBoard: true } : {}),
     // the member's saved template names, chart (pref chart_templates) and indicator (pref indicator_templates) — each pref read
     // on its own, so one unreadable pref never hides the other's names (an unreadable one gives none: fail closed)
     templates: read(() => {
@@ -996,7 +1006,7 @@ export function selectGroups(message, { pendingActions = [], recentActions = [],
   // "pulling back", "when does nvda report") moves its groups to the FRONT of the catalog order — it
   // never narrows the request: nothing recognised still means every group is a candidate (and the
   // full manifest when it fits). When a group's own words DID match, vocabulary adds nothing.
-  const soft = matched ? [] : GROUPS.filter(g => !g.always && (g.vocab || []).some(re => bare.some(t => re.test(t)))).map(g => g.id)
+  const soft = matched ? [] : GROUPS.filter(g => !g.always && (g.page?.(names) || (g.vocab || []).some(re => bare.some(t => re.test(t))))).map(g => g.id)
   // PRIORITY order (Batch 6): always-on, then follow-ups, then the message's own groups (catalog
   // order). routeManifest packs them in this order under the per-request budget. When NOTHING was
   // recognised, every group is a candidate in catalog order (charts first — the page's own
@@ -1005,7 +1015,7 @@ export function selectGroups(message, { pendingActions = [], recentActions = [],
   // `wordsOnly` (Lead 2026-11-09): a NICHE group is sent only when the words name it — never as filler for a message nothing
   // recognised (or a knowledge-only one), so adding one never displaces what such a request packs
   const filler = GROUPS.filter(g => !g.wordsOnly || hits.has(g.id)).map(g => g.id)
-  const own = matched ? GROUPS.map(g => g.id).filter(id => hits.has(id)) : [...addOnlyHits, ...soft, ...filler]
+  const own = matched ? GROUPS.filter(g => hits.has(g.id) || g.page?.(names)).map(g => g.id) : [...addOnlyHits, ...soft, ...filler]
   const priority = [...new Set([...always, ...followUps, ...own])]
   return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched, soft }
 }
@@ -1054,7 +1064,7 @@ export function routeManifest(manifest, message, opts = {}, extra = []) {
   const always = GROUPS.filter(g => g.always).map(g => g.id)
   // one pass: each group's action count (null = ungrouped) — the packing and both sorts read it many times
   const counts = new Map()
-  const groupOf = opts.groupOf || groupOfAction          // (NL-1 only: nl1/selection.js nl1GroupOf)
+  const groupOf = groupOn(opts.names, opts.groupOf || groupOfAction)          // (`groupOf` NL-1 only: nl1/selection.js nl1GroupOf)
   for (const c of manifest) { const g = groupOf(c.name); counts.set(g, (counts.get(g) || 0) + 1) }
   const sizeOf = (id) => counts.get(id) || 0
   // The message's OWN groups are packed smallest-first (after the always-on, reroute and follow-up
