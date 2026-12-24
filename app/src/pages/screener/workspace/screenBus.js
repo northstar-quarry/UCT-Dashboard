@@ -22,6 +22,7 @@ export function readPart(saved) {
 
 export function createScreenBus() {
   const lists = new Map() // widget id -> what it said: { color, ...anything the readers use }
+  const names = new Map() // widget id -> the screen it last had open, also while it is not drawn (a phone draws one list)
   const parts = new Map() // widget id -> [{ by, text, filters, mark }]: the part of it on show, a new array for every change
   const used = {} // colour -> the id the member last used on it
   const subs = new Set()
@@ -35,12 +36,13 @@ export function createScreenBus() {
   return {
     subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
     get: id => (id == null ? null : lists.get(id) || null),
+    named: id => names.get(id) || null,
     lead,
     // The list a door that names none means (a link, UCT Agent): the last one used, else the first.
     main: () => (lists.has(lastUsed) ? lastUsed : on(null)[0] ?? null),
     // This list's stock is on a chart, so its next stocks are worth fetching ahead.
     drives: id => { const c = lists.get(id)?.color; return !!c && charts.has(c) && lead(c) === id },
-    say(id, value) { if (!same(lists.get(id), value)) { lists.set(id, value); tell() } },
+    say(id, value) { if (!same(lists.get(id), value)) { lists.set(id, value); names.set(id, value.screenName); tell() } },
     drop(id) { if (lists.delete(id)) tell() },
     use(id) { const c = lists.get(id)?.color; if (c && (used[c] !== id || lastUsed !== id)) { used[c] = id; lastUsed = id; tell() } },
     parts: id => parts.get(id) || WHOLE,

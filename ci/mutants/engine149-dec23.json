@@ -478,6 +478,24 @@
    "to": "typeof v !== 'string'",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
    "expectRed": "a zone no line chose"
+  },
+  {
+   "id": "OWN-1",
+   "mutant": "an average picked by a text setting is worked out again inside the block that reads it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| armSeries(value, scope) || steppedHereSeries(value, scope))",
+   "to": "|| armSeries(value, scope))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownLineInABlock.test.js",
+   "expectRed": "in an if block"
+  },
+  {
+   "id": "OWN-2",
+   "mutant": "the right side of `and` / `or` is stepped on every bar in a script with no drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && node.type === 'binary' && SHORT_CIRCUIT.has(node.op)) armHistoryGuard(node, scope, false)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownLineInABlock.test.js",
+   "expectRed": "the crossing is a step of that line"
   }
  ]
 }

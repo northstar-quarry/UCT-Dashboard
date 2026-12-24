@@ -407,7 +407,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
-        <UIcon name="x" size={13} />
+        <UIcon name="x" size={13} gold={false} />
       </button>
     </span>
   ) : null)

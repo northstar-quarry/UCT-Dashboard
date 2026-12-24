@@ -732,6 +732,18 @@
       "addedBy": "engine 149 (2026-12-24): a capture the RUNTIME lane draws for the first time grades DIVERGE (the REACH stop rule)"
     },
     {
+      "slug": "hist-check-122",
+      "sha256": "0bdf9e5a752d3e85ab21b447cb95bd010fbe521e4a53dc03cfeae03fb5263a02",
+      "source": "tools/visual_conformance/probes/hist-check-122.pine",
+      "reason": "a percentile and a regression over a list with values missing: TradingView answers some of those bars and leaves others blank by a rule this engine does not have yet (c4 on 606 of 693 bars, c6 on 585)",
+      "evidence": {
+        "capture": "hist-check-122-rddt-1d-2026-12-23",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "both are answered as TradingView does, then a runtime-on re-grade to MATCH on hist-check-122-rddt-1d-2026-12-23",
+      "addedBy": "engine 149 (2026-12-24): a capture the RUNTIME lane draws for the first time grades DIVERGE (the REACH stop rule)"
+    },
+    {
       "slug": "hist-check-123",
       "sha256": "4e0b22a0cbbfbefaa974c0733e62ac67a10d8a31162cf6c80ba972f2036dcf3f",
       "source": "tools/visual_conformance/probes/hist-check-123.pine",
@@ -802,6 +814,36 @@
       },
       "liftWhen": "a round-the-clock symbol has its own session, then a runtime-on re-grade to MATCH on vw-bt-session-overnight-value-btcusd-1d-2026-11-16",
       "addedBy": "engine 149 (2026-12-24): a capture the RUNTIME lane draws for the first time grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "vw-tf-tick-format-idiom",
+      "sha256": "54b9b25bba21f77a2a730f113fc9be3ca1d4761521426211303cfcf8d95543a7",
+      "source": "tools/visual_conformance/probes/vw-tf-tick-format-idiom.pine",
+      "reason": "what `format.mintick` prints on a symbol whose tick no capture settles (EURUSD) is withheld by name, so its table is not graded there; on SPY the run draws the whole table as TradingView does, and the production lane, graded with the run off, still differs",
+      "evidence": {
+        "capture": "vw-tf-tick-format-idiom-eurusd-1d-2026-11-20",
+        "verdict": "INCONCLUSIVE",
+        "production": "INCONCLUSIVE",
+        "lanes": "SPY: member's runtime lane MATCH, production lane DIVERGE (tableCells text); EURUSD: neither lane can be compared",
+        "session": "vendor harness snapshots regenerated at engine 149 (docs/pine/vendor-harness/{runtime-on,production}/verdicts.json)"
+      },
+      "liftWhen": "the EURUSD capture grades MATCH on the runtime-on lane, or its production lane grades MATCH on vw-tf-tick-format-idiom-spy-1d-2026-11-20",
+      "addedBy": "engine-92 snapshot regen (coordinator ruling 2026-11-21, pre-approved): a source newly admitted by obj:table with a committed capture grading DIVERGE (the DRAW-1 rule) is killed by source hash"
+    },
+    {
+      "slug": "vw-tf-tick-format-idiom-v4",
+      "sha256": "d2e3a43eddbb4ac5329bb243455662943dc6db98a6d364a9604816f6100be10b",
+      "source": "tools/visual_conformance/probes/vw-tf-tick-format-idiom-v4.pine",
+      "reason": "what `format.mintick` prints on a symbol whose tick no capture settles (EURUSD) is withheld by name, so its table is not graded there; on SPY the run draws the whole table as TradingView does, and the production lane, graded with the run off, still differs",
+      "evidence": {
+        "capture": "vw-tf-tick-format-idiom-v4-eurusd-1d-2026-11-20",
+        "verdict": "INCONCLUSIVE",
+        "production": "INCONCLUSIVE",
+        "lanes": "SPY: member's runtime lane MATCH, production lane DIVERGE (tableCells text); EURUSD: neither lane can be compared",
+        "session": "vendor harness snapshots regenerated at engine 149 (docs/pine/vendor-harness/{runtime-on,production}/verdicts.json)"
+      },
+      "liftWhen": "the EURUSD capture grades MATCH on the runtime-on lane, or its production lane grades MATCH on vw-tf-tick-format-idiom-v4-spy-1d-2026-11-20",
+      "addedBy": "engine-92 snapshot regen (coordinator ruling 2026-11-21, pre-approved): a source newly admitted by obj:table with a committed capture grading DIVERGE (the DRAW-1 rule) is killed by source hash"
     }
   ]
 }

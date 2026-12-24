@@ -241,7 +241,7 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     expect(heads(c.container).some(h => h.endsWith('(n)'))).toBe(true); expect(heads(c.container)).not.toContain('Trades')
   })
 
-  it('a board\'s table drops a "From" column that only repeats the trade count, and keeps one that differs', () => {
+  it('a board\'s table has one count column: a figure made from fewer trades says so in its tooltip', () => {
     const heads = c => [...c.querySelectorAll('th')].map(t => t.textContent)
     const ms = [M('Trades', 'count', 'trades', 'count'), M('Win rate', 'pct', 'decisive', 'rate'), M('Average', 'money', 'trades', 'average')]
     const row = (label, n, d) => ({ label, label2: null, v1: n, n1: n, s1: '', v2: 0.5, n2: d, s2: '', v3: 10, n3: n, s3: '', n })
@@ -249,7 +249,7 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     const a = render(<TableView params={T([row('EP', 5, 5), row('VCP', 8, 8)])} board />)
     expect(heads(a.container)).toEqual(['Group', 'Trades', 'Win rate', 'Average']); expect(a.container.querySelectorAll('tbody tr')[0].children).toHaveLength(4); a.unmount()
     const b = render(<TableView params={T([row('EP', 5, 4), row('VCP', 8, 8)])} board />)
-    expect(heads(b.container)).toEqual(['Group', 'Trades', 'Win rate', 'From', 'Average']); b.unmount()
+    expect(heads(b.container)).toEqual(['Group', 'Trades', 'Win rate', 'Average']); expect(b.container.innerHTML).toMatch(/from 4 decisive trades/); b.unmount()
     const c = render(<TableView params={T([row('EP', 5, 5)])} />); expect(c.container.querySelectorAll('th')).toHaveLength(6)
   })
 
@@ -292,7 +292,7 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
       series: [{ label: '2026-09', v1: 0.6, n1: 12, s1: '', n: 12 }, { label: '2026-10', v1: null, n1: 2, s1: 'hide', n: 2 }, { label: '2026-11', v1: 0.4, n1: 12, s1: '', n: 12 }] }
     const { container } = render(<LineView params={line} width={400} board />)
     const notes = [...container.querySelectorAll('p')].map(p => p.textContent).join(' | ')
-    expect(notes).toContain('Oct 2026: Not enough')
+    expect(notes).toContain('Oct 2026: too few rows')
     expect(notes).not.toMatch(/2026-\d\d/)
   })
 })

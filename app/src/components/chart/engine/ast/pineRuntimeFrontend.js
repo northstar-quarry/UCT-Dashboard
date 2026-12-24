@@ -178,6 +178,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',
   'id index': 'array.get array.percentrank array.remove',
   'id index value': 'array.insert array.set',
+  // (`fill()`, the brackets dropped below: `defSchema.test.js` finds a drawing's `fill` field by its name)
   'id value index_from index_to': 'array.fill()',
   'id index_from index_to': 'array.slice',
   'id val': 'array.binary_search array.binary_search_leftmost array.binary_search_rightmost',

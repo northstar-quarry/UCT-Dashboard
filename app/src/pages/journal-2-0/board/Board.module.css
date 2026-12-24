@@ -173,6 +173,7 @@
 :is(.part, .pageHost[data-tone]) :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
 .part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
+.part:empty { display: grid; place-content: center; min-height: 100%; text-align: center; }
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
 .waiting { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 40px; padding: 6px 0; box-sizing: border-box; opacity: 0; animation: jbWait 0.3s ease 0.25s forwards; }
 .waiting[data-kind='line'] { min-height: 0; }
@@ -187,8 +188,9 @@
 .wEmpty .wNote { padding: 0; }
 /* The figures of a number tile sit in the middle of the room it has. */
 .wInner[data-view='number'], .wInner[data-view='compare'], .wInner[data-view='progress'] { justify-content: center; }
+.wBody:has(> [data-short]) { padding: 0 12px 6px; overflow: hidden; animation: none; }
 .wSmall { margin: 0; color: var(--jb-muted, #93939a); font-size: 11.5px; line-height: 1.5; }
-.wLink { color: var(--jb-ink, #ededed); text-decoration: underline; }
+.wLink { color: var(--jb-ink, #ededed); text-decoration: underline; white-space: nowrap; }
 /* Links inside a widget ("Add stops to see R for more trades") are quiet text links, never gold. */
 .wInner a { margin-left: 0; color: var(--jb-soft, #c9c6be); text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
 .wInner a:hover { color: var(--jb-ink, #f8f7f3); text-decoration-color: currentColor; }
@@ -250,6 +252,12 @@
 .row:hover .tick { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
 .row[aria-checked='true'] .tick { background: #2c2e33; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28); color: #f8f7f3; }
 .search { margin: 0 4px; width: auto; }
+.panel .search:focus-visible { outline-offset: -2px; }
+/* The Charts settings page inside the Journal's window (charts/density/BoardPage): its cards are this window's cards. */
+.lookPage :is(:global([data-testid='board-looks']), div:has(> :global([data-testid='board-colors']))) { border: 0; border-radius: 9px; background: #1a1b1f; }
+.lookPage div:has(> :global([data-testid='board-colors'])) { padding: 0 12px; }
+.lookPage :global([data-testid='board-looks']) { padding: 4px; }
+.lookPage :global([data-testid='board-page']) { gap: 10px; }
 .quiet { appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .quiet:hover { color: #ededed; }
 .ask { display: flex; gap: 8px; padding: 0 4px 6px; }
@@ -302,9 +310,10 @@
 .heatCell[role='button'] { cursor: pointer; }
 .heatCell:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
 .heatCell[data-dir='up'] { background: color-mix(in srgb, var(--info, #6ea8fe) calc(var(--k) * 1%), transparent); }
+/* A losing day is the same solid shade as a winning one, with a minus in the middle: told apart without the colour. */
 .heatCell[data-dir='down'] {
   background:
-    repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 5px),
+    linear-gradient(rgba(248, 247, 243, 0.62), rgba(248, 247, 243, 0.62)) center / 7px 1.5px no-repeat,
     color-mix(in srgb, var(--ind-warn, #e0a03c) calc(var(--k) * 1%), transparent);
 }
 .heatCell[data-step='1'] { --k: 30; }
@@ -361,13 +370,16 @@
 /* Under the calendar: the day under the pointer or the keyboard, or (at rest) the key to its shades. One fixed
    line, so the grid never jumps when the pointer arrives. */
 .heatFoot { flex: none; height: 14px; display: flex; align-items: center; justify-content: flex-end; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
-.heatKey { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.heatKey { display: inline-flex; align-items: center; gap: 3px; white-space: pre; }
 .heatKey i { display: inline-block; width: 10px; height: 10px; min-height: 0; border-radius: 2px; }
-.heatKey i[data-dir='down'] { margin-left: 8px; }
+.heatKey i[data-dir='down'] { background-size: 5px 1px, auto; }
+.heatKey i:first-of-type { margin-left: 5px; }
+.heatKey i:last-of-type { margin-right: 5px; }
 .heatCell[data-at] { box-shadow: 0 0 0 1px rgba(248, 247, 243, 0.55); }
 
-/* A narrow card's table, on any screen: the headings and names wrap, a figure never does, and no column is cut off. */
-@container (max-width: 420px) {
+/* A table that would be wider than its card, on any screen: the headings and names wrap, a figure never does, and no
+   column is cut off. (A table with room keeps its headings on one line: they wrap only when they must.) */
+@container (max-width: 760px) {
   .wInner.wInner table { table-layout: auto; }
   .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
   .wInner.wInner th { white-space: normal; vertical-align: bottom; }
@@ -442,7 +454,12 @@
 .stage > [data-testid='journal-board'] { min-width: 0; }
 @media (min-width: 1200px) {
   .stage[data-beside] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
-  .stage[data-beside] > .panel { position: sticky; top: 10px; right: auto; max-height: calc(100vh - 240px); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28); }
+  .stage[data-beside] > .panel { position: sticky; top: 10px; right: auto; max-height: calc(100vh - 140px); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28); }
+}
+
+/* Where the bar is two rows, the window starts lower. */
+@media (min-width: 1200px) and (max-width: 1360px) {
+  .stage[data-beside] > .panel { max-height: calc(100vh - 184px); }
 }
 
 .showOn { align-self: flex-start; }
@@ -475,6 +492,8 @@
   .head button[aria-haspopup='listbox'] { min-height: 40px; }
 }
 @media (min-width: 641px) and (max-width: 1024px) {
+  /* On a tablet a window ends above the tab bar and stands over what floats, as on a phone. */
+  .panel { max-height: calc(100vh - 84px - var(--m-tabbar-h, 0px)); z-index: var(--z-modal, 1000); }
   .wHead { height: 40px; min-height: 40px; flex-basis: 40px; }
   .wBtn { width: 40px; height: 40px; }
 }
@@ -522,6 +541,8 @@
 /* A piece that scrolls inside itself takes the card's height. */
 .part[data-fill] { height: 100%; min-height: 0; }
 .part[data-part='open-summary'] { display: grid; align-content: center; min-height: 100%; }
+/* Nothing open: one quiet line in the middle, as every other card with nothing to show. */
+.part[data-part='open-summary'] > p { margin: 0; color: #a9a59b; font-size: 13px; text-align: center; }
 .w[data-head='off'] .wBody:has(> [data-part='open-summary']) { padding-top: 12px; }
 /* The chat's first-time tip takes the board's line, not gold (which means chosen). */
 .part :global([data-hint-placement='in-flow']) { border-color: #383b41 !important; }
