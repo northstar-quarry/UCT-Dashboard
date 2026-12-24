@@ -116,6 +116,15 @@ describe('[B-FUNDS-TURN] an entry beside a close is held against the position st
     expect(sizes(bars(104, 90)).held[5]).toBe(0)
     expect(sizes(bars(99, 110)).held[5]).toBe(0)
   })
+  // 50 short at 100 on 10,000: at bar 4 the equity is 10,000 - 50 x (c - 100)
+  const shorts = (b) => served((V6(HALF) + HALF_TWICE).replaceAll('strategy.long', 'strategy.short'), { bars: b })
+  it('⭐ a short is asked at the close alone: the old one is bought back first (hist-check-439)', () => {
+    // 50 + 50 at 99 is 9,900 of 10,050; at the open of 110 it would be 11,000 of 9,500, and nobody asks
+    expect(shorts(bars(99, 110)).held.slice(4, 7)).toEqual([-50, -50, -50])
+    expect(shorts(bars(99, 110)).trades).toHaveLength(1)
+    // 50 + 47 at 104 is 10,088 of 9,800: dropped, whatever the open
+    expect(shorts(bars(104, 90)).held.slice(4, 7)).toEqual([-50, 0, 0])
+  })
   it('⛔ refused still for a stated size past the funds, and near them under a commission', () => {
     stops(V6(', initial_capital = 1000') + at(1, entry('L', 8)) + at(4, close('L'), entry('L', 8)) + SIZE, {}, /may be worth more than the equity/)
     stops(V6(HALF + ', commission_type = strategy.commission.percent, commission_value = 0.01') + HALF_TWICE, { bars: bars(104, 104) }, /may be worth more than the equity/)

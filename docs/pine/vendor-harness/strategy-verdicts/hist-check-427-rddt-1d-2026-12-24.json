@@ -17,7 +17,8 @@
   "fills": true,
   "slots": 9,
   "values": 5,
-  "texts": 0
+  "texts": 0,
+  "markers": 276
  },
  "referenceTrades": 138,
  "rulesExercised": [
@@ -34,7 +35,8 @@
   "B-ROUND",
   "B-SIG",
   "B-TICK-PRICES",
-  "B-VAL"
+  "B-VAL",
+  "MK-LOOK"
  ],
  "ungradedSlots": [
   {
@@ -87,7 +89,6 @@
   }
  ],
  "ungradedTexts": [],
- "markersDiverge": "marker 5: ours [1712928600,\"exit\",\"Close entry(s) order A\",\"-2\",43.47,0], TradingView [1712928600,\"entryBuy\",\"A\",\"+3\",43.47,0,\"low\"]",
  "firstDifference": null,
  "prefixExact": null,
  "culprit": null,
