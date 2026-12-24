@@ -21,12 +21,20 @@ import { readTrail } from '../../lib/reportTrail'
 import { MQ } from '../../styles/breakpoints'
 import { readProvidedContext } from '../feedbackDoor'
 import {
-  ACCOUNT_VALUE, BROWSER_VALUE, CRASH_VALUE, ERRORS_NOTE, FOLD_LABELS, FOLD_TITLE, WITH_TIMES, failedWords,
+  ACCOUNT_VALUE, BROWSER_VALUE, CRASH_VALUE, ERRORS_NOTE, FOLD_LABELS, FOLD_TITLE, PICTURE_VALUES, WITH_TIMES, failedWords,
 } from './reportCopy'
 
 export const CONTEXT_VERSION = 1
 const MAX_INDICATORS = 12
 const MAX_TRAIL = 8
+/**
+ * How the report's picture went, in one word (ruling R3-5; the server keeps exactly these: report_context.py
+ * SHOT_WORDS). It says what the panel HELD when Send was pressed:
+ *   page         a picture of the page is attached        chosen       a picture the member chose is attached
+ *   removed      the member took the picture off          slow         the capture was stopped by the clock
+ *   unavailable  this browser cannot take one             none         not offered, or not asked for
+ */
+export const SHOT_WORDS = Object.freeze(['page', 'chosen', 'removed', 'slow', 'unavailable', 'none'])
 /** How many recent pages the fold names before "+N more". */
 const TRAIL_NAMED = 2
 
@@ -155,6 +163,8 @@ export function collectReportContext(extra = null) {
   ctx.failed = (rings.failed || []).slice(-MAX_TRAIL)
     .map((r) => ({ path: requestPath(r.path), status: Math.min(599, int(r.status)), at: int(r.at) })).filter((r) => r.path)
   ctx.crash = laid.crash === true
+  // no picture yet: the panel writes the word that is true when Send is pressed (ReportPanel.jsx)
+  ctx.shot = 'none'
   return ctx
 }
 
@@ -197,6 +207,7 @@ export const ROW_OF = Object.freeze({
   'failed.status': 'failed',
   'failed.at': 'failed',
   crash: 'crash',
+  shot: 'picture',
   // added by the server from the request
   errors_24h: 'failed',
   ua: 'browser',
@@ -206,11 +217,19 @@ export const ROW_OF = Object.freeze({
 /** In the context and telling nothing about the member or their screen: the number of this object's own format. */
 export const NOT_SHOWN = Object.freeze(['v'])
 
+/** The Picture row's words: what goes, or why none does. `hidden`: the member's amounts are hidden in it. */
+export function pictureWords(shot, hidden = true) {
+  if (shot === 'page') return hidden ? PICTURE_VALUES.hidden : PICTURE_VALUES.showing
+  return SHOT_WORDS.includes(shot) ? PICTURE_VALUES[shot] : ''
+}
+
 /**
  * The fold's rows, from the frozen context: [{ key, label, value, note? }]. A row with nothing to show is left out.
  * Pure given the routes (a recent page is shown by its name).
+ * `picture` is the picture as the panel holds it NOW, { shot, hidden } (the context's own word is only where it
+ * starts: the picture comes and goes while the panel is open, and the fold says what Send would send).
  */
-export function foldRows(ctx) {
+export function foldRows(ctx, picture = null) {
   const c = ctx && typeof ctx === 'object' ? ctx : {}
   const rows = []
   const add = (key, value, note) => { if (value) rows.push(note ? { key, label: FOLD_LABELS[key], value, note } : { key, label: FOLD_LABELS[key], value }) }
@@ -244,6 +263,7 @@ export function foldRows(ctx) {
   const failed = Array.isArray(c.failed) ? c.failed : []
   add('failed', failedWords(failed.length), ERRORS_NOTE)
   add('crash', c.crash === true ? CRASH_VALUE : '')
+  add('picture', pictureWords(picture?.shot || c.shot, picture ? picture.hidden !== false : true))
   return rows
 }
 

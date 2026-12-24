@@ -87,6 +87,7 @@ export const FOLD_LABELS = Object.freeze({
   trail: 'Recent pages',
   failed: 'Failed requests',
   crash: 'Error screen',
+  picture: 'Picture',
 })
 /** The server reads these two from the request itself (api/services/report_context.py server_context). */
 export const BROWSER_VALUE = 'Name and version'
@@ -99,6 +100,70 @@ export const failedWords = (n) => (n > 0 ? `${n}, with ${n === 1 ? 'its address'
 /** Under it: the server adds its own count (the last 24 hours: report_context.py server_context). */
 export const ERRORS_NOTE = 'and how many errors we logged for you in the last 24 hours'
 export const CRASH_VALUE = 'Yes'
+
+// ── the picture (Release 3 spec B1) ────────────────────────────────────────────────────────────────────────────
+// The row in the panel.
+export const PICTURE_TAKING = 'Taking a picture of this page…'
+export const PICTURE_LABEL = 'Picture of this page'
+export const PICTURE_CHOSEN_LABEL = 'Your picture'
+export const PICTURE_VIEW = 'View'
+export const PICTURE_VIEW_NAME = 'View the picture'
+export const PICTURE_REMOVE = 'Remove'
+export const PICTURE_REMOVE_NAME = 'Remove the picture'
+export const HIDE_AMOUNTS = 'Hide my amounts'
+export const HIDE_AMOUNTS_LOCKED = 'On, as in your privacy setting.'
+export const ADD_PICTURE = 'Add a picture'
+export const ADD_THIS_PAGE = 'Picture of this page'
+export const ADD_CHOOSE = 'Choose a picture'
+export const ADD_HINT = 'You see it before anything is sent.'
+export const PICTURE_CANCEL = 'Cancel'
+/** Quiet lines in the row: said politely (role="status"), never as an alert. The first is for screen readers only. */
+export const PICTURE_ADDED = 'A picture of this page was added. You can view it or remove it.'
+export const PICTURE_RETAKEN = 'Picture taken again. Your marks were cleared.'
+export const PICTURE_SLOW = 'The picture took too long. Try again or choose one.'
+export const PICTURE_UNAVAILABLE = 'A picture of this page isn’t available in this browser. You can choose one instead.'
+export const CHOSEN_BAD = 'That file isn’t a picture we can use. Choose a PNG, JPEG or WebP.'
+
+// The preview, where the member marks the picture.
+export const PREVIEW_TITLE = 'Your picture'
+export const TOOL_HIGHLIGHT = 'Highlight'
+export const TOOL_HIDE = 'Hide'
+export const TOOL_UNDO = 'Undo'
+export const PREVIEW_DONE = 'Done'
+export const PREVIEW_HINT = 'Drag on the picture to draw a box. Highlight points at something. Hide covers it in black.'
+/** "Highlight box 1", "Hide box 2": a box by its tool and its place in the order they were made. */
+export const boxName = (tool, n) => `${tool === 'hide' ? TOOL_HIDE : TOOL_HIGHLIGHT} box ${n}`
+export const BOX_HELP = 'Arrow keys move it. Shift and arrow keys resize it. Delete removes it.'
+export const boxAdded = (tool) => (tool === 'hide' ? 'Hide box added.' : 'Highlight box added.')
+export const BOX_REMOVED = 'Box removed.'
+export const UNDONE = 'Undone.'
+
+// The fold's Picture row: what goes, in the member's words. The last four say why no picture goes (the report
+// carries that one word, so the fold says it too: reportContext.js ROW_OF).
+export const PICTURE_VALUES = Object.freeze({
+  hidden: 'This page, amounts hidden',
+  showing: 'This page, amounts showing',
+  chosen: 'One you chose',
+  none: 'None',
+  removed: 'None, you removed it',
+  slow: 'None, it took too long',
+  unavailable: 'None, not available in this browser',
+})
+/** The fold's last line while a picture is attached (in place of "Never sent: ..."). */
+export const NEVER_SENT_WITH_PICTURE = 'The picture shows this page as you see it, so look at it first. Apart from the picture, nothing from your notes, amounts, watchlist names or passwords is sent.'
+
+// The receipt.
+export const PICTURE_SENDING = 'Adding your picture…'
+export const PICTURE_SENT = 'Your picture went with it.'
+export const PICTURE_FAILED = 'Your report was sent. The picture didn’t upload.'
+export const PICTURE_RETRY = 'Try the picture again'
+/** The server's switch is off (403): said beside PICTURE_FAILED, with no second try on offer. */
+export const PICTURES_OFF = 'Pictures are turned off for now.'
+
+// Offline (B7).
+export const OFFLINE_LINE = 'You’re offline. We’ll send it when you’re back online.'
+export const WAITING_LABEL = 'Waiting to send'
+export const EDIT_LABEL = 'Edit'
 
 // ── the error screen's door (B7e) ───────────────────────────────────────────────────────────────────
 export const REPORT_THIS_LABEL = 'Report this'

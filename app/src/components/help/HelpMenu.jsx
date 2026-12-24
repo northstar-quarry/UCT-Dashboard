@@ -164,6 +164,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       aria-orientation="vertical"
       tabIndex={-1}
       data-help-menu=""
+      data-report-skip=""
       data-help-anchored={!inSheet && anchored ? '' : undefined}
       className={`${styles.list} ${inSheet ? styles.inSheet : styles.menu}`}
       style={inSheet ? undefined : pos || undefined}

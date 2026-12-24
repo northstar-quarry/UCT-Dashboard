@@ -15,6 +15,10 @@
 // tools/phone_perf_budgets.py with docs/test-data/phone-perf-budgets.json (the always-mounted roots are READ from
 // that file here, so a new root is covered the day it is added).
 //
+// Release 3 (spec G1) adds a second door behind the panel: the code that takes a picture of the page (modern-screenshot,
+// components/help/shot/pageShot.js) and the preview (PicturePreview.jsx) load on use, never with the panel, and
+// nothing under components/help/shot is on any page before a report is opened. Its cases are the last block.
+//
 // An AST, never a grep (as __tests__/entryExcludesChartEngine.test.js): only a parsed module specifier is an edge,
 // and only STATIC edges are followed (import … from, export … from, export * from). A dynamic import() is a
 // separate chunk, which is exactly what is allowed to hold the panel.
@@ -308,5 +312,155 @@ describe('TRAP 1: the host holds both tuck hooks in the entry', () => {
     const without = staticClosure(entry, new Map([[at(HOST), 'export default function HelpHost() { return null }\n']]))
     const still = TUCK_HOOKS.filter((h) => without.has(at(h)))
     expect(still, 'another entry module now imports a tuck hook; update this case').toEqual([])
+  })
+})
+
+// ── Release 3 (spec G1): the picture of the page ───────────────────────────────────────────────────────────────────
+// The panel is a lazy chunk already; the picture's code is a second door behind it. What takes the picture
+// (modern-screenshot, the copy, the masks, the encoder, the chart page's style list) loads when one is about to be
+// taken, and the preview loads on "View". Only the small policy (who gets a picture by itself) rides with the panel.
+const PANEL = 'components/help/ReportPanel.jsx'
+const ROW = 'components/help/PictureRow.jsx'
+const PAGE_SHOT = 'components/help/shot/pageShot.js'
+const PREVIEW = 'components/help/PicturePreview.jsx'
+const SHOT_DIR = 'components/help/shot/'
+const SHOT_LIB = 'modern-screenshot'
+const WORKSPACE_SHOT = 'pages/charts/workspaceShot.js'
+
+const packageOf = (spec) => (spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])
+/** The packages a static closure imports STATICALLY: Map<package, the first file found importing it>. */
+function packagesOn(closure, overlay = null) {
+  const out = new Map()
+  for (const f of closure.keys()) {
+    for (const spec of importsOf(f, overlay).statics) {
+      if (resolve(f, spec) || spec.startsWith('.') || spec.startsWith('/')) continue
+      if (!out.has(packageOf(spec))) out.set(packageOf(spec), rel(f))
+    }
+  }
+  return out
+}
+const shotFilesOn = (closure) => [...closure.keys()].map(rel).filter((f) => f.startsWith(SHOT_DIR)).sort()
+
+/** What does the panel's chunk hold that belongs behind the second door? [] when nothing. */
+function panelPictureFaults(overlay = null) {
+  const closure = staticClosure(at(PANEL), overlay)
+  const faults = []
+  const lib = packagesOn(closure, overlay).get(SHOT_LIB)
+  if (lib) faults.push(`${SHOT_LIB}: imported statically by ${lib}`)
+  for (const f of [PAGE_SHOT, PREVIEW, WORKSPACE_SHOT]) {
+    if (closure.has(at(f))) faults.push(`${f}: on the panel's static closure via ${chainTo(closure, at(f)).replace(/\s+/g, ' ')}`)
+  }
+  return faults
+}
+
+/** What is wrong with how this pageShot source reaches the library and the chart page's style list? [] when nothing. */
+function pageShotFaults(src, file = at(PAGE_SHOT)) {
+  const { statics, dynamics } = importsOfSource(src)
+  const faults = []
+  for (const spec of statics) {
+    const target = resolve(file, spec)
+    if (!target && packageOf(spec) === SHOT_LIB) faults.push(`${SHOT_LIB}: imported statically`)
+    if (target && rel(target) === WORKSPACE_SHOT) faults.push(`${WORKSPACE_SHOT}: imported statically`)
+  }
+  const dyn = dynamics.map((spec) => { const t = resolve(file, spec); return t ? rel(t) : packageOf(spec) })
+  for (const want of [SHOT_LIB, WORKSPACE_SHOT]) if (!dyn.includes(want)) faults.push(`${want}: no dynamic import of it`)
+  return faults
+}
+
+describe('RELEASE 3: the picture\'s code loads only when a picture is taken', () => {
+  const prepend = (relPath, line) => new Map([[at(relPath), `${line}\n${fs.readFileSync(at(relPath), 'utf8')}`]])
+  const pageShotSrc = fs.readFileSync(at(PAGE_SHOT), 'utf8')
+
+  it('NON-VACUITY: the files exist, the panel really renders the row, and the library is a real dependency', () => {
+    for (const f of [PANEL, ROW, PAGE_SHOT, PREVIEW, WORKSPACE_SHOT]) expect(fs.existsSync(at(f)), f).toBe(true)
+    const fromPanel = staticClosure(at(PANEL))
+    expect(fromPanel.has(at(ROW))).toBe(true)
+    expect(fromPanel.has(at('components/help/reportOutbox.js'))).toBe(true)
+    // the walk sees packages: React is one the panel does import statically
+    expect(packagesOn(fromPanel).has('react')).toBe(true)
+    const pkg = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8'))
+    expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })).toContain(SHOT_LIB)
+  })
+
+  it('the static closure of ReportPanel.jsx holds no modern-screenshot, no shot/pageShot and no PicturePreview', () => {
+    expect(panelPictureFaults()).toEqual([])
+  })
+
+  it('of components/help/shot the panel\'s chunk holds the policy alone (no masks, no encoder, no capture)', () => {
+    expect(shotFilesOn(staticClosure(at(PANEL)))).toEqual(['components/help/shot/shotPolicy.js'])
+    // and the policy pulls nothing of the picture in with it
+    expect(shotFilesOn(staticClosure(at('components/help/shot/shotPolicy.js')))).toEqual(['components/help/shot/shotPolicy.js'])
+  })
+
+  it('the row holds the two doors: pageShot and PicturePreview, each a dynamic import', () => {
+    const { statics, dynamics } = importsOf(at(ROW))
+    expect(dynamics.map((s) => rel(resolve(at(ROW), s))).sort()).toEqual([PREVIEW, PAGE_SHOT].sort())
+    const staticTargets = statics.map((s) => resolve(at(ROW), s)).filter(Boolean).map(rel)
+    expect(staticTargets).not.toContain(PAGE_SHOT)
+    expect(staticTargets).not.toContain(PREVIEW)
+  })
+
+  it('pageShot.js imports modern-screenshot and workspaceShot only dynamically', () => {
+    expect(pageShotFaults(pageShotSrc)).toEqual([])
+    const { statics } = importsOfSource(pageShotSrc)
+    expect([...new Set(statics.map((s) => rel(resolve(at(PAGE_SHOT), s))))].sort()).toEqual(['components/help/shot/shotEncode.js', 'components/help/shot/shotMask.js'])
+    // nor through what it does import statically
+    const closure = staticClosure(at(PAGE_SHOT))
+    expect(packagesOn(closure).has(SHOT_LIB)).toBe(false)
+    expect(closure.has(at(WORKSPACE_SHOT))).toBe(false)
+    // and the preview draws boxes without the library too
+    expect(packagesOn(staticClosure(at(PREVIEW))).has(SHOT_LIB)).toBe(false)
+    expect(staticClosure(at(PREVIEW)).has(at(PAGE_SHOT))).toBe(false)
+  })
+
+  it('nothing in the entry reaches components/help/shot, or the library, statically', () => {
+    expect(shotFilesOn(entryClosure)).toEqual([])
+    expect(packagesOn(entryClosure).has(SHOT_LIB)).toBe(false)
+  })
+
+  it('no always-mounted root reaches components/help/shot, or the library, statically', () => {
+    for (const root of roots) {
+      const closure = staticClosure(root)
+      expect(shotFilesOn(closure), rel(root)).toEqual([])
+      expect(packagesOn(closure).has(SHOT_LIB), rel(root)).toBe(false)
+    }
+  })
+
+  it('⛔ PROOF IT FAILS: one static import of the capture, the preview or the library is caught, by name', () => {
+    // the panel imports the capture
+    let faults = panelPictureFaults(prepend(PANEL, "import { takePageShot } from './shot/pageShot'"))
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toContain(`${PAGE_SHOT}: on the panel's static closure via ${PANEL}`)
+    // the row imports the preview
+    faults = panelPictureFaults(prepend(ROW, "import PicturePreview from './PicturePreview'"))
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toContain(`${PREVIEW}: on the panel's static closure via ${PANEL} -> ${ROW}`)
+    // the policy (which the panel does hold) imports the library
+    faults = panelPictureFaults(prepend('components/help/shot/shotPolicy.js', "import { domToCanvas } from 'modern-screenshot'"))
+    expect(faults).toEqual([`${SHOT_LIB}: imported statically by components/help/shot/shotPolicy.js`])
+    // the outbox imports the chart page's capture module
+    faults = panelPictureFaults(prepend('components/help/reportOutbox.js', "import { SHOT_STYLE_PROPS } from '../../pages/charts/workspaceShot'"))
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toContain(`${WORKSPACE_SHOT}: on the panel's static closure`)
+    // pageShot itself: a static import of either, or a dropped dynamic one
+    expect(pageShotFaults(`import { domToCanvas } from 'modern-screenshot'\n${pageShotSrc}`)).toEqual([`${SHOT_LIB}: imported statically`])
+    expect(pageShotFaults(`import { SHOT_STYLE_PROPS } from '../../../pages/charts/workspaceShot'\n${pageShotSrc}`)).toEqual([`${WORKSPACE_SHOT}: imported statically`])
+    const noLib = pageShotSrc.replace("import('modern-screenshot')", 'Promise.resolve({})')
+    expect(noLib).not.toBe(pageShotSrc)
+    expect(pageShotFaults(noLib)).toEqual([`${SHOT_LIB}: no dynamic import of it`])
+    // the shell reaches the shot folder (even its smallest file)
+    let closure = staticClosure(entry, prepend('components/Layout.jsx', "import { shotMode } from './help/shot/shotPolicy'"))
+    expect(shotFilesOn(closure)).toEqual(['components/help/shot/shotPolicy.js'])
+    // an always-mounted root reaches the capture
+    const root = at('components/CommandPalette.jsx')
+    closure = staticClosure(root, prepend('components/CommandPalette.jsx', "import { takePageShot } from './help/shot/pageShot'"))
+    expect(shotFilesOn(closure)).toEqual(['components/help/shot/pageShot.js', 'components/help/shot/shotEncode.js', 'components/help/shot/shotMask.js'])
+    // the host imports the library
+    closure = staticClosure(entry, prepend(HOST, "import { domToCanvas } from 'modern-screenshot'"))
+    expect(packagesOn(closure, prepend(HOST, "import { domToCanvas } from 'modern-screenshot'")).get(SHOT_LIB)).toBe(HOST)
+    // CONTROL: the same lines as dynamic imports are clean
+    expect(panelPictureFaults(prepend(PANEL, "const later = () => import('./shot/pageShot')"))).toEqual([])
+    expect(panelPictureFaults(prepend(ROW, "const later = () => import('modern-screenshot')"))).toEqual([])
+    expect(shotFilesOn(staticClosure(entry, prepend('components/Layout.jsx', "const later = () => import('./help/shot/pageShot')")))).toEqual([])
   })
 })

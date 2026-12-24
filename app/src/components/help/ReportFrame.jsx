@@ -6,6 +6,8 @@
 // Above its opener: a panel opened from inside a layer drawn above the app's own rungs (the ticker popup, z 8600)
 // is lifted one above that layer. The Sheet cannot work this out for the panel (it looks from where it is rendered,
 // and the panel is rendered in the Help host, under the page), so the frame does, from the opener.
+// A picture of the page (Release 3) leaves the panel out: the card, and what it puts inside a Sheet, carry
+// data-report-skip (shot/pageShot.js).
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
 // The card can hold focus itself (tabIndex -1): a press on its own padding leaves focus in the card, never on the
 // page's body, where Escape would be dead.
@@ -62,7 +64,8 @@ function Card({ title, subtitle, returnTo, lift, onClose, children }) {
 
   return createPortal(
     <div ref={cardRef} className={`uct-sig ${css.card}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
-      tabIndex={-1} data-report-card="" style={lift != null ? { zIndex: lift } : undefined} onKeyDown={onKeyDown}>
+      tabIndex={-1} data-report-card="" data-report-skip="" style={lift != null ? { zIndex: lift } : undefined}
+      onKeyDown={onKeyDown}>
       <div className={css.cardHead}>
         <div className={css.headText}>
           <h2 id={titleId} className={css.title}>{title}</h2>
@@ -103,7 +106,10 @@ export default function ReportFrame({ title, subtitle, layout, overModal = false
       title={<h2 className={css.sheetTitle}>{title}</h2>}
       className={`uct-sig ${css.sheet} ${where === 'bottom-sheet' ? css.sheetBottom : ''}`}
       bodyClassName={css.sheetBody}>
-      {children}
+      {/* The mark a picture of the page looks for (shot/pageShot.js skipSet): the Sheet's own nodes are not the
+          panel's to mark, so what the panel puts inside carries it, and the capture leaves out the whole layer that
+          holds it. The wrapper has no box (display: contents): the Sheet lays the panel out as before. */}
+      <div className={css.skip} data-report-skip="">{children}</div>
     </Sheet>
   )
 }

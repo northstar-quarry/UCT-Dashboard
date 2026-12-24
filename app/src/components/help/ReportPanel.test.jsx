@@ -22,6 +22,9 @@ const type = (text) => fireEvent.change(box(), { target: { value: text } })
 const releases = []
 const FAILED = 'It didn’t send. Your words are still here. Try again.'
 const TOO_SHORT = 'Write a few words first.'
+/** What the panel's status lines say right now (Release 3: the picture row and the offline line have quiet ones of
+ *  their own, silent until they have something to say). */
+const saidStatuses = () => screen.getAllByRole('status').map((s) => s.textContent).filter(Boolean)
 /** Send says it is off without being `disabled` (a disabled button cannot hold focus). */
 const isOff = (el) => el.getAttribute('aria-disabled') === 'true'
 /** A fetch that answers when the test says so. */
@@ -258,7 +261,7 @@ describe('Send', () => {
     const busy = await screen.findByRole('button', { name: 'Sending…' })
     expect(isOff(busy)).toBe(true)
     expect(busy.disabled).toBe(false)
-    expect(screen.getByRole('status').textContent).toBe('Sending…')
+    expect(saidStatuses()).toEqual(['Sending…'])
     expect(box().readOnly).toBe(true)
     fireEvent.click(busy)
     fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
@@ -557,7 +560,7 @@ describe('"What we send"', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(region.hidden).toBe(false)
     const terms = within(region).getAllByRole('term').map((t) => t.textContent)
-    expect(terms).toEqual(['Page', 'Symbol', 'Timeframe', 'Screen', 'Browser', 'Account', 'Failed requests'])
+    expect(terms).toEqual(['Page', 'Symbol', 'Timeframe', 'Screen', 'Browser', 'Account', 'Failed requests', 'Picture'])
     expect(within(region).getByText('NVDA')).toBeTruthy()
     expect(region.textContent).toContain('Never sent: notes, amounts, watchlist names, passwords.')
     fireEvent.click(toggle)
