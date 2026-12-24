@@ -279,14 +279,38 @@ def run(asof: date, how: str = "on", *, clock: Optional[Callable[[], datetime]] 
     why = why or default_why(ymd)
     if why is None:
         return {"asof": iso, "skipped": "the split record is unreadable", "stored": len(held)}
+    vendor = list(vendor)
     want, n, top = judge(held, vendor, why)
     out = {"asof": iso, "mode": how, **n, "written": 0, "raced": 0, "landed": 0, "top": top}
+    after = held
     if how == "on" and want:
         out["written"], out["raced"] = write(ymd, want, int(time.time() * 1000), sleep)
         after = stored(ymd)
         out["landed"] = sum(1 for s, (_old, new) in want.items() if s in after and ds.kind(after[s], new) is None)
+    out["kept"] = kept(held, after, vendor)
     out["secs"] = round(time.monotonic() - t0, 1)
     return out
+
+
+def kept(held: Dict[str, tuple], after: Dict[str, tuple], vendor: Sequence[tuple]) -> List[str]:
+    """(2026-12-23, ffseed_dfirst) The stored tickers whose row of the session this pass did NOT make the vendor's: the
+    answer lacks them, or their row differs and was left (`left`, `unaskable`, `impossible`, `failed`), or its write did
+    not land. The evening D leaves them out (their row may not be the server's, whose own pass rewrote it)."""
+    vend = {sym: (o, h, l, c, v) for sym, _ymd, o, h, l, c, v in vendor}
+    out = []
+    for sym in held:
+        bar = vend.get(sym)
+        if bar is None:
+            out.append(sym)
+            continue
+        try:
+            new = ds.image(bar)
+            row = after.get(sym)
+            if row is None or ds.kind(row, new) is not None:
+                out.append(sym)
+        except Exception:  # noqa: BLE001 - cannot tell: kept
+            out.append(sym)
+    return sorted(out)
 
 
 def line(st: dict) -> str:

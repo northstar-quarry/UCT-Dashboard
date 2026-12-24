@@ -5,10 +5,11 @@ with is uct-ios `docs/server-endpoints.md` ("App extensions"). Every route answe
 `APP_EXTENSIONS_ENABLED` is off.
 """
 
+import hashlib
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -83,6 +84,39 @@ def revoke_token(authorization: Optional[str] = Header(None)):
 def widget_summary(request: Request, principal: dict = Depends(_principal(svc.SCOPE_WIDGET_READ))):
     """The Home Screen widgets' one read: the member's watchlist rows + the market pulse."""
     return JSONResponse(svc.summary(principal["user"]), headers={"Cache-Control": "private, no-store"})
+
+
+def _token_key(request: Request) -> str:
+    """Rate-limit key for the widget doors: the DIGEST of the presented bearer (never the bearer itself), so one
+    phone's widgets share one budget wherever they are, and many phones behind one carrier IP do not share one."""
+    bearer = _bearer(request.headers.get("authorization"))
+    if bearer:
+        return "app-widget:tok:" + hashlib.sha256(bearer.encode("utf-8")).hexdigest()
+    from api.services.request_ip import client_ip
+    return "app-widget:ip:" + client_ip(request)
+
+
+@router.get("/widget/lists")
+@limiter.limit("30/minute", key_func=_token_key)
+def widget_lists(request: Request, principal: dict = Depends(_principal(svc.SCOPE_WIDGET_READ))):
+    """The watchlist widget's list picker (uct-ios lane WG): the member's own list names and counts."""
+    try:
+        out = svc.widget_lists(principal["user"])
+    except svc.ExtensionError as e:
+        return _refuse(e)
+    return JSONResponse(out, headers={"Cache-Control": "private, max-age=60"})
+
+
+@router.get("/widget/quotes")
+@limiter.limit("60/minute", key_func=_token_key)
+def widget_quotes(request: Request, list: Optional[str] = Query(None, max_length=64),  # noqa: A002 -- the wire name
+                  principal: dict = Depends(_principal(svc.SCOPE_WIDGET_READ))):
+    """The watchlist widget's one read: up to 8 rows of the chosen list, formatted the website's way. Paid only."""
+    try:
+        out = svc.widget_quotes(principal["user"], list)
+    except svc.ExtensionError as e:
+        return _refuse(e)
+    return JSONResponse(out, headers={"Cache-Control": "private, max-age=30"})
 
 
 class ShareBody(BaseModel):

@@ -61,6 +61,11 @@ export const NAV_ITEMS = [
 
 const WEBSITE_URL = 'https://whop.com/uncharted/uncharted'
 
+// Lane AL (top-tier audit round 3, #3): the rail's door to /alerts. The bell left this rail (owner request, below), so
+// on a desktop or a landscape iPad the alert center had no way in. A footer row like Support, and deliberately NOT in
+// NAV_ITEMS: the grouped list and its viewport measurement (viewportLockedRoutes.test.js) are unchanged.
+export const ALERTS_RAIL_ITEM = Object.freeze({ to: '/alerts', label: 'Alerts', icon: 'bell' })
+
 // An entry whose surface also answers on another path (UCT Terminal: `/calendar` AND the
 // shell at `/terminal`) stays lit there. Read off `window.location` inside NavLink's own
 // className callback, which re-runs on every route change, rather than adding a
@@ -323,6 +328,7 @@ export default function NavBar({ onOpenPalette }) {
             <span className={styles.lock} aria-hidden="true"><UIcon name="lock" size={11} gold={false} /></span>
           </Link>
         ) : null}
+        {renderItem(ALERTS_RAIL_ITEM)}
         {renderItem(NAV_ITEMS.find((i) => i.to === '/support'))}
         {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
         <PurchaseSurface>

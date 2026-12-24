@@ -43,7 +43,7 @@
 }
 .box[aria-invalid='true'],
 .input[aria-invalid='true'] {
-  border-color: var(--danger-ink, var(--loss));
+  border-color: var(--error-ink, var(--error));
 }
 
 /* The autocomplete list: under the box, never over the result line it describes. With no room under the box (a
@@ -105,7 +105,7 @@
   margin: 0;
   font-size: var(--text-sm);
   line-height: var(--lh-snug);
-  color: var(--danger-ink, var(--loss));
+  color: var(--error-ink, var(--error));
 }
 .first {
   margin: 0;

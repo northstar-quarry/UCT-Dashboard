@@ -41,8 +41,7 @@ import SecuritySymbolInput from './SecuritySymbolInput'
 import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
 import LogTradeChecklistSlot from './LogTradeChecklistSlot'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 // Pre-trade thesis flow (Wave 3, Thesis-Trade Link): the position has no
 // persisted id until AFTER it's created, so the thesis note is created/
@@ -70,7 +69,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   // stop-source badge based on settings.defaultStop.
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
-  const [entryDate, setEntryDate] = useState(prefill?.entryDate || TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(prefill?.entryDate || todayET())
   const [shares, setShares] = useState('')
   const [sharesUserEdited, setSharesUserEdited] = useState(false)
   const [entryPrice, setEntryPrice] = useState(
@@ -464,13 +463,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
           <button type="button" className={styles.xBtn} onClick={handleClose} aria-label="Close">×</button>
         </div>
         {accountName && (
-          <div style={{
-            margin: '10px 20px 0', padding: '6px 12px',
-            background: 'var(--ut-gold-dim)', border: '1px solid var(--ut-gold-glow)',
-            color: 'var(--text-bright)', borderRadius: 6, fontSize: 12,
-          }}>
-            Adding to <strong style={{ color: 'var(--ut-gold)' }}>{accountName}</strong>
-          </div>
+          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
         )}
 
         <div className={styles.body}>
@@ -546,7 +539,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               value={entryDate}
               onChange={(e) => setEntryDate(e.target.value)}
               className={styles.textInput}
-              max={TODAY_ISO()}
+              max={todayET()}
             />
           </label>
 
@@ -608,9 +601,10 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                 }}
               />
               <CompassAssistButton
+                className={styles.softBtn}
                 pageHint={`AddPositionModal · ${symbol || 'new position'}`
                   + (setup ? ` · setup: ${setup}` : '')
-                  + (entryPrice ? ` · entry: $${entryPrice}` : '')}
+                  + (entryPrice ? ` · entry: $${/* privacy: price */ entryPrice}` : '')}
               />
             </div>
             <textarea
@@ -768,13 +762,8 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                   setup: setup || undefined,
                 })}
                 disabled={verdictLoading || !symbol || !shares || !entryPrice || !stopPrice}
-                style={{
-                  width: '100%', padding: '8px 14px', fontSize: 12, fontWeight: 600,
-                  background: 'rgba(201,168,76,0.10)', color: 'var(--ut-gold, #c9a84c)',
-                  border: '1px solid rgba(201,168,76,0.5)', borderRadius: 6,
-                  cursor: verdictLoading ? 'wait' : 'pointer',
-                  margin: '0 0 6px',
-                }}
+                className={styles.softBtn}
+                data-wide=""
               >
                 {verdictLoading
                   ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>

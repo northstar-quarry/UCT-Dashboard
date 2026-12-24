@@ -25,7 +25,7 @@ const stockDefW = 528, groupDefW = 450
 // that rail now reads colorGroups.js itself, and GROUP_HEX already carries all nine.
 const DOT_HEX = GROUP_HEX
 
-export default function PeriodSortPanel({ start, end, onClose, onDock, onAddAsTab, tabTargets = [], group = null, symbolsFilter = null, titlePrefix = null, offset = 0 }) {
+export default function PeriodSortPanel({ start, end, onClose, onDock, onAddAsTab, tabTargets = [], group = null, symbolsFilter = null, titlePrefix = null, offset = 0, startColor = 'A' }) {
   // Group panels open wider so the theme/sector/industry names fit; stock panels stay snug.
   const defW = group ? groupDefW : stockDefW
   // Open centered over the workspace (i.e. over the chart), not pinned to the left. A drill
@@ -33,7 +33,7 @@ export default function PeriodSortPanel({ start, end, onClose, onDock, onAddAsTa
   const [pos, setPos] = useState(() => ({ x: Math.max(12, Math.round((window.innerWidth - defW) / 2)) + offset, y: 96 + (offset ? 24 : 0) }))
   const [size, setSize] = useState({ w: defW, h: DEF_H })
   const [tabMenuOpen, setTabMenuOpen] = useState(false)
-  const [panelColor, setPanelColor] = useState('A')
+  const [panelColor, setPanelColor] = useState(startColor)
   const extraGroupsOn = useExtraGroupsEnabled()
   // ⭐ POLICY A (owner ruling 2026-11-02): an edit is saved where the list lives.
   // This floating window owns no persisted store (its position, size and colour

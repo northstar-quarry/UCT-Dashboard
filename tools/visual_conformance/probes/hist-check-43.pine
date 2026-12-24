@@ -1,0 +1,10 @@
+study("Hist Check 43")
+plot(security(tickerid, "W", close), title="w1")
+plot(security(tickerid, "M", close[1]), title="m1")
+up = close > open ? 1 : nz(up[1]) + 1
+plot(security(tickerid, "W", up), title="u1")
+len = input(9)
+plot(wma(close, len / 2), title="b1")
+plot(sma(close, len / 2), title="b2")
+plot(len / 2, title="a1")
+plot(9 / 2, title="a2")

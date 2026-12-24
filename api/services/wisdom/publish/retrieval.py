@@ -61,7 +61,7 @@ def _segment_docs(conn: sqlite3.Connection) -> Iterable[dict]:
         FROM wisdom_segments s
         JOIN wisdom_sources src ON src.source_id = s.source_id
         WHERE s.author_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM wisdom_sources newer WHERE newer.supersedes_source_id = src.source_id)
+          AND src.source_id NOT IN (SELECT supersedes_source_id FROM wisdom_sources WHERE supersedes_source_id IS NOT NULL)
         """)
     for r in rows:
         status = "confirmed" if (r["n_confirmed"] or 0) > 0 else "provisional"

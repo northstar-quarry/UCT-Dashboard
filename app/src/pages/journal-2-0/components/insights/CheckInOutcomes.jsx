@@ -25,6 +25,7 @@
 import { useCallback, useId, useRef, useState } from 'react'
 import { band, rateStat, WORDING, wordStat } from '../../lib/sampleSize'
 import styles from './CheckInOutcomes.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 export const EMPTY_TEXT =
   'Add a check-in block to your daily note to see how mood and focus line up with your trading.'
@@ -36,10 +37,7 @@ const TABS = Object.freeze([
 ])
 
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtDollar = (v) => {
-  if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 export default function CheckInOutcomes({ checkIns }) {
@@ -151,7 +149,7 @@ function LevelRow({ r }) {
         <span>{winRate === null ? '—' : fmtPct(winRate)}</span>
         {rangeText && <span className={styles.range}>{rangeText}</span>}
       </td>
-      <td
+      <td data-private
         className={`${styles.num} ${avg === null ? '' : avg >= 0 ? styles.pos : styles.neg}`}
       >
         {avg === null ? '—' : fmtDollar(avg)}

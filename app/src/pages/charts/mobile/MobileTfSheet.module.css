@@ -1,0 +1,45 @@
+/* The timeframe sheet's "+ Custom" interval builder (ROUND-3 #7, lane CH): a count and a unit, the desktop timeframe
+ * menu's "Add custom interval", sized for a finger. */
+.adder { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; }
+.adderTitle { font-size: 12px; font-weight: 600; color: var(--text-dim); letter-spacing: 0.02em; }
+.adderRow { display: flex; align-items: center; gap: 8px; }
+.count {
+  width: 84px;
+  min-height: var(--tap-min);
+  padding: 0 10px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 16px; /* 16 px: iOS does not zoom the page into the field */
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.units { display: flex; flex-wrap: wrap; gap: 6px; }
+.unit {
+  min-height: var(--tap-min);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.unitOn { color: var(--ut-gold); border-color: var(--ut-gold); }
+.add {
+  min-height: var(--tap-min);
+  padding: 0 18px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  color: var(--text-bright);
+  font-size: 15px;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.add:disabled { opacity: 0.45; }
+.preview { font-size: 12px; color: var(--text-dim); }

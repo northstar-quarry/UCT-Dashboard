@@ -28,12 +28,15 @@ import { useFlagged } from './useFlagged'
 import { USER_LISTS_URL, noteUserListsAnswer } from '../lib/userListsUrl'
 export { USER_LISTS_URL }
 
-/** The shell's fetcher for that key: a refused read answers `[]`, so a signed-out or failed read
- *  costs the marks and nothing else. */
+/** The shell's fetcher for that key: a refused or failed read REJECTS (an Error carrying `status`), so SWR keeps the
+ *  last good lists and every reader of the key can tell "could not read" from "no lists". It answered `[]` until
+ *  2026-12-23, and Today's watchlist card then showed a failed read as a member with no lists (no Retry). The shell's
+ *  readers (useUserTickerSet, the Terminal watch marks) read `userListRows(undefined)` = [] on a first failure, so a
+ *  failure still costs them the marks and nothing else. */
 export const userListsFetcher = (url) => fetch(url).then((r) => {
-  if (!r.ok) return []
+  if (!r.ok) throw Object.assign(new Error(`watchlists read refused (${r.status})`), { status: r.status })
   // ⭐ (2026-11-29, 3C) an OK answer is announced (lib/userListsUrl.js): the page's /charts boot seeds the board's
-  // watchlists' first quotes from this one read instead of asking the lists again. A refused read's [] is not one.
+  // watchlists' first quotes from this one read instead of asking the lists again. A refused read announces nothing.
   return r.json().then((j) => { if (Array.isArray(j) && url === USER_LISTS_URL) noteUserListsAnswer(j); return j })
 })
 

@@ -225,7 +225,8 @@ export function taintCfg(program) {
     for (const kind of ['outputs', 'iters', 'arrayOps', 'fieldSets', 'objectOps', 'brokerOps', 'requests']) {
       for (const x of d[kind]) out[kind].add(x)
     }
-    for (const t of d.calls) {
+    for (const c of d.calls) {
+      const t = (site.callBase || 0) + c   // the entry of this path (`callPaths.js`)
       out.calls.add(t)
       const inner = siteWritesOf(t)
       for (const kind of WRITE_KINDS) if (kind !== 'locals') for (const x of inner[kind]) out[kind].add(x)

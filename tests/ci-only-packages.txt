@@ -5,10 +5,7 @@
 # Not named requirements*.txt on purpose: railway.web.json watches that pattern, and a test-only package
 # must never redeploy the site.
 #
-# tools/history_lake/piece.py imports brotli at module level; tests/test_history_lake_{build,jobs,merge,
-# pack,piece,stamp}.py could not even be collected without it (remote run 44307066612, 2026-11-18).
-# Pinned to the version the history-lake publish runs with on the dev PC.
-brotli==1.2.0
+# (brotli==1.2.0 moved to requirements.txt on 2026-12-23: bars-api's lake parity pass decodes lake pieces.)
 #
 # tools/history_lake/build.py imports pyarrow inside its functions, and tests/test_history_lake_{build,jobs,
 # merge,pack,stamp}.py call them: 30 rows of the full suite on master af1cb918a1 (run 45066472928,

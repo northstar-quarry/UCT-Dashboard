@@ -60,8 +60,8 @@
    "id": "H7",
    "mutant": "objects v2 counts a partial's withheld records as a difference",
    "file": "tools/vendor_harness/compare.mjs",
-   "from": "    if (partialFams.has(f) && p.unpairedVendor && !p.unpairedOurs) {",
-   "to": "    if (false) {",
+   "from": "    } else if (partialFams.has(f) && p.unpairedVendor && !p.unpairedOurs) {",
+   "to": "    } else if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.objectsPartial.test.js",
    "expectRed": "the paired records are graded"
   },

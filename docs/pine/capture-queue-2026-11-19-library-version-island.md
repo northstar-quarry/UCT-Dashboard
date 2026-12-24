@@ -1,5 +1,11 @@
 # Capture queue: 2026-11-19, the version island's one boundary (a v5 library's `na` bool read by v6 code)
 
+> **Answered 2026-12-22** (`hist-check-25`, `hist-check-26`, NYSE:RDDT 1D; two published v5 libraries imported into our own v6
+> scripts, so the readings stay out of this repo). A comparison with an `na` side reaches v6 code as a plain `false`: `== false` is
+> true and it prints `false`. A bool that truly is `na` stays `na`: false as a test, true under `not`, equal to nothing (`== false`,
+> `!= true` and `==` another blank are all false), printed `NaN`, and the same inside an `array<bool>`. Engine 135's run answers
+> this; the columnar host lane still refuses by name. The text below is the question as it stood.
+
 Same procedure as `docs/pine/capture-queue-2026-09-28.md`. Capture on NYSE:RDDT 1D from the listing, and keep
 the plotted values as full float64 text.
 

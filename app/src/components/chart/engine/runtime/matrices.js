@@ -16,9 +16,9 @@
 //
 // ⭐ SERVED ONLY WHERE A TRADINGVIEW READING OR THE PINE v6 REFERENCE STATES THE RULE. The readings
 // (engine 132, NYSE:RDDT 1D, 692 bars each, pinned by `runtime/__tests__/matrixOperations.test.js`):
-//   `grid-check-1-rddt-1d-2026-12-22`  the first 19 members in ordinary use
-//   `grid-check-2-…`                   the rest: mult … kron, the `is_` family, `for row in m`
-//   `grid-check-3-…`                   `na` cells, empty matrices, left-out arguments, defaults
+//   `grid-1-rddt-1d-2026-12-22`  the first 19 members in ordinary use
+//   `grid-2-…`                   the rest: mult … kron, the `is_` family, `for row in m`
+//   `grid-3-…`                   `na` cells, empty matrices, left-out arguments, defaults
 // Two run-time errors were read the same day: `add_row` with an array of the wrong size (RE10084) and
 // `inv` of a singular matrix (RE10097). Both stop the run here too, in a member's words.
 //
@@ -597,11 +597,10 @@ export function buildMatrixFns({ CollectionError, isUnfilled }) {
         touch(budget, cellCount(m))
         const keys = m.cells.map((row) => row[c])
         if (keys.some((v) => typeof v !== 'number' || isNa(v))) throw unpinned('matrix.sort by a column that holds text or `na`')
-        const sorted = m.cells.slice().sort((x, y) => (way === 'ascending' ? x[c] - y[c] : y[c] - x[c]))
-        if (sorted.some((row, r) => r > 0 && row[c] === sorted[r - 1][c] && row.some((v, k) => v !== sorted[r - 1][k]))) {
-          throw unpinned('matrix.sort where two different rows hold the same value in that column (which one comes first)')
-        }
-        m.cells = sorted
+        // ⭐⭐ ROWS THAT TIE KEEP THEIR ORDER GOING UP, AND ARE REVERSED GOING DOWN, as `array.sort_indices` ranks them:
+        // hist-check-92 (6, 40 and 100 rows, four values), every place of both orders. ⚰️ A tie stopped the run.
+        const up = m.cells.slice().sort((x, y) => x[c] - y[c])
+        m.cells = way === 'ascending' ? up : up.reverse()
       },
     },
     // the second matrix's rows go under the first one's, which is changed and handed back

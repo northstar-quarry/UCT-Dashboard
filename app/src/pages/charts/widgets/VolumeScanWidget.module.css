@@ -177,8 +177,8 @@
   font-family: var(--font-sans); font-size: 11px; font-weight: 600;
   cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s;
 }
-.scopeBtn:hover { border-color: var(--ut-gold); background: color-mix(in srgb, var(--text) 4%, transparent); }
-.scopeBtnCustom { border-color: color-mix(in srgb, var(--ut-gold) 55%, transparent); color: var(--ut-gold); }
+.scopeBtn:hover { border-color: var(--widget-accent, var(--ut-gold)); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.scopeBtnCustom { border-color: color-mix(in srgb, var(--widget-accent, var(--ut-gold)) 55%, transparent); color: var(--widget-accent, var(--ut-gold)); }
 .scopeLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .scopeMenu {

@@ -114,6 +114,7 @@ export const MANIFEST = [
   r("compass", "CompassSurface", "child"),
   r("community", "CommunitySurface", "child"),
   r("accounts", "AccountsSurface", "child"),
+  r("*", "Navigate", "redirect"),   // an address inside the Journal that is no page of it: back to /journal
   r("/community", "Community", "surface", 10),
   r("/community/:threadId", "Community", "detail"),
   r("/journal-2-0/calendar/:date", "J2DayDetailPage", "detail"),

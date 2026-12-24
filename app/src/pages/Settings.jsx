@@ -46,6 +46,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import NotificationKindsCard from '../components/settings/NotificationKindsCard'
 import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
@@ -66,6 +67,7 @@ import { changedSettings } from './settings/changedFromDefault'
 import { readOverrides } from '../lib/readShortcutOverrides'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
+import DisplayCardLazy from './settings/DisplayCardLazy'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
 import { useBillingMode } from '../lib/billingMode'
@@ -1702,6 +1704,7 @@ const SEARCH_INDEX = [
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Invite a trader',           keywords: 'referral invite share friends rewards link' },
   { card: 'notifications',  section: 'notifications', title: 'Alert sound and this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
+  { card: 'notifyKinds',    section: 'notifications', title: 'Which notifications',        keywords: 'morning wire uct 20 community replies mentions price alerts scan catalysts calendar study kinds categories push switch off on', notInApp: true },
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
@@ -1711,6 +1714,8 @@ const SEARCH_INDEX = [
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers and attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'display',        section: 'appearance',  title: 'Up and down colours',        keywords: 'colour color blind colorblind deuteranopia protanopia red green blue orange up down gain loss accessibility a11y' },
+  { card: 'display',        section: 'appearance',  title: 'Privacy mode',               keywords: 'privacy mode hide amounts balance balances money dollars p&l pnl position size mask dots eye screen share streaming' },
   { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool custom rebind remap' },
   { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
@@ -1830,7 +1835,10 @@ export default function Settings() {
   // "Changed from default" list all ask this one question.
   const isPhone = useIsPhone()
   const hiddenCard = (id) => cardHiddenOnPhone(id, isPhone)
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))
+  // `notInApp`: a card the phone app draws elsewhere (notifyKinds: its own push row carries those switches). Whether
+  // this is the phone app never changes while the page is open, so it is no dependency of the memo.
+  // parity:counterpart the phone app finds those switches in AppPushRow
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability)) && !(e.notInApp && isMobileApp())
     && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
@@ -2226,6 +2234,11 @@ export default function Settings() {
         </TileCard>
   )
 
+  // Which kinds of notification to send (Lane E2): the phone app's switches, on the website and the desktop app.
+  // The card draws its own tile, and nothing inside the phone app (its push row has them) or for a member the
+  // server answers 402.
+  const notifyKindsCard = <NotificationKindsCard />
+
   const notifyRoutingCard = (
         <TileCard icon="link" title="Where alerts go">
           <AlertRoutingPanel />
@@ -2449,6 +2462,7 @@ export default function Settings() {
     ],
     notifications: [
       card('notifications', notificationsCard),
+      card('notifyKinds', notifyKindsCard),
       card('notifyRouting', notifyRoutingCard),
       card('notifyLists', notifyListsCard),
     ],
@@ -2464,6 +2478,7 @@ export default function Settings() {
     ],
     appearance: [
       card('appearance', appearanceCard),
+      card('display', <DisplayCardLazy />),
     ],
     charts: [
       card('chartPreview', chartKit.kit && <TileCard icon="chart" title="Your charts"><div className={styles.chartPreview}><ChartPreview settings={chartKit.kit.mergeChartSettings(prefs.chart_settings)} /></div><p className={styles.prefDesc}>Drawn from your settings below: change a colour, the type, grid or volume and it redraws here. The ⚙ on any chart edits the same settings.</p></TileCard>),

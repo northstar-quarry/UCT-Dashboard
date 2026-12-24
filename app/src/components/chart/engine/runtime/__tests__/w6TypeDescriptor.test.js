@@ -27,7 +27,8 @@ const BARS = Array.from({ length: N }, (_, i) => (
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const head = '//@version=6\nindicator("t", overlay = true)\n'
 
-const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, ...opts })
+// (`exprTypeProbe` keeps the declarations nothing reads, which a member's run leaves out: `pineUnread.js`)
+const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, exprTypeProbe: true, ...opts })
 /** The descriptor of the slot named `name` (the first one), or `undefined`. */
 const tyOf = (built, name) => {
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
@@ -83,9 +84,9 @@ describe('⭐⭐ the descriptor for each declaration form', () => {
     expect(tyOf(build('var bool b = na\nb := close > open\nplot(b ? 1 : 0)\n'), 'b')).toEqual({ kind: 'bool' })
   })
 
-  it('⛔ a written `string` / `color` does not type an `na` slot (master read those off the initialiser)', () => {
-    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toBeUndefined()
-    expect(tyOf(build('var color c = na\nplot(close)\n'), 'c')).toBeUndefined()
+  it('⭐ a written `string` types an `na` slot (engine 135: a missing text is the empty one); and a written `color` (engine 144)', () => {
+    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toEqual({ kind: 'text' })
+    expect(tyOf(build('var color c = na\nplot(close)\n'), 'c')).toEqual({ kind: 'colour' })
   })
 
   it('a drawing handle is a type only when the run draws', () => {

@@ -2,6 +2,7 @@
    The screen's own coverage receipt. Four counts on one line, and the two
    states that must not read as a quiet market on their own lines above it. */
 
+/* Inside a /charts widget the text sits on the widget's own canvas: --widget-text is the ink the host reads off it. */
 .wrap { display: flex; flex-direction: column; gap: 6px; }
 
 .line {
@@ -11,7 +12,7 @@
   gap: 6px;
   margin: 0;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--widget-text, var(--text-muted));
 }
 
 .count { white-space: nowrap; }
@@ -34,13 +35,13 @@
 .nodata { border: 1px solid var(--color-warning); }
 .broken { border: 1px solid var(--color-danger); }
 
-.withheld { margin: 0; font-size: 12px; color: var(--text-muted); }
+.withheld { margin: 0; font-size: 12px; color: var(--widget-text, var(--text-muted)); }
 
 /* The causes, beside the counts they explain — same weight as the counts line,
    because it is the half of the receipt a member can act on. */
-.causes { margin: 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.causes { margin: 0; font-size: 12px; color: var(--widget-text, var(--text-muted)); overflow-wrap: anywhere; }
 
-.details { font-size: 12px; color: var(--text-muted); }
+.details { font-size: 12px; color: var(--widget-text, var(--text-muted)); }
 
 .summary { min-height: var(--tap-min); display: flex; align-items: center; cursor: pointer; }
 
@@ -48,7 +49,7 @@
   margin: 0;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--widget-text, var(--text-muted));
   overflow-wrap: anywhere;
 }
 

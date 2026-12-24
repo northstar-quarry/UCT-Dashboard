@@ -123,16 +123,10 @@ describe('⭐⭐ a history offset that is only known while the bar is running', 
     expect(run(src)).toEqual(run(`${head}var float x = 0.0\nx := close\nplot(x[0] + x[1] + x[2])\n`))
   })
 
-  it('⛔⛔ CONTROL — over a MUTABLE VARIABLE an UNBOUNDED offset still refuses', () => {
-    // A slot's past lives in a RING of bounded depth, so an offset that may
-    // reach past it would answer `na` where Pine answers a number — a silent
-    // wrong value. A loop whose `to` is only known while the bar runs has no
-    // bound, so this keeps refusing.
-    const r = refusalOf(`${head}var float x = 0.0\nx := close\ns = 0.0\n`
-      + 'for i = 0 to bar_index\n    s := s + x[i]\nplot(s)\n')
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
-    // ⭐ AND IT SAYS WHY, naming the ring rather than blaming the member.
-    expect(r.message).not.toContain('never given a value')
+  it('⭐⭐ ENGINE 135 — over a MUTABLE VARIABLE an UNBOUNDED offset reads Pine\'s 5,000 bars', () => {
+    // ⚰️ refused until then: a ring of a proved depth was the only one there was
+    expect(run(`${head}var float x = 0.0\nx := close\ns = 0.0\nfor i = 0 to bar_index\n    s := s + x[i]\nplot(s)\n`))
+      .toEqual(run(`${head}s = 0.0\nfor i = 0 to bar_index\n    s := s + close[i]\nplot(s)\n`))
   })
 
   it('⛔⛔ CONTROL — A REAL TYPO IN THE OFFSET STILL SAYS SO', () => {

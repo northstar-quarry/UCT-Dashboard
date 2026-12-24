@@ -1,0 +1,294 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Colours in the bar-by-bar run and the fast engine: a colour that is `na`, given a transparency, is painted black (two wrong pictures), which values are known to be colours, and the colour of a fill that names none.",
+ "mutants": [
+  {
+   "id": "CO1",
+   "mutant": "the run hands back `na` for a transparency on a `na` colour",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "return withTransparency(0, Number.isNaN(Number(a[1])) ? TRANSPARENCY_MAX : a[1])",
+   "to": "return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-102"
+  },
+  {
+   "id": "CO2",
+   "mutant": "a `na` transparency makes the colour `na`",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "=== null) return withTransparency(Number(a[0]), TRANSPARENCY_MAX)",
+   "to": "=== null) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-100"
+  },
+  {
+   "id": "CO3",
+   "mutant": "a `na` channel makes `color.rgb` full there",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "packColor({ r: n(a[0], 0),",
+   "to": "packColor({ r: n(a[0], 255),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-102"
+  },
+  {
+   "id": "CO4",
+   "mutant": "a `na` transparency in `color.rgb` is solid",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "n(a[3], TRANSPARENCY_MAX)",
+   "to": "n(a[3], 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-102"
+  },
+  {
+   "id": "CO5",
+   "mutant": "a gradient end that is `na` is solid black",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "? GRADIENT_ZERO_COLOUR : c)",
+   "to": "? 0 : c)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-102"
+  },
+  {
+   "id": "CO6",
+   "mutant": "a written `na` is black in v6 too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const writtenNaColour = (node, scope) => pineVersion !== null && pineVersion >= 6 &&",
+   "to": "const writtenNaColour = (node, scope) => pineVersion !== null && pineVersion >= 7 &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-105"
+  },
+  {
+   "id": "CO7",
+   "mutant": "a written `na` stays `na` in v5",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const writtenNaColour = (node, scope) => pineVersion !== null && pineVersion >= 6 &&",
+   "to": "const writtenNaColour = (node, scope) => pineVersion !== null && pineVersion >= 5 &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-104"
+  },
+  {
+   "id": "CO8",
+   "mutant": "a function handed a written `na` is not stopped",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && pineVersion >= 6 && writtenNa().at.has(node.name)",
+   "to": "if (!atObjectDoor && pineVersion >= 7 && writtenNa().at.has(node.name)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "stops the script by name"
+  },
+  {
+   "id": "CO9",
+   "mutant": "the plot lane paints nothing on the arm that is `na`",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(e === TRANSPARENT_PALETTE_ENTRY ? NEW_OF_NA : plain(e))",
+   "to": "(e === TRANSPARENT_PALETTE_ENTRY ? e : plain(e))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "an arm that is `na` is black"
+  },
+  {
+   "id": "CO10",
+   "mutant": "the plot lane does not read a colour that is `na` for good",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return own === null && settlesOnNa(base, env, ctx) ? NEW_OF_NA : own",
+   "to": "return own",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "an arm that is `na` is black"
+  },
+  {
+   "id": "CO11",
+   "mutant": "the object lane reads a written `na` in v5 as `na`",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (pineVersionOfObjects() >= 6) {\n          const base = args[0].value",
+   "to": "        if (pineVersionOfObjects() >= 5) {\n          const base = args[0].value",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "v5 color.new"
+  },
+  {
+   "id": "CO12",
+   "mutant": "the object lane reads a name that holds a written `na`",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (base.type === 'name' && writtenNaHeld().held.has(base.name)) return null",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "a box whose colour is a name"
+  },
+  {
+   "id": "CO13",
+   "mutant": "the object lane takes a typed parameter's `na` for the written one",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return writtenNaHeld().typed ? null : { c: 'lit', hex: NA_OBJECT_COLOUR }",
+   "to": "return { c: 'lit', hex: NA_OBJECT_COLOUR }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "a box whose colour is a name"
+  },
+  {
+   "id": "CO14",
+   "mutant": "a second name for the parameter is not followed",
+   "file": "app/src/components/chart/engine/ast/colourOfNa.js",
+   "from": "if (is(toks[k + 1], '=') && names.has(word(toks[k + 2]))",
+   "to": "if (is(toks[k + 1], '~') && names.has(word(toks[k + 2]))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "a second name for it"
+  },
+  {
+   "id": "CO15",
+   "mutant": "a second function is not followed",
+   "file": "app/src/components/chart/engine/ast/colourOfNa.js",
+   "from": ": at.get(word(toks[k]))\n",
+   "to": ": null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/colourOfNa.test.js",
+   "expectRed": "through a second function"
+  },
+  {
+   "id": "CO16",
+   "mutant": "`color never = na` is not known to be a colour",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && colourTypedNames.has(node.name)) return true",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-102"
+  },
+  {
+   "id": "CO17",
+   "mutant": "the reader of types is not asked",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(holdsColourBy(node, scope) || typedColour(node, scope))",
+   "to": "holdsColourBy(node, scope)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "a field of a record"
+  },
+  {
+   "id": "CO18",
+   "mutant": "a built-in that hands a colour on hands back nothing known",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fixnan: 0, input: 0,",
+   "to": "fixnan: 9, input: 9,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "colour"
+  },
+  {
+   "id": "CO19",
+   "mutant": "a function's bracket list is not looked into",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (resultPaints && record.returns !== 0) record.paints = resultPaints",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "bracket list"
+  },
+  {
+   "id": "CO20",
+   "mutant": "a parameter in a bracket list is not the call's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "slot.index < functions[owner].params ? { param: slot.index } : is",
+   "to": "slot.index < functions[owner].params ? is : is",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "bracket list"
+  },
+  {
+   "id": "CO21",
+   "mutant": "a `switch` of bracket lists keeps no tally",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (mkArm.paints) mkArm.paints.forEach(",
+   "to": "if (mkArm.paints && false) mkArm.paints.forEach(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "bracket lists"
+  },
+  {
+   "id": "CO22",
+   "mutant": "a requested bracket list is not looked into",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? paintsHandedOn(sourceArgOf(rhs.args, 2), scope) : null",
+   "to": "? null : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "a request brings"
+  },
+  {
+   "id": "CO23",
+   "mutant": "one value of a tuple that is a colour in one arm is a colour",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "sink.paints.forEach((t, k) => { t[given && typeof given[k] === 'string' ? given[k] : 'other'] += 1 })",
+   "to": "sink.paints.forEach((t, k) => { t[given && given[k] === 'colour' ? 'colour' : 'na'] += 1 })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "still no colour"
+  },
+  {
+   "id": "CO24",
+   "mutant": "a colour word wins over the script's own name",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if ((atObjectDoor || !given) && colourHexByName(",
+   "to": "if (colourHexByName(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "`red` as a condition"
+  },
+  {
+   "id": "CO25",
+   "mutant": "a v3 name born `na` keeps no kind",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| naBornColour(node.name, scope)\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-101"
+  },
+  {
+   "id": "CO26",
+   "mutant": "a v3 name born `na` is a colour whatever it is given",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "is = !colourful().includes('other')",
+   "to": "is = true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "born `na`"
+  },
+  {
+   "id": "CO27",
+   "mutant": "only the parameter itself is a colour in the copy",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!colourParams.size) return null\n    const key = `${node.name}|colour:",
+   "to": "if (colourParams.size < 9) return null\n    const key = `${node.name}|colour:",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "a parameter behind another name"
+  },
+  {
+   "id": "CO28",
+   "mutant": "a window parameter and a colour parameter are not settled together",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (got.size) { colours = got; continue }",
+   "to": "if (got.size > 9) { colours = got; continue }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "a parameter beside one"
+  },
+  {
+   "id": "CO29",
+   "mutant": "v4's fill has v5's colour",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "4: '#2196F3'",
+   "to": "4: '#2962ff'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "hist-check-81"
+  },
+  {
+   "id": "CO30",
+   "mutant": "v2's fill has v4's colour",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "2: '#3BB3E4'",
+   "to": "2: '#2196F3'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "hist-check-82"
+  },
+  {
+   "id": "CO31",
+   "mutant": "a fill in v6 names no colour",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "6: '#2962ff' }",
+   "to": "}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "hist-check-80"
+  },
+  {
+   "id": "CO32",
+   "mutant": "a typed name declared without a colour is not one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(written.kind === 'text' || written.kind === 'colour') ? written : null",
+   "to": "(written.kind === 'text') ? written : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "another function has a number"
+  }
+ ]
+}

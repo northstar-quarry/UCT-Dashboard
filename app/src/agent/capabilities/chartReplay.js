@@ -16,7 +16,8 @@
 // Undo, honestly: start ↔ exit, a step / jump and a speed are restorable exactly (the scrubber index and the speed are
 // plain state; an exit's Undo re-enters and puts the scrubber back). Play and pause have no Undo (the bar keeps moving),
 // nor does anything done while the replay was PLAYING (its exact bar is not knowable) — the receipt says so (undoNote).
-// The replay exists only where the chart's own toolbar shows the Replay button: not a Multi Chart cell, not the phone chart.
+// The replay exists only where the chart offers it (the desktop toolbar's Replay button, the phone chart's More > Bar
+// replay row): not a Multi Chart cell.
 
 import { registerCapability } from '../capabilities'
 import { resolveDateWord, dayWord, isoDayMs } from '../dateWords'
@@ -28,7 +29,7 @@ export { REPLAY_SPEEDS }
 const MAX_STEP = 500
 const DAY_MS = 86400000
 
-export const NO_REPLAY = 'The replay step bar (a chart’s Replay button) isn’t available on that chart here — it is on a chart’s own toolbar on the Charts board, not in a Multi Chart cell or on the phone chart. For Replay Mode as of a date, say “replay as of <date>”.'
+export const NO_REPLAY = 'The replay step bar (a chart’s Replay button) isn’t available on that chart here — it is on a chart’s own toolbar on the Charts board and in the phone chart’s More menu, not in a Multi Chart cell. For Replay Mode as of a date, say “replay as of <date>”.'
 const NOT_IN_REPLAY = 'Replay isn’t on. Say “start the bar replay” first (it opens paused, part-way back in the history) — or, for Replay Mode as of a date, “replay as of <date>”.'
 const NOT_READY = 'That chart hasn’t finished loading, so I can’t read its replay yet. Try again in a moment.'
 export const REPLAY_NO_UNDO = 'Replay playback has no Undo for that: play, pause, or anything done while it was playing moves on by itself. Use the replay bar (or ask me) to move it.'

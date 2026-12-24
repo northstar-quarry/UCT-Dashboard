@@ -249,6 +249,18 @@
       ]
     },
     {
+      "key": "charts_default_chart_widget",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Main chart",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
       "key": "charts_density",
       "store": "server-preference",
       "scope": "cross-device",
@@ -433,6 +445,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
+      "key": "journal_chart_widgets",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Charts on Journal boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/JournalChart.jsx"
       ]
     },
     {
@@ -648,6 +672,19 @@
       "files": []
     },
     {
+      "key": "privacy_mode",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Privacy mode (hide my amounts)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/a11y/PrivacyToggle.jsx",
+        "app/src/pages/settings/DisplayCard.jsx"
+      ]
+    },
+    {
       "key": "profile_widget_settings",
       "store": "server-preference",
       "scope": "cross-device",
@@ -751,6 +788,54 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/screener/focus/board/useScanBoard.js"
+      ]
+    },
+    {
+      "key": "screener_workspace",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "screener_workspace_phone",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a phone",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "screener_workspace_tablet",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a tablet",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "search_recents",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Search",
+      "kind": "state",
+      "label": "Recent searches (follow your account)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -894,6 +979,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/components/chart/useTracingsSync.js"
+      ]
+    },
+    {
+      "key": "updown_colors",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Up and down colours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/settings/DisplayCard.jsx"
       ]
     },
     {
@@ -2894,7 +2991,21 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js",
         "app/src/pages/charts/mobile/mobileRecents.js"
+      ]
+    },
+    {
+      "key": "uct.charts.mobileRecents.base",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Search",
+      "kind": "internal",
+      "label": "Recent searches last synced with your account",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -4360,6 +4471,17 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/engine/plotWindow.js"
+      ]
+    },
+    {
+      "key": "uct.privacyMode.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Preferences",
+      "kind": "cache",
+      "label": "Privacy mode, for hiding amounts before your account loads",
+      "files": [
+        "app/src/lib/privacyMode.js"
       ]
     },
     {

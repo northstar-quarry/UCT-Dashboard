@@ -25,7 +25,8 @@ import { subscribeAll } from '../../utils/chartBus'
  * `components/chart` from this file: that is the edge this file exists to remove
  * (`utils/chartBus.test.jsx` holds it).
  */
-const loadListener = () => import('./ChartIndicatorBusListener')
+// Through its door (chartIndicatorBusDoor.js), so the listener's preload list stays out of the voice layer's chunk.
+const loadListener = () => import('./chartIndicatorBusDoor').then((m) => m.open())
 
 export default function ChartIndicatorBusGate({ load = loadListener }) {
   const [Listener, setListener] = useState(null)

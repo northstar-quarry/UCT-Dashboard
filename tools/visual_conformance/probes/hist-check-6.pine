@@ -1,0 +1,294 @@
+//@version=5
+indicator("Hist Check 6", overlay = false)
+up = close > open
+x = high - close - 0.5
+d = close - open
+f_sma(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.sma(s, 5)
+    r
+f_ema(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.ema(s, 5)
+    r
+f_rma(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.rma(s, 5)
+    r
+f_stdev(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.stdev(s, 5)
+    r
+f_median(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.median(s, 5)
+    r
+f_sum(float t, float s) =>
+    float r = na
+    if t > 0
+        r := math.sum(s, 5)
+    r
+f_vwma(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.vwma(s, 5)
+    r
+f_atr(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.atr(5)
+    r
+f_cum(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.cum(s)
+    r
+f_roc(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.roc(s, 2)
+    r
+f_xo(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.crossover(s, open) ? 1 : 0
+    r
+f_xu(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.crossunder(s, open) ? 1 : 0
+    r
+f_since(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.barssince(s > high[1])
+    r
+f_when0(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.valuewhen(s > high[1], s, 0)
+    r
+f_when1(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.valuewhen(s > high[1], s, 1)
+    r
+f_chg(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.change(s)
+    r
+f_chg3(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.change(s, 3)
+    r
+f_mom(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.mom(s, 2)
+    r
+f_hi(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.highest(s, 5)
+    r
+f_lo(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.lowest(s, 5)
+    r
+f_ris(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.rising(s, 2) ? 1 : 0
+    r
+f_fal(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.falling(s, 2) ? 1 : 0
+    r
+f_hma(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.hma(s, 9)
+    r
+f_rsi(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.rsi(s, 5)
+    r
+g_when0(float s) => ta.valuewhen(s > high[1], s, 0)
+g_since(float s) => ta.barssince(s > high[1])
+g_hi(float s) => ta.highest(s, 5)
+g_lo(float s) => ta.lowest(s, 5)
+g_ris(float s) => ta.rising(s, 2) ? 1 : 0
+g_hma(float s) => ta.hma(s, 9)
+g_rsi(float s) => ta.rsi(s, 5)
+g_xo(float s) => ta.crossover(s, open) ? 1 : 0
+g_vwma(float s) => ta.vwma(s, 5)
+g_atr(float s) => ta.atr(5)
+g_chg(float s) => ta.change(s)
+g_mom(float s) => ta.mom(s, 2)
+e_sma = f_sma(d, close)
+e_ema = f_ema(d, close)
+e_rma = f_rma(d, close)
+e_stdev = f_stdev(d, close)
+e_median = f_median(d, close)
+e_sum = f_sum(d, close)
+e_vwma = f_vwma(d, close)
+e_atr = f_atr(d, close)
+e_cum = f_cum(d, close)
+e_roc = f_roc(d, close)
+e_xo = f_xo(d, close)
+e_xu = f_xu(d, close)
+e_since = f_since(d, close)
+e_when0 = f_when0(d, close)
+e_when1 = f_when1(d, close)
+e_chg = f_chg(d, close)
+e_chg3 = f_chg3(d, close)
+e_mom = f_mom(d, close)
+e_hi = f_hi(d, close)
+e_lo = f_lo(d, close)
+e_ris = f_ris(d, close)
+e_fal = f_fal(d, close)
+e_hma = f_hma(d, close)
+e_rsi = f_rsi(d, close)
+float c_sma = na
+float c_ema = na
+float c_rma = na
+float c_stdev = na
+float c_median = na
+float c_sum = na
+float c_vwma = na
+float c_atr = na
+float c_cum = na
+float c_roc = na
+float c_xo = na
+float c_xu = na
+float c_since = na
+float c_when0 = na
+float c_when1 = na
+float c_chg = na
+float c_chg3 = na
+float c_mom = na
+float c_hi = na
+float c_lo = na
+float c_ris = na
+float c_fal = na
+float c_hma = na
+float c_rsi = na
+float b_when0 = na
+float b_since = na
+float b_hi = na
+float b_lo = na
+float b_ris = na
+float b_hma = na
+float b_rsi = na
+float b_xo = na
+float b_vwma = na
+float b_atr = na
+float b_chg = na
+float b_mom = na
+if up
+    c_sma := f_sma(x, close)
+    c_ema := f_ema(x, close)
+    c_rma := f_rma(x, close)
+    c_stdev := f_stdev(x, close)
+    c_median := f_median(x, close)
+    c_sum := f_sum(x, close)
+    c_vwma := f_vwma(x, close)
+    c_atr := f_atr(x, close)
+    c_cum := f_cum(x, close)
+    c_roc := f_roc(x, close)
+    c_xo := f_xo(x, close)
+    c_xu := f_xu(x, close)
+    c_since := f_since(x, close)
+    c_when0 := f_when0(x, close)
+    c_when1 := f_when1(x, close)
+    c_chg := f_chg(x, close)
+    c_chg3 := f_chg3(x, close)
+    c_mom := f_mom(x, close)
+    c_hi := f_hi(x, close)
+    c_lo := f_lo(x, close)
+    c_ris := f_ris(x, close)
+    c_fal := f_fal(x, close)
+    c_hma := f_hma(x, close)
+    c_rsi := f_rsi(x, close)
+    b_when0 := g_when0(close)
+    b_since := g_since(close)
+    b_hi := g_hi(close)
+    b_lo := g_lo(close)
+    b_ris := g_ris(close)
+    b_hma := g_hma(close)
+    b_rsi := g_rsi(close)
+    b_xo := g_xo(close)
+    b_vwma := g_vwma(close)
+    b_atr := g_atr(close)
+    b_chg := g_chg(close)
+    b_mom := g_mom(close)
+plot(e_sma, "E_sma")
+plot(e_ema, "E_ema")
+plot(e_rma, "E_rma")
+plot(e_stdev, "E_stdev")
+plot(e_median, "E_median")
+plot(e_sum, "E_sum")
+plot(e_vwma, "E_vwma")
+plot(e_atr, "E_atr")
+plot(e_cum, "E_cum")
+plot(e_roc, "E_roc")
+plot(e_xo, "E_xo")
+plot(e_xu, "E_xu")
+plot(e_since, "E_since")
+plot(e_when0, "E_when0")
+plot(e_when1, "E_when1")
+plot(e_chg, "E_chg")
+plot(e_chg3, "E_chg3")
+plot(e_mom, "E_mom")
+plot(e_hi, "E_hi")
+plot(e_lo, "E_lo")
+plot(e_ris, "E_ris")
+plot(e_fal, "E_fal")
+plot(e_hma, "E_hma")
+plot(e_rsi, "E_rsi")
+plot(c_sma, "C_sma")
+plot(c_ema, "C_ema")
+plot(c_rma, "C_rma")
+plot(c_stdev, "C_stdev")
+plot(c_median, "C_median")
+plot(c_sum, "C_sum")
+plot(c_vwma, "C_vwma")
+plot(c_atr, "C_atr")
+plot(c_cum, "C_cum")
+plot(c_roc, "C_roc")
+plot(c_xo, "C_xo")
+plot(c_xu, "C_xu")
+plot(c_since, "C_since")
+plot(c_when0, "C_when0")
+plot(c_when1, "C_when1")
+plot(c_chg, "C_chg")
+plot(c_chg3, "C_chg3")
+plot(c_mom, "C_mom")
+plot(c_hi, "C_hi")
+plot(c_lo, "C_lo")
+plot(c_ris, "C_ris")
+plot(c_fal, "C_fal")
+plot(c_hma, "C_hma")
+plot(c_rsi, "C_rsi")
+plot(b_when0, "B_when0")
+plot(b_since, "B_since")
+plot(b_hi, "B_hi")
+plot(b_lo, "B_lo")
+plot(b_ris, "B_ris")
+plot(b_hma, "B_hma")
+plot(b_rsi, "B_rsi")
+plot(b_xo, "B_xo")
+plot(b_vwma, "B_vwma")
+plot(b_atr, "B_atr")
+plot(b_chg, "B_chg")
+plot(b_mom, "B_mom")

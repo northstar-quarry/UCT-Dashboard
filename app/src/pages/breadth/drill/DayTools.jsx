@@ -16,7 +16,12 @@ export default function DayTools({ markDay, replay, onToggle, canReplay = true }
         title={canReplay
           ? "Replay from this day: every chart here ends on this day, as if it were today. Stays on for the next drill until you turn it off"
           : 'Replay needs a past session'}>
-        <span aria-hidden="true">⏮</span>Replay
+        {/* drawn, not U+23EE: iPhone and iPad paint that character as a blue emoji */}
+        <span aria-hidden="true">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" style={{ display: 'block' }}>
+            <path d="M1 3h2v10H1zM9 3v10L3.5 8zM15 3v10L9.5 8z" />
+          </svg>
+        </span>Replay
       </button>
     </div>
   )

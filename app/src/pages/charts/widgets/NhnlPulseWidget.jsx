@@ -23,6 +23,11 @@ import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from './
 import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import chrome from './NewHighsLowsWidget.module.css'
 import styles from './NhnlPulseWidget.module.css'
+import JournalDoor from './JournalDoor'
+import { useWidgetDoor } from '../widgetDoors'
+import { PULSE_URL, pulseStats, buildPulseCapture } from './captures/nhnlPulseCapture'
+import { fmtStamp } from './captures/boardOpts'
+import { canvasInk } from './canvasInk'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import { useThemeInk, CHROME_INK, withAlpha } from '../../../lib/theme'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
@@ -111,14 +116,17 @@ function makeOption(series, green, red, ink) {
   }
 }
 
-export default function NhnlPulseWidget({ opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/nhnlPulseCapture.js), drawn by this same widget with nothing live.
+export default function NhnlPulseWidget({ opts, onOptsChange, frozen = null }) {
   const placedTheme = usePlacedTheme(opts?.placedTheme)
   const settings = useMemo(() => mergeNhnlSettings(opts?.settings || null), [opts?.settings])
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
   // The board header follows the Text size too (owner 12-01).
   useUctHeaderScale(headerScaleFor(settings.fontSize, 11))
   // Chart lines follow the widget's Highs/Lows theme colors (fall back to the defaults).
-  const ink = useThemeInk(CHART_INK)
+  // The axis text and grid sit on the widget's own canvas, so they take their ink from it (a cream canvas on a dark site).
+  const themeInk = useThemeInk(CHART_INK)
+  const ink = useMemo(() => canvasInk(themeInk, settings, styleVars['--nh-bg']), [themeInk, settings, styleVars])
   const green = settings.upColor || ink.up
   const red = settings.downColor || ink.down
 
@@ -135,31 +143,30 @@ export default function NhnlPulseWidget({ opts, onOptsChange }) {
     () => (styleVars['--nh-bg'] ? menuThemeVars(settings.bgMode === 'gradient' ? settings.bgGradient?.top : settings.bg) : null) || null,
     [styleVars, settings])
 
-  const { data, error, mutate } = useMobileSWR('/api/nhnl/series', fetcher, {
+  const { data: live, error, mutate } = useMobileSWR(frozen ? null : PULSE_URL, fetcher, {
     refreshInterval: 2000,       // pull new points as fast as the accumulator produces them
     dedupingInterval: 1500,
     marketHoursOnly: true,
     revalidateOnFocus: false,
   })
 
+  const data = frozen || live
   const window = data?.window || 'rth'
   const isActive = window !== 'closed'
   const stamp = WINDOW_LABEL[window] || ''
-  const series = data?.series || []
+  const series = useMemo(() => (frozen ? (frozen.series || []).map(([t, hi, lo]) => ({ t, hi, lo })) : live?.series || []), [frozen, live])
+  const canSend = !frozen && isActive && series.length > 0
+  const buildCapture = () => (canSend ? { capture: buildPulseCapture(live), label: 'H/L Pulse' } : null)
+  useWidgetDoor(() => ({ capture: () => { const b = buildCapture(); return b && { kind: 'nhnlPulse', ...b } } }))
   const option = useMemo(() => makeOption(series, green, red, ink), [series, green, red, ink])
 
   // Live readout (alerts/sec): average the last few points so the numbers don't jitter.
   const round1 = (n) => Math.round(n * 10) / 10
-  const recent = series.slice(-4)
-  const avg = (k) => (recent.length ? recent.reduce((s, p) => s + (p[k] || 0), 0) / recent.length : 0)
-  const curHi = round1(avg('hi'))
-  const curLo = round1(avg('lo'))
+  const { hi: curHi, lo: curLo, peakHi, peakLo } = frozen?.stats || pulseStats(series)
   const net = round1(curHi - curLo)
   const tot = curHi + curLo
   const pctHi = tot ? Math.round((curHi / tot) * 100) : 50
   const pctLo = 100 - pctHi
-  const peakHi = round1(series.reduce((m, p) => Math.max(m, p.hi || 0), 0))
-  const peakLo = round1(series.reduce((m, p) => Math.max(m, p.lo || 0), 0))
 
   // RGL resizes the container without a window resize event, so drive echarts' resize
   // off a ResizeObserver on the chart wrapper.
@@ -190,12 +197,16 @@ export default function NhnlPulseWidget({ opts, onOptsChange }) {
         />
       )}
       <div className={chrome.toolbar}>
-        <span className={`${chrome.live} ${isActive ? chrome.liveOn : ''}`}>
-          <span className={chrome.dot} aria-hidden="true" />{stamp}
-        </span>
-        {data?.asof && <span className={chrome.asof}>{fmtClock(data.asof)} ET</span>}
+        {frozen ? <span className={chrome.live}>H/L Pulse</span> : (
+          <span className={`${chrome.live} ${isActive ? chrome.liveOn : ''}`}>
+            <span className={chrome.dot} aria-hidden="true" />{stamp}
+          </span>
+        )}
+        {data?.asof && !frozen && <span className={chrome.asof}>{fmtClock(data.asof)} ET</span>}
         <span className={chrome.spacer} />
-        <UctCtrlPortal><button
+        {frozen && <span className={chrome.stamp}>{fmtStamp(frozen.asof)}</span>}
+        <JournalDoor widgetId="nhnlPulse" what="this H/L Pulse" ready={canSend} build={buildCapture} />
+        {!frozen && <UctCtrlPortal><button
           ref={gearRef}
           type="button"
           className={`${chrome.gear} ${settingsOpen ? chrome.gearOn : ''}`}
@@ -204,7 +215,7 @@ export default function NhnlPulseWidget({ opts, onOptsChange }) {
           aria-label="H/L Pulse settings"
         >
           <UIcon name="gear" size={13} gold={false} />
-        </button></UctCtrlPortal>
+        </button></UctCtrlPortal>}
       </div>
 
       {error && !data ? (

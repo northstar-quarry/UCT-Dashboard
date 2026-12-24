@@ -49,8 +49,32 @@ export function defaultIsLive(now = new Date()) {
   try { return !!sessionState(now).isOpen } catch { return false }
 }
 
+// One screen, asked on its own.
+export async function askScan(asked) {
+  const r = await fetch('/api/screener/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(asked),
+  })
+  if (r.ok) return r.json()
+  let detail = `scan ${r.status}`
+  try { detail = (await r.json())?.detail || detail } catch { /* keep status text */ }
+  // `status` is what the shell words the failure from; `detail` stays on the error for
+  // logs only (it is server text, not member copy -- shell/scanErrorText.js).
+  const err = new Error(typeof detail === 'string' ? detail : `scan ${r.status}`)
+  err.status = r.status
+  throw err
+}
+
+// `ask`: how a screen is asked for. A board of several screens hands in its own (workspace/scanBatch.js),
+// which puts the screens asked together into one request. It must resolve to the scan's answer or
+// throw as `askScan` does, and stay the same function for the life of the caller. `ask.kept` (a Map) makes
+// the answers the board's: a list drawn again (another board, a window of its own) shows its last one at once.
+// `together`: refresh on the page's own clock, so every screen on a board is due at the same moment
+// (and is one request) whenever each was opened. The clock starts when the page loads, so two members
+// are never due together.
 export default function useScreenerScan(spec, { debounce = 300, leading = false, refreshMs = 0,
-                                               isLive = defaultIsLive } = {}) {
+                                               isLive = defaultIsLive, ask = askScan, together = false } = {}) {
   const [answer, setAnswer] = useState({ result: null, spec: null })
   const [isLoading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -58,7 +82,7 @@ export default function useScreenerScan(spec, { debounce = 300, leading = false,
   const seq = useRef(0) // guards against out-of-order responses
   const firedKey = useRef(null)
   const trailing = useRef(false) // leading mode: the pending timer will fire a request
-  const kept = useRef(new Map()) // key -> { result, at }: this mount's page-1 answers
+  const kept = useRef(ask.kept || new Map()) // key -> { result, at }: this mount's page-1 answers, or a board's
   const inFlight = useRef(0)
   const specRef = useRef(spec) // the caller's CURRENT object, so `answeredSpec` stays its reference
   specRef.current = spec
@@ -75,22 +99,7 @@ export default function useScreenerScan(spec, { debounce = 300, leading = false,
       setError(null)
     }
     try {
-      const r = await fetch('/api/screener/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(asked),
-      })
-      if (mySeq !== seq.current) return // a newer request superseded this one
-      if (!r.ok) {
-        let detail = `scan ${r.status}`
-        try { detail = (await r.json())?.detail || detail } catch { /* keep status text */ }
-        // `status` is what the shell words the failure from; `detail` stays on the error for
-        // logs only (it is server text, not member copy -- shell/scanErrorText.js).
-        const err = new Error(typeof detail === 'string' ? detail : `scan ${r.status}`)
-        err.status = r.status
-        throw err
-      }
-      const json = await r.json()
+      const json = await ask(asked)
       if (json && (json.page == null || json.page === 1)) {
         kept.current.delete(askedKey)
         kept.current.set(askedKey, { result: json, at: Date.now() })
@@ -109,7 +118,7 @@ export default function useScreenerScan(spec, { debounce = 300, leading = false,
 
   useEffect(() => {
     if (!key || !(refreshMs > 0)) return undefined
-    const id = setInterval(() => {
+    const due = () => {
       if (inFlight.current > 0) return // a request owns the screen
       // ⛔ PAGE 1 ONLY. Both screens ACCUMULATE pages (a later page appends tickers not yet listed and
       // marks paging exhausted when it adds none), so re-asking page 3 would never drop a ticker that
@@ -120,9 +129,13 @@ export default function useScreenerScan(spec, { debounce = 300, leading = false,
       if (trailing.current || firedKey.current !== key) return
       if (!isLiveRef.current()) return
       run(specRef.current, key, { quiet: true })
-    }, refreshMs)
-    return () => clearInterval(id)
-  }, [key, refreshMs]) // eslint-disable-line react-hooks/exhaustive-deps
+    }
+    let id = null
+    const start = () => { id = setInterval(due, refreshMs) }
+    if (!together) { start(); return () => clearInterval(id) }
+    const first = setTimeout(() => { due(); start() }, refreshMs - (performance.now() % refreshMs))
+    return () => { clearTimeout(first); clearInterval(id) }
+  }, [key, refreshMs, together]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!key) {

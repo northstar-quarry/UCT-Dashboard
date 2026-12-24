@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import useSWR from 'swr'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import CompareSymbolSearch from '../../../../components/CompareSymbolSearch'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
@@ -34,6 +35,7 @@ import EarningsSection from './EarningsSection'
 import HistorySection from './HistorySection'
 import styles from './PositionDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
+import { factDay, factSource } from '../../../../lib/attentionWords'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -99,6 +101,7 @@ export function idsBySide(rows, sym) {
 }
 
 export default function PositionDetailPage() {
+  const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
   const navigate = useNavigate()
@@ -231,12 +234,12 @@ export default function PositionDetailPage() {
         </div>
         <div className={styles.priceBlock}>
           {Number.isFinite(price)
-            ? <div className={styles.price}>{money(price)}</div>
+            ? <div className={styles.price}>{/* privacy: price */ money(price)}</div>
             : <SkeletonLine width="110px" height={28} />}
           {Number.isFinite(changePct) && (
             <div className={`${styles.change} ${up ? styles.pos : styles.neg}`}>
               <span aria-hidden="true">{up ? '▲' : '▼'}</span>
-              {' '}{moneySigned(changeDollar)} ({percent(changePct, { dp: 2, signed: true, isRatio: false })})
+              {' '}{/* privacy: the stock's change per share, market data */ moneySigned(changeDollar)} ({percent(changePct, { dp: 2, signed: true, isRatio: false })})
               <span className={styles.changeLabel}> Today</span>
             </div>
           )}
@@ -245,14 +248,14 @@ export default function PositionDetailPage() {
 
       <div className={styles.actionsRow}>
         <button type="button" className={styles.actionBtn} onClick={goToResearch}>
-          <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
+          <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
         </button>
         <button type="button" className={styles.actionBtn} onClick={goToAskAi}>
-          <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
+          <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
         </button>
         {!showCompare ? (
           <button type="button" className={styles.actionBtn} onClick={() => setShowCompare(true)}>
-            <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
+            <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
           </button>
         ) : (
           <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
@@ -262,7 +265,7 @@ export default function PositionDetailPage() {
       {attentionError && (
         <div className={styles.attentionCard} data-testid="position-attention-unavailable">
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
           </div>
           <div className={styles.attentionNoFacts}>Could not check for updates</div>
@@ -274,7 +277,7 @@ export default function PositionDetailPage() {
           data-testid="position-attention"
         >
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
             {attentionEntry.notable && (
               <span className={styles.attentionDot} title="Notable" aria-label={`${sym} notable`} />
@@ -292,7 +295,7 @@ export default function PositionDetailPage() {
                   {f.label}
                   {/* Evidence timestamp from the fact itself — never a
                       rendered "now"/client clock. */}
-                  {f.as_of && <span className={styles.attentionFactDate}> · {f.as_of}</span>}
+                  {f.as_of && <span className={styles.attentionFactDate}> · {factDay(f.as_of) || f.as_of}</span>}
                   {/* Source/freshness — same fields Watchlists.jsx's
                       AttentionFacts popover already renders; this hook
                       fetched them unmodified from the identical backend
@@ -300,8 +303,7 @@ export default function PositionDetailPage() {
                   {(f.source || (f.freshness && f.freshness !== 'unknown')) && (
                     <span className={styles.attentionFactMeta}>
                       {' · '}
-                      {f.source || 'unknown source'}
-                      {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+                      {factSource(f)}
                     </span>
                   )}
                 </li>
@@ -328,7 +330,8 @@ export default function PositionDetailPage() {
               onTfChange={setTf}
               stored={null}
               tfCodes={TF_CODES}
-              stockChartProps={{ height: '100%', showDrawingTools: false }}
+              // The page names the symbol just above; on a phone the big faded name covered the candles.
+              stockChartProps={{ height: '100%', showDrawingTools: false, hideWatermark: onPhone }}
             />
           </Suspense>
         </div>
@@ -378,24 +381,26 @@ export default function PositionDetailPage() {
 function YourPositionGrid({ model }) {
   const sign = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
   const cells = [
-    { label: model.side === 'Short' ? 'Shares (short)' : 'Shares', value: String(model.shares ?? '—') },
-    { label: 'Market value', value: model.marketValue == null ? '—' : money(model.marketValue) },
-    { label: 'Average cost', value: model.avgCost == null ? '—' : money(model.avgCost) },
+    { label: model.side === 'Short' ? 'Shares (short)' : 'Shares', value: String(model.shares ?? '—'), isPrivate: true },
+    { label: 'Market value', isPrivate: true, value: model.marketValue == null ? '—' : /* privacy: cell marked private; rendered in a data-private value */ money(model.marketValue) },
+    { label: 'Average cost', value: model.avgCost == null ? '—' : /* privacy: price */ money(model.avgCost) },
     { label: 'Portfolio diversity', value: model.diversityPct == null ? '—' : percent(model.diversityPct, { dp: 2 }) },
     {
       label: "Today's return",
+      isPrivate: true,
       value: model.todayDollar == null ? '—' : (
         <span className={sign(model.todayDollar)}>
-          {moneySigned(model.todayDollar)}
+          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.todayDollar)}
           {model.todayPct != null && <> ({percent(model.todayPct, { dp: 2, signed: true })})</>}
         </span>
       ),
     },
     {
       label: 'Total return',
+      isPrivate: true,
       value: model.totalReturnDollar == null ? '—' : (
         <span className={sign(model.totalReturnDollar)}>
-          {moneySigned(model.totalReturnDollar)}
+          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.totalReturnDollar)}
           {model.totalReturnPct != null && <> ({percent(model.totalReturnPct, { dp: 2, signed: true })})</>}
         </span>
       ),
@@ -406,7 +411,7 @@ function YourPositionGrid({ model }) {
       {cells.map((c) => (
         <div key={c.label} className={styles.posCell}>
           <div className={styles.posLabel}>{c.label}</div>
-          <div className={styles.posValue}>{c.value}</div>
+          <div className={styles.posValue} data-private={c.isPrivate || undefined}>{c.value}</div>
         </div>
       ))}
     </div>

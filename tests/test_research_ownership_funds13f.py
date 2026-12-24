@@ -67,7 +67,6 @@ def _thirteen_f(monkeypatch, holders, *, summary=SUMMARY, seen=None):
     monkeypatch.setattr(om.fmp_client, "get_institutional_ownership_summary", fake_summary)
     monkeypatch.setattr(om.fmp_client, "get_institutional_ownership_holders", fake_holders)
     monkeypatch.setattr(om.datetime, "date", _FixedDate)
-    cache.invalidate(om._TF_QUARTER_HINT_KEY)
     return om._thirteen_f("QZXW")
 
 

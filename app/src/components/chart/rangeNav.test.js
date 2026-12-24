@@ -2,7 +2,9 @@
 // (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
 // a five-year frame over the member's later 1Y).
 import { test, expect } from 'vitest'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, wholeProof } from './rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, wholeProof, rangeFrame, lockWidthOk } from './rangeNav'
+import { lastCandlePos } from './rightMargin'
+import { MIN_BAR_SPACING } from './zoomOutLimit'
 
 const DAY = 86400000
 const young = { firstMs: 1000 * DAY, fetchDepth: 600, fullTarget: 12500 }   // 910 bars: the listing is ~3.6 years back
@@ -46,6 +48,52 @@ test('intraday on the bar store: never by its rows alone (only the proof frames 
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 600, fullTarget: 32000 })).toBe(false)
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(true)
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000, validating: true })).toBe(false)
+})
+
+// (2026-12-23) 1Y on a 1-minute coin blanked the chart. `onAxis` is lightweight-charts' own clamp (setVisibleRange): the
+// spacing is held at the floor, the right edge kept, and the left edge moves in.
+const onAxis = ({ from, to }, px) => ({ from: Math.max(from, to - px / MIN_BAR_SPACING), to })
+const YEAR_1M = 525600
+
+test('a year of 1-minute bars frames the newest candle at its usual margin, on every plot width', () => {
+  for (const px of [320, 700, 1000, 2400]) {
+    for (const lastIdx of [899, 5999, 40000]) {
+      const f = rangeFrame({ lastIdx, windowBars: YEAR_1M, plotWidthPx: px })
+      const v = onAxis(f, px)
+      expect(v, `${px}px ${lastIdx}`).toEqual(f)                       // the library has nothing left to clamp
+      expect((lastIdx - v.from) / (v.to - v.from)).toBeCloseTo(lastCandlePos(px), 6)
+      expect(v.from).toBeGreaterThanOrEqual(-1e-6)                     // only bars the chart holds: no blank left half
+    }
+  }
+})
+
+test("CONTROL: the old frame for the same press leaves every candle off the axis", () => {
+  const px = 1000, lastIdx = 5999, from = lastIdx - YEAR_1M
+  const v = onAxis({ from, to: from + YEAR_1M / lastCandlePos(px) }, px)
+  expect(v.from).toBeGreaterThan(lastIdx)
+})
+
+test('a span the axis holds is framed exactly as before, the blank before a young listing included', () => {
+  for (const windowBars of [63, 252, 1260]) {
+    for (const lastIdx of [100, 5000]) {
+      const from = lastIdx - windowBars
+      expect(rangeFrame({ lastIdx, windowBars, plotWidthPx: 1000 })).toEqual({ from, to: from + windowBars / lastCandlePos(1000) })
+      expect(rangeFrame({ lastIdx, windowBars, plotWidthPx: 1000, gapBars: 12 })).toEqual({ from, to: lastIdx + 12 })
+    }
+  }
+})
+
+test("the member's own right gap is kept when the span is cut to the axis", () => {
+  const f = rangeFrame({ lastIdx: 40000, windowBars: YEAR_1M, plotWidthPx: 1000, gapBars: 20 })
+  expect(f.to).toBe(40020)
+  expect(onAxis(f, 1000)).toEqual(f)
+})
+
+test('a saved view no axis can have held is not restored; a real one is', () => {
+  expect(lockWidthOk(YEAR_1M / 0.95)).toBe(false)
+  expect(lockWidthOk(24000)).toBe(true)
+  expect(lockWidthOk(0)).toBe(false)
+  expect(lockWidthOk(undefined)).toBe(false)
 })
 
 test('a stall timer applies only the press that is still pending', () => {
@@ -94,4 +142,11 @@ test('(2026-12-19) whole by ANY of the store\'s proofs: a sealed join, the serve
   // CONTROL: none of them, or an unknown, is no proof
   expect(wholeProof({})).toBe(false)
   expect(wholeProof({ complete: 1, wholeSeries: 'yes', deviceWhole: null })).toBe(false)
+})
+
+test('the chart frames a range press and reads a saved view through them', () => {
+  const src = readFileSync('src/components/StockChart.jsx', 'utf8')
+  const press = src.slice(src.indexOf('const applyRange = (val, fromPending = false)'), src.indexOf('appliedRangeRef.current = { val, from, to }'))
+  expect(press).toMatch(/const \{ from, to \} = rangeFrame\(\{ lastIdx, windowBars,/)
+  expect(src).toMatch(/const hOK = typeof v\?\.anchorFrac === 'number' && lockWidthOk\(v\?\.width\)/)
 })

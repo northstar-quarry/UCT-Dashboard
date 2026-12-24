@@ -96,7 +96,7 @@ export default function IndexesWidget({
   }))
 
   return (
-    <div className={styles.root} style={frozen ? undefined : basicLookStyle(opts?.settings) || undefined}>
+    <div className={styles.root} style={basicLookStyle(opts?.settings) || undefined}>
       {!frozen && !readOnly && <BasicLookSettings widgetType="indexes" title="Indexes settings" opts={opts} onOptsChange={onOptsChange} />}
       <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Indexes</span>
@@ -152,7 +152,7 @@ export default function IndexesWidget({
       )}
 
       {rows.length > 0 && (
-        <div className={styles.grid}>
+        <div className={styles.grid} data-tiles="">
           {rows.map((r) => {
             const dir = chgDirection(r.chg)
             return (

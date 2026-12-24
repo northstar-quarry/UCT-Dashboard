@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { noteFrontGap, __resetGapReadTimeoutForTests } from '../../../../lib/gapReadTimeout'
 import { render, renderHook, waitFor, cleanup, act } from '@testing-library/react'
 
 vi.mock('../runtime/brokerPins.js', () => ({ pinned: () => true }))
@@ -215,6 +216,25 @@ describe('W9-T11-F1 r2: an ask that never settles fails, and a mounted chart ask
     const g = okFetch(SERVER_WINDOW)
     expect(await loadStrategyHistoryWindow(g)).toBe(null)
     expect(g).not.toHaveBeenCalled()
+  })
+
+  it('(2026-12-23) during a deploy gap an ask still out at REQUEST_TIMEOUT_MS waits for the front door\'s held answer', async () => {
+    flags(true)
+    vi.useFakeTimers()
+    __resetGapReadTimeoutForTests()
+    noteFrontGap(Date.now())                       // the door just said web is away
+    let signal = null
+    let answer
+    const held = vi.fn((url, init) => { signal = init.signal; return new Promise((r) => { answer = r }) })
+    let settled = 'unsettled'
+    loadStrategyHistoryWindow(held).then((v) => { settled = v })
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 5_000)
+    expect(settled).toBe('unsettled')
+    expect(signal.aborted).toBe(false)
+    answer({ ok: true, json: async () => ({ historyWindowBars: SERVER_WINDOW }) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toBe(SERVER_WINDOW)
+    __resetGapReadTimeoutForTests()
   })
 
   it('r2 (N5): the chart is pending while it hangs, then not pending with no window (the named refusal follows)', async () => {

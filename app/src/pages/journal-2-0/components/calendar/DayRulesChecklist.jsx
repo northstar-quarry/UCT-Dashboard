@@ -19,6 +19,8 @@ export default function DayRulesChecklist({
   rules = [],
   onSave,
   saving,
+  // The member's standing rules (labels), offered for a day that does not have them yet.
+  myRules = [],
 }) {
   const narrativeBundle = { notes, prepNotes, midDayNotes, recapNotes }
   const [newLabel, setNewLabel] = useState('')
@@ -57,6 +59,15 @@ export default function DayRulesChecklist({
 
   const checkedCount = rules.filter((r) => r.checked).length
 
+  const have = new Set(rules.map((r) => String(r.label).trim().toLowerCase()))
+  const offered = myRules.filter((l) => l && !have.has(String(l).trim().toLowerCase())).slice(0, Math.max(0, MAX_RULES - rules.length))
+  const addMine = async () => {
+    setError(null)
+    const next = [...rules, ...offered.map((label) => ({ id: uid(), label, checked: false }))]
+    const ok = await onSave({ ...narrativeBundle, attachments, rules: next })
+    if (!ok) setError("Couldn't add your rules.")
+  }
+
   return (
     <section className={styles.section}>
       <div className={styles.header}>
@@ -69,7 +80,7 @@ export default function DayRulesChecklist({
       </div>
 
       {rules.length === 0 ? (
-        <p className={styles.empty}>No rules yet. Add your first below.</p>
+        <p className={styles.empty}>Nothing on this list yet. Add what you want to check off today.</p>
       ) : (
         <ul className={styles.list}>
           {rules.map((r, i) => (
@@ -98,13 +109,19 @@ export default function DayRulesChecklist({
         </ul>
       )}
 
+      {offered.length > 0 && (
+        <button type="button" className={styles.addMine} onClick={addMine} disabled={saving}>
+          {offered.length === 1 ? 'Add my rule to this list' : `Add my ${offered.length} rules to this list`}
+        </button>
+      )}
+
       <div className={styles.addRow}>
-        <Input aria-label="New rule"
+        <Input aria-label="New item"
           type="text"
           value={newLabel}
           onChange={(e) => setNewLabel(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') addRule() }}
-          placeholder="e.g. Waited for confirmation, Sized at 1R risk…"
+          placeholder="e.g. Sized at 1R"
           className={styles.input}
           disabled={rules.length >= MAX_RULES}
         />

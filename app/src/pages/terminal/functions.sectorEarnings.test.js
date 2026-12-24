@@ -109,7 +109,7 @@ describe('the arguments match the panel that owns the words', () => {
     // a season word is no other kind's word (the measure words are EEHSC's and FUND's on purpose)
     for (const w of Object.keys(ERNSC_SEASON_WORDS)) {
       for (const [kind, spec] of Object.entries(ARG_KINDS)) {
-        if (kind === 'ernscSeason' || /symbol|Name|Query|code|cotMarket|fundPeers/i.test(kind)) continue
+        if (kind === 'ernscSeason' || /symbol|Name|Query|code|cotMarket|fundPeers|metrPeers/i.test(kind)) continue
         expect([w, kind, spec.parse(w, { today: '2026-11-22' }) == null]).toEqual([w, kind, true])
       }
     }

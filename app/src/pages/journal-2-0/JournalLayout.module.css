@@ -9,6 +9,23 @@
   font-family: var(--font-sans);
 }
 
+/* The account picker's place while it loads. */
+.accountHold { display: inline-block; width: 132px; min-height: 30px; }
+@media (max-width: 1024px) { .accountHold { min-height: var(--tap-min, 44px); } }
+
+/* The Journal as one section of boards: its own 44px bar is the top of the page (board/WorkspaceBar.jsx), so the page
+   keeps only a gutter. `--journal-page-foot`: what a page that measures the window leaves under itself (NotebookTab). */
+.root[data-boards] { --page-pad-top: 0px; --page-pad-x: 12px; --journal-page-foot: 12px; padding: 0 var(--page-pad-x) var(--journal-page-foot); }
+:global([data-journal-bar]) .logTradeWrap .menu { left: auto; right: 0; }
+/* ...and there it is the menu every other control of that bar opens (board/Board.module.css .wMenu). */
+:global([data-journal-bar]) .logTradeWrap .menu { min-width: 184px; gap: 0; padding: 4px; background: #1a1b1f; border-color: #383b41; border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+:global([data-journal-bar]) .logTradeWrap .menuItem { gap: 8px; min-height: 0; padding: 8px 12px; border-radius: 6px; color: #ededed; font-weight: 400; }
+:global([data-journal-bar]) .logTradeWrap .menuItem svg { color: #a9a59b; flex: none; }
+:global([data-journal-bar]) .logTradeWrap .menuItem:is(:hover, :focus-visible) { background: #2c2e33; color: #ededed; outline: none; }
+@media (max-width: 1024px) {
+  :global([data-journal-bar]) .logTradeWrap .menuItem { min-height: 44px; }
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -191,7 +208,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 

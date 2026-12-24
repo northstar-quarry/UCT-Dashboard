@@ -17,18 +17,33 @@
  * shortcut's sentence (DAILY_TEMPLATE_MISSING, lib/dailyNote.js, the one copy) and opens the note on a
  * second press, rather than navigating away and dropping the sentence. The shortcut's tree refresh after a
  * create is the Notebook's own and is not done from Today.
+ * On a board the card shows what the note says so far (`GET /notes/daily?date=`, a read that never makes one), so the
+ * plan is in front of the member; with nothing written it says so. A failed read only leaves the button.
  * ⛔ The failure sentence is fixed copy. The error the call threw is logged, never shown.
  */
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import useSWR from 'swr'
 import { useNavigate } from 'react-router-dom'
 import TileCard from '../../../../../components/TileCard'
 import usePreferences from '../../../../../hooks/usePreferences'
 import {
   DAILY_FOLDER_NOTICE, DAILY_TEMPLATE_MISSING, DAILY_TEMPLATE_PREF, openDailyNote, queueNotebookNotice,
 } from '../../../lib/dailyNote'
+import { todayET } from '../../../lib/calendar'
+import { BoardPartContext } from '../../../lib/tabHotkey'
 import styles from './panels.module.css'
 
+const readGlance = async (url) => {
+  const res = await fetch(url, { credentials: 'include' })
+  if (!res.ok) throw new Error(`today's note could not be read (${res.status})`)
+  return res.json()
+}
+
 export default function TodayNotePanel() {
+  const onBoard = useContext(BoardPartContext)
+  const { data } = useSWR(onBoard ? `/api/j2/notes/daily?date=${todayET()}` : null, readGlance, { shouldRetryOnError: false })
+  const lines = Array.isArray(data?.note?.lines) ? data.note.lines : []
+  const blank = onBoard && data !== undefined && !lines.length
   const navigate = useNavigate()
   const { prefs } = usePreferences()
   const templateId = prefs?.[DAILY_TEMPLATE_PREF] || ''
@@ -67,8 +82,14 @@ export default function TodayNotePanel() {
 
   return (
     <TileCard title="Today's note" icon="edit">
+      {lines.length > 0 && (
+        <div className={styles.noteLines} data-testid="today-note-lines">
+          {lines.map((l, i) => <p key={i} data-kind={l.kind} data-done={l.done ? '' : undefined}>{l.text}</p>)}
+        </div>
+      )}
+      {blank && <p className={styles.noteBlank}>Nothing written today yet.</p>}
       <button type="button" className={styles.noteButton} onClick={open} disabled={busy} aria-busy={busy ? 'true' : undefined}>
-        Open today&apos;s note
+        {data?.note === null ? <>Start today&apos;s note</> : <>Open today&apos;s note</>}
       </button>
       {failed && (
         <p role="alert" className={styles.noteError}>Couldn&apos;t open today&apos;s note. Try again.</p>

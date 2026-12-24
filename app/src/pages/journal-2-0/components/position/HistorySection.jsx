@@ -34,11 +34,11 @@ export default function HistorySection({ trades, positions, onRowAction }) {
           <li key={`open-${p.side}-${p.id}`} className={styles.histItem}>
             <div>
               <div className={styles.histTitle}>
-                Opened {p.side === 'Short' ? 'short' : 'long'} · {p.shares} @ {money(p.entryPrice)}
+                Opened {p.side === 'Short' ? 'short' : 'long'} · <span data-private>{p.shares}</span> @ {/* privacy: price; the share count is marked */ money(p.entryPrice)}
               </div>
               <div className={styles.histMeta}>{dateShort(p.entryDate)}</div>
             </div>
-            <span className={styles.histOpenChip}>OPEN</span>
+            <span className={styles.histOpenChip}>Open</span>
           </li>
         ))}
         {closed.map((t) => (
@@ -54,14 +54,14 @@ export default function HistorySection({ trades, positions, onRowAction }) {
           >
             <div>
               <div className={styles.histTitle}>
-                {t.side === 'Short' ? 'Short' : 'Long'} · {t.shares} @ {money(t.entryPrice)} → {money(t.exitPrice)}
+                {t.side === 'Short' ? 'Short' : 'Long'} · <span data-private>{t.shares}</span> @ {/* privacy: price; the share count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}
               </div>
               <div className={styles.histMeta}>
                 {dateShort(t.entryDate)} – {dateShort(t.exitDate)}
                 {t.setup ? ` · ${t.setup}` : ''}
               </div>
             </div>
-            <span className={
+            <span data-private className={
               t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''
             }>
               {moneySigned(t.pnlDollar)}

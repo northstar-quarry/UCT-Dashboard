@@ -624,7 +624,7 @@
   cursor: pointer;
 }
 .adminLink:hover { color: var(--ut-gold); }
-.adminDanger:hover { color: var(--loss); }
+.adminDanger:hover { color: var(--error); }
 /* Mouse users: the admin links surface on card hover/focus instead of
    repeating under every card. The row keeps its height, so nothing shifts. */
 @media (hover: hover) and (pointer: fine) {
@@ -814,13 +814,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: none;
-  color: var(--loss);
+  color: var(--error);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: border-color var(--duration-fast) ease;
 }
-.manageRowDelete:hover:not(:disabled) { border-color: var(--loss); }
+.manageRowDelete:hover:not(:disabled) { border-color: var(--error); }
 .manageRowDelete:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 1024px) {
   .manageRowDelete { min-height: var(--tap-min); }

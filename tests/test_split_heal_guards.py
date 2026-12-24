@@ -244,3 +244,50 @@ def test_a_declined_heal_on_the_stored_path_is_logged_by_name_once(monkeypatch, 
     lines = [r.getMessage() for r in caplog.records if "split-heal declined" in r.getMessage()]
     assert len(lines) == 1, lines
     assert "ZZBBD" in lines[0] and DAYS[22] in lines[0] and DAYS[16] in lines[0] and "1.2000" in lines[0]
+
+
+# ── F3d (2026-12-23): the stock's own move, days after a split the series already carries ──
+#: STKH: the 1-for-3 of 2026-07-27 is in the series (6.339 -> 6.75); on 07-28 it rose x2.67 on 177 times the volume.
+STKH = [(7.317, 3257), (8.403, 1119318), (6.915, 83482), (6.339, 14116), (6.75, 38014), (18.0, 6718062), (13.55, 1264718)]
+#: WHLR: the 1-for-2 of 2025-12-01 is in it; on 12-05 it doubled on 284 times the volume.
+WHLR = [(438566.4, 2), (454118.4, 0), (566092.8, 13), (505440.0, 2), (483667.2, 0), (503884.8, 2), (996883.2, 568), (737164.8, 36)]
+#: BSNLF: listed (and adjusted by the vendor) for a day it was not made; the tape stepped days later.
+MISDATED = [(0.28, 900), (0.02, 700), (0.018, 400), (0.98, 40000), (1.0, 5000)]
+
+
+def _served(days, split_at, r):
+    bars = _bars([c for c, _v in days], [v for _c, v in days])
+    return [d.isoformat() for d, _r in S.unadjusted_splits(bars, [(DAYS[split_at], r)])]
+
+
+@pytest.mark.parametrize("name, days, split_at, r", [("STKH", STKH, 4, 1 / 3), ("WHLR", WHLR, 2, 0.5)])
+def test_a_real_jump_days_after_a_split_is_not_healed(name, days, split_at, r):
+    assert _served(days, split_at, r) == []
+
+
+def test_the_same_step_without_the_volume_is_still_that_split():
+    """A list that is a day early, on rows never adjusted: the split moves the price and no volume."""
+    quiet = [(c, 20000 + i) for i, (c, _v) in enumerate(STKH)]
+    assert _served(quiet, 4, 1 / 3) == [DAYS[5]]
+    just_under = [*STKH[:5], (18.0, 38014 * 50 - 1), STKH[6]]
+    assert _served(just_under, 4, 1 / 3) == [DAYS[5]]
+
+
+def test_a_split_adjusted_on_a_wrong_day_is_still_healed():
+    assert _served(MISDATED, 1, 0.02) == [DAYS[3]]
+
+
+def test_a_step_on_or_before_the_splits_own_day_is_not_excused_by_volume():
+    """GCTK's own day, and DD's (listed four sessions late): there the step may be the split itself."""
+    assert _served(STKH, 5, 1 / 3) == [DAYS[5]] and _served(STKH, 6, 1 / 3) == [DAYS[5]]
+
+
+@pytest.mark.parametrize("v", [None, 0])
+def test_unknown_volume_excuses_nothing(v):
+    bars = _bars([c for c, _v in STKH], [x for _c, x in STKH])
+    for b in bars:
+        if v is None:
+            b.pop("v")
+    if v == 0:
+        bars[4]["v"] = 0                                   # the split's own day did not trade: the step is across it
+    assert [d.isoformat() for d, _r in S.unadjusted_splits(bars, [(DAYS[4], 1 / 3)])] == [DAYS[5]]

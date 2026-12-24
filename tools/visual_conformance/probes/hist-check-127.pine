@@ -1,0 +1,38 @@
+//@version=6
+indicator("Hist Check 127")
+// a crossing whose previous value is missing
+gap = bar_index % 7 < 3 ? na : close - 1
+gap2 = bar_index % 7 < 3 ? na : close + 1
+lvl = bar_index >= 20 ? low[3] : na
+plot(ta.crossover(close, gap) ? 1 : 0, "a1")
+plot(ta.crossunder(close, gap2) ? 1 : 0, "a2")
+plot(ta.cross(close, gap) ? 1 : 0, "a3")
+plot(ta.crossover(gap2, close) ? 1 : 0, "a4")
+plot(ta.crossover(close, lvl) ? 1 : 0, "a5")
+plot(ta.crossover(close, ta.sma(close, 5)) ? 1 : 0, "a6")
+plot(ta.crossover(close, ta.sma(close, 20)) ? 1 : 0, "a7")
+plot(ta.crossover(close, ta.sma(close, 33)) ? 1 : 0, "a8")
+plot(ta.crossunder(close, ta.sma(close, 9)) ? 1 : 0, "a9")
+plot(ta.crossover(close, gap) == false ? 1 : 0, "b1")
+f(float x, float y) =>
+    float t = na
+    t := nz(t[1])
+    if x > t
+        t := x - y
+    t
+s = f(close, ta.atr(14))
+plot(s, "b2")
+plot(ta.crossover(close, s) ? 1 : 0, "b3")
+plot(ta.crossover(close, ta.vwma(close, 12)) ? 1 : 0, "b4")
+plot(close > gap and close[1] <= gap[1] ? 1 : 0, "b5")
+plot(close > gap and not (close[1] > gap[1]) ? 1 : 0, "b6")
+plot(gap, "b7")
+tr = 0.0
+tr := nz(tr[1])
+if close > tr
+    tr := close - ta.atr(14)
+plot(tr, "b8")
+plot(ta.crossover(close, tr) ? 1 : 0, "b9")
+plot(ta.crossover(gap, 50) ? 1 : 0, "c1")
+plot(ta.crossunder(gap, 5000) ? 1 : 0, "c2")
+plot(ta.crossover(close, bar_index == 0 ? na : 1) ? 1 : 0, "c3")
