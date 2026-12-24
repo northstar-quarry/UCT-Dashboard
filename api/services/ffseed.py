@@ -731,10 +731,16 @@ def _bar_day(t) -> Optional[date]:
 
 def known_series_starts(sym: str) -> List[Tuple[str, date]]:
     """[(source, the day the symbol's series starts)] from every source that knows: "lake" (the current company's first
-    day, `bars_series_start`) and "ipo" (the cached listing date; never a metadata fetch). [] when none knows."""
+    day, `bars_series_start`) and "ipo" (the cached listing date; never a metadata fetch). [] when none knows, and for
+    a symbol the lake stitches a predecessor into."""
     tu = str(sym or "").strip().upper()
     out: List[Tuple[str, date]] = []
     from api.services import bars_series_start as _start
+    if tu in _start._stitched():
+        # ⛔ (review of #6386, M1) the lake stitches the SAME company's earlier bars in front of this symbol's current
+        # start (RBC from 2005 before its 2022 start; CALY, META, PTC ...): the server never states its first row as the
+        # series' start (bars_series_start WHAT THE SERVER STATES), so neither does this. Nothing known: PARTIAL.
+        return []
     hit = _start.start_of(tu)
     if hit:
         out.append(("lake", date.fromisoformat(str(hit[0])[:10])))
@@ -766,8 +772,19 @@ def served_start_proven(sym: str, first_t) -> bool:
 # Now an ask counts only when its warm STARTED (`bars_fetch.history_warm_kick`), and a name refused for want of a slot
 # is queued: ONE background drain asks them one at a time, the next only once its own warm has finished (so it never
 # holds more than one of the pool's slots: a member's history ask keeps the other), until the queue is empty or
-# FFSEED_ASK_HISTORY_DRAIN_S (default 3 h) has passed since it began; 0 = no drain (the immediate asks only). A name
-# still refused then is asked again by the next build that packs it partial. Worker only; never raises.
+# FFSEED_ASK_HISTORY_DRAIN_S has passed since it began. A name still refused then is asked again by the next build that
+# packs it partial. Worker only; never raises.
+# ⛔ (review of #6386, H1) DARK: FFSEED_ASK_HISTORY_DRAIN_S defaults to 0 (no drain, the immediate asks only), because
+# armed it is up to ~700 deep vendor reads a night (the ext pack's unproven names too). And armed it NEVER RUNS
+# MID-BUILD: `ask_history` only queues; the drain is started by the builder loop's turn (`drain_due`, after the turn's
+# build, publish, W / M and share steps), only once the published manifest carries its W / M (or they are off), and it
+# pauses while a build runs (`building()`).
+# ⛔ A NAME NO WARM CAN PROVE IS NEVER ASKED (`warm_can_prove`, immediate asks too): a daily whose stored first row is
+# on the vendor's floor (`_floor_pinned`: the history route refuses it whatever a warm finds; the reused tickers of
+# THE START PROVED FROM THE SERVED WINDOW), and one whose first row is the SPAC-commons shape (more than a week but no
+# more than LISTING_LAG_DAYS after the cached listing, the units' date: M2b refuses it for good, and a store that short
+# of its first-paint read holds all the vendor had). Counted on the line (`skipped`).
+LISTING_LAG_DAYS = 183
 ASK_DRAIN_POLL_S = 2.0
 ASK_QUEUE_MAX = 5000
 _ask_lock = threading.Lock()
@@ -776,7 +793,29 @@ _ask_state = {"thread": None, "started": 0, "dropped": 0}
 
 
 def ask_drain_seconds() -> int:
-    return max(0, _int_env("FFSEED_ASK_HISTORY_DRAIN_S", 3 * 3600))
+    return max(0, _int_env("FFSEED_ASK_HISTORY_DRAIN_S", 0))
+
+
+def warm_can_prove(sym: str) -> bool:
+    """Can a deep warm ever prove the start of `sym`'s stored daily (see A NAME NO WARM CAN PROVE)? Any doubt: yes
+    (asking costs one warm; never asking costs the proof for good)."""
+    try:
+        tu = str(sym or "").strip().upper()
+        from api.services import deep_history_warm as _dhw
+        if _dhw._floor_pinned(tu, "D"):
+            return False
+        from api.services import bars_sanitize as _bsan, bars_sqlite as _bs
+        with _bsan.suppress_meta_warm():
+            meta = _bsan._meta_cached(tu)
+        ipo = str((meta or {}).get("ipo") or "")[:10] if isinstance(meta, dict) else ""
+        first = _bs.get_first_ts(tu, "D")
+        if len(ipo) != 10 or first is None:
+            return True
+        f0 = str(int(first))
+        lag = (date(int(f0[:4]), int(f0[4:6]), int(f0[6:8])) - date.fromisoformat(ipo)).days
+        return not (START_SLACK_DAYS < lag <= LISTING_LAG_DAYS)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _kick(sym: str) -> str:
@@ -791,10 +830,13 @@ def ask_history(tf: str, stats: Optional[dict]) -> int:
     names = (stats or {}).get("unproven_names") or ()
     if tf != "D" or not names or os.environ.get("WORKER_ENABLED") != "1":
         return 0
-    asked = 0
+    asked = skipped = 0
     busy: List[str] = []
     for s in names:
         su = str(s).upper()
+        if not warm_can_prove(su):
+            skipped += 1
+            continue
         try:
             why = _kick(su)
         except Exception:  # noqa: BLE001 - a warm never costs a build
@@ -804,14 +846,15 @@ def ask_history(tf: str, stats: Optional[dict]) -> int:
         elif why == "busy":
             busy.append(su)
     queued = _queue_asks(busy)
-    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, the deep warm started %d, %d wait "
-                "for a slot (%d queued for the drain): %s", len(names), asked, len(busy), queued,
+    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, %d no warm can prove (not asked), "
+                "the deep warm started %d, %d wait for a slot (%d queued for the drain): %s", len(names), skipped, asked,
+                len(busy), queued,
                 ",".join(sorted(str(s).upper() for s in names)))
     return asked
 
 
 def _queue_asks(names: List[str]) -> int:
-    """Queue `names` for the drain and start it if it is not running: how many were queued (0 with the drain off)."""
+    """Queue `names` for the drain (started later by `drain_due`, never here): how many were queued (0 with it off)."""
     if not names or ask_drain_seconds() <= 0:
         return 0
     n = 0
@@ -820,12 +863,40 @@ def _queue_asks(names: List[str]) -> int:
             if s not in _ask_q and len(_ask_q) < ASK_QUEUE_MAX:
                 _ask_q[s] = None
                 n += 1
-        t = _ask_state["thread"]
-        if t is None or not t.is_alive():
-            t = threading.Thread(target=_drain_asks, daemon=True, name="ffseed-ask-history")
-            _ask_state["thread"] = t
-            t.start()
     return n
+
+
+def _wm_out(m: Optional[dict]) -> bool:
+    """Does the published manifest `m` carry its W / M (or are the W / M exceptions off)?"""
+    if not wm_exceptions_enabled():
+        return m is not None
+    return m is not None and bool(((m.get("tfs") or {}).get("W") or {}).get("exceptions"))
+
+
+def _start_drain():
+    t = threading.Thread(target=_drain_asks, daemon=True, name="ffseed-ask-history")
+    t.start()
+    return t
+
+
+def drain_due(*, manifest: Optional[Callable[[], Optional[dict]]] = None) -> bool:
+    """The builder loop's turn, once its steps are done: start the drain when it is armed, holds names, is not running,
+    no build is running, and the published build carries its W / M. Returns whether it started. Never raises."""
+    try:
+        if ask_drain_seconds() <= 0 or building():
+            return False
+        with _ask_lock:
+            t = _ask_state["thread"]
+            if not _ask_q or (t is not None and t.is_alive()):
+                return False
+        if not _wm_out((manifest or _read_published_manifest)()):
+            return False
+        with _ask_lock:
+            _ask_state["thread"] = _start_drain()
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the history-ask drain could not start (the next turn tries again)")
+        return False
 
 
 def _drain_asks(*, sleep: Optional[Callable[[float], None]] = None, clock: Optional[Callable[[], float]] = None,
@@ -843,13 +914,19 @@ def _drain_asks(*, sleep: Optional[Callable[[float], None]] = None, clock: Optio
     mine: Optional[str] = None
     try:
         while clock() < end:
+            if building():
+                sleep(ASK_DRAIN_POLL_S)            # never mid-build: the build's reads come first
+                continue
             if mine is not None and running(mine):
                 sleep(ASK_DRAIN_POLL_S)            # one slot at most: the next once this one has finished
                 continue
             mine = None
             with _ask_lock:
                 if not _ask_q:
-                    break
+                    _ask_state["thread"] = None    # (review L3) ended under the lock: a later queue starts a new drain
+                    _ask_state["started"] += started
+                    log.warning("[ffseed] history asks drained: %d warms started, the queue is empty", started)
+                    return started
                 s = next(iter(_ask_q))
             try:
                 why = _kick(s)
@@ -868,10 +945,13 @@ def _drain_asks(*, sleep: Optional[Callable[[float], None]] = None, clock: Optio
             _ask_state["started"] += started
             _ask_state["dropped"] += left
             _ask_q.clear()                         # the next build that packs them partial asks again
+            _ask_state["thread"] = None
         log.warning("[ffseed] history asks drained: %d warms started, %d still without a slot when the drain ended",
                     started, left)
     except Exception:  # noqa: BLE001 - a warm never costs the worker
         log.exception("[ffseed] the history-ask drain failed")
+        with _ask_lock:
+            _ask_state["thread"] = None
     return started
 
 
@@ -3258,6 +3338,7 @@ def _loop() -> None:
         from api.services import one_writer
         one_writer.publish_eth_due()
         _pinned(share_steps)
+        drain_due()                        # (2026-12-24, FFSEED_ASK_HISTORY_DRAIN_S; dark) the build's queued history asks
         _rest(_SLEEP_SECONDS)
 
 
