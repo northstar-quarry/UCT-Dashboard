@@ -10211,6 +10211,13 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
         else:
             stored_rows = _wm_completed_only(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
             _wm_cold = _wm_cold_behind(ticker_up, tf, stored_rows[-1], _d_last_wm)
+        # ONE AUTHORITY FOR A COMPLETED W / M PERIOD (api/services/wm_source.py, BARS_WM_SOURCE): the default `stored`
+        # returns the rows untouched; `dry` counts off the serving path; `d` serves the daily's resample where it wins.
+        try:
+            from api.services import wm_source as _wm_src
+            stored_rows = _wm_src.on_read(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
+        except Exception:                  # noqa: BLE001 - the read serves the store as it is
+            pass
         _time_ck("wm_drv")
 
     # SQLite has fresh data AND enough rows for this request count.

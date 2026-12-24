@@ -11,7 +11,7 @@ import { routeManifestV2 } from '../../../nlm1/routingV2'
 // `armed`: the armed-admin study gate (default: studyArmed(), as useAgent reads it); `outside: false` = the budgeted
 // selection alone (what the outside-budget rail compares)
 export function routedNames(text, { host = null, recentActions = [], pendingActions = [], v2 = false, after = null, surface = host?.surface || 'charts', armed = studyArmed(), outside = true } = {}) {
-  const { pool: full, extras } = plannerV1Manifest(manifestFor({ surface, createIndicator: true, manageIndicators: true }), { armed })   // as useAgent's v1 request
+  const { pool: full, extras } = plannerV1Manifest(manifestFor({ surface, createIndicator: true, manageIndicators: true, boards: !!host?.screenerBoard }), { armed })   // as useAgent's v1 request
   const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
   if (after) opts.after = after

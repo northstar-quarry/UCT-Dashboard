@@ -86,6 +86,18 @@ def is_ordinary_contract(occ: Any) -> bool:
     return not _NOT_ORDINARY.match(str(occ or "").strip().upper())
 
 
+# ⛔ AN ADJUSTED CONTRACT IS NOT PRICED OFF THE STOCK. After a split, a merger or a spin-off the OCC keeps the old contracts
+# alive under the root plus one digit (FDX1, HON1, KMB1): they deliver other shares or cash, so their strike, premium and
+# Greeks cannot be read against today's price. On 2026-12-23 there were 28,569 on 290 stocks, half the open interest of KMB,
+# HON and FDX. The chain page shows them beside the standard ones and says so; a calculation reads `standard_chain`.
+_ADJUSTED = re.compile(r"^(?:O:)?[A-Z.]+\d\d{6}[CP]\d{8}$")
+
+
+def is_standard_contract(occ: Any) -> bool:
+    """An ordinary option on 100 shares of the stock itself: neither a yes/no contract nor an adjusted one."""
+    return is_ordinary_contract(occ) and not _ADJUSTED.match(str(occ or "").strip().upper())
+
+
 def _today_et():
     return datetime.now(_ET).date()
 
@@ -302,20 +314,39 @@ def get_chain(ticker: str, expiration: str = "",
     }
 
 
+def standard_chain(ticker: str, expiration: str = "", strikes_around_spot: int = 6, **wings) -> dict[str, Any]:
+    """`get_chain` without the adjusted contracts: what every calculation on a chain reads (the at-the-money strike, the
+    expected move, the smile, the walls). A stock whose only listed contracts are adjusted has no chain to work from."""
+    out = get_chain(ticker, expiration, strikes_around_spot, **wings)
+    if not isinstance(out, dict) or out.get("error"):
+        return out
+    sides = {k: [r for r in out.get(k) or [] if is_standard_contract(r.get("contract"))] for k in ("calls", "puts")}
+    if not any(sides.values()) and (out.get("calls") or out.get("puts")):
+        return {"error": "only adjusted contracts are listed", "ticker": out.get("ticker")}
+    return {**out, **sides}
+
+
 def _trim(rows: list[dict], spot: float, n: int, min_abs_delta: float | None,
           band_pct: float) -> list[dict]:
     """The n*2 strikes nearest spot, plus (when asked) the delta wings inside the band. Rows are
     COPIED so a caller sorting or editing them can never reach the shared cache entry."""
     valid = [r for r in rows if r.get("strike") is not None]
     valid.sort(key=lambda r: abs(float(r["strike"]) - spot))
-    kept = valid[: n * 2]
-    if min_abs_delta is not None:
-        lo, hi = spot * (1 - band_pct), spot * (1 + band_pct)
-        for r in valid[n * 2:]:
-            d = r.get("delta")
-            if (lo <= float(r["strike"]) <= hi and isinstance(d, (int, float))
-                    and abs(d) >= min_abs_delta):
-                kept.append(r)
+    # an adjusted contract never takes a standard one's place among the n*2 nearest; those inside the kept span come along
+    standard = [r for r in valid if is_standard_contract(r.get("contract"))]
+    near = (standard or valid)[: n * 2]
+    ids = {id(r) for r in near}
+    low, high = min((float(r["strike"]) for r in near), default=0.0), max((float(r["strike"]) for r in near), default=0.0)
+    lo, hi = spot * (1 - band_pct), spot * (1 + band_pct)
+
+    def beside(r) -> bool:
+        return bool(standard) and low <= float(r["strike"]) <= high and not is_standard_contract(r.get("contract"))
+
+    def wing(r) -> bool:
+        d = r.get("delta")
+        return (min_abs_delta is not None and lo <= float(r["strike"]) <= hi and isinstance(d, (int, float))
+                and abs(d) >= min_abs_delta)
+    kept = [r for r in valid if id(r) in ids or beside(r) or wing(r)]
     kept.sort(key=lambda r: float(r["strike"]))
     return [dict(r) for r in kept]
 
@@ -433,7 +464,7 @@ def get_contract(ticker: str, strike: float, expiration: str,
         return {"error": "ticker, strike, and expiration required"}
 
     # Get the chain (cheap, cached) and pick nearest strike
-    chain = get_chain(sym, expiration=expiration, strikes_around_spot=20)
+    chain = standard_chain(sym, expiration=expiration, strikes_around_spot=20)
     if "error" in chain:
         return chain
     rows = chain["calls"] if side == "call" else chain["puts"]
