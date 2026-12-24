@@ -270,7 +270,8 @@ _lock = threading.Lock()
 def _proven(e: int) -> list | None:
     """The covered tickers whose 5m the stream proves through `e`; None: the stream proves nothing through `e` yet."""
     from api.services import bars_live_store as bls
-    syms = sorted(bls._covered5)
+    with bls._lock:                            # the live store's own set: a push adds to it on another thread
+        syms = sorted(bls._covered5)
     if not syms:
         return []
     out = [s for s in syms if (bls.proven_through_s(s, "5") or 0) >= int(e)]
