@@ -1623,6 +1623,12 @@ export function rowsClearOfHeld(rawSeries, rows) {
   if (!a || !b || typeof a.time !== 'number' || typeof b.time !== 'number' || typeof f !== 'number' || typeof l !== 'number') return false
   return l < a.time || f > b.time
 }
+function dateJumpPlaceOnceOn() {
+  try { return typeof localStorage === 'undefined' || localStorage.getItem(DATE_JUMP_PLACE_ONCE_OFF_KEY) !== '1' } catch { return true }
+}
+/** (2026-12-24) A date jump that brings new rows is framed once, by the pass that hands them (StockChart's anchor effect
+ *  leaves it): '1' frames it in the effect too, as before. */
+export const DATE_JUMP_PLACE_ONCE_OFF_KEY = 'uct.dateJumpPlaceOnce.off'
 function splitHiddenPassOn() {
   try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
 }
@@ -12928,6 +12934,23 @@ function StockChartBody({
       // it: kept (re-framing would snap the right edge to the day's last bar, up to a session on intraday)
       if (anchorFromView && userViewMovedRef.current) { _noteFrame('anchor', 'kept'); return }
       userViewMovedRef.current = false
+      // ⚡ (2026-12-24, GO TO A DATE: 15-25 ms of the Enter's task at 4x CPU on a 250-bar view, a third of it) ROWS THIS
+      // COMMIT BROUGHT ARE FRAMED BY THE PASS THAT HANDS THEM, NOT HERE. This effect runs before updateChart's in the same
+      // flush, while the library still holds the OUTGOING rows: its frame re-placed the old rows' window around the new
+      // rows' indices (chart/windowedChart.js placeFor: a re-set of every series) and set the view on them, and the pass
+      // right after emptied all of it, handed the new rows and framed the anchor itself (applyAnchorFrame, `anchorOwnsFrame`:
+      // the latch is re-armed just above). `rw.bars` names the rows updateChart last handed; a commit of other rows means
+      // that pass is next. Rows already handed (D/W/M at a date, a new span) and the Desk's frame (no span) are framed here
+      // as before. The window is still placed here, for the one series that pass does not write: the future axis, written by
+      // its own effect before this one (`_applyFutureWs`), keeps the cut this frame gave it (the date's next slots).
+      const _rwBars = plotWindowRef.current?.rw?.bars
+      const _ac = anchorCfgRef.current
+      if (_ac.anchorWidth > 0 && _rwBars && _rwBars !== __heavy.committed.filteredBars && dateJumpPlaceOnceOn()) {
+        const _ws = futureWsSeriesRef.current
+        if (_ws) { try { chart.window?.placeFor?.(_ac.anchorIdx + 0.5 - _ac.anchorWidth, _ac.anchorIdx + 0.5, new Set([_ws])) } catch { /* the window's own */ } }
+        _noteFrame('anchor', 'pass-frames')
+        return
+      }
       if (applyAnchorFrame(chart, null, 'anchor')) reReportAtAnchor()
       return
     }
@@ -13255,7 +13278,14 @@ function StockChartBody({
       // ...and a NEW anchor on NEW rows (a date jump: the window key at the date, the rows read there) decides the window
       // again, as a new load does. Never on rows already placed (D/W/M keep the plain key at a date: no pass hands them
       // again, so a decision made there would wait for a setData that never comes; the facade re-places for that frame).
-      const _rwNewAnchor = !!_pw.rw && _rwAnch != null && _pw.rw.anch !== _rwAnch && _pw.rw.bars !== __heavy.committed.filteredBars
+      // ⚡ (2026-12-24, GO TO A DATE held: the present, then a date already read) ...and an anchor that ARRIVES on this pass
+      // (the pass before had none, or another) is a new anchor too, though the decision still names it: the present's passes
+      // keep the decision made at the date, so the date's rows were cut by the present's window and the anchor frame then
+      // re-placed every series (chart/windowedChart.js placeFor: a second data pass in the Enter's task). A pass at the same
+      // anchor as the one before (a live tick on a dated view) never decides again.
+      const _rwArrived = _rwAnch != null && _pw.passAnch !== _rwAnch && dateJumpPlaceOnceOn()
+      _pw.passAnch = _rwAnch
+      const _rwNewAnchor = !!_pw.rw && _rwAnch != null && (_pw.rw.anch !== _rwAnch || _rwArrived) && _pw.rw.bars !== __heavy.committed.filteredBars
       if (!_pw.rw || _pw.rw.sig !== _rwSig || _rwNewAnchor) {
         let _span = 0
         try {

@@ -390,9 +390,10 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
    * edge at or past the end). Asked by the date box's anchor frame only (control.placeFor, StockChart applyAnchorFrame),
    * right before it sets the range: a pan, a zoom and the range buttons keep extending, as their rails pin (realLwc,
    * netChangePaint.window: the rows an extension adds, the press that brings the first bar in). Returns whether it
-   * re-placed.
+   * re-placed. `only` (a Set of this facade's series): re-set those alone, the window placed all the same (StockChart's
+   * anchor effect on rows its next pass hands: that pass re-sets the rest).
    */
-  function replaceFor(from, to) {
+  function replaceFor(from, to, only = null) {
     if (st.extending || !on() || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return false
     const full = primary ? series.get(primary)?.full : null
     if (!full || !full.length) return false
@@ -408,8 +409,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       st.tailWanted = Math.max(0, n - 1 - Math.floor(to))
       st.placePending = true
       placeWindow()
-      if (primary) applyOne(primary)
-      for (const w of series.keys()) if (w !== primary) applyOne(w)
+      if (primary && (!only || only.has(primary))) applyOne(primary)
+      for (const w of series.keys()) if (w !== primary && (!only || only.has(w))) applyOne(w)
     } finally { st.extending = false }
     syncCutLabels()
     fireChange()
@@ -902,7 +903,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     ensureFrom,
     /** (the date box's anchor frame) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
      *  is inside it: a new load's cut, right cut included. Returns whether it re-placed. */
-    placeFor: (from, to) => replaceFor(from, to),
+    placeFor: (from, to, only) => replaceFor(from, to, only instanceof Set ? only : null),
     /** (a date jump's full pass) Empty every series before the pass re-sets them; see `clearForJump`. */
     clearForJump: () => clearForJump(),
     /** Is a clear emptying the series right now? (a range the library reports then is of a half-emptied axis) */
