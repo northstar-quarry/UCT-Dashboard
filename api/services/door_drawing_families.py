@@ -16,7 +16,10 @@ It is judged as `drawings-none` is, never on the short window alone:
   (1,500 daily bars) finds it too, so a line waiting on a rare event that happened in those years is not said;
 * it waits on the member (`door_selfcheck_slots.WAITS_CODES`): a family drawn only once a setting that starts empty is
   typed, or a switch that starts off is turned on, is no finding;
-* a run that kept no record (an old sandbox, the recorder switched off) says nothing.
+* a run that kept no record (an old sandbox, the recorder switched off) says nothing;
+* a TABLE never drawn is not judged (`NOT_JUDGED`): on stored rig builds every one was a guard message drawn only on
+  the wrong kind of chart ("needs an intraday chart"), so on the right chart it rightly never draws. A table that
+  did draw still counts as the family that drew.
 
 It rides the turn's ONE self-check repair (`DETAIL`), and is said with the drawings' own sentence when it ships.
 
@@ -29,6 +32,8 @@ from typing import Any, List, Mapping, Sequence
 
 ENV = "DOOR_DRAWING_FAMILIES"
 CODE = "drawings-family-none"
+#: the families never called undrawn (a table never drawn is a guard message for another kind of chart)
+NOT_JUDGED = ("table",)
 _PLURALS = {"label": "labels", "box": "boxes", "line": "lines", "table": "tables", "polyline": "paths"}
 DETAIL = ("The program calls for these drawings and none was drawn on any bar of the chart's history, while its other "
           "drawings were: the condition that draws them is never met at its default settings (a stop on the wrong "
@@ -63,7 +68,7 @@ def undrawn(families: Sequence[str], drawings: Any) -> List[Any]:
         have = {str(k) for k in kinds} | {str(k) for k in drew["wrote"]}
         if not have:
             return []
-        missing = [f for f in families if f not in have]
+        missing = [f for f in families if f not in have and f not in NOT_JUDGED]
         if not missing:
             return []
         did = [f for f in families if f in have] or sorted(have)

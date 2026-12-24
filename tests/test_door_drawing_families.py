@@ -59,6 +59,16 @@ SWITCHED = """indicator({ name: 'Switch', pane: 'price',
   } })"""
 
 
+#: a table that is only a guard message for another kind of chart, beside lines that draw
+GUARD = """indicator({ name: 'Guard', pane: 'price', inputs: {},
+  outputs: { v: { type: 'value', label: 'Close' } },
+  compute(bar) {
+    if (bar.close < 0) { if (bar.isLast) bar.table('msg', null, [['This needs another kind of chart']]); return { v: null } }
+    if (bar.isLast) bar.line('l', bar.index - 3, bar.close, bar.index, bar.close, {})
+    return { v: bar.close }
+  } })"""
+
+
 def _run(source, inputs=None, watched=True):
     def go():
         if watched:
@@ -96,6 +106,11 @@ def test_CONTROL_the_same_build_with_its_stop_below_the_close_draws_both():
 def test_CONTROL_a_family_drawn_once_long_ago_or_drawn_and_taken_off_is_not_said():
     assert _codes(RARE) == []
     assert _codes(TAKEN_OFF) == []
+
+
+def test_CONTROL_a_guard_table_for_another_kind_of_chart_is_not_judged():
+    assert _codes(GUARD) == []
+    assert fam.undrawn(["line", "table"], {"kinds": ["line"], "drew": {"wrote": {"line": 9}}}) == []
 
 
 def test_CONTROL_a_run_that_drew_nothing_is_drawings_none_and_not_this():

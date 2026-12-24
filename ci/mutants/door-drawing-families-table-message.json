@@ -6,7 +6,7 @@
    "id": "DF-1",
    "mutant": "no family is ever called undrawn",
    "file": "api/services/door_drawing_families.py",
-   "from": "        missing = [f for f in families if f not in have]\n",
+   "from": "        missing = [f for f in families if f not in have and f not in NOT_JUDGED]\n",
    "to": "        missing = []\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
    "expectRed": "THE_CASE_a_line_its_default_stop_never_lets_it_draw"
@@ -55,6 +55,15 @@
    "to": "    if door_in_view.drew_before(drawings):\n        return []\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
    "expectRed": "test_a_line_never_drawn_beside_labels_that_were"
+  },
+  {
+   "id": "DF-7",
+   "mutant": "a guard table never drawn is called undrawn",
+   "file": "api/services/door_drawing_families.py",
+   "from": "        missing = [f for f in families if f not in have and f not in NOT_JUDGED]\n",
+   "to": "        missing = [f for f in families if f not in have]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "CONTROL_a_guard_table_for_another_kind_of_chart"
   },
   {
    "id": "TR-1",
