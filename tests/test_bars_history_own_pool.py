@@ -91,6 +91,31 @@ def test_control_bars_waits_on_the_shared_pool_the_history_does_not():
     assert asyncio.run(go()) == "waited"
 
 
+def test_a_coins_history_answers_while_every_bars_thread_is_busy(monkeypatch):
+    """(2026-12-23, review) a pair's history went through /api/bars' own lane: with that lane full it queued behind it."""
+    from fastapi.responses import JSONResponse
+    from api import crypto_bars
+    from api.routers import crypto
+    monkeypatch.setattr(crypto, "serves", lambda *a, **k: True)
+    monkeypatch.setattr(crypto, "pair_history_response", lambda t, tf, bars: JSONResponse({"ticker": t, "count": 0, "bars": []}))
+    monkeypatch.setattr(crypto_bars, "catching_up", lambda *a, **k: False)
+
+    async def go():
+        lim = bars_router._bars_limiter(False)
+        holders = [object() for _ in range(int(lim.total_tokens))]
+        for h in holders:
+            await lim.acquire_on_behalf_of(h)
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()), base_url="http://t") as c:
+                return await asyncio.wait_for(c.get("/api/bars-history/BTCUSD?tf=D&bars=200"), 3.0)
+        finally:
+            for h in holders:
+                lim.release_on_behalf_of(h)
+    r = asyncio.run(go())
+    assert r.status_code == 200 and r.json()["ticker"] == "BTCUSD"
+    assert "bars-wait" in r.headers["server-timing"]
+
+
 def test_the_history_limiter_is_its_own_and_bounded():
     assert bars_router.BARS_HISTORY_THREADS >= 2
 

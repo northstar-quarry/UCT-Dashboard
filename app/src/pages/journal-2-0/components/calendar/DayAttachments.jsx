@@ -148,7 +148,7 @@ export default function DayAttachments({
           type="text"
           value={linkUrl}
           onChange={(e) => setLinkUrl(e.target.value)}
-          placeholder="Paste TradingView chart link or any URL…"
+          placeholder="Paste a chart link or any URL"
           className={styles.linkInput}
           disabled={isFull}
         />

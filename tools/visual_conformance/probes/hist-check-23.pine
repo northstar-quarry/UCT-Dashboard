@@ -1,0 +1,9 @@
+//@version=4
+study("Hist Check 23")
+up = close > open
+x = 0.0
+x := nz(x[1]) + close
+k = 0
+k := up ? 0 : nz(k[1]) + 1
+plot(x[k - 1], "neg")
+plot(k, "k")

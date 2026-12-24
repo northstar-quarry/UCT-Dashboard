@@ -483,4 +483,83 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
       view.unmount()
     } finally { localStorage.removeItem('uct.deviceStore.diag'); delete window.__uctDateWindow }
   })
+  // owner 12-23: the first presses of ◀ only used up the blank space right of the newest bar, so the date box did not move
+  it('V12 the date box\'s ◀ changes the date on the first press, whatever blank space the chart keeps on its right', async () => {
+    let api = null
+    const view = render(<Chart sym="AAA" bars={AAA} date={null} onApi={(a) => { api = a }} />)
+    await waitFor(() => { expect(api).toBeTruthy(); expect(lw.last).toBeTruthy() })
+    const last = AAA.length - 1
+    const shown = () => new Date(api.getDateMeta({ lite: true }).rightMs).toISOString().slice(0, 10)
+    const press = (dir) => act(() => { api.stepBar(dir) })
+    lw.last = { from: last + 12 - 200, to: last + 12 }     // the default look: the newest bar, then 12 blank slots
+    expect(shown()).toBe(AAA[last].t)
+    for (const back of [1, 2, 3]) { press(-1); expect(shown(), `press ${back}`).toBe(AAA[last - back].t) }
+    expect(lw.last.to - lw.last.from, 'the span is kept').toBeCloseTo(200, 6)
+    expect(lw.last.to, 'the bar sits at the right edge, as Go to date puts it').toBeCloseTo(last - 3 + 0.5, 6)
+    for (const back of [2, 1, 0]) { press(1); expect(shown()).toBe(AAA[last - back].t) }
+    // the newest bar flush at the right edge (no blank slot): still exactly one bar
+    lw.last = { from: last + 0.5 - 200, to: last + 0.5 }
+    press(-1)
+    expect(lw.last.to).toBeCloseTo(last - 0.5, 6)
+    // CONTROL: `exact` (UCT Agent, which reads the window back): the window moves by exactly what was asked
+    lw.last = { from: last + 12 - 200, to: last + 12 }
+    act(() => { api.stepBar(-5, { exact: true }) })
+    expect(lw.last).toEqual({ from: last + 7 - 200, to: last + 7 })
+    view.unmount()
+  })
+  it('V13 a live commit after a few presses leaves the chart at the date stepped to', async () => {
+    const at = async (move) => {
+      let api = null
+      const onApi = (a) => { api = a }
+      const view = render(<Chart sym="AAA" bars={AAA} date={null} onApi={onApi} />)
+      await waitFor(() => { expect(api).toBeTruthy(); expect(lw.last).toBeTruthy() })
+      const last = AAA.length - 1
+      lw.last = { from: last + 5 - 200, to: last + 5 }     // 5 presses: 4.5 bars past the edge, inside the guard's 2-3% of the span
+      act(() => { move(api) })
+      const stood = { ...lw.last }
+      const tick = AAA.map((b, i) => (i === last ? { ...b, c: b.c + 0.25 } : b))
+      view.rerender(<Chart sym="AAA" bars={tick} date={null} onApi={onApi} />)
+      await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
+      const now = { ...lw.last }
+      view.unmount()
+      return { stood, now }
+    }
+    const pressed = await at((api) => { for (let i = 0; i < 5; i++) api.stepBar(-1) })
+    expect(pressed.now).toEqual(pressed.stood)
+    // CONTROL: the same distance, not the member's: the drift guard does re-pin it (so the line above can fail)
+    const drifted = await at((api) => { api.stepBar(-9.5, { exact: true }) })
+    expect(drifted.stood.to).toBeCloseTo(pressed.stood.to, 6)
+    expect(drifted.now).not.toEqual(drifted.stood)
+  })
+  // owner 12-23 (seen on the built page): on the main chart every other press did nothing. The library applies a range at its
+  // next draw; this file's mock applies it at once, so here the draw is held back as the browser holds it
+  it('V14 the main chart\'s date follows every press, with the range applied at the next draw as the library does', async () => {
+    let api = null
+    let date = null
+    const view = render(<Chart sym="AAA" bars={AAA} date={null} onApi={(a) => { api = a }} />)
+    await waitFor(() => { expect(api).toBeTruthy(); expect(lw.last).toBeTruthy() })
+    const last = AAA.length - 1
+    lw.last = { from: last + 12 - 200, to: last + 12 }
+    const nav = createDateBoxNav({
+      meta: () => api.getDateMeta(), setDate: (v) => { date = v }, getDate: () => date, tf: 'D', presentRef: { current: null },
+      stepPane: (d) => {
+        const drawn = lw.last
+        const to = api.stepBar(d)
+        const set = lw.last
+        lw.last = drawn                                      // not drawn yet: the read-back is still the old view
+        queueMicrotask(() => { lw.last = set })
+        return to
+      },
+    })
+    for (const back of [1, 2, 3]) {
+      await act(async () => { nav.stepBar(-1) })
+      expect(date?.date, `press ${back}`).toBe(AAA[last - back].t)
+    }
+    await act(async () => { nav.stepBar(1) })
+    expect(date?.date).toBe(AAA[last - 2].t)
+    await act(async () => { nav.stepBar(1) })
+    await act(async () => { nav.stepBar(1) })
+    expect(date, 'back at the newest bar the date goes').toBe(null)
+    view.unmount()
+  })
 })

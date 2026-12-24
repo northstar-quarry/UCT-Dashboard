@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import indicator_support
 from api.services import pine_capabilities
+from api.services import pine_texts
 from api.services import reply_voice
 
 REFERENCE_PATH = indicator_support.ALLOWLIST_PATH.parent / "assistantPineReference.json"
@@ -128,6 +129,21 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
     "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
                      "drawing vocabulary does not teach line fills yet, so it never writes one"),
+    # (2026-12-22) matrices: a wording ships with one value case, a script the assistant wrote with it on the live
+    # site and held by value (`tests/test_value_cases_capabilities.py`), and that can only be recorded once this is live
+    "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
+                           "matrices with the first recorded value case"),
+    # (engine 145) the same rule: offered with the first script the assistant wrote with it on the live site
+    "calc-bars": ("admitted for a member's own pasted script on the runtime lane; the assistant has no reason to leave "
+                  "bars of a member's chart out"),
+    "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
+                        "the first recorded value case"),
+    "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "
+             "`options` instead, which says the same thing"),
+    "obj:polyline": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered polylines "
+                     "with the first recorded value case"),
+    "varip": ("admitted for closed-bar history only: a script that uses it is refused while the chart's newest bar is "
+              "forming, so the assistant never writes one"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "
@@ -183,73 +199,41 @@ OTHER_READ_REPAIR_LINE = (
 
 
 def _code_only(script: str) -> str:
-    """The script without its comments (a `//` inside a string literal is kept)."""
-    out = []
-    for line in script.splitlines():
-        quote, cut = None, len(line)
-        for i, ch in enumerate(line):
-            if quote:
-                if ch == quote and line[i - 1] != "\\":
-                    quote = None
-            elif ch in "\"'":
-                quote = ch
-            elif ch == "/" and line[i:i + 2] == "//":
-                cut = i
-                break
-        out.append(line[:cut])
-    return "\n".join(out)
+    """The script without its comments (a `//` inside a text is the text's: `pine_texts`, Pine v6 triple quotes too)."""
+    return pine_texts.without_comments(re.sub(r"\r\n?", "\n", script))
 
 
 def _strings_blanked(code: str) -> str:
     """The code with the INSIDE of every string literal blanked, the same length: a call named in a string
-    (`"request.security(x, y, z) is not used"`) is prose, and prose is never matched."""
-    out, quote = [], None
-    for i, ch in enumerate(code):
-        if quote:
-            if ch == quote and code[i - 1] != "\\":
-                quote = None
-                out.append(ch)
-            else:
-                out.append("\n" if ch == "\n" else " ")
-        else:
-            if ch in "\"'":
-                quote = ch
-            out.append(ch)
-    return "".join(out)
+    (`"request.security(x, y, z) is not used"`) is prose, and prose is never matched. Read as the engine reads a
+    text (`pine_texts`): one quote or three, across lines, to the same close."""
+    return pine_texts.texts_blanked(code)
 
 
 def _first_two_args(code: str, start: int) -> Optional[Tuple[str, str]]:
-    """The first two arguments of the call whose `(` ends at `start`, split at the top level, or None."""
-    depth, quote, args, cur = 1, None, [], []
+    """The first two arguments of the call whose `(` ends at `start`, split at the top level, or None. Brackets and
+    commas are read where they are code (`_strings_blanked`, the same offsets); the arguments as written."""
+    blanked = _strings_blanked(code)
+    depth, args, cur = 1, [], start
     for i in range(start, len(code)):
-        ch = code[i]
-        if quote:
-            cur.append(ch)
-            if ch == quote and code[i - 1] != "\\":
-                quote = None
-            continue
-        if ch in "\"'":
-            quote = ch
-        elif ch in "([":
+        ch = blanked[i]
+        if ch in "([":
             depth += 1
         elif ch in ")]":
             depth -= 1
             if depth == 0:
-                args.append("".join(cur).strip())
+                args.append(code[cur:i].strip())
                 break
         elif ch == "," and depth == 1:
-            args.append("".join(cur).strip())
-            cur = []
+            args.append(code[cur:i].strip())
+            cur = i + 1
             if len(args) == 2:
                 break
-            continue
-        cur.append(ch)
     return (args[0], args[1]) if len(args) >= 2 else None
 
 
 def _literal(text: str) -> Optional[str]:
-    text = text.strip()
-    return text[1:-1] if len(text) >= 2 and text[0] in "\"'" and text[-1] == text[0] else None
+    return pine_texts.text_value(text)
 
 
 #: a `barmerge.*` constant or a bool literal (a request's `gaps` / `lookahead`), as written
@@ -416,29 +400,21 @@ LOOKAHEAD_REPAIR_LINE = (
 
 def _call_args(code: str, start: int) -> Optional[Tuple[List[str], int]]:
     """(every top-level argument, the index just past the closing bracket) of the call whose `(` ends at `start`, or
-    None when it does not close."""
-    depth, quote, args, cur = 1, None, [], []
+    None when it does not close. Brackets and commas are read where they are code (`_strings_blanked`)."""
+    blanked = _strings_blanked(code)
+    depth, args, cur = 1, [], start
     for i in range(start, len(code)):
-        ch = code[i]
-        if quote:
-            cur.append(ch)
-            if ch == quote and code[i - 1] != "\\":
-                quote = None
-            continue
-        if ch in "\"'":
-            quote = ch
-        elif ch in "([":
+        ch = blanked[i]
+        if ch in "([":
             depth += 1
         elif ch in ")]":
             depth -= 1
             if depth == 0:
-                args.append("".join(cur).strip())
+                args.append(code[cur:i].strip())
                 return args, i + 1
         elif ch == "," and depth == 1:
-            args.append("".join(cur).strip())
-            cur = []
-            continue
-        cur.append(ch)
+            args.append(code[cur:i].strip())
+            cur = i + 1
     return None
 
 
@@ -600,15 +576,16 @@ _COLOUR_ARG = re.compile(r"\b(?:color|bgcolor|textcolor|text_color|border_color|
 
 
 def _top_level(expr: str):
-    """(index, char) of each character of ``expr`` outside brackets and strings."""
-    depth, quote = 0, ""
+    """(index, char) of each character of ``expr`` outside brackets and strings (`pine_texts`, triple quotes too)."""
+    inside = bytearray(len(expr))
+    for kind, start, end, _a, _b in pine_texts.spans(expr):
+        if kind == "text":
+            inside[start:end] = b"\x01" * (end - start)
+    depth = 0
     for k, ch in enumerate(expr):
-        if quote:
-            quote = "" if ch == quote else quote
+        if inside[k]:
             continue
-        if ch in "\"'":
-            quote = ch
-        elif ch in "([":
+        if ch in "([":
             depth += 1
         elif ch in ")]":
             depth -= 1
@@ -770,8 +747,9 @@ def flatten_colour_choices(script: Any) -> Any:
     if not isinstance(script, str) or "?" not in script:
         return script
     lines = script.split("\n")
+    as_code = _strings_blanked(script).split("\n")    # a line inside a text (Pine v6 triple quotes) holds no choice
     for i, line in enumerate(lines):
-        if line.count("?") < 2:
+        if as_code[i].count("?") < 2:
             continue
         m = _COLOUR_ASSIGN.match(line)
         if m and not _COLOUR_ARG.search(m.group("head")):
@@ -1345,9 +1323,11 @@ FILL_IN_RULE = (
 #: computed-number-formats unit folds a format made of literals and inputs (an alias, a join, `str.substring` /
 #: `str.replace_all` / `str.repeat`, a ternary or `switch` on an input) and names what it still withholds, so that
 #: sentence came out in that commit (`tests/test_script_format_is_a_literal.py`, the tripwire it was written for).
-#: What stays withheld is `format.percent`: no TradingView capture shows what it prints yet (probe
-#: `tools/visual_conformance/probes/vw-format-percent.pine`). When that capture is served, this rule comes out too.
-PERCENT_FORMAT_RULE = "`format.percent` is not served yet: write the number and add \"%\" yourself."
+#: ⭐ ENGINE 135 prints `format.percent` (`hist-check-39` / `-40`), so "not served yet" came out; what the assistant must
+#: know of a percent is how it is WRITTEN: nothing is multiplied, and a `#` before the point drops the zero ("-.76").
+PERCENT_FORMAT_RULE = (
+    "`str.tostring(x, format.percent)` writes `x` to two decimals with a percent sign and multiplies nothing: 5.25 is "
+    "`5.25%`, so multiply a ratio by 100 first. For fixed decimals write `\"0.00\"`: `\"#.00\"` writes 0.5 as `.50`.")
 
 #: ⭐ RULE 12: A NUMBER WRITTEN ON BARS (found by a value check of a live round, 2026-11-22). Asked to "write the
 #: count above each bar of the run as a number from 1 to 9", the assistant wrote
@@ -1683,26 +1663,17 @@ def pine_builtin_names() -> frozenset:
 
 def _pine_code(src: str) -> Optional[str]:
     """``src`` with `//` comments removed and string contents blanked (quotes kept; a string may run across lines to
-    its closing quote), or None when a string never closes."""
-    out, i, n = [], 0, len(src)
-    while i < n:
-        c = src[i]
-        if c == "/" and src.startswith("//", i):
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if c in "\"'":
-            j = i + 1
-            while j < n and src[j] != c:
-                j += 2 if src[j] == "\\" else 1
-            if j >= n:
-                return None
-            out.append(c + "\n" * src[i + 1:j].count("\n") + c)
-            i = j + 1
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
+    its closing quote, its line breaks kept; `pine_texts`, Pine v6 triple quotes too), or None when a string never
+    closes."""
+    if not pine_texts.closed(src):
+        return None
+    out, last = [], 0
+    for kind, start, end, a, b in pine_texts.spans(src):
+        out.append(src[last:start])
+        if kind == "text":
+            out.append(src[start] + "\n" * src[a:b].count("\n") + src[start])
+        last = end
+    return "".join(out) + src[last:]
 
 
 def _pine_calls(code: str) -> List[str]:

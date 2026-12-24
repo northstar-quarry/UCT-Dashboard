@@ -6,6 +6,7 @@ import { isHiddenDeskKey } from '../deskKeyGate'
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { useWorkspace } from '../WorkspaceContext'
+import { HostWidgetsContext } from '../hostWidgets'
 import { BoardChartsContext } from '../boardCharts'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
@@ -174,6 +175,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const navigate = useNavigate()
   // T3 integrated header: non-null only for a single chart on the /charts board grid.
   const widgetChrome = useContext(WidgetChromeContext)
+  const host = useContext(HostWidgetsContext)   // a page's own widget types, in "Add widget" too; null on /charts
   const { createAlert } = useWatchlistAlerts()
   // Imperative handle on the pane: the right-click menu opens its settings
   // modal, and the leverage picker routes its symbol change through it so the
@@ -225,6 +227,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const paneChartId = !chartId
     ? null
     : (isMainTab || !activeExtra ? chartId : `${chartId}:${activeExtra.id}`)
+
+  // The board's MAIN chart (the one every other chart in the app follows) is marked, and any other can be made it.
+  // `mainChartKey` is null on a board with one chart, and on hosts that are not the /charts board.
+  const isMainChart = !!paneChartId && ws.mainChartKey === paneChartId
+  const canBecomeMain = !!paneChartId && !!ws.mainChartKey && !isMainChart
 
   // The settled request: which symbol the member has landed on. A single switch
   // applies in the same commit; a burst of arrow keys resolves to the last one
@@ -337,7 +344,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const presentRef = useRef(null)
   const dateNav = useMemo(() => createDateBoxNav({
     meta: () => paneRef.current?.getDateMeta?.() || null,
-    stepPane: (dir) => { paneRef.current?.stepBar?.(dir) },
+    stepPane: (dir) => paneRef.current?.stepBar?.(dir),
     setDate: setViewDate,
     getDate: () => viewDateRef.current,
     tf,
@@ -1452,6 +1459,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
               nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
             tfBarRight: (
               <>
+                {isMainChart && (
+                  <span className={styles.mainChartMark} data-testid="main-chart-mark"
+                    title="Your main chart. Every other chart in the app uses its settings, indicators and header. To change it, right-click another chart and pick Use as my main chart.">
+                    Main
+                  </span>
+                )}
                 {/* TERM-055 split-adjustment label + "As traded" toggle: removed from the chart
                     header (owner 2026-11-13). components/chart/AdjustmentLabel.jsx is kept
                     intact so it can be re-seated here later. */}
@@ -1553,14 +1566,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button type="button" className={styles.chartCtxItem} onClick={() => setCtxSub(null)}>‹ Back</button>
                 <div className={styles.menuDivider} />
                 <div style={{ maxHeight: Math.max(160, window.innerHeight - ctxMenu.y - 16), overflowY: 'auto' }}>
-                  {ADD_WIDGET_TYPES.map(t => (
+                  {(host?.tabTypes || ADD_WIDGET_TYPES).map(t => (
                     <button
                       key={t}
                       type="button"
                       className={styles.chartCtxItem}
                       onClick={() => { floatNewWidget?.(t, { x: ctxMenu.rawX, y: ctxMenu.rawY }); closeCtx() }}
                     >
-                      <UIcon name={catalogMeta(t).icon} size={14} className={styles.chartCtxIcon} />{ADD_WIDGET_LABELS[t] || t}
+                      <UIcon name={host?.types[t]?.icon || catalogMeta(t).icon} size={14} className={styles.chartCtxIcon} />{ADD_WIDGET_LABELS[t] || host?.types[t]?.label || t}
                     </button>
                   ))}
                 </div>
@@ -1679,6 +1692,15 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button type="button" className={styles.chartCtxItem} data-menu-id="settings" onClick={() => { paneRef.current?.openSettings(); closeCtx() }}>
                   <UIcon name="gear" size={14} className={styles.chartCtxIcon} />Chart settings
                 </button>
+                {canBecomeMain && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="main-chart" onClick={() => {
+                    const ok = ws.chooseMainChart?.(paneChartId)
+                    setCtxToast(ok ? 'This is now your main chart. Every other chart follows it.' : 'Your main chart was not changed. Try again from the Charts page.')
+                    closeCtx()
+                  }}>
+                    <UIcon name="pin" size={14} className={styles.chartCtxIcon} />Use as my main chart
+                  </button>
+                )}
                 {widgetLook && (
                   <button type="button" className={styles.chartCtxItem} data-menu-id="settings-widgets" onClick={() => { if (widgetDock) widgetDock.open(null); else paneRef.current?.openSettings('widgets'); closeCtx() }}>
                     <UIcon name="columns" size={14} className={styles.chartCtxIcon} />Widget settings
@@ -1720,9 +1742,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                   )}
                 </div>
                 <div className={styles.chartCtxLabel} aria-hidden="true">Add</div>
-                <button type="button" className={styles.chartCtxItem} data-menu-id="add-widget" onClick={() => setCtxSub('add')}>
-                  <UIcon name="plus" size={14} className={styles.chartCtxIcon} />Add widget<span className={styles.chartCtxCaret} aria-hidden="true">▸</span>
-                </button>
+                {/* a page with a fixed set of widgets (the breadth drill) has no board to add to: no row there */}
+                {floatNewWidget !== null && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="add-widget" onClick={() => setCtxSub('add')}>
+                    <UIcon name="plus" size={14} className={styles.chartCtxIcon} />Add widget<span className={styles.chartCtxCaret} aria-hidden="true">▸</span>
+                  </button>
+                )}
                 {/* /charts integrated header has no New-chart-tab button (owner 11-11) — the
                     door lives here instead, so chart tabs stay creatable. Once a tab exists
                     the tab strip's own + takes over, exactly as before. */}

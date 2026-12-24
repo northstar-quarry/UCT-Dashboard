@@ -1456,13 +1456,14 @@ const CLOCK_TIME_DERIVED = ['time', 'year', 'month', 'dayofmonth', 'dayofweek',
  *  1D / 60m / W bar for `timeclose` and `dayclosetime`, where the template
  *  counted 13 / 13 and 52 / 52 and 1.
  *
+ *  (2026-12-23) `timeclose` of a bar of the EXTENDED session is one bar length after its open (`hist-check-88`: 15, 30 and 60 minutes);
+ *  `dayclosetime` there is `interpret.js`'s, which knows the chart is an extended one.
  *  ⛔ WHAT IS BLANK, BECAUSE NOTHING MEASURED IT: an intraday bar that opens
- *  outside the session (before 09:30, at or after its close — 13:30 on a
- *  half-day included) or on a weekend (the probe ran with extended hours OFF);
+ *  outside 04:00 to 20:00 (17:00 on a half-day) or on a weekend;
  *  a numeric daily, weekly or monthly bar on a weekend date; an absent or
- *  unknown `tf`. ⚠️ A MONTHLY bar is ANSWERED (2026-09-28) by the weekly rule
- *  over a month — first session's open, last session's close — and it is
- *  UNMEASURED: no monthly capture exists. And ONE BAR ON THE PRODUCT'S OWN 60m GRID NEEDS THE SERIES:
+ *  unknown `tf`. A MONTHLY bar is ANSWERED (2026-09-28) by the weekly rule
+ *  over a month — first session's open, last session's close — measured on
+ *  2026-12-23: SPY's 408 months, every one (`hist-check-88`). And ONE BAR ON THE PRODUCT'S OWN 60m GRID NEEDS THE SERIES:
  *  `bars_fetch.bucket_60_et_unix_seconds` gives 09:30 a 30-minute bucket and
  *  then aligns to the clock hour, where TradingView's RTH grid is 09:30-aligned.
  *  Every other bar reads `min(open + span, 16:00)` on either grid; the 09:30
@@ -1681,6 +1682,9 @@ export const CLOCK_COLUMNS = Object.freeze([
  *                      which reduces them to this one value. A date set in this
  *                      lane would be a second calendar authority in a second
  *                      language.
+ * @param {object} [opts] `unconfirmed: true` — the newest bar has closed but its evening confirmation has not come
+ *                      (D / W / M; `newestBarIsForming === false` only, ignored otherwise). Absent: as before.
+ *                      Screens, alerts, scans and backtests never send it: they evaluate closed bars.
  * @returns {object} `{<name>: Float64Array}` — one entry per `CLOCK_COLUMNS`
  */
 /** The two ways the six barstate columns can be derived from one fetch.
@@ -2080,21 +2084,26 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     }
   } else if (newestBarIsForming === true || newestBarIsForming === false) {
     const forming = newestBarIsForming === true
+    // ⭐ THE EVENING OF A CLOSED DAILY BAR (`barstate-evening-2026-12-23.json`): from the 16:00 ET close until the
+    // evening confirmation TradingView's newest D / W / M bar is closed but NOT confirmed, and the last confirmed
+    // history bar is the one before it. Told by the server (`newest_bar_unconfirmed`), never worked out here.
+    const unconfirmed = !forming && !!opts && opts.unconfirmed === true
     const lastI = length - 1
     for (let i = 0; i < length; i++) {
       const rt = forming && i === lastI
       cols.isrealtime[i] = rt ? 1 : 0
-      cols.isconfirmed[i] = rt ? 0 : 1
-      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE AND IS NOT ONE IN PINE.
+      cols.isconfirmed[i] = rt || (unconfirmed && i === lastI) ? 0 : 1
+      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE (but for the evening above) AND IS NOT ONE IN PINE.
       // TradingView distinguishes a bar the chart loaded as history from one it
       // watched form; this engine evaluates a STATIC FETCH, where every closed
       // bar arrived the same way, so the distinction has no referent. Recorded
       // rather than hidden — `divergences.json` and `closedTable.json::_barstate`.
-      cols.ishistory[i] = cols.isconfirmed[i]
+      cols.ishistory[i] = rt ? 0 : 1
     }
     // The newest bar that is not still forming: the last bar normally, the one
     // before it while the last is forming, and NO bar when a 1-bar series forms.
-    const lch = forming ? lastI - 1 : lastI
+    // An unconfirmed newest bar is passed over the same way.
+    const lch = forming || unconfirmed ? lastI - 1 : lastI
     for (let i = 0; i < length; i++) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
       // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and that run is
@@ -2136,11 +2145,13 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
   // `grid60` is 'product' (clock-hour buckets after a 30-minute opening one),
   // 'vendor' (09:30-aligned), or null when the series shows neither or both.
   let grid60 = null
+  let opens930 = false
   if (tf === '60') {
     let onHour = false
     let onHalf = false
     for (let i = 0; i < length; i++) {
       const q = etClockRead(opens[i])
+      if (q && q.h === 9 && q.min === 30) opens930 = true
       if (!q || q.dow === 1 || q.dow === 7 || q.h < 10 || q.h > 15) continue
       if (q.min === 0) onHour = true
       else if (q.min === 30) onHalf = true
@@ -2226,6 +2237,12 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
         } else {
           close = Math.min(t + span, sessionClose)
         }
+      } else if (minuteOfDay >= 240 && minuteOfDay < (closeMinute < 960 ? 1020 : 1200)) {
+        // ⭐⭐ (2026-12-23) A BAR OF THE EXTENDED SESSION CLOSES ONE BAR LENGTH AFTER IT OPENS (`hist-check-88`, RDDT with extended
+        // hours: 1,322 of 1,322 bars on each of 15, 30 and 60, the half-day's to 17:00). ⚰️ Blank until then. The 09:00 hour is
+        // whole on TradingView's extended grid, and ends at 09:30 on ours, which opens a bar there (`opens930`).
+        if (tf === '60' && minuteOfDay === 540) close = opens930 ? t + 1800 : (grid60 === null ? NA : t + span)
+        else close = t + span
       }
     } else if (tf === 'D') {
       close = sessionClose
@@ -2242,7 +2259,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
         }
       }
     } else if (tf === 'M') {
-      // ⚠️ UNMEASURED (no monthly capture): the weekly rule over a calendar
+      // (`hist-check-88`, 408 months of SPY) the weekly rule over a calendar
       // month — the close of the month's LAST vendor session. Read through the
       // wall clock, not a day count, because a DST change can fall inside a month.
       dayClose = sessionClose

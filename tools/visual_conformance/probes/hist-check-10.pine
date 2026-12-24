@@ -1,0 +1,141 @@
+//@version=6
+indicator("Hist Check 10", overlay = false)
+up = close > open
+big = high - low > 2
+wk = timeframe.change("W")
+float l_ema = na
+float l_rma = na
+float l_cum = na
+float l_rsi = na
+float l_atr = na
+float l_xo = na
+float l_chg = na
+float l_since = na
+float l_hi = na
+float l_sd = na
+float l_wma = na
+float l_when = na
+for i = 1 to 3
+    l_ema := ta.ema(close * i, 5)
+    l_rma := ta.rma(close * i, 5)
+    l_cum := ta.cum(i)
+    l_rsi := ta.rsi(close * i, 5)
+    l_atr := ta.atr(5)
+    l_xo := ta.crossover(close * i, open * i) ? 1 : 0
+    l_chg := ta.change(close * i)
+    l_since := ta.barssince(close > open * i)
+    l_hi := ta.highest(close * i, 3)
+    l_sd := ta.stdev(close * i, 5)
+    l_wma := ta.wma(close * i, 5)
+    l_when := ta.valuewhen(close > open, close * i, 1)
+float m_sma = na
+float m_ema = na
+float m_chg = na
+if up
+    for i = 1 to 2
+        m_sma := ta.sma(close * i, 3)
+        m_ema := ta.ema(close * i, 3)
+        m_chg := ta.change(close * i)
+float n_sma = na
+float n_ema = na
+for i = 1 to 3
+    if i == 2
+        n_sma := ta.sma(close, 3)
+        n_ema := ta.ema(close, 3)
+f_vw(bool t, float s) =>
+    float r = na
+    if t
+        r := ta.vwap(s)
+    r
+f_sar(bool t) =>
+    float r = na
+    if t
+        r := ta.sar(0.02, 0.02, 0.2)
+    r
+v_fn = f_vw(up, close)
+s_fn = f_sar(up)
+v_all = ta.vwap(close)
+s_all = ta.sar(0.02, 0.02, 0.2)
+v_wk = ta.vwap(close, wk)
+float b_vw = na
+float b_vwk = na
+float b_sar = na
+if up
+    b_vw := ta.vwap(close)
+    b_vwk := ta.vwap(close, wk)
+    b_sar := ta.sar(0.02, 0.02, 0.2)
+float a_pure = na
+float a_two = na
+float a_nest = na
+float a_arg = na
+float a_exp = na
+float a_armexp = na
+float a_fix = na
+if up
+    a_pure := volume > 0 ? ta.sma(close, 5) : 0
+    a_two := big ? ta.ema(close, 5) : ta.ema(open, 5)
+    a_nest := big ? (close > close[1] ? ta.sma(close, 5) : ta.sma(open, 5)) : ta.sma(high, 5)
+    a_arg := nz(big ? ta.sma(close, 5) : na, -1)
+    a_exp := (close + open)[1]
+    a_armexp := big ? (close + open)[1] : 0
+    a_fix := big ? fixnan(close > open + 1 ? close : na) : 0
+r_nest = up ? (big ? ta.sma(close, 5) : ta.sma(open, 5)) : ta.sma(high, 5)
+r_arg = nz(up ? ta.sma(close, 5) : na, -1)
+r_back = (up ? ta.sma(close, 5) : close)[1]
+t0 = up ? ta.sma(close, 5) : close
+r_win = ta.sma(t0, 3)
+r_fix = up ? fixnan(close > open + 1 ? close : na) : 0
+r_exp = up ? (close + open)[1] : 0
+float r_blk = na
+if big
+    r_blk := t0[1]
+q_and = up and ta.sma(close, 5) > open ? 1 : 0
+q_or = up or ta.sma(close, 5) > open ? 1 : 0
+q_andv = up and close > ta.ema(close, 5) ? 1 : 0
+f_above(float s) => s > ta.sma(s, 5)
+q_fn = up and f_above(close) ? 1 : 0
+plot(l_ema, "l_ema")
+plot(l_rma, "l_rma")
+plot(l_cum, "l_cum")
+plot(l_rsi, "l_rsi")
+plot(l_atr, "l_atr")
+plot(l_xo, "l_xo")
+plot(l_chg, "l_chg")
+plot(l_since, "l_since")
+plot(l_hi, "l_hi")
+plot(l_sd, "l_sd")
+plot(l_wma, "l_wma")
+plot(l_when, "l_when")
+plot(m_sma, "m_sma")
+plot(m_ema, "m_ema")
+plot(m_chg, "m_chg")
+plot(n_sma, "n_sma")
+plot(n_ema, "n_ema")
+plot(v_fn, "v_fn")
+plot(s_fn, "s_fn")
+plot(v_all, "v_all")
+plot(s_all, "s_all")
+plot(v_wk, "v_wk")
+plot(b_vw, "b_vw")
+plot(b_vwk, "b_vwk")
+plot(b_sar, "b_sar")
+plot(a_pure, "a_pure")
+plot(a_two, "a_two")
+plot(a_nest, "a_nest")
+plot(a_arg, "a_arg")
+plot(a_exp, "a_exp")
+plot(a_armexp, "a_armexp")
+plot(a_fix, "a_fix")
+plot(r_nest, "r_nest")
+plot(r_arg, "r_arg")
+plot(r_back, "r_back")
+plot(t0, "t0")
+plot(r_win, "r_win")
+plot(r_fix, "r_fix")
+plot(r_exp, "r_exp")
+plot(r_blk, "r_blk")
+plot(q_and, "q_and")
+plot(q_or, "q_or")
+plot(q_andv, "q_andv")
+plot(q_fn, "q_fn")
+plot(bar_index, "n_CONTROL")

@@ -219,3 +219,12 @@
 @media (max-width: 1024px) {
   .playbookLink { min-height: var(--tap-min, 44px); }
 }
+
+/* ── Inside a Journal board widget (UCT Signature): a setup is a slightly lighter tile, not an outlined box, and a way
+   to somewhere is plain text that brightens under the pointer, never gold. The page itself is unchanged. ── */
+:global([data-jboard-part]) .card { border-color: transparent; background: rgba(248, 247, 243, 0.035); }
+:global([data-jboard-part]) .card:hover { border-color: transparent; background: rgba(248, 247, 243, 0.06); }
+:global([data-jboard-part]) .viewRow { color: #a9a59b; font-weight: 500; }
+:global([data-jboard-part]) .card:hover .viewRow { color: #f8f7f3; }
+:global([data-jboard-part]) .playbookLink { color: #c9c6be; text-decoration: underline; text-decoration-color: #4a4d54; text-underline-offset: 3px; }
+:global([data-jboard-part]) .playbookLink:hover { color: #f8f7f3; }

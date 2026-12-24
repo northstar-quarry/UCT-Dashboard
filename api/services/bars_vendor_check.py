@@ -51,6 +51,19 @@ window stays as the fallback for writes made before it existed). The list is rea
 <DATA_DIR>/bars_vendor_check.json with the tickers done, PER MODE (dry, then "1", each run it once); a new value is a new
 list. Every write is the check's own (logged in `vendor_check_log`, undone by `undo`). The night's MAX_CALLS / MAX_ROWS
 hold; what is not reached goes on the next night. `[vendor-check] target ...` says the list and how far it got.
+THE DAMAGED FIRST (2026-12-23). BARS_VENDOR_CHECK_DAMAGED = "1" (default) | "dry" (the scan and its log line; the order is
+as without it) | "0" (nothing is read); it acts only while the check itself runs, in the check's own mode. WHY: some 15m
+bars were stored before they had finished and never read again (NVDA 2026-05-15 15:45 ET: 1.6M shares, close 226.58,
+where its own three 5m bars hold far more and close 225.30), and the 30m / 60m made from them; the night's order was
+still in the letter A after two weeks, and those of March and April are past SPAN_DAYS for good. SCAN (local, no vendor
+read): the regular-session 15m bars whose three 5m bars are all there, hold more than DAMAGED_VOL times its volume AND
+close more than DAMAGED_CLOSE away from it (both: an odd-lot difference alone is no damage). DAMAGED_MIN such bars over
+BARS_VENDOR_CHECK_TARGET_DAYS make a ticker damaged. One ticker at a time, resting as the check does, at most
+BARS_VENDOR_CHECK_DAMAGED_BUDGET_S (900) seconds a night, going on where it stopped the next night (the charted universe
+first); a whole pass is repeated after DAMAGED_RESCAN_DAYS. ORDER: the damaged go after BARS_VENDOR_CHECK_FIRST and the
+target, the most damaged first, each checked over the target's 400 days, once a pass and mode. A skipped one (split,
+correction, left alone ...) is done with its reason, and so is one whose check failed on DAMAGED_FAIL_NIGHTS nights: the
+list never waits for it. Only the ORDER and the REACH are new: every write is the check's own, and so is its undo.
 THE DERIVE REGRADE (`bars_derive_regrade`, BARS_DERIVE_REGRADE: off by default) runs at the start of `run`, before any
 ticker: the derive backfill's logged rows put back where only they made the bar worse.
 """
@@ -94,6 +107,12 @@ def mode() -> str:
 
 
 TARGET_DAYS_DEFAULT = 400
+DAMAGED_MIN = 3                                # such 15m bars make a ticker damaged
+DAMAGED_VOL, DAMAGED_CLOSE = 1.1, 0.0005       # its 5m bars hold 1.1 times its volume, and close 0.05% away
+DAMAGED_RESCAN_DAYS, DAMAGED_FAIL_NIGHTS = 30, 3
+DAMAGED_WORST, DAMAGED_SAVE_S = 20, 60.0       # tickers named in the log; seconds between two saves of the scan
+DAMAGED_BUDGET_DEFAULT = 900.0
+_mono = time.monotonic
 
 
 def target_spec() -> str:
@@ -106,6 +125,19 @@ def target_days() -> int:
         return max(1, int(os.environ.get("BARS_VENDOR_CHECK_TARGET_DAYS") or TARGET_DAYS_DEFAULT))
     except ValueError:
         return TARGET_DAYS_DEFAULT
+
+
+def damaged_mode() -> str:
+    """BARS_VENDOR_CHECK_DAMAGED: "on" (default) | "dry" (also a value it does not know) | "off"."""
+    v = os.environ.get("BARS_VENDOR_CHECK_DAMAGED", "").strip().lower() or "1"
+    return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
+
+
+def damaged_budget_s() -> float:
+    try:
+        return max(0.0, float(os.environ.get("BARS_VENDOR_CHECK_DAMAGED_BUDGET_S") or DAMAGED_BUDGET_DEFAULT))
+    except ValueError:
+        return DAMAGED_BUDGET_DEFAULT
 
 
 def _instant(s: str) -> int:
@@ -546,9 +578,138 @@ def _target_left(t: Optional[dict]) -> set:
     return set() if t is None else set(t["tickers"]) - set(t["done"].get(mode()) or ())
 
 
-def _order(st: dict, night: int, since: int, target: Optional[dict] = None) -> list:
+# ---- the damaged first: the scan and its list (module doc) -------------------------------------------------------
+
+def _rth_buckets(lo: int, end: int) -> list:
+    """The starts of the regular session's 15m bars in [lo, end): a half day's end at its early close."""
+    from api.services import rth_calendar as cal
+    d, last, out = datetime.fromtimestamp(lo, _ET).date(), datetime.fromtimestamp(end, _ET).date(), []
+    while d <= last:
+        if cal.is_trading_day(d):
+            close = cal.rth_close_min(int(d.strftime("%Y%m%d")))
+            t0 = int(datetime(d.year, d.month, d.day, cal.RTH_OPEN_MIN // 60, cal.RTH_OPEN_MIN % 60, tzinfo=_ET).timestamp())
+            out += [t for t in range(t0, t0 + (close - cal.RTH_OPEN_MIN) * 60, 900) if lo <= t and t + 900 <= end]
+        d += timedelta(days=1)
+    return out
+
+
+def _cut_short(fifteen, fives: Sequence) -> bool:
+    """Is the stored 15m row a bar saved before it had finished, by its own three 5m rows? A row with no price or no
+    volume says nothing."""
+    if any(r is None or not _priced(r) or r[5] is None for r in (fifteen, *fives)):
+        return False
+    return (sum(r[5] for r in fives) > DAMAGED_VOL * fifteen[5]
+            and abs(fives[-1][4] - fifteen[4]) > DAMAGED_CLOSE * abs(fifteen[4]))
+
+
+def damage(sym: str, lo: int, end: int, buckets: Sequence[int]) -> int:
+    """How many of `sym`'s 15m bars at `buckets` were cut short. READ-ONLY, the store only."""
+    from api.services import bars_live_store as bls
+    f15 = bls._stored_rows(sym, "15", lo, end)
+    if len(f15) < DAMAGED_MIN:
+        return 0
+    f5 = bls._stored_rows(sym, "5", lo, end)
+    return sum(1 for t in buckets if t in f15 and _cut_short(f15[t], [f5.get(t + i) for i in (0, 300, 600)]))
+
+
+def _damaged(st: dict) -> dict:
+    """The list's record in `st`: {"tickers": {ticker: bars}, "done": {mode: {ticker: why}}, "fails": {mode: {ticker:
+    [nights, the last]}}, "pass": the scan under way or None, "ended": the end of the last whole one, "scanned", ...}."""
+    d = st.get("damaged")
+    if not isinstance(d, dict):
+        d = st["damaged"] = {}
+    for k, v in (("tickers", {}), ("done", {}), ("fails", {}), ("pass", None), ("ended", None), ("night", None),
+                 ("spent", 0.0), ("tonight", 0), ("scanned", 0), ("failed", 0)):
+        d.setdefault(k, v)
+    d["done"].setdefault(mode(), {})
+    d["fails"].setdefault(mode(), {})
+    return d
+
+
+def _damaged_left(d: Optional[dict]) -> dict:
+    """{ticker: bars} of the damaged not yet done in this mode."""
+    done = {} if d is None else (d.get("done") or {}).get(mode()) or {}
+    return {} if d is None else {s: n for s, n in (d.get("tickers") or {}).items() if s not in done}
+
+
+def _to_scan(p: dict):
+    """The tickers the pass `p` has not reached, its cursor moved past each one as it is given: the charted universe as it
+    was when the pass began, then every other ticker of the store (one seek each)."""
+    from api.services import bars_sqlite
+    while p["i"] < len(p["first"]):
+        p["i"] += 1
+        yield p["first"][p["i"] - 1]
+    seen = set(p["first"])
+    while True:
+        row = bars_sqlite._conn().execute("SELECT ticker FROM ohlcv WHERE ticker>? ORDER BY ticker LIMIT 1",
+                                          (p["after"],)).fetchone()
+        if row is None:
+            return
+        p["after"] = row[0]
+        if row[0] not in seen:
+            yield row[0]
+
+
+def _scan(st: dict, night: int, end: int, clock) -> None:
+    """Tonight's share of the scan: a ticker found damaged is put on the list (again, when an earlier pass had it done),
+    one found whole is taken off it."""
+    from api.services import bars_live_store as bls, extended_session
+    d = _damaged(st)
+    if d["night"] != night:
+        d.update(night=night, spent=0.0, tonight=0)
+    if d["pass"] is None:
+        if d["ended"] is not None and end - d["ended"] < DAMAGED_RESCAN_DAYS * 86400:
+            return
+        d.update({"pass": {"first": sorted(set(bls._universe())), "i": 0, "after": ""}, "scanned": 0, "failed": 0})
+    lo, budget, before, saved, errors = end - target_days() * 86400, damaged_budget_s(), d["spent"], _mono(), 0
+    began, buckets, todo = saved, _rth_buckets(lo, end), _to_scan(d["pass"])
+    while errors < BREAKER and d["spent"] < budget and not _must_stop(clock()):
+        busy = time.thread_time()
+        sym = next(todo, None)
+        if sym is None:
+            d.update({"pass": None, "ended": end})
+            break
+        if extended_session.applies(sym):
+            try:
+                n = damage(sym, lo, end, buckets)
+                errors = 0
+                for by in (*d["done"].values(), *d["fails"].values()):
+                    by.pop(sym, None)
+                if n >= DAMAGED_MIN:
+                    d["tickers"][sym] = n
+                else:
+                    d["tickers"].pop(sym, None)
+            except Exception as e:  # noqa: BLE001 - one ticker that cannot be read (the next pass asks again)
+                errors += 1
+                d["failed"] += 1
+                _log.info("[vendor-check] damaged: %s not scanned: %s", sym, _failure(e))
+            d["scanned"] += 1
+            d["tonight"] += 1
+        if _mono() - saved >= DAMAGED_SAVE_S:
+            _save(st)
+            saved = _mono()
+        time.sleep(REST * (time.thread_time() - busy))
+        d["spent"] = before + _mono() - began
+    _save(st)
+
+
+def _damaged_status(d: dict) -> dict:
+    """The list in numbers, for the log line and `status`."""
+    found, done = d.get("tickers") or {}, (d.get("done") or {}).get(mode()) or {}
+    whys: dict = {}
+    for s in found:
+        if s in done:
+            whys[done[s]] = whys.get(done[s], 0) + 1
+    return {"switch": damaged_mode(), "tonight": d.get("tonight", 0), "scanned": d.get("scanned", 0),
+            "whole": d.get("pass") is None and d.get("ended") is not None, "failed": d.get("failed", 0),
+            "found": len(found), "worst": sorted(found.items(), key=lambda kv: (-kv[1], kv[0]))[:DAMAGED_WORST],
+            "done": sum(whys.values()), "why": dict(sorted(whys.items())), "left": len(_damaged_left(d))}
+
+
+def _order(st: dict, night: int, since: int, target: Optional[dict] = None, damaged: Optional[dict] = None) -> list:
     """The tickers to check tonight: BARS_VENDOR_CHECK_FIRST's, then the targeted pass's not yet done in this mode
-    (whether or not they still trade), then the longest unchecked, the charted universe before the rest."""
+    (whether or not they still trade), then the `damaged` ({ticker: bars}) likewise, the most damaged first, then the
+    longest unchecked, the charted universe before the rest."""
     from api.services import bars_live_store as bls, bars_night_fill as fill
     last, charted = st["checked"][mode()], set(bls._universe())
     ahead = {s.upper().replace(".", "-") for s in os.environ.get("BARS_VENDOR_CHECK_FIRST", "").replace(",", " ").split()}
@@ -556,10 +717,11 @@ def _order(st: dict, night: int, since: int, target: Optional[dict] = None) -> l
     none = sorted(ahead - {s.upper() for s in ours})
     if none:
         _log.warning("[vendor-check] BARS_VENDOR_CHECK_FIRST: no such ticker with bars here: %s", ", ".join(none))
-    deep = _target_left(target)
-    todo = [s for s in ours if last.get(s, 0) < night or s in deep]
-    todo += sorted(deep - set(ours))
-    return sorted(todo, key=lambda s: (s not in ahead, s not in deep, s not in charted, last.get(s, 0), s))
+    deep, hurt = _target_left(target), damaged or {}
+    todo = [s for s in ours if last.get(s, 0) < night or s in deep or s in hurt]
+    todo += sorted((deep | set(hurt)) - set(ours))
+    return sorted(todo, key=lambda s: (s not in ahead, s not in deep, 0 if s in ahead or s in deep else -hurt.get(s, 0),
+                                       s not in charted, last.get(s, 0), s))
 
 
 def _note_odd(sym: str, odd: dict, end: int) -> None:
@@ -621,8 +783,22 @@ def run(night: int, clock=None, splits=None) -> dict:
                      "log, %d from the rule's own log), %d left, over %d days", " (dry)" if dry else "", target["id"],
                      len(target["tickers"]), target["window"], target["log"], int(target.get("hook") or 0), len(deep),
                      target_days())
-    named = (splits or fill.split_names)(datetime.fromtimestamp(end - span * 86400, _ET).date())
-    work = _order(st, night, first, target) if named is not None else []
+    how, hurt = damaged_mode(), {}
+    if how != "off":
+        try:
+            _scan(st, night, end, clock)
+        except Exception as e:  # noqa: BLE001 - the check goes on whatever happened there
+            _log.warning("[vendor-check] the damaged scan failed: %s", _failure(e))
+        hurt = _damaged_left(_damaged(st)) if how == "on" else {}
+    split_since = splits or fill.split_names
+    named = split_since(datetime.fromtimestamp(end - span * 86400, _ET).date())
+    named_deep = named                                 # (an ordinary ticker is judged by the splits of its own span)
+    if named is not None and hurt and target_days() > span:
+        named_deep = split_since(datetime.fromtimestamp(end - target_days() * 86400, _ET).date())
+        if named_deep is None:
+            _log.warning("[vendor-check] damaged: no split list of %d days: they wait for the next attempt", target_days())
+            hurt = {}
+    work = _order(st, night, first, target, hurt) if named is not None else []
     if named is None:
         ended = "no split list"
     alone = left_alone()
@@ -636,14 +812,15 @@ def run(night: int, clock=None, splits=None) -> dict:
         if errors >= BREAKER:
             ended = "breaker"
             break
-        spent, why, busy = [0], None, time.thread_time()
+        spent, why, skipped, busy = [0], None, False, time.thread_time()
         try:
             if sym in alone:
                 raise Skip("left alone")
-            if sym in named or bars_fetch.to_polygon_symbol(sym).upper() in named:
+            split = named_deep if sym in hurt else named
+            if sym in split or bars_fetch.to_polygon_symbol(sym).upper() in split:
                 raise Skip("split")
             odd: dict = {}
-            found = check(sym, end, spent, odd, target_days() if sym in deep else SPAN_DAYS)
+            found = check(sym, end, spent, odd, target_days() if sym in deep or sym in hurt else SPAN_DAYS)
             errors = 0
             _note_odd(sym, odd, end)
             if found:
@@ -657,7 +834,7 @@ def run(night: int, clock=None, splits=None) -> dict:
                 _state["wrong_tickers"] += 1
                 _state["wrong_bars"] += n
         except Skip as e:
-            why = str(e)
+            why, skipped = str(e), True
         except Exception as e:  # noqa: BLE001 - not proven, or the store refused: nothing concluded, asked again
             errors += 1
             why = "failed"
@@ -667,10 +844,20 @@ def run(night: int, clock=None, splits=None) -> dict:
         if why:
             _state["skipped"][why] = _state["skipped"].get(why, 0) + 1
         if why not in ("failed", "the rest another night"):
-            st["checked"][mode()][sym] = night
+            if not (skipped and sym in hurt and sym not in deep):
+                st["checked"][mode()][sym] = night     # (else skipped over 400 days: SPAN_DAYS still has its turn)
             if sym in deep:
                 target["done"][mode()].append(sym)
                 deep.discard(sym)
+            if hurt.pop(sym, None) is not None:
+                _damaged(st)["done"][mode()][sym] = why or "checked"
+        elif why == "failed" and sym in hurt:
+            d = _damaged(st)
+            nights, at = d["fails"][mode()].get(sym, (0, None))
+            if at != night:                              # (once a night: an outage's retries are one)
+                d["fails"][mode()][sym] = [nights + 1, night]
+                if nights + 1 >= DAMAGED_FAIL_NIGHTS:
+                    d["done"][mode()][sym] = "failed"
         if _state["tickers"] % 50 == 0:
             _save(st)
         time.sleep(REST * (time.thread_time() - busy))
@@ -687,15 +874,24 @@ def run(night: int, clock=None, splits=None) -> dict:
     if target is not None:
         _log.warning("[vendor-check]%s target %s: %d of %d tickers done, %d left", " (dry)" if dry else "", target["id"],
                      len(target["done"][mode()]), len(target["tickers"]), len(deep))
+    if how != "off":
+        n = _damaged_status(_damaged(st))
+        _log.warning("[vendor-check] damaged%s: scanned %d tonight, %d in this pass (%s, %d not readable), found %d, worst "
+                     "%s, done %d %s, left %d", {"dry": " (dry)"}.get(how, ""), n["tonight"], n["scanned"],
+                     "whole" if n["whole"] else "goes on", n["failed"], n["found"],
+                     ", ".join(f"{s} {k}" for s, k in n["worst"]) or "-", n["done"], n["why"], n["left"])
     return status()
 
 
 def status() -> dict:
     out = dict(_state, mode=mode(), left_alone=sorted(left_alone()))
-    t = _load().get("target")
+    st = _load()
+    t = st.get("target")
     if target_spec() and isinstance(t, dict) and t.get("id") == target_spec():
         out["target"] = {"id": t["id"], "tickers": len(t.get("tickers") or ()),
                          "done": {m: len(v) for m, v in (t.get("done") or {}).items()}}
+    if damaged_mode() != "off" and isinstance(st.get("damaged"), dict):
+        out["damaged"] = _damaged_status(st["damaged"])
     return out
 
 

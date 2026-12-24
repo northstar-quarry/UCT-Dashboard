@@ -17,10 +17,10 @@ _DELETION_SYNC_WINDOW_HOURS = 24
 
 def _run_deletion_sync() -> int:
     """Select tweets ingested/posted within X's 24h deletion-sync window,
-    batch-check them against TwitterAPI.io, and delete whichever ids no
+    batch-check them against SocialData, and delete whichever ids no
     longer resolve. Reuses tweet_store.feed() (a query against
     tweets.created_at — no new table) rather than adding a second selection
-    function. Never raises: a TwitterAPI.io outage here must not block the
+    function. Never raises: a SocialData outage here must not block the
     age sweep or the raw_signals redaction that follow it in run_cleanup()."""
     try:
         recent = tweet_store.feed(hours=_DELETION_SYNC_WINDOW_HOURS, limit=5000)
@@ -35,7 +35,7 @@ def _run_deletion_sync() -> int:
     try:
         gone = twitterapi_io.find_deleted_tweet_ids(ids)
     except twitterapi_io.TwitterApiError as e:
-        logger.warning("[tweet_cleanup] deletion-sync: TwitterAPI.io check failed: %s", e)
+        logger.warning("[tweet_cleanup] deletion-sync: check failed: %s", e)
         return 0
 
     if not gone:
@@ -66,6 +66,10 @@ def run_cleanup() -> int:
         tweet_store.delete_shadow_older_than(days=days)
     except Exception:
         logger.exception("[tweet_cleanup] shadow log prune failed")
+    try:
+        tweet_store.delete_found_authors_older_than(days=days)
+    except Exception:
+        logger.exception("[tweet_cleanup] found-author prune failed")
 
     # PACKET-S CP5 (RG-21 §1e): redact stale vendor text out of
     # catalysts.raw_signals using the SAME TWEET_RETENTION_DAYS window, so the

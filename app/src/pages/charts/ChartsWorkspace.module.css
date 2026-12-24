@@ -747,6 +747,19 @@
 }
 
 /* Chart settings button — top-right of the header, directly above the market clock. */
+/* The main chart's mark (only on a board with two or more charts). */
+.mainChartMark {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  /* the chart's own header text colour: gold vanished on a light chart */
+  color: var(--widget-text, var(--text-muted));
+  font-size: 10px;
+  line-height: 16px;
+  cursor: default;
+}
+
 .chartSettingsBtn {
   margin-left: auto;
   display: inline-flex;
@@ -1950,6 +1963,14 @@
   .sessionToggle { flex-shrink: 0; }
 }
 
+/* A chart CARD's header (CellChartHeader: Multi Chart cells, breadth Grid cards) stays ONE line on a phone. It has a fixed
+   height and fits itself by shedding (useRowLadder), so the wrap above only pushed its right end, the session switch,
+   settings and Enlarge, onto a second line nobody could see (2026-12-22, 390px). */
+@media (max-width: 640px) {
+  .cellHead .chartHeaderTop { flex-wrap: nowrap; overflow: hidden; row-gap: 0; padding-bottom: 0; }
+  .cellHead .headerTopRight { width: auto; margin-left: auto; flex-wrap: nowrap; }
+}
+
 /* ── Ticker Hub sheet, phone: the identity row is ALWAYS two lines, at a height it declares ──
    The wrap above made the row's height depend on what it holds. In the hub (compact ChartPane:
    no session toggle, no clock, so `.headerTopRight` is empty) the row was ONE line in a regular
@@ -2689,6 +2710,10 @@
 .uctCtrlSlot { display: inline-flex; align-items: center; }
 .uctCtrlSlot:empty { display: none; }
 .uctCtrlSlot > button {
+  /* A widget that floats its gear over its own title row (Options Flow, Profile) would float it over the body from here. */
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;

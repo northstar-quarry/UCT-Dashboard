@@ -122,7 +122,7 @@ describe('and everything that is not exactly a whole number still refuses', () =
     // `vw-w4-int-div-window`, captured 2026-12-12): the length is cut, 10. Rail: runtime/__tests__/fracLength.test.js.
     expect(translatePine(script('len = input(21)\nplot(sma(close, len / 2))')).outputs[0].formula).toBe('sma(close, 10)')
     // ⛔ a function nobody captured keeps the refusal, and the sentence says 10.5 and names the fix
-    const r = refusal('len = input(21)\nplot(lowest(close, len / 2))')
+    const r = refusal('len = input(21)\nplot(hma(close, len / 2))')
     expect(r.guard).toBe('pine:window')
     expect(r.message).toContain('10.5')
     expect(r.message).toContain('round(')
@@ -387,8 +387,9 @@ describe('C9 — the BAR-OFFSET door folds exactly as the window door does', () 
     // folds in the same pass.
     expect(formula('len = input.int(14)\nps = math.max(len / 2, 2)\nplot(ta.pivothigh(high, ps, ps))'))
       .toBe('pivothigh(high, 7, 7)[7]')
-    expect(refusal('len = input.int(15)\nps = math.max(len / 2, 2)\nplot(ta.pivothigh(high, ps, ps))').guard)
-      .toBe('pine:arity')
+    // ⭐ and an inexact one is cut, 7.5 to 7 (`hist-check-44` to `-47`)
+    expect(formula('len = input.int(15)\nps = math.max(len / 2, 2)\nplot(ta.pivothigh(high, ps, ps))'))
+      .toBe('pivothigh(high, 7, 7)[7]')
   })
 
   it('⛔ a WRITTEN arithmetic index keeps its parse-time refusal (unchanged)', () => {

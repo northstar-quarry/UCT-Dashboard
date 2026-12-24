@@ -1,107 +1,95 @@
 /**
- * Week view — 7 day cards in a row. Each card shows the day's P&L,
- * count, and a compact trade list below. Click → day-detail page.
+ * Week view: Monday to Sunday, a card a day with its P&L and count. On a phone the days are rows. The whole card opens
+ * the day.
  */
 
-import { useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   cellBackground,
   dowLabels,
   fmtSignedDollar,
   fmtSignedPct,
   fmtSignedR,
+  isWeekend,
   todayET,
+  weekDays,
 } from '../../lib/calendar'
 import UIcon from '../../../../components/ui/UIcon'
+import useNarrowDays from './useNarrowDays'
 import styles from './WeekView.module.css'
 
-function isoWeekToDates(year, week) {
-  // ISO 8601 week 1 = the week containing Jan 4. Week starts Monday.
-  const jan4 = new Date(Date.UTC(year, 0, 4))
-  const jan4Dow = jan4.getUTCDay() === 0 ? 7 : jan4.getUTCDay() // Sun=7
-  const week1Mon = new Date(jan4)
-  week1Mon.setUTCDate(jan4.getUTCDate() - (jan4Dow - 1))
-  const monday = new Date(week1Mon)
-  monday.setUTCDate(week1Mon.getUTCDate() + (week - 1) * 7)
-  // Build Sunday-Saturday view (US convention) from the ISO Monday.
-  // We display Sun-Sat: shift back 1 from Monday to Sunday.
-  const sunday = new Date(monday)
-  sunday.setUTCDate(monday.getUTCDate() - 1)
-  const days = []
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(sunday)
-    d.setUTCDate(sunday.getUTCDate() + i)
-    days.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`)
-  }
-  return days
-}
+const DOWS = dowLabels().map((d) => d.charAt(0) + d.slice(1).toLowerCase())
 
 export default function WeekView({ year, week, days = [], mode = 'pct', basis = 'closed' }) {
   const navigate = useNavigate()
-  const weekDates = useMemo(() => isoWeekToDates(year, week), [year, week])
+  const here = useLocation()
+  const dates = useMemo(() => weekDays(year, week), [year, week])
   const summaryByDate = useMemo(() => {
     const m = {}
     for (const d of days) m[d.date] = d
     return m
   }, [days])
   const today = todayET()
-  const dows = dowLabels()
+  const rowRef = useRef(null)
+  const narrow = useNarrowDays(rowRef, 1)
+  // The market is shut at the weekend: those two columns are narrow, unless something was traded in one.
+  const wide = days.some((d) => d.tradeCount > 0 && isWeekend(d.date))
+  const nothing = (date) => {
+    if (basis === 'account') return '—'
+    if (date > today || isWeekend(date)) return ''
+    return date === today ? 'No trades yet' : 'No trades'
+  }
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.row}>
-        {weekDates.map((date, i) => {
-          const summary = summaryByDate[date]
-          const value =
-            mode === 'dollar' ? summary?.pnlDollar :
-            mode === 'r'      ? summary?.rSum :
-                                summary?.pnlPercent
-          const bg = cellBackground(value, mode)
-          const isToday = date === today
-          const dayNum = Number(date.slice(8, 10))
-          // Account basis: every snapshot day has a real net-liq change → show it
-          // even with no closed trades (open positions still mark to market).
-          const hasDelta = Number.isFinite(summary?.pnlDollar)
-          const showPnl =
-            summary?.tradeCount > 0 || (basis === 'account' && hasDelta)
-          return (
-            <div
-              key={date}
-              className={`${styles.dayCard} ${isToday ? styles.today : ''}`}
-              style={{ background: bg !== 'transparent' ? bg : undefined }}
+    <div className={styles.row} ref={rowRef} data-weekends={wide ? 'wide' : undefined} data-narrow={narrow ? '' : undefined}>
+      {dates.map((date, i) => {
+        const summary = summaryByDate[date]
+        const value =
+          mode === 'dollar' ? summary?.pnlDollar :
+          mode === 'r'      ? summary?.rSum :
+                              summary?.pnlPercent
+        const bg = cellBackground(value, mode)
+        // Account basis: every snapshot day has a real net-liq change, so it is shown even with no closed trades (open
+        // positions still mark to market).
+        const showPnl = summary?.tradeCount > 0 || (basis === 'account' && Number.isFinite(summary?.pnlDollar))
+        return (
+          <div
+            key={date}
+            className={`${styles.dayCard} ${date === today ? styles.today : ''}`}
+            style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
+          >
+            <button
+              type="button"
+              className={styles.headBtn}
+              onClick={() => navigate(`/journal-2-0/calendar/${date}`, { state: { from: here.pathname + here.search } })}
             >
-              <button
-                type="button"
-                className={styles.headBtn}
-                onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
-              >
-                <div className={styles.dowLabel}>{dows[i].charAt(0) + dows[i].slice(1).toLowerCase()}</div>
-                <div className={styles.dayNum}>{dayNum}</div>
-                {summary?.hasNotes && (
-                  <span className={styles.notesBadge} title="Has notes"><UIcon name="edit" size={12} /></span>
-                )}
-              </button>
-              {showPnl ? (
-                <div className={styles.summary}>
-                  <div className={styles.pnl}>{fmtSignedDollar(summary.pnlDollar)}</div>
-                  <div className={styles.subtle}>
-                    {fmtSignedPct(summary.pnlPercent)}
-                    {summary.tradeCount > 0 ? ` · ${fmtSignedR(summary.rSum)}` : ''}
-                  </div>
-                  {summary.tradeCount > 0 && (
-                    <div className={styles.count}>
-                      {summary.tradeCount} trade{summary.tradeCount === 1 ? '' : 's'} · {summary.winners}W/{summary.losers}L
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className={styles.empty}>{basis === 'account' ? '—' : 'No trades'}</div>
+              <span className={styles.dowLabel}>{DOWS[(i + 1) % 7]}</span>{' '}
+              <span className={styles.dayNum}>{Number(date.slice(8, 10))}</span>
+              {summary?.hasNotes && (
+                <span className={styles.notesBadge} title="Has notes"><UIcon name="edit" size={12} gold={false} /></span>
               )}
-            </div>
-          )
-        })}
-      </div>
+            </button>
+            {showPnl ? (
+              <div className={styles.summary}>
+                <div className={styles.pnl} data-private>{fmtSignedDollar(summary.pnlDollar, narrow ? 0 : 2)}</div>
+                <div className={styles.subtle}>
+                  <span>{fmtSignedPct(summary.pnlPercent)}</span>
+                  {summary.tradeCount > 0 && <span>{fmtSignedR(summary.rSum)}</span>}
+                </div>
+                {summary.tradeCount > 0 && (
+                  <div className={styles.count}>
+                    <span>{summary.tradeCount} trade{summary.tradeCount === 1 ? '' : 's'}</span>
+                    <span>{summary.winners}W/{summary.losers}L</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className={styles.empty}>{nothing(date)}</div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

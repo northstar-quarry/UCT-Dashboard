@@ -63,3 +63,11 @@ def test_the_result_format_keeps_the_trade_models_trigger_and_neither_holds_a_lo
     # every ask the stop steer answers is still a trade ask (the steer is never told without bar.trade itself)
     for ask in ("trailing stop", "stop loss", "stops for my trades", "a strategy with a stop", "backtest stops"):
         assert "trade.enter" in js.gated_tools(ask), ask
+
+
+def test_a_net_and_gross_ask_is_told_both_come_from_one_book():
+    """(set x X034) the writer kept a second book by hand for the gross column, and the two columns did not agree."""
+    text = js.gated_tools_text("Backtest a 20 day high breakout that sells on a 10 day low. Charge 0.1% commission per side "
+                               "and 0.2% slippage on every fill and show net and gross results next to each other")[0]
+    assert "stats().gross holds the same keys" in text and "grossPct beside pct" in text
+    assert "never from a second book kept by hand" in text

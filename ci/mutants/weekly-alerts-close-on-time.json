@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A weekly or monthly bar closes with its last session, decided by the period its date is in: a holiday Friday ends the week on Thursday, a symbol that trades every day ends it on Sunday.",
+ "mutants": [
+  {
+   "id": "WC-1",
+   "mutant": "a week closes seven days after its date again",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "        first = day - _dt.timedelta(days=day.weekday())\n        end = first + _dt.timedelta(days=6)\n",
+   "to": "        first = day\n        return day + _dt.timedelta(days=6)\n",
+   "rail": "python -m pytest -q tests/test_alert_closed_bar.py",
+   "expectRed": "test_a_weekly_bar_closes_with_the_weeks_last_session"
+  },
+  {
+   "id": "WC-2",
+   "mutant": "a holiday Friday still counts as the week's last session",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "    while last >= first and not session_calendar.is_trading_day(last):",
+   "to": "    while last >= first and last.weekday() > 4:",
+   "rail": "python -m pytest -q tests/test_alert_closed_bar.py",
+   "expectRed": "test_a_HOLIDAY_FRIDAY_ends"
+  },
+  {
+   "id": "WC-3",
+   "mutant": "a month waits for the next month's 1st",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "    last = end\n    while last >= first",
+   "to": "    if code == \"M\":\n        return end\n    last = end\n    while last >= first",
+   "rail": "python -m pytest -q tests/test_alert_closed_bar.py",
+   "expectRed": "test_a_monthly_bar_closes_with"
+  },
+  {
+   "id": "WC-4",
+   "mutant": "a symbol that trades every day is judged on Saturday",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "    if not date_bar_keys.calendar_applies(sym):\n        return end\n",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_alert_closed_bar.py",
+   "expectRed": "test_a_symbol_that_trades_every_day"
+  },
+  {
+   "id": "WC-5",
+   "mutant": "the search for the newest closed bar forgets the symbol",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "close_at = bar_close_epoch(bars[i].get(\"t\"), tf, sym)",
+   "to": "close_at = bar_close_epoch(bars[i].get(\"t\"), tf)",
+   "rail": "python -m pytest -q tests/test_alert_closed_bar.py",
+   "expectRed": "test_a_symbol_that_trades_every_day"
+  },
+  {
+   "id": "WC-6",
+   "mutant": "a week is judged on its Friday, while it still trades",
+   "file": "api/services/indicator_alert_evaluator.py",
+   "from": "    return _et_midnight_epoch(_period_last_day(day, code, sym) + _dt.timedelta(days=1))",
+   "to": "    return _et_midnight_epoch(_period_last_day(day, code, sym))",
+   "rail": "python -m pytest -q tests/test_alert_catch_up.py",
+   "expectRed": "test_a_weekly_alert_fires_once"
+  }
+ ]
+}

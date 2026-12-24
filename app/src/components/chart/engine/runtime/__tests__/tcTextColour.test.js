@@ -229,8 +229,8 @@ describe('⭐ `str.tostring(x, format.mintick)` at the binding\'s tick, and a li
     expect(tickNumberText(-0.125, '0.01')).toBeNull()
     expect(tickNumberWhy(-0.125, '0.01')).toBe('format:tick-tie-uncaptured')
   })
-  it('⛔ CONTROL: a `%` pattern is not one this lane prints (`runtime:call-text-state`)', () => {
-    const r = refusalOf(SRC.replace('"#.# X"', '"#.#%"'), { symbol: RDDT })
+  it('⛔ CONTROL: a pattern with a quote is not one this lane prints (`runtime:call-text-state`; `%` is, from engine 135)', () => {
+    const r = refusalOf(SRC.replace('"#.# X"', '"#.#\'x\'"'), { symbol: RDDT })
     expect(r.guard).toBe('runtime:call-text-state')
   })
 })

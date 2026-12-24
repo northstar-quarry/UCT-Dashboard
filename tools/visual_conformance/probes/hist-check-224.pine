@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 224", overlay = false)
+a = array.from(1.0, 2.0, 3.0, 4.0)
+s = a.slice(1, 4)
+x = a.pop()
+float r = 0
+for v in s
+    r := r * 10 + v
+plot(r, "a1")
+plot(s.get(1), "a2")
+plot(s.sum(), "a3")
+s.push(8)
+plot(a.size() * 10 + s.size(), "a4")
+plot(a.last(), "a5")

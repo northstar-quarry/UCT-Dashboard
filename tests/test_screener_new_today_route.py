@@ -71,7 +71,7 @@ def test_the_nightly_job_records_membership_only_after_a_complete_build(monkeypa
     monkeypatch.setenv("SCREENER_NEW_TODAY_ENABLED", "1")
     monkeypatch.setattr(main, "start_screener_snapshot_warm", lambda: None)
     monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: True)
-    monkeypatch.setattr(distribution, "distributions", lambda: None)
+    monkeypatch.setattr(distribution, "distributions", lambda fresh=False: None)
     monkeypatch.setattr(volume_curve, "nightly_job", lambda: {})
     monkeypatch.setattr(M, "record_all", lambda: calls.append(1) or {})
     jobs = {}

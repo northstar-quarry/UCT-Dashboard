@@ -196,7 +196,7 @@ describe('TradeDetailPage', () => {
   it('renders the outcome header from the fixture trade', async () => {
     renderPage()
     expect(screen.getByRole('heading', { name: 'NVDA' })).toBeInTheDocument()
-    expect(screen.getByText('LONG')).toBeInTheDocument()
+    expect(screen.getByText('Long')).toBeInTheDocument()
     expect(screen.getByText('Win')).toBeInTheDocument()
     expect(screen.getByText('+$588.00')).toBeInTheDocument()   // pnlDollarNet, not gross
     expect(screen.getByText('+12.00%')).toBeInTheDocument()    // fraction convention
@@ -326,7 +326,7 @@ describe('TradeDetailPage — Research trigger (Full Research / Ask AI / Compare
     // The pre-existing CTA elements are untouched (ShareToFloor renders null
     // under this file's SWR stub — /api/community/status resolves to null —
     // same as every other test in this file, so it's not asserted here).
-    expect(screen.getByRole('button', { name: '▶ Replay' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /save to notebook/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /save image/i })).toBeInTheDocument()
   })

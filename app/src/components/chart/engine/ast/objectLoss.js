@@ -33,7 +33,6 @@
 // four slightly different `if`s.
 
 import { ENUM_NA_SENTENCE } from '../enumNaRule.js'
-import { MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells.js'
 import { COUNT_AT_CAP_GUARD, COUNT_AT_CAP_PREFIX } from '../objectPool.js'
 import { formingReasonOf } from '../formingReason.js'
 
@@ -745,7 +744,6 @@ export function runtimeWithheldWhy(withheld) {
   const byCause = new Map()
   for (const fam of Object.keys(withheld).sort()) {
     const why = withheld[fam]
-    if (why === MERGED_HEAD_REWRITE_SENTENCE) { out[fam] = why; continue }
     const cause = runtimeWithheldCause(why, fam)
     if (!byCause.has(cause)) byCause.set(cause, [])
     byCause.get(cause).push(fam)
@@ -757,10 +755,8 @@ export function runtimeWithheldWhy(withheld) {
   return Object.keys(out).length ? out : null
 }
 
-/** The guard a runtime store reason is said under (`NOT_SHOWN`); the merged-head
- *  rewrite keeps the host's own guard. */
+/** The guard a runtime store reason is said under (`NOT_SHOWN`). */
 export function runtimeWithheldCause(why, fam = null) {
-  if (why === MERGED_HEAD_REWRITE_SENTENCE) return 'table:merged-head-rewrite'
   if (why === ENUM_NA_SENTENCE) return NOT_SHOWN.ENUM_NA
   if (typeof why === 'string' && why.startsWith(COUNT_AT_CAP_PREFIX)) return NOT_SHOWN.COUNT_AT_CAP
   // ⭐ C22 merge — the store withholds a box only for a map / matrix / UDT holder
@@ -840,12 +836,14 @@ const RUN_HALF_WHY = Object.freeze({
   'runtime:member-inputs': "a setting has been changed from the script's default, and the complete drawings "
     + "are only worked out at the script's own settings",
   'runtime:runtime.error': 'the script stops itself with its own error message on this chart',
-  'runtime:history-start': "this chart's bars don't start at the symbol's first trading day, and where the "
+  // ⛔ (2026-12-22) never "the bars don't start at the symbol's first trading day": they may (the date we hold can be late,
+  // or missing). What is true on every chart these are said on is that nothing here proves they do.
+  'runtime:history-start': "this chart isn't known to start where TradingView's history of this symbol starts, and where the "
     + 'drawings land depends on where the chart begins',
   // ⭐⭐ (2026-11-20) the chart DOES start at the listing, on a timeframe not served from it yet (W / M)
   'runtime:listing-unverified': "this chart starts at the symbol's first trading period, and drawings worked out from "
     + 'the listing have only been checked against TradingView on daily charts so far',
-  'runtime:warmup-never-converges': "this chart's bars don't start at the symbol's first trading day, and what "
+  'runtime:warmup-never-converges': "this chart isn't known to start where TradingView's history of this symbol starts, and what "
     + 'the script shows depends on where the chart begins',
   'run-half:column-rail': 'running it bar by bar gives one of its plots a different value from the one drawn '
     + 'here, so its drawings are not taken from that run',
@@ -856,8 +854,8 @@ const RUN_HALF_WHY = Object.freeze({
     + 'differently, so its drawings are not taken from that run',
   'run-half:host-object-withheld': "running it bar by bar doesn't make one of the drawings this chart already "
     + 'shows, so its drawings are not taken from that run',
-  'run-half:no-comparable-objects': "none of the drawings this chart makes can be checked against running it "
-    + "bar by bar, and that run hasn't been checked against TradingView for this script",
+  'run-half:no-comparable-objects': "running it bar by bar makes no drawing on these bars either, so there is "
+    + 'nothing to show',
   'run-half:program-unbound': "the indicator's plots and drawings have changed since it was set up to run bar "
     + 'by bar',
   'run-half:program-unstamped': 'it was set up to run bar by bar by an older version of the app, which did '

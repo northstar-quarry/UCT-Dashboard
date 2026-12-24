@@ -39,20 +39,41 @@ SPOKEN_STREAMS = ("zoom_live", "workshop", "interview", "education")
 _HEADER_UNSAFE = re.compile(r"[=\r\n]+")
 
 
-def corpus_documents(conn: sqlite3.Connection, *, include_spoken: bool = False, since: Optional[str] = None,
-                     author: str = OWNER_AUTHOR) -> list[dict]:
+#: "No newer version replaces it". ⛔ NOT IN, never a correlated NOT EXISTS: supersedes_source_id has no index, so the
+#: correlated form read all of wisdom_sources once per document. With 241,000 sources the nightly count took 1 h 42 min
+#: (2026-12-04), and a site update ended it on every other night of December. This form reads the table once (1 s).
+CURRENT_VERSION_SQL = ("src.source_id NOT IN "
+                       "(SELECT supersedes_source_id FROM wisdom_sources WHERE supersedes_source_id IS NOT NULL)")
+#: What `str.strip()` strips, for SQL's TRIM: a segment of these only adds no line to a document.
+_BLANK = "".join(ch for ch in map(chr, range(0x3001)) if ch.isspace())
+
+
+def _scope(include_spoken: bool, since: Optional[str], author: str) -> tuple[str, list]:
+    """The FROM and WHERE both readers below share: which segments are in the corpus."""
     streams = WRITTEN_STREAMS + (SPOKEN_STREAMS if include_spoken else ())
-    sql = (
-        "SELECT src.source_id, src.stream, src.title, "
-        "COALESCE(src.published_at_et, src.recording_started_at_et) AS at, s.ordinal, s.text "
-        "FROM wisdom_segments s JOIN wisdom_sources src ON src.source_id = s.source_id "
-        f"WHERE s.author_id = ? AND src.stream IN ({','.join('?' * len(streams))}) "
-        "AND NOT EXISTS (SELECT 1 FROM wisdom_sources newer WHERE newer.supersedes_source_id = src.source_id)")
+    sql = ("FROM wisdom_segments s JOIN wisdom_sources src ON src.source_id = s.source_id "
+           f"WHERE s.author_id = ? AND src.stream IN ({','.join('?' * len(streams))}) AND {CURRENT_VERSION_SQL}")
     params: list = [author, *streams]
     if since:
         sql += " AND COALESCE(src.published_at_et, src.recording_started_at_et) >= ?"
         params.append(since)
-    sql += " ORDER BY at ASC, src.source_id ASC, s.ordinal ASC"
+    return sql, params
+
+
+def count_documents(conn: sqlite3.Connection, *, include_spoken: bool = False, since: Optional[str] = None,
+                    author: str = OWNER_AUTHOR) -> int:
+    """``len(corpus_documents(...))`` without reading the text of every document into memory."""
+    scope, params = _scope(include_spoken, since, author)
+    return conn.execute(f"SELECT COUNT(DISTINCT src.source_id) {scope} AND TRIM(s.text, ?) <> ''",
+                        [*params, _BLANK]).fetchone()[0]
+
+
+def corpus_documents(conn: sqlite3.Connection, *, include_spoken: bool = False, since: Optional[str] = None,
+                     author: str = OWNER_AUTHOR) -> list[dict]:
+    scope, params = _scope(include_spoken, since, author)
+    sql = ("SELECT src.source_id, src.stream, src.title, "
+           f"COALESCE(src.published_at_et, src.recording_started_at_et) AS at, s.ordinal, s.text {scope} "
+           "ORDER BY at ASC, src.source_id ASC, s.ordinal ASC")
     docs: dict = {}
     for source_id, stream, title, at, _ordinal, text in conn.execute(sql, params):
         date = (at or "")[:10]

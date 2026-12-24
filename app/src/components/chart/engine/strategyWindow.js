@@ -29,6 +29,7 @@
 
 import { strategyBrokerEnabled } from './strategyBrokerGate'
 import { STRATEGY_WINDOW_HISTORY } from './runtime/strategyRecord.js'
+import { armGapReadTimeout } from '../../../lib/gapReadTimeout'
 
 export const STRATEGY_WINDOW_URL = '/api/pine/history-window'
 /** How long a failed ask answers "no window" without asking again. */
@@ -106,7 +107,9 @@ export function loadStrategyHistoryWindow(fetchImpl, now = Date.now) {
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     let timer = null
     const timedOut = new Promise((resolve) => {
-      timer = setTimeout(() => { if (ctl) ctl.abort(); resolve(null) }, REQUEST_TIMEOUT_MS)
+      // (2026-12-23) a read still out at REQUEST_TIMEOUT_MS while a deploy gap is in progress waits for the front
+      // door's held answer (lib/gapReadTimeout.js); with no gap it gives up at REQUEST_TIMEOUT_MS, as before
+      timer = armGapReadTimeout(() => { if (ctl) ctl.abort(); resolve(null) }, REQUEST_TIMEOUT_MS)
     })
     const asked = Promise.resolve()
       .then(() => (f ? f(STRATEGY_WINDOW_URL, { credentials: 'include', ...(ctl ? { signal: ctl.signal } : {}) }) : null))
@@ -117,7 +120,7 @@ export function loadStrategyHistoryWindow(fetchImpl, now = Date.now) {
       }, () => null)
     _inflight = Promise.race([asked, timedOut])
       .then((got) => {
-        clearTimeout(timer)
+        if (timer) timer()
         _inflight = null
         if (got) { _window = got.w; _depth = got.depth; _failedAt = null } else _failedAt = now()
         return _window

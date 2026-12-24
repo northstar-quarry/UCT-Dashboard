@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The bar states of a closed daily, weekly or monthly bar before its evening confirmation (hist-check-249 and barstate-evening-2026-12-23): the server's window, the clock's rule, the memo keys that must name the fact, and the reads that must not inherit it. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "EV-1",
+   "mutant": "the fact is sent all night, with no end",
+   "file": "api/routers/bars.py",
+   "from": "            if (at is not None and now < at\n",
+   "to": "            if (at is not None\n",
+   "rail": "python3 -m pytest -q tests/test_bars_evening_confirmation.py",
+   "expectRed": "test_the_field_is_sent_from_the_close_to_the_evening_confirmation"
+  },
+  {
+   "id": "EV-2",
+   "mutant": "the fact is sent on a bar still forming",
+   "file": "api/routers/bars.py",
+   "from": "    if state is False and tf in (\"D\", \"W\", \"M\"):",
+   "to": "    if state is not None and tf in (\"D\", \"W\", \"M\"):",
+   "rail": "python3 -m pytest -q tests/test_bars_evening_confirmation.py",
+   "expectRed": "test_the_field_is_sent_from_the_close_to_the_evening_confirmation"
+  },
+  {
+   "id": "EV-3",
+   "mutant": "a breadth symbol sends it",
+   "file": "api/routers/bars.py",
+   "from": "                    and not (_is_breadth_symbol(name) or _is_market_indicator(name))):",
+   "to": "                    ):",
+   "rail": "python3 -m pytest -q tests/test_bars_evening_confirmation.py",
+   "expectRed": "test_breadth_symbols_and_market_indicators_never_send_it"
+  },
+  {
+   "id": "EV-4",
+   "mutant": "the newest bar reads confirmed in the evening",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "rt || (unconfirmed && i === lastI) ? 0 : 1",
+   "to": "rt ? 0 : 1",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "evening: the newest bar is not confirmed"
+  },
+  {
+   "id": "EV-5",
+   "mutant": "the last confirmed history bar stays on the newest bar",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "const lch = forming || unconfirmed ? lastI - 1 : lastI",
+   "to": "const lch = forming ? lastI - 1 : lastI",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "evening: the newest bar is not confirmed"
+  },
+  {
+   "id": "EV-6",
+   "mutant": "the runtime lane's run key forgets the fact",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "|${tf}|${forming}${newestBarUnconfirmedFrom(ctx) ? 'u' : ''}|${symbolKey(symbolOf(ctx))}",
+   "to": "|${tf}|${forming}|${symbolKey(symbolOf(ctx))}",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the runtime lane's run (runKey)"
+  },
+  {
+   "id": "EV-7",
+   "mutant": "the host worker's value key forgets the fact",
+   "file": "app/src/components/chart/engine/hostLaneAsync.js",
+   "from": "c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.hist",
+   "to": "c.newestBarIsForming ?? null, c.hist",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the host worker's values and drawings"
+  },
+  {
+   "id": "EV-8",
+   "mutant": "the clock memo forgets the fact",
+   "file": "app/src/components/chart/engine/clockMemo.js",
+   "from": "${unconfirmed ? '|unconfirmed' : ''}",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the clock memo"
+  },
+  {
+   "id": "EV-9",
+   "mutant": "the binder's compute key forgets the fact",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "formingNow ? '1' : '0'}${unconfirmedNow ? 'u' : ''}`",
+   "to": "formingNow ? '1' : '0'}`",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the binder: the same bars array"
+  },
+  {
+   "id": "EV-10",
+   "mutant": "a read of another symbol inherits the fact",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, withheldBarsSink",
+   "to": "              historyFromListing: undefined, withheldBarsSink",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "a read of another symbol keeps its answer"
+  }
+ ]
+}

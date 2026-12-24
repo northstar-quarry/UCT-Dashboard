@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import BrokerConnectionsCard from './BrokerConnectionsCard'
 
+let mockIsPaid = true
 vi.mock('../../../context/AuthContext', () => ({
-  useAuth: () => ({ isPaid: true, startCheckout: vi.fn() }),
+  useAuth: () => ({ isPaid: mockIsPaid, startCheckout: vi.fn() }),
 }))
 vi.mock('../hooks/useBrokerWarming', () => ({
   default: () => ({ warming: false, broker: null }),
@@ -176,5 +177,69 @@ describe('BrokerConnectionsCard — connection removed at the broker (2026-07-28
 
     expect(await screen.findByRole('button', { name: /reconnect/i })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+})
+
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b)): in the phone apps a locked feature is not drawn at all; the
+// website keeps its "premium feature" card.
+describe('BrokerConnectionsCard without access', () => {
+  afterEach(() => { mockIsPaid = true; delete window.uctNative })
+
+  it('the phone apps: no card, no "premium feature", no upgrade', async () => {
+    mockIsPaid = false
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, connected: false } }]])
+    window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    const { container } = render(<BrokerConnectionsCard />)
+    await waitFor(() => expect(container.textContent).not.toMatch(/Loading/))
+    expect(container.textContent).toBe('')
+  })
+
+  it('the website: the premium card', async () => {
+    mockIsPaid = false
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, connected: false } }]])
+    render(<BrokerConnectionsCard />)
+    expect(await screen.findByText(/premium feature/i)).toBeInTheDocument()
+  })
+})
+
+describe('BrokerConnectionsCard — Disconnect asks in the page, never window.confirm (2026-12-23)', () => {
+  const ACCT = { ...STATUS, accounts: [{ id: 'a1', name: 'Main', brokerage: 'Schwab', lastSyncAt: null }] }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  async function openDialog() {
+    const { fireEvent } = await import('@testing-library/react')
+    mockFetch([['/api/j2/broker/status', { body: ACCT }]])
+    const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect all brokerages?' })
+    return { fireEvent, dialog, nativeConfirm }
+  }
+  const deletes = () => global.fetch.mock.calls.filter((c) => c[1]?.method === 'DELETE')
+
+  it('opens ConfirmModal; Cancel sends nothing', async () => {
+    const { fireEvent, dialog, nativeConfirm } = await openDialog()
+    expect(nativeConfirm).not.toHaveBeenCalled()
+    expect(deletes()).toHaveLength(0)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(deletes()).toHaveLength(0)
+  })
+
+  it('Disconnect keeps imported trades by default; the unticked box opts into the purge', async () => {
+    const { fireEvent, dialog } = await openDialog()
+    const box = within(dialog).getByRole('checkbox')
+    expect(box.checked).toBe(false)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(deletes()).toHaveLength(1))
+    expect(JSON.parse(deletes()[0][1].body)).toEqual({ purgeTrades: false })
+  })
+
+  it('ticking "also delete" sends purgeTrades: true', async () => {
+    const { fireEvent, dialog } = await openDialog()
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect and delete' }))
+    await waitFor(() => expect(deletes()).toHaveLength(1))
+    expect(JSON.parse(deletes()[0][1].body)).toEqual({ purgeTrades: true })
   })
 })

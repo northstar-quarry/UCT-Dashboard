@@ -90,9 +90,14 @@ def test_bump_db_epoch_propagates_across_threads(tmp_path, monkeypatch):
     bars_sqlite = _reload_bars_sqlite()
     db_path = os.path.join(str(tmp_path), "bars.db")
     _make_db(db_path, [(1, "v1")])
+    # The production store is already in WAL mode. Two connections turning a NEW file to WAL at the same moment can
+    # refuse each other ("database is locked", no wait), which killed one worker here and hung the other two.
+    c0 = sqlite3.connect(db_path)
+    c0.execute("PRAGMA journal_mode=WAL")
+    c0.close()
 
     results: dict[str, str] = {}
-    barrier = threading.Barrier(3)  # main + 2 worker threads
+    barrier = threading.Barrier(3, timeout=30)  # main + 2 worker threads; a dead worker fails the test, never hangs it
 
     def worker(name: str):
         # Open a connection in this thread and read once
@@ -103,14 +108,17 @@ def test_bump_db_epoch_propagates_across_threads(tmp_path, monkeypatch):
         c2 = bars_sqlite._conn()
         results[f"{name}_after"] = c2.execute("SELECT v FROM t WHERE k=1").fetchone()[0]
 
-    t1 = threading.Thread(target=worker, args=("t1",))
-    t2 = threading.Thread(target=worker, args=("t2",))
+    t1 = threading.Thread(target=worker, args=("t1",), daemon=True)
+    t2 = threading.Thread(target=worker, args=("t2",), daemon=True)
     t1.start()
     t2.start()
 
     barrier.wait()  # workers have read; safe to swap
     new_path = os.path.join(str(tmp_path), "bars.db.new")
     _make_db(new_path, [(1, "v2")])
+    c0 = sqlite3.connect(new_path)
+    c0.execute("PRAGMA journal_mode=WAL")
+    c0.close()
     os.replace(new_path, db_path)
     bars_sqlite.bump_db_epoch()
     barrier.wait()  # tell workers to read again

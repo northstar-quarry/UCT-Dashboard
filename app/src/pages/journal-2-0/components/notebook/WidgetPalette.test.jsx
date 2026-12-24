@@ -29,7 +29,7 @@ const makeEditor = () => {
   }
   const editor = {
     chain: () => chain,
-    storage: { uctJournalWidgets: { chartSettings: { background: '#abc123' } } },
+    storage: {},
   }
   return { editor, calls }
 }
@@ -44,7 +44,7 @@ describe('WidgetPalette', () => {
     expect(within(panel).getByText('Before / after')).toBeInTheDocument()
   })
 
-  it('chart flow: ticker → timeframe pill → insert lands the exact /chart payload, settings frozen', () => {
+  it('chart flow: ticker → timeframe pill → insert lands the exact /chart payload, no settings stored', () => {
     const { editor, calls } = makeEditor()
     render(<WidgetPalette editor={editor} />)
     fireEvent.click(screen.getByText('Chart'))
@@ -55,7 +55,7 @@ describe('WidgetPalette', () => {
     expect(calls.content).toHaveLength(1)
     expect(calls.content[0].type).toBe('widgetEmbed')
     expect(calls.content[0].attrs.params).toMatchObject({ symbol: 'AMD', tf: '15' })
-    expect(calls.content[0].attrs.params.settings).toEqual({ background: '#abc123' })
+    expect(calls.content[0].attrs.params.settings).toBeUndefined()
   })
 
   it('insert stays disabled until the ticker parses (same strictness as the slash grammar)', () => {

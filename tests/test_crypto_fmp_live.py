@@ -55,13 +55,19 @@ def row(sym, price, ts, **more):
     return {"symbol": sym, "price": price, "timestamp": ts, **more}
 
 
+#: which of the calls below asked for the short rows
+calls_short = []
+
+
 def quotes(monkeypatch, clock, answer, step_s=2.0):
     """FMP's named-pairs quote. `answer(pairs) -> rows` (or raises). Every call advances the clock `step_s` (a real
     tick), so the worker's minimum gap never sleeps. `calls`: the pairs of each call."""
     calls = []
+    calls_short.clear()
 
     def fake(pairs, *, short=False, timeout=None):
         calls.append(list(pairs))
+        calls_short.append(short)
         clock.now += step_s
         return SimpleNamespace(value=answer(list(pairs)))
     monkeypatch.setattr(fc, "get_crypto_quotes", fake)
@@ -139,23 +145,37 @@ def test_one_call_prices_every_viewed_pair_and_names_no_other(monkeypatch, clock
     assert st["polls"] == 1 and st["last_pairs"] == 2 and st["healthy"] is True and st["failures"] == 0
 
 
-def test_list_rows_ride_every_third_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
+def test_list_rows_ride_every_sixth_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
     fl.watch("BTCUSD")
     fl.watch_list(["ETHUSD", "SOLUSD", "BTCUSD"])
+    fl._run(max_ticks=7)
+    every = ["BTCUSD", "ETHUSD", "SOLUSD"]
+    assert [sorted(c) for c in calls] == [every] + [["BTCUSD"]] * 5 + [every]
+    assert calls_short == [False] + [True] * 5 + [False]      # the full rows with the list, the short ones between
+    assert fl.LIST_EVERY == 6 and fl.FULL_EVERY == 6 and fl.TICK_S == 1.0
+
+
+def test_a_chart_opened_between_two_full_reads_gets_the_full_rows_at_once(monkeypatch, clock, fmp):
+    listed(fmp)
+
+    def answer(pairs):
+        if len(calls_short) == 2:
+            fl.watch("ETHUSD")                             # opened while the second read is out
+        return live_rows(clock)(pairs)
+    quotes(monkeypatch, clock, answer)
+    fl.watch("BTCUSD")
     fl._run(max_ticks=4)
-    assert [sorted(c) for c in calls] == [["BTCUSD", "ETHUSD", "SOLUSD"], ["BTCUSD"], ["BTCUSD"],
-                                          ["BTCUSD", "ETHUSD", "SOLUSD"]]
-    assert fl.LIST_EVERY == 3
+    assert calls_short == [False, True, False, True]
 
 
 def test_a_list_alone_is_read_only_on_its_own_ticks(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
     assert fl.watch_list(["ETHUSD"]) is True and fl._spawned == ["crypto-fmp-live"]
-    fl._run(max_ticks=4)
-    assert calls == [["ETHUSD"], ["ETHUSD"]]              # ticks 1 and 4: nothing is asked on 2 and 3
+    fl._run(max_ticks=7)
+    assert calls == [["ETHUSD"], ["ETHUSD"]]              # ticks 1 and 7: nothing is asked between
 
 
 def test_a_pair_nobody_asks_about_is_dropped_and_the_worker_ends(monkeypatch, clock, fmp):
@@ -265,12 +285,12 @@ def test_each_read_is_counted_by_its_rows(monkeypatch, clock, fmp):
     fl.watch("BTCUSD")
     fl.watch("ETHUSD")
     fl._run(max_ticks=3)
-    assert fl.day_bytes() == 3 * (fl.CALL_BYTES + 2 * fl.ROW_BYTES)
+    assert fl.day_bytes() == 3 * fl.CALL_BYTES + 2 * fl.ROW_BYTES + 4 * fl.SHORT_ROW_BYTES      # one full, two short
     assert fl.status()["day_bytes"] == fl.day_bytes() and fl.status()["day_bytes_budget"] == fl.DAY_BYTES
 
 
-def test_the_tick_stays_at_two_seconds_while_the_day_has_room(clock):
-    assert fl.TICK_S == 2.0
+def test_the_tick_stays_at_one_second_while_the_day_has_room(clock):
+    assert fl.TICK_S == 1.0
     assert fl.interval_s(5, 100, clock.now) == fl.TICK_S
     # the documented capacity: about 36 chart pairs around the clock at the full cadence
     midnight = (int(clock.now) // DAY) * DAY
@@ -284,7 +304,7 @@ def test_the_tick_slows_so_the_day_ends_inside_its_budget(clock):
     fl.charge(fl.DAY_BYTES - 50 * 1024 * 1024, noon)       # 50 MB left with half the day to go
     wait = fl.interval_s(10, 0, noon)
     assert fl.TICK_S < wait < fl.MAX_TICK_S
-    per_tick = fl.CALL_BYTES + 10 * fl.ROW_BYTES
+    per_tick = fl.CALL_BYTES + 10 * (fl.ROW_BYTES + (fl.FULL_EVERY - 1) * fl.SHORT_ROW_BYTES) / fl.FULL_EVERY
     assert (DAY // 2) / wait * per_tick <= 50 * 1024 * 1024 * 1.001      # at this pace the rest of the day fits
     fl.charge(60 * 1024 * 1024, noon)                      # spent
     assert fl.interval_s(10, 0, noon) == fl.MAX_TICK_S
@@ -406,7 +426,7 @@ def test_the_forming_bar_follows_fmps_own_quote_and_credits_fmp(fmp, inline, clo
     assert prev["t"] == cur - STEP and prev["c"] == ref + 0.5
     assert last == {"t": cur, "o": ref + 0.5, "h": ref + 3.0, "l": ref - 1.0, "c": ref + 0.25, "v": 0.0}
     assert body["live_price"] == ref + 0.25 and body["live_as_of"] == cur + 35
-    assert body["live_poll_ms"] == cl.LIVE_POLL_MS == 2000
+    assert body["live_poll_ms"] == cl.LIVE_POLL_MS == 1000
     assert body["live_source"] == "FMP" and "live_attribution" not in body       # no CoinGecko credit is owed
     assert "price_check" not in body                       # FMP's price is not checked against FMP's price
 

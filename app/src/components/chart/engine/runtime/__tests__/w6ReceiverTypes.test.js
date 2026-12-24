@@ -191,17 +191,20 @@ describe('⭐ 4. a record\'s own `copy` (shallow)', () => {
 
 describe('⛔ 5. what still refuses, by name', () => {
   it('an overloaded name on a receiver whose type does not settle the choice', () => {
-    const r = refusal(`${TWO_CLR}var f = array.new<float>()\nplot(f.clr())\n`)
+    const r = refusal(`${TWO_CLR}g(x) => x.clr()\nplot(g(array.new<float>()))\n`)
     expect(r.guard).toBe('runtime:udt-method')
-    expect(r.message).toMatch(/does not settle/)
+    // (engine 135) a list held untyped is what it was made of: neither declaration takes numbers, so no such method is found
+    expect(refusal(`${TWO_CLR}var f = array.new<float>()\nplot(f.clr())\n`).guard).toBe('runtime:call-undeclared-builtin-state')
   })
   it('an overloaded name on a receiver this lane cannot type at all', () => {
     const r = refusal(`${DOT_CND}g(x) => x.mk()\nplot(g(Dot.new()))\n`)
     expect(r.guard).toBe('runtime:udt-method')
     expect(r.message).toMatch(/cannot tell here/)
   })
-  it('two overloads this lane cannot tell apart (`int` and `float` are one number type)', () => {
-    const r = refusal('method m(int x) =>\n    x * 0 + 1\nmethod m(float x) =>\n    x * 0 + 2\nplot(close.m())\n')
+  // ⚰️ refused until engine 135 (`hist-check-36` o1 - o3): how the number is written tells `int` from `float`
+  it('an `int` and a `float` overload: a price is a float; two `int` ones stay refused', () => {
+    expect(run('method m(int x) =>\n    x * 0 + 1\nmethod m(float x) =>\n    x * 0 + 2\nplot(close.m())\n')[0].every((x) => x === 2)).toBe(true)
+    const r = refusal('method m(int x) =>\n    x * 0 + 1\nmethod m(int x) =>\n    x * 0 + 2\nplot(bar_index.m())\n')
     expect(r.guard).toBe('runtime:udt-method')
     expect(r.message).toMatch(/cannot tell apart/)
   })
@@ -236,36 +239,31 @@ describe('⛔ 5. what still refuses, by name', () => {
     expect(r.message).toMatch(/same receiver type/)
   })
   it('a member off an expression whose type is not known keeps the shared resolver\'s refusal', () => {
-    const r = refusal('type Z\n    float s = 0\ng(a) => a.get(0).s\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(g(zs))\n')
+    // (engine 144: a parameter written without a type is known from the call, `smallGapsReadings.test.js`; a field it has not is refused)
+    const r = refusal('type Z\n    float s = 0\ng(a) => a.get(0).q\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(g(zs))\n')
     expect(r.guard).toBe('pine:member')
   })
 })
 
-describe('⛔⛔ 5b. (r2) a collection member off a CALL\'s result keeps the shared refusal, as the host does', () => {
-  // `postfixMember.test.js` C rails one shape (`array.new_float(1, 5.0).size()`); these hold the
-  // agreement per receiver kind: a built-in call, a member call, a user function's result. The
-  // spec serves a collection member on a FIELD or a typed name only (W6-BREAKDOWN section 4 T9 item 3).
+describe('⭐ 5b. (engine 132) a collection member off a CALL\'s result runs here, and the host lane refuses it by name', () => {
+  // ⚰️ Both lanes refused it: this one knew the type and did not use it. One shape per receiver kind.
   const SH = [
-    ['a built-in constructor\'s result', 'plot(close + array.new_float(1, 5.0).size())\n', 3],
-    ['a member call\'s result', 'var a = array.new_float(2, 1.0)\nplot(a.copy().size())\n', 4],
-    ['a slice\'s result', 'var a = array.new_float(3, 1.0)\nplot(a.slice(0, 2).size())\n', 4],
-    ['a user function\'s result', 'f() =>\n    array.new_float(2, 1.0)\nplot(f().size())\n', 5],
-    // the receiver is itself a postfix METHOD node (a served user method off an element), not a
-    // call: the guard's other arm. `array.new_float(1).copy().size()` cannot hold it, because its
-    // inner `.copy()` already refuses.
+    ['a built-in constructor\'s result', 'plot(close * 0 + array.new_float(1, 5.0).size())\n', 3, 1],
+    ['a member call\'s result', 'var a = array.new_float(2, 1.0)\nplot(a.copy().size())\n', 4, 2],
+    ['a slice\'s result', 'var a = array.new_float(3, 1.0)\nplot(a.slice(0, 2).size())\n', 4, 2],
+    ['a user function\'s result', 'f() =>\n    array.new_float(2, 1.0)\nplot(f().size())\n', 5, 2],
+    // the receiver is itself a postfix METHOD node, not a call
     ['a user method\'s result off an element',
       'type O\n    array<float> xs\nmethod mk(O this) =>\n    this.xs\nvar os = array.new<O>()\n'
-        + 'os.push(O.new(array.new_float(2, 1.0)))\nplot(os.get(0).mk().size())\n', 9],
+        + 'os.push(O.new(array.new_float(2, 1.0)))\nplot(os.get(0).mk().size())\n', 9, 2],
   ]
-  for (const [what, body, line] of SH) {
-    it(`${what} refuses \`pine:member\` at line ${line}, in both lanes`, () => {
+  for (const [what, body, line, size] of SH) {
+    it(`${what}: its size here, \`pine:member\` at line ${line} on the host lane`, () => {
       const host = translatePine(`${H}${body}`, { strict: true })
       expect(host.ok).toBe(false)
       expect(host.refusal.guard).toBe('pine:member')
       expect(host.refusal.line).toBe(line)
-      const r = refusal(body)
-      expect(r.guard).toBe('pine:member')
-      expect(r.line).toBe(line)
+      expect(run(body)[0]).toEqual(BARS.map(() => size))
     })
   }
   it('⛔ CONTROL — the same member on a FIELD is still served', () => {

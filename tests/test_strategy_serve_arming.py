@@ -237,13 +237,13 @@ def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     for key in ("tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy",):
         assert verdicts[key][0] is True, f"{key}: {verdicts[key][1]}"
         assert key in _census_server_admits()
-    # and the same detector withholds a strategy BY NAME for capabilities that have NO registry row (`enum`; a library
-    # version; and `import`, which is never a row of its own: it is met by its libraries). ⚰️ This was pmax-explorer,
+    # and the same detector withholds a strategy BY NAME for capabilities that have NO registry row (a library version; and
+    # `import`, which is never a row of its own: it is met by its libraries; `enum` has one since engine 145). ⚰️ This was pmax-explorer,
     # withheld by `request-other` alone, until 2026-11-19: #2016 admitted `request-other` (closed-bar history), so the
     # server admits pmax-explorer by capability, and the kill list (by source hash, DRAW-1 rule) keeps it off the runtime
     # lane: the host lane draws it and its backtest is refused by name (the census's REQUEST_OTHER_ADMITS).
     key, missing = ("trailing-take-profit-trailing-stop-loss__41jwaH1ikz",
-                    ["enum", "import", "library:jason5480/chrono_utils/7"])
+                    ["import", "library:jason5480/chrono_utils/7"])
     assert verdicts[key] == (False, missing), verdicts[key]
     assert key not in _census_server_admits()
     registry = json.loads((ROOT / "api" / "data" / "pine_runtime_allowlist.json").read_text(encoding="utf-8"))

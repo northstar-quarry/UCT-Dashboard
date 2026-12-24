@@ -196,6 +196,40 @@ export function replaceWorking(state, definition) {
   })
 }
 
+/**
+ * ⭐⭐ (2026-12-22, rig idea M009: 5 of 8 runs drew the old stop beside the new one) A SCRIPT TAKES THE FORMULA'S PLACE ON
+ * THE BENCH, AS ONE APPLIED STEP. The door wrote the indicator again as a script because a formula cannot hold the change
+ * asked (`replaces_bench`), and the script ran on this chart: the formula steps aside, so the script is the one indicator
+ * this conversation draws and changes. Nothing is thrown away: the formula is the step before on the stack, so Undo,
+ * History and "Go back to this" on its card bring it back exactly (the same definition object). `defId`, `base` and
+ * `baseVersion` do not move. A bench with no formula returns the SAME state.
+ */
+export function scriptTakesBench(state) {
+  if (!state || !state.working) return state
+  const snapshot = freeze({
+    revision: state.revision, working: state.working, intent: state.intent, requests: state.requests,
+    assumptions: state.assumptions, questions: state.questions,
+  })
+  return freeze({
+    ...state,
+    revision: state.revision + 1,
+    working: null,
+    intent: null,
+    requests: EMPTY_REQUESTS,
+    assumptions: [],
+    questions: [],
+    history: [...state.history, snapshot].slice(-HISTORY_MAX),
+  })
+}
+
+/** The formula that stepped aside for a script (`scriptTakesBench`), or null: nothing is on the bench and the step
+ *  before holds an indicator. No other step leaves the stack that way (an Undo past the first build empties it). */
+export function steppedAside(state) {
+  const history = state && !state.working && Array.isArray(state.history) ? state.history : []
+  const prev = history.length ? history[history.length - 1] : null
+  return (prev && prev.working) || null
+}
+
 /** The document as the save door would judge it: without the two stamps a
  *  save writes (`id`, `version`). */
 function savable(def) {

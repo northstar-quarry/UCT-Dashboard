@@ -1056,7 +1056,7 @@ def _account_metrics(
     )
     params: list[Any] = [user_id, account_id]
     if spec is not None:
-        frag, filter_params = trades_where(spec)
+        frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
         if frag:
             sql += " " + frag
             params.extend(filter_params)
@@ -1188,7 +1188,7 @@ def goal_progress(
             user_id, account_id, year_start.isoformat() + "T00:00:00Z",
         ]
         if spec is not None:
-            frag, filter_params = trades_where(spec)
+            frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)

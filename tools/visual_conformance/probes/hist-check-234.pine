@@ -1,0 +1,141 @@
+//@version=6
+indicator("Hist Check 234", overlay = false)
+type H
+    array<float> l
+mk() => array.from(1.0, 2.0, 3.0)
+a1 = array.from(1.0, 1.0, 1.0)
+int n1 = 0
+for v in a1
+    if a1.size() < 5
+        a1.push(1)
+    n1 += 1
+plot(n1, "a1")
+a2 = array.from(1.0, 2.0, 3.0)
+float n2 = 0
+for v in a2
+    n2 := n2 * 10 + v
+    if a2.get(1) == 2
+        a2.set(1, 7)
+plot(n2, "a2")
+a3 = array.from(1.0, 1.0, 1.0)
+int n3 = 0
+for v in a3
+    if v == 5
+        n3 += 100
+    else if a3.size() < 5
+        a3.push(1)
+    n3 += 1
+plot(n3, "a3")
+a4 = array.from(1.0, 1.0, 1.0)
+int n4 = 0
+for v in a4
+    switch
+        a4.size() < 5 => a4.push(1)
+    n4 += 1
+plot(n4, "a4")
+a5 = array.from(1.0, 1.0, 1.0)
+int n5 = 0
+for v in a5
+    if a5.size() < 5
+        if v > 0
+            a5.push(1)
+    n5 += 1
+plot(n5, "a5")
+a6 = array.from(1.0, 2.0, 3.0)
+float n6 = 0
+for v in a6
+    n6 := n6 * 10 + v
+    if v == 1
+        a6.set(1, a6.get(1) + 5)
+plot(n6, "a6")
+a7 = array.from(1.0, 2.0, 3.0)
+float n7 = 0
+for v in a7
+    n7 := n7 * 10 + v
+    s7 = a7.slice(0, 2)
+    if s7.get(1) == 2
+        s7.set(1, 7)
+plot(n7, "a7")
+h1 = H.new(array.from(1.0, 2.0, 3.0))
+float r1 = 0
+for v in h1.l
+    r1 := r1 * 10 + v
+    if v == 1
+        h1.l.set(1, 7)
+plot(r1, "h1")
+h2 = H.new(array.from(1.0, 2.0, 3.0))
+float r2 = 0
+q2 = h2.l
+for v in q2
+    r2 := r2 * 10 + v
+    if v == 1
+        q2.set(1, 7)
+plot(r2, "h2")
+c0 = array.from(1.0, 2.0, 3.0)
+c1 = c0.copy()
+float r3 = 0
+for v in c1
+    r3 := r3 * 10 + v
+    if v == 1
+        c1.set(1, 7)
+plot(r3, "c1")
+c2 = c0
+float r4 = 0
+for v in c2
+    r4 := r4 * 10 + v
+    if v == 1
+        c2.set(1, 7)
+plot(r4, "c2")
+k1 = mk()
+float r5 = 0
+for v in k1
+    r5 := r5 * 10 + v
+    if v == 1
+        k1.set(1, 7)
+plot(r5, "k1")
+k2 = str.split("1,2,3", ",")
+float r6 = 0
+for v in k2
+    r6 := r6 * 10 + str.tonumber(v)
+    if v == "1"
+        k2.set(1, "7")
+plot(r6, "k2")
+float r7 = 0
+if close > 0
+    d1 = array.from(1.0, 2.0, 3.0)
+    for v in d1
+        r7 := r7 * 10 + v
+        if v == 1
+            d1.set(1, 7)
+plot(r7, "d1")
+var array<float> e1 = na
+e1 := array.from(1.0, 2.0, 3.0)
+float r8 = 0
+for v in e1
+    r8 := r8 * 10 + v
+    if v == 1
+        e1.set(1, 7)
+plot(r8, "e1")
+f1 = array.from(1.0, 2.0, 3.0)
+rd() => f1.size()
+float r9 = 0
+for v in f1
+    r9 := r9 * 10 + v
+    if v == 1
+        f1.set(1, 7)
+plot(r9 + rd() / 10, "f1")
+f2 = array.from(1.0, 2.0, 3.0)
+rd2() => f2.size()
+float r10 = rd2() / 10
+for v in f2
+    r10 := r10 * 10 + v
+    if v == 1
+        f2.set(1, 7)
+plot(r10, "f2")
+g1 = close > 0 ? array.from(1.0, 2.0, 3.0) : array.from(3.0, 2.0, 1.0)
+float r11 = 0
+for v in g1
+    r11 := r11 * 10 + v
+    if v == 1
+        g1.set(1, 7)
+plot(r11, "g1")

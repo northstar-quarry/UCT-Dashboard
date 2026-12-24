@@ -10,6 +10,7 @@
 // rows (`ALL_ALERTS_KEY`), so the older readers (the chart's alert lines, Terminal) never take a percent for a price.
 //
 // ⛔ Kept OUT of hooks/useWatchlistAlerts.js, which the always-loaded bell imports: nothing here may join first paint.
+import { etDate, etEndOfDay } from './presentation/marketTime'
 export { ALL_ALERTS_KEY } from '../hooks/useWatchlistAlerts'
 
 export const PCT_MOVE = 'pct_move'
@@ -32,12 +33,20 @@ export const REPEAT_CHOICES = [
   ['every', 'Every time'],
 ]
 
-/** The ISO instant an expiry choice means, from `now` (the end of today in the member's own day). null = never. */
+/**
+ * The ISO instant an expiry choice means, from `now`. null = never.
+ *
+ * ⛔ "Ends today" is the end of the MARKET's day, 11:59:59 PM ET (`marketTime.etEndOfDay`), never the phone's: a
+ * member in California at 10 PM is already in tomorrow's market day, and one in London at 4 PM still has the US
+ * session left. The server reads a bare 'YYYY-MM-DD' expiry the same way (`watchlist_alert_service.utc_iso`), and
+ * the two are railed on one table (`presentation/__fixtures__/etEndOfDay.json`). A week and a month are counted
+ * from now, in UTC fields, so no device zone moves them either.
+ */
 export function expiryFor(choice, now = new Date()) {
+  if (choice === 'today') return etEndOfDay(now)?.toISOString() ?? null
   const d = new Date(now.getTime())
-  if (choice === 'today') { d.setHours(23, 59, 59, 0); return d.toISOString() }
-  if (choice === 'week') { d.setDate(d.getDate() + 7); return d.toISOString() }
-  if (choice === 'month') { d.setMonth(d.getMonth() + 1); return d.toISOString() }
+  if (choice === 'week') { d.setUTCDate(d.getUTCDate() + 7); return d.toISOString() }
+  if (choice === 'month') { d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString() }
   return null
 }
 
@@ -47,10 +56,8 @@ export const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendlin
 
 export const fmtPct = (v) => `${Number(v)}%`.replace(/\.0+%$/, '%')
 
-export const fmtDay = (iso) => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
-}
+/** "Dec 22", the day in the market's calendar (ET), never the phone's zone (lib/presentation/marketTime). */
+export const fmtDay = (iso) => etDate(iso)
 
 /**
  * Where an alert stands: 'armed', 'fired' (it went off: `triggered_at`), or 'expired' (its expiry passed before it
@@ -90,3 +97,31 @@ export function levelOk(kind, value, direction) {
   if (kind !== PCT_MOVE) return true
   return direction === 'below' ? n < 100 : n <= 100
 }
+
+/**
+ * Lane R1 #2: the expiry a Renew offers, read off how long the alert ran before (`created_at` to `expires_at`):
+ * about a day = "Ends today", about a week = "Ends in 1 week", longer = "Ends in 1 month". "Ends today" with under an
+ * hour of today left would expire at once, so it is the end of tomorrow then.
+ */
+export function renewExpiry(a, now = new Date()) {
+  const ran = Date.parse(a?.expires_at || '') - Date.parse(a?.created_at || '')
+  const choice = !Number.isFinite(ran) || ran <= 36 * 3600e3 ? 'today' : ran <= 10 * 86400e3 ? 'week' : 'month'
+  let iso = expiryFor(choice, now)
+  if (choice === 'today' && Date.parse(iso) - now.getTime() < 3600e3) {
+    iso = expiryFor('today', new Date(Date.parse(iso) + 1000))   // the next ET day's end
+  }
+  return { choice, iso }
+}
+
+/** The body that renews an expired alert: the same symbol, kind, level, side and once / every time, a fresh expiry. */
+export function renewBody(a, now = new Date()) {
+  const body = newAlertBody({
+    sym: String(a.sym || '').toUpperCase(), kind: isMoveAlert(a) ? PCT_MOVE : 'price', value: a.target_price,
+    direction: a.direction === 'below' ? 'below' : 'above', repeat: !!a.repeat,
+  }, now)
+  body.expires_at = renewExpiry(a, now).iso
+  return body
+}
+
+/** "Expired Dec 22 before it went off" style date: the day it ended. */
+export const expiredOn = (a) => fmtDay(a?.expires_at)

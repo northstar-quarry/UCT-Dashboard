@@ -142,6 +142,29 @@ def test_assemble_drops_ticker_that_did_not_trade_at_start(monkeypatch):
     assert "QH" not in syms and "CVNA" in syms and "AAPL" in syms
 
 
+def test_the_whole_market_path_drops_a_ticker_that_now_belongs_to_another_company(monkeypatch):
+    """BNY, 2026-12-24: year to date read +1,293% off a bond fund's $10 close. The bar store HAS that close, so only the map of
+    reused tickers can tell; it is read from memory or disk and never computed on this path."""
+    from datetime import date
+    from api.services import bars_sqlite as bs
+    monkeypatch.setattr(sp, "_common_stock_symbols", lambda: {"BNY", "GOOD", "NEWER"})
+    monkeypatch.setattr(sp, "_etf_symbols", lambda: set())
+    monkeypatch.setattr(sp, "_snapshot", lambda: {})
+    monkeypatch.setattr(sp, "_sector_industry_map", lambda: {})
+    monkeypatch.setattr(bs, "daily_bydate_index_ready", lambda: True)
+    monkeypatch.setattr(bs, "closes_near_date", lambda hi, lo: {"BNY": 10.1, "GOOD": 10.0, "NEWER": 5.0} if hi < 20260101 else {"BNY": 141.0, "GOOD": 11.0, "NEWER": 6.0})
+    monkeypatch.setattr(sp, "_compute_reuse_map", lambda: (_ for _ in ()).throw(AssertionError("the scan ran on the whole-market path")))
+    monkeypatch.setitem(sp._REUSE_MEM, "map", {"BNY": 20260521, "GOOD": 20100104, "NEWER": 20251231})
+    closes = ({"BNY": 10.14, "GOOD": 10.0, "NEWER": 5.0}, {"BNY": 141.28, "GOOD": 11.0, "NEWER": 6.0})
+    out = sp._assemble(*closes, date(2025, 12, 31), date(2026, 12, 23), False, 20251231)
+    assert [r["sym"] for r in out["results"]] == ["NEWER", "GOOD"], "a listing that starts ON the start date is kept"
+    after = sp._assemble({"BNY": 138.5, "GOOD": 10.8, "NEWER": 5.9}, closes[1], date(2026, 6, 1), date(2026, 12, 23), False, 20260601)
+    assert "BNY" in [r["sym"] for r in after["results"]], "a range inside the present listing ranks it"
+    monkeypatch.setitem(sp._REUSE_MEM, "map", None)
+    monkeypatch.setattr(sp, "_read_reuse_file", lambda: (None, None))
+    assert len(sp._assemble(*closes, date(2025, 12, 31), date(2026, 12, 23), False, 20251231)["results"]) == 3
+
+
 def test_robust_group_pct_neutralizes_a_single_moonshot():
     # Auto & Truck Dealerships style: one CVNA-like +2641% outlier must NOT define the group.
     outlier = [8, 12, -3, 2641, 15, 5, -8, 20]

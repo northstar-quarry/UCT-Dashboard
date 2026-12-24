@@ -169,6 +169,7 @@ const AUDIT = {
     'uct.j2.nudges.dismissed.*', 'uct.nb.widgetDraft.*', 'uct.nb.widgetDraft.me', 'uct.nb.widgetUses.*',
     'uct.screener.landingSeed:*', 'uct.screener.lastScreen:*', 'uct.support.seen.*', 'uct.indicators.history.v1:*',
     'uct.nb.kindOfferApplied.*', 'uct.nb.kindOfferApplied.anon', 'uct.memberVault:*:*', 'uct.memberVault:~unclaimed:*',
+    'uct.appOnboarding.done.*', // lane R2: the key is the member's id; it only ever says "this account finished them"
   ],
   'own-owner': ['uct.boardSnapshot.v1', 'uct.meSnapshot.v1', 'uct.userDefinitions.v1', 'uct.communityGate.v1', 'uct.layoutDockWidth.v1'],
   device: [
@@ -193,6 +194,8 @@ const AUDIT = {
     'uct.pickup.dismissedAt',
     // QA pass 4: a count only (0 to 3 rows the Pick up card had on this device), no member content
     'uct.pickup.rows',
+    // Lane A (privacy mode): 'on' or absent, this device's copy of the account's choice for the first paint; no member content
+    'uct.privacyMode.v1',
     // sessionStorage
     'uct_intro_seen_session', 'uct:notebook-tour-offer', 'uct.authIntro', 'uct.indicatorDoor.pending',
     'uct.indicators.unavailable.dismissed.v1:*', 'uct.nb.pendingNotice', 'uct.pendingShare.v1', 'uct.quietReload.restore',

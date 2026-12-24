@@ -53,6 +53,8 @@ a count and a sum. Never a series.
 """
 from __future__ import annotations
 
+import json
+import sys
 from array import array
 from dataclasses import dataclass, field
 from datetime import date
@@ -343,10 +345,36 @@ def scan_stock(bars: Sequence[Mapping[str, Any]], frm: str, to: str,
     return out
 
 
+#: An open or a close this many times the close before it (or that close this many times it) is not a day's trading. The stored
+#: history has a few: one stray print (ASTH 2013-11-07 at 100.10 between two closes of 5.40), a reverse split the source never
+#: applied (ALM 2013-06-28, 0.23 to 2.34), a ticker that changed hands. One made the study's best 20-day result +11,966.7%.
+BREAK_TIMES = 8.0
+
+
+def price_breaks(bars: Sequence[Mapping[str, Any]]) -> List[bool]:
+    """Per bar: the price breaks off from the session before by `BREAK_TIMES` or more, up or down. Pure."""
+    out, prev = [], None
+    for b in bars:
+        hit = False
+        if prev is not None and prev > 0:
+            for x in (b.get("o"), b.get("c")):
+                if x is not None and x > 0 and not (1 / BREAK_TIMES < x / prev < BREAK_TIMES):
+                    hit = True
+        out.append(hit)
+        c = b.get("c")
+        prev = c if c is not None and c > 0 else prev
+    return out
+
+
 def forward_returns(bars: Sequence[Mapping[str, Any]], horizons: Sequence[int] = HORIZONS) -> List[List[Optional[float]]]:
-    """Per horizon, per bar: the backtester's `_forward_return` (next open to the open `h` sessions later)."""
+    """Per horizon, per bar: the backtester's `_forward_return` (next open to the open `h` sessions later), or None when a
+    `price_breaks` session lies between the two: what was measured there is a bad price, not the stock."""
     n = len(bars)
-    return [[bt._forward_return(bars, i, h) for i in range(n)] for h in horizons]
+    broken = [0] * (n + 1)                          # broken[k]: how many break sessions there are before bar k
+    for i, b in enumerate(price_breaks(bars)):
+        broken[i + 1] = broken[i] + b
+    return [[None if broken[min(n, i + 2 + h)] > broken[min(n, i + 1)] else bt._forward_return(bars, i, h) for i in range(n)]
+            for h in horizons]
 
 
 # ── the universe study ─────────────────────────────────────────────────────────────────────────
@@ -543,6 +571,53 @@ class Study:
                     sig.ret[h].append(_NAN if r is None else r)
                 sig.cell.append(cellk[i])
                 sig.phase.append(phase[i])
+
+    # ── carried over a restart ─────────────────────────────────────────────────────────────────
+
+    def _arrays(self) -> List[array]:
+        """Every number the study holds in bulk, in ONE fixed order (`dump` writes it, `load` reads it)."""
+        out: List[array] = []
+        for t in (self._all, *self._out):
+            out += [*t.cell_n, *t.cell_s]
+        for sg in self._sig:
+            out += [*sg.ret, sg.cell, sg.phase]
+        return out
+
+    def dump(self, fh) -> None:
+        """Write everything `add` has built up: one JSON line, then the raw arrays. `load` gives back a study that
+        goes on exactly where this one stood (JSON keeps a float whole: it writes the shortest text that reads back
+        to the same number)."""
+        arrays = self._arrays()
+        doc = {"setups": [s.id for s in self.setups], "horizons": list(self.horizons), "frm": self.frm, "to": self.to,
+               "max_signals": self.max_signals, "dates": self._dates, "capped": self._capped, "cover": self._cover,
+               "scanned": self.symbols_scanned, "first_day": self.first_day, "last_day": self.last_day,
+               "base": [t.base for t in (self._all, *self._out)], "lengths": [len(a) for a in arrays],
+               "types": "".join(a.typecode for a in arrays), "order": sys.byteorder}
+        fh.write(json.dumps(doc, separators=(",", ":")).encode("utf-8") + b"\n")
+        for a in arrays:
+            a.tofile(fh)
+
+    @classmethod
+    def load(cls, fh, phases: PhaseMap, setups: Sequence[Setup] = LIBRARY) -> "Study":
+        """The study `dump` wrote. Raises ValueError or EOFError when the bytes are not a whole one of these setups."""
+        doc = json.loads(fh.readline().decode("utf-8"))
+        if doc["setups"] != [s.id for s in setups] or doc["order"] != sys.byteorder:
+            raise ValueError("a study of other setups")
+        study = cls(phases, doc["frm"], doc["to"], setups, doc["horizons"], doc["max_signals"])
+        study._dates = list(doc["dates"])
+        study._date_idx = {d: i for i, d in enumerate(study._dates)}
+        study._capped, study._cover = list(doc["capped"]), [dict(x) for x in doc["cover"]]
+        study.symbols_scanned, study.first_day, study.last_day = doc["scanned"], doc["first_day"], doc["last_day"]
+        for t, base in zip((study._all, *study._out), doc["base"]):
+            t.base = base
+        arrays = study._arrays()
+        if "".join(a.typecode for a in arrays) != doc["types"] or len(arrays) != len(doc["lengths"]):
+            raise ValueError("a study of another shape")
+        for a, n in zip(arrays, doc["lengths"]):
+            a.fromfile(fh, n)
+        if fh.read(1):
+            raise ValueError("more bytes than the study has")
+        return study
 
     # ── the answer ─────────────────────────────────────────────────────────────────────────────
 

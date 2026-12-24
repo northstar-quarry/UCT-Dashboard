@@ -15,6 +15,7 @@ failure yields `measured: false`, never a fabricated clean-or-zero reading
 """
 from unittest import mock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -154,6 +155,40 @@ def test_build_merges_both_provider_legs_and_applies_the_universe_gate(monkeypat
     assert out["reported"] == 2                      # BGS + SLAB, .SS gated out
     assert out["missing_from_feed"] == ["SLAB"]
     assert out["missing_not_on_roster"] == ["SLAB"]
+
+
+@pytest.mark.parametrize("held,missing", [
+    ({"kind": "blank_check"}, ["SLAB"]), ({"kind": "fund"}, ["SLAB"]),
+    ({"kind": "foreign_filer"}, ["CAH", "SLAB"]),      # it reports: a miss is a miss
+    ({"kind": "new_listing"}, ["CAH", "SLAB"]), (None, ["CAH", "SLAB"]),
+    (RuntimeError("store unreadable"), ["CAH", "SLAB"]),
+])
+def test_a_shell_company_has_no_earnings_to_miss(monkeypatch, held, missing):
+    """AEXA, 2026-12-23: a SPAC's trust interest, dated that day by one provider, was alerted as a missing report."""
+    from api.routers import calendar as cal
+    from api.services import earnings_bare
+    from api.services.wire import detector, store
+    asked = []
+
+    def kind(sym):
+        asked.append(sym)
+        if sym != "CAH":
+            return None
+        if isinstance(held, Exception):
+            raise held
+        return held
+    monkeypatch.setattr(earnings_bare, "held", kind)
+    monkeypatch.setattr(cal, "_load_cap_universe", lambda: CAP)
+    monkeypatch.setattr(cal, "_fh_get_month", lambda a, b: {"earningsCalendar": []})
+    monkeypatch.setattr(cal, "_fmp_range_week", lambda a, b: (
+        [_prow("SLAB"), _prow("SE"), _prow("CAH", eps_act=0.08, rev_act=None), _prow("NUE", eps_act=None, rev_act=None)], {}))
+    monkeypatch.setattr(store, "get_prints", lambda md: [_wrow("SE")])
+    monkeypatch.setattr(detector, "todays_reporters", lambda md: [])
+    out = coverage.build_coverage(MD)
+    assert out["missing_from_feed"] == missing and out["ok"] is False
+    assert out["nothing_to_report"] == ([] if "CAH" in missing else ["CAH"])
+    assert out["reported"] == (3 if "CAH" in missing else 2)
+    assert sorted(asked) == ["CAH", "SLAB"]             # only a name that would be missing is looked up
 
 
 def test_a_double_provider_failure_is_not_measured_and_invents_nothing(monkeypatch):

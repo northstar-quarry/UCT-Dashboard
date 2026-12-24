@@ -22,6 +22,7 @@
 // The HOST lane refuses it by name (`forInMutationRefusal`): its walk is not graded on G01-G07.
 // ⭐⭐ IMP-1 (2026-11-16) — THE RUNTIME LANE SERVES G01-G07 (`FOR_IN_LIVE_WITNESSED_RUNTIME`, below).
 import { splitMethodName } from './ufcs.js'
+import { MATRIX_WRITES } from '../runtime/matrices.js'
 
 /** `<family>.all` sources a walk takes as a SNAPSHOT (A02-A06 witness `box.all`; the host
  *  lane serves the three families under this one rule). `polyline.all` is not here: no
@@ -60,12 +61,6 @@ export const FOR_IN_LIVE_WITNESSED_RUNTIME = Object.freeze(new Set(['push', 'shi
  *  (`allowed`: that lane's witnessed set; the host lane's by default). */
 export const forInMutationRefusal = (src, allowed = FOR_IN_LIVE_WITNESSED) => (
   `the body changes \`${src}\`, the list it walks, by more than ${[...allowed].join(' / ')}`)
-
-/** ⛔ IMP-1 — the runtime lane's sentence for G07 held (`pineRuntimeFrontend.js::FOR_IN_HELPER_SERVED`):
- *  the body hands the walked list itself to a user function (one that changes it at most by the
- *  witnessed members; any other change keeps `forInMutationRefusal`). Master refused this too. */
-export const forInHelperHeldRefusal = (src) => (
-  `the body hands \`${src}\`, the list it walks, to a function of this script, not yet served (G07 is held, Q-IMP-H)`)
 
 /** Does this statement list (at any depth, and through any user function it calls) change
  *  the list `name` — a mutating member, a reassignment, or a user function that is handed
@@ -453,12 +448,18 @@ const closeOf = (toks, open) => {
 
 /** Every `map.*` member that changes the map (Pine reference). */
 export const MAP_MUTATORS = Object.freeze(new Set(['put', 'put_all', 'remove', 'clear']))
+/** ⭐ ENGINE 132 — every `matrix.*` member that changes the matrix, its shape or its cells. A matrix changed
+ *  while `for row in m` walks it is in no reading, so that walk is served under the map's rule. */
+export const MATRIX_MUTATORS = Object.freeze(new Set(Object.keys(MATRIX_WRITES)
+  .filter((name) => MATRIX_WRITES[name] !== 'none').map((name) => name.slice('matrix.'.length))))
+const CHANGES = Object.freeze({ map: MAP_MUTATORS, matrix: MATRIX_MUTATORS })
+const FAMILIES = new Set(['array', 'map', 'matrix'])
 
-/** The targets of every map-changing call in the statements, and in every function of the script they call:
+/** The targets of every map-changing (or, for `family` `matrix`, matrix-changing) call in the statements, and in every function of the script they call:
  *  the changed name, or `null` where this reader cannot name it (a call's result, a change inside a called
  *  function, whose own names mean nothing here). A method spelling (`x.clear()`) is listed whatever `x` is:
  *  the lane, which knows its type, drops an array's. */
-export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }) {
+export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }, family = 'map') {
   const out = new Set()
   const seen = new Set()
   const scan = (items, inFn) => {
@@ -471,15 +472,15 @@ export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }) {
         const dot = v.lastIndexOf('.')
         const recv = dot >= 0 ? v.slice(0, dot) : ''
         const member = v.slice(dot + 1)
-        if (dot >= 0 && MAP_MUTATORS.has(member) && recv !== 'array' && recv !== 'matrix' && !isDefined(member)) {
+        if (dot >= 0 && CHANGES[family].has(member) && (recv === family || !FAMILIES.has(recv)) && !isDefined(member)) {
           let target = recv || null
-          if (recv === 'map') {
+          if (recv === family) {
             const t = ts[i + 2]
             target = t && t.kind === 'ident' && (isPunct(ts[i + 3], ',') || isPunct(ts[i + 3], ')')) ? String(t.value) : null
           }
           out.add(inFn ? null : target)
         }
-        const fn = fnDefs.has(v) ? v : (dot > 0 && fnDefs.has(member) ? member : null)
+        const fn = fnDefs.has(v) ? v : (dot > 0 && !FAMILIES.has(recv) && fnDefs.has(member) ? member : null)
         if (fn && !seen.has(fn)) { seen.add(fn); scan(fnDefs.get(fn).body, true) }
       }
       scan(s2.sub, inFn)
@@ -489,10 +490,10 @@ export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }) {
   return out
 }
 
-/** Is `name` bound exactly once in `list` (at any depth), to a map made there and then (`map.new<…>()` or
+/** Is `name` bound exactly once in `list` (at any depth), to a map (or matrix) made there and then (`map.new<…>()` or
  *  `map.copy(…)`), never assigned again, and no parameter of any function? Two different names that both are
  *  hold two different maps: neither can be the other's second name. */
-export function isOwnNewMap(list, name, { isPunct, fnDefs }) {
+export function isOwnNewMap(list, name, { isPunct, fnDefs }, family = 'map') {
   for (const def of fnDefs.values()) {
     if (def.overloaded || (def.params || []).some((p) => p.name === name)) return false
   }
@@ -502,7 +503,7 @@ export function isOwnNewMap(list, name, { isPunct, fnDefs }) {
   // a function's body is listed twice (in the script and as its definition): one binding, one token
   if (new Set(mine.map((b) => b.rhs[0])).size !== 1) return false
   const { rhs } = mine[0]
-  if (!rhs.length || (rhs[0].value !== 'map.new' && rhs[0].value !== 'map.copy')) return false
+  if (!rhs.length || (rhs[0].value !== `${family}.new` && rhs[0].value !== `${family}.copy`)) return false
   const open = rhs.findIndex((x) => isPunct(x, '('))
   return open > 0 && closeOf(rhs, open) === rhs.length - 1
 }
@@ -558,7 +559,8 @@ export function bodyMayWriteList(list, name, opts) {
         if (allowed && allowed.has(m.method)) continue
         return true
       }
-      const fn = fnDefs.has(v) ? v : (m && fnDefs.has(m.method) ? m.method : null)
+      // `array.sum(x)` is the built-in, whatever function of the script is called `sum`
+      const fn = fnDefs.has(v) ? v : (m && !FAMILIES.has(m.recv) && fnDefs.has(m.method) ? m.method : null)
       if (!fn || !isPunct(nx, '(')) continue
       const close = closeOf(toks, i + 1)
       const args = close > 0 ? toks.slice(i + 2, close) : toks.slice(i + 2)

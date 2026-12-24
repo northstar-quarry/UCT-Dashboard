@@ -48,6 +48,8 @@ def _num(x):
 def is_filler(bar: dict) -> bool:
     """Volume 0 and o = h = l = c."""
     try:
+        if bar.get("v"):                      # it traded: nearly every bar, asked first (every daily answer walks here)
+            return False
         o, h, l, c = (_num(bar.get(k)) for k in ("o", "h", "l", "c"))
         v = bar.get("v")
         if None in (o, h, l, c) or v is None or _num(v) != 0:

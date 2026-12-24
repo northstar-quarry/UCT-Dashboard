@@ -4,18 +4,24 @@ import lazy from '../utils/lazyWithRetry'
 import { SkeletonTable } from '../components/Skeleton'
 import ErrorBoundary from '../components/ErrorBoundary'
 import UIcon from '../components/ui/UIcon'
-import { useInTerminalPanel } from '../components/terminal'
+import { useInTerminalPanel, usePanelFreshness } from '../components/terminal'
 import styles from './Screener.module.css'
 import focusMenus from './screener/focus/FocusMenus.module.css'
 import { AuthContext } from '../context/AuthContext'
-import OptionsScreener from './screener/options/OptionsScreener'
 import HowToChecklist from '../components/howTo/HowToChecklist'
-import { useIsPhone } from '../hooks/useBreakpoint'
+import { useIsPhone, useIsTablet } from '../hooks/useBreakpoint'
+import { useScreenerWorkspaceFlag } from './screener/workspace/workspaceFlag'
 
 // Each mode is its own chunk: a member downloads only the layout they render (the Focus layout
-// is owner-only behind a flag, so most members never need its code, and vice versa).
-const ScannerShell = lazy(() => import('./screener/shell/ScannerShell'))
+// is every member's page; the older one is left to a widget, a terminal panel and the flag's off side).
 const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
+// Through doors of their own: this chunk would otherwise carry the names of all their files, and a phone loads it.
+const ScannerShell = lazy(() => import('./screener/shell/door').then(m => m.open()))
+const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
+// The Options tab is one press away from most visits, and most never press it: it loads as the pointer reaches the tab.
+const loadOptions = () => import('./screener/options/OptionsScreener')
+const OptionsScreener = lazy(loadOptions)
+const PhoneWorkspace = lazy(() => import('./screener/workspace/phone/door').then(m => m.open()))
 
 // ── ScannerShell error fallback — defense-in-depth (the stress-sweep's
 // blank-root finding traced to the SPA's static asset delivery, not a React
@@ -96,6 +102,8 @@ export default function Screener({ embedded = false }) {
   const [searchParams] = useSearchParams()
   const [mode, setMode] = useState(() => (searchParams.get('tab') === 'options' ? 'options' : 'stocks'))
   const showOptions = optionsOn && mode === 'options'
+  // A terminal panel's header says where the numbers come from; the lists under it say which day they are of.
+  usePanelFreshness({ source: showOptions ? 'UCT, computed from Massive options data' : 'UCT nightly stock data' })
   // Owner-only Focus layout (SCREENER_FOCUS_LAYOUT_ENABLED). Never in an embedded widget or a terminal panel.
   // Phones (<=640) are admitted only behind SCREENER_FOCUS_PHONE_ENABLED (spec 2026-10-16 s3);
   // with that flag off (or at `admin` for a member, who reads false) a phone keeps the ResultCards page.
@@ -103,6 +111,11 @@ export default function Screener({ embedded = false }) {
   const auth = useContext(AuthContext)
   const focusOn = auth?.screenerFocusLayoutEnabled === true && !embedded && !inPanel
     && (!isPhone || auth?.screenerFocusPhoneEnabled === true)
+
+  // The boards of widgets (SCREENER_WORKSPACE_ENABLED) take the Focus layout's place. A tablet and a phone have boards
+  // of their own, so turning into one starts afresh.
+  const workspaceOn = useScreenerWorkspaceFlag() && focusOn
+  const tier = useIsTablet() ? 'tablet' : null
 
   const containerCls = `${styles.containerFull} ${embedded ? styles.pageEmbedded : ''}`.trim()
   const showHeading = !embedded && !inPanel && !focusOn
@@ -112,7 +125,7 @@ export default function Screener({ embedded = false }) {
   const modeTabs = optionsOn ? (
     <div role="tablist" aria-label="Screener mode" className={focusMenus.modeTabs}>
       {[['stocks', 'Stocks'], ['options', 'Options']].map(([k, label]) => (
-        <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={focusMenus.modeTab}>{label}</button>
+        <button key={k} type="button" role="tab" aria-selected={mode === k} onPointerEnter={k === 'options' ? () => { loadOptions().catch(() => {}) } : undefined} onClick={() => setMode(k)} className={focusMenus.modeTab}>{label}</button>
       ))}
     </div>
   ) : null
@@ -143,7 +156,11 @@ export default function Screener({ embedded = false }) {
         <HowToChecklist surface={showOptions ? 'screener.options' : 'screener.stocks'} />
       )}
 
-      {showOptions && <OptionsScreener />}
+      {showOptions && (
+        <ErrorBoundary key={shellKey} fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}>
+          <Suspense fallback={<SkeletonTable rows={12} cols={6} />}><OptionsScreener /></Suspense>
+        </ErrorBoundary>
+      )}
 
       {!showOptions && (
         <ErrorBoundary
@@ -151,7 +168,8 @@ export default function Screener({ embedded = false }) {
           fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}
         >
           <Suspense fallback={<SkeletonTable rows={12} cols={6} />}>
-            {focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
+            {workspaceOn ? (isPhone ? <PhoneWorkspace modeTabs={modeTabs} /> : <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} />)
+              : focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
           </Suspense>
         </ErrorBoundary>
       )}

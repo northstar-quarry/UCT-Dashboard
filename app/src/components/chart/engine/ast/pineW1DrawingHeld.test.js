@@ -124,7 +124,7 @@ describe('⛔ W1 review 1 — ta.obv / ta.pvt / ta.wad are refused BY NAME to a 
 // pass hands it to the runtime lane's object door, `rtAdmits`).
 const REPO = path.resolve(process.cwd(), '..')
 const CAP = JSON.parse(fs.readFileSync(
-  path.join(REPO, 'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+  path.join(REPO, 'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 const BARS = CAP.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const SYMBOL = { ticker: 'RDDT', exchange: 'NYSE' }
 const STATE = ['k = 0', 'for i = 0 to 1', '    k += 1']
@@ -175,25 +175,30 @@ describe('⛔ W1 review 1 — the member door prints none of the three in a draw
 // (`objectDoor`; `pineRuntimeFrontend.js::objectDoorOpts`). The level is read at top
 // level here, on every bar, so nothing else in the build refuses it: without the hold
 // these builds stand and print it (measured, `objectOps` 1).
-describe('⛔ W1 re-review 5 — a runtime build that draws its own objects holds the three as well', () => {
+describe('⭐ W1 re-review 5, then engine 147 — a run that draws its own objects prints the three where its bars start at the listing', () => {
   const printed = (expr) => [
     v6('plot(close)', `v = ${expr}`, ...label('v')),
     v6('plot(close)', `label.new(bar_index, high, str.tostring(${expr}))`),
   ]
 
-  it.each(HELD)('an objectsInRun build printing %s in a label is refused by name', (name) => {
+  // `hist-check-250` (NYSE:RDDT 1D from its first bar) prints all three; from any later bar the level is a fact about the fetch
+  it.each(HELD)('printing %s in a label: the door\'s check stands, a chart from the listing draws it, one from a later bar refuses by name', (name) => {
+    const bars = [{ t: 1711027800, o: 1, h: 2, l: 1, c: 2, v: 5 }, { t: 1711114200, o: 2, h: 3, l: 1, c: 3, v: 6 }]
     for (const src of printed(name)) {
-      const p = probeRuntimeProgram(src, { objectsInRun: true })
-      expect(p.ok, src).toBe(false)
-      expect(p.refusal.guard, src).toBe(WD)
-      expect(p.refusal.message).toMatch(new RegExp(`\`${esc(name)}\` is a running total from the first bar the chart loaded`))
+      expect(probeRuntimeProgram(src, { objectsInRun: true }).ok, src).toBe(true)
+      const on = (historyFromListing) => buildRuntimeIr(src, { bars, inputs: {}, tf: 'D', objectsInRun: true, pane: true, symbolAtBind: true,
+        interpretOpts: { tf: 'D', historyFromListing }, historyFromListing })
+      expect(on(true).ok, src).toBe(true)
+      const later = on(false)
+      expect(later.ok, src).toBe(false)
+      expect(later.refusal.guard, src).toBe(WD)
+      expect(later.refusal.message).toMatch(new RegExp(`\`${esc(name)}\` is a running total from the first bar the chart loaded`))
     }
     // the v4 bare spelling too
     const v4 = ['//@version=4', 'study("p", overlay = true)', 'plot(close)', `v = ${name.slice('ta.'.length)}`,
       'if barstate.islast', '    label.new(bar_index, high, tostring(v))'].join(NL)
     const p4 = probeRuntimeProgram(v4, { objectsInRun: true })
-    expect(p4.ok).toBe(false)
-    expect(p4.refusal.guard).toBe(WD)
+    expect(p4.ok).toBe(true)
   })
 
   it('CONTROL: the same builds printing close stand and draw; the plots\' own build still serves the running total', () => {

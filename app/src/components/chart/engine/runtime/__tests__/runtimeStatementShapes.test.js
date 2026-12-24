@@ -69,14 +69,14 @@ describe('A — a lone value whose value nothing reads', () => {
     expect(r.message).toContain('nosuchname')
   })
 
-  it('⛔ a function that ENDS in a loop with break is still valueless — its result is never the skipped line', () => {
-    const r = refusal('f(n) =>\n    s = 0\n    for i = 0 to n\n        if i > 1\n            break\n        s\nplot(f(3))')
-    expect(r.guard).toBe('runtime:function')
-    expect(r.message).toMatch(/ends in a loop/)
+  it('⭐ engine 147: a function that ENDS in a loop left by break yields its last finished pass (`hist-check-255` a6)', () => {
+    const { outputs } = run('f(n) =>\n    for i = 0 to n\n        if i > 1\n            break\n        i + 100\nplot(f(3))')
+    expect(outputs[0]).toEqual(BARS.map(() => 101))
   })
 
-  it('⛔ only an ATOM is skipped — an expression with an operator still refuses', () => {
-    expect(refusal('y = 1\nif close > open\n    y + 1\nplot(y)').guard).toBe('runtime:statement')
+  it('⭐ engine 147: a value with an operator is worked out and dropped (`hist-check-254` a3)', () => {
+    const { outputs } = run('y = 1\nif close > open\n    y + 1\nplot(y)')
+    expect(outputs[0]).toEqual(BARS.map(() => 1))
   })
 })
 
@@ -171,7 +171,7 @@ describe('F — the one-argument `ta.highest(n)` / `ta.lowest(n)`', () => {
 
 describe('G — an interpreter refusal keeps its own guard', () => {
   it('a `syminfo.*` read with no symbol is `interpret:bind-time-text`, not a statement shape', () => {
-    const r = refusal('var string u = syminfo.basecurrency\nplot(close)')
+    const r = refusal('var string u = syminfo.basecurrency\nplot(u == "USD" ? 1 : 0)')
     expect(r.guard).toBe('interpret:bind-time-text')
   })
 })

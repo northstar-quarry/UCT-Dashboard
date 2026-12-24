@@ -35,6 +35,15 @@ def enabled() -> bool:
     return os.environ.get("BARS_PROVEN_SPAN_PERSIST", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def ignored_tfs() -> frozenset:
+    """BARS_PROVEN_SPAN_IGNORE_TFS (comma list, default none): the timeframes whose STORED spans every reader here passes
+    over, as if never written; the rows stay. The targeted rollback of the intraday pass's spans (ffseed_intraday SPANS,
+    review of #6116): `5,15,30,60` drops them and keeps the 1m depth top-up's (#5984). A worker deploy clears the memory
+    copies (`bars_fetch._proven_cache`). Unset: every stored span is read, as before."""
+    raw = os.environ.get("BARS_PROVEN_SPAN_IGNORE_TFS", "")
+    return frozenset(t.strip() for t in raw.split(",") if t.strip())
+
+
 def _held(c, tk: str, tfu: str, lo: int, hi: int) -> int:
     row = c.execute(_COUNT_SQL, (tk, tfu, int(lo), int(hi))).fetchone()
     return int(row[0]) if row and row[0] is not None else 0
@@ -87,7 +96,7 @@ def record(ticker: str, tf: str, lo: int, hi: int) -> None:
 def spans(ticker: str, tf: str) -> list:
     """[(lo, hi), ...] of the stored spans of (ticker, tf) that still stand (their rows are all still stored), ascending;
     [] when the switch is off, nothing is stored, or the read fails."""
-    if not enabled():
+    if not enabled() or str(tf) in ignored_tfs():
         return []
     try:
         from api.services import bars_sqlite as _bs
@@ -111,6 +120,9 @@ def snapshot() -> dict:
     except Exception:  # noqa: BLE001 - no table yet / a failed read: nothing proven
         return {}
     out: dict = {}
+    skip = ignored_tfs()
     for tk, tfu, a, b in rows:
+        if str(tfu) in skip:
+            continue
         out.setdefault(f"vspan_{tk}_{tfu}", []).append((int(a), int(b)))
     return out

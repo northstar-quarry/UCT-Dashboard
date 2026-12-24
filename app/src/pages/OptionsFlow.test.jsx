@@ -16,12 +16,13 @@
  * clears, or numbers that change under the reader a second after they appear.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
 
+let mockRole = 'admin'
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, email: 't@t.dev', role: 'admin', plan: 'paid' } }),
+  useAuth: () => ({ user: { id: 1, email: 't@t.dev', role: mockRole, plan: 'paid' } }),
   AuthContext: { Provider: ({ children }) => children },
 }))
 // TickerPopup pulls charts + live-price polling; irrelevant to the load path.
@@ -163,4 +164,51 @@ describe('OptionsFlow — the load path', () => {
     expect(totalTrades).toBeGreaterThan(0)
     expect(String(totalTrades).length).toBeGreaterThan(1)
   })
+})
+
+// Top-tier audit round 2 (Lane E): the error screen a MEMBER (and App Review) can see said "Server returned 503 for
+// ..." and "Upload CSV via the admin page", and its Retry reloaded the page (the app's whole splash again).
+describe('OptionsFlow — the load error screen', () => {
+  afterEach(() => { mockRole = 'admin' })
+  const failing = () => {
+    let ok = false
+    const calls = []
+    const base = mockFetch({ aggregate: false })
+    const fn = vi.fn((url) => {
+      const u = String(url)
+      calls.push(u)
+      if ((u.includes('/api/flow/data') || u.includes('-data')) && !ok) {
+        return Promise.resolve({ ok: false, status: 503, headers: { get: () => null }, text: () => Promise.resolve('') })
+      }
+      return base(url)
+    })
+    return { fn, calls, heal: () => { ok = true } }
+  }
+
+  it('a member reads a sentence, never the raw error or the admin instruction; Retry fetches again in place', async () => {
+    mockRole = 'user'
+    const f = failing()
+    vi.stubGlobal('fetch', f.fn)
+    render(<OptionsFlow />)
+    expect(await screen.findByTestId('flow-load-error', {}, { timeout: 15000 })).toBeInTheDocument()
+    const text = document.body.textContent
+    expect(text).not.toMatch(/Server returned|503|Upload CSV|admin page/)
+    expect(screen.queryByTestId('flow-load-error-admin')).toBeNull()
+    const before = f.calls.filter((u) => u.includes('/api/flow/data') || u.includes('-data')).length
+    f.heal()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(f.calls.filter((u) => u.includes('/api/flow/data') || u.includes('-data')).length).toBeGreaterThan(before)
+    }, { timeout: 8000 })
+    await waitFor(() => expect(document.body.textContent).toContain(String(totalTrades)), { timeout: 15000 })
+  }, 40000)
+
+  it('an admin still sees the reason and the upload hint', async () => {
+    const f = failing()
+    vi.stubGlobal('fetch', f.fn)
+    render(<OptionsFlow />)
+    const admin = await screen.findByTestId('flow-load-error-admin', {}, { timeout: 15000 })
+    expect(admin.textContent).toMatch(/Server returned 503/)
+    expect(admin.textContent).toMatch(/upload a CSV/)
+  }, 30000)
 })

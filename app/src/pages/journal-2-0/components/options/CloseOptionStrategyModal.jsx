@@ -25,8 +25,7 @@ import {
 import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import styles from './AddOptionStrategyModal.module.css'
 import Input from '../../../../components/ui/Input'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../../lib/calendar'
 
 const STATUS_OPTIONS = [
   { value: 'closed', label: 'Closed' },
@@ -46,7 +45,7 @@ export default function CloseOptionStrategyModal({
   const [exitPrices, setExitPrices] = useState(
     () => Object.fromEntries(legs.map((l) => [String(l.legIndex), ''])),
   )
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [exitFees, setExitFees] = useState('')
   const [feesAuto, setFeesAuto] = useState(null) // null | true | false
   const [status, setStatus] = useState('closed')
@@ -182,7 +181,7 @@ export default function CloseOptionStrategyModal({
                 type="date"
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
-                max={TODAY_ISO()}
+                max={todayET()}
                 className={styles.textInput}
               />
             </label>
@@ -320,19 +319,21 @@ function ClosePreview({ preview, entryFees }) {
   const tone = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : null
   return (
     <div className={styles.liveCalc}>
-      <Cell label="Gross P&L" value={moneySigned(pnlGross)} tone={pnlGross > 0 ? 'pos' : pnlGross < 0 ? 'neg' : null} />
-      <Cell label="Net P&L" value={moneySigned(pnl)} tone={tone} title={`After entry fees (${money(entryFees || 0)}) + exit fees`} />
+      <Cell isPrivate label="Gross P&L" value={moneySigned(pnlGross)} tone={pnlGross > 0 ? 'pos' : pnlGross < 0 ? 'neg' : null} />
+      <Cell isPrivate label="Net P&L" value={moneySigned(pnl)} tone={tone} title={`After entry fees (${money(entryFees || 0)}) + exit fees`} />
       <Cell label="P&L %" value={percent(pnlPct, { dp: 1, isRatio: true, signed: true })} tone={tone} />
       <Cell label="R-Multiple" value={rMult == null ? '—' : `${rMult >= 0 ? '+' : ''}${rMult.toFixed(2)}R`} tone={tone} />
     </div>
   )
 }
 
-function Cell({ label, value, tone, title }) {
+function Cell({ label, value, tone, title, isPrivate }) {
   return (
-    <div className={styles.calcCell} title={title}>
+    // privacy: a private cell drops its title, which spells the fees out (no CSS reaches a tooltip)
+    <div className={styles.calcCell} title={isPrivate ? undefined : title}>
       <div className={styles.calcLabel}>{label}</div>
       <div
+        data-private={isPrivate || undefined}
         className={[
           styles.calcValue,
           tone === 'pos' ? styles.pos : '',

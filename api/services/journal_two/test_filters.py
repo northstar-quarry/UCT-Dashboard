@@ -9,7 +9,7 @@ every internal caller; (trades, total) tuple when a spec is passed),
 import sqlite3
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api.services.journal_two import db as j2db
@@ -308,3 +308,68 @@ def test_route_paginates_and_filters(route_client):
     assert body["total"] == 2          # two VCP trades match
     assert body["limit"] == 1 and body["offset"] == 1
     assert [t["id"] for t in body["trades"]] == ["t1"]  # page 2 of [t3, t1]
+
+
+# ── The Journal board's filter bar on the Journal's own pages (2026-12-22) ────
+# A board's tiles and the trade log under them read the same range, mistake, feeling and symbol. They did not:
+# one board said 63 trades and 236 trades at once.
+
+def _board_db():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE j2_trades (id TEXT, user_id TEXT, account_id TEXT, symbol TEXT, side TEXT, setup TEXT,"
+        " exit_date TEXT, trading_day_et TEXT, mistake_tags TEXT, emotion_tags TEXT, analytics_excluded INTEGER)")
+    rows = [
+        ("a", "u", "x", "NVDA", "2026-12-01", '["Chased"]', '["Calm"]', 0),
+        ("b", "u", "x", "NVDA", "2026-12-02", '["Chased"]', '["FOMO"]', 0),
+        ("c", "u", "y", "NVDL", "2026-12-03", None, '["FOMO"]', 1),
+        ("d", "u", "x", "AMD", "2026-12-04", '[]', None, 0),
+        ("e", "other", "x", "AMD", "2026-12-05", None, None, 0),
+    ]
+    for i, u, a, s, d, m, e, ex in rows:
+        conn.execute("INSERT INTO j2_trades VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                     (i, u, a, s, "Long", None, f"{d}T20:00:00+00:00", d, m, e, ex))
+    return conn
+
+
+def _board_ids(spec, account_id=None, aggregate=False):
+    frag, params = trades_where(spec, user_id="u", account_id=account_id, aggregate=aggregate)
+    rows = _board_db().execute(f"SELECT id FROM j2_trades WHERE user_id = 'u' {frag} ORDER BY id", params)
+    return "".join(r["id"] for r in rows)
+
+
+def test_a_mistake_and_a_feeling_both_have_to_match():
+    assert _board_ids(FilterSpec(mistakes=["Chased"])) == "ab"
+    assert _board_ids(FilterSpec(emotions=["FOMO"])) == "bc"
+    assert _board_ids(FilterSpec(mistakes=["Chased"], emotions=["FOMO"])) == "b"
+    # `tags` stays "either column", as the Journal's own filter always read it
+    assert _board_ids(FilterSpec(tags=["Chased", "FOMO"])) == "abc"
+
+
+def test_last_n_is_the_newest_n_of_this_owner_after_the_other_filters():
+    assert _board_ids(FilterSpec(last_n=2)) == "cd"
+    assert _board_ids(FilterSpec(last_n=2), account_id="x") == "bd"
+    assert _board_ids(FilterSpec(last_n=1, symbol="NVDA", symbol_exact=True)) == "b"
+    # a statistic never spends one of its N on a trade it then leaves out
+    assert _board_ids(FilterSpec(last_n=2), aggregate=True) == "bd"
+
+
+def test_last_n_without_an_owner_is_refused_not_ignored():
+    with pytest.raises(ValueError):
+        trades_where(FilterSpec(last_n=20))
+
+
+def test_a_board_range_is_the_board_engines_own():
+    from api.services.journal_two.trading_days import today_et
+    from api.services.journal_two.widget_engine import plan as wplan
+    for token in wplan.RANGE_TOKENS:
+        want = wplan.resolve_range({"token": token}, today_et())
+        got = parse_filter_query(range=token)
+        assert (got.date_from, got.date_to, got.last_n) == (want.from_day, want.to_day, want.last_n), token
+
+
+def test_an_unknown_range_is_refused():
+    with pytest.raises(HTTPException) as e:
+        parse_filter_query(range="last_90_days")
+    assert e.value.status_code == 422

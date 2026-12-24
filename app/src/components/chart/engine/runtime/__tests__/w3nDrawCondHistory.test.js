@@ -20,12 +20,13 @@ import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const load = (n) => JSON.parse(fs.readFileSync(path.join(DIR, n), 'utf8'))
 const CAPS = {
-  rddt: load('vw-call-site-history-rddt-1d-2026-10-01.json'),
-  spy: load('vw-call-site-history-spy-1d-2026-10-01.json'),
+  rddt: load('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json'),
+  spy: load('../superseded/vw-call-site-history-spy-1d-2026-10-01.json'),
 }
 const R4 = 'runtime:conditional-history'
 const NL = String.fromCharCode(10)
@@ -123,20 +124,26 @@ describe('W3W4-D1 - differential: the drawing y is the plot lane value on every 
   })
 })
 
-describe('W3W4-D1 - everything else keeps runtime:conditional-history by name', () => {
+describe('W3W4-D1 - the other kinds, and the shapes around them', () => {
   const bars = barsOf(CAPS.rddt)
+  const UP = bars.map((b) => b.c > b.o)
+  // ⭐ (engine 133) ⚰️ each of these kept `runtime:conditional-history`: TradingView's rule is captured (`hist-check-3`, `-4`)
   it.each([
-    ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
-    ['ta.highest', ['if close > open', '    label.new(bar_index, ta.highest(high, 3), "x")']],
-    ['ta.change at a length no capture shows in a block', ['if close > open', '    label.new(bar_index, ta.change(close, 11), "x")']],
-    ['sma in a loop body', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.sma(close, 3) + i, "x")']],
-    // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) 'sma in a function body' LEFT this list: a function `f(x) => ta.sma(x, 3)` called in an `if` is one
-    // state per call site (`vw-cond-own-function-v5` / `-v6` row B4, `win`; ownFunctionInABranch.test.js grades both builds)
-    ['sma in a function body with a branch inside', ['f(x) =>', '    float r = na', '    if x > 0', '        r := ta.sma(x, 3)', '    r', 'if close > open', '    label.new(bar_index, f(close), "x")']],
-    // a binding made in ONE block, read in ANOTHER: its history is the first block's runs, not the second's
-    ['a series with history bound in another branch', ['if close > open', '    s = ta.sma(close, 3)', 'if bar_index % 2 == 0', '    label.new(bar_index, s, "x")']],
-  ])('%s', (_n, body) => {
-    expect(refusal(bars, body)).toBe(R4)
+    ['ta.wma(close, 3)', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
+    ['ta.highest(high, 3)', ['if close > open', '    label.new(bar_index, ta.highest(high, 3), "x")']],
+    ['ta.change(close, 11)', ['if close > open', '    label.new(bar_index, ta.change(close, 11), "x")']],
+    // an own function with a branch inside, called in the block
+    ['ta.sma(close, 3)', ['f(x) =>', '    float r = na', '    if x > 0', '        r := ta.sma(x, 3)', '    r', 'if close > open', '    label.new(bar_index, f(close), "x")']],
+  ])('%s: %j', (text, body) => {
+    const ys = drawn(bars, SRC(...body))
+    expect(offBars(perRun(text, UP, bars), ys, UP.map((u, i) => u && i >= ys.firstKept)).slice(0, 3)).toEqual([])
+  })
+  it.each([
+    ['a built-in in a loop body that no column shows', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.linreg(close, 3, 0) + i, "x")'], R4],
+    // a name made in ONE block is not there in ANOTHER: Pine does not compile it
+    ['a series bound in another branch', ['if close > open', '    s = ta.sma(close, 3)', 'if bar_index % 2 == 0', '    label.new(bar_index, s, "x")'], 'pine:undefined'],
+  ])('⛔ %s', (_n, body, guard) => {
+    expect(refusal(bars, body)).toBe(guard)
   })
   it('control: the same sma on EVERY bar builds (the refusal is the block, not the call)', () => {
     expect(refusal(bars, ['v = ta.sma(close, 3)', 'if close > open', '    label.new(bar_index, v, "x")'])).toBeNull()
