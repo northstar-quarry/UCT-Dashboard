@@ -8,7 +8,7 @@ import { AgentDockButton } from '../../../agent/AgentProvider'
 import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
 import { SkeletonTable } from '../../../components/Skeleton'
 import UIcon from '../../../components/ui/UIcon'
-import usePreferences from '../../../hooks/usePreferences'
+import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
 import { HostWidgetsContext } from '../../charts/hostWidgets'
 import PopoutShell from '../../charts/popout/PopoutShell'
@@ -29,7 +29,7 @@ import '../focus/FocusMenus.module.css'
 import AgentBridge from './AgentBridge'
 import { handToBuilder } from './arrival'
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
-import { boardColors, dress, undress, withValues } from './boardColors'
+import { boardColors, dress, rejoin, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
 import { MAX_TABS, MAX_WIDGETS, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
@@ -86,7 +86,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const { board, boards, settings, save, waiting } = workspace
   const { prefs } = usePreferences()
   const chartsTheme = prefs?.charts_theme || 'default'
-  const merged = settings.merged === true
+  // Edge to edge, or cards with gaps: as the member has /charts, until they choose for these boards.
+  const merged = typeof settings.merged === 'boolean' ? settings.merged : parsePref(prefs?.charts_merged, false) === true
   const setTheme = useCallback(theme => api.setSetting('theme', theme ? { id: theme.id, name: theme.name } : undefined), [api])
   const { density, attrs, gap, look } = useBoardLook(merged, settings.theme, setTheme)
 
@@ -100,10 +101,15 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const drill = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
   const matching = settings.match !== false
   const replayDoor = useRef(null)
+  // Main charts share the look of the /charts chart, so one of them writes it for all; a chart in a tab has its own.
+  const themeCharts = (theme, also = w => w) => themeAllChartWidgets(board.widgets.map(w => also(w.type === 'chart' ? withMain(w) : w)), theme, mainSettings).widgets
+    .forEach((w, i) => { if (w !== board.widgets[i]) api.replaceWidget(w.id, w.type === 'chart' ? { ...w, opts: splitOpts(w.opts) } : w) })
   const doors = useActs({
     floatNewWidget: type => addWidget(type),
-    // Main charts share the look of the /charts chart, so one of them writes it for all; a chart in a tab has its own.
-    applyThemeToAllCharts: theme => themeAllChartWidgets(widgets, theme, mainSettings).widgets.forEach((w, i) => { if (w !== widgets[i]) acts.onReplace(w.id, w) }),
+    applyThemeToAllCharts: theme => themeCharts(theme),
+    // The whole board: its charts, and every other widget, one with colours of its own too. (While they follow the chart
+    // its theme is theirs already.)
+    applyThemeToAllWidgets: theme => { themeCharts(theme, rejoin); if (!matching) setTheme(theme) },
   })
   const openReplay = useCallback(() => replayDoor.current(), [])
   const replay = useReplay(openReplay)
@@ -268,7 +274,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
                   <button type="button" className={styles.tbIcon} aria-pressed={merged} aria-label={merged ? 'Unmerge Widgets' : 'Merge Widgets'}
                     title={merged ? 'Unmerge widgets: unlock the board and restore widget borders' : 'Merge widgets: lock the board in place, remove all borders, and blend every widget together'}
-                    onClick={() => api.setSetting('merged', merged ? undefined : true)}><UIcon name="columns" size={16} gold={false} /></button>
+                    onClick={() => api.setSetting('merged', !merged)}><UIcon name="columns" size={16} gold={false} /></button>
                   <AgentDockButton className={styles.tbSoft} />
                 </header>
                 <div className={styles.workspaceRow}>
