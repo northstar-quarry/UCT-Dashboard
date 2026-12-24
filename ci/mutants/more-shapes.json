@@ -168,10 +168,37 @@
    "id": "MS19",
    "mutant": "a list of drawings this run does not know is counted all the same",
    "file": "app/src/components/chart/engine/runtime/objectStore.js",
-   "from": "        if (withheldFams.has(spec.family)) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
+   "from": "        if (lostFams.has(spec.family)) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
    "to": "        if (false) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
    "expectRed": "past the cap"
+  },
+  {
+   "id": "MS20",
+   "mutant": "labels held in an array past the cap are not counted",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
+   "to": "lose(fam,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "with labels held in an array"
+  },
+  {
+   "id": "MS21",
+   "mutant": "drawings held in a record past the cap are counted",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
+   "to": "withhold(fam,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "with labels held in an array"
+  },
+  {
+   "id": "MS22",
+   "mutant": "a resumed run forgets which lists it does not know",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "    lostFams.clear(); for (const [k, v] of s.lostFams || []) lostFams.set(k, v)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "resumed"
   }
  ]
 }

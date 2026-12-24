@@ -14,6 +14,7 @@ import { translatePine } from '../../ast/pine.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { makeObjectStore } from '../objectStore.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../../..')
 const capture = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, `tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
@@ -88,6 +89,27 @@ describe('what TradingView printed', () => {
     expect(held('C02_boxes_held')[75]).toBe(26)
     expect(why(head)).toMatch(/`box\.all` is read, and which drawings that list holds here is not known: The script held more boxes/)
     expect(wrongBars(play(head, bars.slice(0, 75)).cols[2], held('C02_boxes_held').slice(0, 75))).toEqual([])
+  })
+  it('past the cap with labels held in an array: counted as TradingView counted them; held in a record, the run stops by name', () => {
+    const cap = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/harness/vw-forin-collections-2-rddt-1d-2026-10-02.json'), 'utf8'))
+    const k = cap.study.plots.findIndex((p) => p.title === 'S02_nonvar_sized_labels_held')
+    const s02 = cap.plotValues.rows.map((r) => r[k + 1])
+    expect([s02[40], s02[61], s02.at(-1)]).toEqual([105, 102, 102])
+    expect(wrongBars(play(cap.source.text, barsOf(cap)).cols[k], s02)).toEqual([])
+    const kept = (held) => V6(`type R\n    label l\n${held}\nplot(label.all.size())`).replace('overlay = true', 'overlay = true, max_labels_count = 5')
+    expect(play(kept('var a = array.new<label>()\na.push(label.new(bar_index, 1))'), BARS.slice(0, 12)).cols[0].slice(8)).toEqual([9, 10, 5, 6])
+    expect(why(kept('var a = array.new<R>()\na.push(R.new(label.new(bar_index, 1)))'))).toMatch(/`label\.all` is read, and which drawings/)
+  })
+  it('a run resumed past the cap still does not count them', () => {
+    const none = () => ({ vars: new Set(), containers: new Set(), arrays: new Set() })
+    const store = () => makeObjectStore({ pineVersion: 6, caps: { box: 3, historyHeld: ['box'] } })
+    const first = store()
+    for (let bar = 0; bar < 8; bar += 1) first.call('box.new', [bar, 2, bar + 1, 1], bar, none)
+    expect(first.call('box.all', [], 7, none)).toHaveLength(8)
+    first.call('box.new', [8, 2, 9, 1], 8, none)
+    const resumed = store()
+    resumed.restore(first.snapshot())
+    for (const s of [first, resumed]) expect(() => s.call('box.all', [], 9, none)).toThrow(/which drawings that list holds here is not known/)
   })
   it('240: on a pass of a loop, the arm that is not taken makes nothing', () => {
     const cap = capture(240)
