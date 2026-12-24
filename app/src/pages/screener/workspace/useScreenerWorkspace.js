@@ -55,7 +55,7 @@ export default function useScreenerWorkspace(tier = null) {
     from.current = now
     if (jsonEqual(next, shownHere(model.cleanState(now, ctx.types) || now, now))) return
     // Undo goes back through what was done here, never through what was done there.
-    undoRef.current = undoRef.current.map(was => mergeBoards(now, was, next))
+    undoRef.current = undoRef.current.map(was => model.cleanState(mergeBoards(now, was, next), ctx.types) || was)
     from.current = next
     stateRef.current = next
     setState(next)
@@ -66,9 +66,11 @@ export default function useScreenerWorkspace(tier = null) {
       // `hydrated` is never set when the read failed, so this one guard covers both.
       if (!dirty.current || !hydrated.current) return
       if (fresh) {
+        // With a save of this window's own on its way, the answer may be from before it: `held` and `from` agree without it.
+        const quiet = !open.current, sends = writes.current
         const theirs = readBoards(await askSaved(key), ctx.types)
         if (!dirty.current) return // it went out meanwhile, as the page was hidden
-        if (theirs) held.current = theirs
+        if (theirs && quiet && sends === writes.current) held.current = theirs
       }
       const sent = stateRef.current
       const out = model.serialize(mergeBoards(from.current, sent, held.current), ctx)

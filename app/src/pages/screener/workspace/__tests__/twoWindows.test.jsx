@@ -105,6 +105,18 @@ it('a save that fails keeps the change for the next try, and does not go again b
   expect([names(JSON.parse(server.now)), a.ws.save]).toEqual([['Mornings', 'Board 2', 'Swing'], 'saved'])
 })
 
+it('an answer from before this window\'s own last save is not believed: both of its changes stay', async () => {
+  const a = win(), old = server.now
+  let land, answer
+  a.setPref.mockImplementationOnce((key, value) => new Promise(r => { land = () => { server.now = value; r(true) } }))
+  a.do(api => api.addBoard('First')); await wait(SAVE_MS) // on its way
+  globalThis.fetch = vi.fn(() => new Promise(r => { answer = () => r({ ok: true, json: async () => ({ [KEY]: old }) }) }))
+  a.do(api => api.addBoard('Second')); await wait(SAVE_MS) // asks what the server holds: not the first yet
+  await act(async () => { land() })
+  await act(async () => { answer() }); await a.save()
+  expect(names(JSON.parse(server.now))).toEqual(['Board 1', 'Board 2', 'First', 'Second'])
+})
+
 it('leaving at once still sends, over what this window last heard', async () => {
   const a = win(), b = win()
   a.do(api => api.addBoard('Swing')); await a.save()
