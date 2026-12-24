@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "ENGINE 147, the late rules: polylines a capture never recorded are left ungraded by name, and a month ends on its last session.",
+ "mutants": [
+  {
+   "id": "L1",
+   "mutant": "polylines a capture never recorded are graded as none",
+   "file": "tools/vendor_harness/compare.mjs",
+   "from": "    if (f === 'polylines' && p.unpairedOurs && (v1.counts || []).some((r) => r && r.family === f && r.vendor === null && !r.withheld)) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.polylineMatch.test.js",
+   "expectRed": "a capture taken before polylines were recorded"
+  },
+  {
+   "id": "L2",
+   "mutant": "ungraded polylines still let the capture read MATCH",
+   "file": "tools/vendor_harness/compare.mjs",
+   "from": "  if (unrecorded && verdict === 'MATCH') verdict = 'INCONCLUSIVE'",
+   "to": "  if (false) verdict = 'INCONCLUSIVE'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.polylineMatch.test.js",
+   "expectRed": "a capture taken before polylines were recorded"
+  },
+  {
+   "id": "L3",
+   "mutant": "a month ends on its last Friday again",
+   "file": "api/services/indicator_compute.py",
+   "from": "        day = _et_close_at((first_of_next - timedelta(days=1)).timestamp(), zone)",
+   "to": "        last = first_of_next - timedelta(days=1); day = _et_close_at((last - timedelta(days=(last.weekday() - 4) % 7)).timestamp(), zone)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_bars_evening_confirmation.py",
+   "expectRed": "test_a_month_ends_on_its_last_session"
+  },
+  {
+   "id": "L4",
+   "mutant": "a month that ends on a weekend is not walked back",
+   "file": "api/services/indicator_compute.py",
+   "from": "            weekend = tf == \"M\" and datetime.fromtimestamp(day, zone).weekday() > 4",
+   "to": "            weekend = False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_bars_evening_confirmation.py",
+   "expectRed": "test_a_month_"
+  }
+ ]
+}

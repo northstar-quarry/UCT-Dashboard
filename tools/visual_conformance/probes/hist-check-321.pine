@@ -1,7 +1,8 @@
 //@version=6
 indicator("Hist Check 321", overlay = true)
 // Where a drawing at `timenow` stands, on an intraday chart (5 and 60 minutes, regular hours): once while the market is open,
-// once after 16:00 and once at the weekend. Each label has an anchor by bar number beside it; two that share an x share a bar.
+// once after 16:00 and once at the
+// weekend; and on a daily chart after 16:00 on a weekday (is a day on one bar past the newest, or two?). Each label has an anchor by bar number beside it; two that share an x share a bar.
 //   T0  timenow                    T1  timenow + 1 bar             T2  timenow + 1 day
 //   A0..A3  the newest bar and the 3 after it
 if barstate.islast

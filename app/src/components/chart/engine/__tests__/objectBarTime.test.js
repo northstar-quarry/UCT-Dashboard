@@ -219,6 +219,7 @@ describe('⭐⭐ the two corpus scripts, through the member door on their own ca
     // (2026-12-23) `timenow` is the capture's own moment (Monday 2026-09-28 17:20:05 New York), so its labels stand on the first
     // session that opens after Tuesday 17:20. ⚰️ Expected here until then: all 7 dropped, from the days `timenow` counted
     // seconds beside a `time` in milliseconds; red since engine 147 read it in milliseconds.
+    // TradingView's x here is a dense rank (58 after the newest bar's 57): past the newest bar, by how many bars is not recorded.
     const { held, state } = renderOf('price-action-as-in-book-fibonacci-supportresistant-trendline-rddt-1d-2026-09-28.json')
     expect(held.length).toBe(7)
     expect(new Set(held.map((o) => o.props.x))).toEqual(new Set([Date.parse('2026-09-28T21:20:05.583Z') + 86400000]))
