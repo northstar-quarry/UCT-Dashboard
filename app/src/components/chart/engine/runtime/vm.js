@@ -170,6 +170,13 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  weekly read it lagged the bar that closes the week.
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
+/** ⭐⭐ THE VALUES A LIST REQUEST READS (`request.security_lower_tf`): its region run once over the intraday bars, one
+ *  column a result, NOT lined up with the chart. Which of them each chart bar's list holds is the supply's `lists`. */
+function runListRequest(program, site, supply, ctx, budget, requested, requestCache, results, requestDepth, now) {
+  const n = supply.runBars.length
+  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, index: Int32Array.from({ length: n }, (_, j) => j) },
+    { ...ctx, bars: n }, budget, requested, requestCache, results, requestDepth, now)
+}
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
  *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
@@ -1900,10 +1907,10 @@ export function execute(program, ctx, limits, opts) {
               budget.peak('REQUEST_COUNT', requestCache.size + 1)
               flushHot()   // the sub-run shares this budget
               const before = reqLog && prepared ? countsOf(budget.counts) : null
-              series2 = runRequest(program, site, other, ctx, budget, requested, requestCache, b,
+              series2 = (other.lists ? runListRequest : runRequest)(program, site, other, ctx, budget, requested, requestCache, b,
                 requestDepth + 1, now)
               reloadHot()
-              requestBytes += 8 * b * ctx.bars
+              requestBytes += 8 * b * (other.lists ? other.runBars.length : ctx.bars)
               // ⭐⭐ (item 3) a prepared supply's sub-run, recorded for a resume over a new supply
               if (before) reqLog.push({ a, key, b, charged: chargedSince(before, budget.counts) })
               else if (reqLog) reqLog.push({ a, key, b, unprepared: true })
@@ -1912,6 +1919,14 @@ export function execute(program, ctx, limits, opts) {
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
+          } else if (site.target && site.target.list) {
+            // ⭐⭐ one new list per result, all of one length: the values of the intraday bars inside this chart bar, oldest
+            // first (`hist-check-407`, `-398`). A new one each time it is asked for, so a script that changes it changes its own
+            const inside = ctx.requestSupply[a].lists[bar]
+            if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
+            budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
+            budget.peak('ARRAY_ELEMENTS', inside.length)
+            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
           } else {
             for (let k = 0; k < b; k += 1) stack[sp++] = series2[k][bar]
           }

@@ -730,7 +730,7 @@ const DAILY_EXPRESSION_STATEFUL = new Set(['ta.ema', 'ema', 'ta.rma', 'rma', 'ta
   'ta.obv', 'ta.valuewhen', 'valuewhen', 'ta.barssince', 'barssince', 'fixnan'])
 /** The long periods a daily chart's requests may name too, said beside `servableTimeframesText`. */
 const LONG_PERIODS_TEXT = ` (and ${REQUEST_LONG_PERIODS.map((c) => `\`${c}\``).join(', ')})`
-const PINE_TF_SPELLING = Object.freeze({
+export const PINE_TF_SPELLING = Object.freeze({
   '1': '1', '1M': 'M', '1W': 'W', '5': '5', '15': '15', '30': '30',
   '60': '60', '1H': '60', '240': '240', '4H': '240',
   D: 'D', '1D': 'D', W: 'W', M: 'M',
