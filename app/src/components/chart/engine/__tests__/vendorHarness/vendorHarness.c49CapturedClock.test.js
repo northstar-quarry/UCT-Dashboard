@@ -770,21 +770,19 @@ describe('C49 · 8 — packet #3: `request.security(tickerid, "D", close)` on AM
       expect(noteCodes(ours), cap.id).toEqual(['request:other-timeframe'])
     }
     const daily = on(CAP.D900, src)
-    // ⭐⭐ ENGINE 55 — the request is `tf_merge` (TradingView's merge): on a daily chart whose
-    // newest bar is not known to be forming, that ONE bar is withheld by name
-    // (`request:htf-newest-unconfirmed`); every other bar is served.
-    const forming = CAP.D900.newestBarIsForming === true
-    expect(noteCodes(daily)).toEqual(forming ? [] : [TF_MERGE_NEWEST_CODE])
+    // ⭐⭐ ENGINE 151 — the newest bar is finished and the exchange's next session known: served, nothing named. Its state
+    // unknown, that ONE bar is withheld by name (`request:htf-newest-unconfirmed`), as engine 55 withheld it.
+    expect(CAP.D900.newestBarIsForming).toBe(false)
+    expect(noteCodes(daily)).toEqual([])
+    const unknown = on({ ...CAP.D900, newestBarIsForming: null }, src)
+    expect(noteCodes(unknown)).toEqual([TF_MERGE_NEWEST_CODE])
+    const blank = (o, k) => column(o, k).map((v, i) => (Number.isNaN(v) ? i : -1)).filter((i) => i >= 0)
+    expect(blank(unknown, 1)).toEqual([column(unknown, 1).length - 1])
+    expect(blank(daily, 1)).toEqual([])
     // ⭐ DIV-1 RE-PIN (2026-11-09): was 1 (the first partial week had no closed week before
     // it). The daily capture is now replayed over SPY's proved history from its listing, as
     // the member's daily chart computes it, so the week before the window IS closed: 0.
-    // ⭐ REVIEW L3 (PR #1264) — a finished newest bar that CERTAINLY closes its week (a Friday, on
-    // a daily chart with no weekend bars) is served; otherwise that one bar is withheld by name.
-    const rows = CAP.D900.bars.rows
-    const lastIso = new Date(rows[rows.length - 1][0] * 1000).toISOString().slice(0, 10)   // rows: [time, o, h, l, c, v]
-    const friday = new Date(`${lastIso}T00:00:00Z`).getUTCDay() === 5
-    const held = column(daily, 0).map((v, i) => (Number.isNaN(v) ? i : -1)).filter((i) => i >= 0)
-    expect(held).toEqual(forming || friday ? [] : [column(daily, 0).length - 1])
+    expect(blank(daily, 0)).toEqual([])
     // ⚠️ WHY the intraday resample was not the answer: on the 60-minute chart its "weekly close" is the last
     // HOURLY bar's close, which is not the daily bar's — the same gap the 5-minute capture shows for the day
     const h = CAP.I60.bars.rows

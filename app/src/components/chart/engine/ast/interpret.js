@@ -11024,7 +11024,8 @@ export function tfMergeReads(isos, code, at, nextSession = null) {
 /** ⭐⭐ ENGINE 151 — THE DAY OF THE SESSION AFTER A FINISHED NEWEST DAILY BAR, off the exchange's calendar, or null where it is not known.
  *
  *  READ ON TRADINGVIEW (`hist-check-423`, NYSE:RDDT 1D, a Wednesday's finished bar, the week and the month still running): with
- *  look-ahead off that bar reads the LAST COMPLETED week and month, as it will when the next bar is there. ⚰️ Withheld until now
+ *  look-ahead off that bar reads the LAST COMPLETED week and month, as it will when the next bar is there. And on
+ *  two October captures (`support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`, a Friday inside its month): September's. ⚰️ Withheld until now
  *  (`request:htf-newest-unconfirmed`): every weekly or monthly line lost its newest point every evening.
  *  Known where the chart is daily, its newest bar is finished, and the bars are the exchange's own: over the last year of them none
  *  stands on a weekend or on a day the exchange was closed. ⛔ A chart whose newest bar may still be forming answers null. */
