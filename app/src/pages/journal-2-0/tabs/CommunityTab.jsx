@@ -2,7 +2,7 @@
  * Community tab — trader profile grid + detail view.
  *
  * Default: grid of trader cards (one per opted-in user) with
- * at-a-glance metrics. Sortable (Most Active / Win Rate / Avg R /
+ * at-a-glance metrics. Sortable (Most Active / Win rate / Avg R /
  * Profit Factor / Recent Activity). Searchable. Your own card is
  * highlighted with a blue border + "You" badge.
  *
@@ -100,7 +100,7 @@ export default function CommunityTab() {
       <div className={styles.intro}>
         <h3 className={styles.introTitle}>Community traders</h3>
         <p className={styles.introBody}>
-          Traders who chose to share their record in Portfolio Settings. Open a
+          Traders who chose to share their record in Account settings. Open a
           card for their history and stats. Dollar amounts and share counts are
           never shown.
         </p>
@@ -141,8 +141,8 @@ export default function CommunityTab() {
             <>
               <p>No traders have shared yet.</p>
               <p className={styles.emptyHint}>
-                Be the first: turn on <strong>Community Sharing</strong> in
-                Portfolio Settings. Your card appears here once a trade closes.
+                Be the first: turn on <strong>Community sharing</strong> in
+                Account settings. Your card appears here once a trade closes.
               </p>
             </>
           ) : (

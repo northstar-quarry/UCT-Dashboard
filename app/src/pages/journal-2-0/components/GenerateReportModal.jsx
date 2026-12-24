@@ -1,5 +1,5 @@
 /**
- * Generate Report modal — configures the report scope then opens a
+ * Generate report modal — configures the report scope then opens a
  * new tab with a print-friendly view. User hits Cmd/Ctrl+P to save PDF.
  *
  * Keeps config in-memory only; the print page re-fetches data using the
@@ -12,22 +12,22 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import styles from './GenerateReportModal.module.css'
 
 const PERIODS = [
-  { key: 'week', label: 'This Week' },
-  { key: 'month', label: 'This Month' },
-  { key: 'last-month', label: 'Last Month' },
+  { key: 'week', label: 'This week' },
+  { key: 'month', label: 'This month' },
+  { key: 'last-month', label: 'Last month' },
   { key: 'ytd', label: 'YTD' },
-  { key: 'all', label: 'All Time' },
+  { key: 'all', label: 'All time' },
 ]
 
 const SECTIONS = [
-  { key: 'summary', label: 'Summary Stats' },
-  { key: 'equity', label: 'Equity Curve' },
+  { key: 'summary', label: 'Summary stats' },
+  { key: 'equity', label: 'Equity curve' },
   { key: 'daily', label: 'Daily P&L' },
-  { key: 'dow', label: 'Day of Week' },
-  { key: 'hourly', label: 'Hourly Performance' },
-  { key: 'bySetup', label: 'By Setup' },
-  { key: 'bySymbol', label: 'By Symbol' },
-  { key: 'trades', label: 'Full Trade Log' },
+  { key: 'dow', label: 'Day of week' },
+  { key: 'hourly', label: 'Hourly performance' },
+  { key: 'bySetup', label: 'By setup' },
+  { key: 'bySymbol', label: 'By symbol' },
+  { key: 'trades', label: 'Full trade log' },
 ]
 
 function computeRange(period) {
@@ -101,7 +101,7 @@ export default function GenerateReportModal({ onClose }) {
     <div className={styles.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
       <div className={styles.modal}>
         <div className={styles.header}>
-          <h2 className={styles.title}>Generate Report</h2>
+          <h2 className={styles.title}>Generate report</h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className={styles.body}>
@@ -128,7 +128,7 @@ export default function GenerateReportModal({ onClose }) {
               onChange={(e) => setAccountFilter(e.target.value)}
               className={styles.select}
             >
-              <option value="all">All Accounts</option>
+              <option value="all">All accounts</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}
@@ -165,7 +165,7 @@ export default function GenerateReportModal({ onClose }) {
             onClick={generate}
             disabled={selectedCount === 0}
           >
-            Generate Report
+            Generate report
           </button>
         </div>
       </div>

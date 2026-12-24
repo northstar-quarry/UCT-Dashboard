@@ -232,9 +232,10 @@
   font-weight: 600;
 }
 .filterOn {
-  color: var(--text-heading);
-  border-color: var(--ut-gold);
-  background: var(--bg-elevated);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .listHeading {
@@ -242,8 +243,6 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   border-radius: var(--radius-sm);
 }
 
@@ -280,7 +279,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .rowMain {
   flex: 1 1 auto;
@@ -473,8 +472,9 @@
   background: var(--bg-hover);
 }
 .optionOn {
-  border-color: var(--ut-gold);
-  background: var(--bg-elevated);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 /* The radio is a real, visible control: its own focus ring, and the label carries a ring for the keyboard too. */
 .radio {
@@ -482,7 +482,7 @@
   width: 20px;
   height: 20px;
   margin: 2px 0 0;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 .option:has(:focus-visible) {
   outline: 2px solid var(--ut-gold);
@@ -527,8 +527,9 @@
   color: var(--text-muted);
 }
 .badgeOn {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: transparent;
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .revSummary {
   margin: 0;

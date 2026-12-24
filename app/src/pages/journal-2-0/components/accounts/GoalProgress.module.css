@@ -20,9 +20,9 @@
 
 .title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-muted);
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text-bright);
 }
 
 .acct {
@@ -58,7 +58,7 @@
 
 .nudgeCta {
   font-weight: 700;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   white-space: nowrap;
 }
 

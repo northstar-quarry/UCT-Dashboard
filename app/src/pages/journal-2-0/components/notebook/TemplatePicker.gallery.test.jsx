@@ -381,3 +381,14 @@ describe('Task 11.16 -- the Template library section (wave 11)', () => {
     expect(TEMPLATES.map((t) => t.key)).toContain(onPick.mock.calls[0][0]?.key)
   })
 })
+
+describe('one way into the Template library per window', () => {
+  const Section = ({ door }) => <p>section door: {String(door)}</p>
+  afterEach(() => __resetNotebookFlags())
+  it.each([[true, 'false'], [false, 'true']])('library on = %s: the section above is told door = %s', (on, told) => {
+    latchNotebookFlags({ notebook_template_gallery_enabled: on })
+    renderGallery({ kindSection: <Section /> })
+    expect(screen.getByText(`section door: ${told}`)).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: 'Browse the Template library' })).toHaveLength(on ? 1 : 0)
+  })
+})

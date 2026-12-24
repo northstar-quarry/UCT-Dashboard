@@ -265,6 +265,7 @@ import { createLegendHoverPeek, legendZone } from './chart/legend/legendHoverPee
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
 import { studiesCollapsedOf, withStudiesCollapsed } from './chart/legend/studiesCollapsed'
+import { AxisFitContext, AxisShareContext } from './chart/axisFitContext'
 // ⭐ UCT RS design round (2026-11-08) — a pane's corner table (`meta.paneTable`).
 import PaneRanksTable from './chart/pane/PaneRanksTable'
 import { paneTableFits, paneTableOwners } from './chart/engine/paneTable'
@@ -352,7 +353,7 @@ import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
 import { PERIOD_SECONDS, buildFutureWhitespace } from './chart/futureWhitespace'
 import { publishChartReadout } from '../lib/chartReadoutStore'
-import { shouldApplyRange, rangeFitsBars, rangeBarsEnd, viewMostlyBars } from '../pages/charts/grid/rangeGuard'
+import { shouldApplyRange, rangeFitsBars, rangeBarsEnd, viewMostlyBars, relativeView, followLogical, sameLogical } from '../pages/charts/grid/rangeGuard'
 // The engine's "nothing to draw" answer. Module-scope and frozen so a chart with
 // no instances allocates nothing per paint and nobody can mutate the "no engine"
 // answer into a "some engine" one.
@@ -4504,6 +4505,10 @@ function StockChartBody({
   // floor (owner 11-11: too much empty space right of the price labels); the width
   // ratchet below still only ever widens the axis, so it cannot oscillate.
   axisFloor = null,
+  // Owner 2026-12-23: the legend's fold arrow where the drawing tools are off (Multi Chart cells).
+  studyFold = false,
+  // Owner 2026-12-23: a cap on the axes' text size (px) — Multi Chart's 3- and 4-row grids draw smaller axes.
+  axisTextMax = null,
   // Phone chart shell (wave 8): present the drawing tools as MobileDrawBar —
   // a labeled bottom strip sharing THIS chart's activeTool/undo/magnet state —
   // and hide the desktop ChartToolbar entirely (its dialogs still portal, its
@@ -6312,6 +6317,11 @@ function StockChartBody({
   // left-right. Ratcheting the floor up to the widest observed width lets the
   // column grow but never shrink mid-session — immune to DPR/zoom/font drift.
   const axisWidthRatchetRef = useRef(0)
+  const fitAxis = useContext(AxisFitContext)
+  // Owner 2026-12-23: the Multi Chart grid's ONE price-axis width (axisFitContext.createAxisShare), so a synced crosshair
+  // lands on the same x in every chart. Null everywhere else.
+  const axisShare = useContext(AxisShareContext)
+  const axisShareWRef = useRef(0)
   const volMaSeriesRef = useRef(null)  // 50-MA line on the volume pane
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
@@ -7210,7 +7220,11 @@ function StockChartBody({
   if (legendHoldRef.current === null) {
     legendHoldRef.current = createLegendPointerHold({
       isHoverOnly: () => !!(legendHoldEnvRef.current && legendHoldEnvRef.current.isHoverOnly()),
-      clearReadout: () => { if (legendHoldEnvRef.current) legendHoldEnvRef.current.clearReadout() },
+      clearReadout: () => {
+        if (legendHoldEnvRef.current) legendHoldEnvRef.current.clearReadout()
+        // The kept readout ends: only now has the member left the chart, so the linked charts clear too (owner 12-21).
+        if (typeof onCrosshairMoveRef.current === 'function') { try { onCrosshairMoveRef.current(null) } catch { /* a linked chart mid-unmount */ } }
+      },
       crosshairPending: () => !!(legendHoldEnvRef.current && legendHoldEnvRef.current.crosshairPending()),
       legendHovered: () => !!(legendHoldEnvRef.current && legendHoldEnvRef.current.legendHovered()),
     })
@@ -7620,6 +7634,9 @@ function StockChartBody({
   // with different bars can't start the bus oscillating.
   const applyingExternalRangeRef = useRef(false)
   const lastAppliedRangeRef = useRef(null)
+  // Exact pan sync (owner 12-21): the bar-offset view this chart last landed on from the bus, and its own timeframe.
+  const lastAppliedLogicalRef = useRef(null)
+  const syncTfRef = useRef(tf)
   // True through the pass that frames a new symbol/timeframe, up to where it clears
   // userViewMovedRef. setData moves the range first, and reading the range fires the
   // subscribers there and then, so that move would otherwise pass for the member's.
@@ -13578,11 +13595,14 @@ function StockChartBody({
     // can only widen the axis once, never oscillate it (axisWidthRatchetRef).
     let _measuredAxis = 0
     try { _measuredAxis = chartRef.current?.priceScale('right')?.width() || 0 } catch { /* no chart yet */ }
-    if (_measuredAxis > axisWidthRatchetRef.current) axisWidthRatchetRef.current = _measuredAxis
+    // With a shared width the SHARE is the ratchet (it only grows per set of symbols); ratcheting here too would carry the
+    // last page's widest column into the next one.
+    if (!axisShare && _measuredAxis > axisWidthRatchetRef.current) axisWidthRatchetRef.current = _measuredAxis
     const _axisMinWidth = Math.max(
+      axisShareWRef.current,
       // ⚡ (2026-12-02) ONE WIDTH FOR EVERY CHART, at least as wide as the widest realistic label (chart/axisWidth.js), so
       // the column never re-measures to a new width between symbols: a host's `axisFloor` can raise it, never lower it
-      compactAxes ? 0 : Math.max(axisPinWidth(cs.textSize ?? 11), axisFloor ?? 0),
+      compactAxes || fitAxis ? 0 : Math.max(axisPinWidth(cs.textSize ?? 11), axisFloor ?? 0),
       axisWidthRatchetRef.current,
     )
     const chartOpts = {
@@ -13599,7 +13619,7 @@ function StockChartBody({
         // last-value chips) are equal-width and their boxes line up; falls back to
         // the proportional face for any non-latin glyph. See index.html @font-face.
         fontFamily: "'Instrument Sans Tab', 'Instrument Sans', sans-serif",
-        fontSize: compactAxes ? Math.min(cs.textSize ?? 11, 10) : (cs.textSize ?? 11),
+        fontSize: compactAxes ? Math.min(cs.textSize ?? 11, 10) : (axisTextMax > 0 ? Math.min(cs.textSize ?? 11, axisTextMax) : (cs.textSize ?? 11)),
         attributionLogo: false,  // hide built-in TradingView logo; we overlay the UCT mark instead
         // Model Book: subtle (not bold gray) pane divider; still draggable.
         //
@@ -16635,7 +16655,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -18162,6 +18182,10 @@ function StockChartBody({
           day: etDayOf(param.time),
           t: typeof param.time === 'number' ? param.time : null,
           cursorPrice: Number.isFinite(cursorPrice) ? cursorPrice : null,
+          // Owner 2026-12-23: where the cursor sits in the price pane (0 top … 1 bottom). A chart of ANOTHER symbol puts
+          // its line at the same height (the same dollar value means nothing across tickers); the same symbol keeps the price.
+          sym: symRef.current || null,
+          yRatio: (() => { try { const h = chartRef.current?.panes?.()[0]?.getHeight?.(); return param.point && h > 0 ? param.point.y / h : null } catch { return null } })(),
           price: priceData,
         })
       }
@@ -18346,10 +18370,13 @@ function StockChartBody({
         crosshairParamRef.current = null
         // ⭐ The pointer moved onto the hover-only legend: keep the readout it is reading
         // (`legendPointerHold`). The sync bus is still told the chart was left.
-        if (!legendHoldRef.current.keepsReadout()) legendOff()
+        const kept = legendHoldRef.current.keepsReadout()
+        if (!kept) legendOff()
         // Tell the sync bus the local user left the chart — but not when this
-        // empty event was self-induced by applying an external crosshair.
-        if (!applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
+        // empty event was self-induced by applying an external crosshair, and not while the pointer rests on the
+        // hover-only legend (owner 12-21: "my crosshair is not syncing"): the linked charts keep the crosshair this
+        // chart's readout keeps, and clear with it (the hold's clearReadout).
+        if (!kept && !applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
           onCrosshairMoveRef.current(null)
         }
         return
@@ -18500,11 +18527,42 @@ function StockChartBody({
           && viewMostlyBars(ts.getVisibleLogicalRange(), filteredBarsRef.current?.length),
       })
     }
+    // ⭐ EXACT PAN SYNC (owner 2026-12-21): a chart on the grid's range-sync bus (it both sends and follows) reports
+    // every move of its view, in bars from its newest bar, so a same-timeframe chart copies the exact movement —
+    // including a drag into the empty axis past the newest bar, which the time-range event above never reports
+    // (the time range stops changing there) and viewMostlyBars refused. Other hosts keep the time-range path.
+    if (typeof subscribeTimeRange === 'function') {
+      const exact = () => {
+        if (applyingExternalRangeRef.current) return
+        const logical = ts.getVisibleLogicalRange()
+        const range = ts.getVisibleRange()
+        if (!logical || !range) return
+        // Echo guard: a view this chart just landed on from the bus is not sent back. A bar-offset follow is compared in
+        // bars (an empty-axis view keeps the same time range while it moves); a time follow in time, as before.
+        if (lastAppliedLogicalRef.current) { if (sameLogical(logical, lastAppliedLogicalRef.current)) return }
+        else if (lastAppliedRangeRef.current && !shouldApplyRange(range, lastAppliedRangeRef.current)) return
+        lastAppliedLogicalRef.current = null
+        lastAppliedRangeRef.current = null
+        const held = filteredBarsRef.current
+        const n = held?.length || 0
+        const lastT = n ? adjustTime(held[n - 1].t) : null
+        const moved = userViewMovedRef.current && !framingViewRef.current
+        const mostlyBars = viewMostlyBars(logical, n)
+        onTimeRangeChange({
+          from: range.from, to: range.to, barsTo: rangeBarsEnd(range.to, lastT),
+          tf: syncTfRef.current, anchor: lastT, rel: relativeView(logical, n), mostlyBars,
+        }, { memberMoved: moved })
+      }
+      try { ts.subscribeVisibleLogicalRangeChange(exact) } catch { return }
+      return () => { try { ts.unsubscribeVisibleLogicalRangeChange(exact) } catch {} }
+    }
     try { ts.subscribeVisibleTimeRangeChange(handler) } catch { return }
     return () => {
       try { ts.unsubscribeVisibleTimeRangeChange(handler) } catch {}
     }
-  }, [onTimeRangeChange, chartReady, chartGen])
+  }, [onTimeRangeChange, subscribeTimeRange, chartReady, chartGen])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { syncTfRef.current = tf }, [tf])
 
   // ── Multi-chart sync: follow another chart's time range (Task 5 Step 4) ──
   // Off the sync bus, imperatively (see subscribeCrosshair). Compared against what
@@ -18517,6 +18575,26 @@ function StockChartBody({
     let raf = null
     const off = subscribeTimeRange((range) => {
       const bars = filteredBarsRef.current
+      // ⭐ Exact pan sync (owner 12-21): same timeframe → land on the sender's exact bar offsets.
+      if (range?.rel && range.tf != null && range.tf === syncTfRef.current && bars?.length) {
+        const target = followLogical(range, bars.length, (i) => adjustTime(bars[i].t))
+        if (target) {
+          if (sameLogical(target, ts.getVisibleLogicalRange())) return
+          applyingExternalRangeRef.current = true
+          try {
+            ts.setVisibleLogicalRange(target)
+            userViewMovedRef.current = true
+            lastAppliedLogicalRef.current = ts.getVisibleLogicalRange() || target
+            lastAppliedRangeRef.current = null
+          } catch {} finally {
+            if (raf != null) cancelAnimationFrame(raf)
+            raf = requestAnimationFrame(() => { raf = null; applyingExternalRangeRef.current = false })
+          }
+          return
+        }
+      }
+      // Another timeframe: match by time, and only a view that is mostly bars (an empty axis is no span to copy).
+      if (range?.mostlyBars === false) return
       // Whether it fits is judged on the bars the sender shows (`barsTo`): the empty axis right of its newest bar is no history to hold.
       if (!bars?.length || !rangeFitsBars({ from: range.from, to: range.barsTo ?? range.to }, adjustTime(bars[0].t), adjustTime(bars[bars.length - 1].t))) return
       applyingExternalRangeRef.current = true
@@ -18527,6 +18605,7 @@ function StockChartBody({
         // would otherwise pull this chart back on its next commit and broadcast that.
         userViewMovedRef.current = true
         lastAppliedRangeRef.current = ts.getVisibleRange()
+        lastAppliedLogicalRef.current = null
       } catch {} finally {
         // Clear on the next frame — mirrors the crosshair applier's rAF release, so
         // the subscribeVisibleTimeRangeChange fired by setVisibleRange is swallowed.
@@ -18540,6 +18619,39 @@ function StockChartBody({
       applyingExternalRangeRef.current = false
     }
   }, [subscribeTimeRange, adjustTime, chartReady])
+
+  // -- Multi-chart sync: one price-axis width for the whole grid (owner 2026-12-23) --
+  // Report the width this chart's axis takes; draw at the grid's widest. Measured after paint, again whenever the visible
+  // range changes (data arriving, a scroll) and for the first seconds while the bars land.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!axisShare || !chartReady || !chart) return undefined
+    const id = {}
+    const applyW = (w) => {
+      axisShareWRef.current = w
+      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
+      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
+    }
+    applyW(axisShare.get())
+    let raf = 0
+    const measure = () => {
+      raf = 0
+      try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
+    }
+    const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    const off = axisShare.subscribe(applyW)
+    soon()
+    let n = 0
+    const iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    const ts = chart.timeScale()
+    try { ts.subscribeVisibleLogicalRangeChange(soon) } catch { /* older LWC */ }
+    return () => {
+      off(); clearInterval(iv); if (raf) cancelAnimationFrame(raf)
+      try { ts.unsubscribeVisibleLogicalRangeChange(soon) } catch { /* chart gone */ }
+      axisShare.drop(id)
+      axisShareWRef.current = 0
+    }
+  }, [axisShare, chartReady])
 
   // -- Multi-chart sync: render an external crosshair on THIS chart ----------
   // Uses Lightweight Charts v5's setCrosshairPosition / clearCrosshairPosition.
@@ -18581,11 +18693,19 @@ function StockChartBody({
         // charts read the SAME dollar value regardless of timeframe. (This used
         // to snap to the local bar's close, so the two lines never agreed.)
         // Older payloads without cursorPrice fall back to the bar data.
-        const priceVal = Number.isFinite(payload.cursorPrice)
+        let priceVal = Number.isFinite(payload.cursorPrice)
           ? payload.cursorPrice
           : (payload.price?.close ??
              payload.price?.value ??
              (typeof payload.price === 'number' ? payload.price : 0))
+        // Another symbol (the Multi Chart grid): the same HEIGHT on screen, not the same dollar value (owner 2026-12-23).
+        if (payload.sym && symRef.current && payload.sym !== symRef.current && Number.isFinite(payload.yRatio)) {
+          try {
+            const h = chartRef.current.panes?.()[0]?.getHeight?.()
+            const p = h > 0 ? candleSeriesRef.current.coordinateToPrice(payload.yRatio * h) : null
+            if (Number.isFinite(p)) priceVal = p
+          } catch { /* keep the price */ }
+        }
         const snapTime = snapSyncedBar(prevBarsRef.current, adjustTime, day, tNum)
         if (snapTime == null) {
           // That day isn't loaded here (e.g. the intraday window doesn't reach
@@ -20207,7 +20327,12 @@ function StockChartBody({
           : cssLengthPx(stackCs.getPropertyValue('--study-more-h'), rootPx)
         chromeMeas.moreRows = studyDisclosureRows(moreH, cssLengthPx(stackCs.rowGap))
       }
-      if (leg) chromeMeas.legBottom = leg.getBoundingClientRect().bottom - cTop
+      if (leg) {
+        chromeMeas.legBottom = leg.getBoundingClientRect().bottom - cTop
+        // Owner 2026-12-23: a host may draw the legend smaller (`--chart-legend-z` → CSS zoom on .legend). Read with the rest
+        // of the chrome (observer delivery), never in the overlay pass's frame.
+        chromeMeas.legZoom = parseFloat(getComputedStyle(leg).zoom) || 1
+      }
     }
     // the nodes the observer watches beside the container: the legend and the stack (their size), and each one's parent (a
     // sibling above that wraps moves them without resizing them)
@@ -20386,7 +20511,10 @@ function StockChartBody({
               // the candles. Neither alone is the rule the brief states.
               const room = plan.collapseThresholdPx - meas.stackTop
               const share = plan.priceHeight * STUDY_STACK_MAX_FRAC
-              const fit = Math.max(0, Math.floor(Math.min(room, share) / STUDY_ROW_PX))
+              // Owner 2026-12-23: a host may draw the legend smaller (`--chart-legend-z` → CSS zoom on .legend), and a
+              // smaller row fits more often. `room` and `share` are screen px, so the row is too.
+              const legendZoom = meas.legZoom || 1
+              const fit = Math.max(0, Math.floor(Math.min(room, share) / (STUDY_ROW_PX * legendZoom)))
               if (fit !== studyRowBudgetRef.current) { setStudyRowBudget(fit); foldSettled = false }
               // The disclosure's real cost (measured with the stack: `measureChrome`)
               const moreRows = meas.moreRows
@@ -23648,7 +23776,7 @@ function StockChartBody({
       {!showFatalError && chartReady && !hideScaleToggle && (
         <div
           ref={scaleToggleRefCb}
-          className={`${styles.scaleToggle}${compactAxes ? ' ' + styles.scaleToggleCompact : ''}`}
+          className={`${styles.scaleToggle}${compactAxes ? ' ' + styles.scaleToggleCompact : ''}${fitAxis && !compactAxes ? ' ' + styles.scaleToggleBoard : ''}`}
           /* Docked at the very bottom, lined up with the date axis (right: 6px keeps
              it just clear of the SE corner resize handle).
              ⭐ MASTER'S `ee1de33e` DECIDED THIS AND THE MERGE KEEPS IT. Phase B's
@@ -23935,7 +24063,7 @@ function StockChartBody({
         // ⭐ Owner 12-17 — THE ARROW BEFORE THE DATE folds every indicator row away and brings it
         // back. Only where the member can press it: in 'hold' mode the legend shows while the chart
         // is held, and a read-only mount writes no settings, so both always print the rows.
-        const studyFoldable = !!legendRowHandlers && legendMode === 'always' && studyAll.length > 0
+        const studyFoldable = (!!legendRowHandlers || studyFold) && legendMode === 'always' && studyAll.length > 0
         const studyItems = studyFoldable && studiesCollapsed ? EMPTY_CHIPS : studyAll
         const studyToggleLabel = studiesCollapsed
           ? `Show indicators (${studyAll.length})` : 'Hide indicators'

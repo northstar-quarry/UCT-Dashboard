@@ -54,7 +54,7 @@ const FAKE_BLOB = new Blob(['png'], { type: 'image/png' })
 vi.mock('../../../../components/StockChart', () => ({
   default: ({ sym, tf, markers, ...rest }) => (
     <div data-testid="chart" data-markers={(markers || []).map((m) => `${m.text}@${m.time}`).join('|')}
-      data-cover={['hideWatermark', 'hideLegend', 'hideScaleToggle'].filter((k) => rest[k]).concat(rest.showRangeSelector === false ? 'noRange' : []).join(' ')}>{sym}:{tf}</div>
+      data-cover={['hideWatermark', 'hideLegend', 'hideScaleToggle'].filter((k) => rest[k]).concat(rest.showRangeSelector === false ? 'noRange' : []).concat(rest.priceScaleTopMargin > 0.35 ? 'topRoom' : []).join(' ')}>{sym}:{tf}</div>
   ),
 }))
 vi.mock('../TradeReviewCard', () => ({ default: () => <div data-testid="review" /> }))
@@ -310,9 +310,9 @@ describe('TradeDetailPage — nothing stands on the arrows', () => {
   const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
   afterEach(() => vi.restoreAllMocks())
 
-  it('computer and tablet: no faded name, the rest stays', async () => {
+  it('computer and tablet: no faded name, the rest stays, with room over the candles for the arrows\' words', async () => {
     renderPage()
-    expect(await cover()).toBe('hideWatermark')
+    expect(await cover()).toBe('hideWatermark topRoom')
   })
 
   it('phone: the averages, the scale buttons and the range buttons leave too', async () => {

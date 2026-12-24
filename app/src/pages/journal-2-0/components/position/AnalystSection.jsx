@@ -1,5 +1,5 @@
 /**
- * RH-style Analyst Ratings — stacked Buy/Hold/Sell distribution bar +
+ * RH-style Analyst ratings — stacked Buy/Hold/Sell distribution bar +
  * price target, augmented with the UCT composite rating (spec: "augment
  * Analyst with UCT ratings").
  */
@@ -11,7 +11,7 @@ export default function AnalystSection({ model, priceTarget, composite }) {
   const target = priceTarget?.consensus ?? priceTarget?.last_quarter?.avg ?? priceTarget?.median
   return (
     <section className={styles.section} aria-label="Analyst ratings">
-      <h2 className={styles.sectionTitle}>Analyst Ratings</h2>
+      <h2 className={styles.sectionTitle}>Analyst ratings</h2>
       {model && (
         <>
           <div className={styles.ratingSummary}>

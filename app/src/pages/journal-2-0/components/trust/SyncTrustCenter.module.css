@@ -151,9 +151,7 @@
   color: var(--text-bright, #e8eaed);
 }
 .statLabel {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 11px;
   color: var(--text-muted, #8a909a);
 }
 
@@ -243,9 +241,8 @@
 }
 .logStatus {
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  font-size: 10px;
+  text-transform: capitalize;
+  font-size: 11px;
   color: var(--color-success, #36c08a);
 }
 .logStatusErr { color: var(--color-danger, #e5604d); }
@@ -316,9 +313,8 @@
   color: var(--text-bright, #e8eaed);
 }
 .orphanKind {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 11px;
+  text-transform: capitalize;
   color: var(--text-muted, #8a909a);
   border: 1px solid var(--border, #2a2e36);
   border-radius: var(--radius-sm);

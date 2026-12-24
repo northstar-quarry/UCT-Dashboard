@@ -483,7 +483,7 @@
 .proseEditor p:not(:where([data-widget-embed-view] *)) { margin: 12px 0; }
 .proseEditor a:not(:where([data-widget-embed-view] *)) { color: var(--accent); text-decoration: underline; }
 .proseEditor blockquote:not(:where([data-widget-embed-view] *)) {
-  border-left: 3px solid var(--ut-gold);
+  border-left: 3px solid var(--field-edge);
   padding: 4px 14px;
   margin: 14px 0;
   color: var(--text-muted);
@@ -594,7 +594,7 @@
 .proseEditor ul[data-type="taskList"] li > label input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 .proseEditor ul[data-type="taskList"] li > div {

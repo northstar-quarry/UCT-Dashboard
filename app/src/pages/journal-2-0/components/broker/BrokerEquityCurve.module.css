@@ -29,7 +29,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--text-bright);
 }
 
 .change { font-size: 14px; font-weight: 700; }

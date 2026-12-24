@@ -220,7 +220,7 @@
   overflow-wrap: anywhere;
 }
 .cash {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-weight: 500;
 }
 .postImage {

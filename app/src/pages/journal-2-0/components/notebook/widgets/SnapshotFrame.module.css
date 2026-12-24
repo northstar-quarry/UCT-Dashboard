@@ -46,7 +46,7 @@
 .btn {
   font: inherit;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--text-bright);
   background: transparent;
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-sm);

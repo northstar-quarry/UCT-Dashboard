@@ -26,10 +26,8 @@
   min-height: 28px;
 }
 .stancePill {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
   padding: 2px 7px;
   border-radius: 999px;
   flex-shrink: 0;
@@ -294,7 +292,7 @@
   line-height: 1.45;
   font-style: italic;
   opacity: 0.86;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--field-edge);
   padding-left: 8px;
 }
 .candidateAnnotation {
@@ -381,10 +379,8 @@
 .scannedChip {
   margin-left: 6px;
   padding: 0 4px;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 14px;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: 3px;

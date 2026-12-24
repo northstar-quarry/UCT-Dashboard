@@ -41,7 +41,7 @@
 }
 .itemMeta {
   font-size: 11px;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   margin-left: 8px;
   flex-shrink: 0;
 }

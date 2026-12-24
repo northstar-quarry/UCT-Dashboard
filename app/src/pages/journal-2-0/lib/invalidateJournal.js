@@ -54,7 +54,7 @@ export function isJournalDataKey(key) {
  *
  * ⛔ ONE ARGUMENT. `mutate(filter, undefined, options)` is not "no new data": SWR writes `undefined` over what each view
  * holds, then reloads. Every widget went blank whenever the data changed, and the account settings went with them, so the
- * Log Trade form closed under the member mid-save and came back empty, as if the trade had not been saved (2026-12-08 to
+ * Log trade form closed under the member mid-save and came back empty, as if the trade had not been saved (2026-12-08 to
  * 2026-12-24). With the filter alone, what is on screen stays until the new answer lands.
  */
 export function invalidateJournal(mutate) {

@@ -132,7 +132,7 @@
   cursor: pointer;
 }
 .optionActive { background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
-.optionSym { font-weight: 600; color: var(--accent); }
+.optionSym { font-weight: 600; color: var(--text-bright); }
 .optionName { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions {
   display: flex;

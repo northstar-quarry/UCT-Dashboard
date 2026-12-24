@@ -62,8 +62,6 @@
 
 .statusLabel {
   font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-muted, #8a8a8a);
 }
 
@@ -119,7 +117,7 @@
 
 .scrub {
   flex: 1 1 160px;
-  accent-color: var(--accent);
+  accent-color: var(--text-bright);
   min-width: 120px;
 }
 

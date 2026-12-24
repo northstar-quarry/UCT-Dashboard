@@ -74,7 +74,7 @@
 .checkbox {
   width: 16px;
   height: 16px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 

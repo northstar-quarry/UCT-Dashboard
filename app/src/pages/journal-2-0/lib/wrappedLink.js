@@ -21,7 +21,7 @@ export const ALL_ACCOUNTS_PARAM = "_all_"
 
 /**
  * The page for `year`, scoped to the account the link was made for (ruling R-T3-T8-R2). An absent
- * `accountId` (null) is All Accounts and is written as ALL_ACCOUNTS_PARAM, because an absent query
+ * `accountId` (null) is All accounts and is written as ALL_ACCOUNTS_PARAM, because an absent query
  * means "the Journal's own pick" to the page.
  */
 export function wrappedHref(year, accountId) {
@@ -29,7 +29,7 @@ export function wrappedHref(year, accountId) {
   return `/journal-2-0/wrapped/${encodeURIComponent(String(year))}?account_id=${encodeURIComponent(scope)}`
 }
 
-/** The account a page URL names: undefined when it names none, null for All Accounts, else the id. */
+/** The account a page URL names: undefined when it names none, null for All accounts, else the id. */
 export function accountFromParam(value) {
   if (value == null) return undefined
   return value === '' || value === ALL_ACCOUNTS_PARAM ? null : value

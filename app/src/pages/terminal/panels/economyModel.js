@@ -18,7 +18,7 @@
 import { formatNumber, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 import { formatFundamentalValue, formatKeyOf } from '../../../components/chart/engine/fundamentalFormat'
 import { etDateOf, frequencyOf, observationLabel } from '../../../components/chart/engine/economicSource'
-import { economicCurrentnessState } from '../../../components/chart/engine/economicSeries'
+import { economicCurrentnessState, readEconomicSeries } from '../../../components/chart/engine/economicSeries'
 import { clock12, nextReleaseText, shortDate } from '../../../components/chart/economic/econUi'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { CURRENTNESS } from '../../../utils/marketSession'
@@ -235,6 +235,15 @@ function readSeries(raw) {
     currentness: isObj(raw.currentness) ? raw.currentness : null,
     retrievedAt: Number.isInteger(raw.retrieved_at) ? raw.retrieved_at : null,
   }
+}
+
+/** Pure: `{ points, notice }`: a series' own points, then the copy's for the periods after them. */
+export function withBackup(points, row) {
+  const own = Array.isArray(points) ? points : []
+  const lastOwn = own.length ? String(own[own.length - 1].ps || '') : ''
+  const more = readEconomicSeries({ points: row?.standin?.points }).points
+    .filter((p) => Number.isFinite(p.v) && p.ps && p.ps > lastOwn)
+  return more.length ? { points: [...own, ...more], notice: row.standin.notice || '' } : { points: own, notice: null }
 }
 
 /** One board row from its spec and the answer's series. */

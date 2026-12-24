@@ -286,6 +286,8 @@
   .wBtn { width: 44px; height: 44px; opacity: 1; }
   .wHead { height: auto; min-height: 44px; flex-basis: auto; }
   .row, .field { min-height: 48px; }
+  /* On a phone a tile is as tall as what it says, so it is never short of room: its figure keeps clear of the title row. */
+  .stackItem .wBody:has(> [data-short]) { padding: 10px 12px 12px; }
 }
 
 /* ── the day views (DayViews.jsx): upright columns and the calendar heat map ── */
