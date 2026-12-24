@@ -94,7 +94,8 @@
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* A title too long for a narrow card takes a second line: the header has the room, and "Drawdown to e..." says less. */
+.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1.15; color: var(--jb-ink, #f8f7f3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; }
 /* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
 .wCtrl { display: inline-flex; align-items: center; gap: 0; padding-left: 4px; margin-left: 2px; flex: none; }
 .wCtrl:empty { display: none; }
