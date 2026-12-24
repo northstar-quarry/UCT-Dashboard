@@ -3085,6 +3085,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if stale:
                     note = stale_names_note(stale)
                     trace["js"]["stale_names"] = stale
+                # (2026-12-24) a name still naming the fixed thing the edit made a setting (`door_literal_names`)
+                from api.services import door_literal_names
+                named = [] if note else door_literal_names.found(prior.get("source"), source, message, asked_before)
+                if named:
+                    note = door_literal_names.note(named)
+                    trace["js"]["literal_names"] = [f["word"] for f in named]
                 # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept part whose declared look or bounds moved with no
                 # word of the member's asking for it is named in the same note (`edit_keeps_rest`); never after one of
                 # UCT's own checks sent the program back, whose repair may be the change
