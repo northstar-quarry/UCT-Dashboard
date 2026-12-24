@@ -12,6 +12,7 @@ import { StatCell } from '../components/insights/MyPlaybook'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { fmtDollar } from '../lib/playbookFormat'
 import ScatterView from '../components/notebook/widgets/builtViews/ScatterView'
+import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 
 const css = f => readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -131,5 +132,22 @@ describe('a list of choices', () => {
   }
   it('opens above its button by its whole height, the taller one on touch', () => {
     expect([tops(false), tops(true)]).toEqual([700 - 4 - 320, 700 - 4 - 462])
+  })
+})
+
+describe('the trades behind a figure', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  const list = async (setups) => {
+    const rows = setups.map((setup, i) => ({ id: `t${i}`, symbol: ['AVGO', 'HOOD'][i], side: 'Long', day: '2026-12-01', net: 5, r: 1, setup, flagged: false }))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sourceKey: 'closed_trades', rows, total: 2 }) })))
+    const { unmount } = render(<MemoryRouter><DrillPanel params={{ sourceKey: 'closed_trades', def: {} }} cell={{}} what="Flag" onClose={() => {}} board detached /></MemoryRouter>)
+    const items = (await screen.findAllByRole('listitem')).map(li => [li.hasAttribute('data-why'), /Flag|Base/.test(li.textContent)])
+    unmount()
+    return items
+  }
+  it('says the setup only where the rows differ in it, and marks the row that has one (a phone gives it a line)', async () => {
+    expect(await list(['Flag', 'Base'])).toEqual([[true, true], [true, true]])
+    expect(await list(['Flag', ''])).toEqual([[true, true], [false, false]])
+    expect(await list(['Flag', 'Flag'])).toEqual([[false, false], [false, false]])
   })
 })

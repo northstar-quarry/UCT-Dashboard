@@ -995,17 +995,17 @@ rect[data-small] {
   .drillWhy {
     display: none;
   }
-  .drillTrade:has(> .drillWhy:not(:empty)) > .drillWhy {
+  .drillTrade[data-why] > .drillWhy {
     display: block;
     grid-column: 1 / 4;
     grid-row: 2;
     align-self: start;
     font-size: 12px;
   }
-  .drillTrade:has(> .drillWhy:not(:empty)) > .drillWhy ~ * {
+  .drillTrade[data-why] > .drillWhy ~ * {
     grid-row: 1 / span 2;
   }
-  .drillTrade:has(> .drillWhy:not(:empty)) > :is(.drillName, .drillPart) {
+  .drillTrade[data-why] > :is(.drillName, .drillPart) {
     align-self: end;
   }
 }
@@ -1046,7 +1046,7 @@ rect[data-small] {
 /* ── A figure card two rows tall (EngineWidget `data-short`): the figure and its name, in the room there is. ── */
 :global([data-jboard] [data-short]) .numbers:not([data-fig]) .metricValue,
 :global([data-jboard] [data-short]) .progress .metricValue {
-  font-size: clamp(15px, calc(15cqi / var(--jb-n, 1)), 20px);
+  font-size: clamp(14px, calc(15cqi / var(--jb-n, 1)), 20px);
   line-height: 1.15;
 }
 :global([data-jboard] [data-short]) .numbers {

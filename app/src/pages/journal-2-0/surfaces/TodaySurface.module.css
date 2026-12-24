@@ -472,10 +472,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  padding: 10px 10px 10px 14px;
+  padding: 8px 8px 8px 16px;
   background: #111214;
   border: 1px solid #1f2024;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 :global([data-board-lead]) .zeroCompactHead {
   display: contents;
@@ -483,7 +483,7 @@
 :global([data-board-lead]) .zeroCompactTitle {
   flex: 1 1 260px;
   color: #ededed;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 :global([data-board-lead]) .zeroCompactClose {
@@ -498,7 +498,7 @@
 }
 :global([data-board-lead]) .zeroCompactActions {
   order: 2;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
 }
 :global([data-board-lead]) .zeroCompactActions :is(.pathBtn, .pathBtnPrimary) {
@@ -509,7 +509,7 @@
   border-radius: 6px;
   background: rgba(248, 247, 243, 0.06);
   color: #ededed;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 :global([data-board-lead]) .zeroCompactActions .pathBtnPrimary {

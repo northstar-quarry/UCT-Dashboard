@@ -104,11 +104,12 @@ const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey &&
 // setup is said only when the rows differ in it (behind "Breakout" every row would repeat it).
 function TradeLine({ r, link, onOpen, chart, showSetup }) {
   const name = <><b>{r.symbol}</b>{r.side && <span className={styles.drillPart}>{r.side}</span>}</>
+  const why = r.flagged === true ? 'Flagged' : (showSetup && r.setup) || ''
   return (
-    <li className={styles.drillTrade}>
+    <li className={styles.drillTrade} data-why={why ? '' : undefined}>
       {link ? <a className={styles.drillName} href={link.href} onClick={onOpen}>{name}</a> : <span className={styles.drillName}>{name}</span>}
       <span className={styles.drillPart}>{periodText(r.day)}</span>
-      <span className={styles.drillWhy}>{r.flagged === true ? 'Flagged' : showSetup ? r.setup : ''}</span>
+      <span className={styles.drillWhy}>{why}</span>
       <span className={`${styles.drillNet} ${hideIfPrivate('x') === 'x' && typeof r.net === 'number' ? toneOf(r.net) : ''}`}>{typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data'}</span>
       <span className={styles.drillR}>{typeof r.r === 'number' ? rMultiple(r.r) : ''}</span>
       {chart || <span />}
