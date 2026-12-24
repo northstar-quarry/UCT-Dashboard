@@ -288,3 +288,146 @@ def test_flat_mode_never_removes_a_priced_row(env):
     assert rec["mode"] == "flat" and rec["tickers"] == {"XLP": ["2026-12-04"]}
     assert rec["count"]["removed"] == 1 and rec["count"]["kept_priced"] == 1 and asked == []
     assert 20261204 not in rows(sq, "D") and 20261203 in rows(sq, "D")
+
+
+# ---- 2026-12-24: the half day's flat rows (D1), a rebuilt ticker's later sessions (D2), lone flat W / M rows (F) -------
+
+HALF = 20261127                                                      # the day after Thanksgiving
+
+
+def _flat(sq, d, p=9.0, sym="XLP"):
+    sq.put_bars(sym, "D", [{"t": dh._iso(d), "o": p, "h": p, "l": p, "c": p, "v": 0}], date_tf=True)
+
+
+def test_the_window_holds_the_half_day_only_when_asked():
+    w = ph.window(TODAY, 10, half=True)
+    assert HALF in w and len(w) == 11 and w == sorted(w, reverse=True) and set(ph.window(TODAY, 10)) == set(w) - {HALF}
+    assert ph.is_half(HALF) and not ph.is_half(20261204)
+
+
+@pytest.mark.parametrize("how", ["flat", "on"])
+def test_a_flat_half_day_row_the_vendor_lacks_is_removed(env, how):              # EURKU / TAVIU / VNMEU 11-27
+    sq, v = env
+    _flat(sq, HALF)
+    v["lacks"], v["per"] = {HALF}, [d for d in v["per"] if d != HALF]
+    rec = go(v, how=how)
+    assert rec["tickers"] == {"XLP": ["2026-11-27"]} and rec["count"]["removed"] == 1
+    assert HALF not in rows(sq, "D") and 20261126 not in rows(sq, "D") and 20261128 not in rows(sq, "D")
+    ph.undo()
+    assert rows(sq, "D")[HALF] == (9.0, 9.0, 9.0, 9.0, 0)
+
+
+@pytest.mark.parametrize("case", ["priced", "vendor_has"])
+def test_a_half_day_that_traded_stays(env, case):
+    sq, v = env
+    v["lacks"] = {HALF}                                               # the grouped answer lacks it either way
+    if case == "vendor_has":
+        _flat(sq, HALF)                                               # flat, but the per-ticker daily has the session
+    else:
+        v["per"] = [d for d in v["per"] if d != HALF]                 # priced: GONE by the reference, still kept
+    before = rows(sq, "D")
+    rec = go(v, how="on")
+    assert rec["count"]["removed"] == 0 and rows(sq, "D") == before
+    assert rec["count"]["rows"] == (1 if case == "vendor_has" else 0)
+
+
+def test_a_rebuilt_tickers_sessions_after_the_rebuilds_end_are_judged(env):    # DSGR 12-01..04, TECH 12-02
+    sq, v = env
+    rec = go(v, busy=lambda s: 20261203 if s == "XLP" else False)
+    n = rec["count"]
+    assert rec["tickers"] == {"XLP": ["2026-12-04"]} and (n["rebuilt"], n["kept_rebuilt"], n["removed"]) == (1, 1, 1)
+    assert 20261203 in rows(sq, "D") and 20261204 not in rows(sq, "D")
+    rec = go(v, busy=lambda s: 20261204)                              # every candidate inside the rebuild: not read
+    assert rec["count"]["read"] == 0 and 20261203 in rows(sq, "D")
+
+
+def test_the_rebuilds_end_is_read_from_its_manifest(monkeypatch):
+    from api.services import bars_rebuild
+    monkeypatch.setattr(bars_rebuild, "active", lambda s: s == "DSGR")
+    monkeypatch.setitem(bars_rebuild._state, "end", "2026-11-17")
+    assert ph.rebuilt_through("DSGR") == 20261117 and ph.rebuilt_through("XLP") is False
+    monkeypatch.setitem(bars_rebuild._state, "end", None)
+    assert ph.rebuilt_through("DSGR") is True
+    assert "busy=rebuilt_through" in inspect.getsource(ph.tick)        # the day's pass asks it, not `active`
+
+
+def _lone_week(sq, key=20261120, p=15.27):
+    """The D rows of the week of `key` gone (removed on an earlier night), its W row flat."""
+    start = bf._wm_period_start("W", key)
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts BETWEEN ? AND ?", (start, key))
+    sq._conn().execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=0 WHERE ticker='XLP' AND tf='W' AND ts=?", (p, p, p, p, key))
+    sq._conn().commit()
+
+
+def test_a_flat_week_with_no_daily_left_is_removed_and_undo_restores_it(env):    # PSNL W 12-11, LXP W 11-06
+    sq, v = env
+    v["lacks"] = set()
+    _lone_week(sq)
+    sq._conn().execute("UPDATE ohlcv SET o=9, h=9, l=9, c=9, v=0 WHERE ticker='XLP' AND tf='W' AND ts=20261113")
+    sq._conn().commit()                                               # flat, but its week still has D rows
+    w_before, m_before = rows(sq, "W"), rows(sq, "M")
+    rec = go(v, how="dry")
+    assert rec["wm_orphans"] == {"XLP": ["W 2026-11-20"]} and rows(sq, "W") == w_before
+    rec = go(v, how="flat")
+    assert rec["wm_orphans"] == {"XLP": ["W 2026-11-20"]} and rec["count"]["wm_orphans"] == 1
+    assert 20261120 not in rows(sq, "W") and rows(sq, "W")[20261113] == (9, 9, 9, 9, 0) and rows(sq, "M") == m_before
+    assert ph.undo()["restored"] == 1 and rows(sq, "W") == w_before
+
+
+def test_a_lone_flat_row_is_kept_when_its_period_starts_after_the_window_or_the_ticker_has_no_daily(env):
+    sq, v = env
+    v["lacks"] = set()
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts>=20261130")
+    sq._conn().execute("UPDATE ohlcv SET o=9, h=9, l=9, c=9, v=0 WHERE ticker='XLP' AND tf IN ('W', 'M') AND ts>=20261201")
+    sq._conn().commit()                                               # (11-30 is in the week of 12-04)
+    sq.put_bars("XLP", "W", [{"t": dh._iso(20261211), "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}], date_tf=True)
+    sq.put_bars("NOD", "W", [{"t": dh._iso(20261120), "o": 5.0, "h": 5.0, "l": 5.0, "c": 5.0, "v": 0}], date_tf=True)
+    _lone_week(sq, 20261023)                                          # starts 10-19, before the window's first session
+    _lone_week(sq, 20261113)
+    sq._conn().execute("UPDATE ohlcv SET v=1000 WHERE ticker='XLP' AND tf='W' AND ts=20261113")    # priced: it traded
+    _lone_week(sq, 20261106)
+    sq._conn().execute("UPDATE ohlcv SET c=c+1 WHERE ticker='XLP' AND tf='W' AND ts=20261106")     # no volume, two prices
+    sq._conn().commit()
+    held = rows(sq, "W")
+    rec = go(v, how="flat")
+    assert ph.window(TODAY, half=True)[-1] == 20261022
+    # December has no D row (PSNL M 12-01); the week of 12-11 starts after the window's 12-04; NOD has no D at all
+    assert rec["wm_orphans"] == {"XLP": ["M 2026-12-01", "W 2026-12-04"]}
+    assert bf._wm_key_of("M", 20261201) not in rows(sq, "M") and rows(sq, "W", "NOD")
+    assert all(rows(sq, "W")[k] == held[k] for k in (20261023, 20261106, 20261113, 20261211))
+
+
+def test_a_rebuilt_tickers_lone_row_inside_the_rebuild_is_kept(env):
+    sq, v = env
+    v["lacks"] = set()
+    _lone_week(sq)
+    assert go(v, how="flat", busy=lambda s: 20261130)["wm_orphans"] == {}
+    assert go(v, how="flat", busy=lambda s: True)["wm_orphans"] == {}
+    assert go(v, how="flat", busy=lambda s: 20261113)["wm_orphans"] == {"XLP": ["W 2026-11-20"]}
+
+
+@pytest.mark.parametrize("how", ["dry", "on"])
+def test_a_flat_week_this_pass_empties_is_found_in_every_mode(env, how):
+    sq, v = env
+    week = [20261130, 20261201, 20261202, 20261203, 20261204]
+    for d in week:
+        _flat(sq, d)
+    sq._conn().execute("UPDATE ohlcv SET o=9.5, h=9.5, l=9.5, c=9.5, v=0 WHERE ticker='XLP' AND tf='W' AND ts=20261204")
+    sq._conn().commit()                                               # not the daily's resample: the D pass leaves it
+    v["lacks"], v["per"] = set(week), [d for d in v["per"] if d not in week]
+    rec = go(v, how=how)
+    assert rec["count"]["wm_left"] >= 1 and rec["wm_orphans"] == {"XLP": ["W 2026-12-04"]}
+    assert (20261204 in rows(sq, "W")) == (how == "dry")
+
+
+def test_a_week_starting_inside_the_window_is_judged_though_it_ends_after_it(env):
+    sq, v = env
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts BETWEEN 20261130 AND 20261202")
+    sq._conn().execute("UPDATE ohlcv SET o=9, h=9, l=9, c=9, v=0 WHERE ticker='XLP' AND tf IN ('W', 'M') AND ts>=20261201")
+    sq._conn().commit()
+    assert ph.orphans(20261022, 20261202) == {}                       # 12-03 / 12-04 traded, after the newest session
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts>=20261130")
+    sq._conn().commit()
+    got = ph.orphans(20261022, 20261202)
+    assert {tf: [k for k, _r, _p in v] for tf, v in got["XLP"].items()} == {"M": [20261201], "W": [20261204]}
+    assert ph.orphans(20261022, 20261127) == {}                       # both start after the newest session
