@@ -308,6 +308,65 @@
    ]
   },
   {
+   "path": "AlgoFyre/AFL0001/9",
+   "sha256": "391841e88359631a20d5df9d4278b6045431feb7d12e73780ae4b6519c7ea43f",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "switch",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibBrSt/2",
+   "sha256": "be4b8d780ab5d61f9a953b1d200b1ef13fe79fa451cc29879b64ffd938fe8632",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "compound-assign",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibMvAv/2",
+   "sha256": "add3a9a8c6870d4889c8de85b3ab6c3bdbe385d5ea4640e1bc36c822866c29e7",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "AustrianTradingMachine/LibWght/2"
+   ],
+   "constructs": [
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "method-call",
+    "switch"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "AustrianTradingMachine/LibProf/1",
    "sha256": "e1d88f391d9b5136699180b0b9aebbe3e8c79355284390435c246ffe9a353c18",
    "licence": "MPL-2.0",
@@ -332,6 +391,118 @@
     "tuple-destructure",
     "udt",
     "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibPvot/2",
+   "sha256": "5a0ce75c1f7be5a98890468fc0156a7968dc4f82fd20ebabd1fb860e205232bb",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibTmFr/2",
+   "sha256": "30df75340ad59621addeec8d362ad6b809e3db027d25927049fa28bbcec1c44e",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibVPrf/3",
+   "sha256": "f39e9753f72f4c0f5a62c1ad7f8ad3b296fd2fcc13bff983634269c490566858",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "AustrianTradingMachine/LibBrSt/2",
+    "AustrianTradingMachine/LibProf/1"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "AustrianTradingMachine/LibVelo/2",
+   "sha256": "6deb3e73c19dc184319f2fee880ff9ba212d3bf4686120149fea3966cdcdd0b7",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "AustrianTradingMachine/LibBrSt/2",
+    "AustrianTradingMachine/LibProf/1",
+    "AustrianTradingMachine/LibVPrf/3"
+   ],
+   "constructs": [
+    "collections:array",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt"
    ],
    "admittedBy": "constructs"
   },
@@ -650,6 +821,36 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "Electrified/MovingAverages/16",
+   "sha256": "1fcdf1cf8dc00612fe590723ccc390fd7c8afaec7c6b25cfcc4790f190bdb1b8",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "Electrified/Time/7"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "Electrified/SessionInfo/10",
    "sha256": "0ddc737f95d4139008a41df27be9bf51ec9b0ccf55923e9675ed8feb449a6473",
    "licence": "MPL-2.0",
@@ -685,6 +886,31 @@
     "method-call",
     "reassign",
     "ternary",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "Electrified/SupportResitanceAndTrend/8",
+   "sha256": "fe3cf1c166265d38440867091b5ae7a641b398ef2b63208742a60abf9ca043bb",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "Electrified/DataCleaner/5",
+    "Electrified/MovingAverages/16"
+   ],
+   "constructs": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "ternary",
+    "udt",
     "var"
    ],
    "admittedBy": "constructs"
@@ -815,6 +1041,27 @@
     "tuple-destructure",
     "udt",
     "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/RecursiveAlerts/2",
+   "sha256": "aae4be30aa087b931edfb78c904fa8537606d6b9fc056569cbae04830f7734d3",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "if-block",
+    "realtime-state",
+    "reassign",
+    "typed-array",
+    "varip"
    ],
    "admittedBy": "constructs"
   },
@@ -1060,6 +1307,32 @@
     "ternary",
     "tuple-destructure",
     "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/iLogger/1",
+   "sha256": "49e43a728e23533bd9acd913e93cf35cb8a65fd5d06d594ee44db7f300c78315",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "enum",
+    "for",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "udt",
+    "var",
+    "while"
    ],
    "admittedBy": "constructs"
   },
@@ -1444,6 +1717,103 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "PineCoders/Time/2",
+   "sha256": "8cea9e1b1e327d6c2ee2c46244a18916a5d5488c026ccb94a4c285def747ab15",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "PineCoders/Time/3",
+   "sha256": "582c2935f677a0cad4a9f594eecf6880009148b9f60a3e613183dab684cf506a",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "PineCoders/Time/4",
+   "sha256": "224765772582a7b0265702e4a3782d14171565f8de1ed90c8ada78ab3df83c43",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "PineCoders/Time/5",
+   "sha256": "f750479d443ab740dff66ac8d1e39ebcfe91410490fdb042e9eac879fb4162a6",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "method-call",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "PineCoders/VisibleChart/4",
    "sha256": "1f0c5abca229f3784141273a56b091fe91e2163041e3e3c527016f2a30c17db0",
    "licence": "MPL-2.0",
@@ -1495,6 +1865,62 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "PineCoders/getSeries/1",
+   "sha256": "5f0993e29ec7fc3db2785283aead8477ab1889f13d601b90bf46812661bbc179",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "PineCoders/Time/3",
+    "TradingView/ta/2"
+   ],
+   "constructs": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "if-block",
+    "method-call",
+    "obj:label",
+    "obj:table",
+    "realtime-state",
+    "ternary",
+    "typed-array",
+    "var",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "PineCoders/lower_tf/4",
+   "sha256": "62f615a2dfa7f1814cde05d6d3414d9a932c7ad8898336902d33c40677984292",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "PineCoders/Time/4"
+   ],
+   "constructs": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "QuantNomad/fsl_futures/5",
    "sha256": "cdd1369d24ddc2c3c41607aa531b5f90fa84d45069a503bc1f542d90ae475327",
    "licence": "MPL-2.0",
@@ -1519,6 +1945,46 @@
     "tuple-destructure",
     "udt",
     "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "QuantNomad/fsl_helpers/2",
+   "sha256": "67c7c902329976359a0f27c08f713079714ecf25d7ff1682d519e67b884e89d9",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "QuantNomad/fsl_theme/3"
+   ],
+   "constructs": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "QuantNomad/fsl_theme/3",
+   "sha256": "8ff00d56aed453b776326fc1f69c64124636fe610f75e4d2ebdbe537cc6eb1c9",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "method-call",
+    "switch",
+    "udt"
    ],
    "admittedBy": "constructs"
   },
@@ -1997,6 +2463,29 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "TradingView/LibraryCOT/3",
+   "sha256": "5f7a8bf92e3fafa2f46f3ab313aa0eec7cfe3140aeda8749a5cfe177bea2281d",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:map",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "generics",
+    "if-block",
+    "method-call",
+    "realtime-state",
+    "request-other",
+    "switch",
+    "ternary",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "TradingView/LibraryCOT/5",
    "sha256": "095bcef1e4a261c5b21081ad260ed0d8a7dc89c30e70e3bdc381d03a2f02e872",
    "licence": "MPL-2.0",
@@ -2317,6 +2806,37 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "TradingView/ta/14",
+   "sha256": "7cb212583594abd0a5c884c82b1017204c00f3b7345618a8ef86c5c9acd64008",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "TradingView/RelativeValue/3"
+   ],
+   "constructs": [
+    "calc-bars",
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "TradingView/ta/2",
    "sha256": "4f5b914815a753dc402895b6911d6b9f37eb1c5d00aaefa21bc7b8ab11772554",
    "licence": "MPL-2.0",
@@ -2509,6 +3029,58 @@
     "reassign",
     "ternary",
     "udt"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "Trendoscope/arrays/2",
+   "sha256": "24d18da74ac0f3fa1bc3352b067061e6d721c0201ce217db8b2142a36c1d3801",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "generics",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:linefill",
+    "obj:polyline",
+    "obj:table",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "Trendoscope/iLogger/1",
+   "sha256": "49e43a728e23533bd9acd913e93cf35cb8a65fd5d06d594ee44db7f300c78315",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "enum",
+    "for",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "udt",
+    "var",
+    "while"
    ],
    "admittedBy": "constructs"
   },
@@ -2997,6 +3569,108 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "dboichenko/footpint_droving/7",
+   "sha256": "737e185c1930df9fb53017e63a543f403ac3d3d28533396f3fe28769f1af7592",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [
+    "dboichenko/footprint_type/1"
+   ],
+   "constructs": [
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "dboichenko/footprint_logic/3",
+   "sha256": "ee546bf21ee0366bd14bc2d37e1e2520ad44dcf8b90767e6183e7a20ee4f10d5",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [
+    "dboichenko/footprint_type/1"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:getter",
+    "reassign",
+    "switch",
+    "ternary"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "dboichenko/footprint_logic/5",
+   "sha256": "5cf61ca2a18559c61d40cdf676a13a4f7a2caebc338affd85113ac93a0a31534",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [
+    "dboichenko/footprint_type/1"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:getter",
+    "reassign",
+    "switch",
+    "ternary"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "dboichenko/footprint_type/1",
+   "sha256": "070bbba8924476b174dde9f2e240bd40abe866bfaf27a2852ebfe054e4b53cc5",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "core",
+    "generics",
+    "obj:box",
+    "obj:collection",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "typed-array",
+    "udt"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "djmad/Liquidationline/3",
    "sha256": "868e70b3e84a7d4bc964378be2d8ba39c458af960edfda51abd7640d3e07a57c",
    "licence": "MPL-2.0",
@@ -3074,6 +3748,99 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "faiyaz7283/multidata/7",
+   "sha256": "478fc128ff9c7eac60ddc167962008a85f9a49caa686f3d714f63a88871de715",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "faiyaz7283/printer/6",
+    "faiyaz7283/tools/9"
+   ],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "faiyaz7283/printer/6",
+   "sha256": "0d770d75f6acb268ddc4b79426d4e408b1f016340ba3aa88c32b99ac2033ca57",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [
+    "faiyaz7283/tools/7"
+   ],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "collections:matrix",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "faiyaz7283/tools/17",
+   "sha256": "3ca83a1800322c0b821038e319ab72783b603fece40c567f66563cfb65f51ab4",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "collections:matrix",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "udt",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "faiyaz7283/tools/7",
    "sha256": "609b01eac466d017655d3126284fde1b1eb406c8b139933e4b9a8267bb32ec7b",
    "licence": "MPL-2.0",
@@ -3140,6 +3907,35 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "fluxchart/regressions/4",
+   "sha256": "823a3735a4c2903cfafc6897eb68c9de4b1a52b4dc6b3dbf3a24f7cdd03e8432",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "collections:matrix",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "method-call",
+    "obj:line",
+    "obj:polyline",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "typed-array",
+    "udt"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "hapharmonic/ConverterTF/1",
    "sha256": "7383f72a214e9a6ef20d45562ab1793ab0135055557b7c7e6ac4281c77da9ccb",
    "licence": "MPL-2.0",
@@ -3155,6 +3951,79 @@
     "obj:label",
     "reassign",
     "tuple-destructure"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "jason5480/external_input_utils/11",
+   "sha256": "38029af5adb11a097caa0c828491f59c0f074adf3c633fef6c6c0ec19755029f",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "method-call",
+    "switch"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "jason5480/signal_datagram/5",
+   "sha256": "56c476c47f9fe0be86df12f65ab1faf6d6a1ba71d8371f68c40bead5ddb074e8",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:getter",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "jason5480/tts_convention/7",
+   "sha256": "895d1e752d3fc55c117af397d1870131ef887bcf3879e7f2566606d785820d1a",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "jason5480/signal_datagram/5"
+   ],
+   "constructs": [
+    "collections:array",
+    "collections:map",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "generics",
+    "if-block",
+    "method-call",
+    "obj:getter",
+    "obj:table",
+    "switch",
+    "ternary",
+    "udt",
+    "var"
    ],
    "admittedBy": "constructs"
   },
@@ -3233,6 +4102,192 @@
     "tuple-destructure",
     "typed-array",
     "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/calc/2",
+   "sha256": "9e9b3952c6226536756691ef0b6da315e2a21b2283328ddda943b1e559b4df51",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/calc/5",
+   "sha256": "a4155bdbf42587f49ea395ca8b08492fc62898e5abd2b1862d580e8d84522c46",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "varip",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/calc/7",
+   "sha256": "d763eb90114b4a3fdd739e8bb2cf3671e947f24819477cdf77a1af16ca66b6bc",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "var",
+    "varip",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/calc/9",
+   "sha256": "8987dc2fc29a3f1f2453d5cb4bea8e99d082c23507b344ea412ea70f9f8e1e31",
+   "licence": "MPL-2.0",
+   "licenceBasis": "tradingview-default",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "udt",
+    "var",
+    "varip",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/hsvColor/1",
+   "sha256": "ddddeecbf6a1129f9c5b5b8d131492e229d5828020449a49a17760a8660bb1f5",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "kaigouthro/calc/2"
+   ],
+   "constructs": [
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/hsvColor/15",
+   "sha256": "745da623745e19b3368e4efb690f0e7be27394d4dc88903afe055cee86ac4938",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "kaigouthro/calc/5"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "kaigouthro/hsvColor/16",
+   "sha256": "6121595bf3ba52239091861be7c93b4108b361d0efd7ca3e686b12ba1e488f80",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "kaigouthro/calc/7"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
    ],
    "admittedBy": "constructs"
   },
@@ -3498,6 +4553,77 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "mickes/FibonacciRetracement/1",
+   "sha256": "cc6f2e988879bc5439728ad260e4e59089e890d17d75f8913fcef68476d0b33c",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "mickes/PriceAction/1"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "mickes/MarketStructure/24",
+   "sha256": "5cdbdaa8781af72646e7d441884e3e633d35641e48d43580f82fea7703fe987e",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "obj:linefill",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "mickes/OrderBlocks/16",
    "sha256": "65bdf4d04f3c44b785648ae32b7efcee1006a75434a5bbe7995128a1cad7d0e0",
    "licence": "MPL-2.0",
@@ -3528,6 +4654,42 @@
     "switch",
     "ternary",
     "tuple-destructure",
+    "udt",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "mickes/PriceAction/1",
+   "sha256": "c0120bd4661727bd232a642280750a35fbae48e8ea9b2b1c84e8184749e7aa62",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "obj:linefill",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
     "udt",
     "var"
    ],
@@ -3623,6 +4785,31 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "n00btraders/Timezone/1",
+   "sha256": "e258298b1eda065c715ccc9432db6d42de036bcd058c1425e5bc9d684dc87291",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "outofoptions/ManipulationLegHelperLibrary/20",
    "sha256": "fff96957cd6486cec9c0312e79c88f3783be7bed3e7848fcc0aaff8122657d6a",
    "licence": "MPL-2.0",
@@ -3679,6 +4866,34 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "outofoptions/OutofOptionsHelperLibrary/18",
+   "sha256": "828fb111fcc67fca293ae58da73ebcf0e975451415940be06e12ca4691c00f05",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "obj:line",
+    "reassign",
+    "ternary",
+    "typed-array",
+    "udt",
+    "var",
+    "while"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "outofoptions/OutofOptionsHelperLibrary/8",
    "sha256": "43a24a36049c624bf36b9ee5d54ebcdd82a983189547245634dc34ad3c645e63",
    "licence": "MPL-2.0",
@@ -3721,6 +4936,112 @@
     "reassign",
     "tuple-destructure",
     "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "robbatt/lib_no_delay/18",
+   "sha256": "1d5a9316151e0e97a4185d0bd1c92597a7557d0702edf17aafc682af342540ac",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "TradingView/ta/9"
+   ],
+   "constructs": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "robbatt/lib_plot_objects/56",
+   "sha256": "0a0a06dfcf98c03b0b99647bf0362e62a94d5d66cb74da0ae3c7f0af74746ca9",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "obj:linefill",
+    "obj:polyline",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "udt",
+    "var",
+    "varip"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "robbatt/lib_profile/44",
+   "sha256": "debe0830ef9f6dc269a91425c6ef8ac8c9f7865b8577bbed8273a7e36a6bb861",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "PineCoders/Time/4",
+    "robbatt/lib_plot_objects/56",
+    "robbatt/lib_set/1"
+   ],
+   "constructs": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "udt",
+    "var",
+    "varip"
    ],
    "admittedBy": "constructs"
   },
@@ -3783,6 +5104,36 @@
     "if-block",
     "reassign",
     "ternary"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
+   "path": "tristanlee85/helpers/6",
+   "sha256": "a0be7ecd1021356ba278f72c356e3cbb95ded44df333febc616087b435b5e667",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "collections:array",
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "udt"
    ],
    "admittedBy": "constructs"
   },
@@ -4013,168 +5364,13 @@
  },
  "constructRows": {
   "rule": "opened by its constructs: every part of Pine this code uses is admitted (tools/pine_library/construct_rows.py)",
-  "detectorVersion": 6,
+  "detectorVersion": 7,
   "waiting": {
-   "AlgoFyre/AFL0001/9": [
-    "enum"
-   ],
    "ArunaReborn/MLMatrixLib/1": [
     "unreadable"
    ],
-   "AustrianTradingMachine/LibBrSt/2": [
-    "enum"
-   ],
-   "AustrianTradingMachine/LibMvAv/2": [
-    "enum"
-   ],
-   "AustrianTradingMachine/LibPvot/2": [
-    "enum"
-   ],
-   "AustrianTradingMachine/LibTmFr/2": [
-    "enum"
-   ],
-   "AustrianTradingMachine/LibVPrf/3": [
-    "enum"
-   ],
-   "AustrianTradingMachine/LibVelo/2": [
-    "enum"
-   ],
-   "Electrified/MovingAverages/16": [
-    "enum"
-   ],
-   "Electrified/SupportResitanceAndTrend/8": [
-    "library:Electrified/MovingAverages/16"
-   ],
-   "HeWhoMustNotBeNamed/RecursiveAlerts/2": [
-    "varip"
-   ],
-   "HeWhoMustNotBeNamed/iLogger/1": [
-    "enum"
-   ],
-   "PineCoders/Time/2": [
-    "varip"
-   ],
-   "PineCoders/Time/3": [
-    "varip"
-   ],
-   "PineCoders/Time/4": [
-    "varip"
-   ],
-   "PineCoders/Time/5": [
-    "varip"
-   ],
-   "PineCoders/getSeries/1": [
-    "library:PineCoders/Time/3"
-   ],
-   "PineCoders/lower_tf/4": [
-    "library:PineCoders/Time/4"
-   ],
-   "QuantNomad/fsl_helpers/2": [
-    "library:QuantNomad/fsl_theme/3"
-   ],
-   "QuantNomad/fsl_theme/3": [
-    "enum"
-   ],
    "QuantraSystems/DynamicFunctions/1": [
     "library:QuantraAI/QuantraMAs/2"
-   ],
-   "TradingView/LibraryCOT/3": [
-    "collections:map"
-   ],
-   "TradingView/ta/14": [
-    "calc-bars"
-   ],
-   "Trendoscope/arrays/2": [
-    "obj:polyline"
-   ],
-   "Trendoscope/iLogger/1": [
-    "enum"
-   ],
-   "dboichenko/footpint_droving/7": [
-    "library:dboichenko/footprint_type/1"
-   ],
-   "dboichenko/footprint_logic/3": [
-    "library:dboichenko/footprint_type/1"
-   ],
-   "dboichenko/footprint_logic/5": [
-    "library:dboichenko/footprint_type/1"
-   ],
-   "dboichenko/footprint_type/1": [
-    "collections:map"
-   ],
-   "faiyaz7283/multidata/7": [
-    "collections:map"
-   ],
-   "faiyaz7283/printer/6": [
-    "collections:map"
-   ],
-   "faiyaz7283/tools/17": [
-    "collections:map",
-    "varip"
-   ],
-   "fluxchart/regressions/4": [
-    "obj:polyline"
-   ],
-   "jason5480/external_input_utils/11": [
-    "enum"
-   ],
-   "jason5480/signal_datagram/5": [
-    "collections:map",
-    "enum"
-   ],
-   "jason5480/tts_convention/7": [
-    "collections:map",
-    "enum"
-   ],
-   "kaigouthro/calc/2": [
-    "varip"
-   ],
-   "kaigouthro/calc/5": [
-    "varip"
-   ],
-   "kaigouthro/calc/7": [
-    "varip"
-   ],
-   "kaigouthro/calc/9": [
-    "varip"
-   ],
-   "kaigouthro/hsvColor/1": [
-    "library:kaigouthro/calc/2"
-   ],
-   "kaigouthro/hsvColor/15": [
-    "varip"
-   ],
-   "kaigouthro/hsvColor/16": [
-    "varip"
-   ],
-   "mickes/FibonacciRetracement/1": [
-    "varip"
-   ],
-   "mickes/MarketStructure/24": [
-    "enum"
-   ],
-   "mickes/PriceAction/1": [
-    "enum"
-   ],
-   "n00btraders/Timezone/1": [
-    "enum"
-   ],
-   "outofoptions/OutofOptionsHelperLibrary/18": [
-    "enum"
-   ],
-   "robbatt/lib_no_delay/18": [
-    "enum",
-    "varip"
-   ],
-   "robbatt/lib_plot_objects/56": [
-    "obj:polyline",
-    "varip"
-   ],
-   "robbatt/lib_profile/44": [
-    "varip"
-   ],
-   "tristanlee85/helpers/6": [
-    "enum"
    ]
   }
  }

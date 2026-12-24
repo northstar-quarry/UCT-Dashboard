@@ -2,25 +2,46 @@
 // its ratings, value and quality, analysts, owners and options, what changed this week, and its peers.
 //
 // ⭐ NO NEW NUMBER AND NO NEW ROUTE: the stock's Screener row, the peer list PEER reads, the week SINCE reads, and the chart GP draws.
+// A FUND has no margins, analysts or insiders, so it gets what it holds instead (the read ETF makes); a bank gets a bank's measures.
 // ⛔ The row is the Screener's (rebuilt each morning, prices refreshed through the day); the big price is the live one. Both are said.
 // ⛔ "What stands out" is fixed sentences over stored numbers (stockPageModel.js), never written by an AI and never advice.
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import useSWR from 'swr'
 import { PanelCommand, PanelSkeleton, PanelState, WatchMark, panelAsOf, usePanelFreshness } from '../../../components/terminal'
+import { headlineKey } from '../../../components/terminal/SecurityHeadline'
+import { snapshotFetcher } from '../../../components/terminal/headlineSnapshot'
 import useLivePrices from '../../../hooks/useLivePrices'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
-import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
+import { canRetry, failureKind, failureText, useEtDay, useMarketRead } from './marketRead'
+import { holdingsUrl } from './EtfPanel'
 import { peerSyms, peersUrl } from './PeerPanel'
 import { readSince, sinceUrl } from './sinceModel'
 import { dayText } from './ratesModel'
 import ChartPanel from './ChartPanel'
-import { PAGE_CODE, PEERS_SHOWN, SECTIONS, marketRows, num, ratingRows, rowUrl, rowsUrl, standsOut, valueRows, whatItIs } from './stockPageModel'
+import { FUND_SECTIONS, PAGE_CODE, PEERS_SHOWN, SECTIONS, fundHolds, isFund, marketRows, num, ratingRows, rowUrl, rowsUrl, standsOut, valueRows, whatItIs, withReportDate } from './stockPageModel'
 import { Card, Facts, Pct, Quiet, StockName, cardWait, pct, tone } from './pageKit'
 import styles from './pages.module.css'
+
+/** The chart on this page. The wheel over it moves the PAGE: the chart is most of the first screen, and it would take every turn of
+ *  the wheel to zoom, so a member could not get past it. Ctrl or Cmd with the wheel zooms the chart, a sideways wheel moves it, and
+ *  GP (the card's link) is the chart with the wheel its own. */
+function PageChart({ sym }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    // kept from the chart, never prevented: the browser's own scroll is what moves the page
+    const keep = (e) => { if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) e.stopPropagation() }
+    el.addEventListener('wheel', keep, { capture: true, passive: true })
+    return () => el.removeEventListener('wheel', keep, { capture: true })
+  }, [])
+  return <div className={styles.chart} ref={ref}><ChartPanel sym={sym} /></div>
+}
 
 function Stands({ row }) {
   const facts = standsOut(row)
   return (
-    <Card title="What stands out" cmd={`${row.ticker} GRADE`} more="Grade this stock" testId="terminal-page-stands">
+    <Card title="What stands out" cmd={isFund(row) ? null : `${row.ticker} GRADE`} more="Grade this stock" testId="terminal-page-stands">
       {facts.length ? (
         <ul className={styles.say}>
           {facts.map((f) => <li key={f.text} className={f.good ? undefined : styles.against}><span className="sr-only">{f.good ? 'For: ' : 'Against: '}</span>{f.text}</li>)}
@@ -33,12 +54,29 @@ function Stands({ row }) {
 function Ratings({ row }) {
   const rows = ratingRows(row)
   return (
-    <Card title="Ratings" note="Out of 99" cmd={`${row.ticker} RTG`} more="How it is rated" testId="terminal-page-ratings">
+    <Card title="Ratings" note="Out of 99" cmd={isFund(row) ? null : `${row.ticker} RTG`} more="How it is rated" testId="terminal-page-ratings">
       {rows.length ? (
         <ul className={styles.bars}>
           {rows.map((r) => <li key={r.name}><span className={styles.barName}>{r.name}</span><span className={styles.scale} aria-hidden="true"><i style={{ width: `${Math.min(100, (r.v / 99) * 100)}%` }} /></span><span className={styles.barValue}>{r.v}</span></li>)}
         </ul>
       ) : <Quiet>This one is not rated.</Quiet>}
+    </Card>
+  )
+}
+
+function Holds({ sym }) {
+  const read = useMarketRead(holdingsUrl(sym))
+  const held = useMemo(() => fundHolds(read.body), [read.body])
+  return (
+    <Card title="What it holds" note={held ? `${formatNumber(held.count, { decimals: 0 })} holdings` : null} cmd={`${sym} ETF`} more="All holdings and sectors" testId="terminal-page-holds">
+      {cardWait(read, 'What it holds') || (held ? (
+        <>
+          <ul className={styles.bars}>
+            {held.top.map((h) => <li key={h.sym}><span className={styles.barName}><StockName sym={h.sym} /></span><span className={styles.scale} aria-hidden="true"><i style={{ width: `${Math.min(100, (h.w / held.top[0].w) * 100)}%` }} /></span><span className={styles.barValue}>{formatNumber(h.w, { decimals: 1 })}%</span></li>)}
+          </ul>
+          {held.count > 10 ? <p className={styles.quiet}>{`The ten largest are ${formatNumber(held.share, { decimals: 0 })}% of the fund.`}</p> : null}
+        </>
+      ) : <Quiet>{`No stock holdings are on hand for ${sym}. Funds that hold metals, futures or coins list none.`}</Quiet>)}
     </Card>
   )
 }
@@ -64,6 +102,7 @@ function Peers({ sym, row }) {
   const rows = useMarketRead(rowsUrl(names))
   const { prices } = useLivePrices(names)
   const got = rows.body?.rows || {}
+  const fund = isFund(row)
   const lines = [{ sym, r: row, self: true }, ...names.filter((s) => got[s]).map((s) => ({ sym: s, r: got[s].row }))]
   const cell = (v, d = 1) => formatNumber(num(v), { decimals: d, absent: 'n/a' })
   return (
@@ -71,7 +110,7 @@ function Peers({ sym, row }) {
       {cardWait(peers, 'Peers') || (!names.length ? <Quiet>No peers are known for {sym}.</Quiet> : cardWait(rows, 'The peers’ numbers')) || (
         <div className={styles.tableBox} data-fold="550">
           <table className={styles.table} aria-label={`${sym} and its peers`}>
-            <thead><tr><th scope="col">Stock</th><th scope="col">Price</th><th scope="col">Day</th><th scope="col">Month</th><th scope="col" className={styles.phoneHide}>RS rank</th><th scope="col" className={styles.phoneHide}>Forward P/E</th><th scope="col" className={styles.phoneHide}>Sales growth</th></tr></thead>
+            <thead><tr><th scope="col">Stock</th><th scope="col">Price</th><th scope="col">Day</th><th scope="col">Month</th><th scope="col" className={styles.phoneHide}>RS rank</th>{fund ? null : <><th scope="col" className={styles.phoneHide}>Forward P/E</th><th scope="col" className={styles.phoneHide}>Sales growth</th></>}</tr></thead>
             <tbody>
               {lines.map(({ sym: s, r, self }) => (
                 <tr key={s} aria-current={self ? 'true' : undefined}>
@@ -80,8 +119,12 @@ function Peers({ sym, row }) {
                   <td><Pct v={num(prices[s]?.change_pct) ?? num(r.chg_pct_1d)} /></td>
                   <td><Pct v={num(r.chg_pct_1m)} decimals={1} /></td>
                   <td className={styles.phoneHide}>{cell(r.rs_rank, 0)}</td>
-                  <td className={styles.phoneHide}>{cell(r.pe_fwd)}</td>
-                  <td className={`${styles.phoneHide} ${tone(num(r.rev_growth)) || ''}`}>{pct(num(r.rev_growth), 0)}</td>
+                  {fund ? null : (
+                    <>
+                      <td className={styles.phoneHide}>{cell(r.pe_fwd)}</td>
+                      <td className={`${styles.phoneHide} ${tone(num(r.rev_growth)) || ''}`}>{pct(num(r.rev_growth), 0)}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -96,7 +139,10 @@ function Page({ sym }) {
   const read = useMarketRead(rowUrl(sym), { refreshInterval: 5 * 60 * 1000 })
   const { prices } = useLivePrices([sym])
   // Only this stock's own row is drawn (the last stock's is kept while the next one loads).
-  const row = read.body?.ticker === sym && read.body.row ? read.body.row : null
+  const stored = read.body?.ticker === sym && read.body.row ? read.body.row : null
+  const { data: strip } = useSWR(headlineKey(sym), snapshotFetcher, { dedupingInterval: 5 * 60 * 1000, revalidateOnFocus: false })
+  const today = useEtDay()
+  const row = stored && !isFund(stored) ? withReportDate(stored, String(strip?.[sym]?.next_earnings || '').slice(0, 10), today) : stored
   usePanelFreshness(row ? panelAsOf('UCT Screener', row.snapshot_date) : null)
   if (!row && read.error?.status === 404) {
     return (
@@ -124,14 +170,18 @@ function Page({ sym }) {
         </div>
         {read.body.stale ? <p className={styles.sub} role="status">Its daily prices stopped arriving, so the numbers below may be old.</p> : null}
         <ul className={styles.sections} aria-label={`More on ${sym}`}>
-          {SECTIONS.map(([name, code]) => <li key={code}><PanelCommand cmd={`${sym} ${code}`} label={name} className={styles.section}>{name}</PanelCommand></li>)}
+          {(isFund(row) ? FUND_SECTIONS : SECTIONS).map(([name, code]) => <li key={code}><PanelCommand cmd={`${sym} ${code}`} label={name} className={styles.section}>{name}</PanelCommand></li>)}
         </ul>
         <div className={styles.grid}>
-          <Card title="Price" size="wide" note="Daily" cmd={`${sym} GP`} more="Open the chart" testId="terminal-page-chart"><div className={styles.chart}><ChartPanel sym={sym} /></div></Card>
+          <Card title="Price" size="wide" note="Daily" cmd={`${sym} GP`} more="Open the chart" testId="terminal-page-chart"><PageChart sym={sym} /></Card>
           <Stands row={row} />
           <Ratings row={row} />
-          <Card title="Value and quality" cmd={`${sym} FUND`} more="Over the years" testId="terminal-page-value"><Facts rows={valueRows(row)} /></Card>
-          <Card title="Analysts, owners, options" cmd={`${sym} OWN`} more="Who owns it" testId="terminal-page-market"><Facts rows={marketRows(row)} /></Card>
+          {isFund(row) ? <Holds sym={sym} /> : <Card title="Value and quality" cmd={`${sym} FUND`} more="Over the years" testId="terminal-page-value"><Facts rows={valueRows(row)} /></Card>}
+          {isFund(row) ? (
+            <Card title="Options and short interest" cmd={`${sym} OMON`} more="Its options" testId="terminal-page-market">
+              {marketRows(row).length ? <Facts rows={marketRows(row)} /> : <Quiet>None on hand for this fund.</Quiet>}
+            </Card>
+          ) : <Card title="Analysts, owners, options" cmd={`${sym} OWN`} more="Who owns it" testId="terminal-page-market"><Facts rows={marketRows(row)} /></Card>}
           <Week sym={sym} />
           <Peers sym={sym} row={row} />
         </div>

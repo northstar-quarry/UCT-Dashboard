@@ -89,4 +89,8 @@ describe('until the figures arrive', () => {
       unmount()
     }
   })
+  it('a part that may end as one sentence waits as one line', () => {
+    const { container } = render(<Waiting kind="line" />)
+    expect(container.querySelectorAll('i')).toHaveLength(1)
+  })
 })

@@ -7,17 +7,17 @@ vi.mock('./ChartPanel', () => ({ default: ({ sym }) => <div data-testid="chart">
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import { PanelListContext } from '../../../components/terminal'
 import { BY_CODE } from '../functions'
-import { ROW_COLUMNS, SECTIONS, marketRows, ratingRows, rowUrl, standsOut, whatItIs } from './stockPageModel'
+import { FUND_SECTIONS, ROW_COLUMNS, SECTIONS, fundHolds, marketRows, ratingRows, rowUrl, standsOut, valueRows, whatItIs, withReportDate } from './stockPageModel'
 import StockPagePanel from './StockPagePanel'
 
 const ROW = { ticker: 'ZZA', company: 'Zed Corp', industry: 'Semiconductors', market_cap: 3.39e12, price: 138, chg_pct_1d: 2, next_earnings_date: '2030-02-24', days_to_earnings: 51, uct_composite: 63, rs_rank: 28,
   rev_growth: 103.2, eps_growth: 107.7, eps_beat_streak: 12, dist_52w_high_pct: -42.96, pct_vs_sma50: -18, pct_vs_sma200: -30, accdis: 'E', shares_chg_1y: -0.82, analyst_consensus: 'Buy', pt_target: 246.18, pt_upside_pct: 77.3, short_float_pct: 1.45, short_ratio: 1 }
-let row, open, run
+let row, open, run, strip, holds
 beforeEach(() => {
-  row = [200, { ticker: 'ZZA', row: ROW, stale: false }]; open = vi.fn(); run = vi.fn()
+  strip = {}; holds = [200, { symbol: 'ZZA', holdings: [] }]; row = [200, { ticker: 'ZZA', row: ROW, stale: false }]; open = vi.fn(); run = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const u = String(url)
-    const [status, body] = u.includes('/screener/row/') ? row
+    const [status, body] = u.includes('/screener/row/') ? row : u.includes('snapshot-batch') ? [200, strip] : u.includes('/etf/holdings/') ? holds
       : u.includes('groups/peers') ? [200, { peers: ['ZZB'] }]
         : u.includes('/screener/rows') ? [200, { rows: { ZZB: { row: { ticker: 'ZZB', company: 'Bee', price: 10, chg_pct_1d: 1, rs_rank: 90 }, stale: false } }, missing: [] }]
           : [200, { status: 'ok', from: '2029-12-28', to: '2030-01-04', absent: [], rows: [{ symbol: 'ZZA', move: 1, changes: [{ group: 'strength', tone: 'down', text: 'RS rank 28, was 41' }] }] }]
@@ -43,6 +43,44 @@ it('shows the live price, what stands out for and against, and its peers', async
   await expectNoAxeViolations(container)
 })
 
+it('names the strip\'s report date, so one screen never shows two; a past or missing one leaves the row\'s', async () => {
+  strip = { ZZA: { name: 'Zed Corp', next_earnings: '2099-02-17' } }
+  show()
+  await waitFor(() => expect(screen.getByTestId('terminal-page-what').textContent).toContain('next report expected Feb 17'))
+  expect(withReportDate(ROW, '2030-01-07', '2030-01-04').days_to_earnings).toBe(3)
+  expect(withReportDate(ROW, '2029-12-01', '2030-01-04')).toBe(ROW)
+  expect(withReportDate(ROW, '', '2030-01-04')).toBe(ROW)
+})
+
+it('a fund shows what it holds, and no company measures, analysts or reports', async () => {
+  row = [200, { ticker: 'ZZA', stale: false, row: { ticker: 'ZZA', company: 'Zed Fund', is_etf: 1, industry: 'Asset Management', price: 10, iv_rank: 7 } }]
+  holds = [200, { symbol: 'ZZA', holdings: [...Array(12)].map((_, i) => ({ sym: `ZH${i}`, name: `H${i}`, weight: 12 - i })) }]
+  const { container } = show()
+  await waitFor(() => expect(screen.getByTestId('terminal-page-holds').textContent).toContain('ZH0'))
+  const text = screen.getByTestId('terminal-page-holds').textContent
+  expect(text).toContain('12 holdings')
+  expect(text).toContain('The ten largest are 75% of the fund.')
+  expect(text).not.toContain('ZH8')
+  expect(screen.queryByTestId('terminal-page-value')).toBeNull()
+  expect(screen.queryByText('Financials')).toBeNull()
+  await waitFor(() => expect(screen.getByTestId('terminal-page-peers').textContent).toContain('RS rank'))
+  expect(screen.getByTestId('terminal-page-peers').textContent).not.toContain('Forward P/E')
+  expect(screen.getByTestId('terminal-page-market').textContent).toContain('7 of 100')
+  expect(screen.getByTestId('terminal-page').textContent).not.toContain('Analysts')
+  await expectNoAxeViolations(container)
+  cleanup(); holds = [200, { symbol: 'ZZA', holdings: [] }]; show()
+  await waitFor(() => expect(screen.getByTestId('terminal-page-holds').textContent).toContain('No stock holdings are on hand for ZZA.'))
+  expect(fundHolds({ holdings: [{ sym: 'A', weight: null }] })).toBeNull()
+})
+
+it('a bank is shown a bank\'s measures; insider buying is told in dollars, and a small staff plan is not news', () => {
+  expect(valueRows({ industry: 'Banks - Diversified', pb: 2.46, roe: 16.16, gross_margin: 49.6 }).map(([k, v]) => `${k} ${v}`)).toEqual([
+    'Price to expected earnings (forward P/E) n/a', 'Price to book value 2.5', 'Return on equity 16.2%', 'Return on assets n/a', 'Dividend yield n/a'])
+  expect(valueRows({ industry: 'Semiconductors' }).map(([k]) => k)).toContain('Gross margin')
+  expect(standsOut({ insider_buys_30d: 30, insider_buy_value_30d: 117204 })).toEqual([])
+  expect(standsOut({ insider_buys_30d: 14, insider_buy_value_30d: 1731052 })[0].text).toBe('Insiders bought $1.7M of its stock in the last 30 days (14 filings)')
+})
+
 it('a failed read, an unknown stock and no ticker each say what they are', async () => {
   row = [500, {}]; show()
   expect((await screen.findByTestId('terminal-page-error')).textContent).toContain('The ZZA page could not be read just now.')
@@ -63,7 +101,20 @@ it('the pure half: missing numbers are silent, ordinary ones are not news, zero 
 })
 
 it('every button on the page is a registered stock tool, and the row asks for each column once', () => {
-  for (const [, code] of SECTIONS) expect(BY_CODE[code]?.ticker, code).toBeTruthy()
+  for (const [, code] of [...SECTIONS, ...FUND_SECTIONS]) expect(BY_CODE[code]?.ticker, code).toBeTruthy()
   expect(new Set(ROW_COLUMNS).size).toBe(ROW_COLUMNS.length)
   expect(rowUrl('BRK.B')).toContain('/row/BRK.B?columns=company,')
+})
+
+it('the wheel over the chart moves the page; with Ctrl, or sideways, it is the chart\'s', async () => {
+  show()
+  const chart = await screen.findByTestId('chart')
+  const seen = vi.fn()
+  chart.addEventListener('wheel', seen)
+  const wheel = (init) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); chart.dispatchEvent(e); return e }
+  expect(wheel({ deltaY: 120 }).defaultPrevented).toBe(false)
+  expect(seen).not.toHaveBeenCalled()
+  wheel({ deltaY: 120, ctrlKey: true })
+  wheel({ deltaX: 120, deltaY: 5 })
+  expect(seen).toHaveBeenCalledTimes(2)
 })

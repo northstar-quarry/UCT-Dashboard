@@ -31,11 +31,12 @@
 //    that holds most of it (the one its middle day, 45 days before its last day, falls in). Fiscal
 //    years that differ are said in a note, with each company's year end read from its own filings.
 // Every number goes through the shared formatters (presentationPrimitives.js).
-import { formatCompactTerminal, formatCurrency, formatNumber, formatPercent } from '../../../lib/presentation/presentationPrimitives'
+import { formatCompactTerminal, formatCurrency, formatNumber, formatPercent, isForeignCurrency, isKnownCurrency, relabelDollarText, reportingCurrencyNote } from '../../../lib/presentation/presentationPrimitives'
 import { etDateOf } from '../../../components/chart/engine/economicSource'
 import { closeUtcSeconds, projectAsOfIndices } from '../../../components/chart/engine/fundamentalAsOf'
 import { shortDate } from '../../../components/chart/economic/econUi'
 import { isCode } from '../functions'
+import { hasQuarterlyFilings, statementSeries } from './fundStatements'
 import { closesFromBars, isoWeekFriday } from './relativeMath'
 import { pathThrough, spreadGeometry } from './ratesModel'
 import { barsUrl as storeBarsUrl } from '../../../data/barStore/network'
@@ -505,8 +506,10 @@ export function metricCell(metric, company, column, ctx = {}) {
   else if (AS_OF_SERIES.includes(metric.series)) c = coverCell(company.series.points[metric.series], period.pe)
   else c = periodCell(company.byPeriod[metric.series]?.get(period.pe))
   const quarter = `quarter ended ${dateText(period.pe)}`
+  const reported = company.basis === 'statements'
+  if (reported && c.state === 'gap') return { ...say('gap'), words: 'Its statements do not give this figure for this quarter.', pe: period.pe, quarter }
   if (c.state !== 'ok') return { ...say(c.state, { why: c.why }), pe: period.pe, quarter }
-  const text = valueText(c.v, metric.fmt)
+  const text = moneyText(c.v, metric, company)
   if (metric.compose || metric.cadence === 'daily') {
     const close = metric.compose ? ` (close ${formatCurrency(c.close, { decimals: 2 })})` : ''
     const forming = c.forming ? ', the week still open' : ''
@@ -518,6 +521,8 @@ export function metricCell(metric, company, column, ctx = {}) {
   const revised = c.revised
     ? ` A later filing revised it; first made public ${dateText(etDay(c.revised.t))} as ${valueText(c.revised.v, metric.fmt)}.`
     : ''
+  // the statements carry no filing date: a figure is never said to have been public on a day
+  if (reported) return { state: 'ok', v: c.v, text, pe: period.pe, quarter, date: null, line2: null, revised: false, words: `${text}, ${quarter}, as the company reported it.` }
   const day = etDay(c.t)
   return {
     state: 'ok', v: c.v, text, pe: period.pe, quarter, date: day, line2: shortDay(day, today), revised: !!c.revised,
@@ -539,6 +544,16 @@ export function valueText(v, fmt) {
     case 'compact': return formatCompactTerminal(v)
     default: return formatNumber(v, { decimals: 2 })
   }
+}
+
+/** An amount of money (or per share), as against a rate, a multiple or a count. */
+const isMoney = (metric) => metric.unit === 'usd' || metric.unit === 'usd_per_share'
+
+/** A figure in the company's own currency: SEC filers read in dollars as ever; a company read from its statements
+ *  in the code they state, or with no symbol when they state none (never a guessed "$"). */
+export function moneyText(v, metric, company) {
+  const t = valueText(v, metric.fmt)
+  return company?.basis === 'statements' && isMoney(metric) ? relabelDollarText(t, company.currency, { unknown: 'none' }) : t
 }
 
 // ── reads in words ──────────────────────────────────────────────────────────────────────────────
@@ -585,6 +600,43 @@ export function companyOf(sym, read) {
   const byPeriodMap = {}
   for (const [id, pts] of Object.entries(series.points)) byPeriodMap[id] = byPeriod(pts)
   return { sym, state: 'ok', series, quarters: companyQuarters(series), byPeriod: byPeriodMap, yearEnd: fiscalYearEnd(series) }
+}
+
+/** The company its quarterly statements describe, or null when they hold no quarters newer than its filings. */
+export function companyFromStatements(sym, body, sec) {
+  if (typeof body?.sym === 'string' && body.sym.trim().toUpperCase() !== sym) return null
+  const st = statementSeries(body)
+  if (!st) return null
+  const filed = sec?.state === 'ok' ? sec.series : null
+  const newestFiled = [...(sec?.quarters?.byBucket?.values() || [])].map((p) => p.pe).sort().pop()
+  if (newestFiled && newestFiled >= st.newest) return null
+  const beta = filed?.points?.beta_1y_spy
+  const read = companyOf(sym, { body: { symbol: sym, name: filed?.name || null, metrics: st.series, withheld_split_sensitive: st.withheld } })
+  return { ...read, basis: 'statements', currency: st.currency, lender: st.lender, newestQuarter: st.newest, series: { ...read.series, points: { ...read.series.points, ...(beta ? { beta_1y_spy: beta } : {}) } } }
+}
+
+/** Whether a company's statements are worth asking for: its SEC read answered, and holds no recent run of quarters. */
+export const wantsStatements = (company, nowSec) => company.state === 'not_held' || (company.state === 'ok' && !hasQuarterlyFilings(company, nowSec))
+
+/** One company from both reads: its SEC history when it files quarters there, else its statements as reported. */
+export function companyWithStatements(sym, read, statements, nowSec) {
+  const sec = companyOf(sym, read)
+  if (!wantsStatements(sec, nowSec)) return sec
+  if (!statements || statements.loading) return { sym, state: 'loading', words: `Loading ${sym}'s figures.`, short: 'Loading.' }
+  const down = !statements.body || statements.body.fmp_unavailable === true || statements.body.state === 'error'
+  const own = down ? null : companyFromStatements(sym, statements.body, sec)
+  if (own) return own
+  if (down && !(sec.state === 'ok' && sec.quarters.byBucket.size)) {
+    return { sym, state: 'failed', retry: true, statements: true, words: `${sym}'s statements could not be read just now.`, short: 'Could not be read just now.' }
+  }
+  return sec
+}
+
+/** Where a company's figures come from when they are not its SEC filings, in words, or null. */
+export function statementsNote(company) {
+  if (company?.basis !== 'statements') return null
+  const cur = reportingCurrencyNote(company.currency, { unknown: 'none' })
+  return `No run of quarterly SEC figures is held for ${company.sym}, as for most companies that report abroad, so these are its quarterly statements as reported (FMP), each dated by its quarter's end.${cur ? ` ${cur}` : ''}`
 }
 
 /** One company's weekly prices -> `{ state: 'loading' | 'ok' | 'warming' | 'not_held' | 'failed', closes, words }`. */
@@ -659,6 +711,13 @@ const needsSplit = (m) => m.requires.includes('split_ledger')
 /** A whole row in words, or null when the row has cells. */
 export function rowWords(metric, company, prices) {
   if (company.state !== 'ok') return company.short || company.words
+  if (company.basis === 'statements') {
+    if (metric.compose) return `Not worked out for ${company.sym}: its statements ${isForeignCurrency(company.currency) ? `are in ${company.currency} and ` : ''}do not say whether they count US-listed shares, so the US share price is not set against them.`
+    if (needsSplit(metric) && company.series.withheld) return `Withheld for ${company.sym}: its share count jumps within these quarters, so per-share figures may mix two share bases.`
+    if (company.lender && seriesOfMetric(metric).some((s) => /^revenue_|_margin_/.test(s))) return `Not shown for ${company.sym}: it is a lender, and its statements count revenue before the interest it pays. Its net income, EPS and returns are not affected.`
+    if (seriesOfMetric(metric).some((s) => !company.series.points[s])) return metric.cadence === 'daily' ? `No ${metric.name} is held for ${company.sym}.` : `Not in the statements held for ${company.sym}.`
+    return null
+  }
   if (needsSplit(metric) && company.series.withheld) {
     return `Withheld for ${company.sym}: its split history could not be verified, so per-share and share-count figures are not shown.`
   }
@@ -698,13 +757,15 @@ export function fundView({ catalog, companies, metricIds, prices = {}, nowSec = 
       return {
         sym: company.sym,
         words,
+        money: (v) => moneyText(v, metric, company),
+        currency: company.basis === 'statements' ? company.currency : 'USD',
         cells: words ? [] : columns.map((col) => metricCell(metric, company, col, { nowSec, today, prices: p })),
       }
     }),
   }))
   const main = companies[0]
   let newestT = null
-  if (main?.state === 'ok') {
+  if (main?.state === 'ok' && main.basis !== 'statements') {
     for (const m of metrics) {
       for (const s of seriesOfMetric(m)) for (const p of main.series.points[s] || []) if (p.pe && (newestT == null || p.t > newestT)) newestT = p.t
     }
@@ -763,12 +824,19 @@ export function fundLine(view, metricId) {
   if (!group) return { state: 'words', words: ['Pick a metric to draw.'] }
   const metric = group.metric
   const cols = [...view.columns].reverse()
-  const rows = group.rows.filter((r) => !r.words)
+  const drawn = group.rows.filter((r) => !r.words)
+  // one axis is one currency: amounts in another are said, never drawn on it
+  const other = (r) => isMoney(metric) && drawn.length > 1 && (r.currency !== drawn[0].currency || !isKnownCurrency(r.currency))
+  const rows = drawn.filter((r) => !other(r))
+  const textOf = (sym, v) => rows.find((r) => r.sym === sym).money(v)
   const series = rows.map((r) => ({ key: r.sym, values: [...r.cells].reverse().map((c) => (c.state === 'ok' ? c.v : null)) }))
   let first = cols.length
   let last = -1
   series.forEach((s) => s.values.forEach((v, i) => { if (Number.isFinite(v)) { first = Math.min(first, i); last = Math.max(last, i) } }))
-  const said = group.rows.filter((r) => r.words).map((r) => `${r.sym}: ${r.words}`)
+  const said = [
+    ...group.rows.filter((r) => r.words).map((r) => `${r.sym}: ${r.words}`),
+    ...drawn.filter(other).map((r) => `${r.sym}: reports in ${isKnownCurrency(r.currency) ? r.currency : 'a currency its statements do not name'}, so it is not drawn on the same scale. The table shows its figures.`),
+  ]
   if (last < 0) return { state: 'words', metric, words: said.length ? said : [`No quarter has a figure for ${metric.name}.`] }
   const span = cols.slice(first, last + 1)
   const trimmed = series.map((s) => ({ key: s.key, values: s.values.slice(first, last + 1) }))
@@ -777,7 +845,7 @@ export function fundLine(view, metricId) {
   if (!geo) {
     const s = trimmed.find((t) => t.values.some((v) => Number.isFinite(v)))
     const i = s.values.findIndex((v) => Number.isFinite(v))
-    return { state: 'thin', metric, words: [`Only one quarter has a figure: ${s.key} ${valueText(s.values[i], metric.fmt)} (${columnWords(span[i])}). A line needs two.`, ...said] }
+    return { state: 'thin', metric, words: [`Only one quarter has a figure: ${s.key} ${textOf(s.key, s.values[i])} (${columnWords(span[i])}). A line needs two.`, ...said] }
   }
   const words = trimmed.map((s) => {
     const have = s.values.map((v, i) => ({ v, i })).filter((p) => Number.isFinite(p.v))
@@ -786,8 +854,8 @@ export function fundLine(view, metricId) {
     const hi = have.reduce((a, b) => (b.v > a.v ? b : a))
     const now = have[have.length - 1]
     const gaps = s.values.length - have.length
-    return `${s.key}: low ${valueText(lo.v, metric.fmt)} (${columnWords(span[lo.i])}), high ${valueText(hi.v, metric.fmt)} (${columnWords(span[hi.i])}), `
-      + `newest ${valueText(now.v, metric.fmt)} (${columnWords(span[now.i])})${gaps ? `; ${gaps} of ${s.values.length} quarters have no figure and the line breaks there` : ''}.`
+    return `${s.key}: low ${textOf(s.key, lo.v)} (${columnWords(span[lo.i])}), high ${textOf(s.key, hi.v)} (${columnWords(span[hi.i])}), `
+      + `newest ${textOf(s.key, now.v)} (${columnWords(span[now.i])})${gaps ? `; ${gaps} of ${s.values.length} quarters have no figure and the line breaks there` : ''}.`
   })
   return {
     state: 'ok',
@@ -795,11 +863,11 @@ export function fundLine(view, metricId) {
     geo,
     fromText: columnWords(span[0]),
     toText: columnWords(span[span.length - 1]),
-    rangeText: `${valueText(geo.min, metric.fmt)} to ${valueText(geo.max, metric.fmt)}`,
+    rangeText: `${textOf(rows[0].sym, geo.min)} to ${textOf(rows[0].sym, geo.max)}`,
     words: [...words, ...said],
     legend: trimmed.map((s, i) => {
       const v = [...s.values].reverse().find((x) => Number.isFinite(x))
-      return { sym: s.key, style: i, last: Number.isFinite(v) ? valueText(v, metric.fmt) : 'no figure' }
+      return { sym: s.key, style: i, last: Number.isFinite(v) ? textOf(s.key, v) : 'no figure' }
     }),
     quarters: span.length,
   }

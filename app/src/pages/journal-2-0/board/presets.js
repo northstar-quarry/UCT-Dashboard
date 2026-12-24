@@ -71,6 +71,8 @@ export const PRESETS = Object.freeze([
     ] },
   // The market and the trading side by side: the Breadth page's heat map and the Charts board's market widgets beside
   // how you trade in each kind of market. One board ties the three sections together.
+  { id: 'insights', name: 'Insights', blurb: 'The whole Insights page as a board: edge score, playbook, exits, taxes and your track record.',
+    widgets: [W('insights-page', 0, 0, 12, 16)] },
   { id: 'market', name: 'Market and my trading', blurb: 'The tape you traded in: breadth, the regime and the indexes, beside how you do in each kind of market.',
     widgets: [
       W('market-breadth', 0, 0, 12, 5),

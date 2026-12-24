@@ -75,11 +75,14 @@ describe('line.new over two chart.points is the coordinate line', () => {
   })
 
   it('⛔ CONTROLS refused BY NAME at build, never a stop mid-run', () => {
-    const notName = run('if barstate.islast\n    line.new(chart.point.from_index(bar_index, low), chart.point.from_index(bar_index - 1, high))\n')
+    // (⭐ ENGINE 145: a point made where it is given is read; one a function works out would have to be read twice)
+    const made = run('if barstate.islast\n    line.new(chart.point.from_index(bar_index, low), chart.point.from_index(bar_index - 1, high))\n')
+    expect(lines(made).map((p) => [p.x1, p.y1, p.x2, p.y2])).toEqual([[N - 1, SYN[N - 1].l, N - 2, SYN[N - 1].h]])
+    const notName = run('f() => chart.point.from_index(bar_index, low)\nif barstate.islast\n    line.new(f(), f())\n')
     expect(notName.refusal).toBeTruthy()
     expect(JSON.stringify(notName.refusal)).toMatch(/chart\.point/)
     const mixed = run('if barstate.islast\n    a = chart.point.from_index(bar_index, low)\n    line.new(a, 5)\n')
-    expect(JSON.stringify(mixed.refusal)).toMatch(/second is not/)
+    expect(JSON.stringify(mixed.refusal)).toMatch(/`second_point` is not a `chart\.point`/)
   })
 
   it('CONTROL: the coordinate overload is unchanged', () => {

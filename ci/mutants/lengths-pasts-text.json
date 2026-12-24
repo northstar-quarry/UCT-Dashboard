@@ -69,8 +69,8 @@
    "id": "LP8",
    "mutant": "`string s = na` is no text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "(!atObjectDoor && written && written.kind === 'text' ? written : null)",
-   "to": "(!atObjectDoor && written && written.kind === 'never' ? written : null)",
+   "from": "(!atObjectDoor && written && (written.kind === 'text' || written.kind === 'colour') ? written : null)",
+   "to": "(!atObjectDoor && written && (written.kind === 'never' || written.kind === 'colour') ? written : null)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
    "expectRed": "p18"
   },

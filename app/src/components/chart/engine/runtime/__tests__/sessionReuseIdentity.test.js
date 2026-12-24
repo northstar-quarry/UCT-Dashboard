@@ -229,6 +229,8 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // ⭐ engine 144: "are there bars at all" again (the class `none`): the door's own check has no listing to ask of
+      'const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0',
       'if (!(Array.isArray(bars) && bars.length > MAX_BARS_BACK_CEILING)) return false',
       // ⭐ engine 84 train (#1988 C1 x #1993): an `input.time` default's exchange zone is asked only where there are
       // bars at all, the class's own first question ('none' or not), so two builds in one class read it alike

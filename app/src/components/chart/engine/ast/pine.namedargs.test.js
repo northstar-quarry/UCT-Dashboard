@@ -233,9 +233,8 @@ describe('the rewrite-into-our-vocabulary door refuses names too', () => {
     // The member asked for 7 bars left and 3 right; they were handed 3 left and 7
     // right, confirmed seven bars late. Both numbers are legal, the read-back
     // reads perfectly, and the column is a different indicator.
-    const r = refusal('ta.pivothigh(source = high, rightbars = 3, leftbars = 7)')
-    expect(r.guard).toBe('pine:named-argument')
-    expect(r.message).toContain('in order')
+    // ⭐ (engine 144) named, each goes to its own place, as TradingView reads them (`hist-check-106` a7, a8).
+    expect(formula('ta.pivothigh(source = high, rightbars = 3, leftbars = 7)')).toBe('pivothigh(high, 7, 3)[3]')
     // …and the CONTROL: the positional form is untouched.
     expect(formula('ta.pivothigh(high, 7, 3)')).toBe('pivothigh(high, 7, 3)[3]')
   })

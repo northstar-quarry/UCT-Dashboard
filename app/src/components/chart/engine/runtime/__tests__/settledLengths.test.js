@@ -29,11 +29,6 @@ describe('hist-check-50', () => {
   })
   it.each(titles.map((t, k) => [t, k]))('%s', (title, k) => {
     const r = paste(src.filter((l) => !/^plot\(/.test(l) || l.includes(`"${title}"`)).join('\n'), { bars, tf: 'D' })
-    if (title === 'x2') {   // `ticker.standard(…)` as a text: refused by name
-      expect(r.ok).toBe(false)
-      expect(r.reason).toMatch(/ticker\.standard/)
-      return
-    }
     expect(r.reason || '').toBe('')
     expect(r.errors).toEqual({})
     const at = cap.plotValues.fields.indexOf(`plot_${k}`)

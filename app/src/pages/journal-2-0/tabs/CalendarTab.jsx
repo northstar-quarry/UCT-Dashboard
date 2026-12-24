@@ -104,9 +104,11 @@ export default function CalendarTab() {
   // the period, prepend a subtle, non-intrusive note (the grid still renders
   // beneath it — we never replace it).
   const hasTrades = !!(totals && totals.tradeCount > 0)
-  const showFirstRun = !isLoading && !error && !hasTrades
-
+  // Not on a board: the figures above the grid already say 0, the board says when its numbers are examples, and the
+  // line pushed the grid down once the month was read (also for a member who only turned to a month without trades).
   const onBoard = useContext(BoardPartContext)
+  const showFirstRun = !onBoard && !isLoading && !error && !hasTrades
+
   return (
     <div className={styles.wrap}>
       <ScopeBar surface="calendar" dateApplies={false} />

@@ -32,7 +32,9 @@
   "140": "a8a28178eb8273b4",
   "141": "dd9cb1c33e323035",
   "142": "e5e303fb55af77b0",
-  "143": "e5e303fb55af77b0"
+  "143": "e5e303fb55af77b0",
+  "144": "318f906c9b64f63d",
+  "145": "74897151b5c69d41"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -132,7 +134,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/average-day-range-adr-pivots__38b8c996e9.pine": [
-   "0e1930b0e549ae89",
+   "cb824de7f1bb24e5",
    "refused:pine:builtin"
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
@@ -189,7 +191,7 @@
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
    "refused:pine:type",
-   "refused:runtime:loop"
+   "refused:runtime:history-dynamic-offset"
   ],
   "committed/candlestick-patterns-identified-update-1-17-26__1082.pine": [
    "def8ae1e395dbb3a",
@@ -313,7 +315,7 @@
   ],
   "committed/fib-retracement__8XcLscnekw.pine": [
    "refused:null",
-   "30c20fc870f37ab3"
+   "e66ed84663392070"
   ],
   "committed/fibonacci-dolphintradebot__d93b208611.pine": [
    "refused:pine:collection",
@@ -397,7 +399,7 @@
   ],
   "committed/ict-killzones-pivots-tfo__d0b8be94f1.pine": [
    "refused:null",
-   "refused:runtime:colour"
+   "refused:interpret:bind-time-text"
   ],
   "committed/ict-turtle-soup-flux-charts__053c3e6056.pine": [
    "refused:pine:reassign",
@@ -433,7 +435,7 @@
   ],
   "committed/k-clustering__8e82f5aa4b.pine": [
    "refused:null",
-   "8b0f35860865207e"
+   "6a312c2236909746"
   ],
   "committed/kalman-price-filter-backquant__47a601e4bc.pine": [
    "refused:pine:block",
@@ -545,7 +547,7 @@
   ],
   "committed/market-structure-break-order-block__3a1fb6197f.pine": [
    "refused:pine:collection",
-   "refused:runtime:loop"
+   "78a4cf1cc9c1f5c0"
   ],
   "committed/market-structure-by-leviathan__9ca1dae1ac.pine": [
    "refused:null",
@@ -553,11 +555,11 @@
   ],
   "committed/market-structure-inducements-ict-tradinfinder-choch-bos-sweeps__7569f1043e.pine": [
    "refused:pine:no-output",
-   "refused:runtime:colour"
+   "6bd0df017e60d2ec"
   ],
   "committed/market-structure-trend-targets-chartprime__d3c06abad6.pine": [
    "refused:pine:input-kind",
-   "refused:runtime:colour"
+   "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
    "725d87be24364b4f",
@@ -773,7 +775,7 @@
   ],
   "committed/rsi-swing-indicator__CVZdVmg7ib.pine": [
    "refused:null",
-   "91f446fb32963e9f"
+   "ce861a5a174c99bd"
   ],
   "committed/rsi-trendlines-with-breakouts-hg__033f4cab46.pine": [
    "refused:pine:module",
@@ -885,7 +887,7 @@
   ],
   "committed/strong-start-rvol-dashboard__36140b1cbe.pine": [
    "refused:pine:objects-only",
-   "65e84666bc2a94d2"
+   "9cf9b119cb077063"
   ],
   "committed/sub__1xYROVYMlX.pine": [
    "refused:pine:request",
@@ -1081,7 +1083,7 @@
   ],
   "committed/williams-fractal-trailing-stops__UOOIN5REYl.pine": [
    "refused:pine:reassign",
-   "8bf525a1153cd19a"
+   "da96b28d0c176696"
   ],
   "committed/wyckoff-accumulation-distribution__d9ae726e21.pine": [
    "refused:pine:state",
@@ -1345,7 +1347,7 @@
   ],
   "probe/else-arm-draw": [
    "refused:pine:drawing",
-   "73bcac7ed112f18d"
+   "ae75248bb3fab765"
   ],
   "probe/block-local-history": [
    "refused:pine:state",

@@ -793,7 +793,32 @@
  *  of empty lines placed on the last bar: where the page's engine lost the calls that place them, the run's lines are shown. Readings:
  *  hist-check-200, -201 (NYSE:RDDT 1D). Rails: runtime/__tests__/nestedBlockPast.test.js, linesPlacedByTheRun.test.js,
  *  tests/test_pine_library_pinning.py; faults: ci/mutants/nested-block-past-dec23.json. */
-export const SCRIPT_ENGINE_VERSION = 143
+/** 144 = (pine/small-gaps, with pine/colours) COLOURS, AND THE SMALL GAPS THAT LEFT DRAWINGS OUT. (A) Two wrong pictures: where a colour is `na`,
+ *  `color.new(c, 50)` is half-transparent black on TradingView and is painted (background, bars, lines, fills, boxes); every lane drew
+ *  nothing. And `color.new(c, na)` is `c` at transparency 100, not `na`; `color.rgb` reads a `na` channel as 0; a gradient with an end that
+ *  is `na` blends with nothing. v6 alone keeps a written `na` as `na` (`ast/colourOfNa.js`), and a written `na` handed to a parameter
+ *  without a type is refused by name. (B) The run knows a colour in a field, a map, a bracket list from a function, `switch`, `if` or a
+ *  request, behind `fixnan` or `input`, in a v1-v3 name born `na`, and in a parameter however the function works it out; a name the script
+ *  declares wins over the colour word. (C) `fill(a, b)` that names no colour has its version's own. (D) THREE MORE WRONG ANSWERS: a v4 / v5
+ *  comparison with a missing side is `na` under a name, through a `switch`, a list or a function and in print, where the run said false
+ *  (off the listing it is refused by name); a fixed global read at a loop's counter in a function called on some bars is what the calls
+ *  found, not the chart's bars; and `fill(plot(a), plot(b))` on a line of its own lost both plots and the fill, `fill(plot1 = …)` the fill.
+ *  (E) Served: a pivot with no bars on one side or with named counts, a list in a record's field called as a statement, drawings in nested
+ *  arms of `?:`, records and drawings out of a `switch` or an `if`, records read through a parameter without a type, a global's past in a
+ *  function's loop, writes after a comma. (F) Up to v5 a crossing is `na` on a bar where a side is missing, and from the listing
+ *  `false` on the first bar that knows both. A choice on a line of its own runs only as the last line of an `if` block. Read on TradingView:
+ *  hist-check-80 to 82, 100 to 109, 130, 131, 207, 213 and 214. Rails: runtime/__tests__/{colourReadings,colourKinds,smallGapsReadings}.test.js,
+ *  ast/colourOfNa.test.js; mutants ci/mutants/{colours,small-gaps}.json. */
+/** 145 = (pine/run-gaps) FIFTY-NINE COMMUNITY SCRIPTS READ BESIDE TRADINGVIEW: 11 matched, 25 do. (A) VALUES THAT WERE WRONG IN THE RUN: a
+ *  built-in with a memory (`ta.change(x)`) compares with the value it was HANDED at that call, not the one the variable ended the bar with; a
+ *  change to a list that closes an `if` inside a loop and that nothing further down reads is not made, as TradingView does
+ *  (`ast/pineUnseenChange.js`); a missing number sorts as the largest, and text by its character codes; a sized list with no first value holds
+ *  `false` for a bool in v6 and a missing number. (B) NOW DRAWN: `array.slice` as the live window it is (`runtime/slices.js`), a function
+ *  handed the list a loop walks, table cells written after a merge, `chart.point` where a drawing takes one, enum titles as text, time zone
+ *  and session, `"""text over lines"""`, a settled choice inside a length, a write after a comma. (C) Polylines, maps, enums and `varip` (on
+ *  finished bars) are open to members on openly licensed scripts that match in full. Readings: hist-check-202 to 206, 216 to 237 (NYSE:RDDT
+ *  1D). Rails: runtime/__tests__/engine145.test.js; faults: ci/mutants/lists-and-handed-values-dec23.json. */
+export const SCRIPT_ENGINE_VERSION = 145
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

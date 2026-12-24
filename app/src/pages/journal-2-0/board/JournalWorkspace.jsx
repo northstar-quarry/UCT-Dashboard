@@ -22,10 +22,12 @@ import WorkspaceBar from './WorkspaceBar'
 import { JournalSettingsContext } from './settingsContext'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import useBoardAddress, { useAddress } from './useBoardAddress'
-import { isNotebookBoard } from './sections'
+import { NOTEBOOK_WIDGET, isNotebookBoard } from './sections'
+import { claimFirstRunStage } from '../../../components/firstRun/firstRunStage'
 import { NOTEBOOK_PATH } from '../lib/journalRoutes'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
+import useKeptRoom, { keepRoom, roomOf } from './keptRoom'
 import { EXAMPLE_HINT } from './boardWords'
 import { loadBoard } from './loadWorkspace'
 import { DoorBody, DoorBoundary, lazyDoor } from '../../../components/lazyDoor'
@@ -150,6 +152,10 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const drawn = !showsPage && !alone
   const inNotebook = useLocation().pathname.startsWith(NOTEBOOK_PATH)      // it keeps its own look, research and setups too
   const widgets = drawn ? board.widgets : NONE
+  // The "Meet Compass" card waits while a board fills the screen, as it does on Charts: until dismissed it lies over a
+  // widget and keeps the Compass button out over it. A Notebook on the board leaves the stage to the Notebook's own tour.
+  const fills = !phone && drawn && !widgets.some(w => w.type === NOTEBOOK_WIDGET)
+  useEffect(() => (fills ? claimFirstRunStage() : undefined), [fills])
   // The desktop app may open windows without a click: there, what was saved as open opens again (unless its window
   // could not be opened this visit). A browser needs the member's click, so it shows the offer instead.
   const desktop = !phone && !tablet && isDesktopApp()
@@ -199,18 +205,26 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const auth = useContext(AuthContext)           // read optionally: no account, no kept draft, still a builder
   const navigate = useNavigate()
   const build = useBuildYourOwn({ api, board, uid: auth?.user?.id, navigate, onSaid: setBuilt })
-  const note = !drawn ? '' : built || (data.error ? data.error.message : sample ? EXAMPLE_NOTE : '')
+  // The line about example numbers, and what comes before the board, stand from the first paint where they stood last
+  // time: both are known only once data is in, and both used to push the whole board down when they came.
+  const answered = drawn && !data.loading && !data.error
+  const exampleKey = `example:${board.id}:${accountId || ''}`       // by board: one without such cards never says it
+  useEffect(() => { if (answered) keepRoom(exampleKey, sample ? 1 : 0) }, [answered, sample, exampleKey])
+  const examples = sample || (data.loading && !data.error && roomOf(exampleKey) > 0)
+  const note = !drawn ? '' : built || (data.error ? data.error.message : examples ? EXAMPLE_NOTE : '')
+  const isToday = board.preset === 'today'
+  const [leadRef, leadRoom, leadKnown] = useKeptRoom(`lead:${isToday ? 'today' : ''}:${accountId || ''}`)
 
   return (
     <div className={s.shell} ref={shellRef} data-testid="journal-workspace">
       <WorkspaceBar boards={boards} openId={showsPage ? null : board.id} api={api} onPick={go} open={open} show={show} view={view}
-        filterable={usesFilters(widgets)} dated={usesDates(widgets)} note={note} noteHint={sample ? EXAMPLE_HINT : undefined}
+        filterable={usesFilters(widgets)} dated={usesDates(widgets)} note={note} noteHint={examples ? EXAMPLE_HINT : undefined}
         phone={phone} tablet={tablet} getBoard={() => boardRef.current} menu={menu} moreRef={moreRef} logRef={logRef} />
       <div className={s.stage} data-beside={beside ? '' : undefined}>
         {drawn ? (
           <div ref={boardRef} className={s.page} data-jboard="" data-palette={look.palette} {...jl.attrs}
             data-themed={jl.themeStyle ? '' : undefined} style={jl.themeStyle || undefined}>
-            <div data-board-lead=""><Suspense fallback={null}><BoardLead accountId={accountId} today={board.preset === 'today'} onLogTrade={() => logRef.current?.()} /></Suspense></div>
+            <div data-board-lead="" ref={leadRef} style={leadRoom ? { minHeight: leadRoom } : undefined}><Suspense fallback={null}><BoardLead accountId={accountId} today={isToday} onKnown={leadKnown} onLogTrade={() => logRef.current?.()} /></Suspense></div>
             <JournalSettingsContext.Provider value={settings}><BoardChartContext.Provider value={chartLink}>
               <Suspense fallback={<div className={s.boardHold} role="status" aria-label="Loading your board" />}><DoorBody door={boardDoor} board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone} fit={phone ? false : tablet ? 'tall' : true}
                 failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}

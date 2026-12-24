@@ -751,7 +751,7 @@ function spellNumber(value, path) {
  *  read-back refused it (`sentence:window … got 0`) and the builder showed the
  *  output as failing. Occurrence 1 passed. One floor, two authorities, disagreeing:
  *  the read-back now follows the evaluator's rule, never widens past it. */
-const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage'])
+const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage', 'leftPeriod', 'rightPeriod'])
 
 function spellWindow(node, fnName, index, path, trace, role = null) {
   const floor = ZERO_IS_IN_DOMAIN.has(role) ? 0 : 1

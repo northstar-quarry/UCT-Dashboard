@@ -284,7 +284,8 @@ def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
         assert k.get("verdict") in (None, "cut"), sym
         # a keep is a long-dark return, or (review of #6233, F3) a short-gap one under two known CIKs the gate asks about
         assert (k["dark_days"] >= I.DARK_DAYS or k.get("verdict") == "cut"
-                or (k["holder_cik"] and k["current_cik"] and "F3" in k["basis"])), sym
+                or (k["holder_cik"] and k["current_cik"] and "F3" in k["basis"])
+                or (bool(k["holder_cik"]) != bool(k["current_cik"]) and "unknown-CIK gate" in k["basis"])), sym
         assert "since" not in k or (k.get("verdict") == "cut" and k["since"] > k["back"]), sym
     assert keep["CZR"]["since"] == "2020-07-21"                    # Eldorado took the name inside the run
 

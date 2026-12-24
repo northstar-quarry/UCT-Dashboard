@@ -156,10 +156,16 @@
 .tileLine { flex: 1; min-height: 44px; margin-top: var(--space-xs); }
 .tileLine svg { display: block; width: 100%; height: 100%; min-height: 44px; }
 
-/* A card made of rows is as tall as its rows, unless the member set a height; the map needs more than the usual one. */
-.root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes']):not([data-sized]) { height: auto; }
+/* A card made of rows never hides one: a height the member dragged only adds room (on a phone it is left out, because the
+   same rows stand taller there than on the window it was dragged on). The map needs more than the usual height. */
+.root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes']) { height: auto; }
+.root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: var(--h); }
 .root[data-visual='map']:not([data-sized]) { height: 540px; }
 
+/* "Extreme greed" between the two ends needs the room their second words take. */
+@container (max-width: 860px) {
+  .ends i { display: none; }
+}
 @container (max-width: 640px) {
   .week { grid-template-columns: 1fr; }
   .day, .day:first-child { padding: 0 0 var(--space-xs); border-left: 0; border-bottom: 1px solid var(--border); }
@@ -170,12 +176,13 @@
   .months::after { display: none; }
   .crowdRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-xs) var(--space-lg); }
   .crowdTrack { grid-row: 2; }
-  .crowdDate, .ends i { display: none; }
+  .crowdDate { display: none; }
   .cotSector thead th:not(:first-child) { width: 40px; }
   .tiles { grid-template-columns: 1fr 1fr; }
 }
 @container (max-width: 460px) {
-  .root[data-visual='today']:not([data-sized]) { height: 620px; }
+  .root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: 0; }
+  .root[data-visual='today'] { min-height: 620px; }
   .root:is([data-visual='tide'], [data-visual='map']):not([data-sized]) { height: 380px; }
   .head { flex-wrap: wrap; row-gap: 0; }
   .when { order: 1; flex-basis: 100%; }

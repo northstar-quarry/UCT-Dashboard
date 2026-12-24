@@ -18,7 +18,7 @@
    "sha256": "d8504953783816d4008864a5ae376302412761ca0ab22561ed84f4be4c0f6404",
    "title": "Multi MA Signals",
    "source": "corpus/committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tables count of tables held: TradingView 1, ours 0",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 14, ours 11",
    "evidence": {
     "diverge": [
      {
@@ -26,14 +26,14 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      },
      {
       "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      }
     ],
     "match": [],
@@ -205,6 +205,27 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-114-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-213",
+   "sha256": "66058ea3494e287bddab21f30daa905d649737ec738e7952fb2fdc0cdb95f3bf",
+   "title": "Hist Check 213",
+   "source": "tools/visual_conformance/probes/hist-check-213.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-213-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0); scattered, last at bar 688",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-213-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0) — scattered, last at bar 688"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-213-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "hist-check-40",

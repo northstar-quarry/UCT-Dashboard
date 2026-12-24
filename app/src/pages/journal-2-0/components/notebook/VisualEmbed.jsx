@@ -187,8 +187,8 @@ export default function VisualEmbed({ attrs, height = 320 }) {
   const View = VIEWS[p.view]
   const day = `${DAY[p.view] || ''}${dayText(p.day)}`
   return (
-    // The outer box is what the narrow layouts measure. A height the member dragged is kept; otherwise the week (and
-    // each card made of rows) is as tall as what it holds, and a phone gives the six Breadth charts the room they need (VisualEmbed.module.css).
+    // The outer box is what the narrow layouts measure. A height the member dragged is kept, except that
+    // the week (and each card made of rows) is never shorter than what it holds; a phone gives the six Breadth charts the room they need (VisualEmbed.module.css).
     <div className={styles.box} role="figure" aria-label={embedAutoCaption(attrs)}>
     <div className={styles.root} style={{ '--h': `${height}px`, ...style }} data-visual={p.view} data-sized={attrs?.layout?.height === height || undefined}>
       <div className={styles.head}>

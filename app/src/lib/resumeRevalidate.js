@@ -2,7 +2,7 @@
 //
 // Focus revalidation is OFF app-wide (App.jsx SWR_CONFIG: it caused a refetch storm on every window focus), so a member
 // who backgrounds the phone app at lunch came back to the morning's Today until they pulled to refresh (top-tier audit
-// ROUND-3 §2.4). On a return to the foreground, when what is on screen was last read STALE_AFTER_MS or more ago (the
+// ROUND-3 §2.4). On a return to the foreground, when what is on screen was last read REFRESH_AFTER_MS or more ago (the
 // page's first read or the last return's refresh), it revalidates the mounted SWR keys of Today, the watchlists and quotes (RESUME_PREFIXES) and asks the shared quote store for a poll.
 //
 // ⛔ REFRESH IN PLACE. It calls SWR's revalidate-only mutate (no data argument): what is on screen stays on screen while
@@ -14,7 +14,7 @@
 // and it waits RESUME_DELAY_MS after the return so iOS has its network back (a read sent in the first instant of a
 // resume fails, and a failed read is what swaps a card for its error block).
 
-export const STALE_AFTER_MS = 60_000
+export const REFRESH_AFTER_MS = 60_000
 export const RESUME_DELAY_MS = 400
 
 // The data a member reads on Today and on the lists: the Wire rundown, alerts and the alerts being watched, the
@@ -68,7 +68,7 @@ export function createResumeRevalidator({
   /** A return to the foreground. Returns true when it scheduled a refresh. */
   function returned() {
     if (stopped || timer || waitingOnline) return false
-    if (now() - lastRun < STALE_AFTER_MS) return false
+    if (now() - lastRun < REFRESH_AFTER_MS) return false
     timer = setTimer(run, RESUME_DELAY_MS)
     return true
   }

@@ -565,3 +565,19 @@ def test_the_runner_applies_the_pcs_proven_plan_from_its_identity_reference(worl
     monkeypatch.setattr(CD, "identity_plans", lambda *a, **k: seen.append(a[2]) or real(*a, **k))
     assert _run(tmp_path, r2, vend) == CD.EXIT_OK
     assert len(seen) == 1 and seen[0] is not None
+
+
+def test_a_proven_reference_from_other_holder_or_keep_files_skips_the_run_and_writes_nothing(world):
+    """(review of #6291, F2) A PROVEN identity reference whose holder / keep hashes are not this checkout's (or that
+    has none: a PC on #6233's code) publishes NOTHING: no pack, no index, no ledger. A matching one publishes."""
+    tmp_path, raw, r2, vend = world
+    st = CD.lake_state.LakeState(r2, "bkt", PREFIX)
+    st.put_ref(CD.publish.IDENTITY_REF, json.dumps({"mode": "1", "liquid": {}}).encode(), "pc")
+    before = dict(r2.objects)
+    code = _run(tmp_path, r2, vend)
+    assert code in (CD.EXIT_OK, CD.EXIT_BEHIND)                 # the lag check's answer, never a publish
+    written = {k for k in r2.objects if r2.objects.get(k) != before.get(k)} - {f"{PREFIX}state/lease.json"}
+    assert written == set(), sorted(written)[:5]
+    st.put_ref(CD.publish.IDENTITY_REF, CD.publish.identity_ref("1", {}), "pc")
+    assert _run(tmp_path, r2, vend) == CD.EXIT_OK
+    assert any("/v1/index/" in k and r2.objects.get(k) != before.get(k) for k in r2.objects)
