@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "cloud-shapes-2/NA-2",
+   "mutant": "a place left out is filled with nothing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "for (let i = 0; i < placed.length; i += 1) if (placed[i] === undefined) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'fill from the first item|a place left out'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "engine149-dec2/NA-2",
+   "mutant": "a colour choice whose other arm is na loses its type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (isBuiltinNa(taken, scope) && (holdsColour(never, scope) || ",
+   "to": "if (isBuiltinNa(taken, scope) && (",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-103"
+  },
+  {
+   "id": "e96-presentati/LB2",
+   "mutant": "the door mints the two level rows but draws no band between them",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "{ fill: { ...look.fill, with: rb.key",
+   "to": "{ fillNever: { ...look.fill, with: rb.key",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/e96HlineLevels.test.js",
+   "expectRed": "existing band mechanism"
+  },
+  {
+   "id": "e98-e3-plot-of/E3-O2",
+   "mutant": "the shift applied to the VALUES instead of the drawing (a setting's offset folded into the tree)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const inTree = shift > 0 && !displaceSetting && !(",
+   "to": "const inTree = shift > 0 && !(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/plotOffsetSetting.test.js",
+   "expectRed": "the SERIES is never shifted"
+  },
+  {
+   "id": "engine152-look/PW-3",
+   "mutant": "places taken away are arithmetic",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const places = displayWordsOf(node, scope)",
+   "to": "          const places = null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "the script is drawn"
+  },
+  {
+   "id": "engine152-look/ST-9",
+   "mutant": "`behind_chart` counts in a pane of its own",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "...(overlay === true && inFront ? { inFront: true } : {}),\n",
+   "to": "...(inFront ? { inFront: true } : {}),\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "says nothing where"
+  },
+  {
+   "id": "engine152-look/LO-1",
+   "mutant": "the arm a declaration leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (left !== value) noteLeftOut(",
+   "to": "if (false) noteLeftOut(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "of two arms that each make a table"
+  },
+  {
+   "id": "engine152-look/LO-2",
+   "mutant": "the arm a settled test leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    noteLeftOut(yes ? node.no : node.yes)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "engine152-look/LO-3",
+   "mutant": "the arm taken is the one named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "noteLeftOut(yes ? node.no : node.yes)",
+   "to": "noteLeftOut(yes ? node.yes : node.no)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "engine152-look/SF-1",
+   "mutant": "a function of the script is not read",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (fn) return version >= 4 && fn",
+   "to": "  if (fn) return false && fn",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "the captured script answers"
+  },
+  {
+   "id": "engine152-look/SF-2",
+   "mutant": "the calls of the function are not looked at",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  return calls.every((i) => ",
+   "to": "  return true || calls.every((i) => ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "one of whose calls sits in an arm"
+  },
+  {
+   "id": "engine152-look/SF-3",
+   "mutant": "a line of a block counts as a line of the body",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (indentOf(tokens[at]) !== indentOf(tokens[line]) || own",
+   "to": "  if (own",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "in a block of a function"
+  },
+  {
+   "id": "engine152-look/SF-4",
+   "mutant": "an arm in the body counts as always run",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (!alwaysReached(tokens, line, at, version)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "in an arm in a function"
+  }
+ ]
+}
