@@ -1,0 +1,30 @@
+tests.test_address_space | test_the_real_listers_run_against_real_stores | sqlite3.OperationalError: no such table: ais_threads
+tests.test_address_space | test_an_ai_conversation_is_only_ever_private_on_the_floor | sqlite3.OperationalError: no such table: ais_threads
+tests.test_bars_to_no_intraday_history | test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_its_first_fill | AssertionError: assert (1 == 1 and not ['towingap_ZZERA_5_2015-03-02_1200', 'towingap_ZZERA2_5_2015-03-02_1200'])
+tests.test_boot_pace | test_f1_in_the_window_the_preload_submits_one_name_at_a_time | assert (0 == 4)
+tests.test_boot_pace | test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_outside_the_window_the_preload_submits_everything_at_once | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_f1_the_preload_waits_its_turn_behind_another_boot_warmer | AssertionError: assert [] == ['x']
+tests.test_both_declined_says_the_script_reason | test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing | AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+tests.test_breadth_path_live | test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit | AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+tests.test_breadth_path_live | test_the_tap_attributes_paths_by_the_targets_own_membership_rule | AssertionError: assert set() == {'nyse', 'us'}
+tests.test_breadth_path_live | test_runs_that_record_different_paths_are_never_kept | KeyError: ('us', '2026-10-01')
+tests.test_ci_agent_docs_paths | test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path | AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 544.4 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/ast/var_held_from_reset_parity.json: 900 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_index_bars_depth | test_D4_the_env_override_still_decides_the_span_for_the_fallback | assert [] == [1797638400]
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_pytest_shards_balance | test_thin_timing_coverage_warns_and_never_fails_the_self_check | AssertionError: assert 1 == 0
+tests.test_serve_epoch | test_the_pinned_digest_is_the_serve_code | AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 2000000 and SOURCE_SHA = 'fa245ae5a5f9d2f8d734e7dbdd39a789ca75757ca1a93fdabbb0038f29db26dd'.
+tests.test_serve_epoch | test_repair_and_counter_code_does_not_move_it | AssertionError: assert 'fa245ae5a5f9...0038f29db26dd' == '586ea4040806...5e7f80cd581e8'
+tests.test_shared_rate_store | test_no_dev_shm_fails_closed_to_one_process | AssertionError: assert 'WEB_WORKERS=4 ignored: no /dev/shm' in ''
+tests.test_shared_rate_store | test_a_full_table_says_so_once | AssertionError: assert 0 == 1
+tests.test_skill_whitelist | test_the_committed_whitelist_is_exactly_what_the_route_table_generates | AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+tests.test_terminal_seen | test_route_answers_and_is_gated | assert (404 == 200)
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+tests.test_voice_regime_classifier | test_strong_bull_signals_yield_bull_trend | assert False
+tests.test_wisdom_ingest_persisted_run | test_it_accepts_the_two_sandbox_roots | _ingest_under_test.Refused: refusing: --db must resolve under /home/runner/work/UCT-Dashboard/UCT-Dashboard/data/wisdom or /tmp/uct-web-jobs; got /tmp/pytest-of-runner/pytest-0/test_it_accepts_the_two_sandbo0/x.db
+tests.test_workspace_prune_background | test_the_prune_still_keeps_the_bound | assert 3 <= 2

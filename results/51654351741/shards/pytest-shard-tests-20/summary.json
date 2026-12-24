@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4163,
+  "passed": 4161,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 660.81,
+  "failed_files": [
+    "tests/test_pytest_shards_balance.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 4161 passed, 1 skipped, 10 warnings in 660.81s (0:11:00)",
+  "ok": true
+}

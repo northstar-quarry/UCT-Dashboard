@@ -1,0 +1,98 @@
+{
+  "verdict": "INVALID",
+  "counts": {
+    "new": 12,
+    "fixed": 29,
+    "unchanged": 20,
+    "missing": 2,
+    "baseline": 51,
+    "current": 32,
+    "current_ran": 303230,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 2
+  },
+  "arithmetic": "baseline 51 = unchanged 20 + fixed 29 + missing 2  |  current 32 = unchanged 20 + new 12 + new-but-flaky 0",
+  "invalid_because": [
+    "current: shards_success 43 of 44",
+    "current: shards_missing = ['tests-13']"
+  ],
+  "baseline_run_id": "51421461033",
+  "current_run_id": "51654351741",
+  "baseline_sha": "3acb9e67f0f4e30801c37457c2abed7a5d67aa56",
+  "current_sha": "e19e86461b89c3c34d71af9fdc18ad7926ccff2c",
+  "commit_range": "3acb9e67f0f4e30801c37457c2abed7a5d67aa56..e19e86461b89c3c34d71af9fdc18ad7926ccff2c",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_index_bars_depth|test_D4_the_env_override_still_decides_the_span_for_the_fallback",
+    "pytest|tests.test_pytest_shards_balance|test_thin_timing_coverage_warns_and_never_fails_the_self_check",
+    "pytest|tests.test_serve_epoch|test_repair_and_counter_code_does_not_move_it",
+    "pytest|tests.test_serve_epoch|test_the_pinned_digest_is_the_serve_code",
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once",
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process",
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates",
+    "pytest|tests.test_voice_regime_classifier|test_strong_bull_signals_yield_bull_trend",
+    "pytest|tests.test_wisdom_ingest_persisted_run|test_it_accepts_the_two_sandbox_roots",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound",
+    "vitest|src/components/screener/reachable.test.js|\ud83d\udd34 every module under app/src is REACHABLE from an entry point > and it cannot excuse something that is actually wired",
+    "vitest|src/lib/presentation/handRolledFormatters.census.test.js|\u2b50 HAND-ROLLED FORMATTERS MAY NOT GROW > no file gained a site, and no new file appeared"
+  ],
+  "missing": [
+    "pytest|tests.test_gitattributes_eol|test_every_derived_path_is_declared_text_unset",
+    "pytest|tests.test_gitattributes_eol|test_the_declared_list_is_still_the_derived_list"
+  ],
+  "fixed": [
+    "pytest|tests.test_a8_taxonomy|test_no_new_cashtag_grammar_and_the_baseline_only_shrinks",
+    "pytest|tests.test_analytics_exclusion_coverage|test_shared_trades_where_does_not_embed_the_exclusion",
+    "pytest|tests.test_async_routes_do_not_block|test_no_new_async_route_that_never_awaits",
+    "pytest|tests.test_breadth_adv_dec_backfill|test_the_zweig_constants_are_read_back_out_of_the_lens_that_uses_them",
+    "pytest|tests.test_breadth_history_single_flight|test_the_plain_reader_is_wired_too",
+    "pytest|tests.test_chart_edge_worker_interop|test_the_WORKER_test_suite_passes",
+    "pytest|tests.test_chart_health_severity_vocabulary|test_the_swept_population_is_PINNED_not_floored",
+    "pytest|tests.test_flow_read_gate_manifest|test_every_read_path_test_file_is_classified",
+    "pytest|tests.test_massive_snapshot_last_trade_time|test_every_pre_existing_key_is_unchanged",
+    "pytest|tests.test_notebook_route_security_census|test_every_notebook_route_on_the_real_app_is_classified_and_agrees",
+    "pytest|tests.test_rate_limit_policy|test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME",
+    "pytest|tests.test_rate_limit_policy|test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one",
+    "pytest|tests.test_rate_limit_policy|test_vi_every_route_of_the_REAL_app_is_declared_or_exempt",
+    "pytest|tests.test_rate_limit_policy|test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy",
+    "pytest|tests.test_rate_limit_policy|test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt",
+    "pytest|tests.test_scan_chart_parity|test_print_the_scan_parity_report",
+    "pytest|tests.test_synthetic_session_signout|test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally",
+    "pytest|tests.test_web_jobs_census|test_every_registered_job_has_a_line_and_every_line_a_job",
+    "pytest|tests.test_web_roles|test_web_workers_is_ignored_until_the_whole_topology_is_in_the_build",
+    "vitest|src/components/CommandPalette.test.jsx|CommandPalette \u2014 search + selection > debounces rapid keystrokes into a single request for the final query",
+    "vitest|src/components/provenance/freshnessAge.test.js|the threshold constants live in exactly one place > no other module under app/src declares a competing constant or a session duration",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|TERM-047 \u2014 CoverageLine on every result surface > every result surface renders CoverageLine or is exempt with a reason \u2014 FAILING BY NAME",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|TERM-047 \u2014 CoverageLine on every result surface > the exemption list can only SHRINK \u2014 an entry outliving its gap fails by name",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|\u26d4 the instrument, before any verdict is believed > \u26d4\u26d4 MUTATION, PERMANENT: strip a real adopter's imports and the ratchet names it",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|\u2b50\u2b50 the ratchet \u2014 adoption may not go backwards > \u2b50 the baseline is CURRENT \u2014 a new adopter is banked in the same commit",
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved",
+    "vitest|src/lib/desktopRecents.test.js|desktopRecents > skips the symbols flicked past, repeats of the same one, and anything not a ticker",
+    "vitest|src/pages/journal-2-0/components/notebook/CaptureDialogDoor.test.jsx|CaptureDialogDoor -- the dialog loads on its first open > onShown (the host\u2019s, never the dialog\u2019s) is called once the dialog is mounted, never while loading or failed",
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "pytest|tests.test_gitattributes_eol|test_every_derived_path_is_declared_text_unset",
+    "pytest|tests.test_gitattributes_eol|test_the_declared_list_is_still_the_derived_list"
+  ],
+  "missing_buckets": {
+    "pytest|tests.test_gitattributes_eol|test_every_derived_path_is_declared_text_unset": [
+      "DE-COLLECTED",
+      "tests/test_gitattributes_eol.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ],
+    "pytest|tests.test_gitattributes_eol|test_the_declared_list_is_still_the_derived_list": [
+      "DE-COLLECTED",
+      "tests/test_gitattributes_eol.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ]
+  },
+  "attribution": {},
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

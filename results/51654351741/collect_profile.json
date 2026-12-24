@@ -1,0 +1,85 @@
+{
+  "dirs_total": 11,
+  "dirs_measured": 11,
+  "dirs_unmeasured": [],
+  "sum_collected": 124398,
+  "rows": [
+    {
+      "dir": "tests",
+      "collected": 117151,
+      "seconds": 1344.65,
+      "rss_mb": 2161.9,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/pattern_engine",
+      "collected": 3687,
+      "seconds": 43.26,
+      "rss_mb": 469.2,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/api",
+      "collected": 358,
+      "seconds": 39.64,
+      "rss_mb": 371.0,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/golden_judged",
+      "collected": 1364,
+      "seconds": 19.58,
+      "rss_mb": 191.3,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/theme_engine",
+      "collected": 64,
+      "seconds": 27.84,
+      "rss_mb": 167.2,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/theme_curation",
+      "collected": 57,
+      "seconds": 19.89,
+      "rss_mb": 157.4,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/econ",
+      "collected": 965,
+      "seconds": 20.71,
+      "rss_mb": 145.3,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/study",
+      "collected": 17,
+      "seconds": 19.13,
+      "rss_mb": 145.0,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/discord_render",
+      "collected": 48,
+      "seconds": 22.69,
+      "rss_mb": 143.4,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/marketcap",
+      "collected": 451,
+      "seconds": 30.72,
+      "rss_mb": 143.4,
+      "result": "ok"
+    },
+    {
+      "dir": "tests/fundamentals_pit",
+      "collected": 236,
+      "seconds": 21.03,
+      "rss_mb": 143.3,
+      "result": "ok"
+    }
+  ]
+}

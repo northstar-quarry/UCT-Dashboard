@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1964,
+  "passed": 1963,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 759.08,
+  "failed_files": [
+    "tests/test_voice_regime_classifier.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1963 passed, 289 warnings in 759.08s (0:12:39)",
+  "ok": true
+}

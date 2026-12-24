@@ -1,0 +1,246 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+..........................ssssssssssss.................................. [  7%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+.........................................................FFF............ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+..............................sss...sss...ss....ss....s.....s.....s..... [ 47%]
+s.....ss....ss....s.....s............................................... [ 49%]
+........................................................................ [ 50%]
+......................................................s.....s........... [ 52%]
+..............................sss...sss...s.....s....................... [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+....................s................................................... [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........ssssssssss...................................................... [ 89%]
+............................................x..
+[TERM-030] week-contract readers outside api.routers.calendar: 11
+    FROZEN    api.services.calendar_alerts._get_reporters_for_date_with_status
+    asserted  api.services.calendar_cross_check._load_payload
+    asserted  api.services.calendar_week_poster.build_payloads
+    asserted  api.services.earnings_calendar_audit._get_week
+    asserted  api.services.earnings_preview_warm._rank
+    asserted  api.services.earnings_season.read_week
+    asserted  api.services.fed_watch._calendar_payloads
+    asserted  api.services.journal_two.earnings_followup._board_names
+    asserted  api.services.research.earnings_ai_adapter._cross_check_live_window
+    asserted  api.services.uct_agent.marketdata.earnings_reactions.cached_day
+    asserted  api.services.wire.detector.todays_reporters
+[TERM-030] owner-internal readers (denominator, not in scope): 8 — asserted 1
+    asserted  api.routers.calendar._collect_reporters_for_ics
+    bare      api.routers.calendar._days_for_date
+    bare      api.routers.calendar._read_month_weeks
+    bare      api.routers.calendar.cached_report_session
+    bare      api.routers.calendar.most_anticipated_png
+    bare      api.routers.calendar.refresh_calendar
+    bare      api.routers.calendar.rewarm_current_week_once
+    bare      api.routers.calendar.sector_read
+......................... [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+.....................................................                    [100%]
+=================================== FAILURES ===================================
+_ test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fce11a44f80>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_records_each_run_0')
+
+    def test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit(monkeypatch, tmp_path):
+        db, code = _tap(monkeypatch, tmp_path, "nyse", code=3)
+        assert code == 3
+        rows = sqlite3.connect(db).execute("SELECT run, universe, date FROM tap_path ORDER BY run").fetchall()
+>       assert rows == [(1, "nyse", D), (2, "nyse", D)]
+E       AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+E         
+E         Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     (
+E         -         1,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         -     (
+E         -         2,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         - ]
+
+tests/test_breadth_path_live.py:101: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_______ test_the_tap_attributes_paths_by_the_targets_own_membership_rule _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fce11a475c0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_attributes_paths_0')
+
+    def test_the_tap_attributes_paths_by_the_targets_own_membership_rule(monkeypatch, tmp_path):
+        """The target set nyse=['B'] (us=['A','B']); a different population is a different path record."""
+        db, _ = _tap(monkeypatch, tmp_path, "us,nyse")
+>       assert {k[0] for k in bpl.tap_paths(db)} == {"us", "nyse"}
+E       AssertionError: assert set() == {'nyse', 'us'}
+E         
+E         Extra items in the right set:
+E         'us'
+E         'nyse'
+E         
+E         Full diff:
+E         + set()
+E         - {
+E         -     'nyse',
+E         -     'us',
+E         - }
+
+tests/test_breadth_path_live.py:111: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_____________ test_runs_that_record_different_paths_are_never_kept _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fce11a466c0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_runs_that_record_differen0')
+
+    def test_runs_that_record_different_paths_are_never_kept(monkeypatch, tmp_path):
+        db, _ = _tap(monkeypatch, tmp_path, "us", drift=True)
+>       assert bpl.tap_paths(db)[("us", D)] == "NONDETERMINISTIC"
+E       KeyError: ('us', '2026-10-01')
+
+tests/test_breadth_path_live.py:116: KeyError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_breadth_pagecache_flag.py: 3 warnings
+tests/test_cadence_heartbeat.py: 1 warning
+tests/test_calendar_week_contract.py: 3 warnings
+tests/test_canonical_address_book.py: 6 warnings
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_calendar_ics_token_v2.py::test_an_anonymous_scope_all_is_capped_and_says_so
+tests/test_calendar_ics_token_v2.py::test_under_the_cap_nothing_is_cut_and_no_notice_is_added
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_calendar_week_signature.py::test_gold_is_a_touch_not_a_fill
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:95: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    gold = sum(1 for p in im.getdata() if p == sig.GOLD)
+
+tests/test_calendar_week_signature.py::test_gold_is_a_touch_not_a_fill
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:98: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert sum(1 for p in none.getdata() if p == sig.GOLD) == 0
+
+tests/test_calendar_week_signature.py::test_signature_monogram_has_no_gold_and_default_monogram_unchanged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:199: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert any(px[:3] == common.GOLD for px in plain.getdata())
+
+tests/test_calendar_week_signature.py::test_signature_monogram_has_no_gold_and_default_monogram_unchanged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:201: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert not any(px[:3] in (common.GOLD, sig.GOLD) for px in tile.getdata())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+SKIPPED [30] tests/test_bs_iv.py:49: price pinned to intrinsic floor; no recoverable vol
+SKIPPED [1] tests/test_built_in_names_census.py:409: the door does not read 'label Bollinger %B' as a built-in's name alone
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:131: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:148: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:164: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_calendar_phone_header_layout.py:172: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+XFAIL tests/test_calendar_week_contract.py::test_a_malformed_week_fails_calendar_alerts_by_name - calendar_alerts is frozen by S7 (see FROZEN)
+FAILED tests/test_breadth_path_live.py::test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit - AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+  
+  Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+  
+  Full diff:
+  + []
+  - [
+  -     (
+  -         1,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  -     (
+  -         2,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  - ]
+FAILED tests/test_breadth_path_live.py::test_the_tap_attributes_paths_by_the_targets_own_membership_rule - AssertionError: assert set() == {'nyse', 'us'}
+  
+  Extra items in the right set:
+  'us'
+  'nyse'
+  
+  Full diff:
+  + set()
+  - {
+  -     'nyse',
+  -     'us',
+  - }
+FAILED tests/test_breadth_path_live.py::test_runs_that_record_different_paths_are_never_kept - KeyError: ('us', '2026-10-01')
+3 failed, 4604 passed, 53 skipped, 1 xfailed, 24 warnings in 680.99s (0:11:20)

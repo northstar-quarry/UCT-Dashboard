@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4998,
+  "passed": 4983,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 994.93,
+  "failed_files": [
+    "tests/test_wisdom_ingest_persisted_run.py",
+    "tests/test_workspace_prune_background.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 4983 passed, 13 skipped, 31 warnings in 994.93s (0:16:34)",
+  "ok": true
+}

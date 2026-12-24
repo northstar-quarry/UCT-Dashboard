@@ -1,0 +1,4 @@
+src/components/screener/reachable.test.js :: 🔴 every module under app/src is REACHABLE from an entry point > and it cannot excuse something that is actually wired
+    these are reachable — remove their AWAITING_A_DECISION entries, or the day their wire is cut this rail will stay green: expected [ Array(1) ] to deeply equal []
+src/lib/presentation/handRolledFormatters.census.test.js :: ⭐ HAND-ROLLED FORMATTERS MAY NOT GROW > no file gained a site, and no new file appeared
+    NEW hand-rolled formatter file(s) — format through lib/presentation/presentationPrimitives instead:   app/src/pages/charts/widgets/ownershipModel.js (2 site(s)): expected [ { …(2) } ] to deeply equal []
