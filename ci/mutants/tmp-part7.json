@@ -1,0 +1,195 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "cloud-shapes/LN-1",
+   "mutant": "a length a body works out is taken for one a call could fix",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (!frameParameter(c.frameName, scope)) return true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a pivot and a window sized by what a helper'",
+   "expectRed": "a pivot and a window sized by what a helper"
+  },
+  {
+   "id": "cloud-shapes/TM-6",
+   "mutant": "a date written month first is not read",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  new RegExp(`^${MONTH_WORD} \\\\d{1,2} \\\\d{4}(?: \\\\d{2}:\\\\d{2}(?::\\\\d{2})?)?$`),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "307-rddt-1d"
+  },
+  {
+   "id": "engine148-de/E148-7",
+   "mutant": "`line(na)` is not the missing line",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (none !== 'na' && none !== `${made}(na)` && madeBy(no) !== made) return lines",
+   "to": "if (none !== 'na' && madeBy(no) !== made) return lines",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "303-rddt-1d"
+  },
+  {
+   "id": "engine148-de/E148-16",
+   "mutant": "a half day closes at 16:00",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "closing ? closeOf(at) : SESSION_OPEN_MINUTE",
+   "to": "closing ? 960 : SESSION_OPEN_MINUTE",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "steps over a weekend and a holiday"
+  },
+  {
+   "id": "engine148-de/E148-24",
+   "mutant": "what a requested function reads outside itself is not worked out there",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        queue.push(...r.globals)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "352: a requested function reads"
+  },
+  {
+   "id": "engine148-de/E148-34",
+   "mutant": "the exchange's zone is not fixed for a call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      else if (c.exchangeZone === true) consts.set(p, { exchangeZone: true })\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "the exchange's zone, handed"
+  },
+  {
+   "id": "engine149-de/AHEAD-1",
+   "mutant": "the bars to come ignore the holidays",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "    if (isTradingDay(iso)) {",
+   "to": "    if (isTradingDay(iso) || iso.endsWith('-12-25')) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "skips the holiday"
+  },
+  {
+   "id": "engine149-de/FMT-1",
+   "mutant": "a pattern handed to a helper is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (typeof c.frameName === 'string') throw frameBoundRefusal(c.frameName, at, `is the ${what}",
+   "to": "if (typeof c.frameName === 'number') throw frameBoundRefusal(c.frameName, at, `is the ${what}",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "print as if written at the call"
+  },
+  {
+   "id": "engine149-de/GC-5",
+   "mutant": "a script that states its history is collected like the rest",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "if (before > 1 || (caps && caps.historyDeclared)) lose",
+   "to": "if (before > 1) lose",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/draw1CountAtCap.test.js",
+   "expectRed": "a stated history"
+  },
+  {
+   "id": "engine149-de/ZONE-3",
+   "mutant": "a choice that settles on the exchange zone is left to columns that cannot read it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (!chosen) return null\n",
+   "to": "      if (chosen || !chosen) return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "title of an enum setting"
+  },
+  {
+   "id": "engine149-de/TC-3",
+   "mutant": "an arm may not hold timeframe.change",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(perRunName(perRunKey(n)) || name === 'timeframe.change')",
+   "to": "(perRunName(perRunKey(n)))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-284"
+  },
+  {
+   "id": "engine149-de/LOOP-1",
+   "mutant": "ta.rising in a loop keeps one value a bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "new Set(['ta.rising', 'ta.falling',",
+   "to": "new Set(['ta.falling',",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-292"
+  },
+  {
+   "id": "engine149-de/ZONE-4",
+   "mutant": "a missing zone is New York for every symbol",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "typeof v !== 'string' && newYork === 1",
+   "to": "typeof v !== 'string'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "a zone no line chose"
+  },
+  {
+   "id": "per-run-135/AR7",
+   "mutant": "a session VWAP on an intraday chart is the bar's own source",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (args !== 1 || !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) return null\n",
+   "to": "        if (args !== 1) return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+   "expectRed": "intraday"
+  },
+  {
+   "id": "per-run-135/OH7",
+   "mutant": "an offset nothing bounds is sized to the bound it has",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      depth = MAX_BARS_BACK_CEILING\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
+   "to": "      depth = 10\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+   "expectRed": "openHistoryOffset"
+  },
+  {
+   "id": "evening-stat/EV-7",
+   "mutant": "the host worker's value key forgets the fact",
+   "file": "app/src/components/chart/engine/hostLaneAsync.js",
+   "from": "c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.hist",
+   "to": "c.newestBarIsForming ?? null, c.hist",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the host worker's values and drawings"
+  },
+  {
+   "id": "lists-and-ha/SL-5",
+   "mutant": "what stood behind the window is lost when the slice grows",
+   "file": "app/src/components/chart/engine/runtime/slices.js",
+   "from": "      for (const x of tail) p.push(x)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "a push, insert, pop, remove and clear on it change the list there, and the window follows"
+  },
+  {
+   "id": "lists-and-ha/LF-1",
+   "mutant": "an older v5 bool list is filled as v6 fills it, and v6 as v5",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)",
+   "to": "    if (typeArg === 'bool') return filled(n, NaN)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "a number is `na`, a v6 bool is false, a text is `na` and adds nothing"
+  },
+  {
+   "id": "lists-and-ha/CH-3",
+   "mutant": "`+=` is not seen as a write",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(h[i].value === ':=' || MUTATOR_OPS.has(h[i].value[0]))",
+   "to": "h[i].value === ':='",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "`+=` further down counts as a write"
+  },
+  {
+   "id": "lists-and-ha/UC-13",
+   "mutant": "a loop that only draws leaves the change out too",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "    if (!later && !again && !pastADrawing(line) && handsOn(line, group)) gone.add(line.st)",
+   "to": "    if (!later && !again && !pastADrawing(line)) gone.add(line.st)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-244: what the loop is for, and a drawing read on the way, cell by cell"
+  },
+  {
+   "id": "lists-and-ha/UC-21",
+   "mutant": "a second list counts as it does in Pine 6",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": " || (list && version < 6)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
+  }
+ ]
+}
