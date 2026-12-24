@@ -16983,19 +16983,26 @@ export class Resolver {
    *  plain bindings, with nothing else named? Pine's reference, `ticker.heikinashi(symbol)`: "Creates a ticker identifier
    *  for requesting Heikin Ashi bar values." The symbol is this chart's own by `ownSymbolNameOf` (the same reader every
    *  request asks, so a shadowed `tickerid` keeps its meaning). ⛔ Read only where `runtimeHeikinAshiOwnDaily` is set. */
-  heikinAshiOwnTickerOf(node, depth = 0) {
-    if (!node || depth > 4) return false
+  heikinAshiOwnTickerOf(node) {
+    const symbol = this.heikinAshiSymbolOf(node)
+    return symbol !== null && this.ownSymbolNameOf(symbol) !== null
+  }
+
+  /** ⭐⭐ (engine 152) — the symbol a Heikin-Ashi ticker is made of, this chart's own or another (`hist-check-447`: AAPL's, by day,
+   *  week and month, on an RDDT chart), or null for any other node. */
+  heikinAshiSymbolOf(node, depth = 0) {
+    if (!node || depth > 4) return null
     if (node.type === 'name') {
       const bound = this.env && this.env.get(node.name)
-      return !!bound && bound.kind === 'expr' && this.heikinAshiOwnTickerOf(bound.node, depth + 1)
+      return bound && bound.kind === 'expr' ? this.heikinAshiSymbolOf(bound.node, depth + 1) : null
     }
-    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return false
+    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return null
     // ⛔ v4 and older spell it `heikinashi` (v5 renamed it `ticker.heikinashi`); from v5 a bare `heikinashi` is no
     // built-in, so it is never read as one
-    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return false
+    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return null
     const args = (node.args || []).filter(Boolean)
-    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return false
-    return this.ownSymbolNameOf(args[0].value) !== null
+    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return null
+    return args[0].value
   }
 
   /** ⭐⭐ RENKO-OWN — `ticker.renko(<this chart's symbol>, style, param)` (v4 and older: `renko(sym, "close", style,
@@ -17011,10 +17018,13 @@ export class Resolver {
     if (node.type !== 'call') return null
     const legacy = node.name === 'renko' && (this.pineVersion === null || this.pineVersion <= 4)
     if (node.name !== 'ticker.renko' && !legacy) return null
-    const NAMES = legacy ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
+    const args = (node.args || []).filter(Boolean)
+    // (engine 152) v4 writes v5's order (`renko(syminfo.tickerid, "Traditional", 5)`, `hist-check-448`); the older one names the
+    // source first. Which it is, the second argument says: a style is never a source
+    const sourceFirst = legacy && !(args[1] && !args[1].name && ['Traditional', 'ATR'].includes(this.stringValueOf(args[1].value)))
+    const NAMES = sourceFirst ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
     const given = {}
     let named = false
-    const args = (node.args || []).filter(Boolean)
     for (let i = 0; i < args.length; i += 1) {
       const a = args[i]
       if (a.name) {
@@ -17029,7 +17039,7 @@ export class Resolver {
     if (!given.symbol || !given.style || !given.param) return null
     if (this.ownSymbolNameOf(given.symbol) === null) return null
     if (given.source !== undefined && this.stringValueOf(given.source) !== 'close') return null
-    if (legacy && given.source === undefined) return null
+    if (sourceFirst && given.source === undefined) return null
     if (given.request_wicks !== undefined) {
       const w = given.request_wicks
       if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null
@@ -17499,11 +17509,15 @@ export class Resolver {
     const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
       && this.heikinAshiOwnTickerOf(positional[0])
     if (heikinAshiOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ (engine 152) — and another symbol's, likewise the run's alone
+    const heikinAshiOther = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
+      ? this.heikinAshiSymbolOf(positional[0]) : null
+    const heikinAshi = heikinAshiOwn || heikinAshiOther !== null
     // ⭐⭐ RENKO-OWN — the chart's own symbol as renko bricks, likewise held to the chart's own daily timeframe
-    const renkoOwn = own === null && !extendedOwn && !heikinAshiOwn && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
+    const renkoOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
       ? this.renkoOwnTickerOf(positional[0]) : null
     if (renkoOwn) own = 'syminfo.tickerid'
-    const otherSym = own === null ? this.otherSymbolOf(positional[0]) : null
+    const otherSym = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
     if (own === null && other === null) return null
@@ -17545,8 +17559,9 @@ export class Resolver {
       if (!code && raw !== null && this.intradayHtfReads && ['120', '2H'].includes(String(raw).trim().toUpperCase())) code = '120'
       // ⛔ (request unit PR 2, EXT-OWN) — an extended-session ticker is read at the chart's own daily timeframe only
       if (extendedOwn && code !== this.basePeriod) return null
-      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe only
-      if (heikinAshiOwn && code !== this.basePeriod) return null
+      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe, ⭐⭐ (engine 152) or a period above it: the days are
+      // put together first and the periods transformed, from the first one (`hist-check-447` A-K, U)
+      if (heikinAshi && code && code !== this.basePeriod && !TF_RESAMPLABLE.includes(code) && !REQUEST_LONG_PERIODS.includes(code)) return null
       // ⛔ (RENKO-OWN) — and a renko ticker at the chart's own daily timeframe only (R05/R06's weekly reads unserved)
       if (renkoOwn && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
@@ -17681,11 +17696,10 @@ export class Resolver {
 
     // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
     // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
-    if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
-    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
+    return { own, other, venue, code, live, positional, folded, ...(heikinAshi ? { chartType: 'heikinashi' } : {}), ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a

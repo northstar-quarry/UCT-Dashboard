@@ -287,8 +287,80 @@
       "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
       "from": "!!supply.secondary && drawsFromOtherSymbol(def)",
       "to": "!!supply.secondary",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.coverageAudit.test.js -t pmax-explorer",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.coverageAudit.test.js -t \"SPY PMax\"",
       "expectRed": "SPY PMax / MA agree"
+    },
+    {
+      "id": "HA-1",
+      "mutant": "a longer period of the transformed candles is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (heikinAshi && code && code !== this.basePeriod && !TF_RESAMPLABLE.includes(code) &&",
+      "to": "if (heikinAshi && code && code !== this.basePeriod &&",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "are made from the periods"
+    },
+    {
+      "id": "HA-2",
+      "mutant": "a longer period is asked for and its own candles are drawn",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "runBars: target.chartType === 'heikinashi' ? heikinAshiRows(aligned.runBars) : aligned.runBars",
+      "to": "runBars: aligned.runBars",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "are made from the periods"
+    },
+    {
+      "id": "HA-3",
+      "mutant": "off the listing the first period is taken for the seed",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "      if (!(ctx && ctx.historyFromListing === true)) {\n        return refuse(`a \\`request.security\\`${at(site)} reads Heikin-Ashi bars of the",
+      "to": "      if (false) {\n        return refuse(`a \\`request.security\\`${at(site)} reads Heikin-Ashi bars of the",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "off the first bar of the history"
+    },
+    {
+      "id": "RK-1",
+      "mutant": "v4's renko is read in the older order only",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "const sourceFirst = legacy && !(",
+      "to": "const sourceFirst = legacy || !(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-449"
+    },
+    {
+      "id": "OV-1",
+      "mutant": "a call is never the plain function's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (which === 'plain') return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "the function, by its three arguments"
+    },
+    {
+      "id": "OV-2",
+      "mutant": "a number is not known for one, so nothing settles the call",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "exprType(argNode(first), scope) || (numberWordOf(argNode(first), curTypeScope()) ? makeTy('num') : null)",
+      "to": "exprType(argNode(first), scope)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "a number goes to the function"
+    },
+    {
+      "id": "OV-3",
+      "mutant": "an unsettled call takes the method",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return t && !tyCompatible(t, firstTy) }) ? 'method' : null",
+      "to": "return t && !tyCompatible(t, firstTy) }) ? 'method' : 'method'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "named, not guessed"
+    },
+    {
+      "id": "OV-4",
+      "mutant": "a list receiver in the older spelling is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const head = foldBracketParamTypes(written, written.length).toks",
+      "to": "const head = written",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "a list receiver written"
     }
   ]
 }

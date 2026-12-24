@@ -155,3 +155,43 @@ describe('a built-in over transformed candles, or over any request, is worked ou
     expect(b.ok, b.refusal && b.refusal.message).toBe(true)
   })
 })
+
+describe('Heikin-Ashi candles of a longer period', () => {
+  const HA = (sym = 'T') => `ticker.heikinashi(${sym})`
+  it('are made from the periods, each from the one before it, not from the days', () => {
+    // by hand: the weeks this chart closes, and the transform run once a week
+    const hand = `[o, h, l, c] = request.security(T, "W", [open, high, low, close])\n`
+      + 'f() =>\n    c = (open + high + low + close) / 4\n    var float o = na\n    o := na(o) ? (open + close) / 2 : (o + nz(c[1])) / 2\n    o\n'
+      + 'plot(request.security(T, "W", f()))'
+    const got = drawn(`plot(request.security(${HA()}, "W", open))`)
+    expect(got.filter((v) => v !== null).length).toBeGreaterThan(150)
+    expect(got.map((v) => v && Number(v.toFixed(8)))).toEqual(drawn(hand).map((v) => v && Number(v.toFixed(8))))
+  })
+  same([['handed to a helper with its period', `f(s, r, x) => request.security(s, r, x)\nplot(f(${HA()}, "W", close))`, `plot(request.security(${HA()}, "W", close))`]])
+  it('⛔ off the first bar of the history nothing is drawn: the first period is not known', () => {
+    const one = (tf) => ({ id: 't', meta: {}, compute: { kind: 'runtime', fn: 'runtime:t', outputs: { a: 0 }, source: `${HEAD}plot(request.security(${HA()}, "${tf}", close))` } })
+    expect(() => computeRuntimeColumns(one('W'), BARS, { ...CTX, historyFromListing: false })).toThrow(/does not reach it/)
+  })
+  it('⛔ a period below the chart is not read, and a script\'s own `tickerid` is its own', () => {
+    expect(refusal(`plot(request.security(${HA()}, "60", close))`)).toBeTruthy()
+    const own = buildRuntimeIr(`${HEAD}tickerid(a, b) => a + b\nvar k = 0.0\nk := k + 1\nplot(request.security(tickerid("AMEX", ":SPY"), "D", close) + k)`,
+      { bars: BARS, inputs: {}, pane: true, historyFromListing: true, tf: 'D', basePeriod: 'D', symbol: CTX.symbol })
+    expect(own.ok ? (own.ir.requests[0].target || {}).ticker || null : null).not.toBe(':SPY')
+  })
+})
+
+describe('a method beside a plain function of its name (`hist-check-452`)', () => {
+  const P = 'type P\n    float x\nvar P p = P.new(0)\np.x := close\n'
+  const both = 'q(a, b, c) => a + b + c\nmethod q(P this, float d) => this.x * d\n'
+  same([
+    ['the function, by its three arguments', `${both}${P}plot(q(close, open, 1) + p.x * 0)`, 'plot(close + open + 1)'],
+    ['the method, called on a record', `${both}${P}plot(p.q(2))`, 'plot(close * 2)'],
+    ['the method, by its two arguments', `${both}${P}plot(q(p, 2))`, 'plot(close * 2)'],
+    ['as many arguments in both: a number goes to the function', `r(a, b) => a - b\nmethod r(P this, float d) => this.x * d\n${P}plot(r(close, open) + p.x * 0)`, 'plot(close - open)'],
+    ['… and a record to the method, where the function says it takes a number', `r(float a, float b) => a - b\nmethod r(P this, float d) => this.x * d\n${P}plot(r(p, 3))`, 'plot(close * 3)'],
+    ['a list receiver written `P[]`', `method go(P self, float d) => self.x + d\nmethod go(P[] self, float d = 1) => self.last().go(d) * 2\n${P}var P[] ps = array.new<P>()\nif bar_index == 0\n    ps.push(p)\nplot(ps.go())`, 'plot((close + 1) * 2)'],
+  ])
+  it('⛔ as many arguments, and the function does not say what it takes: named, not guessed', () => {
+    expect(refusal(`r(a, b) => b\nmethod r(P this, float d) => this.x * d\n${P}plot(r(p, 3))`)).toBe('runtime:udt-method')
+  })
+})

@@ -859,6 +859,13 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       }
       srcBars = decision.symbols[ticker]
       other = ticker
+    } else if (target.chartType === 'heikinashi' && code !== null) {
+      // ⭐⭐ (engine 152) — the chart's own Heikin-Ashi bars of a longer period: made below from the periods themselves. ⛔ The first
+      // is the seed of every later one, and half of what it lacks is still there a period on: only a chart that reaches it.
+      if (!(ctx && ctx.historyFromListing === true)) {
+        return refuse(`a \`request.security\`${at(site)} reads Heikin-Ashi bars of the \`${target.code}\` timeframe, each made from the one `
+          + 'before it back to the first of the symbol\'s history, and this chart\'s history does not reach it')
+      }
     } else if (code === null && target.chartType) {
       // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars, bar for bar (`heikinAshiRows`). Which chart it is read on
       // is the reader's one decision (`pine.js::requestTargetOf`: a daily chart only); a chart type this supply does not
@@ -1081,7 +1088,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         }
       }
     }
-    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}),
+    supply.push({ runBars: target.chartType === 'heikinashi' ? heikinAshiRows(aligned.runBars) : aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}),
       ...(target.barState ? { state: stateOf(closes) } : {}) })
   }
   if (waits.length) {

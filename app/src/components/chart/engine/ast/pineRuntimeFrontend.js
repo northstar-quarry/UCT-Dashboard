@@ -2546,14 +2546,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           methodHeads.set(String(ts[1].value), heads)
         } else if (isPunct(ts[1], '(') && findTop(ts, (x) => isPunct(x, '=>')) > 0) {
           const bare = splitMethodName(String(ts[0].value))
-          definedNames.add(bare ? bare.method : String(ts[0].value))
-          plainFnNames.add(bare ? bare.method : String(ts[0].value))
+          const key = bare ? bare.method : String(ts[0].value)
+          definedNames.add(key)
+          plainFnNames.add(key)
+          plainHeads.set(key, [...(plainHeads.get(key) || []), ts])
         }
       }
       if (s.sub && s.sub.length) scanDefs(s.sub)
     }
   }
   const plainFnNames = new Set()
+  const plainHeads = new Map()
   scanDefs(stmts)
   /** ⭐ WS-E — names the script declares `color` at every declaration
    *  (`runtime/colours.js::colourTypedNamesOf`): `holdsColour` reads them as
@@ -2615,8 +2618,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const receiverTypesServed = !atObjectDoor
   /** The receiver type a `method` header WRITES (`name(array<string> id, …)`), or null when
    *  this lane cannot read one (no written type, a library type, a default on the receiver). */
-  const methodRecvTyOf = (head) => {
-    if (!head || !isPunct(head[1], '(')) return null
+  const methodRecvTyOf = (written) => {
+    if (!written || !isPunct(written[1], '(')) return null
+    // ⭐ ENGINE 152 — `method go(box[] self)`: the older spelling of `array<box>`, as on any parameter
+    const head = foldBracketParamTypes(written, written.length).toks
     const words = []
     let i = 2
     while (head[i] && head[i].kind === 'ident') { words.push(head[i]); i += 1 }
@@ -2689,6 +2694,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return true
   }
+  /** ⭐⭐ ENGINE 152 — A `method` BESIDE A PLAIN FUNCTION OF ITS NAME (`q(a, b, c) =>` and `method q(P this, up) =>`).
+   *  `x.q(…)` calls a method (a plain function cannot be called that way: `hist-check-205`); `q(…)` is the one that takes
+   *  this many arguments, and where both do, the one that takes the first argument's type (`hist-check-452`): 'plain',
+   *  'method', or null where that does not settle it. */
+  const plainOrMethod = (name, argc, firstTy) => {
+    const takes = (list) => list.some((a) => !a || (a.lo <= argc && argc <= a.hi))
+    const plain = takes((plainHeads.get(name) || []).map((h) => methodArityOf(h)))
+    const own = takes(methodAritiesOf(name))
+    if (plain !== own) return plain ? 'plain' : 'method'
+    if (!plain || !firstTy || firstTy === NA_TY) return null
+    const fits = methodSigsOf(name).some((t) => !t || tyCompatible(t, firstTy))
+    if (!fits) return 'plain'
+    return (plainHeads.get(name) || []).every((h) => { const t = methodRecvTyOf(h); return t && !tyCompatible(t, firstTy) }) ? 'method' : null
+  }
   /** An overload's own function name: the method name and its receiver type's key, and, where one
    *  receiver type has several declarations told apart by count, that declaration's count range. */
   const overloadFnName = (name, ty, arity = null) => (arity
@@ -2702,7 +2721,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  type is read and no two are the same type to this lane. */
   const overloadRefusal = (name) => {
     if (!receiverTypesServed) return 'Pine chooses among them by the receiver\'s type, which this lane does not resolve'
-    if (plainFnNames.has(name)) return 'it is also declared as a plain function, which Pine resolves by argument types'
     const sigs = methodSigsOf(name)
     if (sigs.some((t) => !t)) return 'one of them declares a receiver type this lane does not read'
     const keys = sigs.map((t) => (byNumberWord(name) && t.kind === 'num' ? numWordOf(t) : tyKey(t)))
@@ -2733,7 +2751,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  declaration, an overload's own (`overloadFnName`), or null (refused by name). */
   const methodDefName = (name, head) => {
     if (bindableMethod(name)) return name
-    if ((methodDecls.get(name) || 0) < 2 || overloadRefusal(name)) return null
+    if (overloadRefusal(name)) return null
     const ty = methodRecvTyOf(head)
     return overloadFnName(name, ty, sameTyByArity(name, tyKey(ty)) ? methodArityOf(head) : null)
   }
@@ -2751,8 +2769,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (recvTy && own && !tyCompatible(own, recvTy)) return { fn: null }
       return { fn: name }
     }
-    const why = (methodDecls.get(name) || 0) > 1 ? overloadRefusal(name)
-      : 'it is also declared as a plain function, which Pine resolves by argument types'
+    const why = overloadRefusal(name)
     // ⭐⭐ ENGINE 135 — a number receiver is an `int` or a `float` by how it is written (`numberWordOf`, `hist-check-36`)
     if (!why && (!recvTy || recvTy === NA_TY || recvTy.kind === 'num') && sigs.some((t) => t.kind === 'num')) {
       const word = recv ? numberWordOf(recv, curTypeScope()) : null
@@ -2936,6 +2953,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     || (receiverTypesServed ? udtNameOf(exprType(recv, scope)) : null)
   /** Is `name` a method this lane serves as overloads (more than one declaration)? */
   const isOverloadedMethod = (name) => (methodDecls.get(name) || 0) > 1
+    || (receiverTypesServed && methodDecls.has(name) && plainFnNames.has(name))
   /** ⭐⭐ A CALL ON A TYPED RECEIVER, rewritten to the name form this lane lowers:
    *  - `recv.m(…)` / `expr.m(…)` where `m` is the script's own method for the receiver's
    *    type → `{kind:'user', call}` (`m#type(recv, …)` for an overload);
@@ -2969,6 +2987,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         method = uf.method
         rest = node.args || []
       } else if (isOverloadedMethod(node.name)) {
+        if (plainFnNames.has(node.name)) {
+          const first = (node.args || [])[0]
+          const which = plainOrMethod(node.name, (node.args || []).length, first && !first.name
+            ? exprType(argNode(first), scope) || (numberWordOf(argNode(first), curTypeScope()) ? makeTy('num') : null) : null)
+          if (which === 'plain') return null
+          if (which === null) {
+            note('runtime:udt-method')
+            throw new RuntimeRefusal('runtime:udt-method', `\`${node.name}\` is declared as a method and as a plain function, and `
+              + 'neither the number of arguments nor the type of the first one settles which one this call runs', locate(node.tok))
+          }
+        }
         const a0 = (node.args || [])[0]
         if (!a0 || a0.name) {
           note('runtime:udt-method')
@@ -3028,7 +3057,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ ENGINE 145 — ONLY A FUNCTION DECLARED `method` CAN BE CALLED AS `x.name(…)`. `cell(c, r, s) => t.cell(c, r, s)`: the
     // helper's own name does not hide the table's `cell`. READ: `hist-check-205` a1..a4.
     if (!methodDecls.has(method)) return false
-    if (plainFnNames.has(method)) return true
     const recvTy = exprType(recv, scope)
     if (!recvTy) return true
     const sigs = methodSigsOf(method)
@@ -8200,7 +8228,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  type, inferred from the body (see the band header). */
   const userCallTy = (name, argTys) => {
     const src = fnSourceByName.get(name)
-    if (!src || (methodDecls.get(name) || 0) > 1) return null
+    if (!src || ((methodDecls.get(name) || 0) > 1 && !plainFnNames.has(name))) return null
     const key = `${name}${wantPart === null ? '' : `[${wantPart}]`}|${argTys.map(tyKey).join(',')}`
     if (fnResultTys.has(key)) return fnResultTys.get(key)
     if (fnInferring.has(name)) return null
@@ -8398,8 +8426,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const recvTy = uf ? nameTyIn(uf.recv, scope, tenv, depth + 1) : null
         if (recvTy) return methodResultTy(recvTy, uf.method, node.args, scope, tenv, depth)
         // ⭐ W6-T9 — an overloaded method in the function form: by argument 0's type.
-        if (!uf && isOverloadedMethod(name)) {
-          const a0 = (node.args || [])[0]
+        const a0 = (node.args || [])[0]
+        if (!uf && isOverloadedMethod(name) && !(plainFnNames.has(name) && plainOrMethod(name, (node.args || []).length,
+          a0 && !a0.name
+            ? exprTypeIn(argNode(a0), scope, tenv, depth + 1) || (numberWordOf(argNode(a0), curTypeScope()) ? makeTy('num') : null) : null) !== 'method')) {
           if (!a0 || a0.name) return null
           return methodResultTy(exprTypeIn(argNode(a0), scope, tenv, depth + 1), name, node.args.slice(1), scope, tenv, depth)
         }
@@ -8934,6 +8964,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** (engine 152) Is this, through plain names, a call that puts a ticker together? */
+  const tickerCallThrough = (node, depth = 0) => {
+    if (!node || depth > 8) return false
+    if (node.type === 'call') return /^(ticker\.\w+|tickerid)$/.test(node.name) && !fnByName.has(node.name)
+    const bound = node.type === 'name' ? env.get(node.name) : null
+    return !!(bound && bound.kind === 'expr' && tickerCallThrough(bound.node, depth + 1))
+  }
   /** ⭐⭐ HA-OWN — is this call a request over a chart-type ticker of this chart's own bars (`requestTargetOf`'s
    *  `chartType`: Heikin-Ashi, at the chart's own daily timeframe)? Memoised per node; a reading that throws is "no". */
   const chartTypeMemo = new WeakMap()
@@ -11021,18 +11058,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const ownUnread = !hostTarget && !!targetReader && !reachesSlotThroughEnv(argOf(positional[0]), scope)
       && (() => { try { return targetReader.ownSymbolNameOf(argOf(positional[0])) !== null } catch { return false } })()
     const symbolIr = (hostTarget && hostTarget.own !== null && hostTarget.other === null) || ownUnread
-      ? str('@chart') : lowerExpr(argOf(positional[0]), scope)
+      // (engine 152: another symbol's Heikin-Ashi bars; the text only keys the run's own cache, and names no plain series)
+      ? str('@chart') : hostTarget && hostTarget.chartType ? str(`@${hostTarget.chartType} ${hostTarget.other}`)
+        // (and a ticker put together by a call the reader has settled: `tickerid("NASDAQ", "AAPL")`, `ticker.new(…)`)
+        : hostTarget && hostTarget.other && tickerCallThrough(argOf(positional[0])) ? str(hostTarget.venue ? `${hostTarget.venue}:${hostTarget.other}` : hostTarget.other)
+          : lowerExpr(argOf(positional[0]), scope)
 
     // ⛔ THE VALUE IS LOWERED IN A SCOPE OF ITS OWN. It runs in another symbol's
     // context, so a mutable value from THIS script has no meaning inside it.
     const valueNode = argOf(positional[2])
-    // ⛔ RENKO-OWN — a renko brick's OPEN and CLOSE are what the capture grades (R01/R02); its high, low, volume and
-    // anything computed over the bricks are not witnessed, so they are refused by name, never read off the brick
+    // ⛔ RENKO-OWN — a renko brick's OPEN and CLOSE are what the capture grades (R01/R02), and (engine 152) its HIGH and LOW, the
+    // brick's two ends (`hist-check-448` H, I); its volume and anything computed over the bricks are not witnessed, so they are refused by name, never read off the brick
     if (hostTarget && hostTarget.chartType === 'renko'
-      && !(valueNode && valueNode.type === 'name' && (valueNode.name === 'close' || valueNode.name === 'open'))) {
+      && !(valueNode && valueNode.type === 'name' && ['open', 'high', 'low', 'close'].includes(valueNode.name))) {
       note('runtime:request')
       throw new RuntimeRefusal('runtime:request',
-        'a renko request is read here for a brick\'s `open` or `close` only (what the capture grades); any other value '
+        'a renko request is read here for a brick\'s `open`, `high`, `low` or `close` only (what the captures grade); any other value '
         + 'over the bricks is not drawn', at)
     }
     const inner = new Scope(null)
@@ -22649,6 +22690,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (namesIn(arg).some((n) => bodyBinds.has(n) || (env.get(n) && env.get(n).fixedParam))) return
       const c = quiet(() => constantArgOf(arg, scope)) || { value: null }
       const other = quiet(() => reader.otherSymbolOf(arg))
+      // ⭐ (engine 152) a symbol's candles transformed (`f(ticker.heikinashi(syminfo.tickerid), …)`) are one series for the whole chart too
+      const candles = () => {
+        const ha = quiet(() => reader.heikinAshiSymbolOf(arg))
+        if (ha) {
+          const of = quiet(() => reader.otherSymbolOf(ha))
+          return quiet(() => reader.ownSymbolNameOf(ha)) !== null ? 'heikinashi:chart' : of ? `heikinashi:${of.venue}:${of.ticker}` : null
+        }
+        const renko = quiet(() => reader.renkoOwnTickerOf(arg))
+        return renko ? `renko:${renko.style}:${renko.box}` : null
+      }
       const is = typeof c.text === 'string' ? `text:${c.text}`
         : quiet(() => reader.ownSymbolNameOf(arg)) !== null ? 'chart'
           : other ? `symbol:${other.venue}:${other.ticker}`
@@ -22657,7 +22708,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 : c.value !== null && !(Number.isInteger(c.value) && (typed.get(p) || {}).word === 'float') ? `num:${c.value}`
                   // ⭐ a price of the bar (`close`, `hl2`, a source setting) is that bar's own wherever it is read, so it may be
                   // read on this chart's bars too, as the lines that build the value are
-                  : (requestValueParams.get(node.name) || new Set()).has(p) && barPriceArg(arg) ? 'price' : null
+                  : (requestValueParams.get(node.name) || new Set()).has(p) && barPriceArg(arg) ? 'price' : candles()
       if (is === null) { asValue(); return }
       fixed.set(p, arg)
       // where it is written, too: two symbol inputs with one default are two settings
