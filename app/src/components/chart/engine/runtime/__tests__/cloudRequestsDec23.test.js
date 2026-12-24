@@ -118,6 +118,14 @@ describe('is the requested week or month over?', () => {
     expect(why(ask('"SPY"', 'W'))).toMatch(/barstate\.isconfirmed/)
     expect(why(ask('syminfo.tickerid', '3M'))).toMatch(/barstate\.isconfirmed/)
   })
+
+  it('refused by name on an hourly chart', () => {
+    // seven hourly bars a day, from 9:30 New York (14:30 UTC in January)
+    const hours = ALL.slice(0, 40).flatMap((b) => [0, 1, 2, 3, 4, 5, 6].map((h) => ({ ...b, t: Date.parse(`${b.t}T14:30:00Z`) / 1000 + h * 3600 })))
+    const ask = (v) => why(`${RUN}plot(n)\nplot(request.security(syminfo.tickerid, "W", ${v}, lookahead = barmerge.lookahead_on))`, { bars: hours, tf: '60' })
+    expect(ask('barstate.isconfirmed ? high : low')).toMatch(/isconfirmed|is over|finished/)
+    expect(ask('high')).not.toMatch(/isconfirmed|is over|finished/)
+  })
 })
 
 describe('a value a function builds in names of its own', () => {
