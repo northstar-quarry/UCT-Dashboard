@@ -22,6 +22,7 @@ share the result of a single API call instead of stampeding.
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import bisect
 import json as _json
+import math
 import os as _os
 import threading as _threading
 import time as _time
@@ -7260,6 +7261,47 @@ def _merge_daily_bars(yf_bars: list[dict], massive_bars: list[dict]) -> list[dic
     return older_yf + _fill_vendor_holes(yf_bars, massive_bars)
 
 
+#: A step this near (ln) the whole factor of a LATER split of 1-for-4 (4-for-1) or more: that split is missing before it.
+#: Not a smaller one: a thin stock really does double or triple in a day (JAGX x2.9 on 2019-03-18, SMX x2.9 on
+#: 2025-11-26, IMMP x3.1 on 2015-05-19).
+_MISSED_SPLIT_TOL, _MISSED_SPLIT_MIN = 0.1, 4.0
+
+
+def _miss_a_split(older: list[dict], first: dict, splits) -> int:
+    """How many of the `older` bars (oldest first, up to the vendor's `first`) lack a later split of `splits`.
+
+    ⚰️ 2026-12-23, production BTLN (1-for-8 on 2026-09-28): yfinance had applied it back to 2026-01-02 (7.60) and not
+    before (0.926 on 2025-12-31). The join is read at the vendor's first bar and held, so every deep fetch, one opened
+    chart, wrote those 1,131 days back over the repaired rows. NEXR the same, by its 1-for-14."""
+    days = [*older, first]
+    for i in range(len(older), 0, -1):
+        try:
+            day, step = str(days[i]["t"])[:10], math.log(float(days[i]["c"]) / float(days[i - 1]["c"]))
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            continue
+        if any(str(d)[:10] > day and abs(math.log(r)) >= math.log(_MISSED_SPLIT_MIN)
+               and abs(step + math.log(r)) <= _MISSED_SPLIT_TOL for d, r in splits):
+            return i
+    return 0
+
+
+def _add_only_past_missed_split(ticker: str, merged: list[dict], massive_bars: list[dict]) -> list[dict]:
+    """`_merge_daily_bars`' answer, its days before a split the second source misses add-only (`_miss_a_split`): they
+    fill dates the store lacks and never replace rows it holds."""
+    n = next((i for i, b in enumerate(merged) if massive_bars and b["t"] == massive_bars[0]["t"]), 0)
+    if not n:
+        return merged
+    try:
+        from api.services import split_known
+        meta = split_known.known(ticker)["meta"] or {}
+        cut = _miss_a_split(merged[:n], merged[n], split_known.splits(ticker, meta.get("splits")))
+    except Exception as e:  # noqa: BLE001 - without the list the join is what it was
+        import logging as _log
+        _log.getLogger(__name__).warning("[yf-join] %s: its splits cannot be read (%s)", ticker, type(e).__name__)
+        return merged
+    return [b if i >= cut else _sqlite.AddOnlyBar(b) for i, b in enumerate(merged)] if cut else merged
+
+
 def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
     """W/M resampled from a deep daily series: every period that STARTS before its first joined day
     (the first non-`AddOnlyBar`) holds unjoined graft days, so it is add-only too."""
@@ -7297,7 +7339,7 @@ def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     if deep:
         # Only nightly warmer asks for deep history — pulls yfinance and merges.
         yf_bars = _fetch_daily_yf(ticker)
-        merged = _merge_daily_bars(yf_bars, massive_bars)
+        merged = _add_only_past_missed_split(ticker, _merge_daily_bars(yf_bars, massive_bars), massive_bars)
         return merged[-max_bars:]
 
     # Cold full-fetch: heal a lagging Massive tail from yfinance for thin
