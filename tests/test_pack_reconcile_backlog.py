@@ -350,3 +350,38 @@ def test_review_a_record_that_is_not_a_mapping_reads_as_never_read(sq, plan):
     _rows, done, st = pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6,
                                    vendor_days=_days_of(_vendor(w)))
     assert len(done) == 1 and st["never_read"] == 1
+
+
+# -- review round 2 of #6415 (R2-M1) -----------------------------------------------------------------------------------
+
+def test_review2_a_chronically_short_never_read_symbol_yields_to_a_small_one_on_night_2(sq, plan, monkeypatch):
+    """N=1. SHORT is never decided (the vendor answers fewer 5m than bars-api stores, every night) and has the largest
+    |dv|; SMALL was never read. Night 1 reads SHORT (never tried, largest |dv|); night 2 reads SMALL, not SHORT again."""
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "1")
+    w = _world(sq, {"SHORT": [MON], "SMALL": [MON]})
+    flags = [_flag("SHORT", MON, 10, 0, 9_000_000, w["SHORT"][MON]), _flag("SMALL", MON, 10, 0, 150, w["SMALL"][MON])]
+    vendor = {"SHORT": {MON: w["SHORT"][MON][:100]}, "SMALL": w["SMALL"]}
+    days = _days_of(_vendor(vendor))
+    _r, _d, st1 = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    _r, _d, st2 = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    assert [c[0] for c in days.calls] == ["SHORT", "SMALL"]
+    assert st1["vendor_partial"] == 1 and st2["vendor_partial"] == 0
+    f = pr._read_json(pr._ARBITRATED_FILE)
+    assert "SHORT" in f["tried"] and "SHORT" not in f["syms"] and "SMALL" in f["syms"] and "SMALL" not in f["tried"]
+    _r, _d, _st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    assert days.calls[-1][0] == "SHORT", "night 3: only SHORT is left in tier 0, its try the oldest"
+
+
+def test_review2_tier_0_never_tried_first_then_the_oldest_try():
+    by = {"T_OLD": [{"t": 1, "dv": 5}], "T_NEW": [{"t": 1, "dv": 9_000}], "NEVER": [{"t": 1, "dv": 1}],
+          "READ": [{"t": 1, "dv": 99_999}]}
+    order = pr._arb_order(by, set(), {"READ": 50.0}, {"T_NEW": 0}, {"T_OLD": 10.0, "T_NEW": 20.0})
+    assert order == ["NEVER", "T_OLD", "T_NEW", "READ"]
+
+
+def test_review2_a_decided_symbol_leaves_tried(sq, plan):
+    pr._write_json(pr._ARBITRATED_FILE, {"syms": {}, "tried": {"DIA": 1e12}})
+    w = _world(sq, {"DIA": [MON]})
+    pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
+    f = pr._read_json(pr._ARBITRATED_FILE)
+    assert "DIA" in f["syms"] and "DIA" not in f["tried"]
