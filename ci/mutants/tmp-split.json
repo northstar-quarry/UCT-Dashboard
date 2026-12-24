@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-7",
+   "mutant": "another symbol a day behind counts as finished",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "series[series.length - 1].t === bars[n - 1].t && ",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "another symbol a day behind"
+  },
+  {
+   "id": "engine152-dec2/IN-1",
+   "mutant": "a value read outside the request too is not written into it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (both) inRequest.add(p)\n",
+   "to": "        if (both) return\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "an average, or this chart"
+  },
+  {
+   "id": "engine152-dec2/LI-1",
+   "mutant": "an element is not read out of a fixed list",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      const el = fixedElementOf(word, scope)\n",
+   "to": "      const el = null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "in either spelling, straight into the request"
+  },
+  {
+   "id": "engine152-dec2/CO-2",
+   "mutant": "off the listing nothing is withheld for it",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      if (historyBeforeFirstKnown(fromListing) || furthest === 0) continue\n",
+   "to": "      continue\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/historyReadInRequest.test.js",
+   "expectRed": "what stands before the first requested bar is not known"
+  },
+  {
+   "id": "engine152-dec2/PY-2",
+   "mutant": "off the listing nothing is withheld for it (Python)",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if from_listing or furthest == 0:\n                continue\n",
+   "to": "            continue\n",
+   "rail": "python -m pytest -q tests/test_pine_history_read_in_request.py",
+   "expectRed": "test_a_changing_count_inside_a_request"
+  },
+  {
+   "id": "engine152-dec2/RQ-2",
+   "mutant": "the bars asked for are not part of what makes two requests one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "JSON.stringify([rest, { ...target, line: null }],",
+   "to": "JSON.stringify([rest],",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "and what differs is asked on its own"
+  },
+  {
+   "id": "engine152-dec2/RK-1",
+   "mutant": "v4's renko is read in the older order only",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const sourceFirst = legacy && !(",
+   "to": "const sourceFirst = legacy || !(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-449"
+  },
+  {
+   "id": "engine152-dec2/VL-3",
+   "mutant": "a missing value is one of a median's",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  if (!(SKIPS_MISSING.has(kind) && Number.isNaN(value))) {",
+   "to": "  if (true) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "ta.range(x, N) in a"
+  },
+  {
+   "id": "engine152-dec2/VL-10",
+   "mutant": "six moving lengths fill the state a run may keep",
+   "file": "app/src/components/chart/engine/runtime/limits.js",
+   "from": "  CARRIED_CELLS: 524288,",
+   "to": "  CARRIED_CELLS: 65536,",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-455"
+  },
+  {
+   "id": "engine152-dec2/GP-7",
+   "mutant": "the run's percent rank of a missing value is missing",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  return held ? 100 * hits / n : NaN\n",
+   "to": "  return Number.isFinite(value) ? 100 * hits / n : NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-457"
+  },
+  {
+   "id": "engine152-dec2/GP-14",
+   "mutant": "off the listing a percentile does not wait (Python)",
+   "file": "api/services/ast_interpret.py",
+   "from": "        if i >= n - 1:\n            edge[i] = 1\n",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_engine152_missing_values.py",
+   "expectRed": "waits_for_a_window"
+  },
+  {
+   "id": "engine152-look/LK-3",
+   "mutant": "an area is the fading tint again",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "return plot.fillTo === 'base' ? 'area' : null",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "histbase"
+  },
+  {
+   "id": "engine152-look/LK-10",
+   "mutant": "v5 and v6 candles have no default colours",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "Number.isInteger(version) && version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "to": "version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/candleV4DefaultColours.test.js",
+   "expectRed": "same three"
+  },
+  {
+   "id": "engine152-look/WL-2",
+   "mutant": "a line that begins with a sign is a statement wherever it stands",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " && (opened || !wrapsBySign(tok, ln))) break\n",
+   "to": ") break\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with a sign"
+  },
+  {
+   "id": "engine152-look/RB-2",
+   "mutant": "the run's band of many colours runs across the pane",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "!colour.packed && level(ro.upper)",
+   "to": "level(ro.upper)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "fills the pane"
+  },
+  {
+   "id": "engine152-look/PW-1",
+   "mutant": "a word a plot is settled with refuses the whole script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  return ALERT_FREQ_NAMES.has(name) || PLOT_WORD_NAMES.has(name) ? name : undefined\n",
+   "to": "  return ALERT_FREQ_NAMES.has(name) ? name : undefined\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "the script is drawn"
+  },
+  {
+   "id": "engine152-look/LK-17",
+   "mutant": "a stroke stands between two pixels",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.round(v) + (Math.round(w) % 2 ? 0.5 : 0)",
+   "to": "v",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "whole pixels"
+  },
+  {
+   "id": "engine152-look/LK-24",
+   "mutant": "the border runs round the table's right side too",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "const right = across[across.length - 1] === cols[cols.length - 1] ? 0 : border",
+   "to": "const right = border",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "between cells only"
+  },
+  {
+   "id": "engine152-look/LK-31",
+   "mutant": "a number size is one of the words' own again",
+   "file": "app/src/components/chart/engine/objectPointSizes.js",
+   "from": "Number.isInteger(pt) && pt >= 0",
+   "to": "[0, 8, 10, 12, 14, 18, 20, 24, 36].includes(pt)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "any whole number is a size"
+  },
+  {
+   "id": "engine152-look/ST-7",
+   "mutant": "marks are painted over everything",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "zOrder: () => (scale ? 'normal' : 'top')",
+   "to": "zOrder: () => 'top'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ha-own-daily.j/G2",
+   "mutant": "the transformed candles of a longer period are the chart's own",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "runBars: target.chartType === 'heikinashi' ? heikinAshiRows(aligned.runBars) : aligned.runBars",
+   "to": "runBars: aligned.runBars",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "H01-H09"
+  },
+  {
+   "id": "per-run-133.js/PR1",
+   "mutant": "the mean of a mean deviation divided by n + 1",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n\n",
+   "to": "  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / (n + 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  }
+ ]
+}
