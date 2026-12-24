@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-5",
+   "mutant": "the newest bar never closes its period",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "isos[i + 1] : nextSession",
+   "to": "isos[i + 1] : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "the Thursday before Christmas closes its week"
+  },
+  {
+   "id": "calendar-newes/CAL-12",
+   "mutant": "Python: another symbol a day behind counts as finished",
+   "file": "api/services/ast_interpret.py",
+   "from": "and series[-1].get(\"t\") == bars[n - 1].get(\"t\")\n",
+   "to": "\n",
+   "rail": "python -m pytest -q tests/test_pine_session_after_newest.py",
+   "expectRed": "day behind"
+  },
+  {
+   "id": "engine152-dec2/WR-2",
+   "mutant": "the written-out request answers from the wrapper's own line",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n.name) ? { ...out, tok: node.tok } : out",
+   "to": "n.name) ? out : out",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "handed what the caller builds up line by line"
+  },
+  {
+   "id": "engine152-dec2/PA-1",
+   "mutant": "what a call wrote into its copy is never the run's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.type === 'name' && !atObjectDoor && !inRequestValue && handedByTheRun(node.name, scope)) return true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "handed a value kept from bar to bar"
+  },
+  {
+   "id": "engine152-dec2/CO-7",
+   "mutant": "a request inside a request is vouched for",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(nested ? false : node)",
+   "to": "node",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/historyReadInRequest.test.js",
+   "expectRed": "the read alone answers for every bar it cannot vouch for"
+  },
+  {
+   "id": "engine152-dec2/CT-2",
+   "mutant": "a built-in over a request is not the run's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": " || readsARequest(node))))",
+   "to": "))) ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "ta.mom(@, 3)"
+  },
+  {
+   "id": "engine152-dec2/HA-2",
+   "mutant": "a longer period is asked for and its own candles are drawn",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "runBars: target.chartType === 'heikinashi' ? heikinAshiRows(aligned.runBars) : aligned.runBars",
+   "to": "runBars: aligned.runBars",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "are made from the periods"
+  },
+  {
+   "id": "engine152-dec2/VL-1",
+   "mutant": "a loop's counter is asked of the call site, so the length is never read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (err && typeof err.frameName === 'string' && (atObjectDoor || frameParameter(err.frameName, scope))) throw err\n        return null\n      }\n    }\n    /** ⭐⭐⭐ ENGINE 152",
+   "to": "if (err && typeof err.frameName === 'string') throw err\n        return null\n      }\n    }\n    /** ⭐⭐⭐ ENGINE 152",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "in a loop, a counter for its length"
+  },
+  {
+   "id": "engine152-dec2/VL-8",
+   "mutant": "a later pass of the bar adds to the store",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {",
+   "to": "if (save.bar === committed) { winObsN[wi] = save.n } else {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "in a loop, a counter for its length"
+  },
+  {
+   "id": "engine152-dec2/GP-5",
+   "mutant": "a bar with no value has no percent rank",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "some((v) => !Number.isNaN(v)) ? 0 : NaN\n",
+   "to": "some((v) => !Number.isNaN(v)) ? NaN : NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "457 A1"
+  },
+  {
+   "id": "engine152-dec2/GP-12",
+   "mutant": "a mean over the last bars, not the last values",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  const mean = runsTotal(st, off, value, n) / n\n  const dev = ",
+   "to": "  const mean = sumBarsBack(st, off, cur, bar, n, n, (v) => v) / n\n  const dev = ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "engine152-look/LK-1",
+   "mutant": "a histogram is drawn in wide columns again",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "return plot.bars === 'width' ? 'sticks' : null",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "plot.style_columns"
+  },
+  {
+   "id": "engine152-look/LK-8",
+   "mutant": "a band of many colours runs across the pane too",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "...(look.fill.colorMode ? {} : { across: true })",
+   "to": "across: true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "stops at the newest bar"
+  },
+  {
+   "id": "engine152-look/OS-3",
+   "mutant": "an unstyled level of v2 has no colour",
+   "file": "app/src/components/chart/engine/hlineLevels.js",
+   "from": "  2: Object.freeze({ color: '#808080', lineStyle",
+   "to": "  2: Object.freeze({ lineStyle",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "grey dashed"
+  },
+  {
+   "id": "engine152-look/DS-4",
+   "mutant": "every document asks for them",
+   "file": "app/src/components/chart/engine/tvDashes.js",
+   "from": "!!(def && def.meta && Object",
+   "to": "!!(def || Object",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "only a Pine document"
+  },
+  {
+   "id": "engine152-look/PI-1",
+   "mutant": "a step changes level at its bar",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "half = (Number(o.spacing) || 0) / 2",
+   "to": "half = 0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pointInk.test.js",
+   "expectRed": "half way"
+  },
+  {
+   "id": "engine152-look/LK-15",
+   "mutant": "body heights are rounded one way",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "m > 0.5 && m <= 1.25 ? Math.ceil(raw) : m >= 3.5 && m < 4.5 ? Math.floor(raw) : Math.round(raw)",
+   "to": "Math.round(raw)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "body and pointer are TradingView"
+  },
+  {
+   "id": "engine152-look/LK-22",
+   "mutant": "a long word runs out of its box",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "while (rest.length > 1 && measure(rest) > room)",
+   "to": "while (false)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "cuts a word"
+  },
+  {
+   "id": "engine152-look/LK-29",
+   "mutant": "TradingView's dashes reach every indicator",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
+   "to": "drawingDash",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/labelGeometry.test.js",
+   "expectRed": "every case of the matrix"
+  },
+  {
+   "id": "engine152-look/ST-5",
+   "mutant": "`behind_chart = false` is not listened to",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.placement.target === 'price' && def.placement.inFront !== true",
+   "to": "def.placement.target === 'price'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "puts all of it in front"
+  },
+  {
+   "id": "engine152-look/LO-2",
+   "mutant": "the arm a settled test leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    noteLeftOut(yes ? node.no : node.yes)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "library-reach-/WL-2",
+   "mutant": "a declared look-back shortens a line fitted over a window",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "pushCarried2({ fn: 'openRun', n: MAX_BARS_BACK_CEILING, name: site, m: [kind,",
+   "to": "pushCarried2({ fn: 'openRun', n: MBB_LIMIT, name: site, m: [kind,",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
+   "expectRed": "hist-check-118"
+  },
+  {
+   "id": "request-follow/Q1",
+   "mutant": "the request reader is built without the member's settings",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (inputs && typeof inputs === 'object') reader.inputValues = inputs\n      return reader\n",
+   "to": "      return reader\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
+   "expectRed": "timeframe by a checkbox"
+  }
+ ]
+}
