@@ -20,6 +20,10 @@
  * Fix round 2 (2026-12-23): a number nobody loaded is asked of the server (the list is the 200 newest, and a member
  * can quote any number); "Closed" is the one name for a closed conversation; on a phone the tabs are one row that
  * scrolls sideways; and the "Close as" line sits under its row, in a line kept for it.
+ *
+ * Release 5 (2026-12-24): a report can be sent to the developers. The drawer carries the hand-off panel under "What
+ * was sent" (HandoffPanel: send, take back, the steps, "Tell the reporter"), a row carries a small mark while its
+ * report is with them ("Dev: queued" ... and, in gold, "Fixed, tell them"), and the "With developers" tab lists those.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -28,6 +32,8 @@ import Select from '../ui/Select'
 import Textarea from '../ui/Textarea'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { parseServerTime, timeAgo } from '../../lib/serverTime'
+import HandoffPanel from './HandoffPanel'
+import { WITH_DEVELOPERS_LABEL, handoffMark, isWithDevelopers } from './handoffCopy'
 import s from './SupportInbox.module.css'
 
 // One name for one thing: the status the server calls `resolved` reads "Closed" everywhere here (the tab, the pill,
@@ -48,6 +54,8 @@ const FILTERS = [
   { key: 'open', label: 'Open' },
   { key: 'in_progress', label: 'In progress' },
   { key: 'resolved', label: STATUS_LABEL.resolved },
+  // Not a status: the reports whose hand-off is queued, picked up, merged, or live and waiting on "Tell the reporter".
+  { key: 'handoff', label: WITH_DEVELOPERS_LABEL },
 ]
 // How long the typing has to pause before a number is asked of the server.
 const LOOKUP_PAUSE_MS = 300
@@ -234,6 +242,9 @@ export function fillSavedReply(body, displayName) {
   return body.replace(/\{name\}/g, first)
 }
 
+/** What the open drawer watches a hand-off for: its state, its round, and whose words would go. */
+const handoffStamp = (h) => (h ? `${h.state}|${h.round}|${h.member_words}` : '')
+
 async function postJSON(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error(String(r.status))
@@ -294,7 +305,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
         if (d && (!prev || d.messages?.length !== prev.messages?.length || d.ticket?.member_seen_at !== prev.ticket?.member_seen_at
           || d.ticket?.status !== prev.ticket?.status || d.ticket?.rating !== prev.ticket?.rating
           // A report's picture is uploaded a moment AFTER its words: a drawer opened in between gets it here.
-          || (d.context?.picture?.id || null) !== (prev.context?.picture?.id || null))) load(true)
+          || (d.context?.picture?.id || null) !== (prev.context?.picture?.id || null)
+          // The hand-off moves without a message: a coding session picks it up, records the fix, marks it live.
+          || handoffStamp(d.handoff) !== handoffStamp(prev.handoff))) load(true)
       }).catch(() => {})
     }, 4000)
     return () => clearInterval(iv)
@@ -304,6 +317,28 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   // needs no page-wide listener and cannot close it while focus is somewhere else on the page.
   const drawerRef = useRef(null)
   useEffect(() => { if (ticketId) drawerRef.current?.focus() }, [ticketId])
+
+  // A line the hand-off panel hands to the reply box.
+  //   onlyIfEmpty   after "Send to developers": the holding reply, and only into an EMPTY reply box. Words the owner
+  //                 is writing stay, and so does an internal note (the line is for the member, never for a note).
+  //   outcome       "Edit first": the ready line replaces the box and "Close as" is set, so "Send and close" sends it.
+  // Nothing is sent here: the owner sends it, edits it or clears it.
+  const replyRef = useRef(null)
+  const modeRef = useRef(mode)
+  useEffect(() => { modeRef.current = mode }, [mode])
+  const takeLine = useCallback((line, { outcome: closeAs, onlyIfEmpty } = {}) => {
+    if (!line) return
+    if (onlyIfEmpty) {
+      if (modeRef.current === 'reply') setText(prev => (prev.trim() ? prev : line))
+      return
+    }
+    setMode('reply')
+    setText(line)
+    if (closeAs) setOutcome(closeAs)
+    replyRef.current?.focus()
+  }, [])
+  // After a hand-off tap that worked: this conversation is read again, then the list and its counts.
+  const handoffChanged = useCallback(() => load(true).then(() => { onChanged?.() }), [load, onChanged])
 
   async function setField(patch) {
     const t = thread.ticket
@@ -430,6 +465,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 </dl>
               </details>
             )}
+            <HandoffPanel ticketId={ticketId} handoff={thread.handoff} onChanged={handoffChanged} onUseLine={takeLine} />
 
             <div className={s.controls}>
               <label className={s.control}>
@@ -495,6 +531,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 )}
               </div>
               <Textarea
+                ref={replyRef}
                 aria-label={mode === 'note' ? 'Internal note' : 'Reply to member'}
                 className={`${s.input} ${mode === 'note' ? s.inputNote : ''}`}
                 value={text}
@@ -701,7 +738,8 @@ export default function SupportInbox({ stats, onStatsChanged }) {
     const f = filter || 'all'
     return sortForInbox(tickets).filter(t => {
       if (f === 'waiting' && !t.waiting_since) return false
-      if (f !== 'waiting' && f !== 'all' && t.status !== f) return false
+      if (f === 'handoff' && !isWithDevelopers(t.handoff_state)) return false
+      if (f !== 'waiting' && f !== 'handoff' && f !== 'all' && t.status !== f) return false
       if (!term) return true
       return matchesSearch(t, term)
     })
@@ -850,10 +888,13 @@ export default function SupportInbox({ stats, onStatsChanged }) {
             : <p className={s.empty}>{filter === 'waiting' ? 'Nobody is waiting on us. Nice.' : 'No conversations here.'}</p>
         ) : (
           <ul className={s.list}>
-            {rows.map(t => (
+            {rows.map(t => {
+              // Where its hand-off to the developers stands, while it is with them (handoffCopy).
+              const mark = handoffMark(t.handoff_state, t.handoff_self)
+              return (
               <li key={t.id}>
                 <button type="button" className={s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)}
-                  aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}`}>
+                  aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}${mark ? `, ${mark.text}` : ''}`}>
                   <span className={s.rowMain}>
                     <span className={s.rowSubject}>{refNo(t.public_no) && <span className={s.no}>{refNo(t.public_no)}</span>}{t.subject}</span>
                     <span className={s.rowSub}>
@@ -864,6 +905,7 @@ export default function SupportInbox({ stats, onStatsChanged }) {
                     </span>
                   </span>
                   <span className={s.rowSide}>
+                    {mark && <span className={`${s.dev} ${mark.tone === 'gold' ? s.devGold : ''}`} data-handoff={t.handoff_state}>{mark.text}</span>}
                     {t.waiting_since ? (
                       <span className={`${s.wait} ${isLongWait(t.waiting_since) ? s.waitLate : ''}`}>
                         Waiting {waitedFor(t.waiting_since)}
@@ -878,7 +920,8 @@ export default function SupportInbox({ stats, onStatsChanged }) {
                   </span>
                 </button>
               </li>
-            ))}
+              )
+            })}
           </ul>
         )}
       </section>
