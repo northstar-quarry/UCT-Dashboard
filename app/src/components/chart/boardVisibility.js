@@ -446,8 +446,11 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // (2026-12-14) `idleNotify`'s transition commits plainly on a page whose main thread starves transitions, and one that
     // stays uncommitted HIDDEN_CATCHUP_STARVE_MS is committed plainly (useBarSnapshot, the transition's owner): either way
     // it reports its commit through `settle` here, as ever
+    // (diagnostics: pendingCurrentMeta) this wait's record
+    const meta = { path: pressNow ? 'press' : prompt ? 'prompt' : smallNow ? 'small' : 'slow', at: _hiddenNow(), wait: 0, ran: null }
     const runIdle = () => {
       lastRun = _hiddenNow()
+      meta.ran = lastRun
       _hiddenFeed.ran += 1
       if (vis.state === 'disposed' || !idleNotify) { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify(); return }
       let settled = false
@@ -503,6 +506,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       _hiddenFeed.scheduled += 1
       const wait = Math.max(0, lastRun + (vis.hot === true ? HIDDEN_FEED_HOT_GAP_MS : HIDDEN_FEED_MIN_GAP_MS) - _hiddenNow())
       dueAt = _hiddenNow() + wait
+      meta.wait = wait
       if (wait <= 0) taskCancel = whenInputQuiet(runIdle)
       else {
         let inner = null
@@ -512,6 +516,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     }
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
+    _pendingMeta.set(runNow, meta)
   }
   // ⭐ (2026-12-02, rig A/B: flipped presses 28-33 -> 47-77 ms p50 at 4x) A FLIP THAT PROVED THE SHOWN DATA CURRENT
   // CATCHES IT UP AFTER THE PAINT. Two proofs, both required:
@@ -589,6 +594,12 @@ export function syncPassRunning() { return _syncPass > 0 }
 
 /** Does the current layer `vis` have a hidden re-render waiting for idle time (or a split pass still applying: StockChart)? */
 export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
+// (diagnostics, 2026-12-22) what each waiting entry IS: the function registered -> its record { at } (a hidden pass still
+// applying), or a feed's { path: 'press' | 'prompt' | 'small' | 'slow', at, wait: its gap in ms, ran: when its render was
+// asked of React }. Read by doubleBuffer.pendingCurrentDetail (the readable form lives there: this module is in the entry chunk).
+const _pendingMeta = new WeakMap()
+/** (diagnostics) The records of the work the current layer `vis` has waiting, one per entry. */
+export const pendingCurrentMeta = (vis) => [...(_pendingCurrent.get(vis) || [])].map((fn) => _pendingMeta.get(fn))
 /** (2026-12-02) Register other waiting work of the layer `vis` (StockChart: a hidden full pass split across tasks, whose
  *  report comes after its last series): `fn` runs it now. Returns the removal (call it when the work is done or dropped). */
 export function addPendingCurrent(vis, fn) {
@@ -596,6 +607,7 @@ export function addPendingCurrent(vis, fn) {
   let set = _pendingCurrent.get(vis)
   if (!set) { set = new Set(); _pendingCurrent.set(vis, set) }
   set.add(fn)
+  _pendingMeta.set(fn, { at: _hiddenNow() })
   return () => { set.delete(fn) }
 }
 /** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
