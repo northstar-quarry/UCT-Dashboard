@@ -13556,6 +13556,9 @@ app.include_router(pine_runtime_telemetry_router.router)  # /api/pine-runtime-te
 from api.routers import indicator_support as indicator_support_router  # noqa: E402
 app.include_router(indicator_support_router.router)  # /api/indicator-support/* — Pine support loop Phase A: gap counts + opt-in mismatch reports (docs/pine/support-loop/PHASE-A.md)
 app.include_router(indicator_support_router.internal_router)  # /api/internal/indicator-support/* — Phase B digest + triage door, PUSH_SECRET bearer (docs/pine/support-loop/PHASE-B.md)
+from api.routers import support_handoff as support_handoff_router  # noqa: E402
+app.include_router(support_handoff_router.internal_router)  # /api/internal/support-handoff/*: Release 5, the developers' hand-off. The machine door, PUSH_SECRET bearer (the indicator-support door's own guard)
+app.include_router(support_handoff_router.admin_router)  # /api/auth/admin/tickets/{id}/handoff: Release 5, the owner sends a report to the developers and takes it back
 from api.routers import pine_libraries as pine_libraries_router  # noqa: E402
 app.include_router(pine_libraries_router.router)  # /api/pine/libraries/* — L1: an imported Pine library's source + licence, from a data-dir store (never git)
 app.include_router(theme_index_router.router)

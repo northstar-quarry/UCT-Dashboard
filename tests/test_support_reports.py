@@ -1896,3 +1896,48 @@ def test_the_cleaner_asks_the_callers_resolver_and_survives_a_bad_one():
     # A caller with no app at all (the service, a job) stores no path whole either.
     cleaned = report_context.clean_context({"failed": [{"path": "/api/terminal/aliases/mom", "status": 500}]})
     assert cleaned == {"v": 1, "failed": [{"path": "/api/terminal/:id", "status": 500}]}
+
+
+# ── Release 5: the hand-off to the developers is the team's alone ────────────
+
+def test_a_member_never_reads_where_the_hand_off_stands(env):
+    from api.services import support_handoff
+    report = _send(env.client).json()
+    env.who.as_("admin")
+    sent = env.client.post(f"/api/auth/admin/tickets/{report['id']}/handoff", json={"note": "DEVNOTE the 30 minute chart"})
+    assert sent.status_code == 200 and sent.json()["handoff"]["state"] == "queued"
+    support_handoff.mark_picked(report["public_no"], "session one")
+    support_handoff.mark_fixed(report["public_no"], 6301, "aa11bb22cc")
+    support_handoff.mark_live(report["public_no"], "aa11bb22cc", None, "served")
+    stored = _context_row(report["id"])["handoff_json"]
+    assert "DEVNOTE" in stored and json.loads(stored)["state"] == "live"           # control: it is all stored
+
+    env.who.as_("member")
+    listed, thread = env.client.get("/api/auth/tickets"), env.client.get(f"/api/auth/tickets/{report['id']}")
+    assert (set(listed.json()[0]), set(thread.json()), set(thread.json()["ticket"])) == (
+        LIST_KEYS, {"ticket", "messages"}, THREAD_KEYS)                            # the same keys as before, and no other
+    assert [set(m) for m in thread.json()["messages"]] == [MESSAGE_KEYS]
+    for answer in (listed, thread):
+        for theirs in ("handoff", "DEVNOTE", "developers", "aa11bb22cc", "session one", "queued", "merged"):
+            assert theirs not in answer.text, theirs
+    # The one thing they can see: the report is being looked into. Marking the fix live told them nothing.
+    assert listed.json()[0]["status_word"] == "Looking into it"
+    assert env.sent == [] and listed.json()[0]["unread"] in (0, False)
+    # The owner's two routes are not theirs.
+    assert env.client.post(f"/api/auth/admin/tickets/{report['id']}/handoff", json={}).status_code == 403
+    assert env.client.delete(f"/api/auth/admin/tickets/{report['id']}/handoff").status_code == 403
+    assert json.loads(_context_row(report["id"])["handoff_json"])["state"] == "live"
+
+
+def test_the_support_form_queues_nothing_for_the_developers(env):
+    # An admin's problem or idea from the report panel goes to the developers as it is filed. The Support form
+    # is for questions: nothing it sends is queued, whoever sends it.
+    env.who.as_("admin")
+    form = env.client.post("/api/auth/tickets", json={"subject": "Chart froze", "message": "It froze at the open",
+                                                      "category": "bug", "context": CONTEXT})
+    assert form.status_code == 200
+    assert _context_row(form.json()["id"])["handoff_json"] is None
+    panel = _send(env.client, message="The digest posts twice on Mondays", n=1).json()
+    queued = json.loads(_context_row(panel["id"])["handoff_json"])                 # control: the panel's is queued
+    assert (queued["state"], queued["self"], queued["queued_by"]) == ("queued", True, env.who.admin["id"])
+    assert panel["status_word"] == "Sent" and panel["created"] is True             # the answer is any member's

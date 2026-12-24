@@ -40,7 +40,7 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
-from api.services import report_context, support_digest, support_notices
+from api.services import report_context, support_digest, support_handoff, support_notices
 from api.services.request_ip import client_ip
 from api.services.auth_db import SupportNotReady as _SupportNotReady
 from api.services.auth_service import (
@@ -2892,6 +2892,20 @@ def _notify_new_conversation(user: dict, result: dict) -> None:
         pass
 
 
+def _queue_own_report(user: dict, result: dict) -> None:
+    """Release 5: a problem or an idea that an admin account files is the owner's own. It goes to the
+    developers' queue at once (support_handoff.queue, self_filed) and is never counted as waiting on us
+    (auth_service._NOT_AN_ADMINS_OWN). Not a question, and not the synthetic smoke account's: a robot's report
+    is nobody's to fix. A failure to queue never fails the report."""
+    if (user.get("role") != "admin" or user.get("id") == _smoke_user_id()
+            or result.get("kind") not in ("problem", "idea")):
+        return
+    try:
+        support_handoff.queue(result["id"], by=user["id"], self_filed=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] own report {result.get('public_no')} was not queued for the developers: {e}", file=sys.stderr)
+
+
 @router.post("/reports")
 @_keyed_on_member
 @limiter.shared_limit(NEW_PER_ADDRESS, scope=_NEW_SCOPE_ADDRESS)
@@ -2901,7 +2915,8 @@ def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_c
 
     The same member sending the same token and the same words again gets the first report back with `created`
     false, and the team is not told twice. The same token with other words is a new report (create_ticket).
-    Context never refuses a report: it is cleaned or dropped."""
+    Context never refuses a report: it is cleaned or dropped. An admin's own problem or idea is queued for the
+    developers as it is filed (_queue_own_report); the answer is the same as any member's."""
     if req.kind not in REPORT_KINDS:
         raise HTTPException(400, "Unknown kind")
     message = req.message.strip()
@@ -2917,6 +2932,7 @@ def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_c
     word = "Sent"
     if result["created"]:
         _notify_new_conversation(user, result)
+        _queue_own_report(user, result)
     else:                              # where the first one stands now, in the member's word
         thread = get_ticket_thread(result["id"], user_id=user["id"])
         word = thread["ticket"]["status_word"] if thread else word
@@ -3581,6 +3597,13 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
         thread["context"] = get_report_context(ticket_id)       # "What was sent"; null before Release 2
     except Exception:
         thread["context"] = None
+    # Release 5: where the hand-off to the developers stands, as the drawer prints it. A report that was never
+    # sent has one too (state "none"): it says whose words would go, before the tap. Null only when it could
+    # not be read. The stored JSON is never sent.
+    try:
+        thread["handoff"] = support_handoff.view_for(ticket_id)
+    except Exception:
+        thread["handoff"] = None
     return thread
 
 
@@ -3629,15 +3652,27 @@ def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bo
 
 
 def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str,
-                         label: str = "") -> None:
-    """`label` is what the member's pages call the conversation ("Report 1042"): the email says the same."""
+                         label: str = "", fixed: bool = False) -> None:
+    """`label` is what the member's pages call the conversation ("Report 1042"): the email says the same.
+    `fixed` (Release 5): this reply closed the report as fixed, and the email says so in its subject line."""
     if not email:
         return
     try:
         send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}",
-                                 label=label)
+                                 label=label, **({"fixed": True} if fixed else {}))
     except Exception as e:  # never let a mail hiccup surface as a failed reply
         print(f"[support] reply email for {ticket_id} failed: {e}", file=sys.stderr)
+
+
+def _note_handoff_reply(ticket_id: str, outcome: str | None, had_words: bool) -> None:
+    """Release 5: a report closed as fixed moves its hand-off to the developers to "told", when the member was
+    told in words or the report is the owner's own (support_handoff.note_reply; closing with an empty box tells
+    nobody, so a member's report stays where it was). The reply is already stored when this runs: a hand-off
+    that cannot be moved is logged and never fails it."""
+    try:
+        support_handoff.note_reply(ticket_id, outcome, had_words)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] hand-off of {ticket_id[:8]} was not moved after the reply: {e}", file=sys.stderr)
 
 
 def _checked_outcome(outcome: str | None) -> str | None:
@@ -3653,7 +3688,12 @@ def _checked_outcome(outcome: str | None) -> str | None:
 def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Admin-only: add an admin reply to a ticket, and email the member that we replied. With `outcome` it also
     closes the conversation as that outcome; closing as fixed or answered with an empty box adds no message and
-    sends no email (only the member's word changes)."""
+    sends no email (only the member's word changes).
+
+    Release 5: this is the owner's "Tell the reporter". A reply that closes the report as fixed WITH words is
+    always emailed, inside the ten minute quiet window too, and the email says Fixed (otherwise "on it" followed
+    by "fixed" a few minutes later would email nothing). It also moves the report's hand-off to the developers
+    to "told" (_note_handoff_reply). This route stays the only place where an outcome becomes fixed with words."""
     _require_admin(user)
     text = req.message.strip()
     outcome = None if req.note else _checked_outcome(req.outcome)      # a note ignores outcome
@@ -3686,15 +3726,18 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
             print(f"[support] first-seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
     if not text:
         # Closed as fixed or answered with nothing to add: no message in the thread, no email.
+        _note_handoff_reply(ticket_id, outcome, had_words=False)
         log_activity(user["id"], "ticket_closed", details=f"{ticket_id[:8]} as {outcome}")
         return {"ok": True, "status": "resolved", "outcome": outcome}
     result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
     # ⛔ The NUMBER, never the subject: a report's subject is the member's own first words, and account deletion
     # does not remove the team's activity lines. Without a number (a row no migration has numbered), its id.
     log_activity(user["id"], "ticket_replied", details=support_notices.number_tag(t.get("public_no")) or ticket_id)
-    if _should_email_reply(thread.get("messages") or []):
+    _note_handoff_reply(ticket_id, outcome, had_words=True)
+    fixed = outcome == "fixed"
+    if fixed or _should_email_reply(thread.get("messages") or []):
         background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
-                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")))
+                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")), fixed)
     return result
 
 
@@ -3708,7 +3751,10 @@ class TicketStatusRequest(BaseModel):
 def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = Depends(get_current_user)):
     """Admin-only: update ticket status and optionally priority. `outcome` follows the reply route's rules; this
     door sends no message, so the two outcomes that need a line for the member are the reply route's alone.
-    Leaving 'resolved' clears the outcome."""
+    Leaving 'resolved' clears the outcome.
+
+    Release 5: closing as fixed here tells nobody, so it does not move a member's hand-off to the developers.
+    The owner's own report has nobody to tell: closing it as fixed here moves its hand-off to "told"."""
     _require_admin(user)
     if req.status not in ("open", "in_progress", "resolved"):
         raise HTTPException(400, "Invalid status")
@@ -3723,6 +3769,8 @@ def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = D
             raise HTTPException(400, "That outcome is for ideas")
         raise HTTPException(400, "Add one line for the member")
     result = update_ticket_status(ticket_id, req.status, req.priority, outcome=outcome)
+    if req.status == "resolved" and outcome == "fixed":
+        _note_handoff_reply(ticket_id, outcome, had_words=False)
     log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}"
                  + (f" as {outcome}" if outcome else "") + (f", {req.priority}" if req.priority else ""))
     return result

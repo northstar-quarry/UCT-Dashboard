@@ -3,6 +3,7 @@
 The four notices `api/routers/auth.py` sends (a new conversation, a member's reply, a "not good"
 rating, new feedback), and the small helpers the daily digest shares (`support_digest.py`).
 Since Release 2 a conversation's notice leads its subject with the number ("R-1042"): `number_tag`.
+Release 5 adds a fifth, sent when a fix is marked live (`fix_live_embed`, api/routers/support_handoff.py).
 
 ⛔ NEVER THE MEMBER'S EMAIL. The channel is somebody else's service. A notice names the member by
 first name, says what it is about and links to the conversation in the admin console, where the
@@ -37,6 +38,8 @@ FEEDBACK_KIND_LABEL = {"idea": "Idea", "bug": "Bug", "praise": "Praise", "other"
 
 # Bounded on both sides (64 is the longest local part an address may have): see the header.
 _EMAIL = re.compile(r"\S{1,64}@\S{1,255}")
+# The same pattern by a public name: support_handoff masks a developers' brief with it (one pattern, two readers).
+EMAIL_PATTERN = _EMAIL
 # A web address's scheme and its "://". Bounded too.
 _SCHEME = re.compile("([A-Za-z][A-Za-z0-9+.-]{1,15})://")
 _ZERO_WIDTH_SPACE = chr(0x200B)
@@ -186,6 +189,29 @@ def bad_rating_embed(display_name, subject, comment, ticket_id, base_url: str) -
         "description": f"{_who(display_name)} on: {md(plain(subject))}" + (f"\n> {said}" if said else ""),
         "fields": [_open_field(base_url, ticket_id)],
         "color": RED,
+    }
+
+
+# Release 5: what the owner is told when a fix is live. His own report has nobody to tell.
+FIX_LIVE_TEXT = "One tap tells the reporter."
+FIX_LIVE_TEXT_OWN = "Yours. One tap closes it."
+
+
+def fix_live_embed(public_no, subject, ticket_id, self_filed, base_url=None) -> dict:
+    """A fix went live (Release 5): the owner is told once, in the admin room, that one tap now tells the
+    reporter (his own report: that one tap closes it). The title is the number. The report's first line is a
+    field of its own, masked and escaped like every subject here, and the link opens that report in the admin
+    console. `base_url`: the site's address; `dashboard_url()` when it is not given."""
+    fields = []
+    said = md(plain(subject))
+    if said:
+        fields.append({"name": "Report", "value": said, "inline": False})
+    fields.append(_open_field(dashboard_url() if base_url is None else base_url, ticket_id))
+    return {
+        "title": f"{number_tag(public_no) or 'A report'} {_MIDDLE_DOT} fixed and live",
+        "description": FIX_LIVE_TEXT_OWN if self_filed else FIX_LIVE_TEXT,
+        "fields": fields,
+        "color": GOLD,
     }
 
 
