@@ -7,5 +7,3 @@ export const COIN_LOGO_VERSION = 3
 
 /** Is this symbol written like a coin's pair (BTCUSD)? */
 export const looksLikeCoin = (sym) => /^[A-Z0-9]{2,20}USD$/.test(String(sym || '').toUpperCase())
-
-export const logoVersion = (sym) => (looksLikeCoin(sym) ? COIN_LOGO_VERSION : LOGO_ASSET_VERSION)

@@ -3,8 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import styles from './CompanyLogo.module.css'
 import { parseRatio } from '../lib/ratioSymbol'
 import { imageIsWhiteMark } from '../lib/whiteMark'
-import { logoVersion, looksLikeCoin } from '../lib/logoVersion'
+import { COIN_LOGO_VERSION, LOGO_ASSET_VERSION, looksLikeCoin } from '../lib/logoVersion'
 import brandMarkAsset from './intro/assets/compass-mark.webp'
+
+// The version for a symbol's logo address. Written here, not in lib/logoVersion: utils/prefetchLogos imports it, and that is
+// what keeps this component in the page's first file instead of a chunk of its own (phone budget, "always mounted").
+// eslint-disable-next-line react-refresh/only-export-components
+export const logoVersion = (sym) => (looksLikeCoin(sym) ? COIN_LOGO_VERSION : LOGO_ASSET_VERSION)
 
 // Retry backoff (ms). Fast first (a CDN-fast logo.dev resolve often lands <1s), then
 // LONGER so a transient miss is ridden out: a post-deploy /api blip, backend
@@ -130,7 +135,7 @@ function OneLogo({ sym, size = 38, round = false, tile = false, name = null, alt
   // forced a cold origin MISS on first view and — a whole watchlist's worth firing at
   // once — the 1-2s batch pop-in. So attach them ONLY on a retry, i.e. after the bare
   // request came back as the transparent placeholder (the rare cold/foreign path).
-  const q = [`v=${logoVersion(s)}`]   // (lib/logoVersion: the prefetch builds the same address)
+  const q = [`v=${logoVersion(s)}`]   // (the prefetch builds the same address)
   if (retry) {
     q.push(`_r=${retry}`)   // cache-bust the placeholder so the retry re-hits the server
     if (name) q.push(`name=${encodeURIComponent(name)}`)
@@ -145,7 +150,7 @@ function OneLogo({ sym, size = 38, round = false, tile = false, name = null, alt
         {s.slice(0, 1) || '?'}
       </span>
       {s && (
-        <img className={styles.imgFill} style={{ opacity: loaded ? 1 : 0, ...(whiteMark ? { background: '#23262d' } : null) }} src={wantSrc ? src : undefined}
+        <img className={whiteMark ? `${styles.imgFill} ${styles.whiteMark}` : styles.imgFill} style={{ opacity: loaded ? 1 : 0 }} src={wantSrc ? src : undefined}
              alt={`${s} logo`} loading={loading} decoding="async" onError={handleError} onLoad={handleLoad} />
       )}
     </span>
