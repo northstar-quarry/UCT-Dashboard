@@ -2,16 +2,16 @@
  "populations": {
   "capture": {
    "scripts": 1597,
-   "admitted": 1423,
-   "runtimeLane": 751,
+   "admitted": 1424,
+   "runtimeLane": 752,
    "hostLane": 454,
    "refused": 218,
    "coreOnly": 90
   },
   "committed": {
    "scripts": 266,
-   "admitted": 246,
-   "runtimeLane": 106,
+   "admitted": 247,
+   "runtimeLane": 107,
    "hostLane": 64,
    "refused": 76,
    "coreOnly": 4
@@ -7552,21 +7552,6 @@
    ]
   },
   {
-   "capture": "hist-check-456-rddt-1d-2026-12-24",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "reassign",
-    "ternary"
-   ]
-  },
-  {
    "capture": "hist-check-457-rddt-1d-2026-12-24",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -10112,6 +10097,50 @@
     "reassign",
     "switch",
     "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "machine-learning-logistic-regression-v3-rddt-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "machine-learning-logistic-regression-v3-spy-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
     "var"
    ]
   },
@@ -31846,6 +31875,26 @@
    ]
   },
   {
+   "key": "committed:machine-learning-logistic-regression-v3__TDlqz0q9TN",
+   "lane": "runtime",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
    "key": "committed:machine-learning-lorentzian-classification__21f5ec5277",
    "lane": null,
    "caps": [
@@ -34151,23 +34200,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "hist-check-456-rddt-1d-2026-12-24",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "reassign",
-    "ternary"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "hist-check-125-rddt-1d-2026-12-23",
