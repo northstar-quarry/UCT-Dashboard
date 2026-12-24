@@ -237,12 +237,17 @@ def test_the_market_list_never_compares_with_another_company(monkeypatch):
     assert rows["AAPL"]["change_pct"] == 50.0
 
 
-def test_the_listing_starts_come_from_the_ranking_map_and_a_broken_one_costs_nothing(monkeypatch):
+def test_the_listing_starts_come_from_the_rankings_file_and_a_broken_one_costs_nothing(monkeypatch, tmp_path):
+    import os
     from api.services import scan_period
-    monkeypatch.setattr(scan_period, "_held_reuse_map", lambda: {"SPCX": 20260612})
-    assert sd.listing_starts() == {"SPCX": "2026-06-12"}
-    monkeypatch.setattr(scan_period, "_held_reuse_map", lambda: {"SPCX": "x"})
+    assert os.path.basename(scan_period._REUSE_FILE) == sd.LISTING_STARTS_FILE        # the two never drift apart
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     assert sd.listing_starts() == {}
+    (tmp_path / sd.LISTING_STARTS_FILE).write_text('{"SPCX": 20260612}', encoding="utf-8")
+    assert sd.listing_starts() == {"SPCX": "2026-06-12"}
+    for bad in ('{"SPCX": "x"}', "[1]", "{"):
+        (tmp_path / sd.LISTING_STARTS_FILE).write_text(bad, encoding="utf-8")
+        assert sd.listing_starts() == {}
 
 
 def test_percent_of_float_is_withheld_when_the_two_figures_cannot_be_the_same_share_count():

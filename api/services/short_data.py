@@ -82,6 +82,8 @@ from typing import Any, Callable, Optional
 
 _log = logging.getLogger(__name__)
 
+LISTING_STARTS_FILE = "period_reuse_map.json"   # written by scan_period (`_REUSE_FILE`)
+
 SI_PATH = "/stocks/v1/short-interest"
 SV_PATH = "/stocks/v1/short-volume"
 #: the two datasets, by the name each one has in an answer and in the log
@@ -341,19 +343,25 @@ def pct_of_float(short: Optional[int], float_shares: Optional[float]) -> tuple[O
 
 
 def listing_starts() -> dict[str, str]:
-    """{SYM: the first day of the company that holds the ticker now, YYYY-MM-DD}, from the map the period ranking keeps (memory or
-    disk, never a scan here). A ticker changes hands: SPCX and BNY were funds until 2026, and a report from before the change is
-    another security's. {} when the map cannot be read: every report is then kept, as before."""
+    """{SYM: the first day of the company that holds the ticker now, YYYY-MM-DD}, from the map file the period ranking keeps on
+    disk (`scan_period._REUSE_FILE`; never a scan here). A ticker changes hands: SPCX and BNY were funds until 2026, and a report
+    from before the change is another security's. {} when there is no readable file: every report is then kept, as before.
+    The file is read here and `scan_period` is NOT imported: bars-api runs this module, and the import would put the whole
+    ranking in the set of files that restart it (tests/test_bars_api_closure.py)."""
+    path = os.path.join(os.environ.get("DATA_DIR", "/data"), LISTING_STARTS_FILE)
     try:
-        from api.services import scan_period
+        with open(path, encoding="utf-8") as fh:
+            held = json.load(fh)
         out = {}
-        for sym, ymd in scan_period._held_reuse_map().items():
+        for sym, ymd in held.items():
             d = str(int(ymd))
             if len(d) == 8:
                 out[sym] = f"{d[:4]}-{d[4:6]}-{d[6:]}"
         return out
-    except Exception:  # noqa: BLE001 - a missing map must never cost the report itself
-        _log.warning("[short-data] the listing-start map could not be read", exc_info=True)
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:  # noqa: BLE001 - a missing map must never cost the report itself
+        _log.warning("[short-data] the listing-start map could not be read (%s)", type(exc).__name__)
         return {}
 
 
