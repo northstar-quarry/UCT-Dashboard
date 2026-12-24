@@ -4,7 +4,7 @@
 //
 // Spike (the three sole-blocked drawing scripts, read from corpus/committed):
 //   correlation-matrix                         `correlation(a, b, n)` (v1 spelling)  -> SERVED here
-//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> real missing builtin
+//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> served since (`cloudShapes2.test.js`), not while developing
 //   volume-profile-auto-line-v2                `time(timeframe)` (function form)     -> real missing builtin
 // and `ta.correlation` (heat-map-seasons, v5) is the same name in its v5 spelling.
 //
@@ -151,8 +151,8 @@ describe('the na-free columnar path is untouched, and every served value obeys |
 })
 
 describe('the other two sole-blocked names: one stays refused as undeclared, by name', () => {
-  it('`ta.pivot_point_levels` (a real missing builtin, for W1 list)', () => {
-    const r = refusalOf(5, 'p = ta.pivot_point_levels("Traditional", x > 0)\nplot(array.get(p, 0))\n')
+  it('`ta.pivot_point_levels` of a period still being built (Hist Check 342)', () => {
+    const r = refusalOf(5, 'p = ta.pivot_point_levels("Traditional", x > 0, true)\nplot(array.get(p, 0))\n')
     expect(r.guard).toBe('runtime:call-undeclared-builtin-state')
     expect(r.token).toBe('ta.pivot_point_levels')
   })

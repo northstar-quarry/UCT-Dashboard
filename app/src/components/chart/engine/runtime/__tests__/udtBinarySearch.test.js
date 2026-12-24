@@ -144,8 +144,9 @@ describe('⭐ array.get at an `na` index reads `na` and does not stop — v4, v5
     expect(Array.from(outputs[0]).every(Number.isNaN)).toBe(true)
   })
   it('v5: `na` too (hist-check-90-rddt-1d-2026-12-23)', () => expect(runPine(GET, 5)[0].every(Number.isNaN)).toBe(true))
-  it('⛔ a fractional index and an index past the end keep the stop', () => {
-    expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 0.5))')).toThrow(/array\.get: index 0\.5/)
+  it('⛔ an index past the end keeps the stop, and so does a half in v5; in v6 a half reads the item below (support-and-resistance-logistic-regression)', () => {
+    expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 0.5))', 5)).toThrow(/array\.get: index 0\.5/)
+    expect(runPine('a = array.from(10.0, 20.0, 30.0)\nplot(array.get(a, 1.5))')[0]).toEqual(per(() => 20))
     expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 2))')).toThrow(/array\.get: index 2 is outside/)
   })
   it('⛔ the C18 object door\'s run keeps master\'s stop (it is the one caller that carries `budget.unmeasured`)', () => {

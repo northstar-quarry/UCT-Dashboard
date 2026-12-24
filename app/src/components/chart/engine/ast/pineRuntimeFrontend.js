@@ -22234,6 +22234,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (v === null) return node
     const [taken, never] = v !== 0 ? [node.yes, node.no] : [node.no, node.yes]
     if (readsSlot(never, scope)) return node
+    // (beside a bare `na` the other arm is what says the name is a colour, a text, a list or a drawing: `hist-check-103` a4)
+    if (isBuiltinNa(taken, scope) && (holdsColour(never, scope) || holdsText(never, scope) || exprType(never, scope))) return node
     try { makeResolver().resolve(never) } catch (e) { return e instanceof PineRefusal ? taken : node }
     return node
   }

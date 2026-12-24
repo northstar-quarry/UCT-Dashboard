@@ -233,28 +233,27 @@ plot(ta.sma(close, 3))
     const reads = (body, want) => expect(head(run5(`${HEAD5}${STATE}${G}${VAR}${body}`)[0])).toEqual(want)
     it('a tuple in an `if` block: the read there is the inner text, never the outer literal', () => {
       // Pine reads "0945-1000" there (0,0,0,1,1,1); the outer literal would read 1,1,1,1,1,1
-      const r = refused(`c = close > 0
+      reads(`c = close > 0
 r = if c
     [SESS, k] = g()
     ${USE}
 plot(r + x * 0)
-`)
-      expect(r.message).toMatch(/a session has to reach the engine as a literal/)
+`, LATE)
     })
     it('a tuple in a `for` loop', () => {
-      refused(`acc = 0
+      reads(`acc = 0
 for i = 0 to 1
     [SESS, k] = g()
     acc += ${USE}
 plot(acc + x * 0)
-`)
+`, LATE.map((v) => v * 2))
     })
     it('a tuple in a function body', () => {
-      refused(`f() =>
+      reads(`f() =>
     [SESS, k] = g()
     ${USE}
 plot(f() + x * 0)
-`)
+`, LATE)
     })
     it('a tuple in a block counts as a rebinding even when the read is OUTSIDE it (the outer text there)', () => {
       reads(`c = close > 0

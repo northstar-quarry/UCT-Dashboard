@@ -34,17 +34,14 @@ describe('a `for` bound that reads one field of a record while the body writes a
     expect(out).toEqual([1, 2, 4, 6, 9, 12])
   })
 
-  it('stays refused by name when the body writes the field the bound reads', () => {
-    const b = build(`${TYPE}count(Zone k) =>\n    for i = 0 to k.upTo\n        k.upTo := 1\n        k.hits += 1\n    k.hits\n${MAKE}plot(count(z))\n`)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
-    expect(b.refusal.message).toMatch(/writes a field the bound reads/)
+  // (this round: Pine 6 reads the bound again before each pass, in a function as in the main program, `vw-v6-for-bound-spy-1d`.
+  // Two passes on every bar: read once, bar 0 would make three)
+  it('a field the bound reads, written in the body, is read again before the next pass', () => {
+    expect(run(`${TYPE}count(Zone k) =>\n    for i = 0 to k.upTo\n        k.upTo := 1\n        k.hits += 1\n    k.hits\n${MAKE}plot(count(z))\n`)).toEqual([2, 4, 6, 8, 10, 12])
   })
 
   it('…and when a function called in the body writes it', () => {
-    const b = build(`${TYPE}cut(Zone k) =>\n    k.upTo := 1\n    0\ncount(Zone k) =>\n    for i = 0 to k.upTo\n        k.hits += cut(k)\n    k.hits\n${MAKE}plot(count(z))\n`)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
+    expect(run(`${TYPE}cut(Zone k) =>\n    k.upTo := 1\n    1\ncount(Zone k) =>\n    for i = 0 to k.upTo\n        k.hits += cut(k)\n    k.hits\n${MAKE}plot(count(z))\n`)).toEqual([2, 4, 6, 8, 10, 12])
   })
 })
 
