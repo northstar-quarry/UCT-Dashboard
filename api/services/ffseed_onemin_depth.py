@@ -499,7 +499,10 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
     """Top up every universe symbol not asked yet whose stored 1m is short of the depth (`top_up`), the device universe
     first. Stops at its slice (`slice_s`, or `deadline`), before the pre-open re-read's start and the next session's
     04:00 ET, and at PER_NIGHT symbols asked for `asof`. Never raises for a symbol. `top_kw` goes to `top_up` (tests hand
-    in the vendor and the store)."""
+    in the vendor and the store). Every bound counts from the CALL, the universe's read included (2026-12-24: on the
+    worker it took 1 to 3 min: the tick began 03:58-04:00 ET, the sweep's line came at 04:01:15 with `secs` 2.7), so a sweep handed a wait's share
+    never runs past it."""
+    t0 = clock()
     read_held = read_held or held
     iso = asof.isoformat()
     st = load_state()
@@ -508,7 +511,6 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
     asked = st["asked"]
     syms = list(symbols) if symbols is not None else ffseed.main_first(ffseed.fill_universe())
     todo = [s for s in syms if str(s).upper() not in asked]
-    t0 = clock()
     limit = float(deadline if deadline is not None else slice_s())
     wall = (now or datetime.now(ffseed.ET)).timestamp()
     stop_at = t0 + room(asof, wall, limit)

@@ -492,6 +492,22 @@ def test_a_wait_no_longer_than_the_margin_runs_nothing(monkeypatch):
     assert calls == [] and c.slept == [depth.MARGIN_S]
 
 
+def test_a_sweeps_bounds_count_from_the_call_the_universes_read_included(monkeypatch):
+    """12-24: the universe's read took minutes; a bound counted from after it would run that long past a wait's share."""
+    _hold()
+    t = {"now": 0.0}
+
+    def universe():
+        t["now"] += 50.0                                  # the read of ~13,600 symbols
+        return ["THIN"]
+    monkeypatch.setattr(ffseed, "fill_universe", universe)
+    monkeypatch.setattr(ffseed, "main_first", lambda syms: list(syms))
+    asked = []
+    st = depth.sweep(ASOF, fetch=_fetch_from(_vendor(), asked), deadline=40, per_min=0, n_workers=1, now=NIGHT,
+                     clock=lambda: t["now"], split_listed=lambda s, a, b: False, daily=lambda s: date(2020, 1, 2))
+    assert asked == [] and st["not_reached"] == 1 and st["secs"] == 50.0
+
+
 def test_room_is_bounded_by_the_pre_open_start_and_the_next_open(monkeypatch):
     from api.services import ffseed_preopen
     monkeypatch.setattr(ffseed_preopen, "enabled", lambda: True)
