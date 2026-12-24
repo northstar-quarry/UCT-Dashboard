@@ -145,6 +145,132 @@
       "to": ") return out\n      const names",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
       "expectRed": "keeps its own parameters"
+    },
+    {
+      "id": "TURNS-1",
+      "mutant": "the orders of a tick are taken last first",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": ".sort((a, b) => a.placed - b.placed)) {\n      const before",
+      "to": ".sort((a, b) => b.placed - a.placed)) {\n      const before",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "at the limit of one trade the entry is dropped"
+    },
+    {
+      "id": "TURNS-2",
+      "mutant": "orders are taken in turn where the script runs again after a fill",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "const inTurn = n > 1 && !coof &&",
+      "to": "const inTurn = n > 1 &&",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "the script runs again after each fill"
+    },
+    {
+      "id": "TURNS-3",
+      "mutant": "a short reversed on its own tick is served",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "(open[0].dir < 0 || held.units > 0)",
+      "to": "(held.units > 0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "a short, then a long, from flat"
+    },
+    {
+      "id": "TURNS-4",
+      "mutant": "two entries beside a waiting exit are served",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (made.length && exits.length) {",
+      "to": "if (made.length && exits.length > 9) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "two entries on one tick beside a waiting exit"
+    },
+    {
+      "id": "FIFO-1",
+      "mutant": "a close takes only the trades of its own name",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (own && (sum(targets",
+      "to": "if (own && exits.length > 9 && (sum(targets",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "takes A\\'s 1"
+    },
+    {
+      "id": "FUNDS-1",
+      "mutant": "the funds are asked for at the fill alone",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (!over(px) && !over(C[o.placedBar])) return true",
+      "to": "if (!over(px)) return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "either moment drops it"
+    },
+    {
+      "id": "FUNDS-2",
+      "mutant": "the funds are asked for at the close alone",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (!over(px) && !over(C[o.placedBar])) return true",
+      "to": "if (!over(C[o.placedBar])) return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "either moment drops it"
+    },
+    {
+      "id": "FUNDS-3",
+      "mutant": "the trade still held is left out of the sum",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "(held.units + o.qty) * at",
+      "to": "(o.qty) * at",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "dropped where the trade held has risen"
+    },
+    {
+      "id": "CALL-1",
+      "mutant": "a margin call worth less than one unit buys back nothing",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (units === 0) { rule('B-MARGIN-CALL-ONE'); units = 1 }",
+      "to": "if (units === 0) { rule('B-MARGIN-CALL-ONE'); return }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "[B-MARGIN-CALL-ONE] one unit is bought back"
+    },
+    {
+      "id": "CALL-2",
+      "mutant": "a reversal left short of funds keeps every unit",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "if (!(reversed && longCall(t, price, bar))) marginCheck(price)",
+      "to": "if (!reversed) marginCheck(price)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+      "expectRed": "[B-MARGIN-CALL-LONG]"
+    },
+    {
+      "id": "REPAINT-1",
+      "mutant": "`varip` is served where the strategy runs again on a bar",
+      "file": "app/src/components/chart/engine/ast/strategyRepaint.js",
+      "from": "if (t.v === 'varip' && runsAgain) return 'varip'",
+      "to": "if (t.v === 'varip' && runsAgain && i < 0) return 'varip'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/w9ArmedRoute.test.js",
+      "expectRed": "broker ON, broker refuses: the plain build stands"
+    },
+    {
+      "id": "TICKER-1",
+      "mutant": "an extended session modifies nothing",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "new Set(['session.regular', 'syminfo.session'])",
+      "to": "new Set(['session.regular', 'syminfo.session', 'session.extended'])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
+      "expectRed": "an extended session"
+    },
+    {
+      "id": "TICKER-2",
+      "mutant": "what a ticker inherits is not asked",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "given.symbol && this.ownSymbolNameOf(given.from_tickerid) !== null ? given.symbol",
+      "to": "given.symbol ? given.symbol",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
+      "expectRed": "modifiers inherited from"
+    },
+    {
+      "id": "TICKER-3",
+      "mutant": "a back-adjustment is ignored",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "|| given.backadjustment || given.settlement_as_close",
+      "to": "|| given.settlement_as_close",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
+      "expectRed": "a back-adjustment"
     }
   ]
 }

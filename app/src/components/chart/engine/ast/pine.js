@@ -1097,6 +1097,20 @@ const TICKER_CHART_TYPES = Object.freeze({
 /** ⭐ e97 U1 — `ticker.modify`'s positional parameters, Pine's reference order. */
 const REQUEST_TICKER_MODIFY_ARGS = Object.freeze(['tickerid', 'session', 'adjustment', 'backadjustment', 'settlement_as_close'])
 
+/** The sessions our bars are: the regular one, and the chart's own (this engine's charts are the regular session's). */
+const REGULAR_SESSIONS = new Set(['session.regular', 'syminfo.session'])
+
+/** A `ticker.*` call's arguments by their names in `order`, or null where one has no place there (or two have the same). */
+const tickerArgsOf = (node, order) => {
+  const out = {}
+  for (const [i, a] of (node.args || []).entries()) {
+    const name = a && (a.name || order[i])
+    if (!name || !order.includes(name) || own(out, name) || a.value === undefined) return null
+    out[name] = a.value
+  }
+  return out
+}
+
 /** ⭐ e97 U1 — WHAT A `request.*` CALL THAT IS NOT `request.security` READS, naming its own arguments, for the
  *  refusal of one this door holds no node for (`request.economic`, `request.quandl`, `request.currency_rate`,
  *  …). ⛔ Words only: the calls this door DOES serve (`request.financial`, `request.dividends`, …) never reach it. */
@@ -16616,13 +16630,13 @@ export class Resolver {
       const a = args[i]
       if (!a || !(a.name === 'session' || (!a.name && i === sessionAt))) continue
       const spelled = this.builtinNameThrough(a.value) || requestArgSpelling(a.value)
-      if (spelled !== 'session.regular') {
+      if (!REGULAR_SESSIONS.has(spelled)) {
         return `names the session \`${spelled}\`: it asks for pre- and post-market prints and this engine serves the `
           + 'REGULAR session, so folding it would answer a real but DIFFERENT number on every bar'
       }
     }
     if (name === 'ticker.modify') {
-      const changed = args.map((a, i) => (a ? a.name || REQUEST_TICKER_MODIFY_ARGS[i] : null)).filter((n, i) => i > 0 && n)
+      const changed = args.map((a, i) => (a ? a.name || REQUEST_TICKER_MODIFY_ARGS[i] : null)).filter((n, i) => i > 0 && n && n !== 'session')
       if (changed.length) {
         return `changes ${changed.map((n) => `\`${n}\``).join(' and ')}: that names a different series from the chart's own, `
           + 'and this door folds `ticker.modify` only when it changes nothing'
@@ -16800,7 +16814,7 @@ export class Resolver {
       // ⭐ REQ — the constant may be written through a plain binding (`isess = session.regular`,
       // then `session = isess`): `builtinNameThrough` follows it, and nothing else.
       const spelled = this.builtinNameThrough(a.value)
-      if (spelled !== 'session.regular') return null
+      if (!REGULAR_SESSIONS.has(spelled)) return null
     }
     // ⛔⛔ e97 U4 — THE ADJUSTMENT IS READ, NEVER IGNORED. It was: `ticker.new(prefix, sym, session.regular,
     // adjustment.dividends)` folded onto the plain symbol, a real and DIFFERENT number on every bar before an
@@ -16838,8 +16852,10 @@ export class Resolver {
    *  plain request for the symbol reads on every chart this engine draws (`sym` serves the regular
    *  session, the chart's own; see `tickerCallArg` on why a NON-default session refuses).
    *  It is the built-in "Correlation coefficient"'s own spelling: `ticker.modify(input.symbol(…))`.
-   *  ⛔ ANY SECOND ARGUMENT (a session, an adjustment, …) IS A DIFFERENT SERIES and is not read here:
-   *  the call then keeps the refusal it had.
+   *  ⛔ ANY OTHER SECOND ARGUMENT (an extended session, an adjustment, …) IS A DIFFERENT SERIES and is not read
+   *  here: the call then keeps the refusal it had.
+   *  ⭐⭐ ENGINE 150 — the regular session (`session.regular`, or the chart's own `syminfo.session`) modifies nothing
+   *  (`hist-check-425` a1, a4, b1: every bar equal to the plain request).
    *  ⭐ e97 U4 — ONE EXCEPTION, BY MEASUREMENT: `adjustment = adjustment.splits` names the basis our bars
    *  ARE (`requestAdjustmentDecline`), so it modifies nothing here and the call is still the symbol.
    *
@@ -16861,14 +16877,19 @@ export class Resolver {
       if (sargs.length !== 1 || (sargs[0].name && sargs[0].name !== 'symbol')) return null
       return sargs[0].value !== undefined ? sargs[0].value : null
     }
-    if (!node || node.type !== 'call' || node.name !== 'ticker.modify') return null
-    const args = (node.args || []).filter(Boolean)
-    const rest = args.slice(1)
-    if (!args.length || rest.some((r) => r.name !== 'adjustment')) return null
-    if (rest.length && this.requestAdjustmentDecline(node)) return null
-    const a = args[0]
-    if (a.name && a.name !== 'tickerid') return null
-    return a.value !== undefined ? a.value : null
+    if (!node || node.type !== 'call') return null
+    // ⭐⭐ ENGINE 150 — `ticker.inherit(from_tickerid, symbol)` is `symbol` with what `from_tickerid` modifies: where that is this chart's
+    // own symbol with nothing modified, the symbol itself (`hist-check-425` a3, b3)
+    if (node.name === 'ticker.inherit') {
+      const given = tickerArgsOf(node, ['from_tickerid', 'symbol'])
+      return given && given.from_tickerid && given.symbol && this.ownSymbolNameOf(given.from_tickerid) !== null ? given.symbol : null
+    }
+    if (node.name !== 'ticker.modify') return null
+    const given = tickerArgsOf(node, REQUEST_TICKER_MODIFY_ARGS)
+    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null
+    if (given.session && !REGULAR_SESSIONS.has(this.builtinNameThrough(given.session))) return null
+    if (given.adjustment && this.requestAdjustmentDecline(node)) return null
+    return given.tickerid
   }
 
   /** ⭐⭐ e97 U4 — WHY A `ticker.new` / `tickerid` / `ticker.modify` CALL'S `adjustment` IS NOT THE BASIS OUR
