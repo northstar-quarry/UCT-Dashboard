@@ -3328,6 +3328,11 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
 
     Auth: Bearer PUSH_SECRET. Idempotent — rejects with 409 if a warm is
     already in progress.
+
+    Only tickers THIS pod serves are warmed. ⚰️ The nightly 02:00 ET run kept
+    re-downloading 3,639 daily histories into web long after bars-api served
+    every chart (BARS_PROXY_PCT=100): nobody read them, and the website's loop
+    was late by up to 6.3 s while it ran (2026-12-24 07:00-07:07Z).
     """
     _check_admin_auth(request)
 
@@ -3354,6 +3359,11 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     tickers = _build_universe_ticker_list()
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
+    from api.services import bars_routed
+    tickers = [t for t in tickers if bars_routed.read_here(t)]
+    if not tickers:
+        return {"status": "not-needed", "total_tickers": 0, "total_jobs": 0, "estimated_minutes": 0,
+                "detail": "the bars tier serves every chart; this pod's copy comes from the worker"}
 
     _threading.Thread(
         target=_cpu_pin.bg(_run_universe_warm_multi_tf),
