@@ -43,7 +43,7 @@ repair's loop (`bars_daily_holes.start`: leader only), inside its windows and qu
 once a day. Bounded: MAX_READS per-ticker reads (paced by the settle's bucket) and MAX_ROWS rows a day; the quiet
 condition is checked before every read and every ticker.
 
-ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default: the same reads; the counts and the first tickers logged on
+ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads; the counts and the first tickers logged on
 `[daily-phantom] dry`; the list kept in DATA_DIR/bars_daily_phantom.json; writes nothing) | "flat" (removes ONLY rule 5's
 FLAT rows: every priced row is kept, counted `kept_priced`, and no reference is read) | "1" | "0" (off: no read).
 BY HAND: `python -m api.services.bars_daily_phantom report` (the last day's list), `... undo ...`.

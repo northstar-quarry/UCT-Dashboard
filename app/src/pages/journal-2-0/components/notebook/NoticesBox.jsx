@@ -30,6 +30,7 @@ import useSWR from 'swr'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../../../../context/AuthContext'
 import { toNotices } from '../../lib/notices'
+import { BoardPartContext } from '../../lib/tabHotkey'
 import styles from './NoticesBox.module.css'
 
 const ALERTS_URL = '/api/alerts?limit=20'
@@ -43,6 +44,7 @@ async function get(url) {
 }
 
 export default function NoticesBox() {
+  const onBoard = useContext(BoardPartContext)
   const userId = useContext(AuthContext)?.user?.id ?? null
   const { data: alerts, mutate: reloadAlerts } = useSWR(userId ? [ALERTS_URL, userId] : null, ([url]) => get(url), POLL)
   const { data: insights, mutate: reloadInsights } = useSWR(userId ? [INSIGHTS_URL, userId] : null, ([url]) => get(url), POLL)
@@ -64,24 +66,29 @@ export default function NoticesBox() {
     if (ok) await (alertRow ? reloadAlerts() : reloadInsights())
   }
 
+  const list = (
+    <ul className={styles.list}>
+      {items.map((n) => (
+        <li key={n.key} className={styles.row}>
+          <div className={styles.main}>
+            {n.href
+              ? <Link to={n.href} className={styles.title} onClick={() => done(n)}>{n.title}</Link>
+              : <span className={styles.title}>{n.title}</span>}
+            {n.line && <span className={styles.line}>{n.line}</span>}
+          </div>
+          <button type="button" className={styles.dismiss} aria-label={`Dismiss ${n.title}`} onClick={() => done(n)}>
+            Dismiss
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+  // On a board the card is the frame and has the title: a folded "Notices · 1" in it said nothing. The notices are open.
+  if (onBoard) return <div className={styles.board} data-tour="home-notices" data-export-exclude>{list}</div>
   return (
     <details className={styles.box} data-tour="home-notices" data-export-exclude>
       <summary className={styles.summary}>Notices · {items.length}</summary>
-      <ul className={styles.list}>
-        {items.map((n) => (
-          <li key={n.key} className={styles.row}>
-            <div className={styles.main}>
-              {n.href
-                ? <Link to={n.href} className={styles.title} onClick={() => done(n)}>{n.title}</Link>
-                : <span className={styles.title}>{n.title}</span>}
-              {n.line && <span className={styles.line}>{n.line}</span>}
-            </div>
-            <button type="button" className={styles.dismiss} aria-label={`Dismiss ${n.title}`} onClick={() => done(n)}>
-              Dismiss
-            </button>
-          </li>
-        ))}
-      </ul>
+      {list}
     </details>
   )
 }

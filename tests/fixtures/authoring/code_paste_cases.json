@@ -126,6 +126,129 @@
    "kind": null,
    "why": "Pine on ONE line is not a script (a line ends a Pine statement, and `//` comments out the rest): the five-line rule stands for Pine",
    "text": "//@version=5 indicator(\"One line\", overlay=true) len = input.int(20, \"Length\") avg = ta.sma(close, len) plot(avg, color=color.green) plot(ta.ema(close, len), color=color.red) hline(0)"
+  },
+  {
+   "kind": "foreign",
+   "language": "thinkscript",
+   "text": "declare lower;\ninput length = 14;\ninput overBought = 70;\ndef change = close - close[1];\ndef up = ExpAverage(Max(change, 0), length);\ndef down = ExpAverage(Max(-change, 0), length);\nplot Strength = 100 * up / (up + down);\nplot Top = overBought;\nStrength.SetDefaultColor(Color.YELLOW);",
+   "why": "another platform: a thinkorswim study pasted on its own (declaration, def, plot, a styling call)"
+  },
+  {
+   "kind": "foreign",
+   "language": "thinkscript",
+   "text": "Port my thinkorswim study and add an alert when the dot shows:\n# inside day marker\ninput lookback = 3;\ndef inside = high < high[1] and low > low[1];\ndef quiet = Sum(inside, lookback) >= 2;\nplot Dot = if quiet then low else Double.NaN;\nDot.SetPaintingStrategy(PaintingStrategy.POINTS);\nAddLabel(yes, \"Quiet\", Color.GRAY);",
+   "why": "another platform: words before a thinkorswim study stay the member's ask"
+  },
+  {
+   "kind": "foreign",
+   "language": "thinkscript",
+   "text": "input fast = 8;\ndef avg = Average(close, fast);\nplot Line = avg;",
+   "why": "another platform: three lines are enough when three signatures stand"
+  },
+  {
+   "kind": "foreign",
+   "language": "easylanguage",
+   "text": "Inputs: FastLen(9), SlowLen(21);\nVariables: FastAvg(0), SlowAvg(0);\nFastAvg = XAverage(Close, FastLen);\nSlowAvg = XAverage(Close, SlowLen);\nPlot1(FastAvg, \"Fast\");\nPlot2(SlowAvg, \"Slow\");\nIf FastAvg Crosses Over SlowAvg Then\n    Alert(\"Fast above slow\");",
+   "why": "another platform: a TradeStation indicator (Inputs:, Variables:, Plot1)"
+  },
+  {
+   "kind": "foreign",
+   "language": "easylanguage",
+   "text": "Here is the TradeStation system I use, show its trades here:\n{ three-bar breakout }\nInput: Len(3), StopPts(2);\nVars: Top(0);\nTop = Highest(High, Len)[1];\nIf Close > Top Then Begin\n    Buy Next Bar at Market;\nEnd;\nSell Next Bar at Top - StopPts Stop;",
+   "why": "another platform: a TradeStation system with the member's words before it"
+  },
+  {
+   "kind": "foreign",
+   "language": "afl",
+   "text": "Len = Param(\"Length\", 20, 5, 100, 1);\nMid = MA(C, Len);\nUp = Mid + 2 * StDev(C, Len);\nPlot(C, \"Close\", colorDefault, styleCandle);\nPlot(Mid, \"Mid\", colorBlue, styleLine);\nPlot(Up, \"Upper\", colorRed, styleDashed);",
+   "why": "another platform: an AmiBroker indicator (Param, Plot with its colour and style constants)"
+  },
+  {
+   "kind": "foreign",
+   "language": "afl",
+   "text": "Can you make my AmiBroker signals work on this chart?\nFast = EMA(C, 10);\nSlow = EMA(C, 30);\nBuy = Cross(Fast, Slow);\nSell = Cross(Slow, Fast);\nTop = HHV(H, 20);\nPlotShapes(IIf(Buy, shapeUpArrow, shapeNone), colorGreen, 0, L);",
+   "why": "another platform: AmiBroker trade variables and functions, words before"
+  },
+  {
+   "kind": "foreign",
+   "language": "mql",
+   "text": "#property indicator_chart_window\n#property indicator_buffers 1\ninput int Period_ = 20;\ndouble Line[];\nint OnInit() {\n   SetIndexBuffer(0, Line);\n   return(0);\n}\nint OnCalculate(const int rates_total, const int prev_calculated, const int begin, const double &price[]) {\n   for (int i = prev_calculated; i < rates_total; i++) Line[i] = price[i];\n   return(rates_total);\n}",
+   "why": "another platform: a MetaTrader 5 indicator"
+  },
+  {
+   "kind": "foreign",
+   "language": "mql",
+   "text": "convert this MT4 one please\n#property indicator_separate_window\nextern int Len = 14;\ndouble Buf[];\nint init() {\n   SetIndexBuffer(0, Buf);\n   return(0);\n}\nint start() {\n   for (int i = Bars - 1; i >= 0; i--) Buf[i] = iMA(NULL, 0, Len, 0, MODE_SMA, PRICE_CLOSE, i);\n   return(0);\n}",
+   "why": "another platform: a MetaTrader 4 indicator with words before"
+  },
+  {
+   "kind": "foreign",
+   "language": "ninjascript",
+   "text": "namespace NinjaTrader.NinjaScript.Indicators\n{\n    public class RangeLine : Indicator\n    {\n        protected override void OnStateChange()\n        {\n            if (State == State.SetDefaults) { Name = \"RangeLine\"; AddPlot(Brushes.Orange, \"Range\"); }\n        }\n        protected override void OnBarUpdate()\n        {\n            Value[0] = High[0] - Low[0];\n        }\n    }\n}",
+   "why": "another platform: a NinjaTrader indicator class"
+  },
+  {
+   "kind": "foreign",
+   "language": "ninjascript",
+   "text": "my ninja code, port it:\nprotected override void OnBarUpdate()\n{\n    if (CurrentBar < BarsRequiredToPlot) return;\n    double mid = (High[0] + Low[0]) / 2;\n    Values[0][0] = mid;\n    Values[1][0] = SMA(Close, 20)[0];\n}",
+   "why": "another platform: a NinjaTrader method body with words before"
+  },
+  {
+   "kind": "foreign",
+   "language": "probuilder",
+   "text": "fast = ExponentialAverage[12](close)\nslow = ExponentialAverage[26](close)\ndiff = fast - slow\nsig = ExponentialAverage[9](diff)\nRETURN diff AS \"Diff\", sig AS \"Signal\"",
+   "why": "another platform: a ProRealTime indicator (bracket-length calls, RETURN ... AS)"
+  },
+  {
+   "kind": "foreign",
+   "language": "probuilder",
+   "text": "From ProRealTime, same thing here please:\nmid = Average[20](close)\nIF close > mid THEN\n   state = 1\nELSE\n   state = -1\nENDIF\nRETURN state COLOURED(0, 150, 0) AS \"State\"",
+   "why": "another platform: a ProRealTime indicator with an IF block, words before"
+  },
+  {
+   "kind": null,
+   "text": "On thinkorswim I used a study that plots the 21 day average and adds a label when price is above it. Can you build that here?",
+   "why": "a sentence that names a platform is chat"
+  },
+  {
+   "kind": null,
+   "text": "I am moving from TradeStation and AmiBroker.\nI want my old setup here:\n- a 20 day channel\n- an ATR stop\n- arrows on breakouts\n- alerts on each",
+   "why": "a list that names platforms is chat"
+  },
+  {
+   "kind": null,
+   "text": "In thinkorswim I'd write plot Y = Average(close, 20); and input length = 14; so what is the same thing here?",
+   "why": "one line that quotes thinkScript is chat"
+  },
+  {
+   "kind": null,
+   "text": "My thinkorswim study starts with\ninput length = 14;\nand then it shows the RSI, a line at 70, a line at 30\nand it colours the bars when RSI is above 70\nand I would like a label for the current value\nplus an alert when it crosses back under 70",
+   "why": "one quoted line of another platform's code inside a plain ask is chat (one signature)"
+  },
+  {
+   "kind": null,
+   "text": "Inputs: Length (default 14) and a multiplier\nBuy the next bar at the open when price closes over the band\nSell when it closes back inside\nShow the trades on this chart please",
+   "why": "a plain-language spec that starts like a TradeStation declaration is chat"
+  },
+  {
+   "kind": null,
+   "text": "def rolling_high(values, n):\n    out = []\n    for i in range(len(values)):\n        out.append(max(values[max(0, i - n + 1):i + 1]))\n    return out",
+   "why": "Python is not one of the platforms' languages"
+  },
+  {
+   "kind": null,
+   "text": "SELECT symbol, close FROM bars\nWHERE close > 20;\nUPDATE bars SET flag = 1;\nDELETE FROM bars WHERE volume = 0;\nCOMMIT;",
+   "why": "other code is still chat"
+  },
+  {
+   "kind": null,
+   "text": "a = close - open\nb = high - low\nc = a / b\nplot(c, color=colorUp)\nhline(0)",
+   "why": "a headless Pine fragment is not read as another platform's script (one signature)"
+  },
+  {
+   "kind": "pine",
+   "text": "//@version=5\nindicator(\"Mixed\")\nBuy = ta.crossover(close, ta.sma(close, 20))\nSell = ta.crossunder(close, ta.sma(close, 20))\nplot(close, color=colorUp)\nplotshape(Buy)",
+   "why": "a Pine script that carries two of another language's signatures is still Pine"
   }
  ]
 }

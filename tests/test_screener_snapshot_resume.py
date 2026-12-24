@@ -85,7 +85,7 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None,
                         (result or {"built": max_tickers, "skipped": 0, "errors": 0}))
     from api.services.screener import distribution, volume_curve
     post = []
-    monkeypatch.setattr(distribution, "distributions", lambda: post.append("dist"))
+    monkeypatch.setattr(distribution, "distributions", lambda fresh=False: post.append("dist" if fresh else "last night's dist"))
     monkeypatch.setattr(volume_curve, "nightly_job", lambda: post.append("curve") or {})
     monkeypatch.setattr(main, "_record_screen_membership", lambda source: post.append(f"membership:{source}"))
     monkeypatch.setattr(main, "_archive_screener_history", lambda source: post.append(f"archive:{source}"))

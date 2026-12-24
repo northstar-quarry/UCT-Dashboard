@@ -569,6 +569,13 @@ export const SHORTCUTS = Object.freeze([
     why: 'PageDown / PageUp turn the page of charts on the screener Charts view from anywhere '
       + 'in the view. The handler leaves the key alone while typing in a field.',
   }),
+  // the Screener's boards: "?" opens their list of keys (workspace/useHelp.jsx: never from a chart in use or a field)
+  decl({
+    id: 'screener.boardKeys',
+    chord: { keys: ['?'], ctrl: false, meta: false, alt: false },
+    target: 'document', capture: true, inEditable: false, repeat: false,
+    why: 'Screener board keys.',
+  }),
   decl({
     id: 'multichart.page',
     chord: { keys: ['PageDown', 'PageUp'] },

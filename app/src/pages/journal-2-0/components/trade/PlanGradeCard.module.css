@@ -35,12 +35,10 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .chipUnplanned {
-  border: 1px solid var(--warn, #d4a017);
-  color: var(--warn, #d4a017);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text, #e8e6e1);
 }
 
 .source { margin: 0 0 10px; font-size: 13px; color: var(--text, #e8e6e1); }
@@ -86,9 +84,9 @@
   font-size: 13px;
   cursor: pointer;
 }
-.setupChip { margin-top: 10px; border-color: var(--accent, #dcbb5e); color: var(--accent, #dcbb5e); }
+.setupChip { margin-top: 10px; }
 .actionBtn:hover:not(:disabled),
-.setupChip:hover { border-color: var(--accent, #dcbb5e); }
+.setupChip:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .actionBtn:disabled { opacity: 0.6; cursor: default; }
 
 .linkBtn {

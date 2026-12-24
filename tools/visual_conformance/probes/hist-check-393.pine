@@ -1,0 +1,47 @@
+//@version=6
+indicator("Hist Check 393", overlay = true)
+// one line a bar, one deleted once and asked to be deleted twice more
+l = line.new(bar_index, close, bar_index + 1, close)
+var line first = na
+if bar_index == 5
+    first := l
+if bar_index == 6 or bar_index == 7 or bar_index == 8
+    line.delete(first)
+int c0 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 1, bar_index + 1, low - 1)
+int c1 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 2, bar_index + 1, low - 2)
+int c2 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 3, bar_index + 1, low - 3)
+int c3 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 4, bar_index + 1, low - 4)
+int c4 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 5, bar_index + 1, low - 5)
+int c5 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 6, bar_index + 1, low - 6)
+int c6 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 7, bar_index + 1, low - 7)
+int c7 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 8, bar_index + 1, low - 8)
+int c8 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 9, bar_index + 1, low - 9)
+int c9 = array.size(line.all)
+plot(c0, "a after 0")
+plot(c1, "b after 1")
+plot(c2, "c after 2")
+plot(c3, "d after 3")
+plot(c4, "e after 4")
+plot(c5, "f after 5")
+plot(c6, "g after 6")
+plot(c7, "h after 7")
+plot(c8, "i after 8")
+plot(c9, "j after 9")

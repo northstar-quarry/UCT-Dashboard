@@ -84,6 +84,8 @@ const FLAGS = ['objectsOnlyPaneGate.js', 'runtimePaneGate.js', 'strategyBrokerGa
  *  0 by w9-q-s1b-v4-shape-a), macd-shortlong (B-EXIT-NA, B-QTY-REVERSE-M0, B-ROUND-LEVEL, its own in-session capture
  *  macd-shortlong-strategy-is-rddt-1d-2026-11-18) and stop-loss-and-take-profit (B-EXIT-NA). */
 const ARMED_COMMITTED = Object.freeze([
+  // (2026-12-23, engine 147) every broker rule it uses is pinned; the run reads a fill's transparency from a setting since this engine
+  'atr-trailing-stoploss-strategy__oayb1wVXkZ',
   'buy-monday-exit-tuesday__8f2f69cc99',
   'highlow-channel-swing__e3692e253c',
   // (2026-12-23, engine 142) every broker rule it uses is pinned; the run reads the whole script since this engine
@@ -101,7 +103,8 @@ const ARMED_COMMITTED = Object.freeze([
  *  each source uses has a conformant registry row (`api/data/pine_runtime_allowlist.json`), `strategy-decl` among them.
  *  ONE LIST: `tests/test_strategy_serve_arming.py::test_the_server_admits_exactly_the_census_list` PARSES it and holds
  *  it to the server's own verdict (`runtime_definitions.capability_admitted`, admission ON) for every committed
- *  strategy, both ways. The other 3 are withheld by capabilities that have no row (a library version, `enum`).
+ *  strategy, both ways. ⭐ All 25 since engine 149 (2026-12-24): the last three waited for a library version (Lorentzian's
+ *  `MLExtensions/2` and `Strategy` libraries, `chrono_utils/7`) or `enum`.
  *  ⭐ (2026-11-19, #2016) `request-other` admitted for closed-bar history: five more (REQUEST_OTHER_ADMITS). */
 const SERVER_ADMITS = Object.freeze([
   '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt',
@@ -110,9 +113,11 @@ const SERVER_ADMITS = Object.freeze([
   'atr-trailing-stoploss-strategy__oayb1wVXkZ',
   'buy-monday-exit-tuesday__8f2f69cc99',
   'flawless-victory-strategy__1BVZuaaWOU',
+  'heikin-ashi-supertrend__2fb7267210',
   'highlow-channel-swing__e3692e253c',
   'inside-bar-strategy-w-sl__b39f395d5d',
   'linear-regression-channel-breakout-strategy__3a1cf28800',
+  'machine-learning-lorentzian-classification__5c7960db26',
   'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99',
   'multi-timeframe-rsi-buy-sell-strategy-tradedots__1375ad2640',
   'optimized-keltner-channels-sltp-strategy-for-btc__48bc69cf84',
@@ -125,6 +130,7 @@ const SERVER_ADMITS = Object.freeze([
   'take-profit-multi-timeframe__8c16588ae9',
   'tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy',
   'tradingview-alerts-to-mt4-mt5-strategy-example__LclqojYSOA',
+  'trailing-take-profit-trailing-stop-loss__41jwaH1ikz',
   'vwap-fibo-dev-extensions-strategy__mR2vfyGjUv',
 ])
 
@@ -272,10 +278,10 @@ describe('the serve census over corpus/committed, broker gate on', () => {
     // what the two former controls show now: served, every number on a pinned rule (checked for every served row above)
     expect(rows.find((r) => r.key === 'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99').served.trades).toBeGreaterThan(5)
     expect(rows.find((r) => r.key === 'stop-loss-and-take-profit-in-example__YlblCbts4x').served.trades).toBeGreaterThan(5)
-    // ⛔ CONTROL: a strategy the server does NOT admit is never served (3 of 25: a capability with no registry row;
+    // ⛔ CONTROL: a strategy the server does NOT admit is never served (none is left of 25 since engine 149; 3 until then,
     // 8 until #2016 admitted `request-other`)
     expect(rows.filter((r) => !SERVER_ADMITS.includes(r.key)).map((r) => r.state).filter((s) => s !== 'refused')).toEqual([])
-    expect(scripts.length - SERVER_ADMITS.length).toBe(3)
+    expect(scripts.length - SERVER_ADMITS.length).toBe(0)
   })
 
   // ⭐⭐ (2026-11-19, the re-latch after #2016) — THE FIVE `request-other` ADMITS, EACH AT ITS MEASURED PLACE. Admitted by

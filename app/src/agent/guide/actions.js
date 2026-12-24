@@ -390,7 +390,7 @@ const GROUPS_ROW = { label: 'Groups mode' }
 const cellRow = (target, name, say, alt, fallback) => [{ target: alt ? [target, fallback] : target, name, text: say, altText: alt }]
 export const GRID_ACTIONS = [
   { id: 'groupExit', label: 'Leaving Groups mode', re: /\b(exit|leave|turn off|stop|get out of|out of)\b.*\bgroups?\b/, steps: flyout(GROUPS_ROW, 'Groups mode', 'Turn this switch off to go back to choosing each chart yourself.') },
-  { id: 'exit', label: 'Leaving Multi Chart', re: /\b(exit|leave|quit|out of|get out)\b|\bclose (?:the |this |my )?(?:grid|multi[- ]?chart)\b|\bback to (?:my |the )?(?:board|workspace|normal|regular|single)\b/, steps: [{ target: 'workspace.exitGrid', name: 'the Workspace button', text: 'Click Workspace to go back to your board. Your grid is kept.' }] },
+  { id: 'exit', label: 'Leaving Multi Chart', re: /\b(exit|leave|quit|out of|get out)\b|\bclose (?:the |this |my )?(?:grid|multi[- ]?chart)\b|\bback to (?:my |the )?(?:board|workspace|normal|regular|single)\b/, steps: [{ target: 'workspace.modeMenu', name: 'the mode menu', text: 'Open the mode menu and pick Workspace to go back to your board. Your grid is kept.' }] },
   { id: 'groupMode', label: 'Groups mode', re: /\bgroups?( mode)?\b/, steps: flyout(GROUPS_ROW, 'Groups mode', 'Turn this on, then type a ticker on any chart: the grid fills with its group.') },
   { id: 'cellSettings', label: 'The grid’s chart settings', re: /\bsettings?\b/, steps: cellRow('chart.cellSettings', 'the gear', 'This gear opens your main chart’s settings. Every chart in the grid follows them.') },
   // Owner 2026-12-05 (1a): no chart in the grid has a style of its own; the question still gets the true answer.

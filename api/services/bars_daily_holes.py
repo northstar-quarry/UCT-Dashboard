@@ -818,6 +818,19 @@ def status() -> dict:
     return dict(_status, mode=mode(), only=sorted(only()), server=_server["name"])
 
 
+def wanted(job, environ=None) -> bool:
+    """Whether the loop runs `job` (`bars_daily_phantom` | `bars_daily_settle`: a module with ENV and mode()) on this
+    server. On web a REPORT-ONLY pass runs only when its switch asks for it by name (`dry`), not by default.
+
+    WHY (2026-12-24): web answers no chart from its own store (bars-api does), and nobody reads web's report; the pass
+    took 42-53% of a core for about 24 minutes after every release inside its morning window, starting again from
+    nothing at the next one. It is ONE turn of the background lane, so every other sweep waited behind it, and so did
+    the perf beacon's housekeeping thread, which the shutdown then waited 2 s for on the event loop (11:29:40Z and
+    11:43:31Z, 1.8 and 1.7 s). A pass that writes (`1`, `flat`, `undo`) runs on web as anywhere."""
+    env = os.environ if environ is None else environ
+    return _server["name"] != "web" or job.mode() != "dry" or bool((env.get(job.ENV) or "").strip())
+
+
 def start(server: str = "bars-api", building: Optional[Callable[[], object]] = None) -> None:
     """The loop, on the process that writes this store: `server` is "bars-api", "worker" or "web"; `building()` is true
     while a base snapshot is being built here (the worker's). A follower never runs it."""
@@ -839,13 +852,15 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 bars_late_volume.tick(now)
                 # (2026-12-20) stored daily bars of sessions the vendor has none of (bars_daily_phantom; dry by default)
                 from api.services import bars_daily_phantom
-                with _lane():
-                    bars_daily_phantom.tick(now)
+                if wanted(bars_daily_phantom):
+                    with _lane():
+                        bars_daily_phantom.tick(now)
                 # (2026-12-20) every stored daily row of the last sessions settled to the vendor's grouped bar, so
                 # every tier holds the same daily (bars_daily_settle; dry by default)
                 from api.services import bars_daily_settle
-                with _lane():
-                    bars_daily_settle.tick(now)
+                if wanted(bars_daily_settle):
+                    with _lane():
+                        bars_daily_settle.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

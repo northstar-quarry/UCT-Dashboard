@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 368", overlay = true)
+// a name given the line in the main code, its past read; the 56th line is the last bar's
+l = line.new(bar_index, close, bar_index + 1, close)
+if bar_index < last_bar_index - 55
+    line.delete(l)
+if bar_index == 3
+    line.delete(l[1])
+plot(close, "a close")

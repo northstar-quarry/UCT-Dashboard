@@ -1,0 +1,16 @@
+//@version=6
+strategy("Hist Check 420", default_qty_type = strategy.percent_of_equity, default_qty_value = 50)
+[hi, lo] = request.security(syminfo.tickerid, "W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+m = request.security(syminfo.tickerid, "M", ta.ema(close, 3)[1], lookahead = barmerge.lookahead_on)
+if close > hi and close > m
+    strategy.entry("L", strategy.long)
+if close < lo
+    strategy.close("L")
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")
+plot(hi, title="b1")
+plot(lo, title="b2")
+plot(m, title="b3")

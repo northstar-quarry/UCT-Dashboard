@@ -280,7 +280,11 @@ def _known_columns(conn=None) -> frozenset:
     """
     if conn is not None:
         try:
-            have = {r[1] for r in conn.execute("PRAGMA table_info(screener_rows)")}
+            # ONE ROW, not one per column: sqlite3 gives the GIL up at every row, a scan asks
+            # this 8 times over 346 columns, and beside busy threads each wait to get it back
+            # added up to seconds (2026-12-24: 2 to 8 s of a scan sqlite answers in 5 ms).
+            have = set((conn.execute("SELECT group_concat(name, char(10)) FROM "
+                                     "pragma_table_info('screener_rows')").fetchone()[0] or "").split("\n")) - {""}
         except Exception:  # noqa: BLE001 — an unreadable catalog falls back below
             have = set()
         if have:

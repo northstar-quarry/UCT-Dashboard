@@ -14,15 +14,24 @@ export function HintLink({ hint }) {
   return <a className={`${s.link} ${styles.hint}`} href={ADD_STOPS_HREF}>{hint}</a>
 }
 
-/** "Small sample" beside a figure: the words, or on a board a small ring whose meaning is said once under the view
- *  (`SmallKey`, in the widget's foot line), so the same two words are not repeated down a whole column. */
+/** "Small sample" beside a figure: the words, or on a board only a screen reader's (there the figure itself is faded,
+ *  `styles.faint`, and what that means is said once under the view: `SmallKey`, in the widget's foot line). */
 export function Small({ board = false }) {
   return board
-    ? <span className={styles.ring} title="Small sample"><span className={styles.altCaption}>{`, ${SMALL_SAMPLE}`}</span></span>
+    ? <span className={styles.altCaption}>{`, ${SMALL_SAMPLE}`}</span>
     : <span className={styles.badge}>{SMALL_SAMPLE}</span>
 }
 export function SmallKey() {
-  return <p className={`${styles.caption} ${styles.ringKey}`} data-testid="small-key"><span className={styles.ring} aria-hidden="true" />Small sample</p>
+  return <p className={`${styles.caption} ${styles.smallKey}`} data-testid="small-key">Faded: small sample</p>
+}
+
+/** The classes of a board's figure that rests on a small sample: washed out, its sign's colour still told. */
+export const faintOf = (c, sign) => (!c?.small ? '' : `${styles.faint} ${sign > 0 ? styles.valueUp : sign < 0 ? styles.valueDown : ''}`.trim())
+
+/** A figure's count as a board says it: "63 trades", "58 of 63 trades, 5 have no stop". */
+export function boardCount(params, i, measure) {
+  const { text, hint } = countText(params?.value, i, measure, params?.coverage)
+  return { text: text.replace(/^from /, '').replace('decisive ', '').replace(/ \((.*)\)$/, ', $1'), hint }
 }
 
 /** The count line under one total figure (Number, Compare, Progress). */
@@ -39,7 +48,7 @@ export function CountLine({ params, i, measure }) {
 
 /** Under a chart view: one line per measure whose count is short of what the widget read, so a bar of averages
  *  never hides that most trades had no stop. Nothing when every measure is known on every row. */
-export function CoverageNote({ params }) {
+export function CoverageNote({ params, board = false }) {
   const p = params || {}
   const lines = measuresOf(p).map((m, k) => {
     const cov = Array.isArray(p.coverage) ? p.coverage[k] : null
@@ -47,6 +56,15 @@ export function CoverageNote({ params }) {
     return short ? { key: `c${k}`, label: m.label || `Measure ${k + 1}`, ...countText(p.value, k + 1, m, p.coverage) } : null
   }).filter(Boolean)
   if (!lines.length) return null
+  // On a board one line is about the one thing drawn: it does not name it again. Two measures short of the same trades say it once.
+  if (board && new Set(lines.map((l) => l.text)).size === 1) {
+    const own = boardCount(p, Number(lines[0].key.slice(1)) + 1, measuresOf(p)[Number(lines[0].key.slice(1))])
+    return (
+      <ul className={styles.coverage} data-testid="built-coverage">
+        <li>{own.text}{own.hint && <>{' '}<HintLink hint={own.hint} /></>}</li>
+      </ul>
+    )
+  }
   return (
     <ul className={styles.coverage} data-testid="built-coverage">
       {lines.map((l) => (

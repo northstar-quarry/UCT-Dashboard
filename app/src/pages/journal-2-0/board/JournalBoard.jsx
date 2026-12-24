@@ -10,9 +10,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
-import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, rowsOf, tabsOf } from './boardModel'
+import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, pairsOf, rowsOf, tabsOf } from './boardModel'
 import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, rowNameOf, RANGE_KEYS } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
+import { useIsTouch } from '../../../hooks/useBreakpoint'
 import EngineWidget from './EngineWidget'
 import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
@@ -81,7 +82,7 @@ function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
 }
 
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
-function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
+function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
   const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
@@ -92,7 +93,8 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
   // The frame's own look (widgetLook.js). While moving on a tablet the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const tabbed = slot && slot.tabs.length > 1
-  const bare = frame.head === false && !edit && !tabbed && !floating
+  // On a phone its buttons are always out and there is no spare room beside the content: they lay over the figures.
+  const bare = frame.head === false && !edit && !tabbed && !floating && !phone
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
   const ownLook = frameLook(w.opts)
   const grip = movable && !phone && !floating
@@ -123,7 +125,7 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
       {def && onSettings && !isChart && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
       {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
       {onSettings && <MenuButton label={`More for ${title}`} menuLabel={`${title}: more`} items={[
-        isChart && { label: 'Widget settings', name: `Settings for ${title}`, icon: 'gear', run: el => onSettings(w.id, el) },
+        (isChart || slim) && { label: 'Widget settings', name: `Settings for ${title}`, icon: 'gear', run: el => onSettings(w.id, el) },
         !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
         !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
         grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('[data-mover]')?.focus() },
@@ -139,7 +141,7 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
   return (
     <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget"
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
-      data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
+      data-slim={slim ? '' : undefined} data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
       style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
       {!inChart && <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
@@ -166,7 +168,7 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
           : def?.part
           ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={phone} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
           : def
-          ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
+          ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} keep={def.keep || null} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
@@ -228,7 +230,11 @@ function useRowHeight(ref, fit, rows, gap, boardId) {
     const measure = () => {
       if (tall && document.documentElement.hasAttribute('data-keyboard-open')) return
       const bar = tall ? document.querySelector('[data-app-tabbar]')?.offsetHeight || 0 : 0
-      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - gap, rows, gap, tall ? ROW_H : 0))
+      // The page keeps a gutter of its own under the board: leaving less made every full-screen board a few px too tall,
+      // so the wheel nudged the whole page.
+      const page = el.closest('[data-boards]')
+      const foot = Math.max(gap, (page && parseFloat(getComputedStyle(page).paddingBottom)) || 0)
+      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - foot, rows, gap, tall ? ROW_H : 0))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -264,10 +270,13 @@ function useBoardWidth(ref, there) {
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
 const phoneRoom = (w, shown = w) => { const d = widgetDef(w.type), least = widgetDef(shown.type)?.phoneLeast; if (least) return least; return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : undefined }
 
+// A tile that says one figure is a third of a line on a phone: two of them share a row there.
+const isTile = w => w.w <= 3 && widgetDef(w.type)?.plan?.view?.type === 'number'
+
 // One card of a phone's column. It holds the room it took last time, so the cards under it are where they will stay.
-function StackItem({ id, least, children }) {
+function StackItem({ id, least, half = false, children }) {
   const [ref, held] = useKeptRoom(id)
-  return <div ref={ref} className={s.stackItem} style={{ minHeight: Math.max(held, least || 0) || undefined }}>{children}</div>
+  return <div ref={ref} className={s.stackItem} data-half={half ? '' : undefined} style={{ minHeight: Math.max(held, least || 0) || undefined }}>{children}</div>
 }
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
@@ -280,6 +289,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
   const [said, setSaid] = useState('')
   const [nonce, setNonce] = useState(0)
   const boardRef = useRef(null)
+  const touch = useIsTouch()
   const rowHeight = useRowHeight(boardRef, fit, rowsOf(widgets), gap, board.id)
   const width = useBoardWidth(boardRef, !phone && widgets.length > 0)
   const slot = ghost ? openSlot(placed, Math.min(ghost.w, COLS), ghost.h) : null
@@ -349,7 +359,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     return (
       <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} hush={hushed.has(shown.id)} view={view} edit={edit} movable={movable} api={api}
         onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null} onAddTab={onAddTab}
-        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} getBoardEl={getBoardEl} focused={focusId === shown.id || focusId === w.id} {...extra} />
+        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} getBoardEl={getBoardEl} focused={focusId === shown.id || focusId === w.id} slim={touch && !phone && w.w <= 4} {...extra} />
     )
   }
   // Each popped widget, in its own window: the same frame, the page's look around it.
@@ -370,10 +380,12 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     return <div className={s.empty} data-testid="journal-board"><p>{EMPTY_BOARD}</p><p className={s.wSmall}>Add a widget, or start from a preset.</p></div>
   }
   if (phone) {
-    // One column in reading order; a floating widget follows the grid.
+    // One column in reading order, small tiles two to a row; a floating widget follows the grid.
+    const column = [...inOrder(placed), ...floats]
+    const halves = pairsOf(column, w => isTile(openTab(widgets, w.id) || w))
     return (
       <div className={s.stack} data-testid="journal-board" data-phone="">
-        {[...inOrder(placed), ...floats].map(w => { const on = openTab(widgets, w.id) || w; return <StackItem key={w.id} id={`card:${on.id}`} least={phoneRoom(w, on)}>{frame(w)}</StackItem> })}
+        {column.map(w => { const on = openTab(widgets, w.id) || w, half = halves.has(w.id); return <StackItem key={w.id} id={`card:${on.id}`} least={phoneRoom(w, on)} half={half}>{frame(w, { slim: half })}</StackItem> })}
       </div>
     )
   }

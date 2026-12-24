@@ -2223,8 +2223,9 @@
 .widgetIntegrated [data-sym-ticker],
 .widgetIntegrated [data-sym-name] { display: inline-block; line-height: 1; margin-left: 0; }
 /* (2026-11-29, zero shifts item 2) a RESERVED name room (SymbolSearch `reserveName`): the same width before and after the
-   name lands, a longer name ellipsized in it */
-.widgetIntegrated [data-sym-name][data-sym-name-reserve] { width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+   name lands, a longer name ellipsized in it. Cut at the sides only: the box is trimmed to its capitals (text-box,
+   below), so `hidden` took the tops of l, d, t and the tails of g, y with it. */
+.widgetIntegrated [data-sym-name][data-sym-name-reserve] { width: 12em; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .widgetIntegrated .chartHeaderTop > .chartDayGainWrap,
 .widgetIntegrated .chartHeaderTop > .chartDayGain { margin: 0 4px 0 2px; line-height: 1; }
 

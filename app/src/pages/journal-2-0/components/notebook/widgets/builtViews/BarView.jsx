@@ -1,6 +1,6 @@
 import { tableModelOf, measuresOf, cellSpeech, countNoun, signedValue, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, clipText, clamp, textW } from './svg'
+import { useChartWidth, useHitFloor, clipName, clipText, clamp, nameW, textW } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -22,12 +22,12 @@ const PAD = 6
 const BAR = 12
 const BAR_GAP = 4
 const LINE_H = 14
+const ASIDE_LEAST = 300
 const VALUE_PX = 12
 const BADGE_PX = 11
 /** The most of the width the value column may take before its badge and hidden sentences wrap. */
 export const VALUE_MAX = 0.4
 const MIN_PLOT = 40
-const RING_W = 12
 // The least a bar's row closes up to on a board when it is pointed at with a mouse (a finger keeps the full floor).
 const MOUSE_ROW = 24
 
@@ -49,8 +49,9 @@ function split(text) {
 /** One value's lines: `[{prefix, text, px, badge}]`. One line (value, then the badge beside it) or, `wrap`, two.
  *  `prefix` (the measure's number, "2 ") is drawn dimmed, on the first line only. */
 export function valueLines(c, prefix, wrap, board = false) {
-  // On a board a small sample is a ring after the figure (its meaning is said once, under the bars).
-  if (board) return valueLines({ ...c, small: false }, prefix, wrap).map((l, j) => (j === 0 && c.small ? { ...l, ring: true } : l))
+  // On a board a small sample is a faded figure and bar (its meaning is said once, under the bars), and a count has a column
+  // of its own past the figures.
+  if (board) return valueLines({ ...c, small: false, aside: null }, prefix, wrap)
   if (!wrap) return [{ prefix, text: c.text, px: VALUE_PX, badge: [c.small && SMALL_SAMPLE, c.aside].filter(Boolean).join(' · ') || null }]
   if (c.hidden) return split(c.text).map((t, j) => ({ prefix: j === 0 ? prefix : '', text: t, px: VALUE_PX, badge: null }))
   return [{ prefix, text: c.text, px: VALUE_PX, badge: null },
@@ -60,11 +61,25 @@ export function valueLines(c, prefix, wrap, board = false) {
 /** Slack for proportional glyphs (textW is an average-width estimate; "W" and "%" run wider). */
 export const VALUE_SLACK = 8
 /** The width one line takes: its dimmed prefix (11 px), its text, and its badge (6 px apart). */
-export const lineWidth = (l) => (l.prefix ? textW(l.prefix, BADGE_PX) : 0) + textW(l.text, l.px) + (l.ring ? RING_W : 0)
+export const lineWidth = (l) => (l.prefix ? textW(l.prefix, BADGE_PX) : 0) + textW(l.text, l.px)
   + (l.badge ? 6 + textW(l.badge, BADGE_PX) : 0)
 
 /** The bar's height for each thickness a board widget may choose (`look.thick`). */
 export const THICKNESS = Object.freeze({ thin: 7, regular: BAR, thick: 18 })
+/** On a board a bar keeps its proportion to its row: a 12 px bar in a 55 px row reads as a scratch. */
+const SHARE = { thin: [0.16, 7, 9], regular: [0.34, 12, 20], thick: [0.5, 18, 28] }
+export function boardBar(thick, rowH) {
+  const [share, least, most] = SHARE[thick] || SHARE.regular
+  return clamp(Math.round(rowH * share), least, most)
+}
+/** Where zero stands in a plot `w` wide, and how long a full bar is. A side nothing is on takes no room: all gains (or
+ *  all losses, whose figures carry their minus) start at the left edge. `neg` / `pos`: the furthest each side goes, as a
+ *  share of its own measure's largest bar. */
+export function zeroLine(neg, pos, w) {
+  if (!(neg > 0) || !(pos > 0)) return { zero: 0, reach: w }
+  const reach = w / (neg + pos)
+  return { zero: neg * reach, reach }
+}
 
 /** A row's height when the frame has room to spare (a board): the rows share the room, each at most `SPREAD_MAX`
  *  times its natural height, so three bars in a tall frame breathe without drifting apart. Never below natural. */
@@ -94,7 +109,6 @@ function countsAside(model, ms) {
 }
 
 export default function BarView({ params, onDrill, width: forced, height: tall, board = false, look = null }) {
-  const barH = THICKNESS[look?.thick] || BAR
   const plain = look?.tone === 'plain'
   const p = params || {}
   const raw = tableModelOf(p)
@@ -106,28 +120,40 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   if (!model.rows.length || !ms.length) return <p className={s.empty}>{'No rows to show.'}</p>
   const multi = ms.length > 1
   const prefixOf = (k) => (multi ? `${k + 1} ` : '')
+  // On a board a row with no figure ("Too few (5)") has no bar either: its words run over the empty plot, on one line,
+  // and never widen the figures' column for every other row.
+  const loose = (c) => board && ms.length === 1 && typeof c?.value !== 'number'
   const widest = (wrap) => Math.ceil(Math.max(0, ...model.rows.flatMap((r) => ms.flatMap((m, k) =>
-    valueLines(r.values[k] || { text: '' }, prefixOf(k), wrap, board).map(lineWidth)))))
+    (loose(r.values[k]) ? [] : valueLines(r.values[k] || { text: '' }, prefixOf(k), wrap, board).map(lineWidth))))))
   let wrap = false
   let valueW = widest(false) + PAD * 2 + VALUE_SLACK
   if (valueW > width * VALUE_MAX) { wrap = true; valueW = widest(true) + PAD * 2 + VALUE_SLACK }
-  const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), true, board).length))) : 1
-  const slotH = Math.max(barH + BAR_GAP, linesPerSlot * LINE_H)
+  const base = THICKNESS[look?.thick] || BAR
+  const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), !loose(r.values[k]), board).length))) : 1
+  const slotH = Math.max(base + BAR_GAP, linesPerSlot * LINE_H)
   const rowH = spreadRow(Math.max(floor, ms.length * slotH + 8, 30), model.rows.length, board ? tall : 0, PAD, Math.max(floor > MOUSE_ROW * 1.5 ? floor : MOUSE_ROW, ms.length * slotH + 2))
-  const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => textW(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
+  const barH = board && ms.length === 1 ? boardBar(look?.thick, rowH) : base
+  // A count beside a figure ("4 trades") stands in a column of its own, so the figures keep one right edge.
+  // In a narrow card (a tablet's third) the names need that room more: a name cut to "Reven…" says less than no count.
+  const asides = board && width >= ASIDE_LEAST
+  const asideW = asides ? Math.ceil(Math.max(0, ...model.rows.map((r) => (r.values[0]?.aside ? textW(r.values[0].aside, BADGE_PX) + 10 : 0)))) : 0
+  valueW += asideW
+  const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => (board ? nameW : textW)(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
   // On a Journal board the label column is as wide as its longest label needs; elsewhere it keeps its share.
-  const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * 0.3), 80, 220), width - valueW - MIN_PLOT - PAD * 2))
+  const leastPlot = board ? 30 : MIN_PLOT       // a name whole says more than a few px of bar
+  const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * (board ? 0.5 : 0.3)), 80, 220), width - valueW - leastPlot - PAD * 2))
   const plotX = labelW + PAD
-  const plotW = Math.max(MIN_PLOT, width - labelW - valueW - PAD)
-  const valueX = width - valueW + PAD
+  const plotW = Math.max(leastPlot, width - labelW - valueW - PAD)
+  // A board's figures end on one line at the card's edge; a note's start on one.
+  const valueX = board ? width - asideW : width - valueW + PAD
   // One zero line for every measure: in the middle when any measure goes negative, else at the left.
   const anyNeg = model.rows.some((r) => r.values.some((c) => typeof c.value === 'number' && c.value < 0))
-  const zeroX = anyNeg ? plotX + plotW / 2 : plotX
-  const reach = anyNeg ? plotW / 2 : plotW
   const extents = ms.map((_, k) => Math.max(0, ...model.rows.map((r) => Math.abs(r.values[k]?.value ?? 0))) || 1)
+  const furthest = (sign) => Math.max(0, ...ms.map((_, k) => Math.max(0, ...model.rows.map((r) => sign * (r.values[k]?.value ?? 0))) / extents[k]))
+  const line = board ? zeroLine(furthest(-1), furthest(1), plotW) : anyNeg ? { zero: plotW / 2, reach: plotW / 2 } : { zero: 0, reach: plotW }
+  const zeroX = plotX + line.zero
+  const reach = line.reach
   const height = model.rows.length * rowH + PAD * 2
-  // The rings of small samples stand in one column, just past the longest figure.
-  const ringX = valueX + Math.ceil(Math.max(0, ...model.rows.flatMap(r => r.values.map(c => (c?.small ? textW(c.text, VALUE_PX) : 0))))) + 9
   return (
     <div className={styles.chartFit} ref={boxRef}>
       <svg className={styles.chart} viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="group"
@@ -144,10 +170,10 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
             <g key={r.key} className={styles.mark} {...group.itemProps(i, drillFor(onDrill, r, what), speech)}>
               <title>{speech}</title>
               <rect x={0} y={y} width={width} height={rowH} className={styles.hit} data-hit="" />
-              <text x={labelW} y={y + rowH / 2 - (r.flagged ? 6 : 0)} className={styles.label} textAnchor="end"
-                dominantBaseline="middle">{clipText(what, labelW)}</text>
+              <text x={board ? 2 : labelW} y={y + rowH / 2 - (r.flagged ? 6 : 0)} className={styles.label} textAnchor={board ? 'start' : 'end'}
+                dominantBaseline="middle">{(board ? clipName : clipText)(what, labelW)}</text>
               {r.flagged && (
-                <text x={labelW} y={y + rowH / 2 + 8} className={styles.flagText} textAnchor="end"
+                <text x={board ? 2 : labelW} y={y + rowH / 2 + 8} className={styles.flagText} textAnchor={board ? 'start' : 'end'}
                   dominantBaseline="middle">Flagged</text>
               )}
               {ms.map((m, k) => {
@@ -156,20 +182,21 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
                 const top = slotsTop + k * slotH
                 const by = top + (slotH - barH) / 2
                 const len = typeof v === 'number' ? (Math.abs(v) / extents[k]) * reach : 0
-                const x0 = typeof v === 'number' && v < 0 ? zeroX - len : zeroX
-                const lines = valueLines(c, prefixOf(k), wrap, board)
+                const x0 = typeof v === 'number' && v < 0 && line.zero > 0 ? zeroX - len : zeroX
+                const sign = board && !plain ? signedValue(c) : null
+                const lines = valueLines(c, prefixOf(k), wrap && !loose(c), board)
                 const firstY = top + slotH / 2 - ((lines.length - 1) * LINE_H) / 2
                 return (
                   <g key={`m${k}`}>
                     {typeof v === 'number' && (
-                      <rect x={x0} y={by} width={Math.max(len, 1)} height={barH} data-measure={k + 1}
+                      <rect x={x0} y={by} width={Math.max(len, 1)} height={barH} data-measure={k + 1} data-small={board && c.small ? '' : undefined}
                         className={`${plain || (board && v !== 0 && signedValue(c) === null) ? styles.barPlain : v < 0 ? styles.barNeg : styles.barPos} ${styles[`barTone${k + 1}`] || ''}`} />
                     )}
-                    {lines[0]?.ring && <circle cx={ringX} cy={firstY} r={2.5} className={styles.ringMark} data-ring="" />}
+                    {asides && c.aside && <text x={width - 2} y={firstY} textAnchor="end" dominantBaseline="middle" className={styles.badgeText} data-aside="">{c.aside}</text>}
                     {lines.map((l, j) => (
-                      <text key={`l${j}`} x={valueX} y={firstY + j * LINE_H} dominantBaseline="middle" data-value-line=""
-                        data-px={l.px}
-                        className={l.isBadge ? styles.badgeText : (c.hidden || typeof v !== 'number' ? styles.valueDim : styles.value)}>
+                      <text key={`l${j}`} x={board ? valueX - 2 : valueX} y={firstY + j * LINE_H} dominantBaseline="middle" data-value-line=""
+                        data-px={l.px} textAnchor={board ? 'end' : undefined} data-small={board && c.small ? '' : undefined}
+                        className={`${l.isBadge ? styles.badgeText : (c.hidden || typeof v !== 'number' ? styles.valueDim : styles.value)} ${sign ? (sign < 0 ? styles.valueDown : styles.valueUp) : ''} ${board && c.small ? styles.faint : ''}`.trim()}>
                         {l.prefix && <tspan className={styles.tick} data-prefix="">{l.prefix}</tspan>}
                         {l.text}
                         {l.badge && <tspan dx="6" className={styles.badgeText} data-badge="">{l.badge}</tspan>}

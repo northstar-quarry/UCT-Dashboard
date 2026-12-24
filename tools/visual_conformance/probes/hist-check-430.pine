@@ -1,0 +1,40 @@
+//@version=6
+strategy("Hist Check 430", pyramiding = 3, commission_type = strategy.commission.percent, commission_value = 0.1, slippage = 2)
+k = bar_index % 40
+if k == 2
+    strategy.entry("A", strategy.long, qty = 2)
+if k == 5
+    strategy.entry("B", strategy.long, qty = 3)
+    strategy.close_all()
+if k == 9
+    strategy.close_all()
+if k == 11
+    strategy.entry("A", strategy.long, qty = 2)
+if k == 14
+    strategy.close_all()
+    strategy.entry("B", strategy.long, qty = 3)
+if k == 18
+    strategy.close_all()
+if k == 20
+    strategy.entry("A", strategy.long, qty = 2)
+    strategy.entry("B", strategy.long, qty = 3)
+if k == 23
+    strategy.close("B")
+    strategy.entry("C", strategy.long, qty = 1)
+if k == 27
+    strategy.close_all()
+if k == 29
+    strategy.entry("A", strategy.long, qty = 2)
+if k == 32
+    strategy.entry("B", strategy.long, qty = 1)
+    strategy.close("A")
+    strategy.entry("C", strategy.long, qty = 4)
+if k == 35
+    strategy.close("C")
+if k == 38
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")
