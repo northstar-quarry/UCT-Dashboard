@@ -199,7 +199,9 @@ ASKED = _program("up: bar.index % 40 === 5", extra=NOTE)
 # `hardcoded-asked` (#5755), a finding and a repair call, which is not what the asked-change controls are about
 DRIFTED = _program("up: bar.index % 30 === 5", extra=NOTE)
 WORDS = "put a small note on the newest bar"
-CARRIED = {"lane": "js", "source": PRIOR, "name": "Averages"}
+#: the tool's name is the program's own, as the working program's is (`door_one_name` leaves one name alone)
+NAME = "Averages"
+CARRIED = {"lane": "js", "source": PRIOR, "name": NAME}
 SAID = "This change also altered `Breakout`, which your message did not ask to change."
 
 
@@ -232,8 +234,8 @@ def test_ON_REAL_RUNS_the_rewritten_marker_rides_on_the_facts_and_the_asked_note
 @sandbox
 def test_THE_TURN_the_rewritten_part_is_sent_back_once_and_the_repaired_program_says_nothing(
         conv, clean_env, model, lane, bars):
-    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar."),
-                    writes_js(ASKED, reply="A note now sits on the newest bar.")])
+    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar.", name=NAME),
+                    writes_js(ASKED, reply="A note now sits on the newest bar.", name=NAME)])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2
     repair = client.calls[1]["messages"][-1]["content"][0]["content"]
@@ -243,8 +245,8 @@ def test_THE_TURN_the_rewritten_part_is_sent_back_once_and_the_repaired_program_
 
 @sandbox
 def test_THE_TURN_a_writer_that_keeps_the_rewrite_ships_with_the_one_sentence(conv, clean_env, model, lane, bars):
-    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar."),
-                    writes_js(DRIFTED, reply="A note now sits on the newest bar.")])
+    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar.", name=NAME),
+                    writes_js(DRIFTED, reply="A note now sits on the newest bar.", name=NAME)])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DRIFTED
     assert r["reply"].count(SAID) == 1
@@ -254,10 +256,10 @@ def test_THE_TURN_a_writer_that_keeps_the_rewrite_ships_with_the_one_sentence(co
 @sandbox
 def test_THE_TURN_CONTROL_the_asked_change_alone_and_an_asked_rule_change_are_one_call_and_no_sentence(
         conv, clean_env, model, lane, bars):
-    client = model([writes_js(ASKED, reply="A note now sits on the newest bar.")])
+    client = model([writes_js(ASKED, reply="A note now sits on the newest bar.", name=NAME)])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["script"]["source"] == ASKED and "This change also" not in r["reply"]
-    client = model([writes_js(_program("up: bar.index % 30 === 5"), reply="The breakout now fires more often.")])
+    client = model([writes_js(_program("up: bar.index % 30 === 5"), reply="The breakout now fires more often.", name=NAME)])
     r = ask(conv, "change the breakout to fire more often", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["ok"] is True and "This change also" not in r["reply"]
 
@@ -265,6 +267,6 @@ def test_THE_TURN_CONTROL_the_asked_change_alone_and_an_asked_rule_change_are_on
 @sandbox
 def test_THE_TURN_the_switch_off_is_the_turn_as_it_was(conv, clean_env, model, lane, bars, monkeypatch):
     monkeypatch.setenv(kept.ENV, "off")
-    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar.")])
+    client = model([writes_js(DRIFTED, reply="A note now sits on the newest bar.", name=NAME)])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["script"]["source"] == DRIFTED and "This change also" not in r["reply"]
