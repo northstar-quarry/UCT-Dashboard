@@ -79,8 +79,9 @@ describe('W9-T4 the declaration: type and value reach the broker', () => {
     const v6 = decl('strategy("t")', 6)
     expect([v6.qtyType, v6.qtyValue, v6.defaultQty, v6.initialCapital, v6.marginLong]).toEqual(['percent_of_equity', 100, null, 100000, 100])
   })
-  it('an account currency other than NONE refuses at build, naming W9-D2', () => {
-    const b = buildRuntimeIr('//@version=6\nstrategy("t", currency = currency.USD)\nplot(strategy.position_size)\n',
+  it('an account currency other than the symbol\'s own refuses at build, naming W9-D2', () => {
+    // (the symbol's own is TradingView's report without it, `opt-currency-usd-rddt-1d-2026-12-10`: `cloudShapes2.test.js`)
+    const b = buildRuntimeIr('//@version=6\nstrategy("t", currency = currency.EUR)\nplot(strategy.position_size)\n',
       { bars: UP, inputs: {}, symbol: SYMBOL, strategyBroker: true })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe('runtime:strategy-option')
