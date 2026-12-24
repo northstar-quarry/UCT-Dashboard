@@ -1031,16 +1031,16 @@ rect[data-small] {
   overscroll-behavior: contain;
 }
 :global([data-jboard]) .drillPanel[data-float] a:not(.drillName) {
-  color: #c9c6be;
+  color: var(--text-muted);
   text-decoration: underline;
   text-decoration-color: rgba(248, 247, 243, 0.3);
   text-underline-offset: 2px;
 }
 :global([data-jboard]) .drillPanel[data-float] a:hover {
-  color: #f8f7f3;
+  color: var(--text-bright);
 }
 :global([data-jboard]) .drillPanel[data-float] .drillName {
-  color: #ededed;
+  color: var(--text);
 }
 
 /* ── A figure card two rows tall (EngineWidget `data-short`): the figure and its name, in the room there is. ── */

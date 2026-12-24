@@ -335,7 +335,7 @@
 
 .infoBanner strong { color: var(--text-bright); }
 .infoBanner strong[data-tone='up'] { color: var(--gain); }
-.infoBanner strong[data-tone='down'] { color: var(--loss); }
+.infoBanner strong[data-tone='down'] { color: var(--danger-ink); }
 
 .footer {
   display: flex;

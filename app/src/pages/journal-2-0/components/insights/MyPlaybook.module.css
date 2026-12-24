@@ -71,7 +71,7 @@ p.muted { margin: 0 0 12px; }
 .valueBtn:hover { text-decoration-style: solid; }
 /* A signed figure wears the up or down colour; a rate or a ratio does not. */
 .valueBtn[data-tone='up'] { color: var(--gain); }
-.valueBtn[data-tone='down'] { color: var(--loss); }
+.valueBtn[data-tone='down'] { color: var(--danger-ink); }
 .thin, .range { color: var(--text-muted, #8a8a8a); }
 .n { display: inline-block; min-width: 34px; color: var(--text-muted, #8a8a8a); font-size: 12px; margin-left: 4px; }
 .reveal { display: inline-block; }
