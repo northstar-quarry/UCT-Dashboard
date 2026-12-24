@@ -1026,6 +1026,76 @@ def test_every_stretch_must_be_proven_not_only_the_series(tk, monkeypatch):
     assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
 
 
+def coarse_first(t, monkeypatch, by=0.08, first=True):
+    """The 5m on the old scale; one stretch of it (its oldest, or its newest before the split) `by` beside the vendor."""
+    monkeypatch.setitem(sa._SPAN, "5", 20)
+    cut = date.fromordinal((DAYS[0].toordinal() // 20 + 1) * 20)
+    if not first:
+        cut = date.fromordinal(EX.toordinal() // 20 * 20)
+    rng, rows, mine = random.Random(3), [], []
+    for b in t["5"]:
+        if b["t"] < start_of(EX):
+            if (b["t"] < start_of(cut)) == first:
+                f = 1 + rng.uniform(-by, by)
+                b = {**b, **{k: b[k] * f for k in "ohlc"}}
+                mine.append(b["t"])
+            b = old_scale(b)
+        rows.append(b)
+    bs.put_bars("SMU", "5", rows)
+    return mine
+
+
+def test_a_coarse_oldest_stretch_does_not_keep_the_series_on_the_old_scale(tk, monkeypatch):
+    """INVZ's 1m and MDXH's 5m, 2026-12-23: whole cents from another source, a few percent beside the vendor."""
+    t, _v = tk
+    mine = coarse_first(t, monkeypatch)
+    assert len(mine) > 100
+    res = check()
+    assert "5" not in res["refused"] and res["rows"]["5"] == sum(1 for b in t["5"] if b["t"] < start_of(EX))
+    want = {b["t"]: b["c"] for b in t["5"]}
+    assert all(abs(r[4] / want[r[0]] - 1) < 0.09 for r in _rows("SMU", "5"))
+    assert check()["rows"] == {}, "and the next night finds it right"
+
+
+def test_a_coarse_stretch_with_no_proven_one_after_it_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, first=False)
+    before = _rows("SMU", "5")
+    res = check()
+    assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_two_coarse_stretches_in_a_row_are_refused(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setitem(sa._SPAN, "5", 12)
+    rng = random.Random(3)
+    cut = start_of(date.fromordinal((DAYS[0].toordinal() // 12 + 2) * 12))
+    bs.put_bars("SMU", "5", [old_scale({**b, **{k: b[k] * (1 + x) for k in "ohlc"}}) if b["t"] < start_of(EX) else b
+                             for b in t["5"] for x in [rng.uniform(-.08, .08) if b["t"] < cut else 0]])
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_a_stretch_further_than_coarse_from_the_vendor_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, by=0.5)
+    before = _rows("SMU", "5")
+    assert "5" in check()["refused"] and _rows("SMU", "5") == before
+
+
+@pytest.mark.parametrize("ratio, far", [(1 / 6, True), (0.05, True), (2.0, True), (1.5, True), (0.8, False), (1.1, False)])
+def test_coarse_only_where_no_factor_can_be_taken_for_another(ratio, far):
+    assert sa._far_apart([("2026-10-01", 1, 5.0)], [("2026-11-04", ratio)]) is far
+
+
+def test_coarse_is_refused_for_a_small_split(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setattr(sa, "_far_apart", lambda rows, events: False)
+    coarse_first(t, monkeypatch)
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
+
+
 def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):
     t, _v = tk
     bs.put_bars("SMU", "W", [old_scale(b) if b["t"] < key(EX) else b for b in t["W"]])
