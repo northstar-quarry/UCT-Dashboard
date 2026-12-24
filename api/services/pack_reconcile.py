@@ -1394,7 +1394,10 @@ def _arb_order(by: Dict[str, List[dict]], refused: set, last: Dict[str, float], 
         if at is None:
             return 0, (tried or {}).get(s, 0.0)             # never tried first, then the oldest try
         newest = max(int(f["t"]) for f in by[s])
-        return (1 if newest > at else 2), at                # a bar newer than that read: new information, after tier 0
+        # (review R3-L1 of #6415) the age is the LATEST attempt: a symbol decided once and undecided since keeps its
+        # old decided instant in `last`, and would lead its tier every night until that record expired
+        age = max(at, (tried or {}).get(s, 0.0))
+        return (1 if newest > at else 2), age               # a bar newer than that read: new information, after tier 0
     return sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]), since(s), hot.get(s, len(hot)),
                                      -max(abs(f["dv"]) for f in by[s]), s))
 
@@ -1528,6 +1531,8 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
         order = _arb_order(by, refused, last, _hot_rank(), tried)
         st["arb_plan"] = 1
         st["never_read"] = sum(1 for s in by if s not in last)
+        st["tried"] = sum(1 for s in by if s in tried)              # flagged symbols last read undecided
+        st["tier0_tried"] = sum(1 for s in by if s in tried and s not in last)
     else:
         order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
                                           -max(abs(f["dv"]) for f in by[s]), s))

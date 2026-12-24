@@ -385,3 +385,22 @@ def test_review2_a_decided_symbol_leaves_tried(sq, plan):
     pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
     f = pr._read_json(pr._ARBITRATED_FILE)
     assert "DIA" in f["syms"] and "DIA" not in f["tried"]
+
+
+# -- review round 3 of #6415 (R3-L1, counts) ----------------------------------------------------------------------------
+
+def test_review3_a_decided_then_undecided_symbol_ages_by_its_latest_try():
+    """DONE was decided at 100 and undecided (tried) at 300; PEER was decided at 200. Both re-flagged (tier 1) and both
+    quiet (tier 2): PEER's read is the older attempt, so PEER goes first; without the try DONE (100) would lead."""
+    for t in (1000, 1):                                 # tier 1 (a bar newer than both reads), then tier 2
+        by = {"DONE": [{"t": t, "dv": 9_000}], "PEER": [{"t": t, "dv": 1}]}
+        assert pr._arb_order(by, set(), {"DONE": 100.0, "PEER": 200.0}, {}, {"DONE": 300.0}) == ["PEER", "DONE"]
+        assert pr._arb_order(by, set(), {"DONE": 100.0, "PEER": 200.0}, {}, {}) == ["DONE", "PEER"]
+
+
+def test_review3_the_tried_counts_are_published(sq, plan):
+    pr._write_json(pr._ARBITRATED_FILE, {"syms": {"OLD": 1e12}, "tried": {"OLD": 1e12, "NEW": 1e12, "GONE": 1e12}})
+    w = _world(sq, {"OLD": [MON], "NEW": [MON], "NEVER": [MON]})
+    flags = [_flag(x, MON, 10, 0, 9_000, w[x][MON]) for x in ("OLD", "NEW", "NEVER")]
+    _r, _d, st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
+    assert st["tried"] == 2 and st["tier0_tried"] == 1 and st["never_read"] == 2
