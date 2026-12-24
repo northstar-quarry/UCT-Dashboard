@@ -2833,6 +2833,9 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
       // against `budget.test.js`'s cap of 8.
       'pine_timenow_is_today_year_month_dayofmonth',
       'pine_timenow_hour_and_minute_too',
+      // (2026-12-23) the same idioms where a moment is handed in
+      'pine_timenow_moment_year_month_dayofmonth',
+      'pine_timenow_moment_time_hour_and_minute',
       // ⭐⭐ VENDOR-BACKED UNSERVED BUILTINS, BATCH 1 (2026-09-06) — same
       // discipline: one corpus case per function, each resolved by a real
       // TradingView capture (`tests/fixtures/vendor/observations/

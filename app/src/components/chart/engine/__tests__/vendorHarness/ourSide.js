@@ -1569,7 +1569,7 @@ function partialFamiliesOf(program, run) {
  *  chart hands its own moment in (`chartMoment.js`). EXACT where the capture itself plots `timenow` (as it is, or in seconds):
  *  the newest bar's reading, since a bar still forming reads a later moment than the history before it
  *  (`hist-check-88-rddt-30-ext`: 86 seconds). Else `capturedAtUTC`, when the capture was written down: seconds to a minute and a
- *  half after the calculation (measured on the five that plot it: 7 s to 88 s), so a value that turns on less than that is not
+ *  half after the calculation (measured on the five that plot it: 3.5 s to 91 s), so a value that turns on less than that is not
  *  settled by such a capture. */
 export function momentOfCapture(capture) {
   const text = String((capture && capture.source && capture.source.text) || '')
