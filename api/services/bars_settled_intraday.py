@@ -10,41 +10,52 @@ the vendor's REST 15m:
   BW   15m 10:30  stored v 108,280 l 4.75               its 5m: v 235,031 l 4.715            vendor = its 5m
 In each case the short row is the NEWEST stored 15m: the last write of that series was a read (or a fetch) inside the
 bucket, and nothing rewrote the bucket after it closed (the read path re-derives only from a tier's newest stored bucket
-on a later READ; the derive hook plans nothing, because no 5m write lands after the bucket closes). A device/server
-compare or a server fetch in the session then shows the short bar, and the candle changes after paint.
+on a later READ; the derive hook plans nothing, because no 5m write lands after the bucket closes).
 
-THE RULE (this module, one thread on bars-api's leader). At every 15m boundary E, once the stream PROVES the 5m under the
-bucket [E - 15 min, E) complete (`bars_live_store.proven_through_s(t, "5") >= E`) and E + BARS_SETTLED_INTRADAY_GRACE_S
-(120) has passed, every covered ticker whose STORED 15m at E - 15 min is short of its stored 5m (volume beyond the rounding,
-or a high / low its 5m reaches past) is rebuilt from the stored 5m by THE derivation (`bars_fetch._resample_derived`), and
-every 30m / 60m bucket ENDING at E likewise from the stored 15m (as this pass leaves them). A row is written only when ALL of
-these hold (each refusal counted per timeframe):
-  * the store holds the row (`absent`: a missing bucket is the read path's, never inserted here) and it is readable;
-  * the 5m series does not start inside it (`head`); not a half day's 13:00-16:00 (`halfday`); not a 15m the spike
-    repair changed (`spike`). A 30m / 60m is made of its stored 15m; a 15m slot under it the store does not hold yet (the
-    15m series' tail stops at the bar the read path last wrote, often the short one) is made of its 5m for the 30m / 60m
-    (`from_5m`) and never inserted (that is the read path's tail);
-  * the same open (`basis`: a short bar keeps its first part's open);
-  * it only GROWS: more shares than stored beyond the store's rounding (`no_growth`: DERIVE_VOL_TOL_PER_MIN a minute),
-    never fewer (`base_short`, `bars_fetch._derive_volume`), and a high / low only WIDENED toward what the base holds:
-    a rebuilt extreme inside the stored one is never written (`narrow`; a stored extreme stays, whichever session);
-  * a widened extreme is not ONE isolated base row (`spike_rth` in the regular session: the extended hours' isolated-
-    outlier test, `bars_fetch._derive_isolated`, against the base rows within DERIVE_NEAR_S and the stored bar: the
-    EET 60m 2026-07-14 10:30 high 35.76 -> 107.06 kind); an extended-hours bucket passes the derive rule's own guard
-    (`bars_fetch._derive_guard`: `spike_base`, `thin_widen`, `thin_narrow`).
-The written bar keeps every stored price that is the same price (`_keep_digits`); its close is the base's.
-Writes: compare-and-set on the 5m / 15m revs the plan read (`bars_fetch._apply_rederive`, `RevConflict` = `conflicts`), the
-15m first, each row undo-logged first to <DATA_DIR>/bars_settled_intraday_log.jsonl (the derive hook log's shape:
-`bars_derive_backfill.undo(path)` puts them back); paced by the derive rule's write rate and its give-way to a live push.
+THE RULE (this module, one thread on bars-api's leader). At every 15m boundary E, once the stream PROVES the 5m complete
+through E (`bars_live_store.proven_through_s`, read ONCE a boundary: past the grace it is the market's watermark for every
+covered ticker) and E + BARS_SETTLED_INTRADAY_GRACE_S (150 s: off the minute edge; the AM minute E+60..E+120 lands about
+E+121) has passed:
+  * CANDIDATES (one statement per timeframe per CHUNK tickers, returning only the short ones): a covered ticker whose
+    NEWEST stored 15m / 30m / 60m that has closed by E (today, from 04:00 ET) is short of its stored 5m (a parent against
+    the 5m, so a short child under a full-looking parent is found too). The newest one, not only the bucket ending at E:
+    a boundary missed for any reason (a conflict, the cap, a failed read, a restart, an epoch reset) is recovered at the
+    next one, idempotently (`recovered`).
+  * THE PLAN of a candidate: its target 15m slots (E-15 min and the start of each newest short row), and the 30m / 60m
+    above each target that have ENDED by E. Every 15m slot under those parents is judged against its own 5m too, so a parent is built from the 15m AS
+    THIS PLAN REBUILDS THEM (a short earlier child is rebuilt and written in the same plan); a slot the store does not hold
+    is made of its 5m for the parent (`from_5m`) and never inserted (the read path owns the series' tail).
+  * A ROW IS WRITTEN only when all of these hold (each refusal counted per timeframe): the store holds it (`absent`) and it
+    is readable (`invalid`); the 5m series does not start inside it (`head`); not a half day's 13:00-16:00 (`halfday`);
+    not a 15m the spike repair changed (`spike`); the same open (`basis`); it only GROWS: more shares than stored beyond
+    the rounding (`no_growth`, DERIVE_VOL_TOL_PER_MIN a minute), never fewer (`base_short`, `bars_fetch._derive_volume`);
+    a high / low only WIDENED toward the base, never narrowed (`narrow`, either session); a widened extreme is not ONE
+    isolated base row (`spike_rth`, regular session: the extended hours' isolated-outlier test `bars_fetch._derive_isolated`
+    against the base rows within DERIVE_NEAR_S and the stored bar: the EET 60m 2026-07-14 10:30 35.76 -> 107.06 kind).
+    EXTENDED HOURS: the derive rule's own guard (`bars_fetch._derive_guard`); where it would keep a stored extreme the base
+    widens or narrows (`thin_widen` / `thin_narrow`) the row is REFUSED WHOLE: the stored range of a partial capture is the
+    incomplete one, and a full-volume bar narrower than its own 5m would look settled and stay wrong.
+  * ⛔ THE REGULAR-HOURS THIN GUARD (c) OF THE DERIVE RULE (`bars_fetch._derive_rth_thin`, BARS_DERIVE_RTH_THIN_VOL) IS NOT
+    APPLIED HERE, by choice: it exists because a rebuild could replace a vendor bar with a base that is missing prints or
+    holds a stray one; here the write only ever GROWS the stored bar toward a base the stream proved complete, and GMEU
+    (25k shares) is one of the measured class-D rows it would refuse. Exposure: every planned regular-hours row the derive
+    rule would refuse is counted `thin_rth` (`notes`, dry and on), so the owner reads it before and after arming.
+THE WRITE, per ticker, right after its own read: give way to a live push in flight, read, plan, write compare-and-set on
+the 5m / 15m / 30m / 60m series revs read with the plan (`bars_fetch._apply_rederive`, the 15m first, each row undo-logged
+first to <DATA_DIR>/bars_settled_intraday_log-<ET yyyymmdd>.jsonl under its OWN cap BARS_SETTLED_INTRADAY_LOG_MAX_MB
+(64 a day); full: `log_full`, an ERROR line, nothing more that boundary). A conflict (a push moved a series between the
+read and the write) re-reads and re-plans the ticker, up to `bars_fetch.DERIVE_CAS_TRIES` (`conflicts`; still failing:
+`lost`, recovered at the next boundary by the newest-15m candidates). Dry runs the same check without writing:
+`would_conflict`. Paced by its OWN rate (BARS_SETTLED_INTRADAY_WRITE_RATE rows a minute, 3000), taken before the read.
 
 THE SWITCH, read per pass: BARS_SETTLED_INTRADAY = "0" (default: off; no thread is started, nothing is read or written) |
-"dry" (plans and logs `[settled-intraday] (dry)` per boundary: candidates, planned per tf, refusals, the 20 largest;
-writes nothing; a dry 15m plan stands in for the stored 15m under the 30m / 60m above it, so the dry line counts what "1"
-would write) | "1". Independent of BARS_DERIVE_FROM_BASE and its peer clamp: this changes only bars-api's store, only
-the buckets that just closed, and only toward the base.
-CPU: its own thread (`bars_cpu_pin.background_thread`: off the serving CPU); candidates by ONE statement per
-CHUNK tickers that returns only the short ones; at most BARS_SETTLED_INTRADAY_MAX_PLAN (2000) tickers planned a boundary
-(past it `capped`); REST_S between statements. A boundary older than LAG_MAX_S is left to the settle.
+"dry" (plans and logs `[settled-intraday] (dry)` per boundary, writes nothing; a row it does not write is planned again
+at the next boundary, counted `again`) | "1". Independent of BARS_DERIVE_FROM_BASE and its peer clamp.
+UNDO: set BARS_SETTLED_INTRADAY=0 and restart bars-api FIRST (a running thread appends to the log), then in quiet hours
+`bars_derive_backfill.undo(bars_settled_intraday.log_path(<yyyymmdd>))` for each day to put back.
+CPU: its own thread (`bars_cpu_pin.background_thread`: off the serving CPU); at most BARS_SETTLED_INTRADAY_MAX_PLAN (2000)
+tickers planned a boundary, the cap ROTATING through the candidates (`capped`); REST_S between statements. A boundary
+older than LAG_MAX_S is not run (its rows are recovered by the newest-15m candidates, or the settle).
 """
 from __future__ import annotations
 
@@ -53,26 +64,30 @@ import logging
 import os
 import threading
 import time
+from datetime import datetime
 
 from api.services import bars_fetch as bf
 
 _log = logging.getLogger(__name__)
 
 ENV = "BARS_SETTLED_INTRADAY"
-LOG_NAME = "bars_settled_intraday_log.jsonl"
-GRACE_S = 120
+LOG_PREFIX = "bars_settled_intraday_log"
+LOG_MAX_MB = 64
+GRACE_S = 150
 MAX_PLAN = 2000
+WRITE_RATE = 3000
 CHUNK = 1000
 REST_S = 0.05
 TICK_S = 20.0
 LAG_MAX_S = 1800
 TOP = 20
-DRY_KEEP_S = 4 * 3600
 TFS = ("15", "30", "60")
-COUNTS = ("candidates", "planned", "written", "same", "absent", "invalid", "children_missing", "from_5m", "head", "halfday",
-          "spike", "basis", "no_growth", "base_short", "narrow", "spike_rth", "spike_base", "thin_widen", "thin_narrow",
-          "thin_rth")
+COUNTS = ("planned", "same", "absent", "invalid", "from_5m", "head", "halfday", "spike", "basis", "no_growth",
+          "base_short", "narrow", "spike_rth", "spike_base", "thin_widen", "thin_narrow", "thin_rth")
+#: counted, never a refusal: `thin_rth` (a planned regular-hours row the derive rule's guard (c) would refuse), `from_5m`
+NOTES = ("thin_rth", "from_5m")
 _EPS = 0.5 * 10 ** -bf.PRICE_DP
+_ET = bf._DERIVE_ET
 
 
 def mode() -> str:
@@ -96,33 +111,59 @@ def max_plan() -> int:
     return int(_num_env("BARS_SETTLED_INTRADAY_MAX_PLAN", MAX_PLAN, 0.0))
 
 
-def log_path() -> str:
-    return os.path.join(os.environ.get("DATA_DIR", "/data"), LOG_NAME)
+def log_max_bytes() -> int:
+    return int(_num_env("BARS_SETTLED_INTRADAY_LOG_MAX_MB", LOG_MAX_MB, 0.0) * 1024 * 1024)
 
 
-# ── which rows are short: ONE statement per CHUNK tickers, returning only the short ones ───────────────────────────────
-_CAND_SQL = (
-    "SELECT s FROM (SELECT j.value AS s, f.h AS h, f.l AS l, f.v AS v, "
-    "(SELECT SUM(b.v) FROM ohlcv b WHERE b.ticker=j.value AND b.tf=:base AND b.ts>=:lo AND b.ts<:hi) AS sv, "
-    "(SELECT MAX(b.h) FROM ohlcv b WHERE b.ticker=j.value AND b.tf=:base AND b.ts>=:lo AND b.ts<:hi) AS mh, "
-    "(SELECT MIN(b.l) FROM ohlcv b WHERE b.ticker=j.value AND b.tf=:base AND b.ts>=:lo AND b.ts<:hi) AS ml "
-    "FROM json_each(:syms) j CROSS JOIN ohlcv f WHERE f.ticker=j.value AND f.tf=:tf AND f.ts=:lo) "
-    "WHERE sv > v + :tol OR mh > h + :eps OR ml < l - :eps")
+_write_rate = bf._Rate("BARS_SETTLED_INTRADAY_WRITE_RATE", WRITE_RATE)
 
 
-def candidates(c, syms: list, tf: str, lo: int, hi: int, sleep=time.sleep) -> set:
-    """The tickers of `syms` whose stored `tf` row at `lo` is short of its stored base in [lo, hi) (more shares there
-    beyond the rounding, or a high / low past it). Reads only."""
-    out: set = set()
-    base = bf.derive_base_of(tf)
-    tol = bf.DERIVE_VOL_TOL_PER_MIN * int(tf)
-    for i in range(0, len(syms), CHUNK):
-        part = syms[i:i + CHUNK]
-        rows = c.execute(_CAND_SQL, {"syms": json.dumps(part), "base": base, "tf": str(tf), "lo": int(lo),
-                                     "hi": int(hi), "tol": tol, "eps": _EPS}).fetchall()
-        out.update(str(r[0]) for r in rows)
-        if i + CHUNK < len(syms):
-            sleep(REST_S)
+def _ymd(t: float) -> int:
+    return int(datetime.fromtimestamp(int(t), _ET).strftime("%Y%m%d"))
+
+
+def log_path(day: int | None = None) -> str:
+    """The undo log of ET day `day` (yyyymmdd, or an instant in it; default today): one file a day, each under its own
+    cap."""
+    if day is None:
+        d = _ymd(time.time())
+    else:
+        d = int(day) if int(day) < 1e8 else _ymd(int(day))
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"{LOG_PREFIX}-{d}.jsonl")
+
+
+def _day_floor(t: int) -> int:
+    """04:00 ET of the ET day the instant `t` lies in."""
+    d = datetime.fromtimestamp(int(t), _ET)
+    return int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=_ET).timestamp())
+
+
+# ── which tickers are short: ONE statement per timeframe per CHUNK tickers, returning only the short ones ─────────────
+#: each ticker's NEWEST stored `tf` row in [:floor, :last] whose stored 5m in [ts, ts + :span) holds more shares, or a
+#: wider high / low, than it
+_NEWEST_SQL = ("SELECT s, t FROM (SELECT j.value AS s, f.ts AS t, f.h AS h, f.l AS l, f.v AS v, "
+               "(SELECT SUM(b.v) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS sv, "
+               "(SELECT MAX(b.h) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS mh, "
+               "(SELECT MIN(b.l) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS ml "
+               "FROM json_each(:syms) j CROSS JOIN ohlcv f WHERE f.ticker=j.value AND f.tf=:tf AND f.ts=("
+               "SELECT MAX(x.ts) FROM ohlcv x WHERE x.ticker=j.value AND x.tf=:tf AND x.ts>=:floor AND x.ts<=:last)) "
+               "WHERE sv > v + :tol OR mh > h + :eps OR ml < l - :eps")
+
+
+def newest_short(c, syms: list, e: int, sleep=time.sleep) -> dict:
+    """{ticker: {starts}} of each ticker's NEWEST stored 15m / 30m / 60m that has closed by `e` (same ET day, from 04:00)
+    and is short of its stored 5m (a 30m / 60m of its 5m too: a short child under it is found with it). Reads only."""
+    out: dict = {}
+    floor = _day_floor(int(e) - 900)
+    for i, tf in enumerate(TFS):
+        span = int(tf) * 60
+        args = {"tf": tf, "span": span, "floor": floor, "last": int(e) - span,
+                "tol": bf.DERIVE_VOL_TOL_PER_MIN * int(tf), "eps": _EPS}
+        for j in range(0, len(syms), CHUNK):
+            if i or j:
+                sleep(REST_S)
+            for sym, t in c.execute(_NEWEST_SQL, {**args, "syms": json.dumps(syms[j:j + CHUNK])}).fetchall():
+                out.setdefault(str(sym), set()).add(int(t))
     return out
 
 
@@ -137,14 +178,27 @@ def _parents(e: int) -> dict:
     return out
 
 
-def spans_for(e: int) -> dict:
-    """What a plan for the boundary `e` reads (`bars_fetch._derive_read`): the 5m and 15m within DERIVE_NEAR_S of the
-    buckets ending at `e` (the spike test's neighbours), and the 30m / 60m rows those buckets name."""
-    b0 = int(e) - 900
-    p30, p60 = bf._derived_bucket_start("30", b0), bf._derived_bucket_start("60", b0)
+def family(targets, e: int) -> dict:
+    """{"15": target 15m starts, "30": / "60": {start: end}} of the 30m / 60m above each target that have ENDED by `e`."""
+    out: dict = {"15": sorted({int(t) for t in targets}), "30": {}, "60": {}}
+    for t in out["15"]:
+        for tf in ("30", "60"):
+            p = bf._derived_bucket_start(tf, t)
+            end = bf._bucket_end(tf, p, int(tf) * 60)
+            if end <= int(e):
+                out[tf][p] = end
+    return out
+
+
+def spans_for(e: int, targets=None) -> dict:
+    """What a plan reads (`bars_fetch._derive_read`): the 5m and 15m within DERIVE_NEAR_S of the family of `targets`
+    (default: the 15m ending at `e`), and the 30m / 60m rows of the family."""
+    fam = family(targets if targets is not None else [int(e) - 900], e)
+    lo = min(fam["15"] + list(fam["30"]) + list(fam["60"]))
+    hi = max([t + 900 for t in fam["15"]] + list(fam["30"].values()) + list(fam["60"].values()))
     near = bf.DERIVE_NEAR_S
-    return {"5": [[b0 - near, int(e) + near]], "15": [[min(b0, p30, p60) - near, int(e) + near]],
-            "30": [[p30, p30 + 1]], "60": [[p60, p60 + 1]]}
+    return {"5": [[lo - near, hi + near]], "15": [[lo - near, hi + near]],
+            **{tf: bf._merge_spans([(p, p + 1) for p in fam[tf]]) or [[lo, lo + 1]] for tf in ("30", "60")}}
 
 
 # ── THE PLAN: pure, over what the read gave ───────────────────────────────────────────────────────────────────────────
@@ -176,116 +230,170 @@ def _judge(tf: str, b0: int, end: int, made: dict, r, near: list, k: dict, whole
         return None
     new = bf._keep_digits(bar, r)
     if bf._derive_eth(b0):
-        return bf._derive_guard(tf, b0, new, r, near, k, end=end)
+        guarded = bf._derive_guard(tf, b0, new, r, near, k, end=end)
+        return new if guarded is new else None     # a kept stored extreme (thin_widen / thin_narrow): refused whole
     wide_h = h > sh and not bf.same_price(h, sh)
     wide_l = l < sl and not bf.same_price(l, sl)
     if ((wide_h and bf._derive_isolated(h, "h", near, sh, so, sc, suspect=True))
             or (wide_l and bf._derive_isolated(l, "l", near, sl, so, sc, suspect=True))):
         k["spike_rth"] += 1
         return None
+    if bf._derive_rth_thin(tf, b0, end, bar, r, near):
+        k["thin_rth"] += 1                         # a NOTE (module doc): the derive rule's guard (c) would refuse it
     return new
 
 
-def plan(sym: str, got: dict, e: int, overlay: dict | None = None) -> tuple:
-    """READS NOTHING. ({tf: [(start, the stored (o, h, l, c, v), the bar to write)]}, {tf: counts}) for the buckets
-    ending at the boundary `e` (module doc), from `got` (`bars_fetch._derive_read`'s answer over `spans_for(e)`).
-    `overlay` ({15m start: bar}): 15m bars planned but not written (dry) that stand in for the stored ones."""
+def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
+    """READS NOTHING. ({tf: [(start, the stored (o, h, l, c, v), the bar to write)]}, {tf: counts}) for the family of
+    `targets` (default: the 15m ending at `e`; module doc), from `got` (`bars_fetch._derive_read` over `spans_for`)."""
     changes = {tf: [] for tf in TFS}
     counts = {tf: dict.fromkeys(COUNTS, 0) for tf in TFS}
-    want = _parents(e)
+    fam = family(targets if targets is not None else [int(e) - 900], e)
     rows = got["rows"]
     near5 = {t: bf._row_bar(r) for t, r in rows["5"].items() if bf._valid_row(r)}
     keys5 = sorted(near5)
     after15 = {t: bf._row_bar(r) for t, r in rows["15"].items() if bf._valid_row(r)}
-    for t, b in (overlay or {}).items():
-        after15[int(t)] = dict(b)
+    spiked = got.get("spiked") or ()
     first5 = got.get("first5")
-    for tf, b0 in sorted(want.items(), key=lambda x: int(x[0])):
+
+    def left(tf: str, b0: int, end: int) -> bool:
         k = counts[tf]
-        k["candidates"] += 1
-        end = int(e)
         if first5 is not None and int(first5) > b0:
             k["head"] += 1
-            continue
+            return True
         if bf._derive_halfday(b0, end):
             k["halfday"] += 1
+            return True
+        return False
+    slots = set(fam["15"])
+    for tf in ("30", "60"):
+        for p, end in fam[tf].items():
+            slots.update(range(p, end, 900))
+    virtual: dict = {}
+    for q in sorted(slots):
+        k = counts["15"]
+        parts = [near5[t] for t in keys5 if q <= t < q + 900]
+        if q + 900 > int(e) or not parts or left("15", q, q + 900):
             continue
-        if tf == "15":
-            if b0 in (got.get("spiked") or ()):
-                k["spike"] += 1
-                continue
-            parts = [near5[t] for t in keys5 if b0 <= t < end]
-            if not parts:
-                k["absent"] += 1
-                continue
-            made = [b for b in bf._resample_derived("15", parts) if int(b["t"]) == b0]
-            r = rows["15"].get(b0)
-            new = _judge("15", b0, end, made[0], r, bf._derive_near(keys5, near5, b0, end), k) if made else None
-            if new is not None:
-                changes["15"].append((b0, tuple(r[1:6]), new))
-                after15[b0] = new
-                k["planned"] += 1
-            continue
-        slots = range(b0, end, 900)
-        if any(q in (got.get("spiked") or ()) for q in slots if q not in after15):
+        if q in spiked:
             k["spike"] += 1
             continue
-        kids, ok = [], True
-        for q in slots:
-            if q in after15:
-                kids.append(after15[q])
-                continue
-            parts = [near5[t] for t in keys5 if q <= t < q + 900]
-            if not parts:
-                continue                      # no trade in that 15m (the stream proves its 5m)
-            made15 = [b for b in bf._resample_derived("15", parts) if int(b["t"]) == q]
-            if len(made15) != 1:
-                ok = False
-                break
-            kids.append(made15[0])            # a 15m the store does not hold yet: made of its 5m, never inserted
-            k["from_5m"] += 1
-        if not ok:
-            k["children_missing"] += 1
+        made = [b for b in bf._resample_derived("15", parts) if int(b["t"]) == q]
+        r = rows["15"].get(q)
+        if r is None:
+            k["absent"] += 1                       # never inserted (the read path owns the series' tail) ...
+            if len(made) == 1:
+                virtual[q] = made[0]               # ... but under a parent it is made of its 5m
+                k["from_5m"] += 1
             continue
-        made = [b for b in bf._resample_derived(tf, kids) if int(b["t"]) == b0] if kids else []
-        if len(made) != 1:
-            k["absent"] += 1
-            continue
-        whole = {int(b["t"]) for b in kids} == set(slots)
-        near15 = {**after15, **{int(b["t"]): b for b in kids}}
-        r = rows[tf].get(b0)
-        new = _judge(tf, b0, end, made[0], r, bf._derive_near(sorted(near15), near15, b0, end), k, whole)
+        new = _judge("15", q, q + 900, made[0], r, bf._derive_near(keys5, near5, q, q + 900), k) if made else None
         if new is not None:
-            changes[tf].append((b0, tuple(r[1:6]), new))
+            changes["15"].append((q, tuple(r[1:6]), new))
+            after15[q] = new
             k["planned"] += 1
+    kids15 = {**after15, **virtual}
+    keys15 = sorted(kids15)
+    for tf in ("30", "60"):
+        k = counts[tf]
+        for b0, end in sorted(fam[tf].items()):
+            if left(tf, b0, end):
+                continue
+            kids = [kids15[q] for q in range(b0, end, 900) if q in kids15]
+            made = [b for b in bf._resample_derived(tf, kids) if int(b["t"]) == b0] if kids else []
+            if len(made) != 1:
+                k["absent"] += 1
+                continue
+            whole = {int(b["t"]) for b in kids} == set(range(b0, end, 900))
+            r = rows[tf].get(b0)
+            new = _judge(tf, b0, end, made[0], r, bf._derive_near(keys15, kids15, b0, end), k, whole)
+            if new is not None:
+                changes[tf].append((b0, tuple(r[1:6]), new))
+                k["planned"] += 1
     return changes, counts
 
 
 # ── ONE BOUNDARY ──────────────────────────────────────────────────────────────────────────────────────────────────────
-_dry15: dict = {}                     # {TICKER: {15m start: bar}} planned in dry, not written (the 30m / 60m read them)
-_state: dict = {"done_end": None, "passes": 0, "last": None, "thread": None}
+_state: dict = {"done_end": None, "passes": 0, "last": None, "thread": None, "rot": 0, "dry_seen": set(), "dry_day": None}
 _lock = threading.Lock()
 
 
 def _proven(e: int) -> list | None:
-    """The covered tickers whose 5m the stream proves through `e`; None: the stream proves nothing through `e` yet."""
+    """The covered tickers, when the stream proves their 5m through `e`; None: not yet (or nothing covered). ONE proof
+    read a boundary: past the grace (>= LIVE_LATE_S) `proven_through_s` is the market's watermark for every covered
+    ticker (its own term, max(own end, now - LIVE_LATE_S), is past `e` already)."""
     from api.services import bars_live_store as bls
     with bls._lock:                            # the live store's own set: a push adds to it on another thread
-        syms = sorted(bls._covered5)
+        syms = list(bls._covered5)
     if not syms:
-        return []
-    out = [s for s in syms if (bls.proven_through_s(s, "5") or 0) >= int(e)]
-    return out or None
+        return None
+    syms.sort()
+    p = bls.proven_through_s(syms[0], "5")
+    return syms if p is not None and p >= int(e) else None
+
+
+def _revs(c, sym: str) -> dict:
+    return bf._sqlite._series_revs(c, sym, ("5", "15", "30", "60"))
+
+
+def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> bool:
+    """Plan (and with "on" write) one ticker, re-read and re-planned on a compare-and-set conflict. False: the undo log
+    is full (stop the boundary)."""
+    from api.services import rth_write_budget as _rth
+    sp = spans_for(e, targets)
+    _write_rate.take(3)
+    changes, counts = {}, {}
+    for attempt in range(bf.DERIVE_CAS_TRIES):
+        _rth.give_way_to_push("settled", bf.DERIVE_YIELD_MAX_S)   # a push in flight lands BEFORE the read
+        revs = _revs(c, s)                     # before the rows: a write in between can only make the check fail
+        got = bf._derive_read(c, s, sp)
+        changes, counts = plan(s, got, e, targets)
+        if not any(changes.values()):
+            break
+        if how == "dry":
+            if _revs(c, s) != revs:
+                out["would_conflict"] += 1
+            break
+        try:
+            w = bf._apply_rederive(s, changes, expect=revs, undo_path=log_path(e), undo_max_bytes=log_max_bytes())
+            for tf in TFS:
+                out["written"][tf] += int(w.get(tf) or 0)
+            break
+        except bf._sqlite.RevConflict:
+            out["conflicts"] += 1              # a series moved between the read and the write: read and plan again
+            if attempt == bf.DERIVE_CAS_TRIES - 1:
+                out["lost"] += 1               # the next boundary's newest-15m candidates find it again
+        except bf.DeriveLogFull as ex:
+            out["log_full"] += 1
+            _log.error("[settled-intraday] the undo log is FULL (%s): NOTHING is written until BARS_SETTLED_INTRADAY_"
+                       "LOG_MAX_MB allows it or the day turns", ex)
+            return False
+    for tf in TFS:
+        for why, n in counts[tf].items():
+            if n and why != "planned":
+                bucket = out["notes"] if why in NOTES else out["skipped"][tf]
+                bucket[why] = bucket.get(why, 0) + n
+        out["planned"][tf] += len(changes[tf])
+        for b0, old, new in changes[tf]:
+            if how == "dry":
+                key = (s, tf, int(b0))
+                if key in _state["dry_seen"]:
+                    out["again"] += 1
+                _state["dry_seen"].add(key)
+            top.append({"sym": s, "tf": tf, "t": int(b0), "old": list(old),
+                        "new": [new["o"], new["h"], new["l"], new["c"], new["v"]],
+                        "dv": int(float(new["v"])) - int(float(old[4]))})
+    return True
 
 
 def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, conn=None, sleep=time.sleep) -> dict:
-    """Plan (and with "on" write) the buckets ending at the boundary `e` for `syms` (default: the proven covered
-    tickers). The pass's line as a dict. Never raises past a failed read (then {"error"})."""
+    """Plan (and with "on" write) the boundary `e` for `syms` (default: the proven covered tickers). The pass's line as
+    a dict. Never raises past a failed read (then {"error"})."""
     how = how or mode()
     t0, c0 = time.perf_counter(), time.process_time()
-    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "capped": 0, "conflicts": 0, "log_full": 0,
-           "failed": 0, "planned": dict.fromkeys(TFS, 0), "written": dict.fromkeys(TFS, 0),
-           "from_5m": 0, "skipped": {tf: {} for tf in TFS}, "top": []}
+    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "recovered": 0, "capped": 0, "conflicts": 0,
+           "lost": 0, "would_conflict": 0, "again": 0, "log_full": 0, "failed": 0,
+           "planned": dict.fromkeys(TFS, 0), "written": dict.fromkeys(TFS, 0), "notes": {},
+           "skipped": {tf: {} for tf in TFS}, "top": []}
     if how == "off":
         return out
     if syms is None:
@@ -294,62 +402,33 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
             out["unproven"] = True
             return out
     out["tickers"] = len(syms)
+    if how == "dry" and _state["dry_day"] != _ymd(e):
+        _state.update(dry_day=_ymd(e), dry_seen=set())
     c = conn if conn is not None else bf._sqlite._conn()
-    want = _parents(e)
-    cand: set = set()
     try:
-        for tf, b0 in want.items():
-            cand |= candidates(c, syms, tf, b0, int(e), sleep=sleep)
-        if how == "dry":
-            lo = min(want.values())
-            cand |= {s for s in syms if any(lo <= t < int(e) for t in _dry15.get(s, ()))
-                     and ("30" in want or "60" in want)}
-        cand_l = sorted(cand)
-        cap = max_plan()
-        if len(cand_l) > cap:
-            out["capped"] = len(cand_l) - cap
-            cand_l = cand_l[:cap]
-        out["candidates"] = len(cand_l)
-        sp = spans_for(e)
-        gots = bf._derive_read_many(c, {s: sp for s in cand_l}) if cand_l else {}
-    except Exception as ex:                # noqa: BLE001 — nothing written; the settle covers the day
+        newest = newest_short(c, syms, e, sleep=sleep)
+    except Exception as ex:                # noqa: BLE001 — nothing written; the next boundary looks again
         out["error"] = type(ex).__name__
         _log.warning("[settled-intraday] boundary %s: read failed: %s", e, type(ex).__name__)
         return out
+    cand_l = sorted(newest)
+    cap = max_plan()
+    if len(cand_l) > cap:                      # rotating: past the cap, a different slice each boundary
+        with _lock:
+            rot = _state["rot"] % len(cand_l)
+            _state["rot"] = rot + cap
+        out["capped"] = len(cand_l) - cap
+        cand_l = (cand_l[rot:] + cand_l[:rot])[:cap]
+    out["candidates"] = len(cand_l)
+    out["recovered"] = sum(1 for s in cand_l if newest[s] - {int(e) - 900, *_parents(e).values()})
     top: list = []
     from api.services import rth_write_budget as _rth
-    with _rth.bulk_writes("settled"):
+    with _rth.bulk_writes("settled"):          # every write-lock acquisition gives way to a live push first
         for s in cand_l:
-            got = gots.get(s)
-            if got is None:
-                continue
-            changes, counts = plan(s, got, int(e), _dry15.get(s) if how == "dry" else None)
-            for tf in TFS:
-                out["from_5m"] += counts[tf]["from_5m"]
-                for why, n in counts[tf].items():
-                    if n and why not in ("candidates", "planned", "written", "from_5m"):
-                        out["skipped"][tf][why] = out["skipped"][tf].get(why, 0) + n
-                out["planned"][tf] += len(changes[tf])
-                for b0, old, new in changes[tf]:
-                    top.append({"sym": s, "tf": tf, "t": int(b0), "old": list(old),
-                                "new": [new["o"], new["h"], new["l"], new["c"], new["v"]],
-                                "dv": int(float(new["v"])) - int(float(old[4]))})
-            if not any(changes.values()):
-                continue
-            if how == "dry":
-                for b0, _old, new in changes["15"]:
-                    _dry15.setdefault(s, {})[int(b0)] = dict(new)
-                continue
+            targets = sorted({int(e) - 900} | newest[s])
             try:
-                w = bf._apply_rederive(s, changes, expect=dict(got.get("revs") or {}) or None, paced=True,
-                                       undo_path=log_path())
-                for tf in TFS:
-                    out["written"][tf] += int(w.get(tf) or 0)
-            except bf._sqlite.RevConflict:
-                out["conflicts"] += 1          # a base moved since the plan: its own writer's hook owns it
-            except bf.DeriveLogFull:
-                out["log_full"] += 1
-                break                          # fail closed: nothing more this boundary
+                if not _one(c, s, int(e), targets, how, out, top):
+                    break                      # fail closed: the undo log is full
             except Exception as ex:            # noqa: BLE001 — one ticker's failure never stops the pass
                 out["failed"] += 1
                 _log.warning("[settled-intraday] %s: %s", s, type(ex).__name__)
@@ -358,16 +437,6 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
     out["ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
     out["cpu_ms"] = round((time.process_time() - c0) * 1000.0, 1)
     return out
-
-
-def _prune_dry(now: float) -> None:
-    cut = now - DRY_KEEP_S
-    for s in list(_dry15):
-        keep = {t: b for t, b in _dry15[s].items() if t >= cut}
-        if keep:
-            _dry15[s] = keep
-        else:
-            del _dry15[s]
 
 
 def due_boundaries(now: float, done_end: int | None) -> list:
@@ -402,7 +471,6 @@ def step(now: float | None = None) -> list:
     else:
         with _lock:
             _state["done_end"] = max(int(_state["done_end"] or 0), latest) or None
-    _prune_dry(now)
     return lines
 
 
@@ -432,8 +500,8 @@ def start() -> bool:
 
 def status() -> dict:
     with _lock:
-        return {"mode": mode(), "done_end": _state["done_end"], "passes": _state["passes"], "last": _state["last"],
-                "dry_tickers": len(_dry15)}
+        return {"mode": mode(), "done_end": _state["done_end"], "passes": _state["passes"], "last": _state["last"]}
 
 
-__all__ = ["mode", "plan", "run_boundary", "step", "start", "status", "candidates", "spans_for", "due_boundaries"]
+__all__ = ["mode", "plan", "run_boundary", "step", "start", "status", "newest_short", "spans_for",
+           "family", "due_boundaries", "log_path"]

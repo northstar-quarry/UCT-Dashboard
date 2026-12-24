@@ -68,17 +68,25 @@ def everything():
 @pytest.fixture
 def sq(env, monkeypatch):
     s, _v = env
-    for k in (si.ENV, bf.DERIVE_ENV, "BARS_SETTLED_INTRADAY_MAX_PLAN", "BARS_DERIVE_HOOK_LOG_MAX_MB"):
+    for k in (si.ENV, bf.DERIVE_ENV, "BARS_SETTLED_INTRADAY_MAX_PLAN", "BARS_DERIVE_HOOK_LOG_MAX_MB",
+              "BARS_SETTLED_INTRADAY_LOG_MAX_MB", "BARS_SETTLED_INTRADAY_GRACE_S", "BARS_DERIVE_RTH_THIN_VOL"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("BARS_DERIVE_WRITE_RATE", "0")
+    monkeypatch.setenv("BARS_SETTLED_INTRADAY_WRITE_RATE", "0")
     monkeypatch.setitem(bf._derive_read_state, "spike", None)
-    si._dry15.clear()
-    si._state.update(done_end=None, passes=0, last=None, thread=None)
+    reset()
     seed(s, "AZO", five(D0) + five(D1))
     bf._derive_batched_ok(s._conn())
     yield s
-    si._dry15.clear()
-    si._state.update(done_end=None, passes=0, last=None, thread=None)
+    reset()
+
+
+def reset():
+    si._state.update(done_end=None, passes=0, last=None, thread=None, rot=0, dry_seen=set(), dry_day=None)
+
+
+def log():
+    return si.log_path(E15)
 
 
 def run(e, how, syms=("AZO",)):
@@ -98,7 +106,7 @@ def test_off_by_default_nothing_is_started_read_or_written(sq, monkeypatch):
     assert si.step(now=E30 + 200) == []
     assert si.run_boundary(E15, syms=["AZO"])["planned"] == dict.fromkeys(si.TFS, 0)
     monkeypatch.undo()
-    assert everything() == before and not os.path.exists(si.log_path())
+    assert everything() == before and not os.path.exists(log())
     for v in ("0", "", "no", "off", "2"):
         monkeypatch.setenv(si.ENV, v)
         assert si.mode() == "off"
@@ -123,7 +131,7 @@ def test_the_derive_logs_default_path_is_unchanged(sq, tmp_path):
     short = forming()
     want = made_of_5m()["15"][X]
     bf._apply_rederive("AZO", {"15": [(X, row(short), dict(want))]})
-    assert os.path.exists(bf.derive_hook_log_path()) and not os.path.exists(si.log_path())
+    assert os.path.exists(bf.derive_hook_log_path()) and not os.path.exists(log())
     line = json.loads(open(bf.derive_hook_log_path()).read().splitlines()[0])
     assert line[:4] == ["AZO", "15", X, list(row(short))]
 
@@ -135,15 +143,15 @@ def test_dry_plans_the_short_rows_and_writes_nothing(sq):
     before = everything()
     a = run(E15, "dry")
     b = run(E30, "dry")
-    assert everything() == before and not os.path.exists(si.log_path())
+    assert everything() == before and not os.path.exists(log())
     want = made_of_5m()
     assert a["planned"] == {"15": 1, "30": 0, "60": 0} and a["written"] == dict.fromkeys(si.TFS, 0)
-    assert [x["new"] for x in a["top"]] == [list(row(want["15"][X]))]
-    # the dry 15m stands in for the stored one under the 30m / 60m ending at the next boundary
-    assert b["planned"] == {"15": 0, "30": 1, "60": 1}
+    assert [x["new"] for x in a["top"]] == [list(row(want["15"][X]))] and a["again"] == 0
+    # dry wrote nothing: the next boundary finds the short 15m again and builds the 30m / 60m from it as rebuilt
+    assert b["planned"] == {"15": 1, "30": 1, "60": 1} and b["again"] == 1
     got = {x["tf"]: x["new"] for x in b["top"]}
-    assert got == {"30": list(row(want["30"][P30])), "60": list(row(want["60"][P60]))}
-    assert b["skipped"]["15"] == {"absent": 1}, "the 15m tail after the short bar is the read path's"
+    assert got == {"15": list(row(want["15"][X])), "30": list(row(want["30"][P30])), "60": list(row(want["60"][P60]))}
+    assert b["skipped"]["15"]["absent"] == 1 and b["notes"]["from_5m"] == 1, "the tail after it is the read path's"
 
 
 # ---- on --------------------------------------------------------------------------------------------------------------
@@ -160,20 +168,23 @@ def test_on_rebuilds_the_short_15m_and_its_parents_from_the_base_and_undo_puts_t
     assert stored(sq, "AZO", "30")[P30] == row(want["30"][P30])
     assert stored(sq, "AZO", "60")[P60] == row(want["60"][P60])
     assert X + 900 not in stored(sq, "AZO", "15"), "a 15m the store lacks is made of its 5m, never inserted"
-    assert b["from_5m"] == 2
-    lines = [json.loads(x) for x in open(si.log_path())]
+    assert b["notes"]["from_5m"] == 1
+    lines = [json.loads(x) for x in open(log())]
     assert [(x[0], x[1], x[2]) for x in lines] == [("AZO", "15", X), ("AZO", "30", P30), ("AZO", "60", P60)]
     assert not os.path.exists(bf.derive_hook_log_path()), "its own undo log, not the derive rule's"
     assert run(E15, "on")["written"] == dict.fromkeys(si.TFS, 0), "a second pass finds nothing"
-    assert bdb.undo(si.log_path()) == 3
+    assert bdb.undo(log()) == 3
     assert everything() == before
 
 
 def test_a_stored_row_that_is_already_its_base_is_not_a_candidate(sq):
-    assert si.candidates(sq._conn(), ["AZO"], "15", X, E15) == set()
+    assert si.newest_short(sq._conn(), ["AZO"], E15) == {}
     forming()
-    assert si.candidates(sq._conn(), ["AZO", "NOPE"], "15", X, E15) == {"AZO"}
-    assert run(E15 + 900, "on")["candidates"] == 0, "the next boundary's 15m is absent: nothing to rebuild"
+    assert si.newest_short(sq._conn(), ["AZO", "NOPE"], E15) == {"AZO": {X}}, "a 30m / 60m not yet ended is not read"
+    assert si.newest_short(sq._conn(), ["AZO"], E30) == {"AZO": {X, P60}}
+    run(E30, "on")
+    assert si.newest_short(sq._conn(), ["AZO"], E30) == {}
+    assert run(E30 + 900, "on")["candidates"] == 0, "nothing short left"
 
 
 # ---- what is never written -------------------------------------------------------------------------------------------
@@ -198,7 +209,7 @@ def test_a_row_its_base_adds_no_shares_to_is_not_written(sq):
     want = made_of_5m()["15"][X]
     raw("UPDATE ohlcv SET c=? WHERE ticker='AZO' AND tf='15' AND ts=?", want["c"] + 0.05, X)   # the close only
     before = everything()
-    assert si.candidates(sq._conn(), ["AZO"], "15", X, E15) == set()
+    assert si.newest_short(sq._conn(), ["AZO"], E15) == {}
     got = si.plan("AZO", bf._derive_read(sq._conn(), "AZO", si.spans_for(E15)), E15)
     assert got[0]["15"] == [] and got[1]["15"]["same"] + got[1]["15"]["no_growth"] == 1
     raw("UPDATE ohlcv SET h=? WHERE ticker='AZO' AND tf='15' AND ts=?", want["h"] - 0.1, X)  # wider, no new shares
@@ -243,15 +254,40 @@ def test_an_ordinary_new_high_is_written(sq):
     assert stored(sq, "AZO", "15")[X] == row(made_of_5m()["15"][X])
 
 
-def test_an_extended_hours_bucket_keeps_the_derive_rules_own_guard(sq):
-    """A thin extended-hours 15m is never widened by its base (`thin_widen`); its shares still grow."""
+def _eth_thin(sq, v=100):
     t = ts(7, 0)
     for i, k in enumerate((t, t + 300, t + 600)):
-        raw_put("AZO", "5", k, 78.0, 78.1 + i * 0.1, 77.9, 78.0, 100)
-    raw_put("AZO", "15", t, 78.0, 78.1, 77.9, 78.0, 100)                   # captured from its first 5m
+        raw_put("AZO", "5", k, 78.0, 78.1 + i * 0.1, 77.9, 78.0, v)
+    raw_put("AZO", "15", t, 78.0, 78.1, 77.9, 78.0, v)                     # captured from its first 5m
+    return t
+
+
+def test_a_thin_extended_hours_bucket_is_refused_whole_never_a_hybrid(sq):
+    """The derive rule's guard keeps a thin extended-hours 15m's stored high where its base widens it (`thin_widen`):
+    a hybrid of the base's shares and the partial capture's range would contradict its own 5m. Refused whole."""
+    t = _eth_thin(sq)
+    before = everything()
     line = run(t + 900, "on")
-    assert line["skipped"]["15"] == {"thin_widen": 1}
-    assert stored(sq, "AZO", "15")[t] == (78.0, 78.1, 77.9, 78.0, 300)
+    assert line["skipped"]["15"] == {"thin_widen": 1} and line["written"]["15"] == 0
+    assert stored(sq, "AZO", "15")[t] == (78.0, 78.1, 77.9, 78.0, 100) and everything() == before
+
+
+def test_a_thick_extended_hours_bucket_is_written(sq):
+    """The control: past DERIVE_THIN_VOL the guard keeps nothing and the 15m is its 5m."""
+    t = _eth_thin(sq, v=bf.DERIVE_THIN_VOL)
+    assert run(t + 900, "on")["written"]["15"] == 1
+    assert stored(sq, "AZO", "15")[t] == (78.0, 78.3, 77.9, 78.0, 3 * bf.DERIVE_THIN_VOL)
+
+
+def test_the_regular_hours_thin_guard_is_counted_not_applied(sq, monkeypatch):
+    """By choice (module doc): a regular-hours row the derive rule's guard (c) would refuse is written, counted."""
+    forming()
+    monkeypatch.setenv("BARS_DERIVE_RTH_THIN_VOL", str(10 ** 12))
+    line = run(E15, "on")
+    assert line["written"]["15"] == 1 and line["notes"] == {"thin_rth": 1}
+    assert stored(sq, "AZO", "15")[X] == row(made_of_5m()["15"][X])
+    monkeypatch.setenv("BARS_DERIVE_RTH_THIN_VOL", "0")
+    assert run(E15, "dry")["notes"] == {}
 
 
 def test_a_bucket_the_store_lacks_is_never_inserted(sq):
@@ -263,38 +299,91 @@ def test_a_bucket_the_store_lacks_is_never_inserted(sq):
 
 def test_a_15m_the_spike_repair_changed_stays(sq, monkeypatch):
     forming()
-    real = bf._derive_read_many
+    real = bf._derive_read
 
-    def spiked(c, spans):
-        out = real(c, spans)
-        for g in out.values():
-            g["spiked"] = {X}
-        return out
-    monkeypatch.setattr(bf, "_derive_read_many", spiked)
+    def spiked(c, s, spans):
+        return {**real(c, s, spans), "spiked": {X}}
+    monkeypatch.setattr(bf, "_derive_read", spiked)
     assert run(E15, "on")["skipped"]["15"] == {"spike": 1}
 
 
 # ---- the write ------------------------------------------------------------------------------------------------------
 
-def test_a_base_that_moved_after_the_plan_is_not_overwritten(sq, monkeypatch):
-    forming()
-    real = si.plan
+def _move_after_plan(monkeypatch, move, times=1):
+    real, n = si.plan, [0]
 
     def plan_then_move(*a, **k):
         out = real(*a, **k)
-        sq.put_bars("AZO", "5", [{**five(D1)[0], "v": 5555}])            # another writer moves the 5m rev
+        if n[0] < times:
+            n[0] += 1
+            move()
         return out
     monkeypatch.setattr(si, "plan", plan_then_move)
+    return n
+
+
+def _push_next_5m(sq):
+    """A live push of the forming 5m after the boundary (its own series rev moves; not under the planned bucket)."""
+    def push():
+        b = {"t": E15, **dict(zip("ohlcv", stored(sq, "AZO", "5")[E15]))}
+        sq.put_bars("AZO", "5", [{**b, "v": b["v"] + 7}])
+    return push
+
+
+def test_a_live_push_between_the_plan_and_the_write_is_re_planned_and_written(sq, monkeypatch):
+    forming()
+    n = _move_after_plan(monkeypatch, _push_next_5m(sq))
+    line = run(E15, "on")
+    assert n[0] == 1 and line["conflicts"] == 1 and line["lost"] == 0 and line["written"]["15"] == 1
+    assert stored(sq, "AZO", "15")[X] == row(made_of_5m()["15"][X])
+
+
+def test_a_base_that_keeps_moving_is_never_overwritten(sq, monkeypatch):
+    forming()
+    _move_after_plan(monkeypatch, _push_next_5m(sq), times=99)
     before15 = stored(sq, "AZO", "15")[X]
     line = run(E15, "on")
-    assert line["conflicts"] == 1 and line["written"]["15"] == 0 and stored(sq, "AZO", "15")[X] == before15
+    assert line["conflicts"] == bf.DERIVE_CAS_TRIES and line["lost"] == 1 and line["written"]["15"] == 0
+    assert stored(sq, "AZO", "15")[X] == before15
+    monkeypatch.undo()
+    monkeypatch.setenv("BARS_SETTLED_INTRADAY_WRITE_RATE", "0")
+    assert run(E15 + 900, "on")["written"]["15"] == 1, "the next boundary recovers it"
 
 
-def test_a_full_undo_log_writes_nothing(sq, monkeypatch):
+def test_a_30m_written_by_another_writer_after_the_plan_is_compare_and_set_too(sq, monkeypatch):
     forming()
-    monkeypatch.setenv("BARS_DERIVE_HOOK_LOG_MAX_MB", "0")
+    run(E15, "on")
+    other = sorted(stored(sq, "AZO", "30"))[0]
+    o = stored(sq, "AZO", "30")[other]
+    n = _move_after_plan(monkeypatch, lambda: sq.put_bars("AZO", "30", [{"t": other, **dict(zip("ohlcv", o)),
+                                                                         "v": o[4] + 1}]))
+    line = run(E30, "on")
+    assert n[0] == 1 and line["conflicts"] == 1 and line["written"] == {"15": 0, "30": 1, "60": 1}
+    assert stored(sq, "AZO", "30")[P30] == row(made_of_5m()["30"][P30])
+
+
+def test_dry_simulates_the_compare_and_set(sq, monkeypatch):
+    forming()
+    _move_after_plan(monkeypatch, _push_next_5m(sq))
     before = everything()
-    assert run(E15, "on")["log_full"] == 1 and everything() == before
+    line = run(E15, "dry")
+    assert line["would_conflict"] == 1 and line["conflicts"] == 0
+    assert line["planned"]["15"] == 1 and before != everything() and not os.path.exists(log())
+
+
+def test_a_full_undo_log_writes_nothing_and_says_so(sq, monkeypatch, caplog):
+    forming()
+    monkeypatch.setenv("BARS_SETTLED_INTRADAY_LOG_MAX_MB", "0")
+    before = everything()
+    with caplog.at_level("ERROR", logger=si.__name__):
+        assert run(E15, "on")["log_full"] == 1 and everything() == before
+    assert any(r.levelname == "ERROR" and "FULL" in r.getMessage() for r in caplog.records)
+
+
+def test_its_log_cap_is_its_own(sq, monkeypatch):
+    forming()
+    monkeypatch.setenv("BARS_DERIVE_HOOK_LOG_MAX_MB", "0")             # the derive rule's log is full
+    assert run(E15, "on")["written"]["15"] == 1
 
 
 def test_the_plan_cap(sq, monkeypatch):
@@ -304,18 +393,21 @@ def test_the_plan_cap(sq, monkeypatch):
     monkeypatch.setenv("BARS_SETTLED_INTRADAY_MAX_PLAN", "1")
     line = run(E15, "dry", syms=("AZO", "BZO"))
     assert line["candidates"] == 1 and line["capped"] == 1 and line["planned"]["15"] == 1
+    again = run(E15 + 900, "dry", syms=("AZO", "BZO"))
+    assert {line["top"][0]["sym"], again["top"][0]["sym"]} == {"AZO", "BZO"}, "the cap rotates"
 
 
 # ---- when it runs ---------------------------------------------------------------------------------------------------
 
 def test_due_boundaries_wait_for_the_grace_and_stay_in_the_session(sq, monkeypatch):
     assert si.due_boundaries(E15 + 60, None) == [E15 - 900]
-    assert si.due_boundaries(E15 + 120, None) == [E15]
-    assert si.due_boundaries(E15 + 120, E15 - 1800) == [E15 - 900, E15]
+    assert si.due_boundaries(E15 + 149, None) == [E15 - 900], "off the minute edge"
+    assert si.due_boundaries(E15 + 150, None) == [E15]
+    assert si.due_boundaries(E15 + 150, E15 - 1800) == [E15 - 900, E15]
     assert si.due_boundaries(E15 + 7200, E15) == [E15 + 5400, E15 + 6300], "older than LAG_MAX_S: the settle's"
     assert si.due_boundaries(ts(21, 0), None) == [], "after 20:00 ET"
     assert si.due_boundaries(ts(4, 0), None) == [], "the 03:45 bucket is outside the session"
-    assert si.due_boundaries(ts(4, 17), None) == [ts(4, 15)]
+    assert si.due_boundaries(ts(4, 18), None) == [ts(4, 15)]
     monkeypatch.setenv("BARS_SETTLED_INTRADAY_GRACE_S", "600")
     assert si.due_boundaries(E15 + 300, None) == [E15 - 900]
 
@@ -324,22 +416,28 @@ def test_a_boundary_the_stream_has_not_proven_waits(sq, monkeypatch):
     forming()
     monkeypatch.setenv(si.ENV, "1")
     monkeypatch.setattr(si, "_proven", lambda e: None)
-    assert si.step(now=E15 + 130) == [] and si._state["done_end"] is None
+    assert si.step(now=E15 + 160) == [] and si._state["done_end"] is None
     monkeypatch.setattr(si, "_proven", lambda e: ["AZO"])
-    lines = si.step(now=E15 + 130)
+    lines = si.step(now=E15 + 160)
     assert [x["e"] for x in lines] == [E15] and si._state["done_end"] == E15
     assert stored(sq, "AZO", "15")[X] == row(made_of_5m()["15"][X])
-    assert si.step(now=E15 + 150) == [], "once a boundary"
+    assert si.step(now=E15 + 180) == [], "once a boundary"
 
 
-def test_the_proof_is_the_live_stores(sq, monkeypatch):
-    monkeypatch.setattr(bls, "_covered5", {"AZO", "BZO"})
-    monkeypatch.setattr(bls, "proven_through_s", lambda s, tf="5": {"AZO": E15, "BZO": E15 - 300}[s])
-    assert si._proven(E15) == ["AZO"]
-    monkeypatch.setattr(bls, "proven_through_s", lambda s, tf="5": None)
+def test_the_proof_is_the_live_stores_read_once_a_boundary(sq, monkeypatch):
+    monkeypatch.setattr(bls, "_covered5", {"BZO", "AZO"})
+    asked = []
+
+    def proof(at):
+        return lambda s, tf="5": asked.append(s) or at
+    monkeypatch.setattr(bls, "proven_through_s", proof(E15))
+    assert si._proven(E15) == ["AZO", "BZO"] and len(asked) == 1
+    monkeypatch.setattr(bls, "proven_through_s", proof(E15 - 300))
+    assert si._proven(E15) is None
+    monkeypatch.setattr(bls, "proven_through_s", proof(None))
     assert si._proven(E15) is None
     monkeypatch.setattr(bls, "_covered5", set())
-    assert si._proven(E15) == []
+    assert si._proven(E15) is None
 
 
 def test_start_only_on_the_leader_and_only_when_not_off(sq, monkeypatch):
@@ -376,7 +474,80 @@ def test_a_boundary_run_is_not_run_again_when_a_later_one_waits(sq, monkeypatch)
     ran = []
     real = si.run_boundary
     monkeypatch.setattr(si, "run_boundary", lambda e, **k: ran.append(e) or real(e, **k))
-    si.step(now=E30 + 130)
+    si.step(now=E30 + 160)
     assert ran == [E15, E30] and si._state["done_end"] == E15, "E30 waits for its proof"
-    si.step(now=E30 + 150)
+    si.step(now=E30 + 180)
     assert ran == [E15, E30, E30], "E15 is never planned twice"
+
+
+# ---- recovery and the family ----------------------------------------------------------------------------------------
+
+def test_a_missed_boundary_is_recovered_at_the_next(sq):
+    """E15 and E30 never ran (a restart, a conflict, the cap): at 11:45 the newest short 15m and 60m are found."""
+    forming()
+    line = run(E30 + 900, "on")
+    want = made_of_5m()
+    assert line["recovered"] == 1 and line["written"] == {"15": 1, "30": 1, "60": 1}
+    assert stored(sq, "AZO", "15")[X] == row(want["15"][X])
+    assert stored(sq, "AZO", "30")[P30] == row(want["30"][P30])
+    assert stored(sq, "AZO", "60")[P60] == row(want["60"][P60])
+
+
+def test_a_short_earlier_child_is_rebuilt_with_its_parents(sq):
+    """The 15m at 11:00 is short, the newest (11:15) is full, the 30m / 60m were made of both: the parents are short of
+    the 5m, and are built of the 15m as this plan rebuilds it (never of the short child)."""
+    forming()
+    want = made_of_5m()
+    raw_put("AZO", "15", X + 900, *row(want["15"][X + 900]))
+    kids = [{"t": k, "o": r[0], "h": r[1], "l": r[2], "c": r[3], "v": r[4]} for k, r in sorted(stored(sq, "AZO", "15").items())]
+    for tf, p in (("30", P30), ("60", P60)):
+        raw_put("AZO", tf, p, *row([b for b in bf._resample_derived(tf, kids) if b["t"] == p][0]))
+    line = run(E30, "on")
+    assert line["written"] == {"15": 1, "30": 1, "60": 1}
+    assert stored(sq, "AZO", "15")[X] == row(want["15"][X])
+    assert stored(sq, "AZO", "30")[P30] == row(want["30"][P30])
+    assert stored(sq, "AZO", "60")[P60] == row(want["60"][P60])
+
+
+def test_the_revisions_are_read_before_the_rows(sq, monkeypatch):
+    """A push landing between the rows' read and the revisions' read would otherwise be checked as the plan's own."""
+    forming()
+    real, push, n = bf._derive_read, _push_next_5m(sq), [0]
+
+    def read_then_push(c, s, spans):
+        out = real(c, s, spans)
+        if not n[0]:
+            n[0] = 1
+            push()
+        return out
+    monkeypatch.setattr(bf, "_derive_read", read_then_push)
+    line = run(E15, "on")
+    assert line["conflicts"] == 1 and line["written"]["15"] == 1
+
+
+def test_each_read_gives_way_to_a_live_push_first(sq, monkeypatch):
+    from api.services import rth_write_budget as rth
+    forming()
+    seen = []
+    real = bf._derive_read
+    monkeypatch.setattr(rth, "give_way_to_push", lambda what=None, max_s=None: seen.append(("give_way", what)) or 0.0)
+    monkeypatch.setattr(bf, "_derive_read", lambda c, s, spans: seen.append(("read", s)) or real(c, s, spans))
+    run(E15, "on")
+    assert seen[:2] == [("give_way", "settled"), ("read", "AZO")]
+
+
+def test_a_full_undo_log_stops_the_boundary(sq, monkeypatch):
+    seed(sq, "BZO", five(D1))
+    forming("AZO")
+    forming("BZO")
+    monkeypatch.setenv("BARS_SETTLED_INTRADAY_LOG_MAX_MB", "0")
+    line = run(E15, "on", syms=("AZO", "BZO"))
+    assert line["log_full"] == 1 and line["written"] == dict.fromkeys(si.TFS, 0), "nothing more that boundary"
+
+
+def test_yesterdays_short_row_is_left_to_the_settle(sq):
+    """The candidates are of the boundary's own ET day (from 04:00): yesterday's newest short row is not today's."""
+    t = ts(15, 45, D0)
+    forming("AZO", t=t)                       # D0's last 15m short; nothing stored on D1 above the 5m
+    assert t in si.newest_short(sq._conn(), ["AZO"], t + 900)["AZO"], "the control: found on its own day"
+    assert si.newest_short(sq._conn(), ["AZO"], ts(9, 45)) == {}
