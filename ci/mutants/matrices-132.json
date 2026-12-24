@@ -96,8 +96,8 @@
    "id": "MX11",
    "mutant": "a new bool matrix holds na",
    "file": "app/src/components/chart/engine/runtime/matrices.js",
-   "from": "string: NaN, bool: 0 }",
-   "to": "string: NaN }",
+   "from": "string: NaN, bool: 0, color",
+   "to": "string: NaN, color",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
    "expectRed": "B01 bool default"
   },

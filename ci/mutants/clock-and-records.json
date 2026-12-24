@@ -149,8 +149,8 @@
    "id": "CR17",
    "mutant": "a timeframe picked as it runs is read from the next one",
    "file": "app/src/components/chart/engine/runtime/text.js",
-   "from": "      return values[i]\n    } },\n  // (engine 139) the bar's opening",
-   "to": "      return values[i + 1]\n    } },\n  // (engine 139) the bar's opening",
+   "from": "      return values[i]\n    } },\n",
+   "to": "      return values[i + 1]\n    } },\n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"timeframe known only\"",
    "expectRed": "hist-check-57"
   },

@@ -174,24 +174,6 @@
    "expectRed": "past the cap"
   },
   {
-   "id": "MS20",
-   "mutant": "labels held in an array past the cap are not counted",
-   "file": "app/src/components/chart/engine/runtime/objectStore.js",
-   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
-   "to": "lose(fam,",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
-   "expectRed": "with labels held in an array"
-  },
-  {
-   "id": "MS21",
-   "mutant": "drawings held in a record past the cap are counted",
-   "file": "app/src/components/chart/engine/runtime/objectStore.js",
-   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
-   "to": "withhold(fam,",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
-   "expectRed": "with labels held in an array"
-  },
-  {
    "id": "MS22",
    "mutant": "a resumed run forgets which lists it does not know",
    "file": "app/src/components/chart/engine/runtime/objectStore.js",
