@@ -219,6 +219,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     chart: {
       ...(typeof gateCtx.symbol === 'string' && gateCtx.symbol ? { sym: gateCtx.symbol.slice(0, 24) } : {}),
       ...(typeof gateCtx.tf === 'string' && gateCtx.tf ? { tf: gateCtx.tf.slice(0, 24) } : {}),
+      // (2026-12-24) the chart's session view: the door's self-check reads the bars this view draws (`door_chart_view`)
+      ...(gateCtx.session === 'extended' || gateCtx.session === 'regular' ? { session: gateCtx.session } : {}),
     },
   }
   // ⭐ COST TELEMETRY ONLY — the conversation's opaque identity is its authoring

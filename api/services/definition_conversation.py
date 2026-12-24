@@ -6855,7 +6855,8 @@ def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, v
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
     if trace is not None:                          # (2026-12-12) an unfinished check is counted on this lane too (`routes_of`)
         door_self_verify.trace_skip(trace.setdefault("formula", {}), verdict)
-    line = door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict) else None
+    line = (door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict)
+            or door_self_verify.view_unchecked(verdict) else None)   # (2026-12-24) the view's undone check, by name
     creates = any(isinstance(o, Mapping) and o.get("op") == "create" for o in envelope.get("ops") or [])
     return [x for x in (line, door_self_verify.data_start_line(envelope) if creates else None) if x]
 

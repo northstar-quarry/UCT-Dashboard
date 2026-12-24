@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 68,
+    "positional_count": 69,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -33,6 +33,7 @@
       "api/services/deal_status.py",
       "api/services/desk_article_anchors.py",
       "api/services/discord_render/symbols.py",
+      "api/services/door_chart_view.py",
       "api/services/ffseed_basis_reread.py",
       "api/services/ffseed_intraday.py",
       "api/services/ffseed_onemin.py",
@@ -425,6 +426,18 @@
       "evidence": {
         "pattern": "int-subscript",
         "index": 1
+      }
+    },
+    "api/services/door_chart_view.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
       }
     },
     "api/services/ffseed_basis_reread.py": {

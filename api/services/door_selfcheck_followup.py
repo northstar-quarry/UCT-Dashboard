@@ -34,6 +34,7 @@ left behind after `FOLLOWUP_CEILING_S`; any refusal, missing read or mismatch of
 """
 from __future__ import annotations
 
+import contextvars
 import math
 import re
 import threading
@@ -200,7 +201,9 @@ def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
                 kept.append(door_followup_kept.kept_changes(new, old, len(rows)))
                 got.append(changed_parts(new, old, len(rows), source, prior_source))
 
-        worker = threading.Thread(target=compare, name="door-followup-parts", daemon=True)
+        # (2026-12-24) in this context: the bars read again are the member's view's (`door_chart_view`)
+        worker = threading.Thread(target=contextvars.copy_context().run, args=(compare,), name="door-followup-parts",
+                                  daemon=True)
         worker.start()
         worker.join(FOLLOWUP_CEILING_S)
         if kept and kept[0]:                       # rides on the facts whether or not a part was added or altered

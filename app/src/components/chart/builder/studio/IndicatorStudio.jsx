@@ -48,6 +48,7 @@ import { LazyVariants } from '../../proof/variantsDoor'
 import { tryAskOf } from '../../proof/variants'
 import useReportsConfig from '../../supportLoop/useReportsConfig'
 import useIndicatorConversation from './useIndicatorConversation'
+import { sessionOfSettings } from '../authoring/chartSession'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
@@ -343,7 +344,9 @@ function StudioBody({
     () => offerableBuiltIns({ registry: engineRegistry, isOffered: isDefinitionOffered, canWrite: !!onChange }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- serverVersion is the re-read signal
     [serverVersion, onChange])
-  const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
+  // (2026-12-24) the chart's session view rides each turn: the door checks a build on the bars this view draws
+  const session = sessionOfSettings(settings)
+  const conv = useIndicatorConversation({ sym, tf, session, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
   // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)

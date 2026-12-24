@@ -164,6 +164,10 @@ def test_CONTROL_a_shorter_run_that_drops_drawings_says_nothing(monkeypatch):
 @quickjs
 def test_CONTROL_a_run_on_the_longer_history_that_drops_nothing_says_nothing(monkeypatch):
     asked = _store(monkeypatch)
+    # (2026-12-24) 20 alive of 260 never asks for the longer run by the cap's projection; it is made only when the first
+    # run is quick (`LONGER_RUN_MAX_S` scaled to 260 of 1,500 bars: 0.26 s, timed from the check's start). Pinned quick,
+    # as `test_door_verify_reuse` pins it, so a slow runner cannot skip the run this control is about
+    monkeypatch.setattr(dsv, "LONGER_RUN_MAX_S", 1e9)
     v = dsv.verify_js(RECYCLED, "draw a line at each close", CHART)
     assert v.ran and asked and ddd.FACT not in v.facts
     line = dsv.line_for(v) or ""
