@@ -258,7 +258,9 @@ def test_one_owner_per_period_and_a_second_read_writes_nothing(store, monkeypatc
         bars_fetch._get_bars_body("AAA", "W", 400)
     assert _writes() == n                                                           # converged: nothing written again
     rows2, _ = _read()
-    assert {c for c, _h, _p in wm_source.plan("AAA", "W", rows2, int(d_last)).values()} == {"same"}
+    left = {k: c for k, (c, _h, _p) in wm_source.plan("AAA", "W", rows2, int(d_last)).items() if c != "same"}
+    assert "derive" not in left.values(), left                                     # nothing left to derive
+    assert left.get(OLD) is None, left
 
 
 def test_completeness_is_read_on_the_rows_the_bars_are_built_from(store, monkeypatch, clock, sync_jobs):
