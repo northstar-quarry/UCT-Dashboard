@@ -63,7 +63,8 @@ def test_web_bundle_is_the_real_news_code_plus_only_the_auth_stand_in():
     api_files = {d for d in files if d.startswith("api/")}
     assert {d for d in api_files if not d.startswith("api/services/trade_exchange_news/")} == {
         "api/__init__.py", "api/routers/__init__.py", "api/routers/trade_exchange_news.py",
-        "api/middleware/__init__.py", "api/middleware/auth_middleware.py", "api/services/__init__.py"}
+        "api/middleware/__init__.py", "api/middleware/auth_middleware.py", "api/services/__init__.py",
+        "api/sqlite_one_step.py"}                              # the row reader integrity.py uses; sqlite3 and json only
     assert all(files[d] == d for d in api_files if d != "api/middleware/auth_middleware.py")
 
 
