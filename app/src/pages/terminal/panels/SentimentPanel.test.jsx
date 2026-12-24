@@ -14,8 +14,9 @@ import { SWRConfig } from 'swr'
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import SentimentPanel, {
-  ECON_BACKED_URL, ECON_CATALOG, SENTIMENT_URL, changeSince, fearGreedBand, sentimentRows, seriesPoints, SENTIMENT_SERIES, withBackup,
+  ECON_BACKED_URL, ECON_CATALOG, SENTIMENT_URL, changeSince, fearGreedBand, sentimentRows, seriesPoints, SENTIMENT_SERIES,
 } from './SentimentPanel'
+import { withBackup } from './economyModel'
 import { readEconomicSeries } from '../../../components/chart/engine/economicSeries'
 import { BY_CODE, variantFor } from '../functions'
 import { PANEL_IMPORTERS } from '../panels'

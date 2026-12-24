@@ -19,7 +19,7 @@ import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presenta
 import { readEconomicSeries } from '../../../components/chart/engine/economicSeries'
 import { observationReadout, shortDate } from '../../../components/chart/economic/econUi'
 import { canRetry, failureText, useMarketRead } from './marketRead'
-import { STANDIN_NOTE } from './economyModel'
+import { STANDIN_NOTE, withBackup } from './economyModel'
 import styles from './marketPanels.module.css'
 
 export const SENTIMENT_URL = '/api/breadth-monitor?days=90'
@@ -195,15 +195,6 @@ function SentimentTable({ read }) {
 function yearAgo() {
   const d = new Date(Date.now() - 366 * DAY_MS)
   return d.toISOString().slice(0, 10)
-}
-
-/** Pure: `{ points, notice }`: a series' own points, then the copy's for the periods after them. */
-export function withBackup(points, row) {
-  const own = Array.isArray(points) ? points : []
-  const lastOwn = own.length ? String(own[own.length - 1].ps || '') : ''
-  const more = readEconomicSeries({ points: row?.standin?.points }).points
-    .filter((p) => Number.isFinite(p.v) && p.ps && p.ps > lastOwn)
-  return more.length ? { points: [...own, ...more], notice: row.standin.notice || '' } : { points: own, notice: null }
 }
 
 function EconRow({ sym, meta, start, backup }) {
