@@ -10,6 +10,14 @@ const fetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 // caller must refresh EVERY watchlist-alerts cache — otherwise the Alerts widget won't
 // show a chart-menu-created alert until a manual refresh. Revalidate by key prefix.
 export const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
+// Lane R1 (2026-12-22): the full list WITH the % move alerts (their target_price is a percent), for the readers that
+// know that: the Alerts widget, /alerts and the chart's alert card (lib/alertKinds.js). A new row lands in it at once
+// too; a move row never lands in the plain list (older readers take every row there as a price).
+export const ALL_ALERTS_KEY = '/api/watchlist-alerts?active_only=false&include_moves=true'
+const prepend = (alert) => (cur) => (Array.isArray(cur) ? [alert, ...cur] : cur)
+/** Drop one row from both full lists at once (a delete), then re-read. */
+export const dropFromLists = (id) => [ALERTS_WIDGET_KEY, ALL_ALERTS_KEY].forEach((k) =>
+  globalMutate(k, (cur) => (Array.isArray(cur) ? cur.filter((a) => a.id !== id) : cur), { revalidate: true }))
 export const revalidateAllAlerts = () =>
   globalMutate(k => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
 
@@ -41,7 +49,10 @@ export async function createPriceAlert(body) {
   // An unreadable body on a success skips only the instant row: the revalidation reads the truth (TERM-033).
   const read = await readSuccessBody(res)
   const alert = read.ok && read.body?.id ? read.body : null
-  if (alert) globalMutate(ALERTS_WIDGET_KEY, (cur) => (Array.isArray(cur) ? [alert, ...cur] : cur), { revalidate: true })
+  if (alert) {
+    if (alert.alert_type !== 'pct_move') globalMutate(ALERTS_WIDGET_KEY, prepend(alert), { revalidate: true })
+    globalMutate(ALL_ALERTS_KEY, prepend(alert), { revalidate: true })
+  }
   revalidateAllAlerts()
   notePositiveMoment('alert_created') // the phone app may ask for a store rating a moment later (lib/reviewPrompt.js)
   return { ok: true, alert }
@@ -64,8 +75,7 @@ export default function useWatchlistAlerts() {
   async function deleteAlert(alertId) {
     try {
       await fetch(`/api/watchlist-alerts/${alertId}`, { method: 'DELETE' })
-      globalMutate(ALERTS_WIDGET_KEY,
-        cur => (Array.isArray(cur) ? cur.filter(a => a.id !== alertId) : cur), { revalidate: true })
+      dropFromLists(alertId)
       revalidateAllAlerts()
     } catch { /* non-fatal */ }
   }

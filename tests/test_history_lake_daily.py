@@ -269,6 +269,11 @@ class FakeState:
     def get_ref(self, name):
         return self.refs[name]
 
+    def put_digests(self, folder, days, log=None):
+        """The day digests sent (day_digest.py); kept apart from `log`, which the rails read as the write order."""
+        self.digests_sent = list(days)
+        return len(days)
+
     packs = ()
 
     def pack_keys(self):
@@ -333,6 +338,13 @@ def test_under_the_lease_the_pc_shares_its_references_and_records_the_ledger_aft
     pub = next(c for c in calls if any(x.endswith("publish.py") for x in c))
     assert pub[pub.index("--lease-holder") + 1] == "pc:test", "publish.py renews before packs and indexes"
     assert (root / "ref" / "splits.json").read_bytes() == st.refs["splits.json"], "publishes the R2 copy"
+    # (review of #6233, F5) the identity inputs the cloud writer applies: shared, and the ones this publish reads
+    assert "put_ref:identity.json" in st.log and pub[pub.index("--liquid-ref") + 1] == str(root / "ref" / "identity.json")
+    assert (root / "ref" / "identity.json").read_bytes() == st.refs["identity.json"]
+    # the arbiter's day digests (day_digest.py): built with the days, sent after the ledger for the days folded
+    build = next(c for c in calls if any(x.endswith("build.py") for x in c))
+    assert "--digests" in build
+    assert st.digests_sent == build[build.index("--days") + 1].split(",")
     assert st.docs["ledger.json"] == json.loads((root / "packs-7" / "ledger.json").read_text())
 
 

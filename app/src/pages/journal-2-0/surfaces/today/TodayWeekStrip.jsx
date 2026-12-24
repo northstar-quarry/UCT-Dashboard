@@ -17,12 +17,14 @@
  * compact 7-cell row via CSS `@media (max-width:640px)` (never a JS breakpoint).
  * No emoji — the header glyph is a `UIcon`.
  */
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Calendar from '../../hooks/useJ2Calendar'
-import { todayET, dowLabels, fmtSignedDollar } from '../../lib/calendar'
+import { todayET, dowLabels, fmtSignedDollar, isWeekend } from '../../lib/calendar'
+import { BoardPartContext } from '../../lib/tabHotkey'
 import UIcon from '../../../../components/ui/UIcon'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './TodayWeekStrip.module.css'
 
 /** ISO 8601 week (Thursday-based) → `{ year, week }` for a YYYY-MM-DD date. */
@@ -65,6 +67,7 @@ function isoWeekToDates(year, week) {
 
 export default function TodayWeekStrip() {
   const navigate = useNavigate()
+  const privacy = usePrivacyOn()   // privacy mode: the label never says the dollars either
   const { accountId, account } = useJ2SelectedAccount()
 
   const today = todayET()
@@ -90,6 +93,10 @@ export default function TodayWeekStrip() {
     return m
   }, [days])
   const dows = dowLabels()
+  // On a board the week is its trading days; a weekend day has a place only when something happened on it.
+  const onBoard = useContext(BoardPartContext)
+  const quiet = (date) => onBoard && isWeekend(date) && !(summaryByDate[date]?.tradeCount > 0)
+  const shown = weekDates.filter((date) => !quiet(date))
 
   return (
     <section className={styles.strip} aria-label="This week">
@@ -98,8 +105,9 @@ export default function TodayWeekStrip() {
         <h3 className={styles.title}>This week</h3>
       </div>
 
-      <div className={styles.row}>
-        {weekDates.map((date, i) => {
+      <div className={styles.row} style={onBoard ? { gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` } : undefined}>
+        {shown.map((date) => {
+          const i = weekDates.indexOf(date)
           const s = summaryByDate[date]
           const hasDelta = Number.isFinite(s?.pnlDollar)
           const showPnl = s?.tradeCount > 0 || (dataBasis === 'account' && hasDelta)
@@ -113,13 +121,13 @@ export default function TodayWeekStrip() {
               data-testid="week-cell"
               className={`${styles.cell} ${isToday ? styles.cellToday : ''}`}
               onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
-              aria-label={`${dows[i]} ${dayNum}${showPnl ? `, ${fmtSignedDollar(s.pnlDollar)}` : ', no trades'}`}
+              aria-label={`${dows[i]} ${dayNum}${showPnl ? (privacy ? ', P&L hidden' : `, ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(s.pnlDollar)}`) : ', no trades'}`}
             >
-              <span className={styles.dow}>{dows[i]}</span>
+              <span className={styles.dow}>{dows[i].charAt(0) + dows[i].slice(1).toLowerCase()}</span>
               <span className={styles.dayNum}>{dayNum}</span>
               {showPnl ? (
                 <>
-                  <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`}>
+                  <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`} data-private>
                     {fmtSignedDollar(s.pnlDollar)}
                   </span>
                   <span className={styles.count}>
@@ -129,7 +137,7 @@ export default function TodayWeekStrip() {
                   </span>
                 </>
               ) : (
-                <span className={styles.empty}>·</span>
+                <span className={styles.empty}>{!onBoard ? '·' : date < today ? 'No trades' : isToday ? 'No trades yet' : ''}</span>
               )}
             </button>
           )

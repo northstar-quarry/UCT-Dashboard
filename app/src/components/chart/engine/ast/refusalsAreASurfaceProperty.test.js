@@ -184,10 +184,13 @@ describe('R14 — a refusal set is a property of the surface', () => {
     // (`pine:request@10`) and stops at its next wall, the `v1 := …` recurrence on
     // line 18. The host side still refuses line 10 for its own reason.
     const h20 = lanes('high_engagement__20-ehlers-fisher-transform-cheatcountry.pine').c
-    expect(h20.unexplained.map((r) => `${r.guard}@${r.line}`))
-      .toEqual(['pine:state@18', 'pine:state@18', 'pine:state@18', 'pine:state@18'])
-    expect(h20.hostOnly.every((r) => r.line === 10),
-      'the host-only side of this script moved off line 10').toBe(true)
+    // Engine 135: `inp[barstate.isrealtime ? 1 : 0]` is read (`hist-check-50`, x5 to x7), so the pane passes line 10 as well and
+    // both surfaces stop at the one wall on line 18: nothing differs.
+    const both = lanes('high_engagement__20-ehlers-fisher-transform-cheatcountry.pine')
+    for (const s of [both.L, both.S]) {
+      expect(s.refusals.map((r) => `${r.guard}@${r.line}`)).toEqual(['pine:state@18', 'pine:state@18', 'pine:state@18', 'pine:state@18'])
+    }
+    expect([...h20.unexplained, ...h20.hostOnly]).toEqual([])
   })
 
   it('⛔ the superseded 13-set equality assertion is GONE from the a7.2 rail', () => {

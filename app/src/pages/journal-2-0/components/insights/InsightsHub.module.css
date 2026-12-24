@@ -49,6 +49,11 @@
   color: var(--ut-gold);
 }
 
+/* In a Journal board widget the tab in hand is bright text over the gold line, as the boards' own tabs are. */
+:global([data-jboard-part]) .tabActive { color: #f8f7f3; }
+/* The strip scrolls sideways, so it clips what hangs under it: half of the gold line was cut off. */
+:global([data-jboard-part]) .tab { margin-bottom: 0; }
+
 .body {
   min-height: 140px;
 }

@@ -704,10 +704,9 @@ def seth(monkeypatch, tmp_path):
 def test_a_ready_seth_stock_is_put_together_once_on_its_build_thread_and_sent_as_its_bytes(seth, monkeypatch):
     S = seth
     from api.routers import setup_history as route
-    from tests.test_setup_history import _reader
+    from tests.test_setup_history import _reader, hold_study
     monkeypatch.setattr(S, "_read_bars", _reader())
-    S.get_study()
-    S._STUDY.drain(30)
+    hold_study(monkeypatch)
     assert S.get_stock("QZSA")["status"] == "computing"
     S._STOCK.drain(10)
     lines = []

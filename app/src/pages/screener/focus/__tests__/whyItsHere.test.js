@@ -171,3 +171,11 @@ test('7: the operator word reads lowercase mid-sentence, with the plain column n
   const { items } = whyItsHere({ filters: { adr_pct: { op: 'gte', min: 4 } }, metaFilters: m, row: { ticker: 'MU', adr_pct: 5.2 } })
   expect(items[0].label).toBe('Avg daily range over 4%')
 })
+
+// A list of patterns is stored as codes (",hammer,"): the strip says the registry's words, for the rule and the stock.
+test('a list filter over stored codes is said in words', () => {
+  const candle = { key: 'candle_type', label: 'Candle Type', type: 'enum', presets: [
+    { label: 'Hammer', op: 'contains', value: ',hammer,' }, { label: 'Morning Star', op: 'contains', value: ',morning-star,' }] }
+  const [item] = whyItsHere({ filters: { candle_type: { op: 'in', values: [',hammer,', ',morning-star,'] } }, metaFilters: [candle], row: { candle_type: ',hammer,new-one,' } }).items
+  expect([item.label, item.value]).toEqual(['Candle type Hammer, Morning Star', 'Hammer, new-one'])
+})

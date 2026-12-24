@@ -1,0 +1,35 @@
+//@version=6
+indicator("Hist Check 120")
+// the last digits of what is worked out over a list
+a = array.new<float>()
+b = array.new<float>()
+if bar_index >= 19
+    for i = 0 to 19
+        a.push(close[i])
+        b.push(volume[i])
+ok = a.size() == 20
+r = array.new<float>()
+if bar_index >= 19
+    for i = 19 to 0
+        r.push(close[i])
+plot(ok ? a.avg() : na, "a1")
+plot(ok ? a.sum() : na, "a2")
+plot(ok ? a.stdev() : na, "a3")
+plot(ok ? a.variance() : na, "a4")
+plot(ok ? a.stdev(false) : na, "a5")
+plot(ok ? a.variance(false) : na, "a6")
+plot(ok ? a.covariance(b) : na, "a7")
+plot(ok ? a.covariance(b, false) : na, "a8")
+plot(ok ? a.standardize().get(0) : na, "a9")
+plot(ok ? b.stdev() : na, "b1")
+plot(ok ? b.variance() : na, "b2")
+plot(ok ? r.stdev() : na, "b3")
+plot(ok ? r.variance() : na, "b4")
+plot(ok ? r.covariance(b) : na, "b5")
+plot(ok ? r.sum() : na, "b6")
+plot(ok ? b.sum() : na, "b7")
+plot(ok ? a.percentile_linear_interpolation(37) : na, "b8")
+plot(ok ? a.percentrank(5) : na, "b9")
+plot(ok ? a.median() : na, "c1")
+plot(ok ? b.standardize().get(7) : na, "c2")
+plot(ok ? b.avg() : na, "c3")

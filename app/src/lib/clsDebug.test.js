@@ -1,5 +1,7 @@
 // Tier 2 fix round 1 (review Important 4): the debug-only layout-shift logger is OFF unless the device opts in.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { CLS_DEBUG_KEY, installLayoutShiftDebug } from './clsDebug'
 
 function fakeWin(stored) {
@@ -43,3 +45,17 @@ describe('installLayoutShiftDebug', () => {
     expect(win.console.info).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('main.jsx loads the logger only when it is switched on', () => {
+  // It left the entry chunk (2026-12-23: the Notebook first-open byte budget). main.jsx reads the switch itself, so
+  // the key is written twice; this holds the copy to the module's CLS_DEBUG_KEY and the import to a dynamic one.
+  const main = readFileSync(join(process.cwd(), 'src', 'main.jsx'), 'utf8')
+  it('reads the same key', () => {
+    expect(main).toContain(`localStorage.getItem('${CLS_DEBUG_KEY}') === '1'`)
+  })
+  it('never imports it statically', () => {
+    expect(main).not.toMatch(/^import[^\n]*clsDebug/m)
+    expect(main).toContain("import('./lib/clsDebug')")
+  })
+})
+

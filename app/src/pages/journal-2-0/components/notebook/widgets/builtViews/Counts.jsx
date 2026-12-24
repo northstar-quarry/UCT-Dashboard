@@ -1,4 +1,4 @@
-import { measuresOf, countText, ADD_STOPS_HREF } from './builtModel'
+import { measuresOf, countText, ADD_STOPS_HREF, SMALL_SAMPLE } from './builtModel'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
@@ -12,6 +12,26 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 export function HintLink({ hint }) {
   if (!hint) return null
   return <a className={`${s.link} ${styles.hint}`} href={ADD_STOPS_HREF}>{hint}</a>
+}
+
+/** "Small sample" beside a figure: the words, or on a board only a screen reader's (there the figure itself is faded,
+ *  `styles.faint`, and what that means is said once under the view: `SmallKey`, in the widget's foot line). */
+export function Small({ board = false }) {
+  return board
+    ? <span className={styles.altCaption}>{`, ${SMALL_SAMPLE}`}</span>
+    : <span className={styles.badge}>{SMALL_SAMPLE}</span>
+}
+export function SmallKey() {
+  return <p className={`${styles.caption} ${styles.smallKey}`} data-testid="small-key">Faded: small sample</p>
+}
+
+/** The classes of a board's figure that rests on a small sample: washed out, its sign's colour still told. */
+export const faintOf = (c, sign) => (!c?.small ? '' : `${styles.faint} ${sign > 0 ? styles.valueUp : sign < 0 ? styles.valueDown : ''}`.trim())
+
+/** A figure's count as a board says it: "63 trades", "58 of 63 trades, 5 have no stop". */
+export function boardCount(params, i, measure) {
+  const { text, hint } = countText(params?.value, i, measure, params?.coverage)
+  return { text: text.replace(/^from /, '').replace('decisive ', '').replace(/ \((.*)\)$/, ', $1'), hint }
 }
 
 /** The count line under one total figure (Number, Compare, Progress). */

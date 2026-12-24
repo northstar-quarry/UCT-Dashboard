@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { setupLine } from '../setupLine'
 import { earningsText } from '../dates'
-import { paneFacts } from '../ChartPane'
+import { paneFacts } from '../paneFacts'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 
@@ -12,10 +12,12 @@ const BUSY_TITLE = 'Waiting for the new screen to load'
 
 const MAX_RULES = 4
 
-export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl }) {
+export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl, framed = true }) {
   const [tab, setTab] = useState('why')
   const showNews = news && tab === 'news'
-  const head = (
+  // `framed: false` (the Screener workspace): the widget's own frame draws the edge and the name.
+  const box = framed ? `${s.widget} ${s.details}` : `${s.plain} ${s.details}`
+  const head = framed && (
     <div className={s.dTabs} role="tablist" aria-label="Stock details">
       <button type="button" role="tab" aria-selected={!showNews} className={!showNews ? s.dTabOn : s.dTab} onClick={() => setTab('why')}>Why it&apos;s here</button>
       {news && <button type="button" role="tab" aria-selected={showNews} className={showNews ? s.dTabOn : s.dTab} onClick={() => setTab('news')}>News</button>}
@@ -23,13 +25,13 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
   )
   // The news host stays mounted (hidden) so the portalled widget keeps its state between tabs.
   const newsHost = news ? <div ref={setNewsEl} className={showNews ? s.dNews : s.hidden} /> : null
-  if (!row) return <section className={`${s.widget} ${s.details}`}>{head}<p className={s.dEmpty}>Pick a stock from the list</p>{newsHost}</section>
+  if (!row) return <section className={box}>{head}<p className={s.dEmpty}>Pick a stock from the list</p>{newsHost}</section>
   const st = setupLine(row, structures)
   const factText = paneFacts(row)
   const earn = earningsText(row.next_earnings_date, now)
   const industry = row.industry || row.sector
   return (
-    <section className={`${s.widget} ${s.details}`} aria-label={`${row.ticker} details`} data-testid="board-details">
+    <section className={box} aria-label={`${row.ticker} details`} data-testid="board-details">
       {head}
       {newsHost}
       {!showNews && (

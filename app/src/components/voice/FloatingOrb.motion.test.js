@@ -40,3 +40,14 @@ test('only the active voice states may pulse endlessly', () => {
   expect(endless.length).toBeGreaterThan(0) // the scan can see an endless animation at all
   for (const sel of endless) expect(ACTIVE_STATES).toContain(sel)
 })
+
+// The cluster rests 18 px off the screen edge, so sliding by its own width less 14 px left 32 px showing: 20 px of it over
+// the last column of a Journal board's corner card. Its own corner slides the whole way with a mouse; a member who asked
+// for less motion keeps the still, faded orb, so the longer slide must never reach them.
+test('at its own corner, with a mouse, the tucked orb clears the page to a 14 px sliver, and never moves under reduced motion', () => {
+  const flat = clean.replace(/\s+/g, ' ')
+  const right = Number(flat.match(/\.orbCluster \{ position: fixed; right: (\d+)px/)[1])
+  const m = flat.match(/@media \(min-width: 1025px\) and \(prefers-reduced-motion: no-preference\) \{ \.orbCluster\.tuckedRight\.tuckDock \{ transform: translateX\(calc\(100% \+ (\d+)px\)\)/)
+  expect(m, 'the rule is there, behind both conditions').not.toBeNull()
+  expect(right - Number(m[1]), 'what stays on screen').toBe(14)
+})

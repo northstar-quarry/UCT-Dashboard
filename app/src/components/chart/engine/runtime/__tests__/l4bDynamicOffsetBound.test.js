@@ -44,10 +44,6 @@ const runOn = (program, bars = N) => execute(program, {
   confirmed: true, barTimes: BARS.slice(0, bars).map((b) => b.t),
 })
 const run = (src, objectsInRun = false) => runOn(programOf(src, objectsInRun)).outputs.map((o) => Array.from(o))
-const guardOf = (src, objectsInRun = false) => {
-  const b = build(src, objectsInRun)
-  return b.ok ? null : b.refusal.guard
-}
 const close = (a, b) => (Number.isNaN(a) ? Number.isNaN(b) : Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)))
 const expectSeries = (got, want) => {
   expect(got).toHaveLength(want.length)
@@ -74,14 +70,16 @@ describe('(a) a bound proved before bar 0 sizes the ring', () => {
   })
 
   it.each([
-    ['the arms swapped (`bar_index < 5 ? 5 : bar_index` has no top)', 'plot(x[bar_index < 5 ? 5 : bar_index])'],
-    ['the test reversed (`bar_index > 5 ? bar_index : 5` has no top)', 'plot(x[bar_index > 5 ? bar_index : 5])'],
-    ['a test that is not about bar_index proves nothing', 'plot(x[close < 5 ? bar_index : 5])'],
-    ['math.max(bar_index, 5) has no top', 'plot(x[math.max(bar_index, 5)])'],
-    ['bar_index itself has no top', 'plot(x[bar_index])'],
-  ])('CONTROL, no declaration: %s — refused by name', (_, line) => {
+    ['the arms swapped (`bar_index < 5 ? 5 : bar_index` has no top)', 'plot(x[bar_index < 5 ? 5 : bar_index])', (b) => (b < 5 ? 5 : b)],
+    ['the test reversed (`bar_index > 5 ? bar_index : 5` has no top)', 'plot(x[bar_index > 5 ? bar_index : 5])', (b) => (b > 5 ? b : 5)],
+    ['a test that is not about bar_index proves nothing', 'plot(x[close < 5 ? bar_index : 5])', (b) => (C[b] < 5 ? b : 5)],
+    ['math.max(bar_index, 5) has no top', 'plot(x[math.max(bar_index, 5)])', (b) => Math.max(b, 5)],
+    ['bar_index itself has no top', 'plot(x[bar_index])', (b) => b],
+  ])('no declaration: %s — read from Pine\'s 5,000 bars (engine 135; refused before)', (_, line, back) => {
     for (const objectsInRun of [false, true]) {
-      expect(guardOf(v5('', ...SLOT_X, line), objectsInRun)).toBe('runtime:history-dynamic-offset')
+      const program = programOf(v5('', ...SLOT_X, line), objectsInRun)
+      expect(program.history.some((h) => h.depth === 5000)).toBe(true)
+      expectSeries(run(v5('', ...SLOT_X, line), objectsInRun)[0], Array.from({ length: N }, (_b, b) => (b >= back(b) ? X(b - back(b)) : NaN)))
     }
   })
 
@@ -91,7 +89,10 @@ describe('(a) a bound proved before bar 0 sizes the ring', () => {
     const naK = ['d = ta.barssince(close > open * 2)', 's = 0.0', 'for j = d to d',
       '    s := x[bar_index > math.min(j, 10) ? 3 : bar_index]', 'plot(s)']
     for (const objectsInRun of [false, true]) {
-      expect(guardOf(v5('', ...SLOT_X, ...naK), objectsInRun)).toBe('runtime:history-dynamic-offset')
+      // (a ring sized to a wrong bound would stop here on bar 11)
+      const p = programOf(v5('', ...SLOT_X, ...naK), objectsInRun)
+      expect(p.history.some((h) => h.depth === 5000)).toBe(true)
+      expect(() => runOn(p)).not.toThrow()
     }
     // CONTROL: the same shape over a `k` that is never `na` builds, and reads right
     const [y] = run(v5('', ...SLOT_X, 'plot(x[bar_index > math.min(7, 10) ? 3 : bar_index])'))
@@ -139,17 +140,17 @@ describe('(b) no proved top: a DECLARED buffer sizes the ring, and a read past i
     const src = v5('', loop[0], loop[1], 'max_bars_back(x, 5000)', ...loop.slice(2))
     for (const objectsInRun of [false, true]) expectSeries(run(src, objectsInRun)[0], want)
   })
-  it('CONTROL: no declaration — refused by name, both builds', () => {
-    for (const objectsInRun of [false, true]) expect(guardOf(v5('', ...loop), objectsInRun)).toBe('runtime:history-dynamic-offset')
+  it('no declaration: the same hand sum, both builds (engine 135; refused before)', () => {
+    for (const objectsInRun of [false, true]) expectSeries(run(v5('', ...loop), objectsInRun)[0], want)
   })
-  it('CONTROL: `max_bars_back(x, 5000)` for ANOTHER series declares nothing for x', () => {
+  it('`max_bars_back(y, 5000)` for ANOTHER series changes nothing for x', () => {
     const src = v5('', loop[0], loop[1], 'var float y = 0.0', 'y := open', 'max_bars_back(y, 5000)', ...loop.slice(2))
-    expect(guardOf(src)).toBe('runtime:history-dynamic-offset')
+    expectSeries(run(src)[0], want)
   })
-  it('CONTROL: a bottom that is not proved stays refused even under a declaration', () => {
+  it('CONTROL: a look-back that is negative on some bar stops the run, a declaration or not', () => {
     const src = v5(', max_bars_back = 50', 'var float x = 0.0', 'x := close', 'd = ta.barssince(close > open)',
       's = 0.0', 'for i = d to d + 3', '    s := s + nz(x[i - 1])', 'plot(s)')
-    for (const objectsInRun of [false, true]) expect(guardOf(src, objectsInRun)).toBe('runtime:history-dynamic-offset')
+    for (const objectsInRun of [false, true]) expect(() => run(src, objectsInRun)).toThrow(/a history offset is negative on this bar/)
   })
   it('a read past the declared buffer is the REAL history, never a stop and never `na` (WS-C Q1 M2 / Q-MBB, captured 2026-11-18)', () => {
     // `ta.barssince(bar_index == 0)` is the bar index, so bar 21 reads x[21], past the declared 20: TradingView answers it
@@ -245,8 +246,8 @@ describe('RS Rating\'s rating math builds on the runtime lane and equals the han
     expectSeries(score, hand.score)
     expectSeries(rating, hand.rating)
   })
-  it('CONTROL: without `max_bars_back`, the seed loop is refused by name', () => {
+  it('without `max_bars_back` it is the same rating (engine 135; refused before)', () => {
     const undeclared = RS.replace(', overlay = true, max_bars_back = 253', ', overlay = true')
-    for (const objectsInRun of [false, true]) expect(guardOf(undeclared, objectsInRun)).toBe('runtime:history-dynamic-offset')
+    for (const objectsInRun of [false, true]) expectSeries(run(undeclared, objectsInRun)[0], hand.rating)
   })
 })

@@ -28,6 +28,7 @@ vi.mock('../../../components/TickerPopup', () => ({
 }))
 
 import PositionsTable, { POSITIONS_COLUMNS } from './PositionsTable'
+import { BoardChartContext, createPickStore } from '../lib/boardChart'
 
 // §14.7 YSS verification — this test anchors the visible UI against the
 // same numbers the calculations module tests assert against. If PositionsTable
@@ -69,7 +70,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
     expect(screen.getByText('No open positions.')).toBeInTheDocument()
   })
 
-  it('renders the symbol and LONG badge', () => {
+  it('renders the symbol and the side badge', () => {
     render(
       <PositionsTable
         positions={[YSS]}
@@ -79,7 +80,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
       />,
     )
     expect(screen.getByText('YSS')).toBeInTheDocument()
-    expect(screen.getByText('LONG')).toBeInTheDocument()
+    expect(screen.getByText('Long')).toBeInTheDocument()
   })
 
   it('renders Risk $417.50 from the YSS reference', () => {
@@ -475,5 +476,21 @@ describe('PositionsTable — keyboard accessibility (Seam)', () => {
     // same way handleRowClick already guards a bubbled click.
     fireEvent.keyDown(editBtn, { key: 'Enter', bubbles: true })
     expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
+  })
+})
+
+describe('PositionsTable beside a chart that follows (a Journal board)', () => {
+  it('a row goes to the chart, with its entry and stop, instead of opening a chart over the page', () => {
+    const store = createPickStore()
+    render(<BoardChartContext.Provider value={{ store, follows: true }}><PositionsTable positions={[YSS]} prices={PRICES} accountSize={ACCOUNT} visibleColumns={POSITIONS_COLUMNS} /></BoardChartContext.Provider>)
+    const row = document.querySelector('[data-hub-pos="yss-1"]')
+    fireEvent.click(row)
+    expect(store.get()).toMatchObject({ sym: 'YSS', id: 'yss-1', day: '2026-04-09' })
+    expect(store.get().lines.map(l => l.price)).toEqual([29.57, 27.9])
+    expect(row.hasAttribute('data-on-chart')).toBe(true)
+    expect(screen.queryByTestId('chart-modal-YSS')).toBeNull()
+    // the row's own chart button still opens the big one
+    fireEvent.click(screen.getByTestId('ticker-popup-YSS'))
+    expect(screen.getByTestId('chart-modal-YSS')).toBeTruthy()
   })
 })

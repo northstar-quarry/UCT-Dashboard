@@ -6,6 +6,7 @@ import { readSuccessBody } from '../lib/responseBody'
 import {
   FLAGGED_STORAGE_KEY as STORAGE_KEY, FLAGGED_SYNC_EVENT as SYNC_EVENT, readFlagged as read, writeFlagged as write,
   takeFlagOps, ackFlagOps, applyServerFlagged, adoptLegacyCache, hasPendingFlagOps,
+  reorderFlaggedCache, holdFlaggedOrder,
 } from './flaggedStore'
 
 const DEBOUNCE_MS = 300
@@ -47,7 +48,8 @@ function flushFlagOps() {
         ackFlagOps(sent)
         if (add.length || remove.length) reloadNativeWidgets() // Flagged is the phone widget's list
         if (add.length) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
-        applyServerFlagged(res.body.items.map((i) => i?.sym).filter(Boolean), userId)
+        applyServerFlagged(res.body.items.map((i) => i?.sym).filter(Boolean), userId,
+          { serverOrder: hasOwnOrder(res.body.items) })
         _hydratedFor = userId
         if (_flushAgain || hasPendingFlagOps()) { _flushAgain = false; scheduleFlush() }
       } else {
@@ -59,6 +61,36 @@ function flushFlagOps() {
       return res
     })
   return _flushInflight
+}
+
+/** The account's Flagged list has an order the member made (Lane R1 #5: `reorder_flagged` writes 1-based positions). */
+const hasOwnOrder = (items) => Array.isArray(items) && items.some((i) => Number(i?.sort_order) > 0)
+
+/**
+ * Lane R1 #5: put Flagged in the member's own order ("Edit order"): every star on this page follows at once, the
+ * server is told (`PUT /api/watchlists/flagged/reorder`, an order only, never a set), and every other device takes it
+ * on its next sync. Resolves true when the server took it; on a refusal this page goes back to the order it had.
+ */
+export async function reorderFlagged(syms) {
+  const before = read()
+  if (!reorderFlaggedCache(syms)) return false
+  const release = holdFlaggedOrder()
+  try {
+    const r = await fetch('/api/watchlists/flagged/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbols: syms }),
+    })
+    if (!r || !r.ok) throw new Error(`reorder ${r?.status}`)
+    reloadNativeWidgets()   // Flagged is the phone widget's list
+    return true
+  } catch {
+    const now = read()
+    reorderFlaggedCache(before.filter((s) => now.includes(s)).concat(now.filter((s) => !before.includes(s))))
+    return false
+  } finally {
+    release()
+  }
 }
 
 function scheduleFlush(ms = DEBOUNCE_MS) {
@@ -107,6 +139,10 @@ export function useFlagged() {
     const onStorage = (e) => { if (!e.key || e.key === STORAGE_KEY) sync() }
     window.addEventListener(SYNC_EVENT, sync)
     window.addEventListener('storage', onStorage)
+    // A write between this component's first render (`useState(read)`) and this effect fired its event before anyone
+    // here listened: re-read once now, so a consumer that mounts as a flag lands (the Screener's Flagged button,
+    // mounted in the list head by the first Shift+F) never keeps the stale copy. Same array kept when nothing moved.
+    setFlagged((prev) => { const now = read(); return now.join() === prev.join() ? prev : now })
     return () => {
       window.removeEventListener(SYNC_EVENT, sync)
       window.removeEventListener('storage', onStorage)

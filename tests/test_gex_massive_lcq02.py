@@ -183,3 +183,16 @@ def test_the_comparison_code_is_gone_and_nothing_logs_a_shadow_line(monkeypatch,
     with caplog.at_level(logging.INFO, logger="gex"):
         asyncio.run(g.get_gex_data("TST", "week"))
     assert not [r for r in caplog.records if "gex-shadow" in r.getMessage()]
+
+
+def test_a_yes_no_contract_at_the_same_strike_adds_no_gamma():
+    """NYSE American's yes/no contracts sit in the same chain (2026-12-24); a walk that counted
+    one would add its gamma x OI to the real strike."""
+    import datetime as dt
+    def row(occ, oi):
+        return {"details": {"ticker": occ, "strike_price": 735.0, "contract_type": "call",
+                            "expiration_date": "2026-12-31"},
+                "greeks": {"gamma": 0.05, "delta": 0.5}, "open_interest": oi}
+    out = g.to_schwab_shape([row("O:B1SPY261231C00735000", 211), row("O:SPY261231C00735000", 900)],
+                            735.0, dt.date(2026, 12, 24))
+    assert [c["openInterest"] for c in out["callExpDateMap"]["2026-12-31:7"]["735.0"]] == [900]

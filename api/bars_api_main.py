@@ -38,7 +38,7 @@ import time
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Body, Depends, FastAPI, Query, Request
 
 # ⛔ SECURITY (2026-11-10): redact credential query params (Massive `apiKey=`) on
 # EVERY log record of this pod -- httpx logs each request URL at INFO and an
@@ -549,7 +549,15 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
                 "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source(),
-                "push_yield": _push_yield()}
+                "push_yield": _push_yield(), "series_start": _series_start_status()}
+
+    def _series_start_status():
+        # (review of #5949 r2, F3) the series-start rule's mode / term / high-water: compared across services
+        try:
+            from api.services import bars_series_start
+            return bars_series_start.status()
+        except Exception as e:  # noqa: BLE001 - health answers whatever happens
+            return {"error": type(e).__name__}
 
     def _push_yield():
         # (2026-12-17, A LIVE PUSH FIRST) how long each bulk writer gave way to a live push since the process started
@@ -956,6 +964,30 @@ def _build_app() -> FastAPI:
             return fwd
         from api.services import reseal_cleanup
         return reseal_cleanup.start(limit=limit or None)
+
+    # (2026-12-22) The deep re-fetch of named tickers into THIS pod's store (api/services/bars_regraft.py; web's own is
+    # `POST /api/admin/bars/regraft`). Service bearer only, dry run unless told otherwise, always in the LEADER: a
+    # follower neither writes nor asks a provider, and the job's status is held in memory.
+    @app.post("/internal/regraft")
+    def regraft_start(request: Request, payload: dict = Body(...), _svc: dict = Depends(require_bars_service)):
+        import json as _json
+        from fastapi.responses import JSONResponse
+        from api.services import bars_api_roles, bars_regraft
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", "/internal/regraft", _json.dumps(payload).encode(),
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        code, out = bars_regraft.start(payload, poll="/internal/regraft")
+        return JSONResponse(out, status_code=code)
+
+    @app.get("/internal/regraft")
+    def regraft_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_regraft
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("GET", "/internal/regraft", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return bars_regraft.status()
 
     @app.post("/internal/reseal-cleanup/stop")
     def reseal_cleanup_stop(request: Request, _svc: dict = Depends(require_bars_service)):

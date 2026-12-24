@@ -196,6 +196,14 @@ def _reuse_map() -> dict:
             return {}
 
 
+def _held_reuse_map() -> dict:
+    """The map if it is in memory or on disk, else {}: for the whole-market path, which must never pay (or wait on) the scan."""
+    m = _REUSE_MEM["map"]
+    if m is None:
+        m, _age = _read_reuse_file()
+    return m or {}
+
+
 def warm_reuse_map() -> None:
     """Pre-warm the reuse map (startup background) so a pre-2004 sort never pays its
     one-time whole-universe scan on the compute path."""
@@ -276,6 +284,11 @@ def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial:
                 reuse = bars_sqlite.current_listing_starts(int(start_ymd))
         except Exception:
             reuse = {}
+    # The whole-market path needs it too (2026-12-24): its cross-check below asks whether the bar store HAS a close at the
+    # start, and it does, the earlier company's. Year to date read BNY +1,293% (a $10 bond fund, then the bank), NINE
+    # +1,586% (the shares cancelled in bankruptcy, then the new ones) and SPCX +611% (a fund, then another company).
+    elif int(start_ymd) >= _REUSE_FLOOR:
+        reuse = _held_reuse_map()
 
     # Whole-market (grouped) path: cross-check against bars.db to drop tickers whose grouped
     # START close is BOGUS — recently-listed / recycled names (e.g. QH showing +3941%) that
@@ -324,7 +337,7 @@ def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial:
         if not ec or ec <= 0:
             tally.cannot(app, "no close on the end date")
             continue
-        if partial and reuse.get(app, 0) > int(start_ymd):
+        if reuse.get(app, 0) > int(sd.strftime("%Y%m%d")):
             tally.drop(app, "ticker reused by a newer listing since the start date")
             continue
         if _xcheck and app in bdb_end and app not in bdb_start:
@@ -648,7 +661,7 @@ def _build_period_change(ck: str, start_ymd: int, end_ymd: int) -> None:
 # asks for the SAME seven ranges on a given day. One background thread on the web service
 # builds them, one at a time, after boot and then on a slow loop, so a member's first click
 # reads a held answer and not "computing" for half a minute. Past dates' whole-market closes
-# are already kept on disk (massive.get_grouped_daily_closes), so after the first pass a
+# are already kept on disk (massive.get_grouped_daily_closes, read again twice a day), so after the first pass a
 # rebuild is two cached reads and the live snapshot.
 # ⛔ preset_ranges MIRRORS rangeDates in app/src/pages/terminal/panels/periodChangeModel.js.
 # Both are pinned to ONE table of examples (periodPresets.fixture.json, beside the model),
@@ -672,7 +685,8 @@ _preset_warm_last: dict = {}         # for debug_period: when the loop last ran 
 # written at most every _PRESET_SAVE_EVERY_S per range, and the key carries today's end date, so
 # yesterday's copies never match today's ranges and are deleted on the next write.
 _PRESET_DISK_DIR = "scan_period_presets"
-_PRESET_DISK_VERSION = 1
+_PRESET_DISK_VERSION = 3            # 2: the answers built on pre-split start closes; 3: those ranking a reused ticker's earlier company
+#                                     (both 2026-12-23) are not put back
 _PRESET_SAVE_EVERY_S = 1800.0        # a copy per range at most every 30 minutes (each is ~1 MB)
 _PRESET_RESTORE_SERVE_S = 1200.0     # a restored copy is served this long past the first pass's start
 _preset_saved_at: dict = {}          # range key -> when its copy was last written

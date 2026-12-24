@@ -209,8 +209,15 @@ def _reset_token_cache_for_tests() -> None:
 
 def build_message(token: str, title: str, body: str, *, url=None, category: str = "general",
                   tag=None, ttl_seconds: int = 3600, high_priority: bool = True,
-                  actions: Optional[dict] = None, channel: Optional[str] = None) -> dict:
+                  actions: Optional[dict] = None, channel: Optional[str] = None,
+                  image: Optional[str] = None, group: Optional[str] = None) -> dict:
     """The FCM v1 `message` (the caller wraps it as {"message": ...}). Truncated, never refused.
+
+    `image` (lane RN, `push_media.for_push`): the signed https URL of the alert's small chart. A data-only message
+    carries it as `data.image` (the app downloads it within its time budget and draws BigPictureStyle, else the
+    words); a message Android draws itself gets `android.notification.image` (Android's own BigPicture).
+    `group` (lane RN): `data.group`, the stack the app files the notification in (`sym:NVDA`; else the category).
+    An older binary ignores both keys.
 
     `channel`: the Android notification channel when it is not the category's own. The app creates one channel per
     member category and nothing else (uct-ios UCTChannels), so a notification that is not one of those categories
@@ -238,8 +245,14 @@ def build_message(token: str, title: str, body: str, *, url=None, category: str 
     if t:
         android["collapse_key"] = t
     msg: dict = {"token": token, "data": data, "android": android}
+    img = image if isinstance(image, str) and image.startswith("https://") and len(image) <= apns.MAX_MEDIA_CHARS \
+        else None
     if acts:
         # FCM data values are strings. The app reads these flat keys (uct-ios UCTAlertActions.java).
+        if img:
+            data["image"] = img
+        if group:
+            data["group"] = str(group)[:64]
         data["title"] = note["title"]
         data["body"] = note["body"]
         data["category"] = acts["category"]
@@ -252,6 +265,8 @@ def build_message(token: str, title: str, body: str, *, url=None, category: str 
         android_note: dict = {"channel_id": str(channel)[:64] if channel else kind}
         if t:
             android_note["tag"] = t
+        if img:
+            android_note["image"] = img
         android["notification"] = android_note
         msg["notification"] = note
     while len(json.dumps(msg, separators=(",", ":")).encode("utf-8")) - len(token) > MAX_PAYLOAD_BYTES \

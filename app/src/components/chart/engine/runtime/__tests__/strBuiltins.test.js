@@ -174,8 +174,9 @@ describe('str.* in the runtime lane', () => {
   })
 
   it('CONTROL: a str.* this task does not serve is refused BY NAME', () => {
-    const r = refusalOf(mutated('"abcd"', 'str.match(s, "b+") == "b"'))
-    expect(r.message).toMatch(/str\.match/)
+    // (engine 135 serves `str.match`; a time written with a pattern the run chooses is not held)
+    const r = refusalOf(mutated('"abcd"', 'str.format_time(time, s) == "b"'))
+    expect(r.message).toMatch(/str\.format_time/)
   })
 
   it('CONTROL: str.split is served ELSEWHERE — it returns a collection', () => {

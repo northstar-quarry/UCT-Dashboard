@@ -1541,6 +1541,64 @@ def _grouped_settled_cutoff() -> str:
     return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=1)).date().isoformat()
 
 
+# ⛔ A SPLIT-ADJUSTED CLOSE IS NOT IMMUTABLE. The day's trades never change, but a later split restates every
+# close before it, so a copy written before the split is on the old basis for good. The durable copies were kept
+# for ever: on 2026-12-23 the Custom-Period Sort said BLNK was up 1,616% over a month in which its own chart fell
+# 41% (a reverse split in between; 72 names over +150% in that range). A RAW copy (adjusted=False) is
+# immutable and is still kept for ever. An ADJUSTED one is good until the next of these New York times: the first
+# is after the overnight restatement, the second is after the open, for a split the vendor applied late.
+_ADJUSTED_REREAD_ET = ((4, 5), (9, 35))
+_STALE_ADJUSTED_TTL_S = 300          # an old copy served because the vendor did not answer: ask again soon
+
+
+def _day_ck(kind: str, day_iso: str, adjusted: bool) -> str:
+    """The memory key of a settled day. ⛔ An ADJUSTED day has its own name ("adj2"): `cache_snapshot` carries memory
+    across a deploy with each entry's old deadline, so a day the older code held "for a week" came back AFTER the
+    re-read rule shipped and the ranking stayed on pre-split prices (2026-12-23, BLNK). It also keeps these readers
+    apart from `get_grouped_daily_frame`, which holds an adjusted day for a week on purpose. Change the name again
+    if what an adjusted entry means ever changes."""
+    return f"grouped_{kind}_adj2_{day_iso}" if adjusted else f"grouped_{kind}_{day_iso}_0"
+
+
+def _adjusted_window(now=None) -> tuple:
+    """(epoch of the last re-read time at or before `now`, seconds until the next one)."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    now = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    marks = [_dt.datetime.combine(now.date() + _dt.timedelta(days=d), _dt.time(h, m), tzinfo=now.tzinfo)
+             for d in (-1, 0, 1) for h, m in _ADJUSTED_REREAD_ET]
+    last = max(t for t in marks if t <= now)
+    nxt = min(t for t in marks if t > now)
+    return last.timestamp(), max(1.0, nxt.timestamp() - now.timestamp())
+
+
+def _read_day_copy(path: str, adjusted: bool) -> tuple:
+    """(the durable copy or None, True when it may be served without asking the vendor)."""
+    import json as _json
+    try:
+        written = os.path.getmtime(path)
+        with open(path) as fh:
+            m = _json.load(fh)
+    except Exception:
+        return None, False
+    if not m:
+        return None, False
+    return m, (not adjusted) or written >= _adjusted_window()[0]
+
+
+def _day_copy_ttl(adjusted: bool) -> int:
+    """How long memory may hold a settled day: a week, but never past the next re-read of an adjusted one."""
+    return int(min(604800, _adjusted_window()[1])) if adjusted else 604800
+
+
+def _stale_day_copy(ck: str, stale) -> dict:
+    """The vendor did not answer: the old copy (held briefly) beats no answer. {} when there is none."""
+    if not stale:
+        return {}
+    cache.set(ck, stale, ttl=_STALE_ADJUSTED_TTL_S)
+    return stale
+
+
 def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
     """{TICKER: close} for ONE date — the whole US equities market in a single call.
 
@@ -1550,27 +1608,24 @@ def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
     Top-Gainers scans' whole-market N-day reference AND the Custom-Period Sort.
 
     CACHED per (date, adjusted) at TWO tiers: an in-memory tier, and — for a SETTLED past
-    date whose ~8,000 closes are IMMUTABLE — a DURABLE /data file so the fetch runs at most
-    once EVER, not once per Railway redeploy (the in-memory cache is wiped on every deploy;
+    date — a DURABLE /data file so the fetch runs once EVER for raw closes, and at most twice a
+    day for adjusted ones (`_ADJUSTED_REREAD_ET`: a split restates them), not once per Railway redeploy (the in-memory cache is wiped on every deploy;
     a re-warmed pod would otherwise re-pay this ~8k-ticker fetch on the next Custom-Period
     Sort). Mirrors the durable pattern used by scan_period._reuse_map. A recent date (could
     still be forming) uses the short in-memory tier only."""
     import json as _json
-    ck = f"grouped_close_{day_iso}_{1 if adjusted else 0}"
+    ck = _day_ck("close", day_iso, adjusted)
     cached = cache.get(ck)
     if cached is not None:
         return cached
     _settled = day_iso < _grouped_settled_cutoff()
     _fpath = os.path.join(_GROUPED_DIR, f"{day_iso}_{1 if adjusted else 0}.json")
-    if _settled:  # durable tier: a settled date's file never goes stale (immutable data)
-        try:
-            with open(_fpath) as fh:
-                m = _json.load(fh)
-            if m:
-                cache.set(ck, m, ttl=604800)
-                return m
-        except Exception:
-            pass
+    stale = None
+    if _settled:  # durable tier: a raw file never goes stale; an adjusted one does (_ADJUSTED_REREAD_ET)
+        stale, good = _read_day_copy(_fpath, adjusted)
+        if good:
+            cache.set(ck, stale, ttl=_day_copy_ttl(adjusted))
+            return stale
     try:
         client = _get_client()
         adj = "true" if adjusted else "false"
@@ -1580,7 +1635,7 @@ def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
         )
         data = client._get(url) or {}
     except Exception:
-        return {}
+        return _stale_day_copy(ck, stale)
     out: dict[str, float] = {}
     for r in (data.get("results") or []):
         tk, c = r.get("T"), r.get("c")
@@ -1589,7 +1644,7 @@ def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
         if tk and not _vendor_marked(tk) and isinstance(c, (int, float)) and c > 0:
             out[str(tk).upper()] = float(c)
     if out:  # never cache an empty/error (would pin a non-trading-day miss)
-        cache.set(ck, out, ttl=(604800 if _settled else 900))
+        cache.set(ck, out, ttl=(_day_copy_ttl(adjusted) if _settled else 900))
         if _settled:  # persist immutable settled days so a redeploy doesn't re-fetch them
             try:
                 os.makedirs(_GROUPED_DIR, exist_ok=True)
@@ -1599,7 +1654,7 @@ def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
                 os.replace(tmp, _fpath)
             except Exception:
                 pass
-    return out
+    return out or _stale_day_copy(ck, stale)
 
 
 _GROUPED_OHLCV_DIR = os.path.join(os.environ.get("DATA_DIR", "/data"), "grouped_ohlcv")
@@ -1637,21 +1692,18 @@ def get_grouped_daily_ohlcv(day_iso: str, adjusted: bool = False) -> dict:
     holiday miss can't pin.
     """
     import json as _json
-    ck = f"grouped_ohlcv_{day_iso}_{1 if adjusted else 0}"
+    ck = _day_ck("ohlcv", day_iso, adjusted)
     cached = cache.get(ck)
     if cached is not None:
         return cached
     settled = day_iso < _grouped_settled_cutoff()
     fpath = os.path.join(_GROUPED_OHLCV_DIR, f"{day_iso}_{1 if adjusted else 0}.json")
+    stale = None
     if settled:
-        try:
-            with open(fpath) as fh:
-                m = _json.load(fh)
-            if m:
-                cache.set(ck, m, ttl=604800)
-                return m
-        except Exception:
-            pass
+        stale, good = _read_day_copy(fpath, adjusted)
+        if good:
+            cache.set(ck, stale, ttl=_day_copy_ttl(adjusted))
+            return stale
     try:
         client = _get_client()
         adj = "true" if adjusted else "false"
@@ -1659,7 +1711,7 @@ def get_grouped_daily_ohlcv(day_iso: str, adjusted: bool = False) -> dict:
                f"{day_iso}?adjusted={adj}&apiKey={client._api_key}")
         data = client._get(url) or {}
     except Exception:
-        return {}
+        return _stale_day_copy(ck, stale)
     out: dict[str, dict] = {}
     for r in (data.get("results") or []):
         tk, c = r.get("T"), r.get("c")
@@ -1671,7 +1723,7 @@ def get_grouped_daily_ohlcv(day_iso: str, adjusted: bool = False) -> dict:
                 "c": float(c), "v": _num(r.get("v")) or 0.0,
             }
     if out:
-        cache.set(ck, out, ttl=(604800 if settled else 900))
+        cache.set(ck, out, ttl=(_day_copy_ttl(adjusted) if settled else 900))
         if settled:
             try:
                 os.makedirs(_GROUPED_OHLCV_DIR, exist_ok=True)
@@ -1681,7 +1733,7 @@ def get_grouped_daily_ohlcv(day_iso: str, adjusted: bool = False) -> dict:
                 os.replace(tmp, fpath)
             except Exception:
                 pass
-    return out
+    return out or _stale_day_copy(ck, stale)
 
 
 # ── A GROUPED-DAILY FRAME THAT CAN SAY "I FAILED" ─────────────────────────

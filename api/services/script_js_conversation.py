@@ -36,6 +36,8 @@ from api.services import door_followup_kept                  # (2026-12-22) an a
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
+from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -283,7 +285,8 @@ def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
             + "\n\n" + (door_build_rules.js_core_text() if gate else door_build_rules.text("js"))
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
-    blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    blocks = [{"type": "text", "text": text, "cache_control": door_cache.mark()}]
     # (2026-12-16) the tools this ask names ride beside the request itself (`_messages`); here, the rules they replace
     extra = door_build_rules.js_gated_text(named, without=gated_tools_text(named)[1]) if gate else ""
     if extra:
@@ -1732,8 +1735,11 @@ def _tf_minutes(code: Any) -> Optional[int]:
     return int(c) if c.isdigit() and int(c) > 0 else None
 
 
-#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`)
-_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]""")
+#: ⭐⭐ (2026-12-22, set x X051) a period's return counted back (`bar.ta.periodReturn('M', 1)`): from the days inside each bar on a
+#: weekly or monthly chart, so 'D' is declared on every chart (`prelude.js::__periodBack`)
+_PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
+#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`), itself or through a helper that does
+_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
 
 
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
@@ -1814,6 +1820,8 @@ def with_listed_reads(source: Any) -> Any:
             if code[m.start():m.start() + 3] == "bar" and m.group(1).upper() not in have and known(m.group(1)):
                 have.add(m.group(1).upper())
                 missing.append(m.group(1))
+        if key == "timeframes" and "D" not in have and any(code.startswith("periodReturn", m.start()) for m in _PERIOD_BACK_RX.finditer(no_comments)):
+            missing.append("D")
         if not missing:
             continue
         ids = ", ".join(f"'{x}'" for x in missing)
@@ -2127,8 +2135,9 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
-                                                   picture=bool(picture))   # (diag fc76b4b A, 262168a)
+    from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
+    out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
+                                               picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
@@ -2559,7 +2568,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
             from api.services import reply_claims
             if prior:
-                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
+                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name,
+                                                            message=message, earlier=asked_before, trace=trace["js"])
                 name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
@@ -2649,6 +2659,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-22) nothing it draws is on the bars a member sees on open: the reply opens with that fact
+            said = door_in_view.lead(said, verdict, trace["js"])
+            # (2026-12-23) a cause the in-view repair names, still there on the build that ships: said, never silence
+            said = door_in_view_repair.with_said(said, verdict, source, message, asked_before, trace["js"])
             # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
             moved = door_followup_kept.said_line(verdict.facts) if prior else None
             if moved and moved not in said:
@@ -2727,10 +2741,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if not (in_tokens or out_tokens or cache_read or cache_write):
                 spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
             else:
-                from api.services import door_call_shape
+                from api.services import door_cache, door_call_shape
                 spent = cost_guard.record(market_date, f"concierge:{user_id}",
                                       door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
-                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                          **door_cache.hour_priced(usage))
                 dc._record_spend(user_id, market_date, spent)
             extra_state["cost"] += spent
             calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
@@ -2839,7 +2854,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
-            cut = _scut.cut_problem(msg, "program")
+            from api.services import long_spec as _long   # (2026-12-22) a long spec's cut answer may leave parts for later
+            cut = _long.cut_line(_scut.cut_problem(msg, "program"), message, prior, picture)
             if cut is not None:
                 declined = answered = False
                 problem = cut
@@ -2856,6 +2872,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if hoisted != source and program_check(hoisted)[0] is None:
                     trace["js"]["benchmark_setting"] = True
                     source = answer["source"] = hoisted
+            # ⭐⭐ (2026-12-23, writer shortfalls 9c) a colour setting's opacity cut off and rewritten in code is moved into a
+            # colour setting, with no call, kept only when the run's look is the same (`door_alpha_mend`)
+            if problem is None and not answered and not declined:
+                from api.services import door_alpha_mend   # noqa: PLC0415 -- read where it is used
+                alpha = door_alpha_mend.mended(source, (prior or {}).get("source") if prior else None)
+                if alpha != source:
+                    trace["js"]["alpha_mended"] = True
+                    source = answer["source"] = alpha
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:
@@ -3047,6 +3071,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
                 must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
                         and dconv.another_call_fits("js_repair"))
+                # ⭐⭐ (2026-12-23) drawings off the first view by a cause the program's own code names (removed on a
+                # break, a level latched at the start of history): `door_in_view_repair`
+                in_view = door_in_view_repair.findings(verdict.facts, source, message, asked_before)
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
@@ -3054,8 +3081,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
-                    messages = _with_repair(messages, tool_use_id, answer,
-                                            door_self_verify.repair_note(verdict.facts, found))
+                    note = door_self_verify.repair_note(verdict.facts, found)
+                    also = door_in_view_repair.repair_note(verdict.facts, in_view)
+                    if also:                           # the same one call says both
+                        trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
+                        note = f"{note} {also}"
+                    messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
@@ -3074,6 +3105,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
+                # ⭐⭐ (2026-12-23, rig drives of #5987: the sentence fired and the chart was still empty) ONE repair for
+                # drawings off the first view by a cause the program's code names, whenever a call fits the turn; this
+                # program is the fallback, and if the repair does not move them the build ships with the sentence
+                if (in_view and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    note = door_in_view_repair.repair_note(verdict.facts, in_view)
+                    if note:
+                        verify_repaired = True
+                        fallback = (answer, reply, source)
+                        trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
+                        messages = _with_repair(messages, tool_use_id, answer, note)
+                        continue
                 # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
                 # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
                 # while a call is left and the turn has room; this program is the fallback, and it says so if it ships

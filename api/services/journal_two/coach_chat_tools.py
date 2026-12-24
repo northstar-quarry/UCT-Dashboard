@@ -858,17 +858,19 @@ def _exec_scan_active_patterns(*, user_id, account_id, args, conn=None) -> dict:
     # Pattern tables live in their own DB (pattern_db), never the caller's
     # auth.db connection — ignore `conn` here.
     from api.services.pattern_engine.pattern_db import get_connection as _pattern_conn
+    # The unary `+` keeps status/tf/pattern_id/category out of index selection: SQLite then walks
+    # idx_pd_detected over the 7-day window, not every active row ever stored (`pattern_join`).
     sql = """SELECT id, sym, tf, pattern_id, category, direction, confidence,
                     status, levels_json, detected_at
                FROM pattern_detections
-              WHERE tf = ? AND status IN ('forming','ready','triggered')
+              WHERE +tf = ? AND +status IN ('forming','ready','triggered')
                 AND confidence >= ? AND detected_at >= ?"""
     params: list = [tf, min_conf, recent_cutoff]
     if pattern_ids:
-        sql += f" AND pattern_id IN ({','.join('?' * len(pattern_ids))})"
+        sql += f" AND +pattern_id IN ({','.join('?' * len(pattern_ids))})"
         params.extend(pattern_ids)
     if cat:
-        sql += " AND category = ?"
+        sql += " AND +category = ?"
         params.append(cat)
     # ⛔ internal/admin-only detectors never reach a Compass caller.
     from api.services.pattern_engine.detectors.registry import INTERNAL_PATTERN_IDS

@@ -75,11 +75,11 @@ function taintWrites(S, w, lb, pb, bar) {
  *  above `h` when it closes). Answers the new number of open regions. A loop head re-tested inside its own region opens
  *  nothing. `S` = `{ tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp }` (the generated loop's
  *  own arrays). */
-export function taintBranch(S, p, lb, pb, bar, d, top, h) {
+export function taintBranch(S, p, lb, pb, cb, bar, d, top, h) {
   for (let r = 0; r < top; r += 1) if (S.rBr[r] === p && S.rDepth[r] === d) return top
   const w = S.brW[p]
   taintWrites(S, w, lb, pb, bar)
-  for (const s of w.calls) taintWrites(S, S.siteW[s], 0, 0, bar)
+  for (const s of w.calls) taintWrites(S, S.siteW[cb + s], 0, 0, bar)
   S.rBr[top] = p
   S.rJoin[top] = S.brJoin[p]
   S.rDepth[top] = d

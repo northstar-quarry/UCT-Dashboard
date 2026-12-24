@@ -76,11 +76,12 @@ function bars() {
 }
 
 describe('⭐ timenow and its five calendar fields are declared, fetch-anchored clock entries', () => {
-  it('bare timenow clears the host lane and reads lastbartime', () => {
+  // `lastbartime` counts seconds and Pine's `timenow` milliseconds, as `time` does (`hist-check-88`)
+  it('bare timenow clears the host lane and reads lastbartime, in milliseconds', () => {
     const t = translatePine(S('timenow'), { strict: true })
     expect(t.ok, JSON.stringify(t.refusal)).toBe(true)
     expect(t.mode).toBe('host')
-    expect(t.outputs[t.selected].formula).toBe('lastbartime')
+    expect(t.outputs[t.selected].formula).toBe('lastbartime * 1000')
   })
 
   it.each([
@@ -206,7 +207,7 @@ describe('⭐ timenow and its five calendar fields are declared, fetch-anchored 
       // ⚰️ …AND AGAIN 2026-09-28: the session clock is served on the chart pane
       // for the chart's OWN timeframe (vw-time-session). This script asks it of
       // a timeframe argument that is not the chart's, which stays refused.
-      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /OWN timeframe/],
+      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /its timeframe does not fold to a literal/],
       // ⚰️ WAS pine:function-def /f_round_up_to_tick/. Moved 2026-09-28
       // (`pineHostWalls5.test.js`): a body ending in a declaration now returns
       // what it declares, so `f_round_up_to_tick` folds and the script meets its

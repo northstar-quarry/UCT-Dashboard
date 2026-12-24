@@ -1,0 +1,13 @@
+//@version=5
+indicator("Hist Check 99")
+// a value nothing reads, inside a function that is used
+r = high - low
+k = bar_index % 4 == 0 ? -1 : 0
+f(s, i) =>
+    var float u1 = 0.0
+    u1 := s[i]
+    u2 = s[i] * 2
+    if s > 1
+        u1 := s[i] + 1
+    s + 1
+plot(f(r, k), "a1")

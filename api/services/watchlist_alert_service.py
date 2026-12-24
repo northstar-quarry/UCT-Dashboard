@@ -8,6 +8,7 @@ import time
 import logging
 import threading
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
 from api.services.alerts import (
@@ -123,14 +124,22 @@ PRICE_KINDS = ("price", "line", "trendline")
 RESET_BAND = 0.002
 
 
+_ET = ZoneInfo("America/New_York")
+
+
 def utc_iso(value) -> str | None:
     """An expiry, as the one stored form (UTC ISO-8601, so a string compare in SQL orders it). None for none.
-    Raises ValueError for anything that is not a date-time (a bare date means the END of that day, UTC)."""
+    Raises ValueError for anything that is not a date-time.
+
+    A bare date means the END of that MARKET day: 11:59:59 PM in New York (ROUND-2 #4, Lane CTX), the instant the
+    apps' "Ends today" writes (`app/src/lib/presentation/marketTime.etEndOfDay`). Both are railed on one table,
+    `app/src/lib/presentation/__fixtures__/etEndOfDay.json` (tests/test_alert_expiry_et_day.py)."""
     if value is None or value == "":
         return None
     raw = str(value).strip()
     if len(raw) == 10:                                  # YYYY-MM-DD
-        raw += "T23:59:59+00:00"
+        day = datetime.strptime(raw, "%Y-%m-%d")
+        return day.replace(hour=23, minute=59, second=59, tzinfo=_ET).astimezone(timezone.utc).isoformat()
     d = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
@@ -385,19 +394,72 @@ def _trigger_alert(alert_id: str) -> dict | None:
         conn.close()
 
 
-def expire_due(now_iso: str | None = None) -> int:
+#: The bell row type of an expiry notice (Lane R1, 2026-12-22). Its own type, never `price_alert`: it is not a fire,
+#: and every reader that counts or acts on fires keys on that type.
+EXPIRED_TYPE = "price_alert_expired"
+
+
+def expire_due(now_iso: str | None = None, *, notify: bool = True) -> int:
     """Switch off every armed alert whose expiry has passed, unfired (`triggered_at` stays NULL: it never went off).
-    Returns how many. One UPDATE; run at the start of each check so an expired alert can never fire."""
+    Returns how many. Run at the start of each check so an expired alert can never fire.
+
+    Lane R1 (2026-12-22): the member is TOLD, quietly: one bell row per alert, "Alert expired: NVDA above 189.00"
+    (`expiry_notice`). No push, no email, no Discord, and the bell neither chimes nor toasts it (`data.quiet`,
+    components/AlertBell.jsx). ⛔ EXACTLY ONCE: /api/live-prices and price_alert_evaluator both run this, so each row
+    is switched off by its own compare-and-set on `is_active = 1`, and only the checker whose UPDATE flipped the row
+    writes its notice. A notice that fails is logged and never stops the sweep (the alert is off either way)."""
     now_iso = now_iso or datetime.now(timezone.utc).isoformat()
     conn = get_connection()
+    gone: list[dict] = []
     try:
-        cur = conn.execute(
-            "UPDATE watchlist_alerts SET is_active = 0 "
-            "WHERE is_active = 1 AND expires_at IS NOT NULL AND expires_at <= ?", (now_iso,))
+        due = conn.execute(
+            "SELECT * FROM watchlist_alerts "
+            "WHERE is_active = 1 AND expires_at IS NOT NULL AND expires_at <= ?", (now_iso,)).fetchall()
+        for row in due:
+            cur = conn.execute("UPDATE watchlist_alerts SET is_active = 0 WHERE id = ? AND is_active = 1",
+                               (row["id"],))
+            if cur.rowcount == 1:
+                gone.append(dict(row))
         conn.commit()
-        return cur.rowcount
     finally:
         conn.close()
+    if notify:
+        for alert in gone:
+            try:
+                expiry_notice(alert)
+            except Exception as e:  # noqa: BLE001 - the notice is a courtesy; the alert is already off
+                _logger.warning("alert expiry notice failed (%s: %s)", type(e).__name__, e)
+    return len(gone)
+
+
+def expiry_text(alert: dict) -> str:
+    """"NVDA above 189.00" / "NVDA up 5% on the day": what the alert was watching, in the bell's words."""
+    sym = str(alert.get("sym") or "").upper()
+    side = "above" if alert.get("direction") == "above" else "below"
+    try:
+        level = float(alert.get("target_price"))
+    except (TypeError, ValueError):
+        return sym
+    if alert.get("alert_type") == PCT_MOVE:
+        pct = f"{level:g}"
+        return f"{sym} {'up' if side == 'above' else 'down'} {pct}% on the day"
+    return f"{sym} {side} {price_text(sym, level).lstrip('$')}"
+
+
+def expiry_notice(alert: dict) -> dict:
+    """The one bell row that says an alert expired before it went off. In-app only (`add_alert` with the member's
+    id: their bell and its durable copy, never Discord); no push and no email are sent from here. It opens the
+    alert's own card on its chart (`/charts?sym=..&alert=<id>`), where Renew sets it again."""
+    sym = str(alert.get("sym") or "").upper()
+    url = view_urls.chart_url(sym, alert_id=alert.get("id")) or f"/research/{sym}"
+    return add_alert(
+        EXPIRED_TYPE,
+        f"Alert expired: {expiry_text(alert)}",
+        "It ended before it went off. Renew it from your alerts.",
+        severity="info",
+        data={"symbol": sym, "research_url": url, "alert_id": alert.get("id"), "quiet": True},
+        user_id=alert["user_id"],
+    )
 
 
 def _clear_wait(alert_id: str) -> None:
@@ -544,7 +606,8 @@ def check_alerts_against_prices(price_data: dict,
                     continue
                 if via_s7:
                     report = _deliver_via_s7(triggered_alert, current_price,
-                                             target, now_sec)
+                                             target, now_sec,
+                                             prev_close=(prev_closes or {}).get(sym))
                     if report is None:
                         # S7 says this crossing is already owned (a second
                         # checker saw the row armed before either deactivated
@@ -553,7 +616,8 @@ def check_alerts_against_prices(price_data: dict,
                     triggered.append(triggered_alert)
                 else:
                     triggered.append(triggered_alert)
-                    report = _deliver_alert(triggered_alert, current_price)
+                    report = _deliver_alert(triggered_alert, current_price,
+                                            prev_close=(prev_closes or {}).get(sym))
                 if reports is not None:
                     reports.append(report)
 
@@ -684,7 +748,7 @@ def _s7_route_enabled() -> bool:
 
 
 def _deliver_via_s7(alert: dict, current_price: float, level: float,
-                    now_sec: float) -> dict | None:
+                    now_sec: float, *, prev_close=None) -> dict | None:
     """TERM-048 (dark): the same fire, routed through S7's receipt and lease.
 
     Record the fire in `alert_fires` and claim its lease BEFORE any channel
@@ -707,7 +771,7 @@ def _deliver_via_s7(alert: dict, current_price: float, level: float,
             "S7 receipt unavailable for price alert %s (%s: %s) -- delivered on "
             "the legacy path with NO alert_fires receipt",
             alert.get("id"), type(e).__name__, e)
-        return _deliver_alert(alert, current_price)
+        return _deliver_alert(alert, current_price, prev_close=prev_close)
     if fire_id is None:
         _logger.info("price alert %s: S7 fire already recorded/claimed -- "
                      "not delivered again", alert.get("id"))
@@ -729,7 +793,7 @@ def _deliver_via_s7(alert: dict, current_price: float, level: float,
             _logger.warning("S7 receipt %s: could not record the suspended outcome (%s: %s)",
                             fire_id, type(e).__name__, e)
         return report
-    report = _deliver_alert(alert, current_price,
+    report = _deliver_alert(alert, current_price, prev_close=prev_close,
                             **({"channels_allowed": rule.channels_allowed()}
                                if rule is not None else {}))
     try:
@@ -753,7 +817,7 @@ def _routing_rule_for(user_id):
 
 
 def _deliver_alert(alert: dict, current_price: float, *,
-                   channels_allowed: frozenset | set | None = None) -> dict:
+                   channels_allowed: frozenset | set | None = None, prev_close=None) -> dict:
     """Multi-channel delivery: AlertBell + Email + Discord. **Reports per channel.**
 
     🔴 THE OTHER LANE OF THE SAME DEFECT `deliver_alert_payload` CLOSED IN
@@ -910,9 +974,25 @@ def _deliver_alert(alert: dict, current_price: float, *,
     # switched itself off when it fired, so there is nothing left to silence.
     actions = _alert_actions(source="price_alert", alert=bell, sym=sym, chart=_price_alert_url(alert))
     extra = {"actions": actions} if actions else {}
-    _push_channel(alert["user_id"], f"Alert: {sym} {price_text(sym, current_price)}", msg,
+    # The phone's words (uct-ios lane RN), the brokers' shape: "NVDA crossed above 189.00" over
+    # "Now 189.20 · +2.31% today · 10:42 AM ET". The bell row and the email keep theirs.
+    push_title, push_body = _push_words(alert, current_price, prev_close, fallback=(
+        f"Alert: {sym} {price_text(sym, current_price)}", msg))
+    _push_channel(alert["user_id"], push_title, push_body,
                   _price_alert_url(alert), tag=f"price-{alert.get('id')}", category="price_alerts", **extra)
     return _delivery_report(True, channels, errors)
+
+
+def _push_words(alert: dict, current_price: float, prev_close, *, fallback: tuple) -> tuple:
+    """A price alert's push title and body (`push_media.price_alert_text`), or `fallback` if they cannot be made."""
+    try:
+        from api.services import push_media
+        return push_media.price_alert_text(
+            str(alert["sym"]), direction=alert["direction"], level=float(alert["target_price"]),
+            price=float(current_price), prev_close=prev_close, is_move=alert.get("alert_type") == PCT_MOVE)
+    except Exception as e:  # noqa: BLE001 -- the old words are still the alert
+        _logger.warning("push words unavailable (%s)", type(e).__name__)
+        return fallback
 
 
 #: The last line of an alert email: where the member turns that alert off. Most alerts are set

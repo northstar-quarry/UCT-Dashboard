@@ -1,0 +1,37 @@
+//@version=6
+indicator("Hist Check 252", overlay = true, max_polylines_count = 4)
+// polyline.all, walked and counted; the value of a for..in
+if bar_index % 100 == 0
+    pts = array.from(chart.point.from_index(bar_index, high), chart.point.from_index(bar_index + 5, low))
+    polyline.new(pts)
+n = 0
+for q in polyline.all
+    n += 1
+plot(n, "a1")
+plot(polyline.all.size(), "a2")
+if bar_index % 350 == 349
+    for q in polyline.all
+        polyline.delete(q)
+plot(polyline.all.size(), "a3")
+k = 0
+for [i, q] in polyline.all
+    k += i + 1
+plot(k, "a4")
+xs = array.from(close, open, high)
+u = for x in xs
+    x * 2
+plot(u, "b1")
+es = array.new<float>()
+e = for x in es
+    x * 2
+plot(na(e) ? -1 : e, "b2")
+f = for x in xs
+    if x > close
+        break
+    x
+plot(na(f) ? -1 : f, "b3")
+g = for [i, x] in xs
+    if i == 1
+        continue
+    x + i
+plot(na(g) ? -1 : g, "b4")

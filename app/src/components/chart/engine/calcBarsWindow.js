@@ -119,19 +119,26 @@ export function calcBarsFormingSentence(n) {
     + 'measured.'
 }
 
-/** A run payload's drawings moved into the chart's bar indices. */
-function shiftedObjects(payload, cut) {
+/**
+ * A run payload's drawings `by` bars later: from the bars the run was handed to the chart's. ⭐ THE ONE PLACE that knows
+ * which of a drawing's properties are bars (`jsLane/scriptWindow.js` and every widened run read it): a label's `x`, a
+ * line's `x1` / `x2`, a box's `left` / `right`, and (2026-12-22) EACH POINT OF A POLYLINE. ⚰️ The points were not moved, so
+ * a path drawn by a script on its last N bars stood `cut` bars too far left, off the candles it was measured on. A
+ * linefill names its two lines and a table a corner of the pane: neither holds a bar.
+ */
+export function movedDrawings(payload, by) {
   if (!payload || !Array.isArray(payload.live)) return payload
   const live = payload.live.map((o) => {
     if (!o || !o.props) return o
     const props = { ...o.props }
     // ⭐ only a BAR-INDEX coordinate moves (the default `xloc`); an instant does not
     if (props.xloc === undefined || props.xloc === 'bar_index') {
-      for (const k of X_PROPS) if (typeof props[k] === 'number' && Number.isFinite(props[k])) props[k] += cut
+      for (const k of X_PROPS) if (typeof props[k] === 'number' && Number.isFinite(props[k])) props[k] += by
+      if (Array.isArray(props.points)) props.points = props.points.map((q) => (q && Number.isFinite(q.x) ? { ...q, x: q.x + by } : q))
     }
-    return { ...o, props, ...(Number.isInteger(o.createdBar) ? { createdBar: o.createdBar + cut } : {}) }
+    return { ...o, props, ...(Number.isInteger(o.createdBar) ? { createdBar: o.createdBar + by } : {}) }
   })
-  return { ...payload, live, calcBarsCut: cut }
+  return { ...payload, live }
 }
 
 /**
@@ -149,7 +156,7 @@ export function widenToChart(cols, cut, objectsKey) {
   }
   for (const key of Object.getOwnPropertyNames(cols || {})) {
     if (Object.hasOwn(out, key)) continue
-    const value = key === objectsKey ? shiftedObjects(cols[key], cut) : cols[key]
+    const value = key === objectsKey && cols[key] && Array.isArray(cols[key].live) ? { ...movedDrawings(cols[key], cut), calcBarsCut: cut } : cols[key]
     Object.defineProperty(out, key, { value, enumerable: false, configurable: true })
   }
   return out

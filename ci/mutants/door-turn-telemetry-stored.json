@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a door turn's telemetry row stores its routes and its outcome (2026-12-22): the store's closed sets are read from the producer's own tuples (definition_conversation.route_names / TURN_KINDS), a repeated name is stored once, and nothing but a closed name is stored.",
+ "mutants": [
+  {
+   "id": "TT-1",
+   "mutant": "the store's route set loses the JavaScript lane's step tags (the fault: one js:* name refused the whole field)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                      *(f\"js:{k}\" for k in JS_STEP_FLAGS)})",
+   "to": "                      })",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_every_name_the_producer_writes_is_storable"
+  },
+  {
+   "id": "TT-2",
+   "mutant": "the outcome rule knows only the three old turn kinds (js and script are dropped again)",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "        return value in definition_conversation.TURN_KINDS or _GATE_NAME.fullmatch(value) is not None",
+   "to": "        return value in (\"patch\", \"question\", \"noop\") or _GATE_NAME.fullmatch(value) is not None",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_every_turn_kind_is_a_storable_outcome"
+  },
+  {
+   "id": "TT-3",
+   "mutant": "a repeated route name is stored twice (it can pass the count bound and drop the field)",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "        return \",\".join(list(dict.fromkeys(p for p in routes.split(\",\") if p))[:LEARNED_MAX_IDS]) or None",
+   "to": "        return \",\".join([p for p in routes.split(\",\") if p][:LEARNED_MAX_IDS]) or None",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_a_real_turns_routes_are_stored_each_name_once"
+  },
+  {
+   "id": "TT-4",
+   "mutant": "any text is a storable outcome (a member's words could be stored)",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "        \"outcome\": _outcome_ok,",
+   "to": "        \"outcome\": re.compile(r\".{1,80}\"),",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_an_outcome_that_is_no_turn_kind_and_no_gate_is_refused"
+  },
+  {
+   "id": "TT-5",
+   "mutant": "the turn's row is written with the routes as the producer wrote them (no de-duplication, no bound)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            routes=indicator_telemetry.route_tags(usage.get(\"routes\")),   # (2026-12-22) each name once, bounded",
+   "to": "            routes=usage.get(\"routes\"),",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_a_javascript_turns_row_carries_its_outcome_and_routes"
+  },
+  {
+   "id": "TT-6",
+   "mutant": "a long list of names is stored whole (past the count bound the rule holds, so the field is dropped)",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "if p))[:LEARNED_MAX_IDS]) or None",
+   "to": "if p))) or None",
+   "rail": "python -m pytest tests/test_door_turn_telemetry_stored.py -q -p no:cacheprovider",
+   "expectRed": "test_the_count_bound_holds_and_a_long_list_keeps_its_first_names"
+  }
+ ]
+}

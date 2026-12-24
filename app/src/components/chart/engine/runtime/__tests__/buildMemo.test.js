@@ -312,6 +312,12 @@ describe('the front end\'s reads of the bars', () => {
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // engine 144: "are there bars at all" (the class `none`) and the listing fact. Neither moves under a kept build: the
+      // class and every build option but the bars and the symbol, `historyFromListing` with them, are in `buildMemoKey`; a
+      // session is keyed by the listing fact too (`runKey`) and `columnsOver` refuses a build of another class
+      'const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0',
+      // engine 147: the same two facts, for totals that count from the listing in a drawing
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       'if (!(Array.isArray(bars) && bars.length > MAX_BARS_BACK_CEILING)) return false',
       // engine 83/84: "are there bars at all" (the count's class: `none`), with the symbol's timezone read through
       // `bindConsts` (reported, so the memo checks it); sessionReuseIdentity.test.js lists the same line

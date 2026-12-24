@@ -19,6 +19,18 @@ describe('describeLoadError', () => {
     })
   })
 
+  it('in the phone apps a 402 names no plan and offers no plans page (App Store 3.1.1 / 3.1.3(b))', () => {
+    window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      const d = describeLoadError(withStatus(402))
+      expect(d.kind).toBe('plan')
+      expect(`${d.title} ${d.body}`).not.toMatch(/plan|pro\b|price/i)
+      expect(d.action.href).not.toBe('/pricing')
+    } finally {
+      delete window.uctNative
+    }
+  })
+
   it('calls any other answer a server error, with a retry', () => {
     for (const s of [500, 502, 503, 404, 403]) {
       expect(describeLoadError(withStatus(s))).toEqual({

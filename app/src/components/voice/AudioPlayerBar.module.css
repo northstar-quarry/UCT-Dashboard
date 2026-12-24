@@ -41,7 +41,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.errorTag { color: var(--loss); }
+.errorTag { color: var(--error); }
 .loadingTag { color: var(--text); font-style: italic; }
 
 .seek {

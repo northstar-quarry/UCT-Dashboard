@@ -10,31 +10,30 @@ const MONTH_NAMES = [
 ]
 
 /** Gain bracket → CSS class suffix; loss bracket → negative suffix */
+// `mix`: how much of the theme's gain or loss colour a day is tinted with. Kept low enough that the day's figures, and
+// the small ones under them, stay readable on it; a full-strength block drowned both.
 const PCT_BRACKETS = [
-  { min: 0.01, alpha: 0.9 },
-  { min: 0.005, alpha: 0.6 },
-  { min: 0.001, alpha: 0.25 },
+  { min: 0.01, mix: 34 },
+  { min: 0.005, mix: 22 },
+  { min: 0.001, mix: 12 },
 ]
 
 const DOLLAR_BRACKETS = [
-  { min: 1000, alpha: 0.9 },
-  { min: 250, alpha: 0.6 },
-  { min: 50, alpha: 0.25 },
+  { min: 1000, mix: 34 },
+  { min: 250, mix: 22 },
+  { min: 50, mix: 12 },
 ]
 
 const R_BRACKETS = [
-  { min: 2.0, alpha: 0.9 },
-  { min: 1.0, alpha: 0.6 },
-  { min: 0.5, alpha: 0.25 },
+  { min: 2.0, mix: 34 },
+  { min: 1.0, mix: 22 },
+  { min: 0.5, mix: 12 },
 ]
 
-const RGB_GAIN = '60, 184, 104' // var(--gain) #3cb868
-const RGB_LOSS = '231, 76, 60'  // var(--loss) #e74c3c
-
-function bucketAlpha(value, brackets) {
+function bucketMix(value, brackets) {
   const abs = Math.abs(value)
   for (const b of brackets) {
-    if (abs >= b.min) return b.alpha
+    if (abs >= b.min) return b.mix
   }
   return 0
 }
@@ -42,7 +41,7 @@ function bucketAlpha(value, brackets) {
 /**
  * @param {number} value      - signed metric (pnlPercent, pnlDollar, rSum)
  * @param {'pct'|'dollar'|'r'} mode
- * @returns {string} rgba() background or 'transparent'
+ * @returns {string} a tint of the theme's own --gain / --loss, or 'transparent'
  */
 export function cellBackground(value, mode = 'pct') {
   if (value == null || value === 0) return 'transparent'
@@ -50,10 +49,16 @@ export function cellBackground(value, mode = 'pct') {
     mode === 'dollar' ? DOLLAR_BRACKETS :
     mode === 'r'      ? R_BRACKETS :
                         PCT_BRACKETS
-  const alpha = bucketAlpha(value, brackets)
-  if (alpha === 0) return 'transparent'
-  const rgb = value > 0 ? RGB_GAIN : RGB_LOSS
-  return `rgba(${rgb}, ${alpha})`
+  const mix = bucketMix(value, brackets)
+  if (mix === 0) return 'transparent'
+  return `color-mix(in srgb, var(${value > 0 ? '--gain' : '--loss'}) ${mix}%, transparent)`
+}
+
+/** Saturday or Sunday, for a YYYY-MM-DD day. */
+export function isWeekend(date) {
+  const [y, m, d] = String(date).split('-').map(Number)
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return dow === 0 || dow === 6
 }
 
 /**
@@ -134,7 +139,8 @@ export function fmtSignedDollar(value) {
   if (value == null) return ''
   if (value === 0) return '$0'
   const sign = value > 0 ? '+' : '-'
-  const abs = Math.abs(value).toFixed(2)
+  // Grouped like every other amount in the app: +$8,454.10, never +$8454.10.
+  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return `${sign}$${abs}`
 }
 

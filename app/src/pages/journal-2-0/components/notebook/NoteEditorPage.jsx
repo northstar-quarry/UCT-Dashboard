@@ -42,7 +42,6 @@ import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { openJournalTools, registerJournalToolsDoor } from '../../lib/journalToolsDoor'
 import ContextPopover from '../../../../components/mobile/ContextPopover'
 import { SkipLinkPortal } from '../../../../components/skipLinks'
-import usePreferences from '../../../../hooks/usePreferences'
 import { useAuth } from '../../../../context/AuthContext'
 import { ownerIs } from '../../../../lib/persistence/memberOwner'
 import {
@@ -59,7 +58,6 @@ import {
   appendedServerNodes, missingServerNodes, nodeKeyOf, classifyServerChange, METADATA_ONLY,
 } from '../../lib/offline/serverChange'
 import { ownerReconcilePlan, LANDED, FORK } from '../../lib/offline/ownerReconcile'
-import { stampChartSettings } from '../../lib/widgetEmbedCore'
 // Wave 8 seam S8-3: the share controls (lane 8B) and the export group (lane 8C)
 // live in their own files so neither lane edits this one.
 import NoteShareControls from './NoteShareControls'
@@ -3833,27 +3831,6 @@ export default function NoteEditorPage({
   // empty editor so setContent is skipped). Guard + try/catch make it safe; the
   // editor was already created with this content via useEditor's `content`
   // option, so a swallowed first attempt still shows the note.
-
-  // The user's RESOLVED own-chart settings ride editor storage so the SLASH
-  // paths can freeze them at insert (the door captures always did — only
-  // typed inserts drifted; panel finding). Re-stamped whenever prefs
-  // land/change: onCreate alone raced the prefs fetch. The stamp lives in
-  // widgetEmbedCore (one authority) and resolves the workspace WIDGET
-  // settings, not the bare chart_settings seed — stamping the seed here was
-  // how journal charts lost the user's MAs/legend/colors (chart-parity round).
-  // ⛔ Gate on !loading: stamping while the SWR fetch is pending would freeze
-  // pure DEFAULTS as "the user's chart" — an insert/Sync in that window ships
-  // the exact defect this stamp exists to fix (review finding). And key the
-  // effect on the RAW pref values, not the prefs object: usePreferences hands
-  // back a new object every render, and this page re-renders per keystroke —
-  // an object dep re-parses the whole multi-KB workspace layout on every
-  // caret move (review finding).
-  const { prefs, loading: prefsLoading } = usePreferences()
-  useEffect(() => {
-    if (prefsLoading) return
-    stampChartSettings(editor, prefs)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, prefsLoading, prefs.charts_workspace_layout, prefs.charts_default_chart_widget, prefs.chart_settings])
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || !note?.bodyJson || editor.isFocused) return

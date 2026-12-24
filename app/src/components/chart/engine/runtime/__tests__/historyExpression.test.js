@@ -73,11 +73,6 @@ function runPine(src, inputs) {
   })
   return { out: Array.from(r.outputs[0]), program, ir: built.ir }
 }
-const refusalOf = (src, inputs) => {
-  const b = buildRuntimeIr(src, { bars: BARS, inputs: inputs || {} })
-  expect(b.ok, 'expected a refusal, got a program').toBe(false)
-  return b.refusal
-}
 /** The SHIPPED columnar door's answer for the same Pine expression. */
 function pureLane(expr) {
   const t = translatePine(`${head}plot(${expr})\n`)
@@ -202,22 +197,23 @@ describe('⭐⭐⭐ `ta.change` over an EXPRESSION', () => {
 })
 
 describe('⛔⛔ WHAT STILL REFUSES — every wall named', () => {
-  it('⛔ a name the site cannot resolve still refuses `runtime:function-global-state`', () => {
+  it('⭐ a global bound once is read by the body itself, never hoisted out of it (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it)', () => {
     // ⛔⛔ THE LIFTED-REFUSAL TRAP. Hoisting whatever the site could not resolve
     // would make this compile, and it must not: a function reading a mutable
     // global is a separate capability with its own measurement. Only a node
     // that is genuinely NOT A NAME may hoist.
     // ⭐ U-FGS F2 (2026-11-19) serves a MUTABLE global's window inside a function (its own frame copy, never a
-    // hoist); a global bound ONCE is what still refuses, and the hoist must not lift it.
-    const r = refusalOf(`${head}${state}y = x + 1\nf() =>\n    ta.sma(y, 5)\nplot(f())\n`)
-    expect(r.guard).toBe('runtime:function-global-state')
+    // hoist), and engine 135 one bound ONCE the same way: on every bar, the window the main program reads.
+    const { out } = runPine(`${head}${state}y = x + 1\nf() =>\n    ta.sma(y, 5)\nplot(f())\n`)
+    expect(out).toEqual(runPine(`${head}${state}y = x + 1\nplot(ta.sma(y, 5))\n`).out)
+    expect(out.filter(Number.isFinite)).toHaveLength(N - 4)
   })
 
   // W4-T7: a function body's own statement list and result now hoist (served,
   // `w4FrameHoist.test.js`); a NESTED list inside the body still refuses.
-  it('⛔ history over an expression in a NESTED LIST of a function still refuses by name', () => {
-    expect(refusalOf(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).guard)
-      .toBe('runtime:history-expression')
+  it('⭐ (engine 135, ⚰️ refused) history over an expression in a block of a function is held by the block', () => {
+    expect(runPine(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).out)
+      .toEqual(runPine(`${head}plot((close + 1)[1])\n`).out)
   })
 
   // ⚰️ both WERE refused (`runtime:history-expression`): the hoist would change WHEN the expression
@@ -237,8 +233,8 @@ describe('⛔⛔ WHAT STILL REFUSES — every wall named', () => {
     sameAs(runPine(src).out, runPine(`${head}var u = 0.0\nu := close + 1\nplot(ta.sma(u, 5))\n`).out)
   })
 
-  it('⛔ a RUNTIME-DERIVED offset over an expression refuses `runtime:history-dynamic-offset`', () => {
-    const r = refusalOf(`${head}${state}plot((x + 1)[bar_index % 3])\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+  it('⭐ a RUNTIME-DERIVED offset over an expression reads its past (engine 135; refused before)', () => {
+    sameAs(runPine(`${head}${state}plot((x + 1)[bar_index % 3])\n`).out, runPine(`${head}${state}var u = 0.0\nu := x + 1\n`
+      + 'plot(bar_index % 3 == 0 ? u : bar_index % 3 == 1 ? u[1] : u[2])\n').out)
   })
 })

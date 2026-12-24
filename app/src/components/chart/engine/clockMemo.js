@@ -17,26 +17,33 @@
 // bars' clock there, and this is asked for the bars it is handed.
 import { computeClock } from '../indicators.js'
 
+/** `{newestBarUnconfirmed: true}` where a context or an options object says its newest bar closed without its evening
+ *  confirmation yet, else `{}`: spread beside `newestBarIsForming` wherever that is handed on for the bar states. */
+export const eveningOptsOf = (from) => (from && from.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {})
+
 const _clockMemo = new WeakMap()
 let _clockMemoOff = false
 /** Tests: compute the clock on every ask, as before (the identity rails compare both). */
 export function __clockMemoOffForTests(off) { _clockMemoOff = !!off }
 const copyClock = (cols) => {
   const out = {}
-  for (const k of Object.keys(cols)) out[k] = Float64Array.from(cols[k])
+  for (const k of Object.keys(cols)) out[k] = cols[k].slice()
   return out
 }
-/** `computeClock(bars, tf, forming)`, computed once per bars array, timeframe and tri-state; a fresh copy each ask. */
-export function clockColumnsOf(bars, tf, forming) {
-  if (_clockMemoOff || !Array.isArray(bars)) return computeClock(bars, tf, forming)
+/** `computeClock(bars, tf, forming, opts)`, computed once per bars array, timeframe, tri-state and evening state
+ *  (`opts.unconfirmed`, the one option a caller passes); a fresh copy each ask. */
+export function clockColumnsOf(bars, tf, forming, opts) {
+  const unconfirmed = !!opts && opts.unconfirmed === true
+  const clockOpts = unconfirmed ? { unconfirmed: true } : undefined
+  if (_clockMemoOff || !Array.isArray(bars)) return computeClock(bars, tf, forming, clockOpts)
   let byKey = _clockMemo.get(bars)
   if (!byKey) { byKey = new Map(); _clockMemo.set(bars, byKey) }
-  const key = `${typeof tf}:${tf}|${typeof forming}:${forming}`
+  const key = `${typeof tf}:${tf}|${typeof forming}:${forming}${unconfirmed ? '|unconfirmed' : ''}`
   const hit = byKey.get(key)
   if (hit && hit.ts.length === bars.length && hit.ts.every((t, i) => Object.is(t, bars[i] ? bars[i].t : undefined))) {
     return copyClock(hit.cols)
   }
-  const cols = computeClock(bars, tf, forming)
+  const cols = computeClock(bars, tf, forming, clockOpts)
   byKey.set(key, { ts: bars.map((b) => (b ? b.t : undefined)), cols: copyClock(cols) })
   return cols
 }

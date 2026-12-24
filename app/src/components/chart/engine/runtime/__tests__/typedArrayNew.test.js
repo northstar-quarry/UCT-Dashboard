@@ -62,17 +62,11 @@ describe('the typed constructors run', () => {
   })
 })
 
-describe('⛔ an unmeasured element default still refuses', () => {
-  it('`array.new_bool(2)` says what is actually unknown', () => {
-    // ⭐ LISTING A TYPE IS NOT SERVING IT. `bool` and `string` are in the alias
-    // list so the refusal becomes the TRUE sentence — "what Pine fills a bool
-    // array with has not been measured" — instead of the false one, "this
-    // engine has no such function". Those are different facts and only one of
-    // them is correct.
-    // ⭐ UIE PHASE 3 (M5) — the array is served; READING its unmeasured fill is what stops
+describe('the element default of a `bool` list', () => {
+  it('`array.new_bool(2)` holds two `false` (`hist-check-217`, Pine 6)', () => {
+    // (an older script's `bool` has a third state and was not read: `runtime/collections.js::UNFILLED`)
     expect(run('a = array.new_bool(2)\nplot(array.size(a))')).toEqual([2, 2, 2])
-    expect(() => run('a = array.new_bool(2)\nplot(array.first(a) ? 1 : 0)'))
-      .toThrow(/has not been measured/)
+    expect(run('a = array.new_bool(2)\nplot(array.first(a) ? 1 : 0)')).toEqual([0, 0, 0])
   })
 
   it('⛔ CONTROL: with an initial value supplied, the same call runs', () => {

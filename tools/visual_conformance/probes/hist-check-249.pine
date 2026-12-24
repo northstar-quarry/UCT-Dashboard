@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 249", overlay = false)
+// which bar each bar state is true on, and what the clock says there
+plot(barstate.islast ? 1 : 0, "a1 islast")
+plot(barstate.isrealtime ? 1 : 0, "a2 isrealtime")
+plot(barstate.ishistory ? 1 : 0, "a3 ishistory")
+plot(barstate.isconfirmed ? 1 : 0, "a4 isconfirmed")
+plot(barstate.islastconfirmedhistory ? 1 : 0, "a5 islastconfirmedhistory")
+plot(barstate.isnew ? 1 : 0, "a6 isnew")
+plot(last_bar_index - bar_index, "b1 bars after this one")
+plot(timenow / 1000, "b2 timenow")
+plot(time_close / 1000, "b3 time_close")
+plot(last_bar_time / 1000, "b4 last_bar_time")

@@ -20,6 +20,12 @@ WHAT ONE RUN DOES (idempotent; nothing new -> nothing done):
   7. read the live index of a reference symbol back from the bucket: its newest 1m bar must reach the
      newest folded day, or the run fails
   8. write <root>/daily-status.json
+  9. NIGHTLY (`nightly`, 2026-12-22; review of #6041 M1/M2), once a night after a verified publish, outside US market
+     hours, AFTER the lease is released and daily-status.json is written, within NIGHTLY_BUDGET_S: the read-only
+     series-start coverage check (series_coverage.py; LAKE_SERIES_COVERAGE=0 turns it off) and, only when
+     LAKE_EVENTS_REFRESH=1, a STAGED events refresh (ticker_events.py: never the live file). Neither ever fails the
+     run; an alert is written into daily-status.json as `alert` (the line the morning checks read) and posted only
+     when a webhook is set (series_coverage.WEBHOOK_ENVS).
 
 Exit: 0 published or already current; 1 a step failed; 3 nothing new to fold but the lake is more
 than one trading day behind (the vendor has not published a day yet, or the download failed).
@@ -232,13 +238,14 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         runner: Callable = _run, read_index: Callable = _bucket_index, today: Optional[_dt.date] = None,
         log: Callable[[str], None] = print, now: Callable[[], float] = time.time, state=None,
         holder: str = "pc", refold: Sequence[str] = (),
-        spike_fetch: Optional[Callable[[Path], dict]] = None) -> int:
+        spike_fetch: Optional[Callable[[Path], dict]] = None, after: Optional[Callable] = None) -> int:
     """`state` (lake_state.LakeState, main() passes one): the R2 lease both writers take around build and
     publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease).
     `refold`: held days to fold again this run (`--refold`), any year whose day file is on disk.
     `spike_fetch(folder)` (main() passes spike_repairs.fetch): mirrors bars-api's spike-repair objects into
     `folder` and returns {day: digest}; the build lays them over the bars (build.py --spike-repairs) and the plan
-    folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither."""
+    folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither.
+    `after(root, status, log=, now=)` (main() passes `nightly`): run after a verified publish (step 9). None: nothing."""
     root = Path(root)
     tree_dir = root / tree
     today = today or _dt.date.today()
@@ -250,7 +257,7 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
             tmp = root / "daily-status.json.tmp"
             tmp.write_text(json.dumps(status, indent=1), encoding="utf-8")
             os.replace(tmp, root / "daily-status.json")
-        log(f"[lake-daily] exit {code}: {json.dumps({k: status.get(k) for k in ('step', 'days', 'ok', 'reason')})}")
+        log(summary_line(code, status))
         return code
 
     years = sorted({today.year, today.year - 1} if today.month == 1 else {today.year})
@@ -301,7 +308,7 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         except lake_state.LeaseBusy as e:
             return finish(EXIT_OK, step="lease", ok=True, reason=f"another writer holds the lake ({e})")
         try:
-            return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
+            code = _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
                          holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
                          rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
         finally:
@@ -309,9 +316,38 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
                 state.release()
             except Exception as e:  # noqa: BLE001 - it expires on its own
                 log(f"[lake-daily] lease not released ({type(e).__name__}); it expires on its own")
-    return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
+        return _after_publish(root, code, status, after, log=log, now=now, dry_run=dry_run)
+    code = _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
                  holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
                  rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
+    return _after_publish(root, code, status, after, log=log, now=now, dry_run=dry_run)
+
+
+def summary_line(code: int, status: dict) -> str:
+    """The run's last line in daily.log, the one the morning check reads (runbook: history-lake-daily.md). It carries
+    step 9's `alert` too (re-review of #6041 M2: no webhook is set on the production PC)."""
+    keys = ("step", "days", "ok", "reason") + (("alert",) if status.get("alert") else ())
+    return f"[lake-daily] exit {code}: {json.dumps({k: status.get(k) for k in keys})}"
+
+
+def _after_publish(root: Path, code: int, status: dict, after: Optional[Callable], *, log, now, dry_run) -> int:
+    """Step 9, OUTSIDE the lease and after finish() wrote the run's status (review of #6041 M1): only after a verified
+    publish. Its result, and any alert line, are written into daily-status.json again. Never changes `code`."""
+    if after is None or dry_run or code != EXIT_OK or not str(status.get("reason") or "").startswith("published"):
+        return code
+    try:
+        after(root, status, log=log, now=now)
+    except Exception as e:  # noqa: BLE001 - the publish stands
+        status["nightly"] = {"error": type(e).__name__}
+        log(f"[lake-daily] nightly pass failed ({type(e).__name__})")
+    try:
+        tmp = Path(root) / "daily-status.json.tmp"
+        tmp.write_text(json.dumps(status, indent=1), encoding="utf-8")
+        os.replace(tmp, Path(root) / "daily-status.json")
+    except OSError as e:
+        log(f"[lake-daily] daily-status.json not rewritten after step 9 ({type(e).__name__})")
+    log(summary_line(code, status))                    # the run's summary again, last, with step 9's alert
+    return code
 
 
 #: How long the PC may hold the lake: a build and a publish can each take hours on its disk.
@@ -334,6 +370,30 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
     tmp = ref / "splits.json.tmp"
     tmp.write_bytes(data)
     os.replace(tmp, ref / "splits.json")
+    return _sync_identity_ref(root, state, holder, log)
+
+
+def _sync_identity_ref(root: Path, state, holder: str, log) -> Optional[str]:
+    """(review of #6233, F5) The identity inputs the cloud writer must apply to agree with this PC's publish: the
+    LAKE_IDENTITY_PROVEN mode and, under "1", the liquid ranking (publish.IDENTITY_REF). Written to ref/ (publish.py
+    reads it, --liquid-ref) and to lake_state; cloud_daily.py applies the same plan from it."""
+    import publish
+    mode = publish.proven_mode(os.environ.get(publish.PROVEN_ENV))
+    liquid = None
+    if mode == "1":
+        try:
+            liquid = publish.liquid_symbols(root / "raw")
+        except publish.BuildError as e:
+            log(f"[lake-daily] liquid ranking unavailable ({e}); the proven publish fails closed")
+    data = publish.identity_ref(mode, liquid)
+    path = root / "ref" / publish.IDENTITY_REF
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+    try:
+        state.put_ref(publish.IDENTITY_REF, data, holder)
+    except lake_state.RefMismatch as e:
+        return f"reference refused: {e}"
     return None
 
 
@@ -385,7 +445,7 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
     status["step"] = "build"
     t0 = now()
     build = [sys.executable, str(HERE / "build.py"), "--raw", str(root / "raw"), "--out", str(tree_dir),
-             "--days", ",".join(days), "--packs", "--jobs", "4"]
+             "--days", ",".join(days), "--packs", "--jobs", "4", "--digests"]
     if rebuild:
         build.append("--rebuild")       # --refold: the asked days are held at their size; fold them again anyway
     if spike_dir is not None:
@@ -399,13 +459,15 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
         ledger_last = days[-1]
     return _publish_and_verify(root, tree, bucket, prefix, max(ledger_last, days[-1]), t0, status, finish,
                                runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                               state=state)
+                               state=state, digest_days=days)
 
 
 def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through: str, built_at: Optional[float],
                         status: dict, finish: Callable, *, runner: Callable, read_index: Callable,
-                        log: Callable, now: Callable, dry_run: bool, state=None) -> int:
-    """Publish every tree, read the reference index back, and only then record what the bucket holds."""
+                        log: Callable, now: Callable, dry_run: bool, state=None,
+                        digest_days: Optional[List[str]] = None) -> int:
+    """Publish every tree, read the reference index back, and only then record what the bucket holds (then send the
+    day digests of `digest_days`, the days this run folded)."""
     status["step"] = "publish"
     local_ledger = json.loads((root / tree / "ledger.json").read_text(encoding="utf-8"))
     if state is not None and not dry_run:
@@ -435,7 +497,9 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         pub += ["--no-check"]           # nothing rebuilt: every pack was checked when it was written
     events = root / "ref" / "ticker_events.jsonl"
     if events.exists():                 # reused tickers cut, renamed companies stitched (identity.py)
-        pub += ["--ticker-events", str(events)]
+        pub += ["--ticker-events", str(events), "--liquid-raw", str(root / "raw")]
+        if state is not None and (root / "ref" / "identity.json").exists():
+            pub += ["--liquid-ref", str(root / "ref" / "identity.json")]   # the ranking the cloud writer applies too
     if state is not None:
         # publish.py renews the lease right before the packs and again before the indexes (fail closed): the
         # publish heavy lock can wait hours, and nothing here may write the lake on a lease that lapsed.
@@ -459,10 +523,119 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         except lake_state.LeaseBusy as e:
             return finish(EXIT_FAILED, reason=f"lease lost before the ledger: {e}")
         state.put_json(lake_state.LEDGER, local_ledger)          # the shared ledger: what the bucket now holds
+        state.put_digests(root / tree / "digests", digest_days or [], log=log)   # day_digest.py, never served
     tmp = root / "daily-state.json.tmp"
     tmp.write_text(json.dumps({"published_through": through, "at": now()}), encoding="utf-8")
     os.replace(tmp, root / "daily-state.json")
     return finish(EXIT_OK, ok=True, reason=f"published through {through}")
+
+
+# ── the nightly read-only checks (step 9) ───────────────────────────────────────────────────────────────────────
+
+#: Once a night: the first verified publish at least this long after the last nightly pass...
+NIGHTLY_EVERY_S = 20 * 3600
+#: ... and never in these local hours (the production PC is on Central time: US market hours, no heavy local work).
+NIGHTLY_QUIET_HOURS = (8, 16)
+NIGHTLY_STAMP = "daily-nightly.json"
+#: Step 9's wall clock (the events refresh stops at it; 10 failed reads in a row stop it sooner).
+NIGHTLY_BUDGET_S = 15 * 60
+#: Where master's table is read (run_daily.cmd exports only tools/history_lake; the repo it fetched holds the rest).
+REPO_ENV = "LAKE_REPO"
+REPO_DEFAULT = r"C:\Users\Patrick\uct-dashboard"
+KEY_FILE = Path(r"C:\Users\Patrick\uct-intelligence\.env")
+TABLE_PATH = "api/data/bars_series_start.json"
+
+
+def master_table(env=os.environ) -> Optional[dict]:
+    """origin/master's api/data/bars_series_start.json (the repo run_daily.cmd fetched), else a checkout's own copy."""
+    try:
+        out = subprocess.run(["git", "-C", env.get(REPO_ENV) or REPO_DEFAULT, "show", f"origin/master:{TABLE_PATH}"],
+                             capture_output=True, timeout=60)
+        if out.returncode == 0:
+            return json.loads(out.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    local = HERE.parents[1] / TABLE_PATH
+    try:
+        return json.loads(local.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def nightly(root: Path, status: dict, *, log: Callable[[str], None] = print, now: Callable[[], float] = time.time,
+            env=os.environ, read_table: Callable[[], Optional[dict]] = None, events_reader: Callable = None,
+            read_indexes: Callable = None) -> Optional[dict]:
+    """Step 9. Returns what it did (also in status["nightly"]), or None when it is not the night's turn. Never raises."""
+    root = Path(root)
+    t = now()
+    try:
+        last = float(json.loads((root / NIGHTLY_STAMP).read_text(encoding="utf-8")).get("at") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        last = 0.0
+    hour = _dt.datetime.fromtimestamp(t).hour
+    if NIGHTLY_QUIET_HOURS[0] <= hour < NIGHTLY_QUIET_HOURS[1] or t - last < NIGHTLY_EVERY_S:
+        return None
+    done: dict = {}
+    status["nightly"] = done
+    try:
+        # imported here: nothing in step 9 can stop a daily run from starting (identity needs the tz database)
+        if __package__ in (None, ""):
+            import series_coverage  # type: ignore[no-redef]
+            import ticker_events  # type: ignore[no-redef]
+        else:
+            from . import series_coverage, ticker_events
+        indexes = (read_indexes or series_coverage.read_indexes)(root / "publish" / "v1" / "index")
+    except Exception as e:  # noqa: BLE001 - reported; the run's publish stands
+        done["error"] = f"not run ({type(e).__name__})"
+        log(f"[lake-daily] nightly: {done['error']}")
+        return done
+    deadline = t + NIGHTLY_BUDGET_S
+    alerts = []
+    if series_coverage.enabled(env):
+        try:
+            table = (read_table or (lambda: master_table(env)))()
+            if table is None:
+                done["coverage"] = {"error": "no table"}
+                alerts.append("series-start coverage: master's table could not be read")
+            else:
+                rep = series_coverage.run(root, indexes, table, now=t, log=log,
+                                          poster=lambda text: series_coverage.post(text, env),
+                                          refresh_on=ticker_events.enabled(env))
+                done["coverage"] = {k: rep[k] for k in ("covered", "kept", "misses", "events_stale", "alert")}
+                done["coverage"].update(new_misses=len(rep["new_misses"]), doubts=len(rep["doubts"]),
+                                        posted=rep.get("posted"))
+                if rep["alert"]:
+                    alerts.append(rep["line"])
+        except Exception as e:  # noqa: BLE001 - reported
+            done["coverage"] = {"error": type(e).__name__}
+            alerts.append(f"series-start coverage check failed ({type(e).__name__})")
+    else:
+        done["coverage"] = "off"
+    if ticker_events.enabled(env):
+        try:
+            read = events_reader() if events_reader else ticker_events.vendor_events(ticker_events.key_from(KEY_FILE, env))
+            st = ticker_events.refresh(root, indexes, read, limit=ticker_events.budget(env), deadline=deadline,
+                                       log=log, clock=now)
+            done["events"] = {k: st[k] for k in ("asked", "new", "changed", "failed", "stopped", "plan_diff", "pending")}
+            done["events"]["downgrades"] = len(st["downgrades"])
+            # a staged change is said in the log each night; it ALERTS (coverage check) only once it has waited
+            # more than 7 days for `promote` (re-review of #6041: never a permanent alert)
+        except Exception as e:  # noqa: BLE001 - the live file stands; the coverage check reports its age
+            done["events"] = {"error": type(e).__name__}
+            log(f"[lake-daily] ticker events not refreshed ({type(e).__name__})")
+    else:
+        done["events"] = "off"
+    if alerts:
+        # the line the morning checks read (no webhook is set on the production PC: series_coverage.WEBHOOK_ENVS)
+        status["alert"] = " | ".join(alerts)
+        log("[lake-daily] ALERT " + status["alert"])
+    try:
+        tmp = root / (NIGHTLY_STAMP + ".tmp")
+        tmp.write_text(json.dumps({"at": t, "did": done}), encoding="utf-8")
+        os.replace(tmp, root / NIGHTLY_STAMP)
+    except OSError as e:
+        log(f"[lake-daily] nightly stamp not written ({type(e).__name__}); the next run tries again")
+    return done
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -490,7 +663,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return spike_repairs.fetch(publish.s3_client_from_env(), a.bucket, folder)
     return run(a.root, a.tree, a.bucket, a.prefix, dry_run=a.dry_run, state=state,
                holder=lake_state.holder_name("pc"), refold=expand_days(a.refold),
-               spike_fetch=None if a.no_spike_repairs else spike_fetch)
+               spike_fetch=None if a.no_spike_repairs else spike_fetch, after=nightly)
 
 
 if __name__ == "__main__":

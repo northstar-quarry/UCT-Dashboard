@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 304,
-  "withProductionKinds": 267,
+  "all": 310,
+  "withProductionKinds": 273,
   "darkGated": 37
  },
  "totals": {
-  "capabilities": 304,
-  "withAnyRegressionCase": 258,
+  "capabilities": 310,
+  "withAnyRegressionCase": 264,
   "perProtection": {
    "nl": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 261,
+    "applicable": 310
    },
    "routing": {
-    "covered": 250,
-    "applicable": 304
+    "covered": 256,
+    "applicable": 310
    },
    "args": {
-    "covered": 258,
-    "applicable": 304
+    "covered": 264,
+    "applicable": 310
    },
    "execution": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 261,
+    "applicable": 310
    },
    "receipt": {
-    "covered": 225,
-    "applicable": 304
+    "covered": 230,
+    "applicable": 310
    },
    "refusal": {
     "covered": 35,
-    "applicable": 304
+    "applicable": 310
    },
    "permission": {
-    "covered": 296,
-    "applicable": 304
+    "covered": 302,
+    "applicable": 310
    },
    "undo": {
-    "covered": 91,
-    "applicable": 147
+    "covered": 95,
+    "applicable": 151
    },
    "multiStep": {
     "covered": 47,
-    "applicable": 304
+    "applicable": 310
    },
    "phrasings": {
-    "covered": 245,
-    "applicable": 304
+    "covered": 248,
+    "applicable": 310
    }
   }
  },
@@ -8957,6 +8957,264 @@
     "phrasings": []
    }
   },
+  "screener.addWidget": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "screener.addWidget: \"add a breadth widget\"",
+     "screener.addWidget: \"put a breadth widget on this board\"",
+     "screener.addWidget: \"add breadth to my board\""
+    ],
+    "routing": [
+     "screener.addWidget: \"add a breadth widget\"",
+     "screener.addWidget: \"put a breadth widget on this board\"",
+     "screener.addWidget: \"add breadth to my board\""
+    ],
+    "args": [
+     "corpus screener.addWidget"
+    ],
+    "execution": [
+     "screener.addWidget (c)"
+    ],
+    "receipt": [
+     "screener.addWidget (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "screener.addWidget: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.arrangeBoard": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "screener.arrangeBoard: \"arrange the widgets as a grid\"",
+     "screener.arrangeBoard: \"tidy my board into a grid\""
+    ],
+    "routing": [
+     "screener.arrangeBoard: \"arrange the widgets as a grid\"",
+     "screener.arrangeBoard: \"tidy my board into a grid\""
+    ],
+    "args": [
+     "corpus screener.arrangeBoard"
+    ],
+    "execution": [
+     "screener.arrangeBoard (c)"
+    ],
+    "receipt": [
+     "screener.arrangeBoard (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "screener.arrangeBoard: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.board": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": false,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "screener.board: \"what is on my board?\"",
+     "screener.board: \"which boards do I have\""
+    ],
+    "routing": [
+     "screener.board: \"what is on my board?\"",
+     "screener.board: \"which boards do I have\""
+    ],
+    "args": [
+     "corpus screener.board"
+    ],
+    "execution": [
+     "screener.board (c)"
+    ],
+    "receipt": [],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.changeWidget": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "screener.changeWidget: \"remove the news widget\"",
+     "screener.changeWidget: \"close the news\"",
+     "screener.changeWidget: \"take the news off this board\""
+    ],
+    "routing": [
+     "screener.changeWidget: \"remove the news widget\"",
+     "screener.changeWidget: \"close the news\"",
+     "screener.changeWidget: \"take the news off this board\""
+    ],
+    "args": [
+     "corpus screener.changeWidget"
+    ],
+    "execution": [
+     "screener.changeWidget (c)"
+    ],
+    "receipt": [
+     "screener.changeWidget (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "screener.changeWidget: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.create": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "screener.create: \"create a screen of tight semiconductors near their highs\"",
+     "screener.create: \"make me a list of tight semiconductors near their highs\""
+    ],
+    "routing": [
+     "screener.create: \"create a screen of tight semiconductors near their highs\"",
+     "screener.create: \"make me a list of tight semiconductors near their highs\""
+    ],
+    "args": [
+     "corpus screener.create"
+    ],
+    "execution": [
+     "screener.create (c)"
+    ],
+    "receipt": [
+     "screener.create (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "screener.deleteSaved": {
    "domain": "screener",
    "group": "screener",
@@ -9175,6 +9433,60 @@
     "refusal": [],
     "permission": [],
     "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.openBoard": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "screener.openBoard: \"open my Swing board\"",
+     "screener.openBoard: \"switch to the swing board\"",
+     "screener.openBoard: \"open swing\""
+    ],
+    "routing": [
+     "screener.openBoard: \"open my Swing board\"",
+     "screener.openBoard: \"switch to the swing board\"",
+     "screener.openBoard: \"open swing\""
+    ],
+    "args": [
+     "corpus screener.openBoard"
+    ],
+    "execution": [
+     "screener.openBoard (c)"
+    ],
+    "receipt": [
+     "screener.openBoard (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "screener.openBoard: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }

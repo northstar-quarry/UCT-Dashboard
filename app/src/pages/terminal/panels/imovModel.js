@@ -6,9 +6,9 @@
 // its return ÷ N (N = the members with a return for that window), and the contributions add up to
 // the plain equal-weight return of the basket. Nothing here is an index weight.
 //
-// ⛔ NEVER AN INDEX. SPY, QQQ, a sector SPDR, or any ETF a theme uses as its proxy moves on its OWN
-// (cap) weights, which UCT does not hold. Dividing an ETF's move by N would be a fabricated index
-// contribution, so `refusalFor` turns those away (Bloomberg's `MOV` is a different question).
+// ⛔ NEVER AN INDEX HERE. SPY, QQQ, a sector SPDR, or any ETF a theme uses as its proxy moves on its OWN
+// (cap) weights. Dividing an ETF's move by N would be a fabricated index contribution, so `refusalFor`
+// turns those away from this arithmetic; imovFundModel.js answers them from the fund's own weights.
 //
 // ⛔ ENGINE-OVERLAY MEMBERS DO NOT COUNT. `theme_db` / `services/groups.py`: an engine-added member
 // (`source: 'engine'`) keeps its own row but must never move a theme aggregate. The basket rule
@@ -27,8 +27,8 @@ export const DEFAULT_WINDOW = '1D'
 /** How many contributors and how many detractors are listed by name. */
 export const TOP_N = 8
 
-/** Broad index funds and the sector SPDRs: never a theme, always refused. A theme's own ETF proxy
- *  is refused too, but that list is read from the payload (theme `ticker`), never typed here. */
+/** Broad index funds and the sector SPDRs: never a theme, always read as a fund. A theme's own ETF
+ *  proxy is too, but that list is read from the payload (theme `ticker`), never typed here. */
 export const INDEX_FUNDS = Object.freeze([
   'SPY', 'VOO', 'IVV', 'SPLG', 'VTI', 'QQQ', 'QQQM', 'ONEQ', 'IWM', 'IJR', 'IJH', 'MDY', 'DIA', 'RSP',
   'XLK', 'XLF', 'XLE', 'XLV', 'XLY', 'XLP', 'XLI', 'XLB', 'XLU', 'XLRE', 'XLC',
@@ -122,8 +122,8 @@ export function themesProxiedBy(themes, sym) {
 }
 
 /**
- * Pure: why IMOV will not open `sym`, or null. An index fund, or an ETF a theme uses as its proxy,
- * is refused: its move is cap-weighted and UCT holds no index weights. `proxies` are the UCT themes
+ * Pure: why `sym` is not read as a theme, or null. An index fund, or an ETF a theme uses as its proxy,
+ * moves on its own weights (imovFundModel.js). `proxies` are the UCT themes
  * the ETF stands in for, offered by name as a different (equal-weight) question.
  */
 export function refusalFor(themes, sym) {

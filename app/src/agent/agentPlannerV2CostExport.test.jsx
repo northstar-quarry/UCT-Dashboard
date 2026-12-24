@@ -49,7 +49,7 @@ describe('planner v2 cost export — the corpus requests as the browser builds t
     for (const intent of PROD_INTENTS) {
       const host = panelHost(intent.board)
       // a board that IS another page (the TERMINAL board, gap audit N-A1) is that page's request: its own surface's manifest
-      const page = host.surface && host.surface !== 'charts' ? manifestFor({ ...CAP_CTX, surface: host.surface }) : null
+      const page = host.surface && host.surface !== 'charts' ? manifestFor({ ...CAP_CTX, surface: host.surface, boards: !!host.screenerBoard }) : null
       const here = page || full
       const hereNames = page ? new Set(page.map(c => c.name)) : names
       for (const op of intent.model.ops) expect(hereNames.has(op.action), `${intent.id}: ${op.action} in the v2 manifest`).toBe(true)

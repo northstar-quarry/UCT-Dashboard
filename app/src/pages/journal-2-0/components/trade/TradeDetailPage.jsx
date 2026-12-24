@@ -31,10 +31,11 @@ import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderTradeCardPng } from '../../lib/tradeCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
-import TradeReplay from './TradeReplay'
 import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
@@ -78,6 +79,8 @@ const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/Char
 // Wave 13 lane 13A: the plan-grade card is loaded only while its gate is latched on, so the
 // trade page's own graph is unchanged with the feature dark.
 const PlanGradeCard = lazyChunk(() => import('./PlanGradeCard'))
+// Loaded when Replay is pressed: it carries the main chart's settings reader.
+const TradeReplay = lazyChunk(() => import('./TradeReplay'))
 // Wave 13 lane 13I-2: before and after (dark behind notebook_visual_playbook_enabled).
 const TradeBeforeAfter = lazyChunk(() => import('./TradeBeforeAfter'))
 
@@ -157,7 +160,7 @@ function ReplayButton({ trade }) {
       >
         ▶ Replay
       </button>
-      {open && <TradeReplay trade={trade} onClose={() => setOpen(false)} />}
+      {open && <Suspense fallback={null}><TradeReplay trade={trade} onClose={() => setOpen(false)} /></Suspense>}
     </>
   )
 }
@@ -283,10 +286,12 @@ function SaveToNotebookButton({ trade, tf }) {
 
 function TradeCardActions({ trade }) {
   const flagOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   if (!flagOn) return null
+  if (privacy) return <PrivacyShareNote />
 
   const onSave = async () => {
     setError(null)
@@ -642,7 +647,7 @@ export default function TradeDetailPage() {
       <div className={styles.outcomeGrid} data-testid="trade-outcome-grid">
         <div className={styles.outcomeCell}>
           <div className={styles.outcomeLabel}>Net P&amp;L</div>
-          <div className={`${styles.outcomeValueBig} ${signClass(out.netPnl)}`}>
+          <div data-private className={`${styles.outcomeValueBig} ${signClass(out.netPnl)}`}>
             {moneySigned(out.netPnl)}
           </div>
         </div>
@@ -912,7 +917,7 @@ export default function TradeDetailPage() {
                   <tr key={a.id}>
                     <td>{a.activityType || '—'}</td>
                     <td>{a.units != null ? a.units : '—'}</td>
-                    <td>{a.price != null ? money(a.price) : '—'}</td>
+                    <td>{a.price != null ? /* privacy: price */ money(a.price) : '—'}</td>
                     <td>{dateShort(a.occurredAt)}</td>
                   </tr>
                 ))}
@@ -931,13 +936,13 @@ export default function TradeDetailPage() {
               <tr>
                 <td>Entry</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
-                <td>{money(trade.entryPrice)}</td>
+                <td>{/* privacy: price */ money(trade.entryPrice)}</td>
                 <td>{dateShort(trade.entryDate)}</td>
               </tr>
               <tr>
                 <td>Exit</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
-                <td>{money(trade.exitPrice)}</td>
+                <td>{/* privacy: price */ money(trade.exitPrice)}</td>
                 <td>{dateShort(trade.exitDate)}</td>
               </tr>
             </tbody>

@@ -33,12 +33,13 @@ import { tradingViewCloseMinute } from '../../../../lib/marketClock/tradingViewS
 
 const FIXTURE = '../tests/fixtures/ast/period_anchor_parity.json'
 const WRITE = process.env.PERIOD_ANCHOR_PARITY_WRITE === '1'
+const BEFORE_139 = JSON.parse(readFileSync('../tests/fixtures/ast/clock_trees_before_139.json', 'utf8')).trees
 
 const iso = (d) => d.toISOString().slice(0, 10)
 /** `n` daily bars from a UTC date. `days`: 'sessions' (the vendor's own session
  *  days — no weekend, no closure it applies), 'every' (every calendar day),
  *  'sat' / 'sun' (sessions plus that one weekend day). `drop` removes dates. */
-function dailyBars(start, n, { days = 'sessions', ints = false, drop = [] } = {}) {
+function dailyBars(start, n, { days = 'sessions', ints = false, blank = false, drop = [] } = {}) {
   const out = []
   const gone = new Set(drop)
   const d = new Date(Date.UTC(...start))
@@ -50,7 +51,7 @@ function dailyBars(start, n, { days = 'sessions', ints = false, drop = [] } = {}
     if (keep && !gone.has(iso(d))) {
       const i = out.length
       const c = 100 + Math.sin(i / 7) * 6 + i * 0.05
-      out.push({ t: ints ? ymd : iso(d), o: c - 0.4, h: c + 0.9, l: c - 0.9, c, v: 1000 + i })
+      out.push({ t: blank ? i + 1 : ints ? ymd : iso(d), o: c - 0.4, h: c + 0.9, l: c - 0.9, c, v: 1000 + i })
     }
     d.setUTCDate(d.getUTCDate() + 1)
   }
@@ -140,8 +141,11 @@ const BARSETS = {
   januaryMissing: () => dailyBars([2024, 11, 2], 45, { drop: Array.from({ length: 31 }, (_, k) => `2025-01-${String(k + 1).padStart(2, '0')}`) }),
   // sessions, with one Friday's bar (2025-01-17) missing: that week's last bar is a Thursday
   fridayMissing: () => dailyBars([2025, 0, 8], 40, { drop: ['2025-01-17'] }),
-  // the screen's stored key: a YYYYMMDD int, which the clock's unit gate refuses
+  // the store's key, a YYYYMMDD int: what the nightly scan and an alert are handed. The same dates as text beside it
   dateInts: () => dailyBars([2025, 0, 8], 30, { ints: true }),
+  dateText: () => dailyBars([2025, 0, 8], 30),
+  // a number that is no time at all: which the clock's unit gate refuses
+  noTime: () => dailyBars([2025, 0, 8], 30, { blank: true }),
   hourly: () => hourlyBars(40),
   // ⭐ C49 — 80 weekdays from Mon 1998-12-21 less the five NYSE holidays among them. Before
   // 2000 the vendor's calendar applies no closure, so each is a session it holds and the
@@ -184,9 +188,6 @@ const PINE = {
   'na(W)': 'plot(na(time("W")) ? 111 : 222)',
   'change(W)': 'plot(ta.change(time("W")) != 0 ? 1 : 0)',
   'change(M)': 'plot(ta.change(time("M")) != 0 ? 1 : 0)',
-  own: 'plot(time(timeframe.period))',
-  sixty: 'plot(time("60"))',
-  'na(own)': 'plot(na(time(timeframe.period)) ? 111 : 222)',
   closeW: 'plot(time_close("W"))',
   closeM: 'plot(time_close("M"))',
   'na(closeW)': 'plot(na(time_close("W")) ? 111 : 222)',
@@ -200,20 +201,37 @@ const PINE = {
   // ⭐⭐ U-BUILTIN T-D (2026-11-19) — `time("D")`, the session's 09:30 open, and `time("D", session)`
   D: 'plot(time("D"))',
   'change(D)': 'plot(ta.change(time("D")) != 0 ? 1 : 0)',
-  'D rth': 'plot(time("D", "0930-1600"))',
-  'D window': 'plot(time("D", "1000-1100"))',
   // ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — a window that starts before the extended session, one that wraps, and
   // the anchor read two bars back (its overnight reach)
-  'D premarket': 'plot(time("D", "0000-0930"))',
-  'D wrap': 'plot(time("D", "1800-0200"))',
   'D[2]': 'plot(time("D")[2])',
   // and under a function whose memory is unbounded: a count of new days
   'cum(change(D))': 'plot(ta.cum(ta.change(time("D")) != 0 ? 1 : 0))',
+  // ⭐⭐ ENGINE 139 — a number of minutes (counted from the day's open), its close, the close of the day, a length inside a
+  // window, two windows, and the exchange's own window with its half days
+  45: 'plot(time("45"))',
+  'own 139': 'plot(time(timeframe.period))',
+  'na(own) 139': 'plot(na(time(timeframe.period)) ? 111 : 222)',
+  'sixty 139': 'plot(time("60"))',
+  'D rth 139': 'plot(time("D", "0930-1600"))',
+  'na(D rth) 139': 'plot(na(time("D", "0930-1600")) ? 111 : 222)',
+  'D wrap 139': 'plot(time("D", "1800-0200"))',
+  'na(hour)': 'plot(na(hour) ? 111 : 222)',
+  'close45': 'plot(time_close("45"))',
+  'closeD': 'plot(time_close("D"))',
+  '45 in a window': 'plot(time("45", "1000-1500"))',
+  'close45 in a window': 'plot(time_close("45", "1000-1500"))',
+  'two windows': 'plot(time("60", "0930-1130,1300-1600"))',
+  'regular': 'plot(time_close("D", session.regular))',
+  'change(45)': 'plot(timeframe.change("45") ? 1 : 0)',
+  '45[1]': 'plot(time("45")[1])',
+  'change(window)': 'plot(ta.change(time("60", "1000-2000")))',
 }
 /** Trees no translation writes TODAY but a saved document still carries. */
 const BUILT = {
   // C36's `time(timeframe.period)` / `time("60")` tree: 1D and 60 minutes only
   'own (C36 tree)': () => chartOwnTimeNode(true, OWN_TIME_WITNESSED_TF_C36),
+  // ⭐ ENGINE 139 — what engines 49 to 138 wrote for these lines, which a document saved then still holds
+  ...Object.fromEntries(Object.entries(BEFORE_139).map(([k, tree]) => [k, () => tree])),
 }
 const treeOf = (key) => {
   if (BUILT[key]) return BUILT[key]()
@@ -230,6 +248,7 @@ const CASES = [
   ['na(W) · date ints · D (the scan sweep)', 'na(W)', 'dateInts', { tf: 'D' }],
   ['na(W) · date ints · no tf (a user-series alert)', 'na(W)', 'dateInts', null],
   ['change(W) · date ints · D (the scan sweep)', 'change(W)', 'dateInts', { tf: 'D' }],
+  ...['na(W)', 'change(W)', 'na(closeW)'].flatMap((k) => [[`${k} · date text · D`, k, 'dateText', { tf: 'D' }], [`${k} · no time · D`, k, 'noTime', { tf: 'D' }]]),
   // 40 hourly bars in a row run past 16:00: an intraday chart with bars outside the session
   ['change(W) · hourly · 60', 'change(W)', 'hourly', { tf: '60' }],
   // every day of the week: served, with the two named withholdings
@@ -301,6 +320,8 @@ const CASES = [
     [`${k} · weekdays · D`, k, 'weekdays', { tf: 'D' }],
     [`${k} · weekdays · no tf`, k, 'weekdays', null],
     [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
+    [`${k} · date text · D`, k, 'dateText', { tf: 'D' }],
+    [`${k} · no time · D`, k, 'noTime', { tf: 'D' }],
     [`${k} · rth 15m · 15`, k, 'rth15', { tf: '15' }],
     [`${k} · rth 60m · 60`, k, 'rth60', { tf: '60' }],
     [`${k} · rth 15m · 30 (no capture of that length)`, k, 'rth15', { tf: '30' }],
@@ -324,6 +345,23 @@ const CASES = [
     [`${k} · every day · D · pine`, k, 'everyDay', { tf: 'D', pineCompare: true }],
   ]),
   ...['D', 'D rth'].map((k) => [`${k} · rth 60m, overnight bars · 60 · pine`, k, 'rth60night', { tf: '60', pineCompare: true }]),
+  // ⭐⭐ ENGINE 139 — on every kind of chart above, as a Pine document reads them and as any other does
+  ...['45', 'close45', 'closeD', '45 in a window', 'close45 in a window', 'two windows', 'regular', 'change(45)',
+    '45[1]', 'change(window)', 'own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)'].flatMap((k) => [
+    [`${k} · weekdays · no tf (an alert)`, k, 'weekdays', null],
+    [`${k} · rth 15m · 15`, k, 'rth15', { tf: '15' }],
+    [`${k} · rth 60m · 60 · pine`, k, 'rth60', { tf: '60', pineCompare: true }],
+    [`${k} · extended 60m · 60 · pine`, k, 'ext60', { tf: '60', pineCompare: true }],
+    [`${k} · extended 60m · 60`, k, 'ext60', { tf: '60' }],
+    [`${k} · extended 60m, overnight bars · 60 · pine`, k, 'ext60night', { tf: '60', pineCompare: true }],
+    [`${k} · around the clock 60m · 60 · pine`, k, 'around60', { tf: '60', pineCompare: true }],
+    [`${k} · weekdays · D · pine`, k, 'weekdays', { tf: 'D', pineCompare: true }],
+    [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
+    [`${k} · date text · D`, k, 'dateText', { tf: 'D' }],
+    [`${k} · no time · D`, k, 'noTime', { tf: 'D' }],
+    [`${k} · every day · D · pine`, k, 'everyDay', { tf: 'D', pineCompare: true }],
+    [`${k} · weekly · W`, k, 'weekly', { tf: 'W' }],
+  ]),
   ['cum(change(D)) · extended 60m · 60 · pine', 'cum(change(D))', 'ext60', { tf: '60', pineCompare: true }],
   ['cum(change(D)) · extended 60m, overnight bars · 60 · pine', 'cum(change(D))', 'ext60night', { tf: '60', pineCompare: true }],
 ]
@@ -364,6 +402,37 @@ describe('C36 · the fixture is the member door\'s own trees over the bars this 
   })
   it('every barset is the one this file builds', () => {
     for (const [k, f] of Object.entries(BARSETS)) expect(PARITY.bars[k], k).toEqual(f())
+  })
+})
+
+describe('⭐ ENGINE 139 — bars that hold no time of day', () => {
+  it('every formula that asks one is withheld by name there, and none answers a confident "no"', () => {
+    for (const k of ['own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)', 'regular', 'change(45)']) {
+      for (const [where, code] of [['weekdays · no tf (an alert)', 'time-day:no-timeframe'], ['no time · D', 'time-clock:unreadable']]) {
+        const c = byName.get(`${k} · ${where}`)
+        expect(c.expected.every((v) => v === null), c.name).toBe(true)
+        expect(c.codes, c.name).toEqual([code])
+      }
+      // CONTROL: the same formula on the same days with their timeframe stated answers
+      expect(byName.get(`${k} · weekdays · D · pine`).codes, k).toEqual([])
+    }
+    expect(new Set(byName.get('na(D rth) 139 · weekdays · D · pine').expected)).toEqual(new Set([222]))
+  })
+
+  it('CONTROL — `time / 86400` is a date, not a time of day: a formula with its own answer for such a bar keeps it', () => {
+    const s = (name) => ({ type: 'series', name })
+    const n = (value) => ({ type: 'num', value })
+    const op = (name, ...args) => ({ type: 'op', name, args })
+    const call = (name, ...args) => ({ type: 'call', name, args })
+    const ints = PARITY.cases.find((c) => c.name === 'na(hour) · no time · D')
+    const ask = (ast) => evaluate(ast, PARITY.bars[ints.bars], ints.opts)
+    const date = ask(op('?:', call('na', op('/', op('-', s('time'), { type: 'offset', value: 1, args: [s('time')] }), n(86400))), n(7), n(8)))
+    expect(date.codes).toEqual([])
+    expect(new Set(date.expected)).toEqual(new Set([7]))
+    // any other use of it asks the hour
+    for (const f of [op('/', s('time'), n(3600)), op('%', s('time'), n(86400)), op('*', s('time'), n(1000)), op('/', op('-', s('time'), s('hour')), n(86400))]) {
+      expect(ask(op('?:', call('na', f), n(7), n(8))).codes).toEqual(['time-clock:unreadable'])
+    }
   })
 })
 
@@ -526,10 +595,21 @@ describe('C36 · the fixture is not vacuous', () => {
     expect(new Set(col('na(W) · weekdays · D'))).toEqual(new Set([222]))
   })
 
-  it('⛔ the three server contexts answer NOTHING — never the confident 111 / 0 they answered before the port', () => {
-    for (const name of ['na(W) · ISO dates · no tf (the screen backtest)', 'na(W) · date ints · D (the scan sweep)',
-      'na(W) · date ints · no tf (a user-series alert)', 'change(W) · date ints · D (the scan sweep)',
-      'na(closeW) · weekdays · no tf', 'na(closeW) · date ints · D (the scan sweep)']) {
+  it('⭐⭐ (2026-12-23) the store\'s date numbers answer what the same dates written as text do, for every formula here', () => {
+    const ints = PARITY.cases.filter((c) => c.name.endsWith(' · date ints · D (the scan sweep)'))
+    expect(ints.length).toBeGreaterThan(20)
+    for (const c of ints) {
+      const text = byName.get(c.name.replace('date ints · D (the scan sweep)', 'date text · D'))
+      expect([c.expected, c.codes], c.name).toEqual([text.expected, text.codes])
+    }
+    expect(ints.filter((c) => c.expected.some((v) => v !== null)).length).toBeGreaterThan(ints.length / 2)
+    expect(new Set(col('na(W) · date ints · D (the scan sweep)'))).toEqual(new Set([222]))
+  })
+
+  it('⛔ no timeframe, or no time, answers NOTHING — never the confident 111 / 0 they answered before the port', () => {
+    for (const name of ['na(W) · ISO dates · no tf (the screen backtest)', 'na(W) · no time · D',
+      'na(W) · date ints · no tf (a user-series alert)', 'change(W) · no time · D',
+      'na(closeW) · weekdays · no tf', 'na(closeW) · no time · D']) {
       expect(col(name).every((v) => v === null), name).toBe(true)
     }
   })
@@ -836,9 +916,8 @@ describe('C36 · the fixture is not vacuous', () => {
     expect(col('closeM · weekdays · D')[0]).toBe(Date.UTC(2024, 9, 31, 20, 0))   // Thu 2024-10-31 16:00 EDT
   })
 
-  it('⛔ bars with no readable clock (a date NUMBER): withheld whole and named — a blank clock is not "no weekend bars"', () => {
-    for (const name of ['na(W) · date ints · D (the scan sweep)', 'change(W) · date ints · D (the scan sweep)',
-      'na(closeW) · date ints · D (the scan sweep)']) {
+  it('⛔ bars with no readable clock (a number that is no time): withheld whole and named — a blank clock is not "no weekend bars"', () => {
+    for (const name of ['na(W) · no time · D', 'change(W) · no time · D', 'na(closeW) · no time · D']) {
       expect(col(name).every((v) => v === null), name).toBe(true)
       expect(codes(name), name).toEqual(['time-clock:unreadable'])
     }
@@ -865,5 +944,36 @@ describe('C36 · the fixture is not vacuous', () => {
       expect(col(name).every((v) => v === null), name).toBe(true)
       expect(codes(name), name).toEqual([code])
     }
+  })
+})
+
+describe('⭐⭐ ENGINE 139 — the clock readings stand behind the day clock gate (`interpret.js::dayClockGateNode`)', () => {
+  const KEYS = ['45', 'close45', 'closeD', '45 in a window', 'close45 in a window', 'two windows', 'regular', 'change(45)', '45[1]',
+    'change(window)', 'sixty 139', 'D rth 139', 'D wrap 139']
+  const column = (key, set, opts) => evaluate(treeOf(key), BARSETS[set](), opts)
+  const PINE_60 = { tf: '60', pineCompare: true }
+
+  it.each(KEYS)('`%s`: with overnight bars on the chart, every bar drawn is the chart without them', (key) => {
+    const night = BARSETS.ext60night()
+    const by = new Map(BARSETS.ext60().map((b, i) => [b.t, i]))
+    const plain = column(key, 'ext60', PINE_60).expected
+    const got = column(key, 'ext60night', PINE_60)
+    let drawn = 0
+    let sessions = 0
+    night.forEach((b, i) => {
+      if (!by.has(b.t)) { expect(got.expected[i], `an overnight bar at ${b.t}`).toBe(null); return }
+      sessions += 1
+      expect(got.expected[i], `${b.t}`).toBe(plain[by.get(b.t)])
+      drawn += 1
+    })
+    expect(drawn).toBe(sessions)
+    expect(sessions).toBeGreaterThan(60)
+    expect(night.length).toBeGreaterThan(sessions)
+    expect(got.codes).toContain('time-day:overnight')
+  })
+  it.each(KEYS)('`%s`: withheld by name on a chart that trades around the clock (its exchange is not in New York)', (key) => {
+    const { expected, codes } = column(key, 'around60', PINE_60)
+    expect(expected.every((v) => v === null)).toBe(true)
+    expect(codes).toContain('time-day:exchange-zone')
   })
 })

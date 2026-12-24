@@ -1376,7 +1376,11 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
       if (!(plot.ohlcColors && typeof plot.ohlcColors.body === 'string')) continue
       out.set(b.plotKey, bars.map((_bar, i) => {
         const p = byTime.get(String(bars[i].t))
-        if (!p || !Number.isFinite(p.close)) return null
+        // ⭐ (engine 144) A CANDLE MISSING ONE OF ITS FOUR PRICES IS DRAWN BY NEITHER PLATFORM (Pine reference, `plotcandle`: "if
+        // only one value of open, high, low or close is na then the bar is not drawn"). Its colour on that bar is no reading
+        // (`undefined`, which the comparator skips), as outside `show_last` below; each price is still compared on its own.
+        // ⚰️ Read as "ours none": an oscillator's candle whose open is the close before had one such bar, its first.
+        if (!p || !Number.isFinite(p.close)) return undefined
         return typeof p.color === 'string' ? normalizeColor(p.color) : null
       }))
       continue
@@ -2138,6 +2142,8 @@ function runOurSideOnTheParityClock(capture) {
     // output it draws instead, and is matched by that.
     const rowByOutput = new Map((built.rows || [])
       .filter((r) => Number.isInteger(r.output)).map((r) => [r.output, r]))
+    // ⭐ (engine 129) a plot its author hid that is an edge of a band: the run's document carries its column with no row
+    for (const e of built.bandEdges || []) if (!rowByOutput.has(e.output)) rowByOutput.set(e.output, { key: e.key, output: e.output })
     // ⭐ UIE PHASE 2 — a runtime run off the listing WITHHOLDS its warm-up
     // (`runtimeColumns.js::computeOffListing`): those bars are blank on the chart, so
     // they are the plot's warm-up region here, exactly as a tree's own lookback is.

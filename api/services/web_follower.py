@@ -248,6 +248,13 @@ async def startup() -> None:
     else:
         print(f"[web-follower] pid={os.getpid()} UP after the leader answered ({waited:.1f}s): "
               f"allowlisted GET routes here, everything else to 127.0.0.1:{web_roles.LEADER_PORT}", flush=True)
+    # ⭐ (2026-12-23) the coins' live prices, read from what the leader writes to RAM: this process then answers a coin's
+    # chart itself (one daemon thread, no vendor, no job; api/services/crypto_mirror.py)
+    try:
+        from api.services import crypto_mirror
+        crypto_mirror.start()
+    except Exception as e:                                  # noqa: BLE001 - coins stay the leader's
+        print(f"[web-follower] crypto mirror failed to start (non-fatal): {type(e).__name__}", flush=True)
     _tasks.append(asyncio.get_running_loop().create_task(orphan_watch(web_roles.LEADER_PORT),
                                                          name="web-follower-orphan-watch"))
     _tasks.append(asyncio.get_running_loop().create_task(leader_ping(web_roles.LEADER_PORT),

@@ -64,7 +64,7 @@ export default function SyncTrustCenter({ onSynced }) {
   // `=== 'manual'` gate (an all-accounts / unknown source falls through to the
   // trust check below, which self-hides when there's no broker).
   if (account?.balanceSource === 'manual') {
-    return <p className={styles.manualLine}>Manual account — nothing to reconcile.</p>
+    return null
   }
   if (isLoading && !trust) return null
   if (!trust || !trust.anyBroker) return null
@@ -157,13 +157,13 @@ export default function SyncTrustCenter({ onSynced }) {
                   Verified against your broker on last sync
                 </p>
               ) : (
-                <p className={styles.mirrorOk}>
+                <p data-private className={styles.mirrorOk}>
                   <span className={styles.mirrorIcon} aria-hidden="true"><UIcon name="shield" size={13} /></span>
                   {`Reconciled with your broker — $${Math.abs(a.mirror.driftDollar).toFixed(2)} mark-timing gap at last sync`}
                 </p>
               )
             ) : (
-              <p className={styles.mirrorDrift} role="alert">
+              <p data-private className={styles.mirrorDrift} role="alert">
                 <span className={styles.mirrorIcon} aria-hidden="true"><UIcon name="warning" size={13} gold={false} /></span>
                 {Number.isFinite(a.mirror.driftDollar)
                   ? `Last sync was $${Math.abs(a.mirror.driftDollar).toFixed(2)} off your broker's total — `
@@ -328,7 +328,7 @@ function OrphanRow({ orphan, onReattach, trades }) {
             {closedTrades.map((t) => {
               const pnl = t.pnlDollarNet ?? t.pnlDollar
               return (
-                <option key={t.id} value={t.id}>
+                <option data-private key={t.id} value={t.id}>
                   {`${t.symbol} · ${dateShort(t.exitDate)} · ${moneySigned(pnl)}`}
                 </option>
               )

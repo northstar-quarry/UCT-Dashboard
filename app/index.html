@@ -28,6 +28,8 @@
             if (c.bg && d === c.dataTheme) { var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', c.bg); }
           }
         } catch (e) {}
+        // Privacy mode (lib/privacyMode.js): this device's last answer masks the member's money before the account loads.
+        try { if (localStorage.getItem('uct.privacyMode.v1') === 'on') document.documentElement.setAttribute('data-privacy', 'on'); } catch (e) {}
       })();
     </script>
     <!-- (2026-12-04, cold /charts load: a 342 ms long task right after DOMContentLoaded, first chart ~1.4 s) A BOOT PROFILER,

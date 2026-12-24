@@ -2,7 +2,7 @@
   "platform": "ios",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 9,
+  "bridgeVersion": 13,
   "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
   "methods": [
     "ready", "getAppInfo", "onRoute", "onResume", "onPause",
@@ -21,9 +21,14 @@
     "liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange",
     "review.request",
     "textSize.get", "textSize.onChange",
-    "statusBar.onTap"
+    "statusBar.onTap",
+    "keyCommands.set", "keyCommands.onCommand",
+    "orientation.lockLandscape", "orientation.unlock",
+    "offline.save", "offline.clear",
+    "widgets.getConfig", "widgets.setDefaultList",
+    "systemSearch.viewed", "systemSearch.setWatchlist", "systemSearch.clear"
   ],
-  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity", "store-review", "text-size", "status-bar-tap"],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity", "store-review", "text-size", "status-bar-tap", "key-commands", "orientation", "offline-snapshot", "widget-config", "system-search"],
   "features": {
     "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
     "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken"],
@@ -45,7 +50,12 @@
     "live-activity": ["liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"],
     "store-review": ["review.request"],
     "text-size": ["textSize.get", "textSize.onChange"],
-    "status-bar-tap": ["statusBar.onTap"]
+    "status-bar-tap": ["statusBar.onTap"],
+    "key-commands": ["keyCommands.set", "keyCommands.onCommand"],
+    "orientation": ["orientation.lockLandscape", "orientation.unlock"],
+    "offline-snapshot": ["offline.save", "offline.clear"],
+    "widget-config": ["widgets.getConfig", "widgets.setDefaultList"],
+    "system-search": ["systemSearch.viewed", "systemSearch.setWatchlist", "systemSearch.clear"]
   },
   "values": {
     "platform": "ios",

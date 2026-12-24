@@ -15,7 +15,7 @@
 //   · REFUSED BY NAME (`runtime:loop`) — reverse / sort / fill / concat of the walked list (no
 //     capture row), a change that MAY reach it through another name by those, a write to the loop
 //     variable or directly through it, a list the element holds changed, a loop whose value is
-//     read, `polyline.all`, a matrix, a map, a value that is not an array.
+//     read, `polyline.all`, a matrix, a map walked by one name, a value that is not an array.
 //   · THE ONE TABLE — the host lane and this lane read `forInRule.js`; its sentence is the
 //     host's sentence.
 //   · THE DOORS — the C18 object door refuses BY NAME (`runtime:object-door`); the host
@@ -26,7 +26,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { FOR_IN_LIVE_WITNESSED, FOR_IN_LIVE_WITNESSED_RUNTIME, FOR_IN_SNAPSHOT_SOURCES, forInMutationRefusal,
-  forInHeldListRefusal, forInHelperHeldRefusal } from '../../ast/forInRule.js'
+  forInHeldListRefusal } from '../../ast/forInRule.js'
 import { translatePine } from '../../ast/pine.js'
 
 const N = 40
@@ -47,11 +47,15 @@ function lastValues(body, extra = {}) {
   const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true, barTimes: BARS.map((b) => b.t) })
   return r.outputs.map((o) => o[N - 1])
 }
+/** The held list made one that can hold the walked records themselves (`array<Q>` in a `Q`), the case still refused. */
+const self = (src) => src.replaceAll('array<float>', 'array<Q>').replaceAll('float[]', 'Q[]').replaceAll('array.new_float()', 'array.new<Q>()')
+  .replaceAll('array.from(1.0, 2.0)', 'array.from(Q.new(), Q.new())').replaceAll(', 1.0)', ', na)').replaceAll('.push(1.0)', '.push(na)')
 const refusal = (body, extra) => {
   const b = build(body, extra)
   expect(b.ok, 'expected a refusal').toBe(false)
   return b.refusal
 }
+const held = (body, extra) => refusal(self(body), extra)
 
 describe('⭐ SERVED — the walk', () => {
   it('passes in index order over a number list; `[i, x]` hands the position', () => {
@@ -75,12 +79,15 @@ describe('⭐ SERVED — the walk', () => {
     expect(lastValues(src)).toEqual([7])
   })
   it('⭐ LIVE: the body pushes (the length is re-read) and shifts (the slot is read when reached)', () => {
-    // push: 3 elements, each pass below 5 pushes one more → 5 passes
-    expect(lastValues('a = array.from(1.0, 1.0, 1.0)\nn = 0\nfor x in a\n    if array.size(a) < 5\n        array.push(a, 1.0)\n    n += 1\nplot(n)\n')).toEqual([5])
+    // push: 3 elements, each pass below 5 pushes one more → 5 passes, when the list is read further down
+    const push = 'a = array.from(1.0, 1.0, 1.0)\nn = 0\nfor x in a\n    if array.size(a) < 5\n        array.push(a, 1.0)\n    n += 1\nplot(n)\n'
+    expect(lastValues(`${push}plot(a.size())\n`)).toEqual([5, 5])
+    // …and 3 when nothing reads it: TradingView never makes that push (engine 145, `hist-check-233` a1)
+    expect(lastValues(push)).toEqual([3])
     // shift: five elements, every pass drops the oldest → 3 passes, reading 1, 3, 5
     expect(lastValues('a = array.from(1.0, 2.0, 3.0, 4.0, 5.0)\ns = 0.0\nfor x in a\n    array.shift(a)\n    s += x\nplot(s)\n')).toEqual([9])
     // set: a later slot replaced before it is reached
-    expect(lastValues('a = array.from(1.0, 2.0, 3.0)\ns = 0.0\nfor [i, x] in a\n    if i == 0\n        array.set(a, 2, 30.0)\n    s += x\nplot(s)\n')).toEqual([33])
+    expect(lastValues('a = array.from(1.0, 2.0, 3.0)\ns = 0.0\nfor [i, x] in a\n    if i == 0\n        array.set(a, 2, 30.0)\n    s += x\nplot(s)\nplot(a.size())\n')).toEqual([33, 3])
   })
   it('`<family>.all` is a SNAPSHOT: deleting every label in the walk makes one pass per label', () => {
     expect(lastValues('if barstate.islast\n    for k = 0 to 3\n        label.new(bar_index, close, "x")\nn = 0\nif barstate.islast\n    for l in label.all\n        label.delete(l)\n        n += 1\nplot(n)\nplot(array.size(label.all))\n'))
@@ -108,19 +115,16 @@ describe('⭐⭐ IMP-1 — SERVED ON THIS LANE: the G-rows, a function body, a f
       ['a := array.from(9.0)', 6],
     ]
     for (const [change, want] of cases) {
-      expect(lastValues(WALK(change)), change).toEqual([want])
+      expect(lastValues(`${WALK(change)}plot(array.size(a) * 0)\n`), change).toEqual([want, 0]) // (the list is read further down)
     }
   })
-  it('⛔ G07 HELD: a helper handed the list refuses by its own sentence; with the test-only `forInHelpersServed` it walks live', () => {
+  it('⭐ G07 (engine 145): a function handed the list changes it as the loop walks it', () => {
     const helper = 'drop(array<float> arr) =>\n    array.pop(arr)\n'
     // ⭐ the helper's parameter in the legacy `type[]` form too (G07's own helper is `f_shift(line[] a)`)
     const legacy = 'dropb(float[] arr) =>\n    array.pop(arr)\n'
     for (const src of [helper + WALK('drop(a)'), legacy + WALK('dropb(a)')]) {
-      const r = refusal(src)
-      expect(r.guard).toBe('runtime:loop')
-      expect(r.message).toBe(`a loop in a form this lane does not iterate — \`for … in\`: ${forInHelperHeldRefusal('a')}`)
       // pass 0 reads 1, the helper pops → [1, 2]; pass 1 reads 2, pops → [1]; 2 passes
-      expect(lastValues(src, { forInHelpersServed: true })).toEqual([3])
+      expect(lastValues(src)).toEqual([3])
     }
   })
   it('⛔ CONTROLS — reverse / sort / fill / concat (no capture row), directly or by a helper, stay refused by name', () => {
@@ -152,10 +156,13 @@ describe('⭐⭐ IMP-1 — SERVED ON THIS LANE: the G-rows, a function body, a f
     const src = `${T}${touch}for s in ss\n    touch(s)\nplot(array.get(ss, 0).v)\n`
     const valueBuild = build(src, { objectsInRun: false })
     expect(valueBuild.ok, valueBuild.refusal && valueBuild.refusal.message).toBe(true)
-    // ⛔ CONTROL — a record holding a LIST, handed to a function that changes that list, still refuses
+    // ⛔ CONTROL — a record holding a LIST that could be the walked one, handed to a function that changes it, still refuses
     const Q = 'type Q\n    float v\n    array<float> arr\nvar qs = array.new<Q>()\nif barstate.isfirst\n    array.push(qs, Q.new(1, array.new_float()))\n'
     const grow = 'grow(Q q) =>\n    array.push(q.arr, 1.0)\n'
-    expect(build(`${Q}${grow}for q in qs\n    grow(q)\nplot(close)\n`, { objectsInRun: false }).ok).toBe(false)
+    const src2 = `${Q}${grow}for q in qs\n    grow(q)\nplot(array.get(qs, 0).arr.size())\n`
+    expect(build(self(src2), { objectsInRun: false }).ok).toBe(false)
+    // …and a list of numbers cannot be the walked list of records: changed as written (engine 145, `hist-check-202`)
+    expect(lastValues(src2)).toEqual([N])
   })
   it('handing the element to a function that writes its fields (at any depth): the write is through a reference', () => {
     const T = 'type P\n    float v\nvar ps = array.new<P>()\nif barstate.isfirst\n    array.push(ps, P.new(1))\n    array.push(ps, P.new(2))\n'
@@ -190,17 +197,18 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(refusal(WALK('var float[] t = array.new_float(2)\n    t := a\n    array.reverse(t)')).message).toMatch(/changes `t`, which may be `a`/)
   })
   it('a write to the loop variable, or directly through it (W6-F1)', () => {
-    expect(refusal(WALK('x := 4.0')).message).toMatch(/writes the loop variable `x`/)
+    expect(refusal(WALK('x := 4.0')).message).toMatch(/assigns the loop variable `x`, and TradingView does not compile that/)
     expect(refusal(WALK('i += 1')).message).toMatch(/writes the loop variable `i`/)
     const rec = 'type P\n    float v\nps = array.from(P.new(1))\nfor p in ps\n    p.v := 2\nplot(close)\n'
-    expect(refusal(rec).message).toMatch(/writes the loop variable `p`/)
+    // …a field of a record is written through it (engine 145, `hist-check-202`)
+    expect(lastValues(rec.replace('plot(close)', 'plot(ps.get(0).v)'))).toEqual([2])
     // ⛔ (review N1) a list the element HOLDS, changed in the body or by a helper (W6-F1)
     const H2 = 'type Q\n    array<float> arr\nvar qs = array.new<Q>()\nif barstate.isfirst\n    array.push(qs, Q.new(array.new_float()))\n'
     for (const change of ['array.push(q.arr, 1.0)', 'q.arr.push(1.0)', 'array.clear(q.arr)']) {
-      expect(refusal(`${H2}for q in qs\n    ${change}\nplot(close)\n`).message, change)
+      expect(held(`${H2}for q in qs\n    ${change}\nplot(close)\n`).message, change)
         .toBe(`a loop in a form this lane does not iterate — \`for … in\`: ${forInHeldListRefusal('q')}`)
     }
-    expect(refusal(`${H2}fill1(Q z) =>\n    array.push(z.arr, 1.0)\nfor q in qs\n    fill1(q)\nplot(close)\n`).message).toMatch(/hands the element `q`/)
+    expect(held(`${H2}fill1(Q z) =>\n    array.push(z.arr, 1.0)\nfor q in qs\n    fill1(q)\nplot(close)\n`).message).toMatch(/hands the element `q`/)
     // CONTROL — READING a list the element holds is served
     expect(lastValues(`${H2}n = 0\nfor q in qs\n    n += array.size(q.arr)\nplot(n)\n`)).toEqual([0])
     // CONTROL — a function that only READS the element is served
@@ -220,25 +228,25 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     for (const [change, fn] of [['bump(q.arr)', 'bump'], ['q.arr.bumpm()', 'bumpm'], ['bumpm(q.arr)', 'bumpm'],
       ['viaLocal(q.arr)', 'viaLocal'], ['outer(q.arr)', 'outer'], ['named(1.0, into = q.arr)', 'named'],
       ['bump(q.copy().arr)', 'bump']]) {
-      expect(refusal(walk(change)).message, change).toBe(msg(`handed to \`${fn}\`, which changes it`))
+      expect(held(walk(change)).message, change).toBe(msg(`handed to \`${fn}\`, which changes it`))
     }
     // …and handed the ELEMENT, to a function that changes a list it holds through a local alias
-    expect(refusal(`${H2}grab(Q z) =>\n    l = z.arr\n    array.push(l, 1.0)\nfor q in qs\n    grab(q)\nplot(close)\n`).message)
+    expect(held(`${H2}grab(Q z) =>\n    l = z.arr\n    array.push(l, 1.0)\nfor q in qs\n    grab(q)\nplot(close)\n`).message)
       .toBe(msg('handed to `grab`, which changes it'))
     // (b) an alias, through any chain of re-assignments, then a mutating member
-    expect(refusal(walk('a = q.arr\n    array.push(a, 1.0)')).message).toBe(msg('through `a`, not provably independent of it'))
-    expect(refusal(walk('a = q.arr\n    b = a\n    b.push(1.0)')).message).toBe(msg('through `b`, not provably independent of it'))
-    expect(refusal(walk('r = q\n    array.set(r.arr, 0, 1.0)')).message).toBe(msg('through `r.arr`, not provably independent of it'))
-    expect(refusal(walk('g := q.arr\n    array.push(g, 1.0)', 'var array<float> g = array.new_float()\n')).message)
+    expect(held(walk('a = q.arr\n    array.push(a, 1.0)')).message).toBe(msg('through `a`, not provably independent of it'))
+    expect(held(walk('a = q.arr\n    b = a\n    b.push(1.0)')).message).toBe(msg('through `b`, not provably independent of it'))
+    expect(held(walk('r = q\n    array.set(r.arr, 0, 1.0)')).message).toBe(msg('through `r.arr`, not provably independent of it'))
+    expect(held(walk('g := q.arr\n    array.push(g, 1.0)', 'var array<float> g = array.new_float()\n')).message)
       .toBe(msg('through `g`, not provably independent of it'))
     // …or an alias the body hands to a function that changes it
-    expect(refusal(walk('a = q.arr\n    bump(a)')).message).toBe(msg('handed to `bump`, which changes it'))
+    expect(held(walk('a = q.arr\n    bump(a)')).message).toBe(msg('handed to `bump`, which changes it'))
     // ⭐ PINNED — the literal sentence the capture row Q-W6T6-H quotes (not rebuilt from the helper)
-    expect(refusal(walk('bump(q.arr)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
+    expect(held(walk('bump(q.arr)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
       + 'the body changes a list the element `q` may hold (handed to `bump`, which changes it), not yet captured (W6-F1)')
-    expect(refusal(walk('a = q.arr\n    array.push(a, 1.0)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
+    expect(held(walk('a = q.arr\n    array.push(a, 1.0)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
       + 'the body changes a list the element `q` may hold (through `a`, not provably independent of it), not yet captured (W6-F1)')
-    expect(refusal(walk('array.push(q.arr, 1.0)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
+    expect(held(walk('array.push(q.arr, 1.0)')).message).toBe('a loop in a form this lane does not iterate — `for … in`: '
       + 'the body changes a list the element `q` holds (a write through the loop variable), not yet captured (W6-F1)')
   })
   it('⛔ (review N1b r1) REACH, not type: a list bound outside the walk refuses only when it can carry a held list', () => {
@@ -248,22 +256,22 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     // INFERRED (H1) and DECLARED (H2) answer the same, by reach
     for (const decl of ['var vals = array.new_float()', 'var array<float> vals = array.new_float()', 'var float[] vals = array.new_float()']) {
       const src = `${TQ}${decl}\nif barstate.isfirst\n    array.push(qs, Q.new(1.0, vals))\nfor q in qs\n    array.push(vals, 1.0)\nplot(close)\n`
-      expect(refusal(src).message, decl).toBe(msg('through `vals`, not provably independent of it'))
+      expect(held(src).message, decl).toBe(msg('through `vals`, not provably independent of it'))
     }
     // …stored through a record bound first, then pushed (backward through the constructor)
-    expect(refusal(`${TQ}var vals = array.new_float()\nq0 = Q.new(1.0, vals)\nif barstate.isfirst\n    array.push(qs, q0)\n`
+    expect(held(`${TQ}var vals = array.new_float()\nq0 = Q.new(1.0, vals)\nif barstate.isfirst\n    array.push(qs, q0)\n`
       + 'for q in qs\n    vals.push(1.0)\nplot(close)\n').message).toBe(msg('through `vals`, not provably independent of it'))
     // …a held list read off the walked list BEFORE the walk (H5)
-    expect(refusal(`${TQ}if barstate.isfirst\n    array.push(qs, Q.new(1.0, array.new_float()))\npre = array.get(qs, 0).arr\n`
+    expect(held(`${TQ}if barstate.isfirst\n    array.push(qs, Q.new(1.0, array.new_float()))\npre = array.get(qs, 0).arr\n`
       + 'for q in qs\n    array.push(pre, 1.0)\nplot(close)\n').message).toBe(msg('through `pre`, not provably independent of it'))
     // …through an alias of the walked list and a method read, then a forward chain outside the walk
-    expect(refusal(`${TQ}qq = qs\np0 = qq.first()\npa = p0.arr\nfor q in qs\n    array.push(pa, 1.0)\nplot(close)\n`).message)
+    expect(held(`${TQ}qq = qs\np0 = qq.first()\npa = p0.arr\nfor q in qs\n    array.push(pa, 1.0)\nplot(close)\n`).message)
       .toBe(msg('through `pa`, not provably independent of it'))
     // ⛔ undecidable, refused by name: returned from a user function that names the walked list;
     // passed through another collection
-    expect(refusal(`${TQ}firstArr() =>\n    array.get(qs, 0).arr\nfor q in qs\n    g = firstArr()\n    array.push(g, 1.0)\nplot(close)\n`).message)
+    expect(held(`${TQ}firstArr() =>\n    array.get(qs, 0).arr\nfor q in qs\n    g = firstArr()\n    array.push(g, 1.0)\nplot(close)\n`).message)
       .toBe(msg('through `g`, not provably independent of it'))
-    expect(refusal(`${TQ}var keep = array.new<Q>()\nfor q in qs\n    array.push(keep, q)\n    k = array.get(keep, 0).arr\n    array.push(k, 1.0)\nplot(close)\n`).message)
+    expect(held(`${TQ}var keep = array.new<Q>()\nfor q in qs\n    array.push(keep, q)\n    k = array.get(keep, 0).arr\n    array.push(k, 1.0)\nplot(close)\n`).message)
       .toBe(msg('through `k`, not provably independent of it'))
     // CONTROL — the review's over-refusal repro (VF1 / VF2 / D6): an accumulator of the SAME type as
     // the held list, never stored into a record, is served (value checked)
@@ -274,9 +282,9 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(build(`${TQ}${fill}var array<int> cnt = array.new_int()\nfor q in qs\n    array.push(cnt, 1)\nplot(close)\n`).ok).toBe(true)
     // r2 (default inverted): a function RESULT or a SLICE is never provably independent, even of an
     // unrelated source, so it refuses by name; a body-local NEW list is served (value checked)
-    expect(refusal(`${TQ}${fill}mk() =>\n    array.from(1.0, 2.0)\nfor q in qs\n    t = mk()\n    array.push(t, 1.0)\nplot(close)\n`).message)
+    expect(held(`${TQ}${fill}mk() =>\n    array.from(1.0, 2.0)\nfor q in qs\n    t = mk()\n    array.push(t, 1.0)\nplot(close)\n`).message)
       .toBe(msg('through `t`, not provably independent of it'))
-    expect(refusal(`${TQ}${fill}var other = array.from(1.0, 2.0)\nfor q in qs\n    t = array.slice(other, 0, 1)\n    array.push(t, q.v)\nplot(close)\n`).message)
+    expect(held(`${TQ}${fill}var other = array.from(1.0, 2.0)\nfor q in qs\n    t = array.slice(other, 0, 1)\n    array.push(t, q.v)\nplot(close)\n`).message)
       .toBe(msg('through `t`, not provably independent of it'))
     expect(lastValues(`${TQ}${fill}var n = 0\nfor q in qs\n    t = array.new_float()\n    array.push(t, q.v)\n    u = array.from(1.0)\n    w = u\n    w.push(q.v)\n    n += array.size(t) + array.size(w)\nplot(n)\n`))
       .toEqual([3 * N])
@@ -307,12 +315,12 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
       ['a non-independent list handed to a function that changes it', `${TQ}${fill}bumpq(array<float> a) =>\n    array.push(a, 1.0)\npre = array.get(qs, 0).arr\nfor q in qs\n    bumpq(pre)\nplot(close)\n`, msg('handed to `bumpq`, which changes it')],
     ]
     for (const [id, src, want] of holes) {
-      const b = build(src)
+      const b = build(self(src))
       expect(b.ok, id).toBe(false)
       expect(b.refusal.message, id).toBe(want)
     }
     // ⛔ a field write stores it: refused (an earlier guard may name it first; either way not served)
-    expect(build(`${TQ}${fill}var vals = array.new_float()\nif barstate.isfirst\n    q0 = array.get(qs, 0)\n    q0.arr := vals\nfor q in qs\n    array.push(vals, 1.0)\nplot(close)\n`).ok).toBe(false)
+    expect(build(self(`${TQ}${fill}var vals = array.new_float()\nif barstate.isfirst\n    q0 = array.get(qs, 0)\n    q0.arr := vals\nfor q in qs\n    array.push(vals, 1.0)\nplot(close)\n`)).ok).toBe(false)
     // CONTROLS that SERVE: the accumulator (VF1); a NEW list handed to a function that changes it;
     // `q.arr.copy()` is its own list (old note N1) — values checked
     expect(lastValues(`${TQ}${fill}var array<float> acc = array.new<float>(3, 0.0)\nfor q in qs\n    for k = 0 to 2\n`
@@ -320,8 +328,8 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(lastValues(`${TQ}${fill}var acc = array.new_float()\nbumpq(array<float> a) =>\n    array.push(a, 1.0)\nfor q in qs\n    bumpq(acc)\nplot(array.size(acc))\n`)).toEqual([N])
     expect(lastValues(`${TQ}${fill}var n = 0\nfor q in qs\n    t = q.arr.copy()\n    array.push(t, q.v)\n    n += array.size(t)\nplot(n)\n`)).toEqual([N])
     // ⛔ a FIELD path is never independent, even one only ever assigned a NEW list
-    expect(build(`${TQ}${fill}type R\n    array<float> xs\nvar st = R.new(array.new_float())\nif barstate.isfirst\n    st.xs := array.new_float()\n`
-      + 'for q in qs\n    array.push(st.xs, 1.0)\nplot(close)\n').refusal.message).toBe(NOT('st.xs'))
+    expect(held(`${TQ}${fill}type R\n    array<float> xs\nvar st = R.new(array.new_float())\nif barstate.isfirst\n    st.xs := array.new_float()\n`
+      + 'for q in qs\n    array.push(st.xs, 1.0)\nplot(close)\n').message).toBe(NOT('st.xs'))
     // CONTROL — a list READ by an `array.*` built-in inside a constructor is not STORED there: served
     expect(build(`${TQ}${fill}var acc = array.new_float()\nif barstate.islast\n    array.push(qs, Q.new(array.sum(acc), array.new_float()))\n`
       + 'for q in qs\n    array.push(acc, q.v)\nplot(close)\n').ok).toBe(true)
@@ -345,13 +353,15 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(lastValues('var b = array.new_float()\nbumpf(array<float> a) =>\n    array.push(a, 1.0)\na = array.from(1.0, 2.0)\n'
       + 'for x in a\n    bumpf(b)\nplot(array.size(b))\n')).toEqual([2 * N])
   })
-  it('a loop whose value is read; `polyline.all`; a matrix; a map; a non-array', () => {
+  it('a map by one name; a non-array; the value of a walk over a map', () => {
     // ⚰️ IMP-1: "inside a function body" was the first case here; it is served now (above)
-    expect(refusal('if barstate.islast\n    for p in polyline.all\n        polyline.delete(p)\nplot(close)\n').message).toMatch(/`polyline.all` is not yet captured \(W6-F1\)/)
-    expect(refusal('a = array.from(1.0, 2.0)\nr = if close > 0\n    for x in a\n        x\nplot(r)\n').message).toMatch(/value of a `for … in` loop/)
-    // a matrix / map is refused by name (here at its creation, `runtime:array`, before the walk)
-    expect(refusal('m = matrix.new<float>(2, 2, 0)\nfor r in m\n    log.info("x")\nplot(close)\n').guard).toMatch(/^runtime:(loop|array)$/)
-    expect(refusal('m = map.new<string, float>()\nfor [k, v] in m\n    log.info(k)\nplot(close)\n').guard).toMatch(/^runtime:(loop|array)$/)
+    // ⚰️ engine 147: `polyline.all` stood here (`engine147.test.js`, by `hist-check-252`)
+    // engine 146: a walk's own value is what its last pass ends with (`hist-check-244` z17, `-246` m); a walk over a map keeps the refusal
+    expect(lastValues('a = array.from(1.0, 2.0)\nr = if close > 0\n    for x in a\n        x\nelse\n    0\nplot(r)\n')).toEqual([2])
+    expect(refusal('m = map.new<string, float>()\nr = if close > 0\n    for [k, x] in m\n        x\nplot(r)\n').message).toMatch(/value of a walk over a map/)
+    // engine 132: a matrix is walked row by row (`matrixOperations.test.js`)
+    // engine 130: `for [k, v] in` a map is served (`vendorHarness.forInMap.test.js`); one name over a map is not
+    expect(refusal('m = map.new<string, float>()\nfor v in m\n    log.info("x")\nplot(close)\n').guard).toBe('runtime:loop')
     expect(refusal('n = close\nfor x in n\n    log.info("x")\nplot(close)\n').guard).toBe('runtime:loop')
   })
 })

@@ -101,3 +101,19 @@ describe('DayCell opens the day page', () => {
     expect(screen.getByTestId('day').textContent).toBe('/journal-2-0/calendar/2026-06-09 from /journal/boards?b=risk')
   })
 })
+
+describe('DayCell on a phone', () => {
+  const real = window.matchMedia
+  afterEach(() => { window.matchMedia = real })
+  const at = (phone) => { window.matchMedia = q => ({ matches: phone && /max-width:\s*640px/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) }
+  const day = { pnlDollar: -1536.3, pnlPercent: -0.0154, rSum: -1, tradeCount: 2 }
+  it('writes a figure its narrow day has room for, and the whole one with room', () => {
+    at(true)
+    const { unmount } = renderCell({ summary: day, mode: 'pct', basis: 'closed' })
+    expect(screen.getByText('\u2212$1.5K')).toBeInTheDocument()
+    unmount()
+    at(false)
+    renderCell({ summary: day, mode: 'pct', basis: 'closed' })
+    expect(screen.getByText(/1,536\.30/)).toBeInTheDocument()
+  })
+})

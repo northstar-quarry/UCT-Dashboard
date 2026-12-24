@@ -1,0 +1,43 @@
+//@version=6
+indicator("Hist Check 39", max_labels_count = 60)
+var int run = 0
+if close > close[1]
+    run += 1
+else
+    run := 0
+plot(request.security(syminfo.tickerid, "W", run), "r1")
+plot(request.security(syminfo.tickerid, "W", run + ta.sma(run, 2)), "r2")
+type Pick
+    float px
+    int n
+var Pick held = Pick.new(0.0, 0)
+if close > held.px
+    held.px := close
+    held.n += 1
+plot(request.security(syminfo.tickerid, "W", held.px), "o1")
+plot(request.security(syminfo.tickerid, "W", held.n), "o2")
+var map<int, float> m = map.new<int, float>()
+m.put(bar_index % 3, close)
+plot(request.security(syminfo.tickerid, "W", nz(m.get(1))), "m1")
+if barstate.islast
+    float none = na
+    label.new(bar_index, 1, str.format("{0}|{1}|{2}|{3}", 1234.5678, 1234567.891, -1234.5, 999.9996))
+    label.new(bar_index, 2, str.format("{0}|{1}|{2}|{3}", 0.0005, 0.0015, 0.0025, 1.0005))
+    label.new(bar_index, 3, str.format("{0}|{1}|{2}", 2.0005, 2.0015, -0.0004))
+    label.new(bar_index, 4, str.format("{0}|{1}|{2}", none, true, "it"))
+    label.new(bar_index, 5, str.format("it's {0} o'clock", 5))
+    label.new(bar_index, 6, str.format("it''s {0} o''clock '{0}'", 5))
+    label.new(bar_index, 7, str.format("{0,number,percent}|{1,number,percent}|{2,number,percent}", 0.256, 12.5, -0.005))
+    label.new(bar_index, 8, str.format("{0,number,integer}|{1,number,integer}|{2,number,integer}|{3,number,integer}", 2.5, 3.5, -2.5, 12345.6))
+    label.new(bar_index, 9, str.format("{0,number,currency}|{1,number,currency}|{2,number,currency}", 1234.5, -3.456, 0.005))
+    label.new(bar_index, 10, str.format("{0,number,#.##}|{1,number,#.##}|{2,number,#.##}|{3,number,#.##}", 1234.565, 0.125, 0.135, -0.001))
+    label.new(bar_index, 11, str.format("{0,number,0.00}|{1,number,0.000}|{2,number,#,##0.0}|{3,number,00}", 5, 1.0005, 1234567.85, 7))
+    label.new(bar_index, 12, str.format("{0,number,#.##%}|{1,number,$#.00}|{2,number,#.#}", 0.12345, 3.5, none))
+    label.new(bar_index, 13, str.format("{0}|{1}", 100, 1000000))
+    label.new(bar_index, 14, str.format("{0,number,#}|{1,number,#}|{2,number,#}|{3,number,#}", 0.5, 1.5, 0.4, 1234))
+    label.new(bar_index, 15, str.format("{0,date,yyyy-MM-dd}|{1,time,HH:mm}|{0,date,MMM d, yyyy}", 1700000000000, 1700000000000))
+    label.new(bar_index, 16, str.tostring(1234567.891) + "|" + str.tostring(0.1 + 0.2) + "|" + str.tostring(-0.0) + "|" + str.tostring(1e-7) + "|" + str.tostring(12345678901.5))
+    label.new(bar_index, 17, str.tostring(1234.565, "#.##") + "|" + str.tostring(0.125, "#.##") + "|" + str.tostring(1234567.891, "#,###.##") + "|" + str.tostring(5, "00.0") + "|" + str.tostring(-3.7, "#"))
+    label.new(bar_index, 18, str.tostring(0.256, format.percent) + "|" + str.tostring(12.3456, format.percent) + "|" + str.tostring(1234.5, format.price) + "|" + str.tostring(101.237, format.mintick))
+    label.new(bar_index, 19, str.tostring(1500, format.volume) + "|" + str.tostring(1234567, format.volume) + "|" + str.tostring(999, format.volume) + "|" + str.tostring(2500000000, format.volume))
+    label.new(bar_index, 20, str.tostring(0.4567, "0.00%") + "|" + str.tostring(0.4567, "#.#%") + "|" + str.tostring(1234.5, "$#,##0.00") + "|" + str.tostring(12, "#.00") + "|" + str.tostring(0, "#.##"))

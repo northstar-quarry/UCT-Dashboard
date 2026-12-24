@@ -18106,6 +18106,265 @@
       ]
     },
     {
+      "id": "screener.addWidget",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.addWidget"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.addWidget"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.addWidget",
+            "target": "$screenerBoard",
+            "args": {
+              "widget": "Breadth",
+              "screen": null,
+              "follow": null,
+              "tab_of": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "screener": {
+          "widgets": [
+            "Results",
+            "Chart",
+            "Breakdown",
+            "News",
+            "Breadth"
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "add a breadth widget",
+        "put a breadth widget on this board",
+        "add breadth to my board"
+      ]
+    },
+    {
+      "id": "screener.changeWidget",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.changeWidget"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.changeWidget"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.changeWidget",
+            "target": "$screenerBoard",
+            "args": {
+              "widget": 4,
+              "change": "remove",
+              "other": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "screener": {
+          "widgets": [
+            "Results",
+            "Chart",
+            "Breakdown"
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "remove the news widget",
+        "close the news",
+        "take the news off this board"
+      ]
+    },
+    {
+      "id": "screener.openBoard",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.openBoard"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.openBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.openBoard",
+            "target": "$screenerBoard",
+            "args": {
+              "board": "Swing",
+              "start": "mine"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "screener": {
+          "board": "Swing",
+          "boards": 2
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "open my Swing board",
+        "switch to the swing board",
+        "open swing"
+      ]
+    },
+    {
+      "id": "screener.arrangeBoard",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.arrangeBoard"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.arrangeBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.arrangeBoard",
+            "target": "$screenerBoard",
+            "args": {
+              "how": "grid",
+              "name": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "screener": {
+          "boxes": [
+            "0 0 12 10",
+            "12 0 12 10",
+            "0 10 12 10",
+            "12 10 12 10"
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "arrange the widgets as a grid",
+        "tidy my board into a grid"
+      ]
+    },
+    {
+      "id": "screener.create",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.create"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.create"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.create",
+            "target": "$screenerBoard",
+            "args": {
+              "words": "tight semiconductors near their highs"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "screener": {
+          "words": [
+            "tight semiconductors near their highs"
+          ],
+          "widgets": [
+            "Results",
+            "Chart",
+            "Breakdown",
+            "News"
+          ]
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "phrasings": [
+        "create a screen of tight semiconductors near their highs",
+        "make me a list of tight semiconductors near their highs"
+      ]
+    },
+    {
+      "id": "screener.board",
+      "source": "The Screener's boards (2026-12-23): the UCT Agent on the Screener page of boards (the SCREENER board: surface 'screener', the page's host), plain member phrasings",
+      "capabilities": [
+        "screener.board"
+      ],
+      "board": "SCREENER",
+      "needs": [
+        "screener.board"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.board",
+            "target": "$screenerBoard",
+            "args": {}
+          }
+        ]
+      },
+      "expect": {
+        "says": [
+          "“Morning” has 4 widgets"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "what is on my board?",
+        "which boards do I have"
+      ]
+    },
+    {
       "id": "stock.ftdMarket",
       "source": "Terminal data wave 15 (11-28): the Agent half of the bare FTD, the bare OIC and PEER's licensed list (gap audit N-A4 / N-A5), plain member phrasings",
       "kinds": "ALL",

@@ -30,6 +30,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { preloadLazyChunks } from '../testing/lazyChunks'
 
 import { AuthProvider } from '../context/AuthContext'
 import { VoiceProvider } from '../context/VoiceContext'
@@ -49,6 +50,7 @@ vi.mock('../components/chart/pane/ChartPane', () => ({
 }))
 
 const Screener = (await import('./Screener')).default
+preloadLazyChunks('scannerShell')
 
 // The shape `GET /api/screener/structures` answers with — one structure
 // carrying all three provenance states, because the whole point of the panel is

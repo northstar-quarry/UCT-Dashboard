@@ -39,7 +39,7 @@
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js src/components/chart/engine/runtime/__tests__/w6Enum.test.js"},
   {"id": "U8", "mutant": "assigning a for-in element variable keeps the old W6-F1 sentence instead of the reading",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (idx === null && elem !== null && forInWrites(st.sub, elem, true)) {",
+   "from": "if (elem !== null && forInWrites(st.sub, elem, true)) {",
    "to": "if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js"},
   {"id": "U9", "mutant": "array.get at an na index stops again in v4 and v6",
@@ -52,10 +52,10 @@
    "from": "&& NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)",
    "to": "&& NA_INDEX_VERSIONS.has(ruleVersion(budget))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js"},
-  {"id": "U11", "mutant": "v5 (not witnessed) reads na at an na index",
+  {"id": "U11", "mutant": "v5 (witnessed, hist-check-90) stops at an na index",
    "file": "app/src/components/chart/engine/runtime/collections.js",
-   "from": "const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 6]))",
-   "to": "const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))",
+   "from": "const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))",
+   "to": "const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 6]))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js"}
  ]
 }

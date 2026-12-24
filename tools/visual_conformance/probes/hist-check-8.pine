@@ -1,0 +1,310 @@
+//@version=6
+indicator("Hist Check 8", overlay = false)
+up = close > open
+d = close - open
+f_stoch(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.stoch(s, high, low, 5)
+    r
+f_stoch2(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.stoch(s, s, s, 5)
+    r
+f_cross(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.cross(s, open) ? 1 : 0
+    r
+f_lin3(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.linreg(s, 3, 0)
+    r
+f_lin5(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.linreg(s, 5, 0)
+    r
+f_lin51(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.linreg(s, 5, 1)
+    r
+f_alma(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.alma(s, 5, 0.85, 6)
+    r
+f_corr(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.correlation(s, volume, 5)
+    r
+f_var(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.variance(s, 5)
+    r
+f_dev(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.dev(s, 5)
+    r
+f_tsi(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.tsi(s, 3, 5)
+    r
+f_cmo(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.cmo(s, 5)
+    r
+f_cog(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.cog(s, 5)
+    r
+f_pli(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.percentile_linear_interpolation(s, 5, 40)
+    r
+f_pnr(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.percentile_nearest_rank(s, 5, 40)
+    r
+f_mode(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.mode(math.round(s), 5)
+    r
+f_range(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.range(s, 5)
+    r
+f_wpr(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.wpr(5)
+    r
+f_bbw(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.bbw(s, 5, 2)
+    r
+f_max(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.max(s)
+    r
+f_min(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.min(s)
+    r
+f_ph22(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.pivothigh(s, 2, 2)
+    r
+f_pl22(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.pivotlow(s, 2, 2)
+    r
+f_ph31(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.pivothigh(high, 3, 1)
+    r
+f_fix(float t, float s) =>
+    float r = na
+    if t > 0
+        r := fixnan(s > open + 1 ? s : na)
+    r
+f_sar(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.sar(0.02, 0.02, 0.2)
+    r
+f_nest(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.ema(ta.change(s), 5)
+    r
+f_kcw(float t, float s) =>
+    float r = na
+    if t > 0
+        r := ta.kcw(s, 5, 2)
+    r
+e_stoch = f_stoch(d, close)
+e_stoch2 = f_stoch2(d, close)
+e_cross = f_cross(d, close)
+e_lin3 = f_lin3(d, close)
+e_lin5 = f_lin5(d, close)
+e_lin51 = f_lin51(d, close)
+e_alma = f_alma(d, close)
+e_corr = f_corr(d, close)
+e_var = f_var(d, close)
+e_dev = f_dev(d, close)
+e_tsi = f_tsi(d, close)
+e_cmo = f_cmo(d, close)
+e_cog = f_cog(d, close)
+e_pli = f_pli(d, close)
+e_pnr = f_pnr(d, close)
+e_mode = f_mode(d, close)
+e_range = f_range(d, close)
+e_wpr = f_wpr(d, close)
+e_bbw = f_bbw(d, close)
+e_max = f_max(d, close)
+e_min = f_min(d, close)
+e_ph22 = f_ph22(d, close)
+float b_stoch = na
+float b_stoch2 = na
+float b_cross = na
+float b_lin3 = na
+float b_lin5 = na
+float b_lin51 = na
+float b_alma = na
+float b_corr = na
+float b_var = na
+float b_dev = na
+float b_tsi = na
+float b_cmo = na
+float b_cog = na
+float b_pli = na
+float b_pnr = na
+float b_mode = na
+float b_range = na
+float b_wpr = na
+float b_bbw = na
+float b_max = na
+float b_min = na
+float b_ph22 = na
+float b_pl22 = na
+float b_ph31 = na
+float b_fix = na
+float b_sar = na
+float b_nest = na
+float b_kcw = na
+float t_macd0 = na
+float t_macd1 = na
+float t_macd2 = na
+float t_bb0 = na
+float t_bb1 = na
+float t_bb2 = na
+float t_dmi0 = na
+float t_dmi1 = na
+float t_dmi2 = na
+float t_st0 = na
+float t_st1 = na
+if up
+    b_stoch := ta.stoch(close, high, low, 5)
+    b_stoch2 := ta.stoch(close, close, close, 5)
+    b_cross := ta.cross(close, open) ? 1 : 0
+    b_lin3 := ta.linreg(close, 3, 0)
+    b_lin5 := ta.linreg(close, 5, 0)
+    b_lin51 := ta.linreg(close, 5, 1)
+    b_alma := ta.alma(close, 5, 0.85, 6)
+    b_corr := ta.correlation(close, volume, 5)
+    b_var := ta.variance(close, 5)
+    b_dev := ta.dev(close, 5)
+    b_tsi := ta.tsi(close, 3, 5)
+    b_cmo := ta.cmo(close, 5)
+    b_cog := ta.cog(close, 5)
+    b_pli := ta.percentile_linear_interpolation(close, 5, 40)
+    b_pnr := ta.percentile_nearest_rank(close, 5, 40)
+    b_mode := ta.mode(math.round(close), 5)
+    b_range := ta.range(close, 5)
+    b_wpr := ta.wpr(5)
+    b_bbw := ta.bbw(close, 5, 2)
+    b_max := ta.max(close)
+    b_min := ta.min(close)
+    b_ph22 := ta.pivothigh(close, 2, 2)
+    b_pl22 := ta.pivotlow(close, 2, 2)
+    b_ph31 := ta.pivothigh(high, 3, 1)
+    b_fix := fixnan(close > open + 1 ? close : na)
+    b_sar := ta.sar(0.02, 0.02, 0.2)
+    b_nest := ta.ema(ta.change(close), 5)
+    b_kcw := ta.kcw(close, 5, 2)
+    [macd0, macd1, macd2] = ta.macd(close, 3, 6, 3)
+    t_macd0 := macd0
+    t_macd1 := macd1
+    t_macd2 := macd2
+    [bb0, bb1, bb2] = ta.bb(close, 5, 2)
+    t_bb0 := bb0
+    t_bb1 := bb1
+    t_bb2 := bb2
+    [dmi0, dmi1, dmi2] = ta.dmi(5, 5)
+    t_dmi0 := dmi0
+    t_dmi1 := dmi1
+    t_dmi2 := dmi2
+    [st0, st1] = ta.supertrend(2, 5)
+    t_st0 := st0
+    t_st1 := st1
+plot(e_stoch, "E_stoch")
+plot(e_stoch2, "E_stoch2")
+plot(e_cross, "E_cross")
+plot(e_lin3, "E_lin3")
+plot(e_lin5, "E_lin5")
+plot(e_lin51, "E_lin51")
+plot(e_alma, "E_alma")
+plot(e_corr, "E_corr")
+plot(e_var, "E_var")
+plot(e_dev, "E_dev")
+plot(e_tsi, "E_tsi")
+plot(e_cmo, "E_cmo")
+plot(e_cog, "E_cog")
+plot(e_pli, "E_pli")
+plot(e_pnr, "E_pnr")
+plot(e_mode, "E_mode")
+plot(e_range, "E_range")
+plot(e_wpr, "E_wpr")
+plot(e_bbw, "E_bbw")
+plot(e_max, "E_max")
+plot(e_min, "E_min")
+plot(e_ph22, "E_ph22")
+plot(b_stoch, "B_stoch")
+plot(b_stoch2, "B_stoch2")
+plot(b_cross, "B_cross")
+plot(b_lin3, "B_lin3")
+plot(b_lin5, "B_lin5")
+plot(b_lin51, "B_lin51")
+plot(b_alma, "B_alma")
+plot(b_corr, "B_corr")
+plot(b_var, "B_var")
+plot(b_dev, "B_dev")
+plot(b_tsi, "B_tsi")
+plot(b_cmo, "B_cmo")
+plot(b_cog, "B_cog")
+plot(b_pli, "B_pli")
+plot(b_pnr, "B_pnr")
+plot(b_mode, "B_mode")
+plot(b_range, "B_range")
+plot(b_wpr, "B_wpr")
+plot(b_bbw, "B_bbw")
+plot(b_max, "B_max")
+plot(b_min, "B_min")
+plot(b_ph22, "B_ph22")
+plot(b_pl22, "B_pl22")
+plot(b_ph31, "B_ph31")
+plot(b_fix, "B_fix")
+plot(b_sar, "B_sar")
+plot(b_nest, "B_nest")
+plot(b_kcw, "B_kcw")
+plot(t_macd0, "B_macd0")
+plot(t_macd1, "B_macd1")
+plot(t_macd2, "B_macd2")
+plot(t_bb0, "B_bb0")
+plot(t_bb1, "B_bb1")
+plot(t_bb2, "B_bb2")
+plot(t_dmi0, "B_dmi0")
+plot(t_dmi1, "B_dmi1")
+plot(t_dmi2, "B_dmi2")
+plot(t_st0, "B_st0")
+plot(t_st1, "B_st1")
