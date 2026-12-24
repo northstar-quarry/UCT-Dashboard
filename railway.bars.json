@@ -402,6 +402,7 @@
       "api/services/wm_finalize.py",
       "api/services/wm_from_daily.py",
       "api/services/wm_served.py",
+      "api/services/wm_source.py",
       "api/services/yf_util.py",
       "api/services/yfinance_pool.py",
       "api/sqlite_one_step.py",

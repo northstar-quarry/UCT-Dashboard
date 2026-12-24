@@ -155,6 +155,9 @@ export default function useScreenerWorkspace(tier = null) {
     resetBoard: id => apply(model.resetBoard, [id, ctx.presets, types]),
     clearBoard: id => apply(model.clearBoard, [id]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
+    // For UCT Agent: the boards as they are this moment, and a change to them worked out whole. One step to undo.
+    now: () => stateRef.current,
+    takeBoards: change => apply(model.takeBoards, [change, types, Date.now()], Object.keys(change.set).length > 0),
     undo,
     saveNow: () => { setSave('saving'); clearTimeout(timer.current); writeRef.current?.() },
   }), [apply, undo, ctx, types])

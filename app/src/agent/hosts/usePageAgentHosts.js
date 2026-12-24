@@ -4,9 +4,9 @@
 // (pageHosts.js) over a closure the hook refreshes after every render, and registers it with
 // AgentProvider. The page re-renders as it always did; the host reads the latest values when the Agent
 // asks. Outside a provider (tests, pop-outs) every hook registers nothing, so a page renders exactly as
-// before.
+// before. `applyScreen` null (never undefined): the page has no list to open a screen in just now.
 //
-//   ScannerShell / FocusScreener:  useScreenerAgentHost({ rows, total, current, edited, filters, loading, saved, starters, applyScreen, quickChoices, refresh })
+//   ScannerShell / FocusScreener:  useScreenerAgentHost({ rows, total, current, edited, filters, loading, saved, starters, applyScreen, quickChoices, refresh, board })
 //   Breadth:                       useBreadthAgentHost({ tab, days, topDate, rowCount, columns, live, loading })
 //   Calendar:                      useCalendarAgentHost({ data, weekLabel, view, loading })
 //   JournalLayout:                 useJournalAgentHost({ notes?, refresh? })
@@ -56,7 +56,9 @@ export function useScreenerAgentHost(values) {
         if (v.current === undefined) applied = item ? { id: item.id, name: item.name, kind: item.kind } : null
         return v.applyScreen?.(spec, item)
       },
+      canApply: () => live().applyScreen !== null,
       quickChoices: () => live().quickChoices === true,
+      board: () => live().board || null,
       refreshSaved: () => { const v = live(); return v.refresh ? v.refresh() : v.lib?.refresh?.() },
       location: () => here() || '/screener',
       navigate: (to) => live().app?.navigate(to),

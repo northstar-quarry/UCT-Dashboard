@@ -37,7 +37,7 @@ export function arrangementOf(widgets) {
 /** `say(text)`: a line for the member; it must keep its identity. `addList(color, opts, part)`: another list, showing only
  *  that part of itself. `chartColors`: the colours whose stock is on a chart, when the board itself has none. `onScreen()`:
  *  a link opened a screen in the list in use.
- *  Answers { bus, places, plan, visit, ofBoard (for ScreenerBoardContext), newResults(color, opts), expect(type, part) }. */
+ *  Answers { bus, places, plan, visit, ofBoard (for ScreenerBoardContext), newResults(color, opts), expect(type, part), beforeTake(change) }. */
 export default function useSharedBoard({ workspace, say, addList, chartColors = null, onScreen = null }) {
   const { board, waiting } = workspace
   const [bus] = useState(createScreenBus)
@@ -72,6 +72,13 @@ export default function useSharedBoard({ workspace, say, addList, chartColors = 
     given.current = came
     doors.addResults('A')
   }, [listless, came, doors])
+  // Before boards change all at once (UCT Agent's doing, or its undo): a list put on this board is the one in use, and one that
+  // went into or out of tabs keeps its stock.
+  const beforeTake = ({ open, set, moved }) => {
+    for (const [to, from] of Object.entries(moved)) places.set(to, places.get(from))
+    if (open !== board.id) visit.leave()
+    else if (set[open]?.widgets.some(w => w.type === RESULTS && !moved[w.id] && !board.widgets.some(x => x.id === w.id))) expect(RESULTS)
+  }
   const ofBoard = useMemo(() => ({ bus, ask, askAbout, wanted, places, visitFor, ...doors }), [bus, ask, askAbout, wanted, places, visitFor, doors])
 
   const openScreen = (spec, item) => {
@@ -82,5 +89,5 @@ export default function useSharedBoard({ workspace, say, addList, chartColors = 
     savedScreen(id).then(rec => openScreen(rec.spec, { id: rec.id, name: rec.name, kind: 'saved', spec: rec.spec }))
       .catch(err => console.warn('[screener] savedScreen door:', err?.message || err))
   }, { ready: !waiting })
-  return { bus, places, plan, visit, ofBoard, newResults, expect }
+  return { bus, places, plan, visit, ofBoard, newResults, expect, beforeTake }
 }
