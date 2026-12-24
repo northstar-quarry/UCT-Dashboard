@@ -243,3 +243,47 @@ def test_usmfgnfp_exemption_is_the_only_one_and_is_evidenced():
           if (e.get("validation") or {}).get("plausibility_exempt")}
     assert list(ex) == ["USMFGNFP"]
     assert [x["period"] for x in ex["USMFGNFP"]] == ["1945-09-01"] and "BLS" in ex["USMFGNFP"][0]["evidence"]
+
+
+def _policy_rate(last=4.0):
+    days = [f"2026-{m:02d}-{d:02d}" for m in range(1, 10) for d in range(1, 29) if calendar.weekday(2026, m, d) < 5]
+    return [RawObs("USFEDFUNDSU", d, d, 4.25 if d < "2026-02-10" else last) for d in days]
+
+
+def test_a_decided_rate_may_move_by_a_decision_and_no_more(s):
+    """The Fed's rise of 2026-12-10 (4.00 to 4.25) was refused as "15.5 sigma" for two weeks. With `decided_step` it lands; a
+    move larger than any decision is still refused; without evidence the rule is not a rule."""
+    held = _policy_rate()
+    store_obs(s, held, sym="USFEDFUNDSU")
+    rule = {"decided_step": {"max": 1.0, "evidence": "FOMC"}}
+    kw = dict(sym="USFEDFUNDSU", freq="D", rev="none")
+    after = "2026-09-29"
+    now = 1_790_700_000                      # 2026-09-29
+    up = held + [RawObs("USFEDFUNDSU", after, after, 4.25)]
+    assert va.validate_fetch(spec(**kw), fr(up), s, now=now)[1][0].startswith("plausibility:")
+    acc, reasons = va.validate_fetch(spec(validation=rule, **kw), fr(up), s, now=now)
+    assert reasons == [] and acc[-1].value == 4.25
+    far = held + [RawObs("USFEDFUNDSU", after, after, 5.5)]
+    assert va.validate_fetch(spec(validation=rule, **kw), fr(far), s, now=now)[1][0].startswith("plausibility:")
+    bare = {"decided_step": {"max": 1.0}}
+    assert va.validate_fetch(spec(validation=bare, **kw), fr(up), s, now=now)[1][0].startswith("plausibility:")
+
+
+def test_the_decided_rates_are_named_and_evidenced():
+    from api.services.econ import registry
+    got = {e["symbol"]: e["validation"]["decided_step"] for e in registry.load_registry()
+           if (e.get("validation") or {}).get("decided_step")}
+    assert {k: v["max"] for k, v in got.items()} == {"USEFFR": 1.0, "USFEDFUNDSU": 1.0, "USFEDFUNDSL": 1.0,
+                                                     "USDISCRATE": 1.5, "USPRIME": 1.0}
+    assert all("largest one-day moves" in v["evidence"] for v in got.values())
+
+
+def test_a_survey_published_inside_its_own_month_is_not_from_the_future():
+    """Empire State: out about the 15th of the month it describes (lag rule: 17 days from the period's START)."""
+    dec = RawObs("USEMPIRE", *mon(2026, 12), 3.1)
+    inside = spec(release={"lag_rule": {"kind": "period_start_plus_days", "days": 17}})
+    at = {d: calendar.timegm((2026, 12, d, 18, 0, 0)) for d in (2, 15)}
+    assert va.check_ordering([dec], at[15], inside) == []
+    assert "ends in the future" in va.check_ordering([dec], at[2], inside)[0]
+    assert "ends in the future" in va.check_ordering([dec], at[15], spec())[0]
+    assert "ends in the future" in va.check_ordering([dec], at[15])[0]

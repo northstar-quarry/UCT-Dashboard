@@ -23,7 +23,7 @@ import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
   COMPUTING_POLL_MS, FED_CODE, FED_SOURCE, FED_URL, FED_WHAT, HELD_POLL_MS, boardMissingWords, chanceText, fedRead,
-  headlineCutWords, headlineDay, holdsToday, instantDay, meetingWords, projectionText, rangeText, rateMissingWords,
+  headlineCutWords, headlineDay, holdsToday, instantDay, meetingWords, projectionText, rangeText, rateLateWords, rateMissingWords,
   rateText, redlineAlt, redlineParagraphs, redlineSummary, shownBuckets, showsRedline, staleBoardWords, surveyLine, surveyRate,
   weekdayText,
 } from './fedWatchModel'
@@ -50,6 +50,7 @@ function Section({ title, testId, children, state }) {
 function Glance({ view }) {
   const { rates, calendar } = view
   const range = rangeText(rates)
+  const late = rateLateWords(rates)
   const m = calendar.nextMeeting
   return (
     <Section title="Policy rate and the next meeting" testId="terminal-fed-glance" state={rates.state}>
@@ -71,6 +72,7 @@ function Glance({ view }) {
           {m.state === 'ok' ? meetingWords(m) : <span className={styles.muted}>{meetingWords(m)}</span>}
         </dd>
       </dl>
+      {late ? <p data-testid="terminal-fed-rate-late">{late}</p> : null}
       <p className={styles.muted} data-testid="terminal-fed-glance-source">
         Rates: Federal Reserve Bank of New York, through the site&apos;s economic data.
         {m.state === 'ok' && m.source ? ` Next meeting: ${m.source}.` : ''}

@@ -203,6 +203,19 @@ export function rangeText(rates) {
   return null
 }
 
+/** The New York Fed publishes a day's rate the next business day, so the newest one is at most five calendar days old (a long
+ *  weekend, before the morning's release). Older than that, newer readings are missing and the rate may have changed since:
+ *  the page read 3.75% to 4.00% for two weeks after the Fed had raised it. Null while the rate is as new as it can be. */
+const RATE_DAYS = 5
+export function rateLateWords(rates, now = new Date()) {
+  const day = [rates.upper.date, rates.lower.date, rates.effective.date].filter(Boolean).sort().pop()
+  const today = etDayOf(now.toISOString())
+  if (!day || !today) return null
+  const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day.slice(0, 10)}T00:00:00Z`)) / 86400000)
+  if (!(age > RATE_DAYS)) return null
+  return `These rates are from ${dayText(day.slice(0, 10))}. Newer readings have not arrived, so the Fed may have changed its range since: the latest statement below says what it decided.`
+}
+
 /** Why a rate is missing, in words. */
 export function rateMissingWords(rates) {
   if (rates.state === 'off') return 'Not shown: the economic data feature is not switched on for this server.'

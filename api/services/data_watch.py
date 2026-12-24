@@ -208,7 +208,10 @@ def _econ():
     code, doc, _etag = serving.status()
     if code != 200:
         return {"bad": "its status cannot be read"}
-    late = sorted(str(s.get("symbol")) for s in doc.get("series") or [] if s.get("state") in ("DELAYED", "SOURCE_UNAVAILABLE"))
+    # A refused payload (VALIDATION_FAILED) counts once the series is behind the period it should hold: the check itself may
+    # be what is wrong (the Fed's rise of 2026-12-10 was refused for two weeks and this look said nothing).
+    late = sorted(str(s.get("symbol")) for s in doc.get("series") or [] if s.get("state") in ("DELAYED", "SOURCE_UNAVAILABLE")
+                  or (s.get("state") == "VALIDATION_FAILED" and str(s.get("latest_period") or "") < str(s.get("expected_period") or "")))
     if late:
         return {"bad": f"{len(late)} {'series is' if len(late) == 1 else 'series are'} late: {', '.join(late[:6])}{' and more' if len(late) > 6 else ''}"}
     return {"refreshed": (doc.get("service") or {}).get("published_at")}

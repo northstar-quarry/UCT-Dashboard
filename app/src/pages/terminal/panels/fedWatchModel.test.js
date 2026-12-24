@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import {
   BOARD_CITE, FED_CODE, FED_URL, boardMissingWords, chanceText, daysToGoWords, fedRead, headlineCutWords, holdsToday,
   meetingWords, projectionText, rangeText, rateMissingWords, rateText, redlineAlt, redlineParagraphs, redlineSummary,
-  shownBuckets, showsRedline, surveyLine, surveyRate, weekdayText,
+  shownBuckets, showsRedline, surveyLine, surveyRate, weekdayText, rateLateWords,
 } from './fedWatchModel'
 
 const B = 'https://www.federalreserve.gov'
@@ -131,5 +131,16 @@ describe('words', () => {
     expect(boardMissingWords('unavailable', 'the statement')).toContain('did not let the server read the statement')
     expect(boardMissingWords('unreadable', 'the projections')).toBe("The projections could not be read from the Board's page.")
     expect(boardMissingWords('failed', 'the speeches')).toBe('The speeches could not be read just now.')
+  })
+})
+
+describe('a rate that stopped updating', () => {
+  const at = (date) => ({ upper: { value: 4, date }, lower: { value: 3.75, date }, effective: { value: 3.89, date } })
+
+  it('is said once newer readings must exist, and not over a long weekend', () => {
+    expect(rateLateWords(at('2026-12-09'), new Date('2026-12-24T13:00:00Z'))).toMatch(/^These rates are from Dec 9, 2026\. Newer readings have not arrived/)
+    expect(rateLateWords(at('2026-12-23'), new Date('2026-12-28T13:00:00Z'))).toBeNull()     // Christmas, then a weekend
+    expect(rateLateWords(at('2026-12-22'), new Date('2026-12-24T03:00:00Z'))).toBeNull()
+    expect(rateLateWords(at(null), new Date('2026-12-24T13:00:00Z'))).toBeNull()
   })
 })

@@ -11648,6 +11648,12 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
+    "validation": {
+      "decided_step": {
+        "max": 1.0,
+        "evidence": "follows the Fed's target the same day: since 1990 its largest one-day moves are -1.00 (1991-12-23, 2020-03-16) and +0.75 (1994-11-15) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
+      }
+    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -11737,6 +11743,12 @@
     "pit": {
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
+    },
+    "validation": {
+      "decided_step": {
+        "max": 1.5,
+        "evidence": "set by the Federal Reserve: since 2003 its largest one-day moves are -1.50 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
+      }
     },
     "derivation": null,
     "licensing": {
@@ -15349,6 +15361,12 @@
       "backfill_class": "L",
       "catalog_note": "forward-only"
     },
+    "validation": {
+      "decided_step": {
+        "max": 1.0,
+        "evidence": "follows the Fed's target range: since 2016 its largest one-day moves are -0.85 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
+      }
+    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -15439,6 +15457,12 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
+    "validation": {
+      "decided_step": {
+        "max": 1.0,
+        "evidence": "set by the FOMC: since 2008 its largest one-day moves are -1.00 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
+      }
+    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -15528,6 +15552,12 @@
     "pit": {
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
+    },
+    "validation": {
+      "decided_step": {
+        "max": 1.0,
+        "evidence": "set by the FOMC: since 2008 its largest one-day moves are -1.00 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
+      }
     },
     "derivation": null,
     "licensing": {

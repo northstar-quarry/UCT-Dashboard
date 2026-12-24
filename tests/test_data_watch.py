@@ -125,3 +125,12 @@ def test_with_no_stores_at_all_nothing_is_late_and_nothing_is_built(monkeypatch,
     monkeypatch.setattr(market_history, "get_market_history", lambda **k: pytest.fail("it asked for a build"))
     late = {n: r["why"] for n, r in W.look({}, NOW).items() if r["state"] == "late"}
     assert late == {}
+
+
+def test_a_series_whose_new_values_are_refused_is_late(monkeypatch):
+    from api.services.econ import serving
+    rows = [{"symbol": "USEFFR", "state": "VALIDATION_FAILED", "latest_period": "2026-12-09", "expected_period": "2026-12-22"},
+            {"symbol": "USCPI", "state": "VALIDATION_FAILED", "latest_period": "2026-11-01", "expected_period": "2026-11-01"},
+            {"symbol": "USPCE", "state": "CURRENT", "latest_period": "2026-11-01", "expected_period": "2026-11-01"}]
+    monkeypatch.setattr(serving, "status", lambda: (200, {"series": rows, "service": {}}, None))
+    assert W._econ() == {"bad": "1 series is late: USEFFR"}
