@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 1085, host refusals 1085) · objects-only pane ARMED · runtime drew 847, declined 238 · strategy lane: broker gate ON, 162 graded on their trades, 142 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 1090, host refusals 1090) · objects-only pane ARMED · runtime drew 852, declined 238 · strategy lane: broker gate ON, 167 graded on their trades, 147 broker run(s)
 
-Graded at script engine **150**.
+Graded at script engine **151**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -1267,23 +1267,23 @@ hist-check-10-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-100-rddt-1d-2026-12-23            NYSE:RDDT 1D     20     MATCH             all 21 items agree
     a1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     a2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    a3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    a4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    a3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    a4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     a5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     a6                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    a7                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    a7                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     b2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    b3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b5                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b6                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b7                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c5                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    b3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b6                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b7                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     c6                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 5 paired slots; coordinates are NOT compared by v1
 hist-check-101-rddt-1d-2026-12-23            NYSE:RDDT 1D     7      DIVERGE           1 of 9 compared items diverge
@@ -3118,7 +3118,7 @@ hist-check-285-crcl-1d-2026-12-23            NYSE:CRCL 1D     12     MATCH      
     b3 up                                    MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-286-crcl-1d-2026-12-23            NYSE:CRCL 1D     5      MATCH             all 6 items agree
-    a1                                       MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
+    a1                                       MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     a2                                       MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     a3                                       MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     a4                                       MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -3144,20 +3144,20 @@ hist-check-288-crcl-1d-2026-12-23            NYSE:CRCL 1D     8      MATCH      
     a8 a length that is the pass             MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-289-crcl-1d-2026-12-23            NYSE:CRCL 1D     17     MATCH             all 18 items agree
-    a1 islast                                MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    a2 isconfirmed                           MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    a3 ishistory                             MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    a4 isrealtime                            MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    a5 isfirst                               MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    a6 islastconfirmedhistory                MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b1 bar_index                             MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b2 last_bar_index                        MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b3 tr                                    MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b4 obv                                   MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b5 vwap                                  MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 1.63e-16
-    b6 mintick                               MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    b7 isweekly                              MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    c1 islast in a list                      MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
+    a1 islast                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    a2 isconfirmed                           MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    a3 ishistory                             MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    a4 isrealtime                            MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    a5 isfirst                               MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    a6 islastconfirmedhistory                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b1 bar_index                             MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b2 last_bar_index                        MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b3 tr                                    MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b4 obv                                   MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b5 vwap                                  MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 1.63e-16
+    b6 mintick                               MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    b7 isweekly                              MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    c1 islast in a list                      MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c2 islast, ahead                         MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c3 islast on the chart's own             MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c4 the chart's                           MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -3205,12 +3205,12 @@ hist-check-294-crcl-1d-2026-12-23            NYSE:CRCL 1D     17     MATCH      
     c1 other islast                          MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c2 other isconfirmed                     MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c3 other tr                              MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
-    c5 other week islast                     MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
+    c5 other week islast                     MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     d1 chart isconfirmed                     MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     d2 chart islastconfirmedhistory          MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
-    e1 timeframe                             MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    e2 period length                         MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    e4 vwap of close                         MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
+    e1 timeframe                             MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    e2 period length                         MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    e4 vwap of close                         MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-295-crcl-1d-2026-12-23            NYSE:CRCL 1D     12     MATCH             all 13 items agree
     a median                                 MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -3236,9 +3236,9 @@ hist-check-297-crcl-1d-2026-12-23            NYSE:CRCL 1D     11     MATCH      
     b4 median in a loop                      MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c1 islast                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     c2 isconfirmed                           MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
-    c3 last_bar_index                        MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    c4 tr                                    MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
-    c5 period                                MATCH             cmp 390 ok 390 warm 0/0 steady 0/390 maxRel 0.00e+0
+    c3 last_bar_index                        MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    c4 tr                                    MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
+    c5 period                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-298-crcl-1d-2026-12-23            NYSE:CRCL 1D     12     MATCH             all 13 items agree
     a nearest rank                           MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -3478,13 +3478,13 @@ hist-check-351-rddt-1d-2026-12-23            NYSE:RDDT 1D     19     INCONCLUSIV
     number D                                 INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
     newest D                                 INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
     branch D                                 MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    sameName W                               MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    sameId W                                 MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    sameName W                               MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    sameId W                                 MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     sameKind W                               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (interpret:bind-time-text)
-    tick W                                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    tick W                                   MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     number W                                 INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
     newest W                                 INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
-    branch W                                 MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    branch W                                 MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     name direct                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     chart name                               MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     other close                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
@@ -3496,18 +3496,18 @@ hist-check-352-rddt-1d-2026-12-23            NYSE:RDDT 1D     22     MATCH      
     readKept own D                           MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     readUps own D                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     trail own D                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    readMoved own W                          MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    readKept own W                           MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    readUps own W                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    trail own W                              MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    readMoved own W                          MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    readKept own W                           MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    readUps own W                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    trail own W                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     readMoved other D                        MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     readKept other D                         MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     readUps other D                          MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     trail other D                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    readMoved other W                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    readKept other W                         MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    readUps other W                          MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    trail other W                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    readMoved other W                        MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    readKept other W                         MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    readUps other W                          MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    trail other W                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     direct moved                             MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     direct kept                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     chart moved                              MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
@@ -3706,23 +3706,23 @@ hist-check-379-crcl-1d-2026-12-23            NYSE:CRCL 1D     10     MATCH      
     j after 9                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 52 paired slots; coordinates are NOT compared by v1
 hist-check-38-rddt-1d-2026-12-22             NYSE:RDDT 1D     17     MATCH             all 18 items agree
-    t1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    t2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    t3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    t4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    t1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    t2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    t3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    t4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     t5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    x1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    p1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    p2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    s1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    b1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    l1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    g1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    w1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    w2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    i1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    i2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    v1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    x1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    p1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    p2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    s1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    l1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    g1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    w1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    w2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    i1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    i2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    v1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 2 paired slots; coordinates are NOT compared by v1
 hist-check-380-crcl-1d-2026-12-23            NYSE:CRCL 1D     10     MATCH             all 11 items agree
     a after 0                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -3845,11 +3845,11 @@ hist-check-389-crcl-1d-2026-12-23            NYSE:CRCL 1D     10     MATCH      
     j after 9                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 53 paired slots; coordinates are NOT compared by v1
 hist-check-39-rddt-1d-2026-12-22             NYSE:RDDT 1D     5      MATCH             all 6 items agree
-    r1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    r2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    o1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    o2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    m1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    r1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    r2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    o1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    o2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    m1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 40 paired slots; coordinates are NOT compared by v1
 hist-check-390-crcl-1d-2026-12-23            NYSE:CRCL 1D     8      MATCH             all 9 items agree
     a1 linreg                                MATCH             cmp 391 ok 391 warm 0/0 steady 0/391 maxRel 0.00e+0
@@ -4205,8 +4205,8 @@ hist-check-419-rddt-1d-2026-12-24            NYSE:RDDT 1D     7      MATCH      
     a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 1.34e-14
     a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    b1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    b2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-42-rddt-1d-2026-12-22             NYSE:RDDT 1D     30     INCONCLUSIVE      2 of 31 items could not be compared
     a1                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
@@ -4271,6 +4271,16 @@ hist-check-422-rddt-1d-2026-12-24            NYSE:RDDT 1D     8      MATCH      
     b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
+hist-check-423-rddt-1d-2026-12-24            NYSE:RDDT 1D     8      MATCH             all 9 items agree; strategy MATCH at step 7: every trade, fill and stated report slot equal; every value series equal bar by bar
+    a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 2.10e-16
+    a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 3.60e-15
+    a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-424-rddt-1d-2026-12-24            NYSE:RDDT 1D     9      MATCH             all 10 items agree; strategy MATCH at step 7: every trade, fill and stated report slot equal; every value series equal bar by bar
     a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 1.33e-16
@@ -4279,7 +4289,7 @@ hist-check-424-rddt-1d-2026-12-24            NYSE:RDDT 1D     9      MATCH      
     a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    b3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b4                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-425-rddt-1d-2026-12-24            NYSE:RDDT 1D     10     MATCH             all 11 items agree
@@ -4288,9 +4298,9 @@ hist-check-425-rddt-1d-2026-12-24            NYSE:RDDT 1D     10     MATCH      
     a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a4                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    b1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    b2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    b3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    b1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b4                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
@@ -4380,6 +4390,13 @@ hist-check-438-rddt-1d-2026-12-24            NYSE:RDDT 1D     5      MATCH      
     a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
+hist-check-439-rddt-1d-2026-12-24            NYSE:RDDT 1D     5      MATCH             all 6 items agree; strategy MATCH at step 7: every trade, fill and stated report slot equal; every value series equal bar by bar
+    a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 2.13e-16
+    a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 5.52e-13
+    a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-44-rddt-1d-2026-12-22             NYSE:RDDT 1D     45     INCONCLUSIVE      2 of 46 items could not be compared
     a1                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
     a2                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
@@ -4426,6 +4443,27 @@ hist-check-44-rddt-1d-2026-12-22             NYSE:RDDT 1D     45     INCONCLUSIV
     e8                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     e9                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     e10                                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 5.62e-16
+    objects                                  MATCH         neither side draws an object
+hist-check-440-rddt-1d-2026-12-24            NYSE:RDDT 1D     5      MATCH             all 6 items agree; strategy MATCH at step 7: every trade, fill and stated report slot equal; every value series equal bar by bar
+    a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 2.82e-16
+    a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 2.36e-13
+    a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-441-rddt-1d-2026-12-24            NYSE:RDDT 1D     5      MATCH             all 6 items agree; strategy MATCH at step 7: every trade, fill and stated report slot equal; every value series equal bar by bar
+    a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 2.59e-16
+    a3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 1.07e-13
+    a5                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    a6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-442-rddt-1d-2026-12-24            NYSE:RDDT 1D     5      INCONCLUSIVE      5 of 6 items could not be compared; strategy EXPECTED-REFUSAL at step 1: refused by runtime:strategy-unsettled
+    a1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:strategy-unsettled)
+    a2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:strategy-unsettled)
+    a3                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:strategy-unsettled)
+    a5                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:strategy-unsettled)
+    a6                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:strategy-unsettled)
     objects                                  MATCH         neither side draws an object
 hist-check-45-rddt-1d-2026-12-22             NYSE:RDDT 1D     44     INCONCLUSIVE      2 of 45 items could not be compared
     a1                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
@@ -4743,13 +4781,13 @@ hist-check-6-rddt-1d-2026-12-22              NYSE:RDDT 1D     60     MATCH      
 hist-check-60-rddt-1d-2026-12-22             NYSE:RDDT 1D     19     MATCH             all 20 items agree
     t0                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     t1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    w1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    w2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    w1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    w2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     w3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     w4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     w5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    m1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    m2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    m1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    m2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     m3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     m4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     m5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -5023,28 +5061,28 @@ hist-check-73-rddt-1d-2026-12-22             NYSE:RDDT 1D     6      MATCH      
     s6                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-74-rddt-1d-2026-12-22             NYSE:RDDT 1D     13     MATCH             all 14 items agree
-    g1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    g1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    g3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    g4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    g3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    g4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    g6                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    g6                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g7                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g8                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
     g9                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g10                                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    g11                                      MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    g12                                      MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    g11                                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    g12                                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     g13                                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-75-rddt-1d-2026-12-22             NYSE:RDDT 1D     8      INCONCLUSIVE      1 of 9 items could not be compared
     b0                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    c0                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c1                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c2                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c3                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c4                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
-    c5                                       MATCH             cmp 691 ok 691 warm 0/0 steady 0/691 maxRel 0.00e+0
+    c0                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    c5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     c6                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
     objects                                  MATCH         neither side draws an object
 hist-check-76-rddt-1d-2026-12-22             NYSE:RDDT 1D     18     MATCH             all 19 items agree
@@ -8214,32 +8252,32 @@ support-and-resistance-multi-time-frame-rddt NYSE:RDDT 1D     6      MATCH      
     Support Daily                            MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
     Resistance Weekly                        MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
     Support Weekly                           MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    Resistance Monthly                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    Support Monthly                          MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
+    Resistance Monthly                       MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
+    Support Monthly                          MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 support-and-resistance-multi-time-frame-rddt NYSE:RDDT 1D     6      MATCH             all 7 items agree
     Resistance Daily                         MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
     Support Daily                            MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
-    Resistance Weekly                        MATCH             cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0
-    Support Weekly                           MATCH             cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0
-    Resistance Monthly                       MATCH             cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0
-    Support Monthly                          MATCH             cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0
+    Resistance Weekly                        MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
+    Support Weekly                           MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
+    Resistance Monthly                       MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
+    Support Monthly                          MATCH             cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 support-and-resistance-multi-time-frame-spy- AMEX:SPY 1D      6      MATCH             all 7 items agree
     Resistance Daily                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     Support Daily                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     Resistance Weekly                        MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     Support Weekly                           MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    Resistance Monthly                       MATCH             cmp 1799 ok 1799 warm 0/0 steady 0/1799 maxRel 0.00e+0
-    Support Monthly                          MATCH             cmp 1799 ok 1799 warm 0/0 steady 0/1799 maxRel 0.00e+0
+    Resistance Monthly                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
+    Support Monthly                          MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 support-and-resistance-multi-time-frame-spy- AMEX:SPY 1D      6      MATCH             all 7 items agree
     Resistance Daily                         MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
     Support Daily                            MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
-    Resistance Weekly                        MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
-    Support Weekly                           MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
-    Resistance Monthly                       MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
-    Support Monthly                          MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
+    Resistance Weekly                        MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
+    Support Weekly                           MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
+    Resistance Monthly                       MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
+    Support Monthly                          MATCH             cmp 8509 ok 8509 warm 0/0 steady 0/8509 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 support-and-resistance-rddt-1d-2026-10-02    NYSE:RDDT 1D     2      MATCH             all 3 items agree
     Plot                                     MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
@@ -12164,20 +12202,20 @@ vw-request-htf-forming-rddt-1d-2026-11-19-in NYSE:RDDT 1D     16     DIVERGE    
     F14_isconfirmed                          MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
     F15_dayofweek                            MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-request-htf-forming-rddt-1d-2026-11-19-po NYSE:RDDT 1D     16     DIVERGE           F13_isrealtime: bar 669 t=1795098600 value vendor=1 ours=0
+vw-request-htf-forming-rddt-1d-2026-11-19-po NYSE:RDDT 1D     16     DIVERGE           F01_close_W_lookahead_OFF: bar 669 t=1795098600 value vendor=89.88 ours=98.45
     F00_bar_index_CONTROL                    MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
-    F01_close_W_lookahead_OFF                MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
-    F02_close_M_lookahead_OFF                MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
+    F01_close_W_lookahead_OFF                DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 9.53e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 89.88 vs ours 98.45) — persistent, last at bar 669
+    F02_close_M_lookahead_OFF                DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 2.06e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 89.88 vs ours 91.73) — persistent, last at bar 669
     F03_close_W_lookahead_ON                 MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
     F04_close_M_lookahead_ON                 MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
-    F05_high_W_lookahead_OFF                 MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
+    F05_high_W_lookahead_OFF                 DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 9.02e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 97.58 vs ours 106.38) — persistent, last at bar 669
     F06_W_OFF_prev_bar                       MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
-    F07_nz_W_OFF                             MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
-    F08_na_or_prev_W_OFF                     MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
-    F09_sma3_W_OFF                           MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
-    F10_running_total_W_OFF                  MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
+    F07_nz_W_OFF                             DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 9.53e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 89.88 vs ours 98.45) — persistent, last at bar 669
+    F08_na_or_prev_W_OFF                     DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 9.53e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 89.88 vs ours 98.45) — persistent, last at bar 669
+    F09_sma3_W_OFF                           DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 2.99e-2 — 1 steady-state bars disagree; first at bar 669 (value: vendor 95.59333333333332 vs ours 98.45) — persistent, last at bar 669
+    F10_running_total_W_OFF                  DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 9.10e-5 — 1 steady-state bars disagree; first at bar 669 (value: vendor 94218.4899999999 vs ours 94227.0599999999) — persistent, last at bar 669
     F11_chart_close_NO_REQUEST               MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
-    F12_W_bar_index_OFF                      MATCH             cmp 669 ok 669 warm 0/0 steady 0/669 maxRel 0.00e+0
+    F12_W_bar_index_OFF                      DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 7.19e-3 — 1 steady-state bars disagree; first at bar 669 (value: vendor 139 vs ours 138) — persistent, last at bar 669
     F13_isrealtime                           DIVERGE           cmp 670 ok 669 warm 0/0 steady 1/670 maxRel 1.00e+0 — 1 steady-state bars disagree; first at bar 669 (value: vendor 1 vs ours 0) — persistent, last at bar 669
     F14_isconfirmed                          MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
     F15_dayofweek                            MATCH             cmp 670 ok 670 warm 0/0 steady 0/670 maxRel 0.00e+0
@@ -12200,20 +12238,20 @@ vw-request-htf-forming-spy-1d-2026-11-19-ins AMEX:SPY 1D      16     DIVERGE    
     F14_isconfirmed                          MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
     F15_dayofweek                            MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-request-htf-forming-spy-1d-2026-11-19-pos AMEX:SPY 1D      16     DIVERGE           F13_isrealtime: bar 8510 t=1795098600 value vendor=1 ours=0
+vw-request-htf-forming-spy-1d-2026-11-19-pos AMEX:SPY 1D      16     DIVERGE           F01_close_W_lookahead_OFF: bar 8510 t=1795098600 value vendor=715.87 ours=754.37
     F00_bar_index_CONTROL                    MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
-    F01_close_W_lookahead_OFF                MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
-    F02_close_M_lookahead_OFF                MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
+    F01_close_W_lookahead_OFF                DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 5.38e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 715.87 vs ours 754.37) — persistent, last at bar 8510
+    F02_close_M_lookahead_OFF                DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 5.57e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 715.87 vs ours 755.72) — persistent, last at bar 8510
     F03_close_W_lookahead_ON                 MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
     F04_close_M_lookahead_ON                 MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
-    F05_high_W_lookahead_OFF                 MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
+    F05_high_W_lookahead_OFF                 DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 1.76e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 749.82 vs ours 763.04) — persistent, last at bar 8510
     F06_W_OFF_prev_bar                       MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
-    F07_nz_W_OFF                             MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
-    F08_na_or_prev_W_OFF                     MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
-    F09_sma3_W_OFF                           MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
-    F10_running_total_W_OFF                  MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
+    F07_nz_W_OFF                             DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 5.38e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 715.87 vs ours 754.37) — persistent, last at bar 8510
+    F08_na_or_prev_W_OFF                     DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 5.38e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 715.87 vs ours 754.37) — persistent, last at bar 8510
+    F09_sma3_W_OFF                           DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 1.73e-2 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 741.5366666666667 vs ours 754.37) — persistent, last at bar 8510
+    F10_running_total_W_OFF                  DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 2.16e-5 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 1779138.0774999964 vs ours 1779176.5774999964) — persistent, last at bar 8510
     F11_chart_close_NO_REQUEST               MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
-    F12_W_bar_index_OFF                      MATCH             cmp 8510 ok 8510 warm 0/0 steady 0/8510 maxRel 0.00e+0
+    F12_W_bar_index_OFF                      DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 5.67e-4 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 1764 vs ours 1763) — persistent, last at bar 8510
     F13_isrealtime                           DIVERGE           cmp 8511 ok 8510 warm 0/0 steady 1/8511 maxRel 1.00e+0 — 1 steady-state bars disagree; first at bar 8510 (value: vendor 1 vs ours 0) — persistent, last at bar 8510
     F14_isconfirmed                          MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
     F15_dayofweek                            MATCH             cmp 8511 ok 8511 warm 0/0 steady 0/8511 maxRel 0.00e+0
@@ -15143,10 +15181,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1520 captures — MATCH 863 · DIVERGE 40 · INCONCLUSIVE 594 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 462 captures) — MATCH 866 · DIVERGE 40 · INCONCLUSIVE 591
+TOTAL 1525 captures — MATCH 867 · DIVERGE 40 · INCONCLUSIVE 595 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 462 captures) — MATCH 870 · DIVERGE 40 · INCONCLUSIVE 592
 CHANGED BY OBJECT COLOUR (3): tradingview-alerts-to-mt4-mt5-strategy-example-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; tradingview-alerts-to-mt4-mt5-strategy-example-spy-1d-2026-10-03 MATCH → INCONCLUSIVE; w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 113 captures) — MATCH 870 · DIVERGE 37 · INCONCLUSIVE 590
+WITHOUT PAINTS (the verdict before B1; paints graded on 113 captures) — MATCH 874 · DIVERGE 37 · INCONCLUSIVE 591
 CHANGED BY PAINTS (7): heat-map-seasons-rddt-1d-2026-09-28 MATCH → DIVERGE; heat-map-seasons-spy-1d-2026-10-03 MATCH → DIVERGE; hist-check-101-rddt-1d-2026-12-23 MATCH → DIVERGE; hist-check-103-rddt-1d-2026-12-23 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 

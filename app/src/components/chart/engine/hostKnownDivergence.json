@@ -1292,7 +1292,7 @@
    "sha256": "f86750cb21ff472a92f86e6090a74047c6399715adabf3e02faf1d2a8b9a6e97",
    "title": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "source": "tools/visual_conformance/probes/vw-request-htf-alignment.pine",
-   "reason": "on a captured AMEX:SPY 1D chart (capture vw-request-htf-alignment-spy-1d-2026-10-02) it draws something that differs from TradingView: plot `A11_isrealtime`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 1 vs ours 0); persistent, last at bar 1799",
+   "reason": "on a captured AMEX:SPY 1D chart (capture vw-request-htf-alignment-spy-1d-2026-10-02) it draws something that differs from TradingView: plot `A05_close_M_lookahead_OFF`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 769.64 vs ours 762.63); persistent, last at bar 1799",
    "evidence": {
     "diverge": [
      {
@@ -1300,7 +1300,7 @@
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "plot `A11_isrealtime`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 1 vs ours 0) — persistent, last at bar 1799"
+      "firstDiverging": "plot `A05_close_M_lookahead_OFF`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 769.64 vs ours 762.63) — persistent, last at bar 1799"
      },
      {
       "capture": "vw-request-htf-alignment-spy-5-2026-10-02",
