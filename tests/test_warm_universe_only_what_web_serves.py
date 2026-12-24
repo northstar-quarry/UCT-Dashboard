@@ -32,15 +32,13 @@ def warm(monkeypatch):
 
 
 def test_nothing_is_warmed_while_the_tier_serves_every_chart(warm, monkeypatch):
-    from api.services import bars_routed
-    monkeypatch.setattr(bars_routed, "read_here", lambda t: False)
+    monkeypatch.setattr(bars_router, "_served_here", lambda t: False)
     out, started = warm(tf="D")
     assert out["status"] == "not-needed" and out["total_tickers"] == 0 and started == []
 
 
 def test_only_the_tickers_this_pod_serves_are_warmed(warm, monkeypatch):
-    from api.services import bars_routed
-    monkeypatch.setattr(bars_routed, "read_here", lambda t: t == "UCTA50")
+    monkeypatch.setattr(bars_router, "_served_here", lambda t: t == "UCTA50")
     out, started = warm(tf="D")
     assert out["status"] == "started" and out["total_tickers"] == 1 and started == [["UCTA50"]]
 
@@ -52,6 +50,14 @@ def test_a_pod_without_the_tier_warms_everything(warm, monkeypatch):
     monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
     monkeypatch.setenv("BARS_PROXY_PCT", "25")
     assert warm(tf="D")[1][-1] == ["NVDA", "AAPL", "UCTA50"]
+
+
+def test_with_the_tier_fully_ramped_the_real_routing_leaves_the_breadth_symbols(warm, monkeypatch):
+    """Breadth symbols are always answered here: they are the only ones left to warm."""
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
+    monkeypatch.setenv("BARS_PROXY_PCT", "100")
+    monkeypatch.setenv("BARS_PROXY_ENABLED", "1")
+    assert warm(tf="D")[1] == [["UCTA50"]]
 
 
 def test_an_empty_universe_is_still_an_error(warm, monkeypatch):

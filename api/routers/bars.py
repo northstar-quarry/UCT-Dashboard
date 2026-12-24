@@ -957,6 +957,19 @@ def _tier_down_cold_tail(ticker: str, tf: str, to: str):
     return resp
 
 
+def _served_here(ticker: str) -> bool:
+    """True when every `/api/bars` read of `ticker` is answered from THIS pod's store; below 100% some still are.
+    Other modules ask it through `api/services/bars_routed.py::read_here`."""
+    try:
+        if not os.environ.get("BARS_ORIGIN_URL", "").strip():
+            return True
+        if float(os.environ.get("BARS_PROXY_PCT", "0")) < 100:
+            return True
+        return not _bars_proxy_should_route(ticker, 0)
+    except Exception:  # noqa: BLE001 - unsure is "here", as before there was a tier
+        return True
+
+
 def _bars_proxy_should_route(ticker: str, warm: int) -> bool:
     """Canary gate for the hot-path proxy. Routes a real read to the tier ONLY when
     BARS_PROXY_ENABLED=1 AND a per-request draw falls under BARS_PROXY_PCT (0-100).
@@ -3359,8 +3372,7 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     tickers = _build_universe_ticker_list()
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
-    from api.services import bars_routed
-    tickers = [t for t in tickers if bars_routed.read_here(t)]
+    tickers = [t for t in tickers if _served_here(t)]
     if not tickers:
         return {"status": "not-needed", "total_tickers": 0, "total_jobs": 0, "estimated_minutes": 0,
                 "detail": "the bars tier serves every chart; this pod's copy comes from the worker"}
