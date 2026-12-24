@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import conftest  # noqa: E402,F401 -- the census and the tripwire, before any api.* import
 from api.services.wm_source import change_bucket, classify  # noqa: E402  (pure: no store, no network)
 
 

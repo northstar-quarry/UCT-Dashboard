@@ -21,6 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+import conftest  # noqa: E402,F401 -- the census and the tripwire, before any api.* import
 
 OUT = REPO / "app" / "src" / "utils" / "__fixtures__" / "wm_rule.json"
 SPANS = ((date(2020, 12, 14), date(2021, 1, 22)), (date(2025, 12, 22), date(2026, 1, 9)),
