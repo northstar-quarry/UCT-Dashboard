@@ -102,6 +102,16 @@ it('the pure half: missing numbers are silent, ordinary ones are not news, zero 
   expect(whatItIs('SPY', { is_etf: 1, industry: 'Exchange Traded Fund', days_to_earnings: -3, next_earnings_date: '2020-01-01' })).toBe('SPY · Fund')
 })
 
+it('a property trust leads with its yield, a mortgage trust is read on book value, and a payer shows its yield', () => {
+  const O = { industry: 'REIT - Retail', dividend_yield: 5.56, pb: 1.4, ps: 9, net_margin: 21.8, fcf_yield: 7.1, debt_to_equity: 0.79, pe_fwd: 38, gross_margin: 69.7 }
+  expect(valueRows(O).map(([k, v]) => `${k} ${v}`)).toEqual(['Dividend yield 5.6%', 'Price to book value 1.4', 'Price to sales 9.0', 'Net margin 21.8%',
+    'Free cash flow yield 7.1%', 'Debt to equity 0.79', 'Price to expected earnings (forward P/E) 38.0'])
+  expect(valueRows({ industry: 'REIT - Mortgage', dividend_yield: 17.6, pb: 0.85, roe: 0.48 }).slice(0, 3).map(([k]) => k)).toEqual(['Dividend yield', 'Price to book value', 'Return on equity'])
+  expect(valueRows({ industry: 'Telecom Services', dividend_yield: 4.63 }).at(-1)).toEqual(['Dividend yield', '4.6%'])
+  expect(valueRows({ industry: 'Software', dividend_yield: 0 }).map(([k]) => k)).not.toContain('Dividend yield')
+  expect(marketRows({ analyst_consensus: 'Hold', pt_target: 77.47, pt_upside_pct: 31.1 })[0][1]).toBe('Hold, average target $77.47 (+31%)')
+})
+
 it('every button on the page is a registered stock tool, and the row asks for each column once', () => {
   for (const [, code] of [...SECTIONS, ...FUND_SECTIONS]) expect(BY_CODE[code]?.ticker, code).toBeTruthy()
   expect(new Set(ROW_COLUMNS).size).toBe(ROW_COLUMNS.length)
