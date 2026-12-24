@@ -102,7 +102,7 @@ import { strategyRepaintConstruct } from './strategyRepaint.js'
 // ⭐⭐ Engine 77 (#1833, fix/strategy-disarmed-taint) — what a broker document may draw when its broker run is refused
 import { strategyTaintSinks, strategyDisarmOf, requestNewestReachOf } from './strategyTaint.js'
 import {
-  RUNTIME_SOURCES as MEMBER_SOURCES, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
+  RUNTIME_SOURCES as MEMBER_SOURCES, isSourceInputCall, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
@@ -177,7 +177,7 @@ const STRATEGY_OCA_TYPES = Object.freeze({
 
 const ARRAY_READS_ELEMENT = new Set(['array.get', 'array.pop', 'array.shift',
   'array.first', 'array.last', 'array.remove'])
-import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE } from '../runtime/colours.js'
+import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE, COLOUR_STYLE_FADE } from '../runtime/colours.js'
 import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, packedThemeColour } from '../objectTheme.js'
 import { dailyExpressionAdmitted, DAILY_EXPRESSION_NOT_ADMITTED } from '../dailyExpressionGate.js'
@@ -675,6 +675,19 @@ export const MAX_PIVOT_SPAN = 5000
 const OBJECT_NS = /^(line|label|box|table|polyline|linefill)\./
 /** ⭐ DRAW-1 — the drawing families Pine casts `na` to (`box(na)`), and the type words a
  *  binding writes for one (`var line l = na`). */
+/** ⭐⭐ ENGINE 147 — `line.all.size()`, `label.all.last()`: a list's member asked of a family's live list, read as `array.size(line.all)`,
+ *  the spelling this lane serves (`hist-check-252` a2, a3: `polyline.all.size()`). Rewritten in place. */
+const DRAWING_LIST_CALL = /^((?:line|label|box|table|linefill|polyline)\.all)\.([a-z_]+)$/
+const spellDrawingLists = (tokens) => {
+  for (let k = tokens.length - 2; k >= 0; k -= 1) {
+    const m = tokens[k].kind === 'ident' && isPunct(tokens[k + 1], '(') ? DRAWING_LIST_CALL.exec(String(tokens[k].value)) : null
+    if (!m || !ARRAY_FNS[`array.${m[2]}`]) continue
+    const at = tokens[k]
+    const added = [{ ...at, value: m[1] }, ...(isPunct(tokens[k + 2], ')') ? [] : [{ ...tokens[k + 1], value: ',' }])]
+    tokens[k] = { ...at, value: `array.${m[2]}` }
+    tokens.splice(k + 2, 0, ...added)
+  }
+}
 const DRAWING_CAST_FAMILY = /^(line|label|box|table|polyline|linefill)$/
 const ARRAY_NS = /^(array|matrix|map)\./
 
@@ -2070,7 +2083,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       && (call.name === 'input' || call.name === 'input.string' || call.name === 'input.symbol')
     const kind = timeframeCall ? 'timeframe'
       : call.name === 'input.color' || legacy === 'input.color' || colourDefault ? 'color'
-        : call.name === 'input.source' || legacy === 'input.source' ? 'source'
+        : isSourceInputCall(call) ? 'source'
           : stringDefault ? 'string' : null
     // a text value of a kind this step does not place (`input.session`, …): read where it is used, as before
     if (!kind && !has(inputDefaults)) return
@@ -2242,6 +2255,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   if (!atObjectDoor) lexed = linkBuiltinSources(lexed, { lexPine })
   holder.link = lexed.libraryLink || null
   const { tokens, indents, version } = lexed
+  if (!atObjectDoor) spellDrawingLists(tokens)
   palette.prior = beginPaletteScope(version)
   palette.opened = true
 
@@ -3363,7 +3377,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // build it cannot make (`runtimeObjectsDoor.js::runtimeOwnObjectsOf`): the plots'
   // own build where that stands, else a decline under this refusal.
   // Absent on every other build, whose options stay byte-identical.
-  const objectDoorOpts = (atObjectDoor || objectsInRun) ? { objectDoor: true } : {}
+  // ⭐⭐ ENGINE 147 — from the listing the run's own drawings print them (`Resolver.totalsFromListing`); the door's own check has no
+  // bars to know that by, and the chart that has them asks again.
+  const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))
+  const objectDoorOpts = (atObjectDoor || objectsInRun) ? { objectDoor: true, ...(totalsFromListing ? { totalsFromListing } : {}) } : {}
   /** ⭐⭐ (request unit PR 2, engine 90) — THE SCRIPT'S FUNCTIONS, SETTLED, FOR THE REQUEST-TIMEFRAME READER
    *  ALONE (`pine.js::Resolver.requestSettledFunctions` → `throughSettledCall`). This lane's resolver environment
    *  holds pure expression bindings and no user function, so `request.security(ticker, timeframe_func(), …)` (Saty
@@ -3851,6 +3868,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return true
   }
   const untypedParams = new Set()
+  /** The parameters that may hold a text: written without a type, or as `string`. */
+  const textParams = new Set()
   /** ⭐ TC — the UNTYPED parameters a colour position reads (the node itself, or an arm of a
    *  `?:`), named on a `runtime:colour` refusal (`colourParams`) so a CALL SITE whose argument
    *  is a colour can compile its own copy (`colourSpecialisation`). Nothing else is named. */
@@ -5146,7 +5165,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if ((node.args || []).some((a) => !a || a.name)) return null
     const open = (arg) => {
       const c = constValueOf(arg, scope)
-      if (c && typeof c.frameName === 'string') throw frameBoundRefusal(c.frameName, locate(node.tok), `is an argument of \`${key}\``)
+      // (a name the body itself gives a value, `[position, x] = settings()`, is one no call can settle: it is read on each bar)
+      if (c && typeof c.frameName === 'string') {
+        if (!frameParameter(c.frameName, scope)) return true
+        throw frameBoundRefusal(c.frameName, locate(node.tok), `is an argument of \`${key}\``)
+      }
       return !c
     }
     if (kind === 'pivot') {
@@ -5347,6 +5370,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       default: return null
     }
   }
+  /** `name[n]` with an offset only the run knows, read from the copy of `name` taken at the call. */
+  const atTheCall = (node, scope) => {
+    const held = `${node.arg.name} (at the call)`
+    if (scope.lookup(held) === null) scope.declare(held, frameBarIndexCopy(node.arg.tok || node.tok, node.arg.name))
+    return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)
+  }
   /** ⭐ `bar_index[k]` in a function's body on some bars: the call's own (`frameBarIndexCopy`). ⭐⭐ ENGINE 135 — and `g[k]` of a
    *  global bound once (`hist-check-41` C1), a number the columns hold; one the run holds has its own copy (`frameGlobalCopy`). */
   const perRunBarIndex = (node, scope) => {
@@ -5358,12 +5387,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const at = locate(node.tok)
     let k
     try { k = foldOffset(node.n, at, scope) } catch (err) {
-      if (err && typeof err.frameName === 'string') throw err
-      if (name === 'bar_index') return null
+      if (err && typeof err.frameName === 'string' && frameParameter(err.frameName, scope)) throw err
       // (an offset only the run knows: read from the same copy, by its slot)
-      const held = `${name} (at the call)`
-      if (scope.lookup(held) === null) scope.declare(held, frameBarIndexCopy(node.arg.tok || node.tok, name))
-      return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)
+      return atTheCall(node, scope)
     }
     const copy = frameBarIndexCopy(node.arg.tok || node.tok, name)
     return k === 0 ? read(copy) : histSlot(copy, fnHistorySlotFor(owner, copy, k, at), k)
@@ -5719,6 +5745,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // (`runtime:request`). Another symbol's read only escaped by its `sym` tree reading as state.
     if (isAboveRequest(node)) return true
     if (perRunAlone(node) && loopDepth === 0 && !atObjectDoor && !inRequestValue) return true
+    if (node.type === 'call' && clockOfTheRun(node, scope)) return true
     if (openLengthOf(node, scope)) return true
     if (zeroLengthName(node, scope) !== null) return true
     // ⭐⭐ W4-T8 — A WINDOW WHOSE v6 `series int` LENGTH THE FOLD CANNOT SETTLE IS A RUNTIME CALL.
@@ -6847,7 +6874,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const objectCallTarget = (node, scope) => {
     if (!objectsInRun || !node || node.type !== 'call') return null
     const name = String(node.name || '')
-    if (/^polyline\./.test(name)) return { fn: name, recv: null }
+    if (/^polyline\.(?!all\.)/.test(name)) return { fn: name, recv: null }
     if (isRunDrawCall(name)) return { fn: name, recv: null }
     const uf = splitMethodName(name)
     if (!uf || !Object.hasOwn(ANY_METHODS, uf.method)
@@ -7032,25 +7059,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  lane DOES answer — `str.length` / `contains` / `startswith` / `endswith` over string literals,
    *  folded statically — keeps its route, so no build it already served changes. */
   const COLUMNAR_FOLDED_STR = new Set(['str.length', 'str.contains', 'str.startswith', 'str.endswith'])
-  const containsServedText = (node, depth = 0) => {
+  const containsServedText = (node, depth = 0, asked = false) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
     // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
     if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
     if (isSymbolTickerCall(node) || isTextCast(node)) return true
+    // (engine 147) a choice that may be a `ticker.standard(…)` is text; inside a request it stays that request's own symbol
+    if (!asked && !atObjectDoor && node.type === 'ternary'
+      && [node.yes, node.no].some((x) => x && x.type === 'call' && x.name === 'ticker.standard')) return true
     if (!atObjectDoor && node.name === 'tostring' && isRunTostring(node)) return true // (engine 144) Pine 4's own spelling, as `str.tostring` below
     if (node.type === 'name') { // and a name bound to one, whose text the columnar lane does not fold either
       const bound = env.get(node.name)
-      return !!(bound && bound.kind === 'expr' && containsServedText(bound.node, depth + 1))
+      return !!(bound && bound.kind === 'expr' && containsServedText(bound.node, depth + 1, asked))
     }
+    if (node.type === 'call' && /^(request\.|security$)/.test(String(node.name))) asked = true
     if (node.type === 'call' && Object.prototype.hasOwnProperty.call(TEXT_FNS, node.name)
         && !definedNames.has(node.name)) {
       const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
       if (!(COLUMNAR_FOLDED_STR.has(node.name) && given.every((g) => g && g.type === 'string'))) return true
     }
     for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
-      if (containsServedText(node[k], depth + 1)) return true
+      if (containsServedText(node[k], depth + 1, asked)) return true
     }
-    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1, asked)) return true
     return false
   }
   /** `<family>.all` — the family's live objects, oldest first. */
@@ -9434,6 +9465,37 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       + 'argument it reads changes per bar, or is not a value written into the script or an input)'
   }
 
+  /** ⭐ `dot(v, w, p) => sum(v * w, p)` CALLED IN A LOOP is its one line written there: each written call keeps its own state, and a
+   *  built-in in a loop works from the pass's value and the bars before, its last pass the bar's (`PER_LOOP`). → the line with the
+   *  arguments in their parameters' places, or null (the caller refuses by name).
+   *  ⛔ Only a body that is one expression, each parameter handed once unless it is a plain name or a number, and no other name in
+   *  it but the script's own functions: a name of the caller's would answer for a global. */
+  const inLoopAsWritten = (node, scope) => {
+    if (atObjectDoor || inRequestValue || !(versionAt(node.tok, pineVersion) >= 4)) return null
+    // (kept by name: the copy a call site had compiled for its own length carries none)
+    const inl = methodDecls.has(node.name) ? null : inlineBodyByName.get(node.name)
+    const given = node.args || []
+    if (!inl || !inl.result || (inl.lines && inl.lines.length) || inl.body || given.some((a) => !a || a.name) || given.length !== inl.params.length) return null
+    const args = new Map(inl.params.map((p, i) => [p, argNode(given[i])]))
+    const uses = new Map()
+    let whole = true
+    const put = (x, d = 0) => {
+      if (!x || typeof x !== 'object' || !whole) return x
+      if (d > 48) { whole = false; return x }
+      if (Array.isArray(x)) return x.map((y) => put(y, d + 1))
+      if (x.type === 'name' && typeof x.name === 'string') {
+        if (!args.has(x.name)) { whole = false; return x }
+        uses.set(x.name, (uses.get(x.name) || 0) + 1)
+        return args.get(x.name)
+      }
+      const out = {}
+      for (const [k, v] of Object.entries(x)) out[k] = k === 'tok' ? v : put(v, d + 1)
+      return out
+    }
+    const out = put(inl.result)
+    const plain = (a) => a.type === 'name' || a.type === 'number'
+    return whole && [...uses].every(([p, n]) => n === 1 || plain(args.get(p))) ? out : null
+  }
   /** Lower a user function AT THE CALL SITE, substituting its arguments.
    *
    *  ⭐ SUBSTITUTION, NOT A FRAME. Each parameter and each body binding becomes
@@ -11647,7 +11709,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const isUnboundBuiltinName = (n, nm, scope) => !!(n && n.type === 'name' && n.name === nm
     && (!scope || scope.lookup(nm) === null) && !env.has(nm))
   const isBarTimeNode = (n, scope) => isUnboundBuiltinName(n, 'time', scope)
-  const isExchangeZoneNode = (n, scope) => isUnboundBuiltinName(n, 'syminfo.timezone', scope)
+  const isExchangeZoneNode = (n, scope, depth = 0) => {
+    if (isUnboundBuiltinName(n, 'syminfo.timezone', scope)) return true
+    // (engine 147) or a name bound to it: `tz = syminfo.timezone`
+    const bound = !atObjectDoor && depth < 32 && n && n.type === 'name' && scope && lookupReadable(n.name, scope) === null ? env.get(n.name) : null
+    return !!(bound && bound.kind === 'expr' && isExchangeZoneNode(bound.node, scope, depth + 1))
+  }
   /** ⭐⭐ P3 WS-B review M2 — THE EXCHANGE'S ZONE IS NEW YORK ONLY WHERE THAT IS
    *  WITNESSED. `clockFns.js` answers "the exchange's zone" in America/New_York,
    *  which is TradingView's answer for NYSE, NASDAQ and NYSE Arca
@@ -11723,6 +11790,25 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return false
   }
+  /** ⭐⭐⭐ ENGINE 147 — A CLOCK CALL ONLY THE RUN ANSWERS (a session in a zone that keeps daylight saving, `hour(time, "Europe/London")`,
+   *  `timestamp(…)`): a value worked out bar by bar, so a name bound to one is kept like any other run value and its past reads
+   *  everywhere (`inLondon and not inLondon[1]`, the plain way to find a session's first bar). ⚰️ It read as a column, so the value
+   *  was served and its past refused. One a column holds stays a column. */
+  const clocksOfTheRun = new WeakMap()
+  const movesInClock = (n) => !!n && typeof n === 'object' && (Array.isArray(n) ? n.some(movesInClock)
+    : n.type === 'name' || (n.type === 'call' && !/^input\b/.test(String(n.name))) || Object.keys(n).some((k) => k !== 'tok' && movesInClock(n[k])))
+  const clockOfTheRun = (node, scope) => {
+    if (atObjectDoor || inRequestValue || pineVersion === null) return false
+    if (sessionClockPlanOf(node, scope)) return true
+    if (!isRuntimeClockCall(node)) return false
+    // (a date written out is one number, the same on every bar)
+    if (node.name === 'timestamp' && !(node.args || []).some((a) => movesInClock(a && a.value !== undefined ? a.value : a))) return false
+    if (clocksOfTheRun.has(node)) return clocksOfTheRun.get(node)
+    let own = false
+    try { columnOf(node, locate(node.tok)) } catch { own = true }
+    if (owner === null) clocksOfTheRun.set(node, own)
+    return own
+  }
   /** ⭐⭐ ENGINE 139 — `time(<tf>, <session>[, <zone>])` or `time_close(…)` → `[tf, session, zone]`, by place or by name, or null. */
   const sessionClockArgsOf = (node) => {
     if (!node || (node.name !== 'time' && node.name !== 'time_close')) return null
@@ -11789,7 +11875,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const c = constantArgOf(arg, scope)
     if (typeof c.text === 'string' || typeof c.ownTf === 'string') return null
     // (a function's own parameter is a text here whatever it is declared: nothing else may stand in a timeframe's place)
-    const param = arg.type === 'name' && c.frameName === arg.name && untypedOrText(arg, scope)
+    // …and so is a name whose block chose it (`TF = if big` / `"M"`), which carries no type of its own (`runPickedTf`)
+    const param = arg.type === 'name' && untypedOrText(arg, scope)
     return param || holdsText(arg, scope) ? arg : null
   }
   const runPickedTf = (node, scope) => {
@@ -11808,7 +11895,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
     })
     if (Object.keys(missing).length === PICKED_TFS.length) throw last
-    return textCall('time/picked', [lowerExpr(arg, scope), str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
+    // ⛔ a block that chose nothing leaves its name missing, and no reading shows a missing timeframe: the run stops by name
+    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name && !holdsText(arg, scope)
+    const code = untyped ? textCall('timeframe/chosen', [lowerExpr(arg, scope)]) : lowerExpr(arg, scope)
+    return textCall('time/picked', [code, str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
   }
   /** The lowering, or `null` when the call is not one of these shapes (the
    *  arms below then answer or refuse it as before). */
@@ -12223,8 +12313,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // did not settle is absent and falls through to that refusal, by name, unchanged. ⛔ TEXT FIELDS ONLY: the
     // binding also holds the NUMBER fields as decimal text (`syminfo.mintick`, `pointvalue`, `mincontract`), and those
     // must stay numbers (a strategy's broker reads them).
-    if (node.type === 'name' && SYMINFO_TEXT_FIELDS.has(node.name) && typeof bindConsts[node.name] === 'string') {
-      return str(bindConsts[node.name])
+    // ⭐ (engine 147) and a NAME given that text (`tick = syminfo.tickerid`, then `"SL " + tick`, `if tick == "x"`) is it too
+    {
+      const symbolText = symbolTextOf(node, scope)
+      if (symbolText !== null) return str(symbolText)
     }
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
@@ -13269,6 +13361,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // from that slot's ring, exactly as a variable's past is. ⛔ Where no sink can take it the
         // refusal names the colour, never a column guess.
         // ⭐ ENGINE 135 — and so is an enum's (`now[1]`, `hist-check-35`) and a text's.
+        // ⭐ And the past of a clock value only the run works out (`dayofweek(time, "Asia/Tokyo")[1]`, `t = timestamp(year, month, …)` /
+        // `t[1]`): no column holds one, so it is kept on this line like `(a + b)[1]`. ⛔ Not of a name inside a block that skips
+        // bars, whose past is the place's it was made in (`hoistCommittedSeries`).
+        if (!atObjectDoor && !inRequestValue && runtimeClockCallIn(node.arg, scope)) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, 'clock history')
+          if (!hoisted) {
+            note('runtime:history-expression')
+            throw new RuntimeRefusal('runtime:history-expression', null, offAt)
+          }
+          let hb
+          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {
+            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') slotHistoryGuard(hoisted.slot, offAt)
+            return boundedSlotOffset(hoisted.slot, node.n, offAt, scope, err)
+          }
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const wordHistory = !atObjectDoor && !holdsColour(node.arg, scope) && (enumOf(node.arg, scope) !== null || holdsText(node.arg, scope))
         if (!atObjectDoor && (wordHistory || holdsColour(node.arg, scope))) {
           const hoisted = hoistCommittedSeries(node.arg, scope, wordHistory ? 'text history' : 'colour history')
@@ -13345,6 +13455,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (offExpr && (needsRuntime(offExpr, scope) || !offFolds || mbbDynamicColumn(node, scope))) {
           // RT5: a run-time offset into a COLUMN reads that column's own history;
           // only `bar_index` changes meaning inside a function body (S02, B01).
+          // ⭐ In a loop of the body too: `bar_index[i]` is what the call saw i bars back (`hist-check-1` C8, -18 B01), as a name of the
+          // body's own read at a counter is (`hist-check-11`, `-12`), so it is read from the copy taken at the call.
+          if (owner !== null && !atObjectDoor && !inRequestValue && node.arg && node.arg.type === 'name' && node.arg.name === 'bar_index'
+              && !env.has('bar_index') && versionAt(node.tok, pineVersion) >= 4) return atTheCall(node, scope)
           if (owner !== null && node.arg && node.arg.type === 'name' && node.arg.name === 'bar_index') {
             functions[owner].rt5History = true
             // WS-C / R4: a call-owned `bar_index[k]` is the call site's (C48 H05).
@@ -13896,6 +14010,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.
+          if (loopDepth > 0 && fnLoopUnsafe(fn)) {
+            const written = inLoopAsWritten(node, scope)
+            if (written) return lowerExpr(written, scope, opts)
+          }
           if (loopDepth > 0 ? fnLoopUnsafe(fn) : (!ownRuns && fnCondUnsafe(fn))) {
             r4Guard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
@@ -14041,6 +14159,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
             // ⭐⭐ ENGINE 135 — a format the run chooses (`hist-check-40` row 57), the tick beside it for `format.mintick`
             if (!atObjectDoor && f && written === null && holdsText(f, scope)) {
+              const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
+              return textCall('str.tostring/any', [shownValue(v0, scope), lowerExpr(f, scope), str(tick)])
+            }
+            // ⭐ the format a helper is handed (`S(D, F) => str.tostring(D, F)`): `format` is declared a `series string` in the
+            // reference, so the parameter written there holds a text at every call. ⛔ A list or a record in the other place
+            // stops the run by name (`text.js`): no reading shows one with a format the run chooses.
+            if (!atObjectDoor && f && f.type === 'name' && textParams.has(lookupReadable(f.name, scope))) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/any', [shownValue(v0, scope), lowerExpr(f, scope), str(tick)])
             }
@@ -14379,7 +14504,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // this chart's.
           if (!inRequestValue && given[0] && !needsRuntime(given[0], scope) && !node.args.some((a) => a && a.name)) {
             const len = constValueOf(given[1], scope)
-            if (len && typeof len.frameName === 'string') {
+            if (len && typeof len.frameName === 'string' && (atObjectDoor || frameParameter(len.frameName, scope))) {
               throw frameBoundRefusal(len.frameName, at, `sizes the window of \`${node.name}\``)
             }
             if (len && Number.isInteger(len.value) && len.value >= 1) {
@@ -14515,7 +14640,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               + 'so the ring it needs cannot be sized before bar 0', scope, node.name)
           } catch (err) {
             if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset'
-              || typeof err.frameName === 'string' || !seriesLengthFn(node.name, node)) throw err
+              || (typeof err.frameName === 'string' && (atObjectDoor || frameParameter(err.frameName, scope))) || !seriesLengthFn(node.name, node)) throw err
             // a length that FOLDS to a number which is no whole length (2.5, -3) is a mistake, not a per-bar
             // length: it keeps the build refusal
             const folded = constValueOf(given[1], scope)
@@ -15168,7 +15293,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⚰️ It fell through to the refusal below (`runtime:input-state`) for EVERY request, weekly included, while the
         // same input read outside a request drew. ⛔ Only a bare bar series (`MEMBER_SOURCES`: the settings' own list);
         // a source input naming anything else (another indicator's output) keeps the refusal.
-        if (inRequestValue && node.name === 'input.source') {
+        // ⭐ engine 147 — in every spelling of one (`isSourceInputCall`): v4's and v5's plain `input(close)` was refused here
+        if (inRequestValue && isSourceInputCall(node)) {
           const args = Array.isArray(node.args) ? node.args : []
           const named = args.find((a) => a && a.name === 'defval')
           const positional = args.find((a) => a && !a.name)
@@ -15465,6 +15591,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return 'unread'
   }
+  /** ⭐⭐ engine 147 — a `transp =` that is not written as a number, over a provably opaque colour, is applied by the run
+   *  (`colours.js::COLOUR_STYLE_FADE`), so a setting it reads stays the member's. `desc.transp` is then 0: nothing is left
+   *  for the page to fade. Returns the faded colour, or null where the call says something else (`'unread'` stays). */
+  const fadedByRun = (transpNode, colourNode, colourIr, scope, desc) => {
+    if (desc.transp !== 'unread' || !transpNode || transpNode.type === 'number' || desc.colourOpaque !== true) return null
+    let t
+    try { t = lowerExpr(transpNode, scope) } catch { return null }
+    desc.transp = 0
+    delete desc.fixedColour
+    return colourCall(COLOUR_STYLE_FADE, [colourIr, t])
+  }
+  const transpNodeOf = (callName, args) => callArg(args, 'transp',
+    isLegacyPineVersion(pineVersion) ? (callName === 'fill' ? 3 : TRANSP_POSITION_LEGACY[callName]) : undefined)
   /** Is this colour expression OPAQUE on every bar, provably, from the source?
    *  A style transparency (`transp =`, v4 `bgcolor`'s default 90) is folded into
    *  an opaque colour only — a colour carrying its own transparency is a case no
@@ -15562,12 +15701,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // a paint: its colour IS the value already emitted
       desc.transp = transpOf(callName, args)
       desc.colourOpaque = opaqueColour(colourNode, scope)
+      const painted = out[out.length - 1]
+      const faded = painted && fadedByRun(transpNodeOf(callName, args), colourNode, painted.value, scope, desc)
+      if (faded) painted.value = faded
       return
     }
     if (!PLOT_COLOUR_CALLS.has(callName) || !colourNode) return
     desc.transp = transpOf(callName, args)
     desc.colourOpaque = opaqueColour(colourNode, scope)
     emitColourField(colourNode, scope, out, desc, 'colour')
+    const last = colourEmits[colourEmits.length - 1]
+    if (last && last.desc === desc) {
+      const faded = fadedByRun(transpNodeOf(callName, args), colourNode, last.stmt.value, scope, desc)
+      if (faded) last.stmt.value = faded
+    }
   }
 
   /** W4-T13 - lower ONE colour expression into a deferred colour output and record it on
@@ -15903,8 +16050,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw new RuntimeRefusal('runtime:colour',
         '`fill()` paints with a colour, and this is not one', at)
     }
-    outputs.push(describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at))
-    out.push(emit(outputs.length - 1, lowerExpr(colourNode, scope)))
+    const band = describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at)
+    outputs.push(band)
+    const colourIr = lowerExpr(colourNode, scope)
+    out.push(emit(outputs.length - 1, fadedByRun(transpNodeOf('fill', args), colourNode, colourIr, scope, band) || colourIr))
   }
 
   // ⚰️ A REFUSAL WITH `line: null` IS NOT AN ACCEPTABLE FINAL STATE.
@@ -15959,6 +16108,39 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (w === null || callFamily(w) !== 'runtime:object-op' || !isPunct((ln.header || [])[1], '(') || (ln.sub && ln.sub.length)) return false
     // ⭐ ENGINE 146 — a line that READS a drawing (`label.get_y(g)`, `label.get_y(g) + 1`) is a value (`hist-check-244` f, h)
     return !(objectsInRun && Object.hasOwn(OBJECT_OPS, w) && /^(number|string)$/.test(OBJECT_OPS[w].returns))
+  }
+  /** ⭐ `maxk > 0 ? line.new(…) : line(na)` as the last line of an `if` in a function: the drawing is made on the bars its arm is
+   *  taken, so it is that `if` with an `else` (`trend-line-harrybot-rddt-1d-2026-11-14`: the published script's seven lines, each
+   *  one). ⛔ Only as captured: the other arm is a missing drawing, and the test reads names of the body, never a parameter
+   *  (`markDrawArmRoot`'s refusal, Q-A6-1). In a loop, or as the body's own last line, it keeps its refusal. */
+  const drawnTailAsIf = (lines, params, inIf = false) => {
+    if (!objectsInRun || atObjectDoor || !lines.length) return lines
+    const k = lines.length - 1
+    const last = lines[k]
+    const word = blockKeywordOf(last)
+    if (word === 'if' || word === 'else') {
+      let from = k
+      while (from > 0 && blockKeywordOf(lines[from]) === 'else') from -= 1
+      let changed = false
+      const arms = lines.slice(from).map((ln) => {
+        const sub = ln.sub && ln.sub.length ? drawnTailAsIf(ln.sub, params, true) : ln.sub
+        if (sub !== ln.sub) changed = true
+        return sub === ln.sub ? ln : { ...ln, sub }
+      })
+      return changed ? [...lines.slice(0, from), ...arms] : lines
+    }
+    const h = last.header || []
+    const q = findTop(h, (t) => isPunct(t, '?'))
+    const c = q > 0 ? findTop(h, (t) => isPunct(t, ':')) : -1
+    if (!inIf || c < q || (last.sub && last.sub.length) || h.slice(0, q).some((t) => t.kind === 'ident' && params.includes(String(t.value).split('.')[0]))) return lines
+    const [yes, no] = [h.slice(q + 1, c), h.slice(c + 1)]
+    const makes = yes[0] && yes[0].kind === 'ident' ? /^(line|label|box)\.new$/.exec(yes[0].value) : null
+    if (!makes || !isPunct(yes[1], '(') || closeOfToks(yes, 1) !== yes.length - 1) return lines
+    const none = no.map((t) => t.value).join('')
+    if (none !== 'na' && none !== `${makes[1]}(na)`) return lines
+    const at = (value) => ({ ...h[0], kind: 'ident', value })
+    return [...lines.slice(0, k), { header: [at('if'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] },
+      { header: [at('else')], body: [], sub: [{ ...last, header: no }] }]
   }
   /** ⭐ SMALL BUILT-INS — a body whose last line MAKES a drawing (`f(y) =>` / `    line.new(…)`) hands that drawing back, as
    *  `l = line.new(…)` / `l` does and as the one-line `f(y) => line.new(…)` does: read as the binding it could have been written
@@ -16017,14 +16199,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  value is discarded in Pine too, and nothing is lost.
    *  ⛔ ONE arm is enough, on purpose: an arm that ends in a loop has no carried
    *  value, so reading the chain's value on ANY bar could meet it. */
-  const endsInLoop = (list) => {
+  const endsInLoop = (list, carried = null) => {
     if (!list || !list.length) return false
     const last = blockKeywordOf(list[list.length - 1])
-    if (last === 'for' || last === 'while') return true
+    if (last === 'for' || last === 'while') return !(carried && carried(list[list.length - 1]))
     let k = list.length - 1
     while (k >= 0 && blockKeywordOf(list[k]) === 'else') k -= 1
     if (k < 0 || blockKeywordOf(list[k]) !== 'if') return false
-    for (let j = k; j < list.length; j += 1) if (endsInLoop(list[j].sub)) return true
+    for (let j = k; j < list.length; j += 1) if (endsInLoop(list[j].sub, carried)) return true
     return false
   }
 
@@ -16171,27 +16353,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const fn = node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
     return fn && fn.valueless ? fn : null
   }
+  /** A call that tells the user something and returns nothing: a log, or `alert` (`tell(c, m) =>` / `if c` / `alert(m)`; the
+   *  reference gives `alert` no value). It ends a body as any call without a value does. */
+  const tellsOnly = (name) => LOG_FNS.has(name) || (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))
   /** Is this one-line function body a single call that returns nothing: a list or map write, a log, a drawing's `delete` /
    *  `set_…`, in either spelling? (`label.new(…)` has a value: `isVoidObjectMethodStmt` asks the call's own table.) */
   const endsWithoutValue = (t, scope) => {
     let node = null
     try { node = parseWholeExpression(t) } catch { return false }
-    if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || LOG_FNS.has(node.name))) return true
+    if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || tellsOnly(node.name))) return true
     if (valuelessCallee(t, scope)) return true
     if (objectsInRun && node && node.type === 'call' && Object.hasOwn(OBJECT_OPS, node.name) && OBJECT_OPS[node.name].returns === 'void') return true
     return isVoidObjectMethodStmt({ header: t, sub: [] }, scope) || voidReceiverCallOf(t, scope) !== null
   }
-  /** W4-T15: does this block hold a `break` or `continue` at any depth? A loop with
-   *  one has no captured "last evaluated expression", so it is not given a value. */
-  const loopHasJump = (lines) => (lines || []).some((ln) => {
-    const w = blockKeywordOf(ln)
-    return w === 'break' || w === 'continue' || loopHasJump(ln.sub)
-  })
   /** W4-T15: a `for`/`while` line whose value this lane carries. */
   const servedLoopLine = (ln) => {
     const w = blockKeywordOf(ln)
     if (w !== 'for' && w !== 'while') return false
-    if (loopHasJump(ln.sub) || !ln.sub || !ln.sub.length) return false
+    // ⭐⭐ ENGINE 147 — a pass left by `break` or `continue` yields nothing: the value stays the last FINISHED pass's, `na` where none
+    // finished, in a `for`, a `for … in`, a `while` and a function that ends in one (`hist-check-255` a1 to a8)
+    if (!ln.sub || !ln.sub.length) return false
     // Only a body whose LAST line is a plain value line: an expression, a binding,
     // a reassignment, or another served loop. A body ending in a call statement
     // (a drawing, a void array write, a log, a user function that may itself have no
@@ -16200,8 +16381,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const last = ln.sub[ln.sub.length - 1]
     const lw = blockKeywordOf(last)
     if (lw === 'for' || lw === 'while') return servedLoopLine(last)
+    // (⭐ and an `if … else` whose every arm ends in one: `hist-check-255` b1)
+    if (lw === 'else') {
+      for (let k = ln.sub.length - 1; k >= 0; k -= 1) {
+        const arm = ln.sub[k]
+        if (!arm.sub || !arm.sub.length || !endsInPlainValue(arm.sub[arm.sub.length - 1])) return false
+        if (blockKeywordOf(arm) === 'if') return true
+        if (blockKeywordOf(arm) !== 'else') return false
+      }
+      return false
+    }
+    return endsInPlainValue(last)
+  }
+  const endsInPlainValue = (last) => {
     const h = (last && last.header) || []
-    if (!h.length || (last.sub && last.sub.length)) return false
+    if (!h.length || (last.sub && last.sub.length) || blockKeywordOf(last) === 'break' || blockKeywordOf(last) === 'continue') return false
     if (h[0].kind !== 'ident' && h[0].kind !== 'number' && !isPunct(h[0], '(')) return false
     if (h[0].kind === 'ident' && isPunct(h[1], '(')) return false
     return true
@@ -16213,7 +16407,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const valuelessEndOf = (ln) => {
     const w = blockKeywordOf(ln)
     if (w === 'for' || w === 'while') return 'loop'
-    if (!atObjectDoor && w !== null && LOG_FNS.has(w) && isPunct(((ln && ln.header) || [])[1], '(')) return w
+    if (!atObjectDoor && w !== null && tellsOnly(w) && isPunct(((ln && ln.header) || [])[1], '(')) return w
     const h = (ln && ln.header) || []
     if (w !== null && Object.prototype.hasOwnProperty.call(ARRAY_FNS, w) && isVoid(w)
         && isPunct(h[1], '(')) return w
@@ -16600,6 +16794,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const SYMINFO_TEXT_FIELDS = new Set(['syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix', 'syminfo.root',
     'syminfo.currency', 'syminfo.basecurrency', 'syminfo.timezone', 'syminfo.session', 'syminfo.description',
     'syminfo.type', 'syminfo.industry', 'syminfo.sector'])
+  /** The text of the chart's symbol this name is (`syminfo.ticker`, or a name bound to it and never reassigned), else null. */
+  const symbolTextOf = (node, scope, depth = 0) => {
+    if (!node || node.type !== 'name' || depth > 32) return null
+    if (SYMINFO_TEXT_FIELDS.has(node.name)) return typeof bindConsts[node.name] === 'string' ? bindConsts[node.name] : null
+    if (atObjectDoor || !scope || lookupReadable(node.name, scope) !== null) return null
+    const bound = env.get(node.name)
+    return bound && bound.kind === 'expr' ? symbolTextOf(bound.node, scope, depth + 1) : null
+  }
   const TYPE_WORDS = new Set(['float', 'int', 'string', 'color', 'bool'])
   const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4',
     'bar_index', 'time', 'time_close', 'last_bar_index', 'timenow',
@@ -17905,6 +18107,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const forBoundMovedBy = (toIr, body) => {
     const reads = new Set()
     const heap = new Set()
+    // ⭐ engine 147 — the names of the record fields it reads: a write to a field of another name cannot move it
+    const fields = new Set()
     // the names of the arrays the bound reads; `null` once one is not private
     let boundArrayNames = new Set()
     // ⭐ (review H2d) a bound with an effect of its own runs before EVERY pass in
@@ -17924,8 +18128,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (boundArrayNames && isPrivateArrayName(nm)) boundArrayNames.add(nm)
         else boundArrayNames = null
         if (!effect && arrayWrites(n.fn) !== 'none') effect = `the bound itself changes an array (\`${n.fn}\`)`
-      } else if (n.kind === EXPR.FIELD) heap.add('field')
-      else if (n.kind === EXPR.OBJECT_OP) {
+      } else if (n.kind === EXPR.FIELD) {
+        heap.add('field')
+        fields.add(n.name)
+      } else if (n.kind === EXPR.OBJECT_OP) {
         heap.add('object')
         if (!effect && !/\.get_|^any\.get_/.test(String(n.fn))) effect = `the bound itself runs a drawing operation (\`${n.fn}\`)`
       } else if (n.kind === EXPR.CALL) {
@@ -17943,6 +18149,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (effect) return effect
     if (!reads.size && !heap.size) return null
     const touches = (what) => heap.has('*') || heap.has(what)
+    const writesBoundField = (n) => n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))
     // an array change that can reach what the bound reads: any, except a write
     // through a name other than the bound's arrays' where one side is PRIVATE
     // (`isPrivateArrayName`): the written array is reachable only by its own
@@ -17978,7 +18185,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (Array.isArray(n)) { for (const x of n) walk(x, depth + 1); return }
         if ((n.kind === STMT.ASSIGN && reads.has(n.slot))
           || (n.kind === STMT.DESTRUCTURE && (n.slots || []).some((s) => reads.has(s)))
-          || (n.kind === STMT.FIELD_SET && touches('field'))
+          || writesBoundField(n)
           || changesBoundArray(n)
           || (n.kind === EXPR.OBJECT_OP && touches('object'))
           || (n.kind === EXPR.CALL && fnMayMoveBound(n.fn, seen))) { moves = true; return }
@@ -17999,8 +18206,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         why = `the body writes \`${(slots[n.slot] && slots[n.slot].name) || 'a name the bound reads'}\``
       } else if (n.kind === STMT.DESTRUCTURE && (n.slots || []).some((s) => reads.has(s))) {
         why = 'the body writes a name the bound reads'
-      } else if (n.kind === STMT.FIELD_SET && touches('field')) {
-        why = 'the body writes a field and the bound reads one'
+      } else if (writesBoundField(n)) {
+        why = 'the body writes a field the bound reads'
       } else if (changesBoundArray(n)) {
         why = `the body changes an array (\`${n.fn}\`) and the bound reads one`
       } else if (n.kind === EXPR.OBJECT_OP && touches('object')) {
@@ -18079,6 +18286,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ the host object pass's lane (`objectLane.js`) reads per-row values off counted loops
     // only; it keeps master's answer.
     if (Array.isArray(opts.objectIterTrees)) refuse(null)
+    // ⭐⭐ ENGINE 147 — ITS VALUE is its last finished pass's, `na` where it ran none, as a counted loop's is (`hist-check-252` b1 to b3)
     const loopSink = takeLoopSink()
     // ⚰️ IMP-1: "inside a function body, where each call site walks its own list, is not yet
     // captured (W6-F1)" stood here. A walk in a function body lowers to the same counted `for` as
@@ -18111,9 +18319,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const elem = String(elemTok.value)
     const idx = idxTok ? String(idxTok.value) : null
     if (elem.includes('.') || (idx !== null && idx.includes('.'))) refuse('a loop variable is not a plain name')
-    if (src === 'polyline.all') refuse('`polyline.all` is not yet captured (W6-F1)')
-    const family = !exprSrc && scope.lookup(src) === null && Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src)
-      ? FOR_IN_SNAPSHOT_SOURCES[src] : null
+    // (⭐ ENGINE 147: `polyline.all` too, by `hist-check-252` a1 to a4: every drawing once, also while the body deletes them)
+    const family = exprSrc || scope.lookup(src) !== null ? null
+      : src === 'polyline.all' ? 'polyline' : Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src) ? FOR_IN_SNAPSHOT_SOURCES[src] : null
     const srcNode = exprSrc ? exprNode : { type: 'name', name: src, tok: srcToks[0] }
     const srcTy = family ? makeTy('array', { elem: makeTy('drawing', { name: family }) })
       // a call's result is typed as a declaration from that call is (`receiverInitTy`: a script's own function by its body)
@@ -18204,6 +18412,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'array.get', size: 'array.size', loopSink })
   }
+  /** The body of one pass, its last line's value written where the loop's value goes when somebody reads it. */
+  const passBody = (st, inner, loopSink) => inBlock(() => (loopSink
+    ? lowerBlockValue(st.sub || [], inner, loopSink.sink, loopSink.label, loopSink.atTok, loopSink.vstate)
+    : lowerStmts(st.sub || [], inner)))
   /** ⭐ ENGINE 132 — `for row in m` / `for [i, row] in m`: pass i holds row i as a new array. READ:
    *  `grid-2-rddt-1d-2026-12-22` B39, B40 and `vw-w6-forin-matrix-rddt-1d-2026-11-16`.
    *  ⛔ No reading changes the matrix while it is walked, or writes to the row it is handed (is that row the
@@ -18255,12 +18467,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     pre.push(declare(elemSlot, lowerExpr(getNode, outer)))
     loopDepth += 1
     let body
-    // ⭐ ENGINE 146 — the walk's own value is what its last pass ends with, as a counted loop's is (`hist-check-244` z17, `-246` m)
-    try {
-      body = loopSink
-        ? inBlock(() => lowerBlockValue(st.sub || [], inner, loopSink.sink, loopSink.label, loopSink.atTok, loopSink.vstate))
-        : inBlock(() => lowerStmts(st.sub || [], inner))
-    } finally { loopDepth -= 1 }
+    try { body = passBody(st, inner, loopSink) } finally { loopDepth -= 1 }
     const sizeNode = { type: 'call', name: size, tok: first, args: [{ name: null, value: listRead(), tok: first }] }
     out.push(forStmt({
       slot: passSlot, toSlot: newSlot(`${at} length`, false), stepSlot: newSlot(`${at} step`, false),
@@ -18280,7 +18487,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  that may change it is refused by name: `put` / `put_all` / `remove` / `clear` on it, on a map of the same type
    *  not PROVED to be another one (`isOwnNewMap`), on anything whose type cannot be told, or in a function it calls;
    *  and a reassignment of the map's name. So is a write to either loop variable, or through the value. */
-  const lowerForInMap = (st, first, scope, out, { src, exprSrc, srcNode, srcTy, idxTok, elemTok, refuse }) => {
+  const lowerForInMap = (st, first, scope, out, { src, exprSrc, srcNode, srcTy, idxTok, elemTok, refuse, loopSink }) => {
     if (!idxTok) refuse(`\`${src}\` is a map, which is walked as \`for [key, value] in ${src}\``)
     if (exprSrc) refuse('a walk over a map a call hands back is not served: whether the body changes that map cannot be told')
     const key = String(idxTok.value)
@@ -18327,7 +18534,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })
     loopDepth += 1
     let body
-    try { body = inBlock(() => lowerStmts(st.sub || [], inner)) } finally { loopDepth -= 1 }
+    try { body = passBody(st, inner, loopSink) } finally { loopDepth -= 1 }
     out.push(forStmt({
       slot: passB.slot, toSlot: newSlot(`${at} length`, false), stepSlot: newSlot(`${at} step`, false),
       from: num(0), to: lowerExpr(callNode('array.size', ref(keysB)), outer), step: num(1), body: [...pre, ...body], live: true,
@@ -18778,11 +18985,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐⭐ W6-T2 — `method` IS A KEYWORD ONLY IN THE SHAPE `method <ident>`, AND ONLY FROM v5.
       // `method` arrived in Pine v5, so in a v3/v4 script `method = input(…)`, `method := …` and
       // `method` as an argument are an ordinary name (the same test `collectUdtTypes` applies to
-      // `type`, and `scanDefs` already applies to the declaration count). ⛔ In v5+ (or an
-      // unversioned script) `method = …` is a keyword misuse TradingView rejects: no capture shows
-      // what it would answer, so it keeps refusing by name below rather than serving a value.
-      const methodIsName = word === 'method' && !(toks[1] && toks[1].kind === 'ident')
-        && pineVersion !== null && pineVersion < 5
+      // `type`, and `scanDefs` already applies to the declaration count).
+      // ⭐ ENGINE 147 — and in v5+ too: `method = input.string("B", …)` compiles and is read as any name is (`hist-check-251`, v5).
+      const methodIsName = word === 'method' && !(toks[1] && toks[1].kind === 'ident') && pineVersion !== null
       if (word === 'method' && !methodIsName) {
         const mName = toks[1] && toks[1].kind === 'ident' ? String(toks[1].value) : null
         // ⭐⭐ UDT UNIT (ac6 readings, 2026-11-16) — A METHOD MUST USE ITS FIRST ARGUMENT. TradingView does
@@ -19179,6 +19384,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         } else if (lowered && lowered.kind === EXPR.CALL) {
           const fnRec = functions[lowered.fn]
           const gives = fnRec && fnRec.returns ? fnRec.returns : 1
+          // ⭐ Fewer names than the function hands back take the first values, in order, and the rest are dropped, where the values
+          // come out of an `if` that ends its body: `[retValid, retEvent] = retestEvent(…)`, read on every bar of the published
+          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ Refused: a body that ends in the bracket list
+          // itself (`hist-check-69` holds one and did not compile), one name of several, and more names than values.
+          const fnBody = !atObjectDoor && rhs && rhs.type === 'call' && fnSourceByName.get(rhs.name)
+          const tail = fnBody && fnBody.st && fnBody.st.sub && fnBody.st.sub[fnBody.st.sub.length - 1]
+          const outOfIf = !!tail && blockKeywordOf(tail) === 'if'
+          if (outOfIf && nameToks.length > 1 && gives > nameToks.length) {
+            for (let k = nameToks.length; k < gives; k += 1) nameToks.push({ ...first, kind: 'ident', value: `value ${k + 1} of line ${first.line}, dropped` })
+          }
           if (gives !== nameToks.length) {
             throw new RuntimeRefusal('runtime:statement',
               `this line unpacks ${nameToks.length} names from a call that returns ${gives}`,
@@ -19883,6 +20098,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
       }
 
+      // `(l[1]).delete()` — a method on a value in brackets, on a line of its own: the same call as `line.delete(l[1])`, asked of
+      // the one reader each spelling goes to.
+      if (objectsInRun && !atObjectDoor && isPunct(first, '(')) {
+        const call = parseWholeExpression(toks)
+        const done = call && call.type === 'method' ? receiverStmtOf(call, scope) || objectStmtOf(call, scope) : null
+        if (done) { out.push(done); continue }
+      }
       // ── a bare call statement ──
       if (word && isPunct(toks[1], '(')) {
         // ⭐⭐ C23 — `alert(message, freq)` IS A PRESENTATION CALL AND DRAWS NOTHING
@@ -20101,6 +20323,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           for (const s of logStmtsOf(parseWholeExpression(toks), scope, first)) out.push(s)
           continue
         }
+        const unused = unusedCallStmt(toks, scope)
+        if (unused) { out.push(unused); continue }
         note('runtime:expression-statement')
         throw new RuntimeRefusal('runtime:expression-statement', `\`${word}()\``, locate(first))
       }
@@ -20147,6 +20371,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           continue
         }
       }
+      // ⭐ ENGINE 147 — any other value nobody reads (`-1`, `up ? 5 : 7`, `x * 2`): worked out and dropped (`hist-check-254`)
+      // … and a drawing's own past in brackets, changed (`(l1[1]).delete()`).
+      const unread = isPunct(first, '(') ? bracketedDrawingStmt(toks, scope) || unusedValueStmt(toks, scope) : unusedValueStmt(toks, scope)
+      if (unread) { out.push(unread); continue }
 
       throw new RuntimeRefusal('runtime:statement', null, locate(first))
     }
@@ -20163,6 +20391,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  name, parameters, its own frame, its own persistent-local count, a body and
    *  a result. Not a macro, and not re-parsed at each call: the CODE is shared and
    *  only the state is per call site. */
+  /** ⭐⭐ engine 147 — A BUILT-IN'S VALUE ON A LINE OF ITS OWN (`barssince(up)`, `nz(x)`), WHICH NOTHING READS: computed on
+   *  this bar and dropped, as a script's own function is above, so what it keeps between bars stays in step. ⛔ Null where
+   *  the expression is not a call or does not lower (a name nobody declared, several values): the caller refuses by name.
+   *  The object door keeps its own answer. */
+  const unusedValueStmt = (toks, scope, kinds = ['number', 'unary', 'binary', 'ternary', 'offset', 'call']) => {
+    if (atObjectDoor) return null
+    try {
+      const node = parseWholeExpression(toks)
+      return node && kinds.includes(node.type) ? exprStmt(lowerExpr(node, scope), 1) : null
+    } catch { return null }
+  }
+  const unusedCallStmt = (toks, scope) => unusedValueStmt(toks, scope, ['call'])
+  const bracketedDrawingStmt = (toks, scope) => {
+    let node = null
+    try { node = parseWholeExpression(toks) } catch { return null }
+    if (!node || node.type !== 'method' || !node.recv || node.recv.type !== 'offset') return null
+    const ty = exprType(node.recv, scope)
+    // a polyline's name carries no type in this lane, and `.delete()` is a member of drawings only (a script's own method of
+    // that name is asked first, `objectMethodTarget`)
+    return (ty ? ty.kind === 'drawing' : node.name === 'delete') ? objectStmtOf(node, scope) : null
+  }
+
   /** What a definition says, its brackets and the words `int` and `float` apart (one number in this lane). */
   const sayOf = (st) => [...(st.header || []).filter((t) => !['(', ')', 'int', 'float'].includes(t.value)).map((t) => `${t.kind} ${t.value}`),
     ...(st.sub || []).map(sayOf)].join('\n')
@@ -20309,6 +20559,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // `string` / `color` / `line` was never marked, and marking it would change
       // what its body lowers to.
       const pty = ty ? tyOfTypeWord(ty.word, ty.typeArgs, { udtTypes, enums: enumDecls }) : null
+      if (!argTy && (!pty || pty.kind === 'text')) textParams.add(ps)
       if (pty && (isCollectionTy(pty) || pty.kind === 'udt' || pty.kind === 'enum')) setSlotTy(ps, pty)
       // ⭐⭐ TC (text-colour unit) — A PARAMETER IS A COLOUR WHERE PINE SAYS IT IS ONE, and
       // nowhere else. The Pine v6 User Manual, *User-defined functions* > *Declaring parameter
@@ -20449,7 +20700,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         ? oneLineBodyOf(inlineToks) || (endsWithoutValue(inlineToks, fnScope) ? [{ header: inlineToks, body: [], sub: [] }] : null)
         : null
       if (arrow === toks.length - 1 || inlineLines) {
-        const lines = bindMadeDrawing(inlineLines || st.sub || [], String(nameTok.value))
+        const lines = bindMadeDrawing(drawnTailAsIf(inlineLines || st.sub || [], params), String(nameTok.value))
         if (!lines.length) {
           throw new RuntimeRefusal('runtime:function', 'a body with no statements', locate(nameTok))
         }
@@ -20492,7 +20743,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           result = armToks
             ? lowerFrameResult(parseWholeExpression(armToks), fnScope, (h) => { body = body.concat(h) }) : naValue()
           if (armToks) resultColour = holdsColour(parseWholeExpression(armToks), fnScope)
-        } else if (!loopEndServed && endsInLoop(lines)
+        // (a loop that ends an arm of the last `if` hands its value on as one that ends the body does: `lowerBlockValue`)
+        } else if (!loopEndServed && endsInLoop(lines, atObjectDoor || statementOnlyFn(String(nameTok.value)) ? null : servedLoopLine)
           // ⭐ R1 — A BODY THAT ENDS IN A VOID COLLECTION CALL (`array.set(…)`,
           // `delta-rsi-oscillator-strategy`'s `matrix_set`) returns nothing in
           // Pine; it is the loop case's twin, compiled VALUELESS by the same rule
@@ -20501,7 +20753,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // returns nothing, so it cannot be used as a value".
           || (lastWord !== null && ARRAY_FNS[lastWord] && isVoid(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
-          || (!atObjectDoor && lastWord !== null && LOG_FNS.has(lastWord)
+          || (!atObjectDoor && lastWord !== null && tellsOnly(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
           || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {

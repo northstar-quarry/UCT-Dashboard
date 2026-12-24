@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 300")
+// a timeframe that was never given a value
+string none = na
+string late = if close > open
+    "W"
+plot(timeframe.in_seconds(none), "a1 seconds of a missing timeframe", display = display.data_window)
+plot(timeframe.in_seconds(), "a2 seconds of the chart", display = display.data_window)
+plot(timeframe.change(none) ? 1 : 0, "a3 change of a missing timeframe", display = display.data_window)
+plot(timeframe.change("") ? 1 : 0, "a4 change of an empty timeframe", display = display.data_window)
+plot(timeframe.change(late) ? 1 : 0, "a5 change of one an if chose on some bars", display = display.data_window)
+plot(timeframe.change("W") ? 1 : 0, "a6 change of W", display = display.data_window)
+plot(close > open ? 1 : 0, "a7 the if ran", display = display.data_window)

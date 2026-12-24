@@ -825,7 +825,17 @@
  *  `line.all.size()` and its kin anywhere (242 a20, `hist-check-248`), stopped by name where which drawings are left is not known.
  *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank, and a fixed number's past is served. Rails:
  *  runtime/__tests__/{engine146,engine145,a6ArmDrawFixedParam}.test.js; faults: ci/mutants/more-shapes.json. */
-export const SCRIPT_ENGINE_VERSION = 146
+/** 147 = (pine/loxx-open) SMALL GAPS THAT STOPPED WHOLE SCRIPTS, each read on TradingView where it was not plain. (A) A name given a text of the
+ *  symbol (`tick = syminfo.tickerid`, then `"SL " + tick`, `if kind == "forex"`) is that text wherever it is read; it was refused by name. (B) A session,
+ *  an hour or a date in a zone that keeps daylight saving has a past, under a name, in a block or a function (`hist-check-253`, D and 60). (C) A
+ *  loop whose passes are skipped or left yields its last finished pass (255); `polyline.all` is walked (252); `(x[1]).delete()`, lone values and
+ *  an alert as a function's last line are served (254); `method` is a plain name from v5 too (251). (D) `ta.obv`, `ta.pvt` and `ta.wad` are drawn
+ *  where the bars start at the listing (250) and refused by name where they do not. (E) A loop bound that reads one field of a record while the
+ *  body writes another; a transparency out of a setting; a plain `input(close)` as a source. (F) A document that carries a run half may take
+ *  128 KiB, its formula part 64 as before, and one kept only as a run is previewed as that run. (G) From the 16:00 close to the 20:00 New York
+ *  confirmation the newest daily, weekly or monthly bar is closed and not confirmed (`barstate-evening-2026-12-23.json`). Rails:
+ *  runtime/__tests__/{engine147,eveningBarStates}.test.js; faults: ci/mutants/{engine147-dec23,evening-states-dec23}.json. */
+export const SCRIPT_ENGINE_VERSION = 147
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -182,20 +182,6 @@
       "addedBy": "admit:request-other (coordinator ruling 2026-11-19): request-other is newly admitted, and a source it admits with a committed capture grading DIVERGE on either lane is killed by source hash (the DRAW-1 rule)"
     },
     {
-      "slug": "dual-view-htf-candlestick-patterns-theultimator5",
-      "sha256": "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3",
-      "source": "corpus/committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine",
-      "reason": "its drawings are withheld by name (a lost removal, pine:object-removal-lost) where TradingView holds 272 of them (RDDT and SPY daily)",
-      "evidence": {
-        "capture": "dual-view-htf-candlestick-patterns-theultimator5-spy-1d-2026-10-03",
-        "verdict": "DIVERGE",
-        "production": "DIVERGE",
-        "session": "vendor harness runtime-on lane at engine 84, re-verified on this PR's regenerated snapshot (docs/pine/vendor-harness/runtime-on/verdicts.json)"
-      },
-      "liftWhen": "the drawing program is drawn without a lost removal, then a runtime-on re-grade to MATCH on both captures",
-      "addedBy": "admit:request-other (coordinator ruling 2026-11-19): request-other is newly admitted, and a source it admits with a committed capture grading DIVERGE on either lane is killed by source hash (the DRAW-1 rule)"
-    },
-    {
       "slug": "ema-ribbon-trend-filter-strixedge",
       "sha256": "66efe6b7bddbb2c216d663bae3ff4f35d91c23e92baa1e1f2c1153565e6aaf90",
       "source": "corpus/committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine",
@@ -603,6 +589,20 @@
       "addedBy": "engine 135 (2026-12-23): the REACH stop rule and the admit:request-other rule, drawn by the runtime lane under admission"
     },
     {
+      "slug": "machine-learning-logistic-regression-v3",
+      "sha256": "326c5e1f865634cc9482878efb63c42e0164319e9ede301339200ec4e505c1db",
+      "source": "corpus/committed/machine-learning-logistic-regression-v3__TDlqz0q9TN.pine",
+      "reason": "its label prints how much of the newest bar's time has passed (`timenow`); the engine answers `timenow` with the newest bar's time, so the label reads \"Bar Time: 72.9%\" where TradingView's reads 211.4% (RDDT daily). Its lines, shapes and every other word of the label agree",
+      "evidence": {
+        "capture": "machine-learning-logistic-regression-v3-rddt-1d-2026-11-14",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on one line of one label; the host lane INCONCLUSIVE"
+      },
+      "liftWhen": "`timenow` answered with the moment of the reading, then a runtime-on re-grade to MATCH",
+      "addedBy": "engine 147 (2026-12-23): the DRAW-1 rule, drawn by the runtime lane under admission"
+    },
+    {
       "slug": "mtf-key-levels-support-and-resistance",
       "sha256": "efede30e465ae8830025a864dbbe228722d1fd4548916f1abdcc83413edd0ea5",
       "source": "corpus/committed/mtf-key-levels-support-and-resistance__29f470a089.pine",
@@ -751,6 +751,18 @@
       "addedBy": "engine 144 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     },
     {
+      "slug": "hist-check-249",
+      "sha256": "50b84696aada0b84325c0489869b0f3229b801298bf6c2da9b90b53ea50d2ee0",
+      "source": "tools/visual_conformance/probes/hist-check-249.pine",
+      "reason": "a check script of our own that prints the clock (`timenow`) and the newest bar's states, taken at 17:16 New York, between the close and 20:00, when TradingView still holds the day open. The clock is another number on every load, so no later chart repeats the capture",
+      "evidence": {
+        "capture": "hist-check-249-rddt-1d-2026-12-23",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the harness hands the run the instant a capture was taken, for `timenow` and for the newest bar's states, then a runtime-on re-grade to MATCH on hist-check-249-rddt-1d-2026-12-23",
+      "addedBy": "engine 147 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
       "slug": "ema-92150-vwap-macd-rsi-pro-v6",
       "sha256": "2ae6fcd93ed7b52b4eccd0a2b6906835dca42d56bea2fbed9dd9cb18d0f1925b",
       "source": "corpus/committed/ema-92150-vwap-macd-rsi-pro-v6__014bfba33d.pine",
@@ -773,6 +785,18 @@
       },
       "liftWhen": "the runtime lane draws its lines and labels, then a runtime-on re-grade to MATCH on multicator-table-rddt-1d-2026-10-02",
       "addedBy": "engine 145 (2026-12-23): every construct it uses is admitted since the polyline row, and it grades DIVERGE (the DRAW-1 rule). The host lane goes on serving its plots, as before"
+    },
+    {
+      "slug": "black-scholes-option-pricing-model-w-greeks-loxx",
+      "sha256": "0851b97b8012d0f6781cdac6236e570bb83cb7b749f4b52981e6e255d6f160ea",
+      "source": "corpus/committed/black-scholes-option-pricing-model-w-greeks-loxx__12d143e9b2.pine",
+      "reason": "its table prints the US 10-year yield and the option prices worked out from it, and this chart holds no such data: 14 of its 22 cells cannot be filled",
+      "evidence": {
+        "capture": "black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the chart has the US 10-year yield (`US10Y`), then a runtime-on re-grade to MATCH on black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15",
+      "addedBy": "engine 147 (2026-12-23): the library it imports, loxx/loxxexpandedsourcetypes/4, left the deny list, whose only divergence was this script's missing data"
     }
   ]
 }

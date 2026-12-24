@@ -84,6 +84,8 @@ const FLAGS = ['objectsOnlyPaneGate.js', 'runtimePaneGate.js', 'strategyBrokerGa
  *  0 by w9-q-s1b-v4-shape-a), macd-shortlong (B-EXIT-NA, B-QTY-REVERSE-M0, B-ROUND-LEVEL, its own in-session capture
  *  macd-shortlong-strategy-is-rddt-1d-2026-11-18) and stop-loss-and-take-profit (B-EXIT-NA). */
 const ARMED_COMMITTED = Object.freeze([
+  // (2026-12-23, engine 147) every broker rule it uses is pinned; the run reads a fill's transparency from a setting since this engine
+  'atr-trailing-stoploss-strategy__oayb1wVXkZ',
   'buy-monday-exit-tuesday__8f2f69cc99',
   'highlow-channel-swing__e3692e253c',
   // (2026-12-23, engine 142) every broker rule it uses is pinned; the run reads the whole script since this engine

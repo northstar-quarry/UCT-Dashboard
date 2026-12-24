@@ -263,6 +263,49 @@
        "graded": "engine 118, the corpus harness runtime-on with the run half admitted for the grade (2026-12-18): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (exact bar), drawn by the run half"
       }
      ]
+    },
+    {
+     "slug": "dual-view-htf-candlestick-patterns-theultimator5",
+     "sha256": "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3",
+     "source": "corpus/committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine",
+     "evidence": "MATCH on two captures taken 2026-12-23 with the object x table, each on a chart that starts at its listing (NYSE:RDDT and NYSE:CRCL 1D): its plot agrees on every bar and its lines, labels and boxes agree with TradingView's field by field on objects v2 (849 of 849 and 641 of 641 positions on the exact bar). Its drawings are the RUN's: the host object program withholds them by name (pine:object-removal-lost). On SPY 1D its oldest marks sit on 1993 bars, before the bars that chart had loaded, so SPY is not evidence here; the 2026-09-28 / 2026-10-03 captures (no x table) stay as history and admit nothing",
+     "capabilities": [
+      "collections:array",
+      "core",
+      "fn-multi",
+      "fn-single",
+      "for",
+      "generics",
+      "if-block",
+      "obj:box",
+      "obj:collection",
+      "obj:delete",
+      "obj:label",
+      "obj:line",
+      "realtime-state",
+      "reassign",
+      "request-other",
+      "ternary",
+      "tuple-destructure",
+      "var",
+      "while"
+     ],
+     "captures": [
+      {
+       "id": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-12-23",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 147, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (849, exact bar), drawn by the run half"
+      },
+      {
+       "id": "dual-view-htf-candlestick-patterns-theultimator5-crcl-1d-2026-12-23",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 147, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (641, exact bar), drawn by the run half"
+      }
+     ]
     }
   ],
   "capabilities": {

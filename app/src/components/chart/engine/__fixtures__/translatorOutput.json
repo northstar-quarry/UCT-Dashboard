@@ -35,7 +35,8 @@
   "143": "e5e303fb55af77b0",
   "144": "318f906c9b64f63d",
   "145": "74897151b5c69d41",
-  "146": "558826e69790f372"
+  "146": "558826e69790f372",
+  "147": "434c0304a8caf669"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -92,7 +93,7 @@
   ],
   "committed/atr-god-strategy-by-tradesmart__4369755a29.pine": [
    "refused:pine:block",
-   "refused:runtime:statement"
+   "refused:pine:function"
   ],
   "committed/atr-stepped-pdf-ma-loxx__9b90a3f7bb.pine": [
    "refused:pine:block",
@@ -108,15 +109,15 @@
   ],
   "committed/atr-trailing-stop-by-ceyhun__UMldb6tGLd.pine": [
    "49e608136420b4e4",
-   "3a99849bd514ba2a"
+   "f7526049690e1cc6"
   ],
   "committed/atr-trailing-stoploss-strategy__oayb1wVXkZ.pine": [
    "2d2222cbcf8e6bb1",
-   "refused:runtime:expression-statement"
+   "refused:pine:function"
   ],
   "committed/atr-trailing-stoploss__2JLLfrGRHg.pine": [
    "17d25332d546fbc0",
-   "refused:runtime:expression-statement"
+   "refused:pine:function"
   ],
   "committed/atr-trend-bands-misu__a34d44410a.pine": [
    "refused:pine:library-denied",
@@ -147,8 +148,8 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/black-scholes-option-pricing-model-w-greeks-loxx__12d143e9b2.pine": [
-   "refused:pine:library-denied",
-   "refused:pine:library-denied"
+   "refused:pine:module",
+   "refused:runtime:library"
   ],
   "committed/blackflag-fts__GdkmXaTINI.pine": [
    "refused:pine:function-def",
@@ -192,7 +193,7 @@
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
    "refused:pine:type",
-   "refused:runtime:history-dynamic-offset"
+   "refused:pine:window-dependent"
   ],
   "committed/candlestick-patterns-identified-update-1-17-26__1082.pine": [
    "def8ae1e395dbb3a",
@@ -271,8 +272,8 @@
    "refused:lower-tf:lookahead"
   ],
   "committed/deviation-scaled-moving-average-w-dsl-loxx__878af32b43.pine": [
-   "refused:pine:library-denied",
-   "refused:pine:library-denied"
+   "refused:pine:module",
+   "refused:runtime:library"
   ],
   "committed/donchian-channels__5df15aaa23.pine": [
    "f46b826d6d7822a5",
@@ -392,7 +393,7 @@
   ],
   "committed/ict-ipda-look-back__f85b4c8956.pine": [
    "refused:null",
-   "refused:runtime:presentation"
+   "027a0f5abb82f559"
   ],
   "committed/ict-killzone-index-version__28962c02dd.pine": [
    "refused:null",
@@ -400,7 +401,7 @@
   ],
   "committed/ict-killzones-pivots-tfo__d0b8be94f1.pine": [
    "refused:null",
-   "refused:interpret:bind-time-text"
+   "refused:pine:function"
   ],
   "committed/ict-turtle-soup-flux-charts__053c3e6056.pine": [
    "refused:pine:reassign",
@@ -432,7 +433,7 @@
   ],
   "committed/ipda-standard-deviations-dexterlab-x-tfo-x-toodegrees__7366c2d2c0.pine": [
    "refused:pine:no-output",
-   "refused:runtime:call-undeclared-builtin-state"
+   "refused:pine:builtin"
   ],
   "committed/k-clustering__8e82f5aa4b.pine": [
    "refused:null",
@@ -492,7 +493,7 @@
   ],
   "committed/liquidity-levels-sonarlab__bba13c46c4.pine": [
    "refused:pine:block",
-   "3415d6ada271e262"
+   "3fd93b6d23148a64"
   ],
   "committed/liquidity-pools__fa7b28e733.pine": [
    "bc4b1b954018c76c",
@@ -723,8 +724,8 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/price-action-as-in-book-fibonacci-supportresistant-trendline__31c2c4b9a7.pine": [
-   "760fd2da768ff2e9",
-   "03197d8a7cce6ae8"
+   "b4c55c326339d5f7",
+   "4e10214ad1062460"
   ],
   "committed/pro-trading-art-double-top-bottom-with-alert__5321f25fcb.pine": [
    "refused:null",
@@ -824,7 +825,7 @@
   ],
   "committed/smart-money-breakouts-chartprime__ea79c79a67.pine": [
    "refused:pine:reassign",
-   "refused:pine:statement"
+   "refused:interpret:bind-time-text"
   ],
   "committed/smart-money-concept-tradingfinder-major-minor-ob-fvg-smc__3a423d6669.pine": [
    "refused:pine:module",
@@ -871,8 +872,8 @@
    "454b5441fa730ddd"
   ],
   "committed/std-filtered-adaptive-exponential-hull-moving-average-loxx__6046c21764.pine": [
-   "refused:pine:library-denied",
-   "refused:pine:library-denied"
+   "refused:pine:module",
+   "refused:runtime:library"
   ],
   "committed/stop-loss-and-take-profit-in-example__YlblCbts4x.pine": [
    "refused:pine:strategy-call",
@@ -940,7 +941,7 @@
   ],
   "committed/swing-points-and-liquidity-by-leviathan__919c1fd9c6.pine": [
    "refused:pine:request",
-   "refused:interpret:bind-time-text"
+   "refused:runtime:clock-zone"
   ],
   "committed/take-profit-multi-timeframe__8c16588ae9.pine": [
    "refused:pine:strategy-call",
@@ -948,7 +949,7 @@
   ],
   "committed/tehthomas-aligned-timeframe-fair-value-gaps__f843e207ca.pine": [
    "refused:pine:no-output",
-   "1083666fb01194d9"
+   "d9bb5d7d02a55c70"
   ],
   "committed/tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy.pine": [
    "2a1db987f45f21d3",
@@ -972,7 +973,7 @@
   ],
   "committed/trend-line-harrybot__vMv5yOQxcA.pine": [
    "refused:pine:block",
-   "refused:runtime:conditional-history"
+   "bb0ffbd464225ed2"
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
@@ -1024,11 +1025,11 @@
   ],
   "committed/vold-market-breadth__9c5cde9557.pine": [
    "refused:pine:objects-only",
-   "refused:runtime:input-state"
+   "refused:pine:request"
   ],
   "committed/volume-delta-hapharmonic__d5748870fd.pine": [
    "refused:pine:type",
-   "refused:runtime:call-text-state"
+   "refused:runtime:presentation"
   ],
   "committed/volume-delta-oi-delta-kioseff-trading__9056fd6b37.pine": [
    "refused:pine:no-output",

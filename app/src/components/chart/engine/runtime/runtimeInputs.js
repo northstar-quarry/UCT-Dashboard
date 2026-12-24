@@ -371,6 +371,9 @@ export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
+  // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
+  // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
+  /^[A-Z][a-z]{2} \d{2} \d{4} \d{2}:\d{2}:\d{2}$/,
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
@@ -655,6 +658,19 @@ export function foldConstantVarsIntoInputs(node, consts) {
   return node
 }
 
+/** ⭐⭐ (engine 147) A SOURCE SETTING, in each of Pine's spellings: `input.source(…)`, v4's `input(…, type = input.source)`, and
+ *  the plain `input(close)`, whose type Pine takes from its default (User Manual, Inputs: a built-in series such as `close`
+ *  makes it a source). The one answer the settings, the member's choice and a request's value all read. */
+export function isSourceInputCall(node) {
+  if (!node || node.type !== 'call') return false
+  if (node.name === 'input.source') return true
+  if (node.name !== 'input') return false
+  const type = argOf(node, 'type', 2)
+  if (type && type.type === 'name') return type.name === 'input.source' || type.name === 'source'   // (v2, v3 write `source`)
+  const def = argOf(node, 'defval', 0)
+  return !!def && def.type === 'name' && RUNTIME_SOURCES.has(def.name)
+}
+
 function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   const call = node.name
   const legacyType = call === 'input' ? argOf(node, 'type', 2) : undefined
@@ -708,7 +724,7 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
     }
     return { spec: { key: name, type: 'session', default: def.value, label: titleOf() } }
   }
-  if (call === 'input.color' || legacy === 'input.color' || call === 'input.source' || legacy === 'input.source') {
+  if (call === 'input.color' || legacy === 'input.color' || isSourceInputCall(node)) {
     const titleArg = argOf(node, 'title', 1)
     const label = titleArg && titleArg.type === 'string' && titleArg.value ? titleArg.value : name
     if (call === 'input.color' || legacy === 'input.color') {
