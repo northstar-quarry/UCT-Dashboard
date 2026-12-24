@@ -38,7 +38,7 @@ import {
   declarationWordsOf, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
   legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
-  TEXT_FORMAT_FLAGS, canonicalTextFormat, DISPLAY_PLACES,
+  TEXT_FORMAT_FLAGS, canonicalTextFormat,
   selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree, naInfo, boolNaValue,
   isLegacyPineVersion,
   chartOffsetFunctions, callsInBlocks, callsInConditionalArms, legacyCarryStatements, FN_HISTORY_IN_BLOCK, CARRY_VERSIONS,
@@ -4490,19 +4490,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  and lowered the SUM as a text concatenation, `"bolditalic"`. Anything else answers `null` and is
    *  lowered as before. */
   const textFormatNamesInFlight = new Set()
-  /** ⭐ ENGINE 152 — the places a `+` / `-` of `display.*` constants names, or null for any other node (a name bound to one is followed). */
-  const displayWordsOf = (n, scope, depth = 0) => {
-    if (!n || depth > 8) return null
-    if (n.type === 'name') {
-      if (scope.lookup(n.name) !== null) return null
-      const bound = env.get(n.name)
-      if (bound) return bound.kind === 'expr' ? displayWordsOf(bound.node, scope, depth + 1) : null
-      return Object.hasOwn(DISPLAY_PLACES, n.name) ? new Set(DISPLAY_PLACES[n.name]) : null
-    }
-    if (n.type !== 'binary' || (n.op !== '+' && n.op !== '-')) return null
-    const [a, b] = [displayWordsOf(n.left, scope, depth + 1), displayWordsOf(n.right, scope, depth + 1)]
-    return !a || !b ? null : n.op === '+' ? new Set([...a, ...b]) : new Set([...a].filter((x) => !b.has(x)))
-  }
   const textFormatFlagsOf = (n, depth = 0) => {
     if (!n || typeof n !== 'object' || depth > 8) return null
     if (n.type === 'paren' && n.expr) return textFormatFlagsOf(n.expr, depth + 1)
@@ -14141,11 +14128,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (node.op === '+') {
           const fmt = textFormatFlagsOf(node)
           if (fmt) return str(canonicalTextFormat(fmt))
-        }
-        // ⭐ ENGINE 152 — `display.all - display.status_line` is the places it leaves (`displayWordsOf`), a word like any other
-        if (node.op === '+' || node.op === '-') {
-          const places = displayWordsOf(node, scope)
-          if (places) return str(`display:${[...places].sort().join('+')}`)
         }
         // ⭐⭐ W6-T10 — `==` / `!=` OVER ENUM VALUES: both sides of ONE enum, compared as
         // members (`enumValueKey`), never by title. Anything else beside an enum refuses.

@@ -291,15 +291,6 @@
    "expectRed": "still a number"
   },
   {
-   "id": "PW-3",
-   "mutant": "places taken away are arithmetic",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const places = displayWordsOf(node, scope)",
-   "to": "          const places = null",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
-   "expectRed": "the script is drawn"
-  },
-  {
    "id": "LK-13",
    "mutant": "`size.auto` is `normal` again",
    "file": "app/src/components/chart/engine/pineDrawings.js",
@@ -604,15 +595,6 @@
    "to": "  return true || calls.every((i) => ",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
    "expectRed": "one of whose calls sits in an arm"
-  },
-  {
-   "id": "SF-3",
-   "mutant": "a line of a block counts as a line of the body",
-   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
-   "from": "  if (indentOf(tokens[at]) !== indentOf(tokens[line]) || own",
-   "to": "  if (own",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
-   "expectRed": "in a block of a function"
   },
   {
    "id": "SF-4",

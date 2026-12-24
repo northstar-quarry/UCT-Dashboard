@@ -33,10 +33,17 @@ const go = (body, o = {}) => {
 const why = (body, o = {}) => { try { go(body, o) } catch (e) { return e.message } return null }
 
 describe('the captures, every item on every bar', () => {
-  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '304-rddt-15', '304-rddt-15-ext', '305-rddt-1d',
+  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '305-rddt-1d',
     '306-rddt-1d', '307-rddt-1d'])('%s', (id) => {
     const verdict = whole(id)
     expect(verdict.verdict, verdict.reason).toBe('MATCH')
+  }, 60000)
+  // ⛔ (engine 152) these two say they start at the listing, and a 15-minute chart of a 2024 listing does not: the claim is refused, and the
+  // script is not answered on a chart whose start is unknown. (`engine148`'s own `one chart after the other` reads the session on them.)
+  it.each(['304-rddt-15', '304-rddt-15-ext'])('%s: not answered, and nothing compared differs', (id) => {
+    const verdict = whole(id)
+    expect(verdict.verdict, verdict.reason).toBe('INCONCLUSIVE')
+    expect(verdict.plots.filter((x) => x.verdict === 'DIVERGE')).toEqual([])
   }, 60000)
 })
 

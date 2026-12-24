@@ -193,9 +193,9 @@ function runsInBody(tokens, indents, fn, at, version) {
     if (isPunct(tokens[i], '(') || isPunct(tokens[i], '[')) depth += 1
     else if (isPunct(tokens[i], ')') || isPunct(tokens[i], ']')) depth = Math.max(0, depth - 1)
   }
-  // (a deeper line is a block's, or a wrapped one's: neither is read)
-  const own = [...tokens.slice(line, at)]
-  if (indentOf(tokens[at]) !== indentOf(tokens[line]) || own.some((t) => BLOCK_HEADS.has(String(t.value)) || isPunct(t, '=>'))) return false
+  // (a deeper line is a block's, whose head is then among the words before it, or a wrapped one's)
+  const own = tokens.slice(line, at)
+  if (own.some((t) => BLOCK_HEADS.has(String(t.value)) || isPunct(t, '=>'))) return false
   if (!alwaysReached(tokens, line, at, version)) return false
   const calls = tokens.flatMap((t, i) => (i !== fn.start && t.kind === 'ident' && String(t.value) === fn.name && isPunct(tokens[i + 1], '(') ? [i] : []))
   // ⛔ a call spelled as a method (`x.f(…)`), and one above the definition or a second definition (an overload), are not read

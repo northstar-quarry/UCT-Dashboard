@@ -258,18 +258,21 @@ describe('RT1 — R-W for the runtime lane: a fallback document needs a listing-
 })
 
 describe('RT1 — what a runtime row cannot carry is withheld by name, never drawn as a guess', () => {
-  it('a shifted plot is withheld, named in the disclosures; the rest draws (RT6: a per-bar plot colour; engine 129: a per-bar SHAPE colour)', () => {
+  it('a plot whose shift a function works out is withheld, named in the disclosures; the rest draws, a plain shift (engine 152) too (RT6: a per-bar plot colour; engine 129: a per-bar SHAPE colour)', () => {
     const cap = capture(ADX)
     vi.stubEnv(FLAG, '1')
     const src = `${cap.source.text}
-plot(close, title="Shifted", offset=3)
+ahead(n) => n + 1
+plot(close, title="Shifted", offset=ahead(2))
+plot(close, title="Ahead", offset=3)
 plot(close, title="Tinted", color = close > open ? color.green : color.red)
 plotshape(close > open, title="Marked", color = close > open ? color.green : color.red)
 `
     const built = memberPaneDefinition({ source: src, id: DEF_ID })
     expect(built.ok, built.reason).toBe(true)
     expect(built.withheld).toEqual(['Shifted'])
-    expect(built.rows.map((r) => r.label)).toEqual([...cap.study.plots.map((p) => p.title), 'Tinted', 'Marked'])
+    expect(built.rows.map((r) => r.label)).toEqual([...cap.study.plots.map((p) => p.title), 'Ahead', 'Tinted', 'Marked'])
+    expect(built.definition.plots.find((p) => p.label === 'Ahead').displace).toBe(3)
     // ⭐ RT6 — the per-bar plot colour rides a colour column of the run
     const tinted = built.definition.plots.find((p) => p.label === 'Tinted')
     expect(tinted.colorMode).toMatch(/^column:/)
