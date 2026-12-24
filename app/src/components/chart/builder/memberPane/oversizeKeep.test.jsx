@@ -266,17 +266,20 @@ describe('⭐⭐ the body the store is handed (its pytest twin: tests/test_overs
 })
 
 describe('engine 147 — the kept form shown as the preview obeys a held withhold', () => {
-  it('a drawing held on the run is never drawn by going back to the page\'s picture', () => {
+  it.each([
+    ['the hold narrows the run', []],
+    ['the hold leaves the run nothing to draw: refused by name', [{ door: 'runtime', scope: 'output', title: 'm', evidence: ['x'] }]],
+  ])('a drawing held on the run is never drawn by going back to the page\'s picture: %s', (_what, more) => {
     runtimeOn()
     const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
       'if barstate.islast',
       ...Array.from({ length: 450 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "s${k}")`),
       '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
-    __setHeldWithholdsForTests({ scripts: [{ sha256: sha256Hex(src), withholds: [{ door: 'runtime', scope: 'objectFamily', family: 'label', evidence: ['x'] }] }] })
+    __setHeldWithholdsForTests({ scripts: [{ sha256: sha256Hex(src), withholds: [{ door: 'runtime', scope: 'objectFamily', family: 'label', evidence: ['x'] }, ...more] }] })
     try {
       const d = door(src)
-      if (d.ok) expect(d.definition.compute.kind).toBe('runtime')
-      else expect(d.guard).toBe('pine:held-divergence')
+      if (more.length) expect([d.ok, d.guard]).toEqual([false, 'pine:held-divergence'])
+      else expect([d.ok, d.definition && d.definition.compute.kind]).toEqual([true, 'runtime'])
       expect(d.definition ? d.definition.objects : undefined).toBeUndefined()
     } finally { __resetHeldWithholds() }
   })
