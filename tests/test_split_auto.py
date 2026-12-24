@@ -1640,3 +1640,90 @@ def test_a_weekly_or_monthly_step_is_taken_only_under_the_wide_move_rule():
     assert sa.older(rows6, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [r_] * 3   # 1-for-6: wide
     mixed = [rows6[0], (rows6[1][0], 1, 12.2), rows6[2]]                                 # a month that fits neither...
     assert sa.older(mixed, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [1.0, 1.0, r_]   # ...ends it
+
+
+# ---- a bar on two scales inside (2026-12-23) ---------------------------------------------------------------------
+
+def mix(b, *ks, f=R):
+    """`b` with only `ks` on the old scale, as a bar made of smaller ones while some were converted."""
+    b = {**b, **{k: round(b[k] * f, 4) for k in ks}}
+    return {**b, "h": max(b[k] for k in "ohlc"), "l": min(b[k] for k in "ohlc")}
+
+
+def store_mixed(t, tf, at, *ks):
+    bs.put_bars("SMU", tf, [mix(t[tf][i], *ks) for i in at])
+
+
+def apart(t, tf):
+    """The bars whose stored prices are not the vendor's, to the store's own grain."""
+    got = {int(r[0]): r[1:5] for r in _rows("SMU", tf)}
+    return [b["t"] for b in t[tf] if any(abs(float(p) / b[k] - 1.0) > 1e-3 for p, k in zip(got[b["t"]], "ohlc"))]
+
+
+@pytest.mark.parametrize("tf,ks", [("60", "ol"), ("30", "l"), ("15", "o"), ("5", "ol")])
+def test_a_bar_on_two_scales_is_replaced_by_the_vendors(tk, tf, ks):
+    t, _v = tk
+    store_mixed(t, tf, [3, 4, 90], *ks)
+    assert len(apart(t, tf)) == 3
+    res = check()
+    assert res["rows"] == {tf: 3} and "two scales" in res["facts"][tf]
+    assert apart(t, tf) == []
+    assert check()["rows"] == {}                                     # and it is found right from then on
+
+
+def test_a_bar_moved_whole_by_its_close_ends_right(tk):
+    """The night's order: the rescale puts the closes right, then the bar that was mixed inside is replaced."""
+    t, _v = tk
+    spoil(t, "60")
+    bs.put_bars("SMU", "60", [{**mix(t["60"][5], "h", "l", "c"), "o": t["60"][5]["o"], "h": t["60"][5]["o"]}])
+    res = check()
+    assert apart(t, "60") == [] and "two scales" in res["facts"]["60"]
+
+
+def test_undo_puts_a_mixed_bar_back(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3, 90], "o", "l")
+    was = _rows("SMU", "60")
+    check()
+    assert _rows("SMU", "60") != was
+    out = sa.undo(["SMU"])
+    assert _rows("SMU", "60") == was and out["restored"] == 2
+
+
+def test_a_dry_check_counts_them_and_writes_nothing(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3], "o", "l")
+    was = _rows("SMU", "60")
+    assert check(write=False)["rows"] == {"60": 1} and _rows("SMU", "60") == was
+
+
+@pytest.mark.parametrize("why", ["the vendor has the spike too", "another close", "the vendor has no bar", "refused",
+                                 "not a split's size"])
+def test_a_bar_that_is_not_proven_mixed_stays(tk, why, monkeypatch):
+    t, v = tk
+    i = 3
+    if why == "not a split's size":
+        bs.put_bars("SMU", "5", [mix(t["5"][i], "l", f=0.5)])
+    else:
+        store_mixed(t, "5", [i], "l")
+    if why == "the vendor has the spike too":
+        t["5"][i] = mix(t["5"][i], "l")
+    elif why == "another close":
+        t["5"][i] = {**t["5"][i], "c": t["5"][i]["c"] * 1.03}
+    elif why == "the vendor has no bar":
+        v["hole"] = (t["5"][i]["t"],)
+    was = _rows("SMU", "5")
+    if why == "refused":
+        monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": {"5": "x"}, "facts": {}, "split": []})
+        monkeypatch.setattr(sa, "alone", lambda: "on")
+    assert check()["rows"] == {} and _rows("SMU", "5") == was
+
+
+@pytest.mark.parametrize("refused,how,done", [({"60": "x"}, "on", True), ({"60": "x"}, "off", False), ({"D": "x"}, "on", False),
+                                              ({"write": "x"}, "on", False), ({}, "off", True)])
+def test_it_keeps_to_the_checks_own_rule_about_a_refused_ticker(tk, monkeypatch, refused, how, done):
+    t, _v = tk
+    store_mixed(t, "5", [3], "l")
+    monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": dict(refused), "facts": {}, "split": []})
+    monkeypatch.setattr(sa, "alone", lambda: how)
+    assert check()["rows"] == ({"5": 1} if done else {})

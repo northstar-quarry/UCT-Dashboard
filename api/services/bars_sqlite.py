@@ -2313,6 +2313,8 @@ _UNDO_PRE_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, 
                  "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts < ?")
 _UNDO_PRE_SPAN_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
                       "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?")
+_UNDO_PRE_ROW_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
+                     "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts=?")
 _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l, c2 = x.c, v2 = x.v "
                   "FROM ohlcv AS x WHERE u.ticker=? AND u.tf=? AND u.healed_at_ms=? "
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
@@ -2369,7 +2371,17 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                         # the rows lo <= ts < hi (the row planner's raw islands and interleaved rows).
                         rescale = [(int(e[0]), float(e[1])) if len(e) == 2 else (int(e[0]), int(e[1]), float(e[2]))
                                    for e in (p.get("rescale") or ())]
+                        # "rows" (never beside "rescale"): stored bars replaced whole, for a bar that is itself on two
+                        # scales, which no one ratio puts right (`split_auto._mixed`). Undone like a rescale.
+                        whole = [] if rescale else [
+                            (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0), tkr, tf, int(b["t"]))
+                            for b in (p.get("rows") or ())]
                         healed_at = None
+                        if whole:
+                            healed_at = _now_ms()
+                            for ddl in _UNDO_DDL:
+                                c.execute(ddl)
+                            c.executemany(_UNDO_PRE_ROW_SQL, [(healed_at, *w[-3:]) for w in whole])
                         if rescale:
                             healed_at = _now_ms()
                             for ddl in _UNDO_DDL:
@@ -2380,6 +2392,9 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             else:
                                 c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, hi_all))
                         n = 0
+                        for w in whole:
+                            n += max(0, c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? "
+                                                  "WHERE ticker=? AND tf=? AND ts=?", w).rowcount or 0)
                         for ent in rescale:
                             ratio = ent[-1]
                             f = float(ratio)
