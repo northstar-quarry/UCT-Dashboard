@@ -52,6 +52,8 @@
 .say li.against { border-left-color: var(--set-bad); }
 .stock { display: inline-flex; align-items: baseline; gap: 6px; }
 .stockName { color: var(--set-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
+/* beside numbers a long name gives way first, so a half-width page keeps every column */
+:where([data-fit~='large'], [data-fit~='medium']) .table .stockName { max-width: 11rem; }
 .symBtn { font: inherit; font-weight: 600; color: var(--set-bright); background: none; border: 0; padding: 0; cursor: pointer; }
 .symBtn:hover { text-decoration: underline; }
 

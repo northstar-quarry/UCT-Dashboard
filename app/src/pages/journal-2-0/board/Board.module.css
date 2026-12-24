@@ -154,6 +154,7 @@
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
 .waiting { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 40px; padding: 6px 0; box-sizing: border-box; opacity: 0; animation: jbWait 0.3s ease 0.25s forwards; }
+.waiting[data-kind='line'] { min-height: 0; }
 .waiting i { display: block; flex: none; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 5%, transparent); }
 .waiting i[data-big] { height: 24px; border-radius: 6px; }
 .waiting i[data-fill] { flex: 1; min-height: 40px; border-radius: 8px; opacity: 0.6; }
@@ -451,7 +452,7 @@
 .pageHost { min-width: 0; }
 /* A page shown under the bar (a trade, the accounts) reads in the boards' own tones: see the .part rules above. */
 /* ── What comes before the board (BoardLead.jsx). ── */
-.page > [data-board-lead]:empty { display: none; }
+.page > [data-board-lead]:empty:not([style*='min-height']) { display: none; }
 .leadLine { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; background: #1a1b1f; border-radius: 9px; color: #ededed; font-size: 13px; }
 .leadLine > span { flex: 1; min-width: 0; padding: 8px 0; line-height: 1.4; }
 /* It is said once, some time after the board is up. On a pointer screen it lies over the board's foot until it is read or
@@ -464,6 +465,8 @@
 .reads { display: flex; flex-direction: column; gap: 6px; }
 .readsBar { display: flex; align-items: center; gap: 4px; min-height: 28px; }
 .readsBar:not(:has(button)) { display: none; }
+.readsNone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; min-height: 140px; text-align: center; }
+.readsNone .wNote { max-width: 44ch; }
 /* A piece that scrolls inside itself takes the card's height. */
 .part[data-fill] { height: 100%; min-height: 0; }
 .part[data-part='open-summary'] { display: grid; align-content: center; min-height: 100%; }

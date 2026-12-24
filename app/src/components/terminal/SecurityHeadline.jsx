@@ -34,6 +34,7 @@
 // for that day knows the session (`session: true` on the same batch request; the server reads
 // its calendar cache and never builds a week). No new request: it rides the existing key.
 import useSWR from 'swr'
+import { snapshotFetcher } from './headlineSnapshot'
 import useLivePrices from '../../hooks/useLivePrices'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useFundamentalSnapshot from '../../hooks/useFundamentalSnapshot'
@@ -58,19 +59,6 @@ export function headlineKey(sym) {
 export const EARNINGS_SESSION = {
   bmo: { abbr: 'BMO', long: 'before the market opens' },
   amc: { abbr: 'AMC', long: 'after the market closes' },
-}
-
-const snapshotFetcher = ([url, tickers, session]) => {
-  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const t = ac ? setTimeout(() => ac.abort(), 10000) : null
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(session ? { tickers, session: true } : { tickers }),
-    signal: ac?.signal,
-  })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .finally(() => { if (t) clearTimeout(t) })
 }
 
 const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)

@@ -18,6 +18,7 @@ import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
 import MenuButton from './MenuButton'
+import useKeptRoom from './keptRoom'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import s from './Board.module.css'
 
@@ -258,9 +259,16 @@ function useBoardWidth(ref, there) {
   return width
 }
 
-// On a phone a widget is as tall as what it says; only a drawing needs room given to it.
+// On a phone a widget is as tall as what it says; only a drawing needs room given to it. `phoneLeast` (parts.js): the
+// least a page's part ever takes there, with nothing in it, so a first visit does not start from its small wait.
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
-const phoneRoom = (w) => { const d = widgetDef(w.type); return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : undefined }
+const phoneRoom = (w, shown = w) => { const d = widgetDef(w.type), least = widgetDef(shown.type)?.phoneLeast; if (least) return least; return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : undefined }
+
+// One card of a phone's column. It holds the room it took last time, so the cards under it are where they will stay.
+function StackItem({ id, least, children }) {
+  const [ref, held] = useKeptRoom(id)
+  return <div ref={ref} className={s.stackItem} style={{ minHeight: Math.max(held, least || 0) || undefined }}>{children}</div>
+}
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
 // `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
@@ -365,7 +373,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     // One column in reading order; a floating widget follows the grid.
     return (
       <div className={s.stack} data-testid="journal-board" data-phone="">
-        {[...inOrder(placed), ...floats].map(w => <div key={w.id} className={s.stackItem} style={{ minHeight: phoneRoom(w) }}>{frame(w)}</div>)}
+        {[...inOrder(placed), ...floats].map(w => { const on = openTab(widgets, w.id) || w; return <StackItem key={w.id} id={`card:${on.id}`} least={phoneRoom(w, on)}>{frame(w)}</StackItem> })}
       </div>
     )
   }

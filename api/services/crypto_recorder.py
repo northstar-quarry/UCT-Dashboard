@@ -41,6 +41,10 @@ FULL_EVERY_S = 120.0
 MAX_BACKOFF_S = 30.0
 #: The list of pairs is asked for again this often.
 PAIRS_EVERY_S = 600.0
+#: ...and this often while the real list is not there yet (the first seconds of a process).
+PAIRS_RETRY_S = 15.0
+#: Fewer pairs than this is not the real list: the market list or FMP's pair list was still loading.
+PAIRS_WHOLE = 100
 #: The newest read is older than this: the record is not current, so it covers nothing.
 CURRENT_S = 20.0
 #: Two reads further apart than this are remembered as a hole.
@@ -235,16 +239,54 @@ def replay(now: Optional[float] = None) -> int:
     return reads
 
 
+# ── which pairs ─────────────────────────────────────────────────────────────────────────
+
+def _pairs_path() -> Optional[str]:
+    root = _dir()
+    return os.path.join(root, "pairs.json") if root else None
+
+
+def _remembered() -> List[str]:
+    """The last whole list this recorder used, from its file."""
+    try:
+        with open(_pairs_path() or "", "r", encoding="utf-8") as fh:
+            return [str(p) for p in json.load(fh) if isinstance(p, str)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def pairs_to_record(held: List[str]) -> Tuple[List[str], bool]:
+    """(the pairs to record, is that the real list?). ⭐ (2026-12-23, production) A process asks for the list in its first
+    second, before the market list and FMP's pair list are read: it got ONE pair, kept it for ten minutes, and every
+    other coin's record had a hole after every deploy. So a whole list is remembered on disk, a short answer never
+    replaces it, and the caller asks again soon."""
+    from api.services import crypto_preload
+    got = list(crypto_preload.pairs()[0])
+    if len(got) >= PAIRS_WHOLE:
+        path = _pairs_path()
+        if path and got != _remembered():
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path + ".tmp", "w", encoding="utf-8") as fh:
+                    json.dump(got, fh)
+                os.replace(path + ".tmp", path)
+            except OSError as e:
+                logger.warning("[crypto_recorder] pair list not remembered: %s", type(e).__name__)
+        return got, True
+    return max(held, _remembered(), got, key=len), False
+
+
 # ── the thread ──────────────────────────────────────────────────────────────────────────
 
 def _loop() -> None:
-    from api.services import crypto_fmp_live, crypto_preload
+    from api.services import crypto_fmp_live
     try:
         replay()
     except Exception as e:                        # noqa: BLE001 - it records from now on
         logger.warning("[crypto_recorder] replay failed: %s", type(e).__name__)
     pairs: List[str] = []
     pairs_at = full_at = 0.0
+    whole = False
     backoff = 0.0
     while not _stop.is_set():
         started = _now()
@@ -253,8 +295,11 @@ def _loop() -> None:
             if not crypto_fmp_live.active() or not _budget_left(started):
                 wait = MAX_BACKOFF_S
             else:
-                if not pairs or started - pairs_at >= PAIRS_EVERY_S:
-                    pairs, pairs_at = crypto_preload.pairs()[0], started
+                if not pairs or started - pairs_at >= (PAIRS_EVERY_S if whole else PAIRS_RETRY_S):
+                    before = set(pairs)
+                    (pairs, whole), pairs_at = pairs_to_record(pairs), started
+                    if set(pairs) - before:
+                        full_at = 0.0             # a new pair's day (open, high, low, volume) is read at once
                     with _lock:
                         _state["pairs"] = len(pairs)
                 full = started - full_at >= FULL_EVERY_S

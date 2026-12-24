@@ -54,7 +54,7 @@ const LIST = W('w-r', RESULTS, 0, keep(ONE))
 
 // What UCT Agent answers a sentence with (createPlan.js).
 const PLAN = { kind: 'screen', name: 'Second list', notes: [], columns: [], rows: null, lists: [], rules: [], from_open: false, kept: false, spec: { ...TWO.spec, logic: null, rank: null } }
-let refuseSave, plan
+let refuseSave, plan, gallery // `gallery`: what the community's boards answer, or null where they are switched off
 const box = { clientWidth: 390, clientHeight: 640 } // a drawing has marks only where it has room
 const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
 const realMatchMedia = window.matchMedia
@@ -64,6 +64,7 @@ beforeEach(() => {
   Object.assign(hub, { args: null, eligible: false })
   refuseSave = false
   plan = PLAN
+  gallery = null
   // 390 wide; no pointer, hover or motion question is answered yes
   window.matchMedia = query => {
     const max = /max-width:\s*(\d+)px/.exec(query), min = /min-width:\s*(\d+)px/.exec(query)
@@ -88,6 +89,7 @@ beforeEach(() => {
     if (url === '/api/screener/compile') return ok({ available: true })
     if (url === '/api/screener/count/batch') return ok({ counts: JSON.parse(o.body).specs.map(sp => ({ count: found(sp).length })) })
     if (url === '/api/screener/create') return ok(plan)
+    if (url.startsWith('/api/screener/layout-gallery')) return ok(o?.method === 'POST' ? { ok: true } : gallery)
     if (refuseSave && url.startsWith('/api/auth/preferences') && o?.method === 'POST') return { ok: false, status: 502, json: async () => ({}) }
     return plain(u, o)
   })
@@ -98,7 +100,7 @@ afterEach(async () => { await settle(550); window.matchMedia = realMatchMedia; f
 const address = {} // `go`: to another one, as the search bar does
 function Goer() { const go = useNavigate(); useEffect(() => { address.go = go }, [go]); return null }
 const open = async (props = {}, first = 'NVDA') => { // `first`: the stock to wait for, or null on a board without any
-  render(<MemoryRouter><Goer /><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><PhoneWorkspace {...props} /></SWRConfig></AuthContext.Provider></MemoryRouter>)
+  render(<MemoryRouter><Goer /><AuthContext.Provider value={{ user: { id: 'member-a' }, screenerLayoutGalleryEnabled: !!gallery }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><PhoneWorkspace {...props} /></SWRConfig></AuthContext.Provider></MemoryRouter>)
   return first ? screen.findByTestId(`focus-row-${first}`) : screen.findByRole('tablist', { name: 'Widgets on this board' })
 }
 const widget = id => document.querySelector(`[data-widget="${id}"]`)
@@ -270,6 +272,20 @@ describe('changing the board', () => {
     expect(tabs()).toEqual(['Results', 'Breakdown'])
     await saved(WORKSPACE_PREF_PHONE)
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
+  })
+  test('a board from the community opens as one of the member\'s, on a screen they pinned, and is kept', async () => {
+    const wide = [{ type: 'chart', x: 0, y: 0, w: 14, h: 20, color: 'A' }, { type: RESULTS, x: 14, y: 0, w: 10, h: 10, color: 'A', opts: { nth: 1, rows: 'line' } }, { type: GROUPS, x: 14, y: 10, w: 10, h: 10, color: 'A' }]
+    gallery = { items: [{ id: 'g1', name: 'Swing desk', author: 'Sam', uses: 2, status: 'approved', layout: { v: 2, for: 'wide', widgets: wide } }], mine: [] }
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Boards, Mine' }))
+    press(await sheet('Boards'), /^Community boards…/)
+    const all = await screen.findByRole('dialog', { name: 'Community boards' }, { timeout: 5000 })
+    await within(all).findByText('Swing desk')
+    press(all, 'Use this board')
+    expect(await screen.findByRole('button', { name: 'Boards, Swing desk' })).toBeInTheDocument()
+    await waitFor(() => expect(stocks()).toEqual(['MU', 'PFE'])) // the second screen this member pinned
+    expect(tabs()).toEqual(['Results', 'Breakdown'])
+    expect((await saved(WORKSPACE_PREF_PHONE)).boards.map(b => b.name)).toEqual(['Mine', 'Swing desk'])
   })
   test('deleting a board asks for a second press', async () => {
     net.prefs = { [WORKSPACE_PREF_PHONE]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: ['One', 'Two'].map((name, i) => ({ id: `b-${i + 1}`, name, preset: null, changed: true, widgets: [LIST] })) }) }

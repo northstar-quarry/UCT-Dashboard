@@ -558,3 +558,25 @@ describe('a door that names a widget opens it (openOnLand)', () => {
     expect(screen.getByTestId('chart-pane')).toBeInTheDocument()
   })
 })
+
+/* A chart that is one card on a page (a phone's Journal boards) leaves the app its header and tab bar. The mark on
+ * <html> hides both (MobileNav / AppTabBar / Layout .module.css), and a member on such a board had no way out of it. */
+describe('embedded in a page', () => {
+  const marked = () => document.documentElement.hasAttribute('data-mobile-chart-shell')
+  it('the Charts page marks the app while it is up; an embedded chart does not, and says so on itself', () => {
+    const page = renderApp(HYDRATED)
+    expect(marked(), 'control: the Charts page owns the screen').toBe(true)
+    page.unmount()
+    expect(marked()).toBe(false)
+    renderApp(HYDRATED, makeHandlers(), {}, { embedded: true })
+    expect(marked()).toBe(false)
+    expect(screen.getByTestId('mobile-charts-app').hasAttribute('data-chart-embedded')).toBe(true)
+  })
+  it('full screen, it owns the screen, and gives it back', async () => {
+    renderApp(HYDRATED, makeHandlers(), {}, { embedded: true })
+    await userEvent.click(screen.getByRole('button', { name: /full screen/i }))
+    expect(marked()).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: /full screen/i }))
+    expect(marked()).toBe(false)
+  })
+})

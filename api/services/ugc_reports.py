@@ -158,8 +158,9 @@ def sla_tick(*, now: int | None = None, ping=None) -> dict:
 
 
 def register_jobs(scheduler) -> bool:
-    """Hourly `ugc_report_sla_tick`, max one at a time."""
-    from apscheduler.triggers.interval import IntervalTrigger
+    """Hourly `ugc_report_sla_tick`, max one at a time. On the clock, never an interval: an interval counts from process
+    start, so on a day with a site update every hour the 24-hour promise was watched by nobody."""
+    from apscheduler.triggers.cron import CronTrigger
 
     def _job() -> None:
         try:
@@ -169,7 +170,7 @@ def register_jobs(scheduler) -> bool:
         except Exception as e:  # noqa: BLE001 -- never break the scheduler
             print(f"[ugc-report-sla] failed: {e}")
 
-    scheduler.add_job(_job, IntervalTrigger(hours=1), id="ugc_report_sla_tick",
+    scheduler.add_job(_job, CronTrigger(minute=41, timezone="UTC"), id="ugc_report_sla_tick",
                       max_instances=1, replace_existing=True, coalesce=True,
                       misfire_grace_time=1800)
     return True

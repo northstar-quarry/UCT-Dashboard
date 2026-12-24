@@ -43,6 +43,7 @@ import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
 import useChartTools from './useChartTools'
+import useCommunity from './useCommunity'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useReplay from './useReplay'
 import useScreenerWorkspace from './useScreenerWorkspace'
@@ -163,6 +164,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
 
   const [naming, setNaming] = useState(null) // the board whose name is being typed in its tab: { id, text }
   const nameBoard = id => setNaming({ id, text: boards.find(b => b.id === id)?.name || '' })
+  const [community, communityDialog] = useCommunity({ workspace, onUse: made => { leave(); return api.addPresetBoard(made) } })
   const newBoard = () => { const made = api.addBoard('New board'); if (made) setNaming({ id: made.id, text: made.name }) }
   const [adding, setAdding] = useState(false)
   const [sheet, setSheet] = useState(null) // 'methodology' | 'library'
@@ -241,7 +243,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 <header className={styles.workspaceHeader}>
                   {modeTabs && <div className={css.modes}>{modeTabs}</div>}
                   <BoardTabs boards={boards} openId={board.id} api={api} onPick={pickBoard} naming={naming} setNaming={setNaming} onNew={newBoard} />
-                  <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} onRename={nameBoard} onNew={newBoard} />
+                  <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} onRename={nameBoard} onNew={newBoard} community={community} />
                   <span className={styles.tbSep} aria-hidden="true" />
                   <AddWidgetMenu widgets={board.widgets} onAdd={type => addWidget(type)} open={adding} setOpen={setAdding} />
                   {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
@@ -308,6 +310,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                       onTab={(id, opts) => { tools.close('ranking'); acts.onReplace(id, addWidgetTab(widgets.find(w => w.id === id), { type: 'periodsort', color: colorInUse() || 'A', opts })) }} />
                   </Suspense>
                 )}
+                {communityDialog}
                 {creating !== null && (
                   <Suspense fallback={null}>
                     <CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door}

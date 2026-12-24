@@ -13,6 +13,9 @@
 }
 
 .addSelect {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--border, #2a2a2e);
   border-radius: var(--radius-lg);

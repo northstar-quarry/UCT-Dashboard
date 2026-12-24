@@ -175,6 +175,8 @@
   .viewToggle {
     flex-shrink: 0;
   }
+  /* "Default size" is known after the buttons are up: on a board it goes after them, where it moves none of them. */
+  :global([data-jboard-part]) .actionGroup > span { order: 1; }
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
