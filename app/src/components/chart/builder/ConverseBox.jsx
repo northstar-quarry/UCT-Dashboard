@@ -273,7 +273,8 @@ export default function ConverseBox({
   // (2026-12-24) the chart's session view rides each turn, as the studio sends it (`authoring/chartSession`): the door
   // checks a build on the bars this view draws. No chart settings here (the Screener's sheet): left out.
   const session = sessionOfSettings(settings)
-  const gateCtx = useMemo(() => ({ tf, symbol: sym, ...(opensScripts ? { showsScripts: true } : {}), ...(session ? { session } : {}) }),
+  const gateCtx = useMemo(() => ({ ...(opensScripts ? { tf, symbol: sym, showsScripts: true } : { tf, symbol: sym }),
+    ...(session ? { session } : {}) }),
     [tf, sym, opensScripts, session])
   /** The chart's bars and compute context, as they are when a script is checked (`runsHere.js`). */
   const chartRef = useRef(engineChart)
