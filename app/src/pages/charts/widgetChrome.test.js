@@ -74,3 +74,8 @@ describe('widgetOwnChrome — per-widget chrome isolation', () => {
     expect(e).toHaveProperty('panel')
   })
 })
+
+test('a Screener widget with only a text size of its own has no frame colour: the frame stays the page\'s', () => {
+  expect(widgetOwnChrome({ id: 'w', type: 'screenResults', opts: { settings: { fontSize: 13 } } }, 'default')).toBeNull()
+  expect(widgetOwnChrome({ id: 'w', type: 'screenResults', opts: { settings: { fontSize: 13, bg: '#102030' } } }, 'default').canvas).toBe('#102030')
+})
