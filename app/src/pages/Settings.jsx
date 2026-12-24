@@ -939,7 +939,7 @@ function ActiveSessionsPanel() {
                 </div>
                 <div className={styles.sessionMeta}>
                   {s.is_current ? 'Active now' : <>Last seen {s.last_seen_at ? formatETDate(s.last_seen_at) : 'a while ago'}</>}
-                  {s.ip_address && <> · {s.ip_address}</>}
+                  {s.ip_address && <> · <span data-report-mask="">{s.ip_address}</span></>}
                 </div>
               </div>
               {!s.is_current && (

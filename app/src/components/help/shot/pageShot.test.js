@@ -9,6 +9,7 @@ vi.mock('../../../pages/charts/workspaceShot', () => ({ SHOT_STYLE_PROPS: ['colo
 
 import * as lib from 'modern-screenshot'
 import { SHOT, SKIP_MARK, resetPageShot, shotErrors, shotSelfCheck, skipSet, takePageShot } from './pageShot'
+import { BOOK_MARK, HIDDEN_AMOUNT } from './shotMask'
 import { fitScale } from './shotEncode'
 
 const GREEN = [0, 255, 0, 255]
@@ -27,11 +28,14 @@ const fakeCanvas = (w = 1440, h = 900) => ({ width: w, height: h, toBlob(cb, typ
 
 /** The library's own walk (modern-screenshot 4.7 appendChildNode): style, script and comment children are never
  *  offered; the filter sees every other child BEFORE it is copied; onCloneEachNode gets each element's copy once its
- *  children are done; the root is not filtered. `perNode` ms pass on the clock for each element copied. */
-async function walk(context, { perNode = 0, canvas = fakeCanvas(), beforeDraw = null } = {}) {
+ *  children are done; the root is not filtered. `perNode` ms pass on the clock for each element copied.
+ *  `computed`: the style the library writes on every copy in place of the page's own (it writes each element's
+ *  computed style inline). `hook: false`: a library that draws without calling onCloneNode. */
+async function walk(context, { perNode = 0, canvas = fakeCanvas(), beforeDraw = null, computed = null, hook = true } = {}) {
   const o = context.options
   const copyOf = async (node) => {
     const copy = node.tagName === 'CANVAS' ? document.createElement('img') : node.cloneNode(false)
+    if (computed != null && node !== context.node) copy.setAttribute('style', computed)
     for (const child of [...node.childNodes]) {
       if (child.nodeType === 8) continue
       if (child.nodeType === 1 && /^(STYLE|SCRIPT)$/.test(child.tagName)) continue
@@ -46,7 +50,7 @@ async function walk(context, { perNode = 0, canvas = fakeCanvas(), beforeDraw = 
   }
   const root = await copyOf(context.node)
   seen.copy = root
-  await o.onCloneNode(root)
+  if (hook) await o.onCloneNode(root)
   await o.onEmbedNode(root)
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   await o.onCreateForeignObjectSvg(svg)
@@ -156,7 +160,20 @@ describe('a picture that works', () => {
     kept.push(() => window.history.pushState({}, '', '/'))
     mount('<main><p id="row">Open risk 4,210</p></main>')
     await takePageShot()
-    expect(seen.copy.querySelector('#row').textContent).toBe('Open risk ••••')
+    expect(seen.copy.querySelector('#row').textContent).toBe(`Open risk ${HIDDEN_AMOUNT}`)
+  })
+
+  it('the mask is handed each copy\'s ORIGINAL: a bar the page sized inline is hidden, an element it did not style is kept', async () => {
+    mount('<main><section data-code="PERF"><div id="bar" style="width: 63%"></div><div id="spacer"></div><p id="gain">+$1,204</p></section></main>')
+    const before = page.innerHTML
+    // as the real library does, every copy carries a computed style: the copy alone cannot tell the bar from the spacer
+    plan = (context) => walk(context, { computed: 'width: 120px; height: 8px' })
+    const out = await takePageShot()
+    expect(out.ok).toBe(true)
+    expect(seen.copy.querySelector('#bar').style.getPropertyValue('visibility')).toBe('hidden')
+    expect(seen.copy.querySelector('#spacer').style.getPropertyValue('visibility')).toBe('')
+    expect(seen.copy.querySelector('#gain').textContent).toBe(HIDDEN_AMOUNT)
+    expect(page.innerHTML).toBe(before)                      // read, never written
   })
 
   it('a chart drawn on a canvas is told apart in the copy (the copy is a plain image there)', async () => {
@@ -226,6 +243,23 @@ describe('the options (C3 step 4)', () => {
     document.documentElement.setAttribute('data-privacy', 'on')
     await takePageShot()
     expect(seen.svg.firstChild.textContent).toContain('[data-private]::after{content:none!important}')
+  })
+
+  it('⛔ with amounts hidden, a private surface shows nothing through ::before or ::after (a number printed with content: attr(...))', async () => {
+    mount('<main><section data-code="PERF"><b data-value="+1,204.50">P&amp;L</b></section></main>')
+    const RULE = `[${BOOK_MARK}]::before,[${BOOK_MARK}]::after,[${BOOK_MARK}] *::before,[${BOOK_MARK}] *::after{content:none!important}`
+    await takePageShot()
+    expect(seen.svg.firstChild.textContent).toContain(RULE)
+    // and the surface the rule speaks of is marked in the copy
+    expect(seen.copy.querySelector('section').hasAttribute(BOOK_MARK)).toBe(true)
+    // the switch off: the pseudo-elements stay, and nothing is marked
+    await takePageShot({ hideAmounts: false })
+    expect(seen.svg.firstChild.textContent).not.toContain(BOOK_MARK)
+    expect(seen.copy.querySelector('section').hasAttribute(BOOK_MARK)).toBe(false)
+    // the app's privacy mode hides them whatever the switch says
+    document.documentElement.setAttribute('data-privacy', 'on')
+    await takePageShot({ hideAmounts: false })
+    expect(seen.svg.firstChild.textContent).toContain(RULE)
   })
 
   it('the scrollbar probe is off screen, marked so it is never pictured, and gone before the copy starts', async () => {
@@ -606,6 +640,73 @@ describe('the self-check (C6)', () => {
     expect(out).toBeNull()
     await vi.advanceTimersByTimeAsync(1)
     expect(out).toEqual({ ok: false, snap: false })
+  })
+})
+
+describe('⛔ the mask fails closed: a copy that was not masked gives no picture', () => {
+  const PRIVATE = '<main><p id="mail">Signed in as m@local.dev</p><section data-code="DROP"><p>A drop would cost about $4,820</p></section></main>'
+
+  it.each([
+    ['"Hide my amounts" on', { hideAmounts: true }],
+    ['"Hide my amounts" off (the always-on rules run in the same hook)', { hideAmounts: false }],
+    ['asked for by button', { hideAmounts: true, manual: true }],
+  ])('a library that draws without calling the hook, %s: unmasked, and the canvas is emptied', async (_name, options) => {
+    mount(PRIVATE)
+    const canvas = fakeCanvas(1440, 900)
+    plan = (context) => walk(context, { canvas, hook: false })
+    const out = await takePageShot(options)
+    expect(out).toEqual({ ok: false, reason: 'unmasked' })
+    expect(out.blob).toBeUndefined()                         // there is NO picture: nothing to show, nothing to send
+    expect([canvas.width, canvas.height]).toEqual([0, 0])
+    // the copy it drew from still shows everything: this is what must never be handed over
+    expect(seen.copy.textContent).toContain('m@local.dev')
+    expect(seen.copy.textContent).toContain('$4,820')
+    expect(lib.destroyContext).toHaveBeenCalledTimes(1)
+  })
+
+  it('a canvas that arrives with no copy made at all: unmasked', async () => {
+    mount(PRIVATE)
+    const canvas = fakeCanvas()
+    plan = async () => canvas
+    await expect(takePageShot()).resolves.toEqual({ ok: false, reason: 'unmasked' })
+    expect([canvas.width, canvas.height]).toEqual([0, 0])
+  })
+
+  it('a mask that throws: the capture ends there, with no picture', async () => {
+    mount(PRIVATE)
+    const broken = { querySelectorAll() { throw new Error('not a copy') } }
+    plan = async (context) => { await context.options.onCloneNode(broken); return fakeCanvas() }
+    await expect(takePageShot()).resolves.toEqual({ ok: false, reason: 'error' })
+  })
+
+  it('a mask that throws inside a library that swallows it: still no picture', async () => {
+    mount(PRIVATE)
+    const canvas = fakeCanvas()
+    const broken = { querySelectorAll() { throw new Error('not a copy') } }
+    plan = async (context) => {
+      try { await context.options.onCloneNode(broken) } catch { /* a library that goes on regardless */ }
+      return canvas
+    }
+    await expect(takePageShot()).resolves.toEqual({ ok: false, reason: 'unmasked' })
+    expect([canvas.width, canvas.height]).toEqual([0, 0])
+  })
+
+  it('it is not counted as a thrown capture, and the next one that is masked works', async () => {
+    mount(PRIVATE)
+    plan = (context) => walk(context, { hook: false })
+    await takePageShot()
+    expect(shotErrors()).toBe(0)
+    plan = (context) => walk(context)
+    const out = await takePageShot()
+    expect(out.ok).toBe(true)
+    expect(seen.copy.textContent).not.toMatch(/m@local\.dev|4,820/)
+  })
+
+  it('nothing is written with console.error', async () => {
+    mount(PRIVATE)
+    plan = (context) => walk(context, { hook: false })
+    await takePageShot()
+    expect(console.error).not.toHaveBeenCalled()
   })
 })
 

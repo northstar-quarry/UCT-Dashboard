@@ -66,13 +66,18 @@ export function noteShot({ ms, ok } = {}) {
   } catch { /* a store that cannot be written changes nothing */ }
 }
 
+// ⛔ THE ENGINE DECIDES, never the name of a device or of an app. A picture of the page is taken by itself only in
+// a Chromium engine, and that is asked of the engine alone: its brands, or "Chrome/" in what it calls itself.
+// Every browser on a phone or a tablet from Apple runs on WebKit: it reports no brands and says "CriOS", "FxiOS" or
+// "Version/… Safari" where a Chromium says "Chrome/", also when a tablet asks for the desktop site and calls itself
+// a Mac. So "not Chromium" already answers the button for them, as it does for Safari on a Mac and for Firefox
+// anywhere, and the desktop app and the Android app get exactly what any other Chromium gets. No platform is named
+// here, so no app can drift from another by this rule (tests/test_platform_branch_parity.py).
 const isChromium = (nav) => {
   const brands = nav?.userAgentData?.brands
   if (Array.isArray(brands) && brands.some((b) => /chromium/i.test(String(b?.brand || '')))) return true
   return /Chrome\//.test(String(nav?.userAgent || ''))
 }
-const isApplePhoneOrPad = (nav) =>
-  /iPhone|iPad|iPod/.test(String(nav?.userAgent || '')) || (nav?.platform === 'MacIntel' && Number(nav?.maxTouchPoints) > 1)
 /** A value the browser does not report counts as fine. */
 const atMost = (value, limit) => { const n = Number(value); return Number.isFinite(n) && n > 0 && n <= limit }
 
@@ -83,8 +88,7 @@ const atMost = (value, limit) => { const n = Number(value); return Number.isFini
  *   pathname  the page's path
  *   width     the window's width
  *   coarse    the main pointer is a finger
- *   nav       the browser's navigator (userAgent, userAgentData, platform, maxTouchPoints, connection,
- *             hardwareConcurrency, deviceMemory)
+ *   nav       the browser's navigator (userAgent, userAgentData, connection, hardwareConcurrency, deviceMemory)
  *   mem       readShotMemory()
  *   now       Date.now()
  *   server    what GET /api/auth/reports/options answered for "picture": 'auto' | 'button' | 'off'. Until it has
@@ -102,7 +106,7 @@ export function shotMode({ kind, crash, pathname, width, coarse = false, nav = n
   }
   const w = Number(width) || 0
   if (w <= 640) return 'button'
-  if (!isChromium(nav) || isApplePhoneOrPad(nav)) return 'button'
+  if (!isChromium(nav)) return 'button'               // by engine alone: see isChromium
   if (nav?.connection?.saveData === true) return 'button'
   const small = w <= 1024 || coarse === true
   if (small && (atMost(nav?.hardwareConcurrency, 4) || atMost(nav?.deviceMemory, 4))) return 'button'

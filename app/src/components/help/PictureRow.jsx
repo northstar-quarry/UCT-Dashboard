@@ -7,7 +7,17 @@
 //            picture"; Escape or focus leaving the row swaps back.
 //   taking   an empty frame and "Taking a picture of this page…" (with Cancel when the member asked for it)
 //   ready    the thumbnail with the member's marks over it, View and Remove, and "Hide my amounts"
+//   waiting  nothing at all, at the row's own height: the server has not yet said whether this build may take
+//            pictures (ruling R3-3), so the row claims nothing. 3 s at most; then the button.
+//   off      the server said no after the row was drawn: its room stays, empty, so nothing in the panel jumps
 //
+// ⛔ WHAT A REMOUNT MUST NOT LOSE IS NOT KEPT HERE. The panel is a card on a wide window and a sheet at 1024 px or
+// narrower, and this row is mounted again when the window crosses that line. The picture, its boxes, "Hide my
+// amounts", Remove, and whether the member has used the row all live in the keeper the panel hands down
+// (pictureKeeper.js). Once the member has marked, chosen, removed or switched anything, or pressed Send, no picture
+// is ever taken by itself again for that open panel. The automatic picture gets one go per open panel.
+// ⛔ THE CAPTURE'S CODE IS NOT ASKED FOR BEFORE A PICTURE WILL BE TAKEN: not while the server's say is out, and not
+// when it says no. It is fetched when the automatic picture starts, or on the member's own move to the button.
 // ⛔ PRIVACY. The picture is the member's until they press Send: it is shown here first, it lives in memory only,
 // and it is dropped when the panel closes (it shows the page as it was). "Hide my amounts" is ON every time a panel
 // opens and is never remembered. Send hands over the FLATTENED picture and nothing else (forSend): a "Hide" box is
@@ -21,10 +31,12 @@ import { DoorBody, DoorBoundary, lazyDoor } from '../lazyDoor'
 import Switch from '../ui/Switch'
 import UIcon from '../ui/UIcon'
 import { emptyBoxes } from './pictureBoxes'
+import { createPictureKeeper } from './pictureKeeper'
 import {
-  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_THIS_PAGE, CHOSEN_BAD, HIDE_AMOUNTS, HIDE_AMOUNTS_LOCKED, PICTURE_ADDED,
-  PICTURE_CANCEL, PICTURE_CHOSEN_LABEL, PICTURE_LABEL, PICTURE_REMOVE, PICTURE_REMOVE_NAME, PICTURE_RETAKEN,
-  PICTURE_SLOW, PICTURE_TAKING, PICTURE_UNAVAILABLE, PICTURE_VIEW, PICTURE_VIEW_NAME,
+  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_THIS_PAGE, CHOSEN_BAD, CHOSEN_UNOPENED, HIDE_AMOUNTS, HIDE_AMOUNTS_LOCKED,
+  PICTURE_ADDED, PICTURE_CANCEL, PICTURE_CHOSEN_LABEL, PICTURE_LABEL, PICTURE_NOT_TAKEN, PICTURE_REMOVE,
+  PICTURE_REMOVE_NAME, PICTURE_RETAKEN, PICTURE_SLOW, PICTURE_TAKING, PICTURE_UNAVAILABLE, PICTURE_VIEW,
+  PICTURE_VIEW_NAME,
 } from './reportCopy'
 import { noteShot } from './shot/shotPolicy'
 import useHeldPlace from './useHeldPlace'
@@ -93,14 +105,17 @@ function watchPrivacy(fn) {
 const usePrivacyOn = () => useSyncExternalStore(watchPrivacy, privacyIsOn, () => false)
 
 /**
- *   mode      'auto': a picture is taken as the panel opens; 'button': "Add a picture" (shot/shotPolicy.js shotMode)
- *   pending   this device would take one, and the server has not yet said whether it may (ruling R3-3): the row
- *             shows the empty frame meanwhile, so nothing flickers when the answer is yes
+ *   mode      'auto': a picture is taken as the panel opens; 'button': "Add a picture" (shot/shotPolicy.js shotMode);
+ *             'off': the server said no after this row was drawn: it keeps its room and shows nothing
+ *   pending   the server has not yet said whether this build may take pictures (ruling R3-3): the row shows nothing
+ *             and claims nothing meanwhile, at its own height, for 3 s at most
  *   tall      the row is 64 px from the first paint (this device is on the automatic path)
  *   className the panel's own class for where the row sits
  *   removed   the member took the automatic picture off earlier in this page session: none is taken by itself
  *   locked    the report is being sent or waits to be sent: the row shows what goes and takes no press
  *   seed      a picture that came back with a report from the offline queue: { blob, width, height, source, hidden }
+ *   keeper    the panel's picture keeper (pictureKeeper.js): the row shows what it holds. Without one the row makes
+ *             its own, and a remount of the row then starts from nothing
  *   typedAt   () => when the member last typed in the panel's text box (performance.now()); 0 for never
  *   onChange  ({ shot, hidden, attached }) whenever what Send would send changes (the fold's Picture row reads it)
  *   onRemoved the member removed a picture: remembered with the draft (reportDraft.js setPictureRemoved)
@@ -108,21 +123,23 @@ const usePrivacyOn = () => useSyncExternalStore(watchPrivacy, privacyIsOn, () =>
  * going: `shot` is the one word the report carries, `picture` is null or { flat, hidden, source, width, height }.
  */
 const PictureRow = forwardRef(function PictureRow(
-  { mode = 'button', pending = false, tall = false, removed = false, locked = false, seed = null, className, typedAt, onChange, onRemoved }, ref,
+  { mode = 'button', pending = false, tall = false, removed = false, locked = false, seed = null, keeper: given = null, className, typedAt, onChange, onRemoved }, ref,
 ) {
+  const [own] = useState(() => (given ? null : createPictureKeeper({ removed, tall })))
+  const keeper = given || own
+  // { pic, boxes, why, grown, line, pageOff, autoOver }: what a remount of this row must not lose.
+  //   pic      { blob, width, height, source, hidden, auto }. `hidden`: the member's amounts are hidden in it. A picture
+  //            of the page is taken hidden every time a panel opens (the switch is never remembered). `auto`: nobody
+  //            asked for it.
+  //   why      the report's word while there is no picture
+  //   pageOff  this browser cannot make a picture of the page
+  //   autoOver the automatic picture, or the wait for the server's say, has had its chance
+  const kept = useSyncExternalStore(keeper.subscribe, keeper.get, keeper.get)
+  const { pic, boxes, why, grown, line, pageOff, autoOver, drops } = kept
   const [phase, setPhase] = useState('idle')            // 'idle' | 'menu' | 'taking'
-  const [autoOver, setAutoOver] = useState(false)       // the automatic picture has had its chance
   const [byButton, setByButton] = useState(false)       // the capture in flight was asked for: Cancel shows
-  // { blob, width, height, source, hidden, auto }. `hidden`: the member's amounts are hidden in it. A picture of the
-  // page is taken hidden every time a panel opens (the switch is never remembered). `auto`: nobody asked for it.
-  const [pic, setPic] = useState(null)
   const [url, setUrl] = useState('')
-  const [boxes, setBoxes] = useState(emptyBoxes)
-  const [grown, setGrown] = useState(tall)
-  const [line, setLine] = useState('')                  // the quiet line under the row
   const [added, setAdded] = useState('')                // said to screen readers only
-  const [why, setWhy] = useState(removed ? 'removed' : 'none')   // the report's word while there is no picture
-  const [pageOff, setPageOff] = useState(false)         // this browser cannot make a picture of the page
   const [viewing, setViewing] = useState(false)
   const privacyOn = usePrivacyOn()
   const hold = useHeldPlace()
@@ -134,14 +151,8 @@ const PictureRow = forwardRef(function PictureRow(
   const viewRef = useRef(null)
   const switchRef = useRef(null)
   const fileRef = useRef(null)
-  const run = useRef(null)            // the AbortController of the capture (or the file) in flight
-  const paintedAt = useRef(null)     // when the row first painted (performance.now())
-  const autoTried = useRef(false)
-  const touched = useRef(false)       // the member has used the row: nothing starts by itself any more
   const inRow = useRef(false)         // focus is in the row (or was, when its control left the page)
   const focusOn = useRef('')          // which control takes focus after the member's own press
-  const saidOff = useRef(false)
-  const flat = useRef(null)           // { pic, list, promise }: the flattened picture for the boxes as they are
   const alive = useRef(true)
   const typedRef = useRef(typedAt)
   useLayoutEffect(() => { typedRef.current = typedAt }, [typedAt])
@@ -150,15 +161,23 @@ const PictureRow = forwardRef(function PictureRow(
     alive.current = true
     return () => {
       alive.current = false
-      // the panel closed: a capture is stopped and its picture never arrives; nothing is remembered
-      run.current?.abort()
-      run.current = null
-      autoTried.current = false
+      // The row is leaving the page: the panel closed, or the window crossed 1024 px and the row is mounted again in
+      // the panel's other frame. A capture of the PAGE is stopped (the page it was copying has a different panel on
+      // it now) and its picture never arrives. An automatic one nobody has touched is tried once more by the row
+      // that takes this one's place; one the member asked for says it was not taken. A chosen file is not the
+      // page's: it lands in the keeper when it is ready.
+      keeper.rowGone(PICTURE_NOT_TAKEN, now() - (keeper.paintedAt ?? now()) < CODE_WAIT_MS)
     }
-  }, [])
+  }, [keeper])
+  // a row mounted by itself looks after its own keeper (the panel looks after the one it hands down)
+  useEffect(() => {
+    if (!own) return undefined
+    own.attach()
+    return () => own.release()
+  }, [own])
 
   // The picture's address for the thumbnail and the preview: made here and taken back here, so it never outlives
-  // the picture (or the panel).
+  // the picture (or the row).
   useEffect(() => {
     if (!pic || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') { setUrl(''); return undefined }
     const made = URL.createObjectURL(pic.blob)
@@ -166,65 +185,63 @@ const PictureRow = forwardRef(function PictureRow(
     return () => { try { URL.revokeObjectURL(made) } catch { /* gone */ } }
   }, [pic])
 
+  const off = mode === 'off'
   // the fold's Picture row says what Send would send
-  const shot = pic ? (pic.source === 'chosen' ? 'chosen' : 'page') : why
+  const shot = off ? 'none' : pic ? (pic.source === 'chosen' ? 'chosen' : 'page') : why
   const hiddenNow = pic ? pic.source === 'page' && pic.hidden : true
+  const attached = !!pic && !off
   const tell = useRef(onChange)
   useLayoutEffect(() => { tell.current = onChange }, [onChange])
-  useEffect(() => { tell.current?.({ shot, hidden: hiddenNow, attached: !!pic }) }, [shot, hiddenNow, pic])
+  useEffect(() => { tell.current?.({ shot, hidden: hiddenNow, attached }) }, [shot, hiddenNow, attached])
 
   /** The flattened picture for the picture and boxes as they are now (made once per change). */
   const flatten = useCallback((picture, list) => {
-    const cur = flat.current
+    const cur = keeper.flat
     if (cur && cur.pic === picture && cur.list === list) return cur.promise
     const promise = loadShotCode().then((m) => m.flattenPicture(picture.blob, list)).then((b) => b || null, () => null)
-    flat.current = { pic: picture, list, promise }
+    keeper.flat = { pic: picture, list, promise }
     return promise
-  }, [])
+  }, [keeper])
 
-  const stop = useCallback(() => {
-    run.current?.abort()
-    run.current = null
-  }, [])
-
-  /** A capture did not give a picture. Only the clock's stops are remembered; an automatic one says nothing. */
+  /** A capture did not give a picture. Only the clock's stops are remembered; an automatic one says nothing.
+   *  Each reason gets its own true sentence: "took too long" is said only when the clock stopped it. */
   const failed = useCallback((manual, reason, mod) => {
     setPhase('idle')
     setByButton(false)
     if (reason === 'slow' || reason === 'timeout') {
       noteShot({ ms: reason === 'slow' ? STOPPED_MS.slow : manual ? STOPPED_MS.manual : STOPPED_MS.auto, ok: false })
-      setWhy('slow')
-      if (manual) setLine(PICTURE_SLOW)
+      keeper.set(manual ? { why: 'slow', line: PICTURE_SLOW } : { why: 'slow' })
       return
     }
-    if (reason === 'unsupported' || (reason === 'error' && (mod?.shotErrors?.() ?? 0) >= 2)) {
-      setPageOff(true)
-      setWhy('unavailable')
-      if (manual) { saidOff.current = true; setLine(PICTURE_UNAVAILABLE) }
+    // 'unmasked': the copy could not be masked (shot/pageShot.js fails closed): no picture of the page here
+    if (reason === 'unsupported' || reason === 'unmasked' || (reason === 'error' && (mod?.shotErrors?.() ?? 0) >= 2)) {
+      if (manual) keeper.saidOff = true
+      keeper.set(manual ? { pageOff: true, why: 'unavailable', line: PICTURE_UNAVAILABLE } : { pageOff: true, why: 'unavailable' })
       return
     }
-    if (manual) setLine(PICTURE_SLOW)       // its code did not arrive, or it threw once: one more try is allowed
-  }, [])
+    // its code did not arrive, or it threw once: one more try is allowed, and nothing here was about time
+    if (manual) keeper.set({ line: PICTURE_NOT_TAKEN })
+  }, [keeper])
 
   /** Takes a picture of the page. `manual`: the member asked for it (no 2 s rule, Cancel, it says why it failed). */
   const capture = useCallback(async ({ manual, hideAmounts, retaken = false, auto = !manual }) => {
-    run.current?.abort()
+    keeper.stop()
     const ctrl = new AbortController()
-    run.current = ctrl
-    const mine = () => run.current === ctrl && !ctrl.signal.aborted && alive.current
+    const flight = { ctrl, kind: 'page', auto: !manual }
+    keeper.run = flight
+    const mine = () => keeper.run === flight && !ctrl.signal.aborted
     setPhase('taking')
     setByButton(manual)
-    setLine('')
     setAdded('')
-    if (manual) setGrown(true)
+    keeper.set(manual ? { line: '', grown: true } : { line: '' })
     let mod = null
     try {
       const code = loadShotCode().then((m) => Promise.resolve(m.preloadPageShot?.()).then(() => m))
-      mod = manual ? await code : await before(code, paintedAt.current + CODE_WAIT_MS)
+      mod = manual ? await code : await before(code, keeper.paintedAt + CODE_WAIT_MS)
     } catch { mod = null }
     if (!mine()) return
-    if (!manual) setAutoOver(true)
-    if (!mod) { run.current = null; failed(manual, 'load', null); return }
+    if (!manual) keeper.set({ autoOver: true })
+    if (!mod) { keeper.run = null; failed(manual, 'load', null); return }
     if (!manual) {
       await twoFrames()                // the panel has painted, with focus in its text box
       if (!mine()) return
@@ -233,53 +250,82 @@ const PictureRow = forwardRef(function PictureRow(
       hideAmounts, manual, signal: ctrl.signal, typedAt: () => typedRef.current?.() || 0, skipRight: dockedWidth(rowRef.current),
     })
     if (!mine()) return
-    run.current = null
+    keeper.run = null
     if (!result?.ok) { failed(manual, result?.reason || 'error', mod); return }
     noteShot({ ms: result.ms, ok: true })
-    setPic({ blob: result.blob, width: result.width, height: result.height, source: 'page', hidden: result.hideAmounts !== false, auto })
-    setBoxes(emptyBoxes())
+    keeper.flat = null
+    keeper.set({
+      pic: { blob: result.blob, width: result.width, height: result.height, source: 'page', hidden: result.hideAmounts !== false, auto },
+      boxes: emptyBoxes(), grown: true, line: retaken ? PICTURE_RETAKEN : '',
+    })
     setPhase('idle')
     setByButton(false)
-    setGrown(true)
-    if (retaken) setLine(PICTURE_RETAKEN)
-    else setAdded(PICTURE_ADDED)
-  }, [failed])
+    if (!retaken) setAdded(PICTURE_ADDED)
+  }, [failed, keeper])
 
-  // The automatic picture: once, as soon as the mode is 'auto' (the server's say can arrive after the first paint).
+  // The automatic picture: once per open panel, as soon as the mode is 'auto' (the server's say can arrive after
+  // the first paint). Never once the member has used the row, and never over a picture that is already there.
   useEffect(() => {
-    if (paintedAt.current == null) paintedAt.current = now()
-    if (mode !== 'auto' || removed || locked || seed || autoTried.current || touched.current) return
-    if (now() - paintedAt.current >= CODE_WAIT_MS) return
-    autoTried.current = true
+    if (keeper.paintedAt == null) keeper.paintedAt = now()
+    if (mode !== 'auto' || removed || locked || seed || keeper.autoTried || keeper.touched || keeper.get().pic) return
+    if (now() - keeper.paintedAt >= CODE_WAIT_MS) return
+    keeper.autoTried = true
     capture({ manual: false, hideAmounts: true })
-  }, [mode, removed, locked, seed, capture])
+  }, [mode, removed, locked, seed, capture, keeper])
   // Its code, or the server's say, is not here 3 s after the first paint: the row offers the button. Nothing is
   // remembered (the device was not slow: the network was).
   useEffect(() => {
-    const timer = setTimeout(() => setAutoOver(true), CODE_WAIT_MS)
+    if (keeper.get().autoOver) return undefined
+    const left = Math.max(0, (keeper.paintedAt ?? now()) + CODE_WAIT_MS - now())
+    const timer = setTimeout(() => keeper.set({ autoOver: true }), left)
     return () => clearTimeout(timer)
-  }, [])
+  }, [keeper])
 
-  // Warm-up: on the automatic path the capture's code is fetched as the row mounts.
-  useEffect(() => {
-    if (tall && !removed) loadShotCode().then((m) => m.preloadPageShot?.(), () => {})
-  }, [tall, removed])
-  const warm = () => { loadShotCode().then((m) => m.preloadPageShot?.(), () => {}) }
+  // The capture's code is fetched ahead only on the member's own move to the button, and only once the server has
+  // said pictures are on (after 3 s with no answer the button shows, and its code still waits for the press). The
+  // automatic picture fetches it as it starts.
+  const warm = () => {
+    if (pending || off) return
+    loadShotCode().then((m) => m.preloadPageShot?.()).catch(() => {})
+  }
 
   // A picture that came back from the offline queue (the panel was closed while its report waited).
   useEffect(() => {
-    if (!seed || touched.current) return
-    touched.current = true
-    setPic({ blob: seed.blob, width: seed.width, height: seed.height, source: seed.source === 'chosen' ? 'chosen' : 'page', hidden: seed.hidden === true, auto: false })
-    setGrown(true)
-  }, [seed])
+    if (!seed || keeper.touched) return
+    keeper.touched = true
+    keeper.flat = null
+    keeper.set({
+      pic: { blob: seed.blob, width: seed.width, height: seed.height, source: seed.source === 'chosen' ? 'chosen' : 'page', hidden: seed.hidden === true, auto: false },
+      grown: true,
+    })
+  }, [seed, keeper])
+
+  // The server said no after the row was drawn: whatever it held or was doing is let go.
+  useEffect(() => {
+    if (!off) return
+    keeper.stop()
+    keeper.flat = null
+    keeper.set({ pic: null, boxes: emptyBoxes(), line: '' })
+    setPhase('idle')
+    setByButton(false)
+    setViewing(false)
+  }, [off, keeper])
+
+  // Another member took the page (pictureKeeper.js dropPictures): the keeper is empty, and the row lets go too.
+  useEffect(() => {
+    if (!drops) return
+    setPhase('idle')
+    setByButton(false)
+    setViewing(false)
+    setAdded('')
+  }, [drops])
 
   // Privacy mode switched on over a picture that shows amounts: it is taken again, hidden.
   useEffect(() => {
     if (!privacyOn || locked || !pic || pic.source !== 'page' || pic.hidden) return
     const marked = boxes.boxes.length > 0
-    setPic(null)
-    setBoxes(emptyBoxes())
+    keeper.flat = null
+    keeper.set({ pic: null, boxes: emptyBoxes() })
     capture({ manual: true, hideAmounts: true, retaken: marked, auto: pic.auto })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [privacyOn])
@@ -293,24 +339,33 @@ const PictureRow = forwardRef(function PictureRow(
     forSend() {
       // Send before the picture is ready: the capture is stopped, the report goes without one, nothing is said
       // and nothing is remembered. No picture starts by itself after a Send.
-      touched.current = true
-      if (run.current) {
-        stop()
+      keeper.touched = true
+      if (keeper.run) {
+        keeper.stop()
         setPhase('idle')
         setByButton(false)
       }
-      if (!pic) { setAutoOver(true); return { shot: why, picture: null } }
+      if (off) return { shot: 'none', picture: null }
+      if (!pic) { keeper.set({ autoOver: true }); return { shot: why, picture: null } }
       return {
         shot,
         picture: { flat: flatten(pic, boxes.boxes), hidden: hiddenNow, source: pic.source, width: pic.width, height: pic.height },
       }
     },
-  }), [pic, boxes, why, shot, hiddenNow, flatten, stop])
+  }), [pic, boxes, why, shot, hiddenNow, off, flatten, keeper])
 
   // ── the member's presses ──────────────────────────────────────────────────────────────────────────────────────
-  // The automatic picture is on its way from the first paint: its frame shows before its code has even arrived.
-  const autoComing = (mode === 'auto' || pending) && !autoOver && !removed && !locked && !seed
-  const state = pic ? 'ready' : phase === 'taking' || autoComing ? 'taking' : phase === 'menu' ? 'menu' : 'button'
+  // The server's say is still out: the row claims nothing (no frame, no words, no button) and keeps its height.
+  const quiet = pending && !autoOver && !pic && phase === 'idle' && !locked && !seed
+  // The automatic picture is on its way from the moment the mode is 'auto': its frame shows before its code arrives.
+  const autoComing = mode === 'auto' && !autoOver && !removed && !locked && !seed && !keeper.touched
+  let state = 'button'
+  if (off) state = 'off'
+  else if (pic) state = 'ready'
+  else if (phase === 'taking') state = 'taking'
+  else if (quiet) state = 'waiting'
+  else if (autoComing) state = 'taking'
+  else if (phase === 'menu') state = 'menu'
 
   // The control the member was on has left the page with the state it belonged to: focus goes to this state's own.
   useLayoutEffect(() => {
@@ -343,31 +398,30 @@ const PictureRow = forwardRef(function PictureRow(
 
   const openAdd = (e) => {
     if (locked) return
-    touched.current = true
+    keeper.touched = true
     inRow.current = true
     setAdded('')
     if (pageOff) {
       // no picture of the page in this browser: straight to the device's own picker, and say why once
-      if (!saidOff.current) { saidOff.current = true; setLine(PICTURE_UNAVAILABLE) }
+      if (!keeper.saidOff) { keeper.saidOff = true; keeper.set({ line: PICTURE_UNAVAILABLE }) }
       chooseFile()
       return
     }
     hold(e.currentTarget)
-    setLine('')
-    setGrown(true)
+    keeper.set({ line: '', grown: true })
     setPhase('menu')
   }
 
   const takeThisPage = () => {
     if (locked) return
-    touched.current = true
+    keeper.touched = true
     inRow.current = true
     capture({ manual: true, hideAmounts: true })
   }
 
   const cancel = () => {
     inRow.current = true
-    stop()
+    keeper.stop()
     setPhase('idle')
     setByButton(false)
   }
@@ -376,41 +430,46 @@ const PictureRow = forwardRef(function PictureRow(
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file || locked) return
-    touched.current = true
-    run.current?.abort()
+    keeper.touched = true
+    keeper.stop()
     const ctrl = new AbortController()
-    run.current = ctrl
+    const flight = { ctrl, kind: 'file', auto: false }
+    keeper.run = flight
     let out = null
-    let loaded = true
+    // a PNG, JPEG or WebP that still gives no picture could not be opened; anything else is not a picture we take
+    const rightKind = CHOSEN_ACCEPT.split(',').includes(String(file.type || '').toLowerCase())
+    let opened = true
     try {
       const mod = await loadShotCode()
       out = await mod.normalizeChosen(file)       // redrawn through a canvas: the file is never sent as it came
-    } catch { loaded = false }
-    if (run.current !== ctrl || ctrl.signal.aborted || !alive.current) return
-    run.current = null
+    } catch { opened = false }
+    // (the row may have been mounted again meanwhile: the file belongs to the panel, and lands in its keeper)
+    if (keeper.run !== flight || ctrl.signal.aborted) return
+    keeper.run = null
     setPhase('idle')
     setByButton(false)
-    if (!out) { setLine(loaded ? CHOSEN_BAD : PICTURE_SLOW); return }
-    setPic({ blob: out.blob, width: out.width, height: out.height, source: 'chosen', hidden: false, auto: false })
-    setBoxes(emptyBoxes())
-    setGrown(true)
-    setLine('')
     setAdded('')
+    // not a picture this build can use, or one that could not be read: each says so in its own words
+    if (!out) { keeper.set({ line: opened && !rightKind ? CHOSEN_BAD : CHOSEN_UNOPENED }); return }
+    keeper.flat = null
+    keeper.set({
+      pic: { blob: out.blob, width: out.width, height: out.height, source: 'chosen', hidden: false, auto: false },
+      boxes: emptyBoxes(), grown: true, line: '',
+    })
   }
 
   const remove = () => {
     if (locked) return
     inRow.current = true
-    touched.current = true
-    stop()
-    setPic(null)
-    setBoxes(emptyBoxes())
+    keeper.touched = true
+    const wasAuto = pic?.auto
+    keeper.stop()
+    keeper.flat = null
+    keeper.set({ pic: null, boxes: emptyBoxes(), line: '', why: 'removed' })
     setPhase('idle')
-    setLine('')
     setAdded('')
-    setWhy('removed')
     // only the picture nobody asked for is remembered as taken off: the next panel does not take another by itself
-    if (pic?.auto) onRemoved?.(true)
+    if (wasAuto) onRemoved?.(true)
   }
 
   const toggleHide = () => {
@@ -419,14 +478,22 @@ const PictureRow = forwardRef(function PictureRow(
     const marked = boxes.boxes.length > 0
     inRow.current = true
     focusOn.current = 'switch'
-    setPic(null)
-    setBoxes(emptyBoxes())
-    setWhy('removed')              // what a report would carry if this retake is cancelled
+    keeper.touched = true
+    keeper.flat = null
+    // (why: what a report would carry if this retake is cancelled)
+    keeper.set({ pic: null, boxes: emptyBoxes(), why: 'removed' })
     capture({ manual: true, hideAmounts: next, retaken: marked, auto: pic.auto })
   }
 
+  /** The member's marks, from the preview: kept with the picture, above this row. */
+  const setBoxes = useCallback((next) => {
+    keeper.touched = true
+    keeper.set({ boxes: next })
+  }, [keeper])
+
   const openPreview = () => {
     if (locked || !pic) return
+    keeper.touched = true          // the member has looked at this picture: no other takes its place by itself
     previewDoor.preload().then(() => { if (alive.current) setViewing(true) }, () => {})
   }
   const closePreview = () => setViewing(false)
@@ -502,7 +569,7 @@ const PictureRow = forwardRef(function PictureRow(
         <span className={css.menuHint}>{ADD_HINT}</span>
       </div>
     )
-  } else {
+  } else if (state === 'button') {
     content = (
       <button ref={addRef} type="button" className={css.add} aria-disabled={locked ? 'true' : undefined}
         onClick={openAdd} onPointerEnter={warm} onFocus={warm}>
@@ -511,17 +578,21 @@ const PictureRow = forwardRef(function PictureRow(
       </button>
     )
   }
+  // 'waiting' and 'off' draw nothing: the row is there for its height alone
 
+  const empty = state === 'waiting' || state === 'off'
   return (
     <div className={[css.wrap, className].filter(Boolean).join(' ')} data-picture-row="" data-state={state}>
       <div ref={rowRef} className={css.row} data-grown={grown ? '' : undefined} data-state={state}
-        onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown}>
+        aria-hidden={empty ? 'true' : undefined} onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown}>
         {content}
-        <input ref={fileRef} type="file" hidden accept={CHOSEN_ACCEPT} onChange={onFile} data-picture-file="" />
+        {empty ? null : (
+          <input ref={fileRef} type="file" hidden accept={CHOSEN_ACCEPT} onChange={onFile} data-picture-file="" />
+        )}
       </div>
-      <p role="status" className={css.line}>{line}</p>
-      <p role="status" className={css.srOnly}>{added}</p>
-      {viewing && pic && url ? (
+      <p role="status" className={css.line}>{off ? '' : line}</p>
+      <p role="status" className={css.srOnly}>{off ? '' : added}</p>
+      {viewing && pic && url && !off ? (
         <DoorBoundary door={previewDoor} fallback={() => null}>
           <Suspense fallback={null}>
             <DoorBody door={previewDoor} url={url} width={pic.width} height={pic.height} state={boxes} onChange={setBoxes}

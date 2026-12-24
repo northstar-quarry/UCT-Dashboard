@@ -5,6 +5,8 @@ import {
   SIGNED_OUT_EVENT, clearDraft, getDraft, newToken, resetDrafts, seenReceipt, sendInFlight, setDraft, startSend,
   tokenFor, unseenReceipt,
 } from './reportDraft'
+import { createPictureKeeper, openKeepers } from './pictureKeeper'
+import { addBox, emptyBoxes } from './pictureBoxes'
 
 beforeEach(() => { resetDrafts() })
 afterEach(() => { resetDrafts() })
@@ -214,6 +216,43 @@ describe('⛔ startSend: a send outlives the panel that started it', () => {
     await expect(flight).resolves.toEqual({})
     expect(unseenReceipt()).toBeNull()                                   // the last member's receipt is not shown
     expect(getDraft('problem').text).toBe('the next member writes this')  // and their own draft is not cleared by it
+  })
+})
+
+describe('⛔ the picture an open panel holds goes with the drafts', () => {
+  const PIC = { blob: new Blob(['picture'], { type: 'image/webp' }), width: 1440, height: 900, source: 'page', hidden: true, auto: true }
+  /** An open panel's keeper holding a marked picture, with a capture on its way. */
+  function openPanel() {
+    const keeper = createPictureKeeper()
+    keeper.attach()
+    keeper.set({ pic: PIC, why: 'attached', boxes: addBox(emptyBoxes(), 'hide', { x: 0.1, y: 0.1, w: 0.3, h: 0.2 }) })
+    expect(keeper.get().boxes.boxes).toHaveLength(1)
+    keeper.run = { ctrl: new AbortController(), kind: 'page', auto: true }
+    return keeper
+  }
+
+  it('another member on the page (resetDrafts): the picture, its boxes and the capture on its way are dropped from memory', () => {
+    const keeper = openPanel()
+    const flight = keeper.run
+    try {
+      resetDrafts()
+      expect(keeper.get().pic).toBeNull()
+      expect(keeper.get().boxes).toEqual(emptyBoxes())
+      expect(keeper.get().drops).toBe(1)
+      expect(flight.ctrl.signal.aborted).toBe(true)
+      expect(keeper.run).toBeNull()
+      expect(keeper.touched).toBe(true)          // and nothing is taken by itself for whoever is here now
+    } finally { keeper.release() }
+    expect(openKeepers()).toBe(0)
+  })
+
+  it('a sign-out does the same', () => {
+    const keeper = openPanel()
+    try {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+      expect(keeper.get().pic).toBeNull()
+      expect(keeper.get().drops).toBe(1)
+    } finally { keeper.release() }
   })
 })
 

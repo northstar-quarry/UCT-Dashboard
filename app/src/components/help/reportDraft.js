@@ -9,7 +9,9 @@
 //    for words that are byte for byte those, and any other words get a token of their own (tokenFor).
 // ⛔ EVERYTHING HERE BELONGS TO ONE MEMBER. Another member on the page, or a sign-out, drops all of it (resetDrafts):
 //    the host calls it when the member changes (HelpHost.jsx) and the sign-out says so on the window (below).
-//    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox).
+//    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox), and so
+//    does the picture an open panel holds, with its boxes (pictureKeeper.js dropPictures).
+import { dropPictures } from './pictureKeeper'
 import { clearOutbox } from './reportOutbox'
 
 const drafts = new Map()    // kind -> { text, sent: Map(words -> their token), line: why the last send of it failed,
@@ -155,13 +157,14 @@ export function keepReceipt(receipt) {
 }
 
 /** Another member is on the page, or nobody is: every draft, every receipt and every send still out is dropped,
- *  and with them a report waiting to be sent and a picture still uploading. */
+ *  and with them a report waiting to be sent, a picture still uploading, and the picture an open panel holds. */
 export function resetDrafts() {
   drafts.clear()
   flights.clear()
   unseen = []
   epoch += 1
   clearOutbox()
+  dropPictures()
 }
 
 if (typeof window !== 'undefined') window.addEventListener(SIGNED_OUT_EVENT, resetDrafts)

@@ -120,9 +120,16 @@ export const PICTURE_CANCEL = 'Cancel'
 /** Quiet lines in the row: said politely (role="status"), never as an alert. The first is for screen readers only. */
 export const PICTURE_ADDED = 'A picture of this page was added. You can view it or remove it.'
 export const PICTURE_RETAKEN = 'Picture taken again. Your marks were cleared.'
+/** Only when the clock stopped it (the 2 s copy rule, or the 4 s and 8 s stops). */
 export const PICTURE_SLOW = 'The picture took too long. Try again or choose one.'
+/** Its code did not arrive, the capture threw, or it was interrupted: nothing to do with time. */
+export const PICTURE_NOT_TAKEN = 'The picture couldn’t be taken. Try again or choose one.'
 export const PICTURE_UNAVAILABLE = 'A picture of this page isn’t available in this browser. You can choose one instead.'
 export const CHOSEN_BAD = 'That file isn’t a picture we can use. Choose a PNG, JPEG or WebP.'
+/** The file was a picture, and it could not be read or redrawn here (or the code that redraws it did not arrive). */
+export const CHOSEN_UNOPENED = 'That file couldn’t be opened. Try another.'
+/** Written INTO the picture, over a chart whose position tool is open, when amounts are hidden (shot/shotMask.js). */
+export const CHART_HIDDEN = 'Chart hidden: your position tool is open'
 
 // The preview, where the member marks the picture.
 export const PREVIEW_TITLE = 'Your picture'

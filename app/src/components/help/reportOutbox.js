@@ -11,6 +11,9 @@
 //    flattenPicture): a "Hide" box is black pixels in the file. The picture before the boxes never reaches this file.
 // ⛔ ONE TOKEN PER EXACT TEXT, the same on every try (reportDraft.js tokenFor): the server answers a repeat with the
 //    first report, so a report that waited, or whose answer was lost, never arrives twice.
+// ⛔ ONE MEMBER'S. When another member takes the page (clearOutbox) the `era` goes up. Every road out of here reads
+//    it back after each wait and BEFORE anything more leaves the page: a picture is never uploaded, and a report
+//    is never put in the queue, for a member who has gone (Release 3 fix, finding 6).
 import { TOO_MANY_LINE, refusalLine } from '../../lib/supportLimits'
 import { PICTURES_OFF, SEND_FAILED, receiptWords } from './reportCopy'
 
@@ -25,6 +28,9 @@ const part = (v) => encodeURIComponent(String(v))
  *  it. `source`: 'page' (a picture of the page) or 'chosen' (a file the member chose). */
 export const pictureUrl = (ticketId, messageId, { hidden = false, source = 'page' } = {}) =>
   `/api/auth/tickets/${part(ticketId)}/messages/${part(messageId)}/attachments?report=1&hidden=${hidden ? 1 : 0}&source=${source === 'chosen' ? 'chosen' : 'page'}`
+
+/** Goes up when everything is dropped (clearOutbox). What was started in an earlier era belongs to nobody here. */
+let era = 0
 
 const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 /** The browser says it has no connection. */
@@ -76,6 +82,7 @@ function changed(rec) {
 }
 
 async function runUpload(key, rec) {
+  const mine = era
   rec.state = 'sending'
   rec.extra = ''
   changed(rec)
@@ -84,6 +91,8 @@ async function runUpload(key, rec) {
   let off = false                                    // the server's switch is off: another try would be refused too
   try {
     const blob = await rec.picture.flat
+    // dropped while the picture was being flattened (another member, or the panel let it go): nothing is sent
+    if (mine !== era || uploads.get(key) !== rec || !rec.picture) return
     if (blob && rec.id && rec.messageId) {
       const body = new FormData()
       body.append('file', blob, blob.type === 'image/jpeg' ? 'picture.jpg' : 'picture.webp')
@@ -97,7 +106,7 @@ async function runUpload(key, rec) {
       else if (!ok && res) extra = res.status === 429 ? TOO_MANY_LINE : await refusalLine(res)
     }
   } catch { ok = false }
-  if (uploads.get(key) !== rec) return               // dropped meanwhile (another member, or the panel let it go)
+  if (mine !== era || uploads.get(key) !== rec) return   // dropped meanwhile (another member, or the panel let it go)
   rec.state = ok ? 'sent' : 'failed'
   rec.extra = extra
   // sent, or failed with no panel there to offer another try: the picture is dropped (it lives in memory only)
@@ -180,12 +189,24 @@ function disarm() {
   window.removeEventListener('beforeunload', askBeforeLeaving)
 }
 
-/** The words, then (once they have answered) the picture. Never throws. */
-export async function deliver({ kind, message, token, context, picture = null }) {
+/**
+ * The words, then (once they have answered) the picture. Never throws.
+ * `waitWith`: the settler made when the member pressed Send (reportDraft.js sendSettler). With it, a send that
+ * failed because the connection went is put in the queue on the same token and the answer is { queued: true }.
+ * ⛔ A change of member while the words were out ends it there: { gone: true }, and nothing more leaves the page:
+ * no picture is uploaded and nothing is queued. (The settler is made on the press for the same reason: one made
+ * after the wait would belong to whoever is on the page by then.)
+ */
+export async function deliver({ kind, message, token, context, picture = null }, { waitWith = null } = {}) {
+  const mine = era
   const result = await sendReport({ kind, message, token, context })
+  if (mine !== era) return { gone: true }
   if (result.receipt && picture) {
     result.receipt.upload = token
     startUpload(token, result.receipt, picture)
+  } else if (!result.receipt && result.again && waitWith && isOffline()) {
+    queueReport({ kind, message, token, context, picture }, waitWith)
+    return { queued: true }
   }
   return result
 }
@@ -197,7 +218,9 @@ async function attempt(entry) {
   tell(watchers)
   const result = await deliver(entry)
   entry.flying = false
-  if (queue.get(entry.kind) !== entry) return        // the queue was emptied while it flew: it belongs to nobody here
+  // the queue was emptied while it flew (another member: deliver has sent no picture), or a newer report of this
+  // kind took its place: it belongs to nobody here
+  if (result.gone || queue.get(entry.kind) !== entry) return
   if (result.receipt || !result.again || entry.tries >= MAX_TRIES) {
     const settled = result.receipt ? result : { line: result.line || SEND_FAILED }
     queue.delete(entry.kind)
@@ -248,6 +271,8 @@ export function onOutbox(fn) {
 /** Another member is on the page, or nobody is: nothing waits and no picture is on its way (reportDraft.js
  *  resetDrafts calls this). */
 export function clearOutbox() {
+  era += 1
+  for (const entry of queue.values()) entry.picture = null    // a panel may still hold the entry: not its picture
   queue.clear()
   disarm()
   for (const rec of uploads.values()) {

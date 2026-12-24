@@ -407,6 +407,87 @@ describe('⛔ offline: a report waits, in memory, and goes once', () => {
     expect(settle).not.toHaveBeenCalled()
     expect(unseenReceipt()).toBeNull()
     expect(calls.words).toHaveLength(2)
+    // ⛔ and the picture that waited with it never leaves: the words that answered after the change start no upload
+    expect(calls.uploads).toHaveLength(0)
+    expect(calls.order).toEqual(['words', 'words'])
+    expect(uploadState(TOKEN)).toBeNull()
+  })
+
+  it('⛔ a change of member lets go of the waiting report\'s picture itself, not only of its place in the queue', async () => {
+    goOffline()
+    queueReport(report({ picture: aPicture() }), vi.fn())
+    const waits = waitingReport('problem')                 // a panel that is open holds this very object
+    expect(waits.picture).toBeTruthy()
+    act(() => { resetDrafts() })
+    expect(waits.picture).toBeNull()
+  })
+
+  it('⛔ a change of member while the words are on their way (the direct path): no picture request, nothing queued, nothing settled', async () => {
+    let answer
+    const calls = server({ words: () => new Promise((resolve) => { answer = () => resolve(sentWords()) }) })
+    const settle = vi.fn()
+    const out = deliver(report({ picture: aPicture() }), { waitWith: settle })
+    await tick()
+    expect(calls.words).toHaveLength(1)
+    act(() => { resetDrafts() })
+    await act(async () => { answer(); await vi.advanceTimersByTimeAsync(0) })
+    expect(await out).toEqual({ gone: true })              // not a receipt: nobody here sent it
+    await tick(RETRY_MS * 2)
+    expect(calls.uploads).toHaveLength(0)
+    expect(calls.order).toEqual(['words'])
+    expect(uploadState(TOKEN)).toBeNull()
+    expect(waitingReport('problem')).toBeNull()
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('⛔ the connection goes AND the member changes while the words are out: the departed member\'s report is not put in the queue', async () => {
+    let fail
+    const calls = server({ words: () => new Promise((_resolve, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }) })
+    const settle = vi.fn()
+    const out = deliver(report({ picture: aPicture() }), { waitWith: settle })
+    await tick()
+    goOffline()
+    act(() => { resetDrafts() })
+    await act(async () => { fail(); await vi.advanceTimersByTimeAsync(0) })
+    expect(await out).toEqual({ gone: true })
+    expect(waitingReport('problem')).toBeNull()
+    await goOnline()
+    await tick(RETRY_MS * 2)
+    expect(calls.words).toHaveLength(1)                    // never sent again for whoever is here now
+    expect(calls.uploads).toHaveLength(0)
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('with the same member still here, that send waits in the queue with the settler made on the press', async () => {
+    const calls = server({ words: (n) => { if (n === 1) { online = false; return Promise.reject(new TypeError('Failed to fetch')) } return sentWords() } })
+    const settle = vi.fn()
+    expect(await deliver(report({ picture: aPicture() }), { waitWith: settle })).toEqual({ queued: true })
+    expect(waitingReport('problem')).toMatchObject({ token: TOKEN, settle })
+    await goOnline()
+    await tick()
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(settle.mock.calls[0][0].receipt).toMatchObject({ no: 1042, upload: TOKEN })
+    expect(calls.order).toEqual(['words', 'words', 'picture'])
+  })
+
+  it('without a settler deliver queues nothing (the queue\'s own tries pass none)', async () => {
+    server({ words: () => { online = false; return Promise.reject(new TypeError('Failed to fetch')) } })
+    expect(await deliver(report())).toEqual({ line: FAILED, again: true })
+    expect(waitingReport('problem')).toBeNull()
+  })
+
+  it('⛔ a change of member while the picture is being flattened: no attachment request leaves', async () => {
+    let flat
+    const calls = server()
+    const picture = aPicture({ flat: new Promise((resolve) => { flat = () => resolve(new Blob(['flat'], { type: 'image/webp' })) }) })
+    const out = await deliver(report({ picture }))
+    expect(out.receipt.upload).toBe(TOKEN)                 // the words went; the picture waits for its flattened bytes
+    act(() => { resetDrafts() })
+    await act(async () => { flat(); await vi.advanceTimersByTimeAsync(0) })
+    await tick(RETRY_MS)
+    expect(calls.uploads).toHaveLength(0)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(uploadState(TOKEN)).toBeNull()
   })
 
   it('clearOutbox stops a picture that is on its way', async () => {
@@ -680,6 +761,34 @@ describe('the panel while a report waits (B7)', () => {
     expect(calls.words[0].body.context.shot).toBe('chosen')
   })
 
+  it('⛔ another member arrives while that panel shows the picture that waits: the row lets go of it too, and nothing of it goes later', async () => {
+    const calls = server()
+    open()
+    await tick()
+    fireEvent.change(document.querySelector('[data-picture-file]'), { target: { files: [new File(['raw'], 'mine.png', { type: 'image/png' })] } })
+    await tick()
+    goOffline()
+    type('See my screenshot')
+    fireEvent.click(sendBtn())
+    await tick()
+    cleanup()
+    await tick()
+    open()
+    await tick()
+    const row = () => document.querySelector('[data-picture-row]')
+    expect(row().getAttribute('data-state')).toBe('ready')          // the picture that waits, shown from the queue
+    expect(row().querySelector('img')).not.toBeNull()
+    act(() => { resetDrafts() })
+    await tick()
+    expect(row().getAttribute('data-state')).not.toBe('ready')
+    expect(row().querySelector('img')).toBeNull()
+    expect(within(row()).queryByText('Your picture')).toBeNull()
+    await goOnline()
+    await tick(RETRY_MS)
+    expect(calls.words).toHaveLength(0)
+    expect(calls.uploads).toHaveLength(0)
+  })
+
   it('an answer for a member who has gone is dropped: no receipt is kept for whoever is on the page now', () => {
     const settle = sendSettler('problem')
     resetDrafts()                                     // another member, or nobody
@@ -776,6 +885,29 @@ describe('the panel while a report waits (B7)', () => {
     expect(sendBtn().hasAttribute('aria-disabled')).toBe(false)
     expect(said()).toEqual([])
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  })
+
+  it('⛔ another member arrives while this panel\'s words are out and the connection goes: nothing is queued for them, and the panel is a plain form again', async () => {
+    let fail
+    const calls = server({ words: () => new Promise((_resolve, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }) })
+    open()
+    await tick()
+    type('The chart froze')
+    fireEvent.click(sendBtn())
+    await tick()
+    expect(calls.words).toHaveLength(1)
+    goOffline()
+    act(() => { resetDrafts() })
+    await act(async () => { fail(); await vi.advanceTimersByTimeAsync(0) })
+    await tick()
+    expect(waitingReport('problem')).toBeNull()            // the old code re-queued it here, with a settler made after the change
+    expect(sendBtn().textContent).toBe('Send')
+    expect(said()).toEqual([])
+    await goOnline()
+    await tick(RETRY_MS * 2)
+    expect(calls.words).toHaveLength(1)
+    expect(calls.uploads).toHaveLength(0)
+    expect(unseenReceipt()).toBeNull()
   })
 
   it('another member on the page: the waiting report is gone, and the panel says nothing waits', async () => {

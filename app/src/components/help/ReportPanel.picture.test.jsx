@@ -22,9 +22,10 @@ import { resetTrail } from '../../lib/reportTrail'
 import { TOO_MANY_LINE } from '../../lib/supportLimits'
 import ReportPanel, { REPORTS_URL } from './ReportPanel'
 import { addBox } from './pictureBoxes'
+import { openKeepers } from './pictureKeeper'
 import { resetDrafts } from './reportDraft'
 import { OPTIONS_URL, REPORTS_URL as OUTBOX_REPORTS_URL, pictureUrl, resetOptions } from './reportOutbox'
-import { narrow, restoreWindow, wide } from './testing/reportWindow'
+import { flip, narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const CHROME = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', hardwareConcurrency: 8, deviceMemory: 8 }
 const SENDING_PICTURE = 'Adding your picture…'
@@ -548,12 +549,15 @@ describe('who gets what (B2; rulings R3-2 and R3-3)', () => {
     let say
     const calls = server({ options: () => new Promise((resolve) => { say = () => resolve(json({ picture: 'auto' })) }) })
     open()
-    // until the server has answered: the frame, the row already tall, and nothing taken
-    expect(rowState()).toBe('taking')
+    // until the server has answered: the row already tall, claiming nothing (no frame, no words), and nothing taken
+    expect(rowState()).toBe('waiting')
+    expect(row().textContent).toBe('')
     expect(row().firstElementChild.hasAttribute('data-grown')).toBe(true)
     await turn()
     expect(shot.takePageShot).not.toHaveBeenCalled()
+    expect(shot.preloadPageShot).not.toHaveBeenCalled()       // nor is the capture's code asked for
     await act(async () => { say() })
+    expect(row().firstElementChild.hasAttribute('data-grown')).toBe(true)     // the same row, the same height
     await hasPicture()
     expect(shot.takePageShot).toHaveBeenCalledTimes(1)
     expect(shot.takePageShot.mock.calls[0][0]).toMatchObject({ hideAmounts: true, manual: false })
@@ -593,16 +597,58 @@ describe('who gets what (B2; rulings R3-2 and R3-3)', () => {
     expect(calls.uploads).toHaveLength(0)
   })
 
-  it('the server says "off": no row, no picture, no upload', async () => {
-    const calls = server({ options: () => json({ picture: 'off' }) })
+  it('⛔ the server says "off" to a panel that had drawn its row: the row\'s room stays, empty, and nothing jumps; no picture, no upload', async () => {
+    let say
+    const calls = server({ options: () => new Promise((resolve) => { say = () => resolve(json({ picture: 'off' })) }) })
     open()
-    await waitFor(() => expect(row()).toBeNull())
+    openFold()
+    expect(rowState()).toBe('waiting')
+    const tall = row().firstElementChild.hasAttribute('data-grown')
+    const fold = screen.getByRole('button', { name: /^What we send/ })
+    await act(async () => { say() })
+    await waitFor(() => expect(rowState()).toBe('off'))
+    // the same element, at the same height, between the same neighbours: nothing under the member moved
+    expect(row().firstElementChild.hasAttribute('data-grown')).toBe(tall)
+    expect(before(box(), row())).toBe(true)
+    expect(before(row(), fold)).toBe(true)
+    expect(row().textContent).toBe('')
+    expect(within(row()).queryByRole('button')).toBeNull()
+    expect(row().querySelector('[data-picture-file]')).toBeNull()
+    expect(foldValue('Picture')).toBe('None')                  // and the fold says what goes: no picture
     expect(shot.takePageShot).not.toHaveBeenCalled()
+    expect(shot.preloadPageShot).not.toHaveBeenCalled()        // the capture's code was never asked for
     type('Just words')
     fireEvent.click(send())
     await receipt()
     expect(calls.uploads).toHaveLength(0)
     expect(calls.words[0].context.shot).toBe('none')
+  })
+
+  it('once "off" is known, the next panel draws no row at all (there is nothing to keep still)', async () => {
+    server({ options: () => json({ picture: 'off' }) })
+    open()
+    await waitFor(() => expect(rowState()).toBe('off'))
+    cleanup()
+    await turn()
+    open()
+    expect(row()).toBeNull()
+    await turn()
+    expect(row()).toBeNull()
+    expect(shot.takePageShot).not.toHaveBeenCalled()
+    expect(shot.preloadPageShot).not.toHaveBeenCalled()
+  })
+
+  it('while the answer is out on the button path, the row waits at the button\'s height and the button arrives in it', async () => {
+    let say
+    server({ options: () => new Promise((resolve) => { say = () => resolve(json({ picture: 'button' })) }) })
+    open({ kind: 'idea' })
+    expect(rowState()).toBe('waiting')
+    expect(row().firstElementChild.hasAttribute('data-grown')).toBe(false)
+    expect(row().textContent).toBe('')
+    await act(async () => { say() })
+    await waitFor(() => expect(rowState()).toBe('button'))
+    expect(row().firstElementChild.hasAttribute('data-grown')).toBe(false)
+    expect(shot.preloadPageShot).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -628,7 +674,8 @@ describe('who gets what (B2; rulings R3-2 and R3-3)', () => {
       server({ options: () => new Promise((resolve) => { say = () => resolve(json({ picture: 'auto' })) }) })
       open()
       await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
-      expect(rowState()).toBe('taking')
+      expect(rowState()).toBe('waiting')
+      expect(row().textContent).toBe('')
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(rowState()).toBe('button')
       expect(row().firstElementChild.hasAttribute('data-grown')).toBe(true)
@@ -638,18 +685,25 @@ describe('who gets what (B2; rulings R3-2 and R3-3)', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('the server says "off" after the member added a picture: the row and the picture go, and only the words are sent', async () => {
+  it('the server says "off" after the member added a picture: the picture goes, the row\'s room stays, and only the words are sent', async () => {
     let say
     const calls = server({ options: () => new Promise((resolve) => { say = () => resolve(json({ picture: 'off' })) }) })
-    policy.inputs = { ...policy.inputs, pathname: '/journal/accounts' }      // a page where the row is the button from the start
-    open()
+    policy.inputs = { ...policy.inputs, pathname: '/journal/accounts' }      // a page where the row is the button
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    try {
+      open()
+      // no answer for 3 s: the button is offered, and the member uses it
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    } finally { vi.useRealTimers() }
     openFold()
     fireEvent.click(within(row()).getByRole('button', { name: 'Add a picture' }))
     fireEvent.click(within(row()).getByRole('button', { name: 'Picture of this page' }))
     await hasPicture()
     await waitFor(() => expect(foldValue('Picture')).toBe('This page, amounts hidden'))
     await act(async () => { say() })
-    await waitFor(() => expect(row()).toBeNull())
+    await waitFor(() => expect(rowState()).toBe('off'))
+    expect(row().textContent).toBe('')
+    expect(row().querySelector('img')).toBeNull()
     expect(foldValue('Picture')).toBe('None')
     expect(document.querySelector('[data-with-picture]')).toBeNull()
     type('Just words')
@@ -706,6 +760,192 @@ describe('who gets what (B2; rulings R3-2 and R3-3)', () => {
     open()
     await hasPicture()
     expect(calls.options).toBe(2)
+  })
+})
+
+describe('⛔ the window crosses 1024 px with a picture in the row (the card and the sheet swap, the row is mounted again)', () => {
+  const marksOnThumb = () => [...row().querySelectorAll('[data-picture-thumb] [data-tool]')]
+  const markHidden = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'View the picture' }))
+    await screen.findByTestId('preview')
+    act(() => { preview.props.onChange(addBox(preview.props.state, 'hide', { x: 0.1, y: 0.2, w: 0.3, h: 0.4 })) })
+    act(() => { preview.props.onClose() })
+  }
+  const inSheet = () => !!row().closest('[data-sheet-panel]')
+
+  it('1440 to 1000 and back: the same picture with its Hide box, no new capture, and what is uploaded is the marked picture', async () => {
+    const calls = server()
+    open()
+    await hasPicture()
+    await markHidden()
+    expect(marksOnThumb()).toHaveLength(1)
+    const cardRow = row()
+    expect(inSheet()).toBe(false)
+
+    flip({ touch: true })                                    // 1000 px: the sheet
+    expect(inSheet()).toBe(true)
+    expect(row()).not.toBe(cardRow)                          // the row really was mounted again
+    expect(rowState()).toBe('ready')
+    expect(marksOnThumb()).toHaveLength(1)
+    await turn()
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)
+
+    flip({ touch: false })                                   // 1440 px again: the card
+    expect(inSheet()).toBe(false)
+    expect(rowState()).toBe('ready')
+    expect(marksOnThumb()).toHaveLength(1)
+    await turn()
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)       // never a second, unmarked picture
+
+    type('My account number shows')
+    fireEvent.click(send())
+    await receipt()
+    await waitFor(() => expect(calls.uploads).toHaveLength(1))
+    expect(await uploadedFile(calls.uploads[0]).text()).toBe('flat')          // the box is in the bytes
+    expect(calls.words[0].context.shot).toBe('page')
+    const withBoxes = shot.flattenPicture.mock.calls.filter(([, list]) => list.length)
+    expect(withBoxes.at(-1)[1]).toEqual([{ id: 1, tool: 'hide', x: 0.1, y: 0.2, w: 0.3, h: 0.4 }])
+  })
+
+  it('a picture the member chose survives it both ways, and no picture of the page takes its place', async () => {
+    const calls = server()
+    open()
+    await hasPicture()
+    fireEvent.change(row().querySelector('[data-picture-file]'), { target: { files: [new File(['raw'], 'chart.png', { type: 'image/png' })] } })
+    await waitFor(() => expect(within(row()).getByText('Your picture')).toBeTruthy())
+    flip({ touch: true })
+    expect(within(row()).getByText('Your picture')).toBeTruthy()
+    flip({ touch: false })
+    expect(within(row()).getByText('Your picture')).toBeTruthy()
+    await turn()
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)       // the automatic one it replaced, and no other
+    type('See my picture')
+    fireEvent.click(send())
+    await receipt()
+    await waitFor(() => expect(calls.uploads).toHaveLength(1))
+    expect(calls.uploads[0].url).toContain('source=chosen')
+    expect(await uploadedFile(calls.uploads[0]).text()).toBe('chosen')
+    expect(calls.words[0].context.shot).toBe('chosen')
+  })
+
+  it('1000 to 1440 and back: a picture taken on the sheet, with its box, is the one in the card', async () => {
+    policy.inputs = { ...policy.inputs, width: 1000, coarse: true }
+    narrow()
+    open()
+    await hasPicture()
+    await markHidden()
+    expect(inSheet()).toBe(true)
+    flip({ touch: false })
+    expect(inSheet()).toBe(false)
+    expect(rowState()).toBe('ready')
+    expect(marksOnThumb()).toHaveLength(1)
+    flip({ touch: true })
+    expect(rowState()).toBe('ready')
+    expect(marksOnThumb()).toHaveLength(1)
+    await turn()
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Hide my amounts" switched off stays off across it, and the upload says hidden=0', async () => {
+    const calls = server()
+    open()
+    await hasPicture()
+    shot.takePageShot.mockImplementation(async () => picture({ hideAmounts: false }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Hide my amounts' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Hide my amounts' }).getAttribute('aria-checked')).toBe('false'))
+    flip({ touch: true })
+    expect(screen.getByRole('switch', { name: 'Hide my amounts' }).getAttribute('aria-checked')).toBe('false')
+    flip({ touch: false })
+    expect(screen.getByRole('switch', { name: 'Hide my amounts' }).getAttribute('aria-checked')).toBe('false')
+    await turn()
+    expect(shot.takePageShot).toHaveBeenCalledTimes(2)       // the automatic one and the member's own retake
+    type('The numbers are wrong')
+    fireEvent.click(send())
+    await receipt()
+    await waitFor(() => expect(calls.uploads).toHaveLength(1))
+    expect(calls.uploads[0].url).toContain('hidden=0')
+  })
+
+  it('a picture the member removed stays removed: no new one is taken on either side of the line', async () => {
+    const calls = server()
+    open()
+    await hasPicture()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the picture' }))
+    expect(rowState()).toBe('button')
+    flip({ touch: true })
+    await turn()
+    expect(rowState()).toBe('button')
+    flip({ touch: false })
+    await turn()
+    expect(rowState()).toBe('button')
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)
+    type('Just words')
+    fireEvent.click(send())
+    await receipt()
+    expect(calls.words[0].context.shot).toBe('removed')
+    expect(calls.uploads).toHaveLength(0)
+  })
+
+  it('the fold keeps saying what goes', async () => {
+    open()
+    await hasPicture()
+    openFold()
+    await waitFor(() => expect(foldValue('Picture')).toBe('This page, amounts hidden'))
+    flip({ touch: true })
+    if (!screen.queryAllByRole('term').length) openFold()    // (the fold's own open state is the frame's)
+    await waitFor(() => expect(foldValue('Picture')).toBe('This page, amounts hidden'))
+  })
+
+  it('the picture is still gone once the panel closes (it is kept above the row, never past the panel)', async () => {
+    open()
+    await hasPicture()
+    await markHidden()
+    expect(openKeepers()).toBe(1)
+    flip({ touch: true })
+    expect(openKeepers()).toBe(1)                            // the swap is the same panel: the same keeper
+    cleanup()
+    await turn()
+    expect(openKeepers()).toBe(0)                            // closed: nothing holds the picture any more
+    wide()
+    shot.takePageShot.mockClear()
+    open()
+    await hasPicture()
+    expect(marksOnThumb()).toHaveLength(0)
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)       // the next panel takes its own
+  })
+})
+
+describe('⛔ another member takes the page while a panel is open', () => {
+  it('the picture in the row is dropped from memory, and none is taken for whoever is here now', async () => {
+    open()
+    await hasPicture()
+    act(() => { resetDrafts() })
+    expect(rowState()).toBe('button')
+    expect(row().querySelector('img')).toBeNull()
+    await turn()
+    flip({ touch: true })
+    await turn()
+    expect(rowState()).toBe('button')
+    expect(shot.takePageShot).toHaveBeenCalledTimes(1)
+  })
+
+  it('while the words are on their way: no picture request ever leaves, and no receipt is shown', async () => {
+    let answer
+    const calls = server({ words: () => new Promise((resolve) => { answer = () => resolve(sentWords()) }) })
+    open()
+    await hasPicture()
+    type('The chart froze')
+    fireEvent.click(send())
+    await waitFor(() => expect(calls.words).toHaveLength(1))
+    act(() => { resetDrafts() })
+    await act(async () => { answer() })
+    await turn()
+    await turn()
+    expect(calls.uploads).toHaveLength(0)
+    expect(calls.order).toEqual(['options', 'words'])
+    expect(screen.queryByRole('heading', { name: 'Sent. Report 1042.' })).toBeNull()
+    expect(rowState()).toBe('button')
+    expect(send().textContent).toBe('Send')
   })
 })
 

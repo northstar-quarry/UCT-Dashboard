@@ -17,12 +17,17 @@
 // ⛔ THE PICTURE (Release 3). The row (PictureRow.jsx) shows it before anything is sent. The words go first and the
 // receipt never waits for the picture: it is uploaded after them, under the report's first message, and the receipt
 // says how that went. What is uploaded is the flattened picture the row hands over at Send, and nothing else.
+// ⛔ THE PICTURE LIVES HERE, ABOVE THE ROW (pictureKeeper.js). This component is a card on a wide window and a sheet
+// at 1024 px or narrower, and the row is mounted again when the window crosses that line: the picture, its boxes,
+// "Hide my amounts" and Remove are held in a keeper made here, in memory, next to the draft, so they survive it. And
+// once the member has used the row, no picture is ever taken by itself again for this open panel.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Textarea from '../ui/Textarea'
 import UIcon from '../ui/UIcon'
 import { SUPPORT_MESSAGE_MAX } from '../../lib/supportLimits'
 import PictureRow from './PictureRow'
 import ReportFrame from './ReportFrame'
+import { createPictureKeeper } from './pictureKeeper'
 import useHeldPlace from './useHeldPlace'
 import useKeyboardInset from './useKeyboardInset'
 import useReportLayout from './useReportLayout'
@@ -186,19 +191,45 @@ export default function ReportPanel({
   const [server, setServer] = useState(pictureSetting)        // '' until the server has answered
   const [asking, setAsking] = useState(() => !pictureSetting())
   const [info, setInfo] = useState(NO_PICTURE)                // what the row would send: { shot, hidden, attached }
-  const [seed, setSeed] = useState(null)
+  const [seeded, setSeeded] = useState(null)        // { at, picture }: the picture that waits, and the keeper's drops then
   const crash = ctx.crash === true
   // what this device would do if the server lets it; and what it does (until the server has said, never by itself)
   const own = shotMode({ ...inputs, kind, crash, server: 'auto' })
   const mode = shotMode({ ...inputs, kind, crash, server: server || 'button' })
   const removed = pictureRemoved(kind)
+  // The picture, its boxes and what the member did with the row: held here, so the row can be mounted again (the
+  // window crossing 1024 px swaps the card for a sheet) without losing them. In memory only; gone when this closes.
+  const [keeper] = useState(() => createPictureKeeper({ removed: pictureRemoved(kind), tall: own === 'auto' }))
+  useEffect(() => {
+    keeper.attach()
+    return () => keeper.release()
+  }, [keeper])
+  // another member took the page while this panel was open: the keeper has dropped its picture, and the one that
+  // came back from the queue for the member before goes from here too
+  const readDrops = useCallback(() => keeper.get().drops, [keeper])
+  const drops = useSyncExternalStore(keeper.subscribe, readDrops, readDrops)
+  const seed = seeded && seeded.at === drops ? seeded.picture : null
+  // and the bytes themselves are let go of: a picture is not kept in memory for a member who has gone
+  useEffect(() => {
+    let seen = keeper.get().drops
+    return keeper.subscribe(() => {
+      if (keeper.get().drops === seen) return
+      seen = keeper.get().drops
+      setSeeded(null)
+    })
+  }, [keeper])
+  // This panel drew its picture row before the server had said whether pictures are on. If the answer is no, the
+  // row's room stays (empty) for as long as this panel is open, so nothing jumps under the member. A panel opened
+  // once the answer is known reserves nothing.
+  const [reserved] = useState(() => !pictureSetting())
   const typedAt = useCallback(() => typed.current, [])
   const onRemoved = useCallback((v) => setPictureRemoved(kind, v), [kind])
 
   useEffect(() => {
     if (pictureSetting()) return undefined      // known since an earlier panel: the two states above started with it
-    // The automatic picture waits for the server's say (ruling R3-3). The row keeps the clock: 3 s after its first
-    // paint it offers the button, and an answer that comes later takes nothing by itself (PictureRow.jsx).
+    // Nothing about a picture is offered or claimed until the server has said (ruling R3-3): the row shows nothing,
+    // at its own height. The row keeps the clock: 3 s after its first paint it offers the button, and an answer that
+    // comes later takes nothing by itself (PictureRow.jsx).
     let on = true
     askOptions().then((value) => {
       if (!on) return
@@ -296,11 +327,12 @@ export default function ReportPanel({
     const picture = held?.picture
     if (!picture) return undefined
     let on = true
+    const at = keeper.get().drops                   // a change of member after this point leaves the row without it
     Promise.resolve(picture.flat).then((blob) => {
-      if (on && blob) setSeed({ blob, width: picture.width, height: picture.height, source: picture.source, hidden: picture.hidden })
+      if (on && blob) setSeeded({ at, picture: { blob, width: picture.width, height: picture.height, source: picture.source, hidden: picture.hidden } })
     }, () => {})
     return () => { on = false }
-  }, [held])
+  }, [held, keeper])
 
   // The sent report's picture (B6): followed while this panel shows the receipt. When the panel closes, an upload
   // still running keeps going and its receipt is shown again by the next panel; a failed one is dropped (R3-8).
@@ -333,20 +365,17 @@ export default function ReportPanel({
     // not done is stopped here: the words never wait for a picture.
     const { shot, picture } = pictureRef.current?.forSend() ?? { shot: 'none', picture: null }
     const report = { kind, message: words, token: tokenFor(kind, words), context: { ...ctx, shot }, picture }
+    // Made on the press: it belongs to the member who pressed. (One made after the words had answered would belong
+    // to whoever is on the page by then, and would hand them this member's report.)
+    const settle = sendSettler(kind)
     if (isOffline()) {
-      queueReport(report, sendSettler(kind))
+      queueReport(report, settle)
       return
     }
     setSending(true)
-    watch(startSend(kind, async () => {
-      const result = await deliver(report)
-      // it failed because the connection went: it waits, on the same token, instead of asking the member again
-      if (!result.receipt && result.again && isOffline()) {
-        queueReport(report, sendSettler(kind))
-        return { queued: true }
-      }
-      return result
-    }))
+    // A send that fails because the connection went waits, on the same token, instead of asking the member again:
+    // deliver puts it in the queue itself, and does nothing at all once another member has taken the page.
+    watch(startSend(kind, () => deliver(report, { waitWith: settle })))
   }
 
   /** "Edit": the report that waits comes back out of the queue, and the words can be changed. */
@@ -386,11 +415,13 @@ export default function ReportPanel({
       placeholder={copy.placeholder} aria-label={copy.ask} aria-describedby={said ? alertId : undefined}
       maxLength={SUPPORT_MESSAGE_MAX} readOnly={sending || !!waiting} data-report-text="" />
   )
-  const picture = mode === 'none' ? null : (
-    <PictureRow ref={pictureRef} className={css.picture} mode={mode} pending={asking && own === 'auto'}
+  // 'off': the server said no after the row was drawn. It keeps its room and shows nothing (PictureRow.jsx).
+  const rowMode = mode !== 'none' ? mode : reserved && own !== 'none' ? 'off' : ''
+  const picture = rowMode ? (
+    <PictureRow ref={pictureRef} keeper={keeper} className={css.picture} mode={rowMode} pending={asking && own !== 'none'}
       tall={own === 'auto'} removed={removed} locked={sending || !!waiting} seed={seed} typedAt={typedAt}
       onChange={setInfo} onRemoved={onRemoved} />
-  )
+  ) : null
   const fold = <WhatWeSend rows={rows} up={fromBottom} withPicture={mode !== 'none' && info.attached} />
   let alert = null
   if (said) alert = <p id={alertId} role="alert" className={css.problem}>{problem}</p>

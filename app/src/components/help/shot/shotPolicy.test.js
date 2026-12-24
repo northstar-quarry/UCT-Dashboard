@@ -1,4 +1,7 @@
 // Who gets a picture with a report, and how (Release 3 spec B2, C1, C7; rulings R3-2, R3-3): shot/shotPolicy.js.
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   PRIVATE_PREFIXES, PROVEN_MS, RUN_MAX_AGE_MS, SHOT_MEMORY_KEY, isPrivatePath, noteShot, readShotMemory, shotInputs,
@@ -9,11 +12,26 @@ const NOW = 1_766_500_000_000
 const DAY = 24 * 60 * 60 * 1000
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const CHROME = { userAgent: CHROME_UA, hardwareConcurrency: 8, deviceMemory: 8 }
-const SAFARI = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 0 }
+const MAC_SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15'
+const SAFARI = { userAgent: MAC_SAFARI_UA, platform: 'MacIntel', maxTouchPoints: 0 }
 const FIREFOX = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0' }
-const IPHONE_CHROME = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1' }
-// an iPad asking for the desktop site says it is a Mac; its touch points give it away
-const IPAD_AS_MAC = { userAgent: CHROME_UA, platform: 'MacIntel', maxTouchPoints: 5 }
+// Every browser on an iPhone or an iPad is WebKit: none of them says "Chrome/" (Chrome there says "CriOS").
+const IPHONE_SAFARI = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5 }
+const IPHONE_CHROME = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5 }
+const IPHONE_FIREFOX = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15', platform: 'iPhone', maxTouchPoints: 5 }
+const IPAD_SAFARI = { userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', platform: 'iPad', maxTouchPoints: 5 }
+// an iPad asking for the desktop site says it is a Mac in Safari: the user agent of a Mac, five touch points
+const IPAD_AS_MAC = { userAgent: MAC_SAFARI_UA, platform: 'MacIntel', maxTouchPoints: 5 }
+// Chrome on that iPad keeps "CriOS" in the desktop-site user agent
+const IPAD_CHROME_AS_MAC = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Version/17.5 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 5 }
+// the iPhone app shows the site in a WebKit view: no browser name at all
+const IPHONE_APP = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', platform: 'iPhone', maxTouchPoints: 5 }
+const ANDROID_FIREFOX = { userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0', maxTouchPoints: 5 }
+const ANDROID_CHROME = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 5 }
+// the Android app shows the site in a Chromium view ("; wv")
+const ANDROID_APP = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel Tablet; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Safari/537.36', hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 5 }
+const DESKTOP_APP = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) uct-desktop/1.0.0 Chrome/128.0.6613.186 Electron/32.2.0 Safari/537.36', hardwareConcurrency: 8, deviceMemory: 8 }
+const MAC_CHROME = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', platform: 'MacIntel', maxTouchPoints: 0 }
 const EDGE_BY_BRANDS = { userAgent: 'Mozilla/5.0', userAgentData: { brands: [{ brand: 'Not A(Brand' }, { brand: 'Chromium' }, { brand: 'Microsoft Edge' }] } }
 
 const desktop = { kind: 'problem', crash: false, pathname: '/charts', width: 1440, coarse: false, nav: CHROME, mem: null, now: NOW, server: 'auto' }
@@ -91,6 +109,74 @@ describe('shotMode, row by row (first match wins)', () => {
   })
   it('a desktop with a mouse is not held to the cores and memory rule', () => {
     expect(mode({ nav: { ...CHROME, hardwareConcurrency: 2, deviceMemory: 2 } })).toBe('auto')
+  })
+})
+
+describe('⛔ the engine decides, never the name of a device or an app', () => {
+  // a wide window, a mouse, a strong device, the server saying "auto": nothing but the engine is left to say no
+  const strong = (nav) => nav && { ...nav, hardwareConcurrency: 8, deviceMemory: 8 }
+  const NOT_CHROMIUM = [
+    ['Safari on an iPhone', IPHONE_SAFARI],
+    ['Chrome on an iPhone (it says CriOS)', IPHONE_CHROME],
+    ['Firefox on an iPhone (it says FxiOS)', IPHONE_FIREFOX],
+    ['Safari on an iPad', IPAD_SAFARI],
+    ['an iPad asking for the desktop site (a Mac\'s user agent, five touch points, Safari)', IPAD_AS_MAC],
+    ['Chrome on an iPad asking for the desktop site', IPAD_CHROME_AS_MAC],
+    ['the iPhone app (a WebKit view)', IPHONE_APP],
+    ['Safari on a Mac', SAFARI],
+    ['Firefox on a desktop', FIREFOX],
+    ['Firefox on Android', ANDROID_FIREFOX],
+  ]
+  it.each(NOT_CHROMIUM)('%s: the button, by its engine alone', (_name, nav) => {
+    expect(mode({ nav: strong(nav) })).toBe('button')
+    // the same on a tablet-wide touch screen
+    expect(mode({ nav: strong(nav), width: 1180, coarse: true })).toBe('button')
+    // and none of them reports Chromium brands: one that did would be a Chromium
+    expect(nav.userAgentData).toBeUndefined()
+    expect(nav.userAgent).not.toMatch(/Chrome\//)
+  })
+
+  const CHROMIUM = [
+    ['Chrome on Android (a tablet)', ANDROID_CHROME, { width: 1180, coarse: true }],
+    ['the Android app (a Chromium view)', ANDROID_APP, { width: 1180, coarse: true }],
+    ['the desktop app (Electron)', DESKTOP_APP, {}],
+    ['Chrome on a desktop', CHROME, {}],
+    ['Chrome on a Mac', MAC_CHROME, {}],
+    ['Edge, known only by its brands', EDGE_BY_BRANDS, {}],
+  ]
+  it.each(CHROMIUM)('%s: automatic, when the other conditions allow', (_name, nav, win) => {
+    expect(mode({ nav, ...win })).toBe('auto')
+  })
+  it.each(CHROMIUM)('%s: the other conditions still say the button', (_name, nav, win) => {
+    expect(mode({ nav, ...win, width: 390, coarse: true })).toBe('button')                    // a phone-wide window
+    expect(mode({ nav, ...win, pathname: '/journal/accounts' })).toBe('button')               // a private page
+    expect(mode({ nav, ...win, server: 'button' })).toBe('button')                            // the server's answer
+    expect(mode({ nav: { ...nav, connection: { saveData: true } }, ...win })).toBe('button')  // data saver
+    expect(mode({ nav, ...win, mem: STOPPED_TWICE })).toBe('button')                          // stopped twice here
+    expect(mode({ nav: { ...nav, hardwareConcurrency: 4 }, width: 1024, coarse: true })).toBe('button')   // a weak tablet
+  })
+
+  it('what a device calls itself changes nothing: the same engine, the same answer', () => {
+    // a Chromium is automatic whatever platform and touch points it reports
+    for (const extra of [{ platform: 'MacIntel', maxTouchPoints: 5 }, { platform: 'iPhone', maxTouchPoints: 5 }, { platform: 'Linux armv8l', maxTouchPoints: 10 }, { platform: 'Win32', maxTouchPoints: 0 }]) {
+      expect(mode({ nav: { ...CHROME, ...extra } })).toBe('auto')
+    }
+    // and a WebKit is the button whatever it reports
+    for (const extra of [{ platform: 'MacIntel', maxTouchPoints: 0 }, { platform: 'Win32', maxTouchPoints: 0 }, { platform: '', maxTouchPoints: undefined }]) {
+      expect(mode({ nav: { ...strong(IPHONE_SAFARI), ...extra } })).toBe('button')
+    }
+  })
+
+  it('the rule names no platform: the code of shotPolicy.js tests no device or app name', () => {
+    const file = path.join(process.cwd(), 'src', 'components', 'help', 'shot', 'shotPolicy.js')
+    const code = fs.readFileSync(file, 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+    expect(code.length).toBeGreaterThan(60)
+    const named = code.filter((line) => /iPhone|iPad|iPod|Android|Electron|UCTApp|Macintosh|MacIntel|maxTouchPoints|\.platform\b|isDesktopApp|isMobileApp|isNativeApp|nativePlatform|uctDesktop/.test(line))
+    expect(named).toEqual([])
+    // the one thing asked of the navigator about what it is: is the engine a Chromium
+    expect(code.filter((line) => /userAgent\b/.test(line)).map((line) => line.trim())).toEqual([
+      "return /Chrome\\//.test(String(nav?.userAgent || ''))",
+    ])
   })
 })
 

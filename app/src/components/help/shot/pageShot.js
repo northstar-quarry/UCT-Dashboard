@@ -9,12 +9,17 @@
 // in the page is a 50 px probe that measures the scrollbars, off screen, once, and removed in the same turn.
 // ⛔ IT NEVER REJECTS, never writes with console.error and never reaches an error boundary: a picture that cannot
 // be taken is { ok: false, reason } and the report goes without one.
+// ⛔ THE MASK FAILS CLOSED. The copy is masked inside the library's onCloneNode hook, and a flag is set only when
+// the mask has run to its end. A canvas that arrives with the flag unset (the hook was not called, or was called
+// under another name by a later version of the library) is emptied and dropped: { ok: false, reason: 'unmasked' }.
+// There is then NO picture, whatever "Hide my amounts" says: the rules that are always on (email addresses,
+// two-factor codes, a new API token) run in the same hook. A mask that throws rejects the capture ('error').
 //
 // How it works (every hook was measured in the Release 3 spike and again with the real panel open): the library
 // copies <body> node by node; the copy is paced in slices so typing in the panel is never held up; boxes that were
 // scrolled are put back at their scroll position with a scroll-snap rule (the library's own way moves sticky and
 // fixed parts); the copy is masked; then it is drawn to a canvas and encoded (shot/shotEncode.js).
-import { CANVAS_MARK, maskCopy } from './shotMask'
+import { BOOK_MARK, CANVAS_MARK, maskCopy } from './shotMask'
 import { ENCODE, encodeCanvas, fitScale } from './shotEncode'
 
 export { flattenPicture, normalizeChosen } from './shotEncode'
@@ -236,8 +241,9 @@ async function waitForQuietTyping(typedAt) {
   }
 }
 
-/** The one style sheet the picture document gets (it is a document of its own: page rules do not reach it). */
-function pictureStyle(privacyOn) {
+/** The one style sheet the picture document gets (it is a document of its own: page rules do not reach it).
+ *  `hiding`: the member's amounts are hidden in this picture ("Hide my amounts", or the app's privacy mode). */
+function pictureStyle(privacyOn, hiding) {
   let css = ''
   // the scrollbars the picture document would paint, where the live page shows none
   if (!scrollbarsTakeRoom()) css += '*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}'
@@ -250,6 +256,10 @@ function pictureStyle(privacyOn) {
   if (ink) css += `::placeholder{color:${ink}!important;opacity:1!important;-webkit-text-fill-color:${ink}!important}`
   // privacy mode draws its own mask after a private value: the mask in the copy has already blanked the value
   if (privacyOn) css += '[data-private]::after{content:none!important}'
+  // A private surface (the mask marks each one in the copy) shows nothing through ::before or ::after. The library
+  // copies a pseudo-element's content as text of its own, so a number printed with content: attr(...) is out of the
+  // mask's reach: the pseudo-elements there go altogether. (The library writes its content without !important.)
+  if (hiding) css += `[${BOOK_MARK}]::before,[${BOOK_MARK}]::after,[${BOOK_MARK}] *::before,[${BOOK_MARK}] *::after{content:none!important}`
   return css
 }
 
@@ -273,15 +283,17 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
   const privacyOn = document.documentElement.dataset.privacy === 'on'
   const pathname = String(window.location?.pathname || '')
   const skip = skipSet()
-  const style = pictureStyle(privacyOn)       // measured before the copy starts: the probe is never in it
+  const style = pictureStyle(privacyOn, hideAmounts || privacyOn)   // measured before the copy starts: the probe is never in it
 
   const stack = []                // originals the filter kept, innermost last: the next copy made is the top one's
   const pairs = new WeakMap()     // original -> copy
+  const origins = new WeakMap()   // copy -> original (the mask reads the page's own inline styles from there)
   const seen = new WeakSet()
   let last = now()
   let copyMs = 0                  // set when the copy is whole
   let stopped = ''                // set by the hard stop: the next checkpoint throws it
   let masked = { amounts: 0, always: 0 }
+  let maskRan = false             // ⛔ set only when the mask has run to its end: without it there is no picture
 
   const checkpoint = () => {
     if (aborted()) throw new Stop('aborted')
@@ -328,6 +340,7 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
         seen.add(copy)
         const orig = stack.length ? stack.pop() : document.body
         pairs.set(orig, copy)
+        origins.set(copy, orig)
         if (orig.tagName === 'CANVAS') copy.setAttribute?.(CANVAS_MARK, '')
         if (check.snap && orig !== document.body && (orig.scrollTop || orig.scrollLeft)) snapFix(orig, copy, pairs)
       }
@@ -337,7 +350,8 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
     },
     onCloneNode: (root) => {
       copyMs = Math.max(1, Math.round(now() - t0))
-      masked = maskCopy(root, { hideAmounts, privacyOn, pathname })
+      masked = maskCopy(root, { hideAmounts, privacyOn, pathname, origOf: (copy) => origins.get(copy) || null })
+      maskRan = true
     },
     onEmbedNode: () => {
       checkpoint()
@@ -373,6 +387,8 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
       return { ok: false, reason: stopped }
     }
     if (aborted()) { emptied(canvas); return { ok: false, reason: 'aborted' } }
+    // ⛔ fail closed: a picture drawn from a copy the mask did not finish is never handed over
+    if (!maskRan) { emptied(canvas); return { ok: false, reason: 'unmasked' } }
     const width = canvas.width
     const height = canvas.height
     const out = await encodeCanvas(canvas)
@@ -398,7 +414,8 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
  *   { ok: true, blob, type, width, height, ms, copyMs, masked, hideAmounts }
  *   { ok: false, reason }   'unsupported' the self-check failed; 'load' the code did not arrive; 'slow' the copy
  *                           was not done in 2 s (never when `manual`); 'timeout' no picture in 4 s (8 s when
- *                           `manual`); 'aborted' the signal; 'error' anything thrown
+ *                           `manual`); 'aborted' the signal; 'error' anything thrown; 'unmasked' the copy was
+ *                           drawn without the mask having run (the picture is dropped: there is none)
  *   hideAmounts  mask the member's amounts (privacy mode masks them whatever this says)
  *   manual       the member asked by button: no 2 s rule, the 8 s stop, longer slices, no wait for typing
  *   signal       an AbortSignal: Send, Close, Cancel and Remove stop a capture with it
