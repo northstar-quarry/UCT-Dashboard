@@ -58,10 +58,21 @@ import { turnStepAction } from '../authoring/turnSteps'
 import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory, saveVersionLabel } from '../../../../hooks/useUserDefinitions'
 import { useReloadHold } from '../../../../lib/useReloadHold'
+import { resolveShowExtended } from '../../../../utils/viewSession'
+
+/** ⭐ (2026-12-24) The session view of the chart whose settings the studio holds: 'extended' | 'regular' (the chart's
+ *  own rule, `viewSession.resolveShowExtended`: extended hours unless the chart turned them off), null with no settings
+ *  (the door then takes the chart default). */
+export function sessionOfSettings(settings) {
+  if (!settings || typeof settings !== 'object') return null
+  return resolveShowExtended(settings) ? 'extended' : 'regular'
+}
 
 /**
  * @param {object} p
  * @param {string|null} p.sym / p.tf   the chart the studio was opened over
+ * @param {'extended'|'regular'|null} [p.session] (2026-12-24) the chart's session view, told to the door so its
+ *                                     self-check reads the bars this view draws (`converseClient.converseBody`)
  * @param {Function} [p.converse]      injectable client (tests / harness)
  * @param {string|null} [p.sessionKey] the opaque authoring context to keep the
  *                                     conversation under while the dock is closed
@@ -70,7 +81,7 @@ import { useReloadHold } from '../../../../lib/useReloadHold'
  *   its working snapshot: OPEN != MUTATE — nothing is written until Save, and an
  *   opened, untouched definition is clean.
  */
-export default function useIndicatorConversation({ sym = null, tf = null, converse = converseTurn, sessionKey = null, open = null,
+export default function useIndicatorConversation({ sym = null, tf = null, session = null, converse = converseTurn, sessionKey = null, open = null,
   readHistory = fetchDefinitionHistory, writeVersionLabel = saveVersionLabel, builtIns = null, chartOf = null } = {}) {
   // ⭐ Restored once, at mount — the same key reopened is the same conversation.
   // ⭐ PHASE 4 — an EDIT's draft is restored only while it was opened from the
@@ -116,8 +127,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   // ⭐ `answersSavedValues` (2026-11-30): "what does my saved <indicator> say on <TICKER>" typed here is answered with
   // the H15 capability's own answer (`authoringSession.modelTurn` -> `definitionValue.answerValue`), so this window
   // tells the door it accepts the hand-off (`converseClient.ACCEPTS_SAVED_VALUE`).
-  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, answersSavedValues: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}) }),
-    [tf, sym, builtInsKey])
+  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, answersSavedValues: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}),
+    ...(session ? { session } : {}) }),
+    [tf, sym, builtInsKey, session])
 
   // Keep the session current. Nothing to keep (a fresh, untouched dock) is not
   // stored, so opening and closing an empty dock leaves no session behind.

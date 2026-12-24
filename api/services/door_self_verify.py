@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import bars_window, door_run_probe, held_only
 from api.services import door_dropped_drawings  # (2026-12-22) more drawings of a kind than the chart keeps: said
+from api.services import door_chart_view  # (2026-12-24) the check reads the bars of the member's session view
 
 logger = logging.getLogger(__name__)
 
@@ -305,6 +306,20 @@ def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
         _ABANDONED.append((worker, key))
         return closed(_skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s"))
     return closed(_skip(Verdict(), "error"))
+
+
+def _few(v: Verdict, sym: str, tf: str, n: int) -> Verdict:
+    """(2026-12-24) Too few bars to check: named by the member's view when the view is why (`door_chart_view.few_reason`:
+    a 4-hour chart, an extended-hours hour chart whose 15-minute bars are not held), else `few-bars` as before."""
+    why = door_chart_view.few_reason(sym, tf)
+    if why:
+        v.facts = {**v.facts, "view_tf": tf}
+    return _skip(v, why or "few-bars", f"{sym} {tf}: {n}")
+
+
+def view_unchecked(verdict: Any) -> bool:
+    """Was this check left undone because of the member's view (`door_chart_view.SKIPS`)? Said by name (`line_for`)."""
+    return isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped in door_chart_view.SKIPS
 
 
 def skips() -> Dict[str, int]:
@@ -2567,6 +2582,8 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
+    if view_unchecked(verdict):                        # (2026-12-24) never a fact from other bars: said by name
+        return door_chart_view.unchecked_line(verdict.skipped, verdict.facts.get("view_tf"))
     if verdict is None or not verdict.ran:
         return None
     if verdict.findings:
@@ -2589,14 +2606,16 @@ def bar_cap(tf: str) -> int:
 
 
 def chart_of(chart: Any) -> Optional[tuple]:
-    if not isinstance(chart, Mapping):
-        return None
-    sym, tf = chart.get("sym"), chart.get("tf")
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
     if not isinstance(sym, str) or not sym.strip():
+        door_chart_view.hold(None, None)
         return None
+    tf = chart.get("tf")
     tf = tf.strip() if isinstance(tf, str) and tf.strip() else "D"
     if tf in ("1D", "d", "1d", "day"):
         tf = "D"
+    # (2026-12-24) the chart's session view, held for this check's reads of its symbol (`door_chart_view`)
+    door_chart_view.hold(sym, chart)
     return sym.strip().upper(), tf
 
 
@@ -2610,7 +2629,9 @@ def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     symbol's supply (`SUPPLY_LEAD` more than the chart's). [] when the store holds none."""
     from api.services import local_bars
     try:
-        rows = local_bars.read_bars(sym, tf, cap) or []
+        # (2026-12-24) on an intraday chart, the bars of the member's view (`door_chart_view.rows`), else as stored
+        viewed = door_chart_view.rows(sym, tf, cap)
+        rows = (viewed if viewed is not None else local_bars.read_bars(sym, tf, cap)) or []
     except Exception:                                  # noqa: BLE001 -- no bars: nothing checked, nothing said
         return []
     return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
@@ -3497,7 +3518,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         supply = lambda rows_: {**watched(raw_supply(rows_), empty), "ticker": sym}   # noqa: E731
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
-            return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
+            return _few(v, sym, tf, len(rows))
         held: Dict[str, Any] = {}
 
         def history() -> List[Dict[str, Any]]:      # (2026-12-14) the chart's longer history, read once per check
@@ -3720,7 +3741,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         sym, tf = where
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
-            return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
+            return _few(v, sym, tf, len(rows))
         cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
         # ⭐⭐ (2026-12-11) the chart's own exchange, as the chart binds its symbol (`doorVerifyDrawings.symbolOf`)
         lookup = Lookup()
@@ -4052,7 +4073,8 @@ def _verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
     # door adds after the gate change no value), so the answer is kept by the ops, the base, the chart and the ask
     import json as _json
     try:
-        key = _json.dumps([envelope.get("ops"), base, chart_of(chart), message if isinstance(message, str) else None],
+        key = _json.dumps([envelope.get("ops"), base, chart_of(chart), door_chart_view.view_of(chart),
+                           message if isinstance(message, str) else None],
                           sort_keys=True, default=str)
     except (TypeError, ValueError):
         key = None
