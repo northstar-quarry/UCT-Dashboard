@@ -5,8 +5,13 @@ Before this, an admin reply reached the member only if they happened to open Sup
 Now the reply route emails the ticket's owner, once per burst of replies, with the reply quoted (HTML-escaped) and a
 link to the conversation. Also pinned here: a member's ticket list names the LAST message even when two land in the
 same second (SQLite stamps have one-second resolution; the tie used to pick either).
+
+Release 2 (2026-12-23): the email calls the conversation what the member's own pages call it, its kind and its
+number ("Report 1042", "Idea 1042", "Question 1042", "Message 1042"), and never says "ticket", "resolved" or
+"in progress". The link is the one it always was.
 """
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -31,7 +36,8 @@ def sent(monkeypatch):
     """Every email the reply route asks for, captured instead of sent."""
     out = []
     monkeypatch.setattr(auth_router, "send_support_reply_email",
-                        lambda email, name, subject, text, url: out.append(dict(email=email, name=name, subject=subject, text=text, url=url)) or True)
+                        lambda email, name, subject, text, url, label="": out.append(
+                            dict(email=email, name=name, subject=subject, text=text, url=url, label=label)) or True)
     return out
 
 
@@ -83,6 +89,7 @@ def test_the_route_emails_the_owner_with_a_link(admin_client, sent):
     assert sent[0]["email"] == member["email"]
     assert sent[0]["text"] == "Fixed, try now."
     assert sent[0]["url"].endswith(f"/support?t={t['id']}")
+    assert sent[0]["label"] == "Report 1001"                # a bug is a "Report", and this is the first conversation
 
 
 def test_the_route_sends_one_email_per_burst(admin_client, sent):
@@ -104,6 +111,45 @@ def test_the_email_escapes_what_people_typed(monkeypatch):
     assert "Line one<br>" in html
     assert captured["subject"].startswith("Re: <script>x</script>")  # a subject line is plain text, never HTML
     assert "[URGENT]" not in captured["subject"]
+
+
+def _rendered(monkeypatch, **kw):
+    captured = {}
+    monkeypatch.setattr(email_service, "send_email",
+                        lambda to, subject, html: captured.update(to=to, subject=subject, html=html) or True)
+    email_service.send_support_reply_email("m@local.dev", "Pat", "[URGENT] Chart froze", "Fixed, try it now.",
+                                           "https://dash.test/support?t=abc", **kw)
+    return captured
+
+
+@pytest.mark.parametrize("label", ["Report 1042", "Idea 1042", "Question 1042", "Message 1042"])
+def test_the_email_calls_it_what_the_members_pages_do(monkeypatch, label):
+    mail = _rendered(monkeypatch, label=label)
+    assert mail["to"] == "m@local.dev"
+    assert mail["subject"] == f"Re: {label}: Chart froze " + chr(0x2014) + " UCT Support"
+    assert f"We replied to {label}<" in mail["html"]                           # the headline
+    assert 'href="https://dash.test/support?t=abc"' in mail["html"]            # the same link as before
+    assert "Fixed, try it now." in mail["html"]
+    for said in (mail["subject"], re.sub(r"<[^>]+>", " ", mail["html"])):      # what a member reads, tags aside
+        assert not re.search(r"ticket|resolved|in progress", said, re.I), said
+
+
+def test_the_email_for_a_conversation_with_no_number_still_never_says_ticket(monkeypatch):
+    # A row no migration has numbered yet has no label: the email says "your message", never the old word.
+    mail = _rendered(monkeypatch)
+    assert mail["subject"] == "Re: Chart froze " + chr(0x2014) + " UCT Support"
+    assert "We replied to your message<" in mail["html"]
+    assert not re.search(r"ticket|resolved|in progress", re.sub(r"<[^>]+>", " ", mail["html"]), re.I)
+    captured = {}
+    monkeypatch.setattr(email_service, "send_email",
+                        lambda to, subject, html: captured.update(subject=subject, html=html) or True)
+    email_service.send_support_reply_email("m@local.dev", "", "", "Hello.", "https://dash.test/support?t=abc")
+    assert captured["subject"] == "Re: your message " + chr(0x2014) + " UCT Support"
+    assert "your ticket" not in captured["html"] and "your support ticket" not in captured["html"]
+    # A label is plain text in the subject and escaped in the page, like everything else in this email.
+    email_service.send_support_reply_email("m@local.dev", "Pat", "Chart froze", "Hello.", "https://dash.test/s",
+                                           label="<b>Report</b> 7")
+    assert "<b>Report</b>" not in captured["html"] and "&lt;b&gt;Report&lt;/b&gt; 7" in captured["html"]
 
 
 def test_the_last_message_wins_a_same_second_tie(temp_auth_db):

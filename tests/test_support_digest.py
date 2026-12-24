@@ -157,16 +157,18 @@ def test_what_is_waiting_is_the_members_last_word_and_unanswered_feedback(db):
     assert [i["id"] for i in items] == [froze, again, noted, billing, bug]
     by_id = {i["id"]: i for i in items}
     assert by_id[froze] == {
-        "id": froze, "kind": "conversation", "name": "Pat", "subject": "Chart froze",
+        "id": froze, "kind": "conversation", "no": 1001, "name": "Pat", "subject": "Chart froze",
         "waiting_since": "2026-12-18T20:00:00Z", "business_hours_waited": 43.0, "overdue": True,
         "url": f"/admin?section=support&t={froze}",
     }
+    # Release 2: each conversation carries the number its member was given (in the order they were opened).
+    assert [by_id[t]["no"] for t in (froze, billing, again, noted)] == [1001, 1002, 1004, 1005]
     assert by_id[again]["waiting_since"] == "2026-12-21T20:00:00Z"                             # since they wrote again
     assert (by_id[again]["business_hours_waited"], by_id[again]["overdue"]) == (19.0, False)
     assert by_id[noted]["waiting_since"] == "2026-12-21T21:00:00Z"                             # a note is not an answer
     assert (by_id[billing]["name"], by_id[billing]["overdue"]) == ("A member", False)
     assert by_id[bug] == {
-        "id": bug, "kind": "feedback", "name": "Pat", "subject": "Bug on /charts",
+        "id": bug, "kind": "feedback", "no": None, "name": "Pat", "subject": "Bug on /charts",   # feedback has no number
         "waiting_since": "2026-12-18T14:00:00Z", "business_hours_waited": 49.0, "overdue": False,   # never overdue
         "url": "/admin?section=support",
     }
@@ -230,12 +232,12 @@ def test_the_morning_digest_goes_out_once_a_day(out):
     assert len(embeds) == 1                                                       # ONE embed, not one per item
     assert embeds[0]["title"] == "Support: 2 waiting on us"
     lines = embeds[0]["description"].split("\n")
-    assert lines[0] == f"Pat: Chart froze (1d) [Open]({BASE}/admin?section=support&t={froze})"
-    assert lines[1].startswith("Pat: Second thing (1h) [Open](")
+    assert lines[0] == f"R-1001 Pat: Chart froze (1d) [Open]({BASE}/admin?section=support&t={froze})"   # its number leads
+    assert lines[1].startswith("R-1002 Pat: Second thing (1h) [Open](")
     assert lines[2:] == ["1 waiting more than a business day.", f"[Open the inbox]({BASE}/admin?section=support)"]
     assert sorted(p["user_id"] for p in pushes) == sorted([owner["id"], second["id"]])    # every admin, no member
     assert {(p["title"], p["body"], p["url"]) for p in pushes} == {
-        ("Support: 2 waiting on us", "Pat: Chart froze (1d), and 1 more", "/admin?section=support")}
+        ("Support: 2 waiting on us", "R-1001 Pat: Chart froze (1d), and 1 more", "/admin?section=support")}
 
     again = support_digest.run_morning_digest(TUESDAY_10_ET + timedelta(hours=1))
 
@@ -309,10 +311,10 @@ def test_new_feedback_is_counted_beside_who_is_waiting_and_never_as_waiting(out)
     support_digest.send_digest_now(TUESDAY_10_ET)
     assert embeds[-1]["title"] == "Support: 1 waiting on us, 2 new feedback"
     lines = embeds[-1]["description"].split("\n")
-    assert lines[0] == f"Pat: Chart froze (1h) [Open]({BASE}/admin?section=support&t={froze})"    # who waits leads
+    assert lines[0] == f"R-1001 Pat: Chart froze (1h) [Open]({BASE}/admin?section=support&t={froze})"    # who waits leads
     assert "waiting more than a business day" not in embeds[-1]["description"]        # the old praise is not late
     assert (pushes[-1]["body"], pushes[-1]["url"]) == (
-        "Pat: Chart froze (1h). 2 new feedback", f"/admin?section=support&t={froze}")
+        "R-1001 Pat: Chart froze (1h). 2 new feedback", f"/admin?section=support&t={froze}")
 
     assert mark_feedback_read(praise) is True                                         # "No reply needed"
     mark_feedback_replied(bug, froze)                                                 # answered
@@ -541,6 +543,10 @@ def test_no_embed_or_push_carries_an_email_whatever_the_member_typed(out):
         support_notices.reply_embed("Pat Member", "Re: @pat", None, tid, BASE, reopened=True),
         support_notices.bad_rating_embed("Pat Member", "Slow", "answer me: pat.member@example.com", tid, BASE),
         support_notices.feedback_embed("pat.member@example.com", "bug", "/charts?email=pat.member@example.com", BASE),
+        support_notices.new_ticket_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE,
+                                         public_no=1042, kind="problem"),
+        support_notices.reply_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE,
+                                    public_no=1042, kind="problem"),
     ]
     support_digest.run_morning_digest(TUESDAY_10_ET)
     support_digest.run_overdue_alarm(TUESDAY_10_ET)
@@ -548,10 +554,13 @@ def test_no_embed_or_push_carries_an_email_whatever_the_member_typed(out):
     assert len(embeds) == 2 and len(pushes) == 2
     for payload in built + embeds + pushes:
         assert "@" not in json.dumps(payload), payload
-    assert embeds[0]["description"].startswith("A member: Write to me at (email) please (1d) [Open](")
+    assert embeds[0]["description"].startswith("R-1001 A member: Write to me at (email) please (1d) [Open](")
     # ...and what a notice is FOR is still there: who (a first name), what about, and the way in.
     assert built[3]["description"] == "**Pat** on: Slow\n> answer me: (email)"
     assert built[0]["description"] == "**A member** submitted: Mail (email)"
+    # Release 2: with its number, and what kind of report it is.
+    assert built[5]["description"] == "**A member** reported a problem: R-1042 · Mail (email)"
+    assert built[6]["description"] == "**A member** replied to: R-1042 · Mail (email)"
     assert built[0]["fields"] == [
         {"name": "Category", "value": "bug", "inline": True},
         {"name": "Open", "value": f"{BASE}/admin?section=support&t={tid}", "inline": False}]
@@ -590,7 +599,7 @@ def test_what_a_member_typed_never_becomes_a_link_in_discord(out):
         assert all(u.startswith(BASE) for u in re.findall(r"[A-Za-z]+://\S+", text)), text
         assert "elsewhere.example" in text                                         # shown as typed, just not as a link
     assert embeds[0]["description"].count("[Open](") == 1                          # the one real way in
-    assert pushes[0]["body"] == f"{lure}: {lure} here (1h)"                        # a phone shows text raw: no backslashes
+    assert pushes[0]["body"] == f"R-1001 {lure}: {lure} here (1h)"                 # a phone shows text raw: no backslashes
 
 
 def test_masking_an_address_does_not_slow_down_with_what_a_member_pastes():

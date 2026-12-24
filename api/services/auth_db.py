@@ -1053,7 +1053,8 @@ def init_db():
 
 def _migrate_support(conn):
     """Additive columns and one table for the support conversation (2026-12-10). Every column is nullable or defaulted,
-    so an older writer still produces correct rows."""
+    so an older writer still produces correct rows. Release 2 (2026-12-23) adds what a report needs: a member-facing
+    number, a kind, an outcome, a write-once "seen", the draft's token, and the report_context table."""
     adds = [
         ("support_tickets", "member_seen_at", "TIMESTAMP"),   # when the member last read the thread
         ("support_tickets", "admin_seen_at", "TIMESTAMP"),    # when the team last read it
@@ -1064,17 +1065,99 @@ def _migrate_support(conn):
         ("feedback", "kind", "TEXT"),                         # idea | bug | praise | other
         ("feedback", "status", "TEXT DEFAULT 'new'"),         # new | replied
         ("feedback", "ticket_id", "TEXT"),                    # the conversation a reply opened
+        ("support_tickets", "public_no", "INTEGER"),          # member-facing number, from 1001, never reused
+        ("support_tickets", "kind", "TEXT"),                  # problem | idea | question | message
+        ("support_tickets", "outcome", "TEXT"),               # fixed | answered | planned | not_planned
+        ("support_tickets", "outcome_reason", "TEXT"),        # the line sent with planned / not_planned (first 300 characters)
+        ("support_tickets", "seen_at", "TIMESTAMP"),          # first time a real admin opened it; written once
+        ("support_tickets", "client_token", "TEXT"),          # the draft's idempotency token
     ]
     for table, col, decl in adds:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
         if col not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError as e:
+                # The web and jobs processes start together: the other one added it between the look and the ALTER.
+                if "duplicate column name" not in str(e).lower():
+                    raise
     conn.execute(
         "CREATE TABLE IF NOT EXISTS support_saved_replies ("
         " id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT,"
         " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
     )
     conn.commit()
+    _migrate_support_reports(conn)
+
+
+# Release 2 ("Report a problem, from the page it happened on"). What the browser sent with a report and what the
+# server attached, one row per conversation. ⛔ Declared ON DELETE CASCADE on the ticket: that key is what the
+# account deletion's walk follows (api/routers/auth.py, _delete_dependents), so the row leaves with its ticket.
+_REPORT_CONTEXT_DDL = """
+CREATE TABLE IF NOT EXISTS report_context (
+    ticket_id     TEXT PRIMARY KEY REFERENCES support_tickets(id) ON DELETE CASCADE,
+    schema_v      INTEGER NOT NULL DEFAULT 1,
+    page_path     TEXT NOT NULL DEFAULT '',
+    page_name     TEXT NOT NULL DEFAULT '',
+    symbol        TEXT NOT NULL DEFAULT '',
+    timeframe     TEXT NOT NULL DEFAULT '',
+    build_id      TEXT NOT NULL DEFAULT '',
+    client_json   TEXT NOT NULL DEFAULT '{}',   -- what the browser sent, cleaned (report_context.clean_context), at most 8192 bytes
+    server_json   TEXT NOT NULL DEFAULT '{}',   -- what the server attached (report_context.server_context)
+    attachment_id TEXT,                          -- R3: the picture (ticket_attachments.id)
+    flags         TEXT NOT NULL DEFAULT '',      -- R3: comma list, for example picture,redacted
+    payload_json  TEXT,                          -- R4: bar values
+    handoff_json  TEXT,                          -- R5: developer hand-off
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+# The first number a member ever sees is 1001: the numbers table is seeded with 1000.
+TICKET_NUMBER_SEED = 1000
+_REPORTS_LOCK_TRIES = 5
+_REPORTS_LOCK_WAIT_S = 1.0
+
+
+def _migrate_support_reports(conn, sleep=time.sleep):
+    """Numbers, kinds, "seen" and the context table for reports. Safe to run any number of times, and safe when the
+    web and jobs processes start together: everything runs inside ONE `BEGIN IMMEDIATE`, so the second process
+    waits for the first, then finds nothing left to do. get_connection waits 3 seconds for a lock; a "database is
+    locked" is tried again, up to five times a second apart, then raised (a process must not serve reports
+    without their tables).
+
+    ⛔ The numbers come from an AUTOINCREMENT table, never MAX(public_no) + 1: after an account deletion removes
+    the newest conversation, MAX + 1 would hand its number to somebody else. The table holds integers only."""
+    for attempt in range(_REPORTS_LOCK_TRIES):
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            break
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e).lower() or attempt == _REPORTS_LOCK_TRIES - 1:
+                raise
+            sleep(_REPORTS_LOCK_WAIT_S)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS support_ticket_numbers (no INTEGER PRIMARY KEY AUTOINCREMENT)")
+        conn.execute("INSERT OR IGNORE INTO support_ticket_numbers (no) VALUES (?)", (TICKET_NUMBER_SEED,))
+        conn.execute(_REPORT_CONTEXT_DDL)
+        # Backfill, oldest first, so the conversation a member opened first has the lowest number. Each statement
+        # finds nothing on a second run.
+        unnumbered = conn.execute(
+            "SELECT id FROM support_tickets WHERE public_no IS NULL ORDER BY created_at ASC, rowid ASC").fetchall()
+        for (ticket_id,) in unnumbered:
+            no = conn.execute("INSERT INTO support_ticket_numbers DEFAULT VALUES").lastrowid
+            conn.execute("UPDATE support_tickets SET public_no = ? WHERE id = ?", (no, ticket_id))
+        conn.execute(
+            "UPDATE support_tickets SET kind = CASE category WHEN 'bug' THEN 'problem' WHEN 'feature' THEN 'idea'"
+            " WHEN 'question' THEN 'question' ELSE 'message' END WHERE kind IS NULL")
+        conn.execute(
+            "UPDATE support_tickets SET seen_at = admin_seen_at WHERE seen_at IS NULL AND admin_seen_at IS NOT NULL")
+        # Indexes last: the backfill above is what makes the first one possible on an existing table.
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_public_no ON support_tickets(public_no)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_client_token ON support_tickets(user_id, client_token)")
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def _migrate_journal_v2(conn):

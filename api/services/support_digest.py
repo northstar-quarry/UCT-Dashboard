@@ -115,12 +115,13 @@ def _iso(t: datetime) -> str:
 
 # ─── what is waiting ────────────────────────────────────────────────────────
 
-def _item(item_id, kind: str, display_name, subject: str, stamp, now: datetime, ticket_id=None) -> dict:
+def _item(item_id, kind: str, display_name, subject: str, stamp, now: datetime, ticket_id=None, no=None) -> dict:
     since = auth_service._parse_ts(stamp) or now
     hours = business_hours_waited(since, now)
     return {
         "id": item_id,
         "kind": kind,
+        "no": no,                                          # the member-facing number; None for feedback
         "name": support_notices.first_name(display_name),
         "subject": subject,
         "waiting_since": _iso(since.astimezone(timezone.utc)),
@@ -136,7 +137,7 @@ def waiting_items(now: Optional[datetime] = None) -> list[dict]:
     age, so a cut list keeps them. Names are first names; no email (header)."""
     now = _utc(now)
     waiting = [_item(t["id"], CONVERSATION, t.get("display_name"), support_notices.plain(t.get("subject")),
-                     t.get("waiting_since"), now, ticket_id=t["id"])
+                     t.get("waiting_since"), now, ticket_id=t["id"], no=t.get("public_no"))
                for t in auth_service.get_waiting_tickets()]
     feedback = [_item(f["id"], FEEDBACK, f.get("display_name"),
                       support_notices.feedback_subject(f.get("kind"), f.get("page")), f.get("created_at"), now)
@@ -186,8 +187,10 @@ def _age(hours: float) -> str:
 
 
 def _said(item: dict) -> str:
+    """"R-1042 Pat: Chart froze (1d)": the number the member was given leads, so the line and what they quote match."""
     who = item["name"] if item["kind"] == CONVERSATION else f"{item['name']}, feedback"
-    return f"{who}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
+    tag = support_notices.number_tag(item.get("no"))
+    return f"{tag + ' ' if tag else ''}{who}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
 
 
 def _title(waiting: int, feedback: int) -> str:

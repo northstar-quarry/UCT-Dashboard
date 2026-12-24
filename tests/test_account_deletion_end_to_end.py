@@ -500,7 +500,8 @@ MUST_BUILD = ("build:workspace_docs", "build:charts_layouts", "build:theme_sets"
 MUST_SEED = {
     "auth.db": {"sessions", "user_preferences", "watchlists", "watchlist_items", "j2_notes", "j2_trades",
                 "j2_broker_users", "j2_broker_accounts", "voice_sessions", "voice_transcripts",
-                "support_tickets", "ticket_messages", "ticket_attachments", "activity_log", "page_views",
+                "support_tickets", "ticket_messages", "ticket_attachments", "report_context", "activity_log",
+                "page_views",
                 "feedback", "waitlist", "ltr_call_requests", "ai_consent", "app_extension_tokens",
                 "app_share_receipts", "app_push_devices", "app_live_activities", "web_push_subscriptions",
                 "member_drafts",

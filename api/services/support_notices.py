@@ -2,6 +2,7 @@
 
 The four notices `api/routers/auth.py` sends (a new conversation, a member's reply, a "not good"
 rating, new feedback), and the small helpers the daily digest shares (`support_digest.py`).
+Since Release 2 a conversation's notice leads its subject with the number ("R-1042"): `number_tag`.
 
 ⛔ NEVER THE MEMBER'S EMAIL. The channel is somebody else's service. A notice names the member by
 first name, says what it is about and links to the conversation in the admin console, where the
@@ -97,19 +98,40 @@ def _who(display_name) -> str:
     return f"**{md(first_name(display_name))}**"
 
 
-def new_ticket_embed(display_name, subject, category, ticket_id, base_url: str) -> dict:
+_MIDDLE_DOT = chr(0xB7)
+
+
+def number_tag(public_no) -> str:
+    """How the team writes a conversation's number: "R-1042". "" without one (feedback, a row not yet numbered).
+    It is the member's own number ("Report 1042" on their pages), so a number a member quotes finds it."""
+    return f"R-{public_no}" if isinstance(public_no, int) and not isinstance(public_no, bool) and public_no > 0 else ""
+
+
+def _numbered(public_no, subject) -> str:
+    """The number, a middle dot and the subject ("R-1042 · Chart froze"), or the subject alone."""
+    tag = number_tag(public_no)
+    return (f"{tag} {_MIDDLE_DOT} " if tag else "") + md(plain(subject))
+
+
+# What the member did, by the kind of report (auth_service.REPORT_KINDS); anything else was "submitted".
+_KIND_VERB = {"problem": "reported a problem", "idea": "shared an idea", "question": "asked a question"}
+
+
+def new_ticket_embed(display_name, subject, category, ticket_id, base_url: str, public_no=None, kind=None) -> dict:
     return {
         "title": "\U0001F3AB New Support Ticket",
-        "description": f"{_who(display_name)} submitted: {md(plain(subject))}",
+        "description": f"{_who(display_name)} {_KIND_VERB.get(kind, 'submitted')}: {_numbered(public_no, subject)}",
         "fields": [_category_field(category), _open_field(base_url, ticket_id)],
         "color": GOLD,
     }
 
 
-def reply_embed(display_name, subject, category, ticket_id, base_url: str, *, reopened: bool = False) -> dict:
+def reply_embed(display_name, subject, category, ticket_id, base_url: str, *, reopened: bool = False,
+                public_no=None, kind=None) -> dict:
+    # `kind` is taken so both notices are called alike; a reply reads the same whatever was first sent.
     return {
         "title": "\U0001F501 Ticket Reopened" if reopened else "\U0001F4AC Ticket Reply",
-        "description": f"{_who(display_name)} replied to: {md(plain(subject))}",
+        "description": f"{_who(display_name)} replied to: {_numbered(public_no, subject)}",
         "fields": [_category_field(category), _open_field(base_url, ticket_id)],
         "color": GOLD,
     }

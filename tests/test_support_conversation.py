@@ -58,7 +58,8 @@ def env(tmp_path, monkeypatch):
     auth_db.init_db()
     sent, pings = [], []
     monkeypatch.setattr(auth_router, "send_support_reply_email",
-                        lambda email, name, subject, text, url: sent.append(dict(email=email, text=text, url=url)) or True)
+                        lambda email, name, subject, text, url, label="": sent.append(
+                            dict(email=email, text=text, url=url, label=label)) or True)
     from api.services import discord_notify
     monkeypatch.setattr(discord_notify, "_send_webhook", lambda payload: pings.append(payload))
     member = create_user(f"member-{uuid.uuid4().hex[:6]}@example.com", "pw12345", display_name="Pat Member")
@@ -251,6 +252,8 @@ def test_reply_and_resolve_in_one_step(env):
     row = _row(t["id"])
     assert row["status"] == "resolved" and row["resolved_by"] == "admin"
     assert [m["text"] for m in sent] == ["Done."]
+    assert sent[0]["label"] == "Question 1001"                  # the email calls it what the member's page does
+    assert row["outcome"] is None                               # "resolve" alone names no outcome (Release 2)
 
 
 # ── The promised reply time is measured ─────────────────────────────────────
@@ -290,6 +293,7 @@ def test_a_reply_to_feedback_opens_a_conversation_in_the_members_support_page(en
     assert r.status_code == 200
     ticket_id = r.json()["ticket_id"]
     assert [m["url"].endswith(f"/support?t={ticket_id}") for m in sent] == [True]
+    assert sent[0]["label"] == "Idea 1001"                      # numbered like any conversation (Release 2)
     listed = client.get("/api/auth/admin/feedback").json()
     assert listed[0]["status"] == "replied" and listed[0]["ticket_id"] == ticket_id and listed[0]["kind"] == "idea"
 
@@ -297,6 +301,8 @@ def test_a_reply_to_feedback_opens_a_conversation_in_the_members_support_page(en
     thread = client.get(f"/api/auth/tickets/{ticket_id}").json()
     assert thread["ticket"]["subject"].startswith("Your feedback: Please add a weekly RS line")
     assert thread["ticket"]["category"] == "feature"
+    assert (thread["ticket"]["kind"], thread["ticket"]["public_no"], thread["ticket"]["status_word"]) == (
+        "idea", 1001, "We replied")
     assert [m["sender_role"] for m in thread["messages"]] == ["user", "admin"]
     assert thread["messages"][0]["message"].startswith("Please add a weekly RS line")
     assert "/charts" in thread["messages"][0]["message"]
@@ -504,13 +510,16 @@ def test_the_boxes_stop_where_the_server_does():
                         "SUPPORT_MESSAGE_MAX": auth_router.SUPPORT_MESSAGE_MAX}
     support = (src / "pages" / "Support.jsx").read_text(encoding="utf-8")
     assert support.count("maxLength={SUPPORT_MESSAGE_MAX}") == 2 and "maxLength={SUPPORT_SUBJECT_MAX}" in support
-    assert "maxLength={SUPPORT_MESSAGE_MAX}" in (src / "components" / "FeedbackWidget.jsx").read_text(encoding="utf-8")
+    # Release 2: the report panel took the old feedback box's place, and stops at the same length.
+    panel = (src / "components" / "help" / "ReportPanel.jsx").read_text(encoding="utf-8")
+    assert "maxLength={SUPPORT_MESSAGE_MAX}" in panel
 
 
 def test_an_unknown_category_is_filed_as_general(env):
     client, who, _, pings = env
     odd = client.post("/api/auth/tickets", json={"subject": "Q", "message": "hello", "category": "<b>urgent@all</b>"})
     assert odd.status_code == 200 and odd.json()["category"] == "general"
+    assert (odd.json()["kind"], odd.json()["public_no"]) == ("message", 1001)     # Release 2: every conversation has both
     assert _row(odd.json()["id"])["category"] == "general"
     assert {"name": "Category", "value": "general", "inline": True} in pings[0]["fields"]
     known = client.post("/api/auth/tickets", json={"subject": "Q", "message": "hello", "category": "account"})
@@ -542,7 +551,8 @@ def test_the_digest_doors_are_the_admins(env, monkeypatch):
     assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
     assert (d["waiting"], d["feedback"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 0, 1)
     item = d["items"][0]
-    assert set(item) == {"id", "kind", "name", "subject", "waiting_since", "business_hours_waited", "overdue", "url"}
+    assert set(item) == {"id", "kind", "no", "name", "subject", "waiting_since", "business_hours_waited", "overdue", "url"}
+    assert item["no"] == 1001                                                         # the member's own number
     assert (item["id"], item["kind"], item["name"], item["subject"], item["url"]) == (
         t["id"], "conversation", "Pat", "Chart froze", f"/admin?section=support&t={t['id']}")
     assert d["oldest_waiting_since"] == item["waiting_since"] and item["waiting_since"].endswith("Z")
