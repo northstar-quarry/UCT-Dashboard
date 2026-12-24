@@ -366,8 +366,10 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
 
     # footer
     d.rectangle([s(36), s(H - 40), s(_W - 36), s(H - 40) + 1], fill=_DIV)
-    txt(36, H - 32, f"UCT Intelligence  ·  {summary.get('n_tickers', 0)} tickers  ·  "
-                    f"{summary.get('n_prints', 0)} prints  ·  {_fmt_n(summary.get('total_n'))} total",
+    _nt, _np = summary.get("n_tickers", 0) or 0, summary.get("n_prints", 0) or 0
+    txt(36, H - 32, f"UCT Intelligence  ·  {_nt} ticker{'' if _nt == 1 else 's'}  ·  "
+                    f"{_np} print{'' if _np == 1 else 's'}  ·  "
+                    f"{_fmt_n(summary.get('total_n'))} total",
         f_foot, _DIM)
     # legend — ★ record + the two hot %ADV tiers (mirrors the intraday big-block card)
     # A card with no ★ gutter and no %ADV column must not advertise either, so
