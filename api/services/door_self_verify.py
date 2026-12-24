@@ -234,6 +234,9 @@ class Verdict:
     advice: List[Finding] = field(default_factory=list)
     #: (2026-12-12, live check LC03) the outputs a table shows that are blank outside regular hours (`off_hours_cells`)
     off_hours: List[str] = field(default_factory=list)
+    #: (2026-12-23) the bars each shown background, bar colour and marker drew (`door_crowded_marks.marks`; None: not
+    #: read), so a repair of `shading-most-bars` can be held to keeping its state seen (`door_crowded_marks.keep_draft`)
+    marks: Optional[Dict[str, Any]] = None
 
     @property
     def ok(self) -> bool:
@@ -933,7 +936,9 @@ def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: I
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        if spec.get("type") != "marker" or spec.get("hidden"):
+        # (2026-12-23) a row along the pane's edge stands off the candles: a state shown there on every bar of its run is
+        # the quiet form `door_crowded_marks` asks for, never "mark only the first bar of each run"
+        if spec.get("type") != "marker" or spec.get("hidden") or spec.get("position") in ("top", "bottom"):
             continue
         col = columns.get(key) or []
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
@@ -3627,6 +3632,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
         from api.services import door_crowded_marks   # (2026-12-23) a shade or bar colour nobody asked for, on most bars
         v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)
+        v.marks = door_crowded_marks.marks(reached[0], reached[1], message, earlier)
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
         v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,

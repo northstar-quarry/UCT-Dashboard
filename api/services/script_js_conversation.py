@@ -3111,6 +3111,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["spec_repair"] = "tried"
                         messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
                         continue
+                # (2026-12-23) a repair of an unasked shade that no longer shows its state on the bars of its runs is not
+                # shipped: the draft is, with its line said (`door_crowded_marks.keep_draft`)
+                from api.services import door_crowded_marks   # noqa: PLC0415
+                if (verify_repaired and fallback is not None
+                        and door_crowded_marks.keep_draft(verified(fallback[2]), verdict)):
+                    trace["js"]["crowded_marks_lost"] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041: a draft that marked every day over the member's own level
                 # was sent back and came back as a crossing that never fired, which shipped) A SELF-CHECK REPAIR THAT
                 # COMES BACK WORSE BY THE CHECK'S OWN FINDINGS IS NOT SHIPPED: the draft is, with its own honest line
