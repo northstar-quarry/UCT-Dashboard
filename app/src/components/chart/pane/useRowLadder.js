@@ -324,6 +324,9 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     rafRef.current = null
     dropNet()
     if (!live.current.on) return
+    // (review of #6253, LOW-2) the layer went hidden between the commit and its frame: a read there is a forced layout of a
+    // layer nobody sees (or of a row not laid out at all, whose 0/0 reads "fits"); the owed batch, or the show, takes it
+    if (isHidden()) { owe(); return }
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
@@ -488,7 +491,13 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
     // the first measure (a mount) climbs in its own commit chain, as before: each step is a layout effect's update, rendered
     // synchronously right after this commit, and the chain ends at the first read that takes no step
-    if (measuredRef.current === null) mountChainRef.current = true
+    // ⛔ (review of #6253, LOW-1) the chain is over by the next microtask, however it ended: a chain that stops on an early
+    // return above (the last level, a hidden layer, the mode off) never reaches the clear below, and the flag left set made
+    // the pane's next commit (a switch) read its layout inside its task
+    if (measuredRef.current === null) {
+      mountChainRef.current = true
+      queueMicrotask(() => { mountChainRef.current = false })
+    }
     let stepped = false
     act(read(), (fn) => { stepped = true; fn() })
     if (!stepped) mountChainRef.current = false
