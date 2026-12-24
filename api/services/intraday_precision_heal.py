@@ -196,43 +196,45 @@ def apply_series(sym: str, tf: str, night: int, rows: List[tuple], table: str = 
     parts = [rows[i:i + BATCH] for i in range(0, len(rows), BATCH)]
     acc: dict = {}
     written = raced = 0
-    for part in parts:
-        with bs._WRITE_LOCK:
-            c = bs._conn()
-            if c.in_transaction:
-                c.commit()
-                bs._committed(c)
-            c.execute("BEGIN IMMEDIATE")
-            try:
-                c.execute(_UNDO_DDL_T.format(table=table))
-                done = [(t, old, new) for t, old, new in part if c.execute(
-                    "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
-                    "AND v IS ?", (sym, tf, int(t), *old)).fetchone()]
-                if done:
-                    now = time.time()
-                    c.executemany(f"INSERT OR REPLACE INTO {table} VALUES "
-                                  "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
-                                  [(int(night), sym, tf, int(t), *old, *new[:4], now) for t, old, new in done])
-                    c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=? WHERE ticker=? AND tf=? AND ts=?",
-                                  [(*new[:4], sym, tf, int(t)) for t, _old, new in done])
-                    lo = min(int(t) for t, _o, _n in done)
-                    if len(parts) == 1:
-                        bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
-                    else:                                  # rev only: the history moves once, after the last part
-                        bs.bump_series_revs(c, [(sym, tf)])
-                        acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
-                c.commit()
-                bs._committed(c)
-            except BaseException:
-                c.rollback()
-                bs._rolled_back(c)
-                raise
-        if done:
-            bs._track(((sym, tf),))
-        written += len(done)
-        raced += len(part) - len(done)
-    if acc.get("hist"):
-        bs.bump_history_once(acc)
+    try:
+        for part in parts:
+            with bs._WRITE_LOCK:
+                c = bs._conn()
+                if c.in_transaction:
+                    c.commit()
+                    bs._committed(c)
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    c.execute(_UNDO_DDL_T.format(table=table))
+                    done = [(t, old, new) for t, old, new in part if c.execute(
+                        "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
+                        "AND v IS ?", (sym, tf, int(t), *old)).fetchone()]
+                    if done:
+                        now = time.time()
+                        c.executemany(f"INSERT OR REPLACE INTO {table} VALUES "
+                                      "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                                      [(int(night), sym, tf, int(t), *old, *new[:4], now) for t, old, new in done])
+                        c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=? WHERE ticker=? AND tf=? AND ts=?",
+                                      [(*new[:4], sym, tf, int(t)) for t, _old, new in done])
+                        lo = min(int(t) for t, _o, _n in done)
+                        if len(parts) == 1:
+                            bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
+                        else:                                  # rev only: the history moves once, after the last part
+                            bs.bump_series_revs(c, [(sym, tf)])
+                            acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
+                    c.commit()
+                    bs._committed(c)
+                except BaseException:
+                    c.rollback()
+                    bs._rolled_back(c)
+                    raise
+            if done:
+                bs._track(((sym, tf),))
+            written += len(done)
+            raced += len(part) - len(done)
+    finally:                                   # a part that raised: what the parts before it wrote still moves
+        if acc.get("hist"):                    # the history once (devices re-read it), and undo still has its log
+            bs.bump_history_once(acc)
     return written, raced
 
 

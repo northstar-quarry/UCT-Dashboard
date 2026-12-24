@@ -269,3 +269,192 @@ def test_the_heals_own_undo_log_is_untouched_by_the_repairs(store):
     res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
     assert ip.undo(res["run"]) == {"restored": 0, "kept": 0}
     assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)
+
+
+# ── 5. the follow-ups of the review (2026-12-24) ──────────────────────────────────────────────────────────────────
+
+import os                                                           # noqa: E402
+import time                                                         # noqa: E402
+
+from api.services import intraday_precision_heal as ip, intraday_split_heal as ish   # noqa: E402
+
+
+def _record(name, st, age=0.0):
+    p = os.path.join(os.environ["DATA_DIR"], name)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(__import__("json").dumps(st))
+    t = time.time() - age
+    os.utime(p, (t, t))
+    return p
+
+
+def test_it_refuses_while_the_night_has_no_settle_recorded_and_reads_the_servers_marker(store, monkeypatch):
+    """The operator's process starts with no settle in memory: bars.db's marker decides, absent = refused."""
+    monkeypatch.setitem(bls._settle, "done_ymd", None)
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" in res and store["calls"] == []
+    bls._save_settle_marker(int(QUIET.strftime("%Y%m%d")))
+    monkeypatch.setitem(bls._settle, "done_ymd", None)
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res and res["total"]["rows"] == 3
+
+
+@pytest.mark.parametrize("name", ["live_night_fill.json", "bars_vendor_check.json", "split_auto.json",
+                                  "precision_heal_intraday.json", "bars_regrain.json", "bars_own_wicks.json"])
+def test_it_refuses_while_a_server_pass_has_just_written_its_record(store, name):
+    """M1: the server's passes run in ANOTHER process; what they save on disk is what this one can see."""
+    _record(name, {"mode": "on", "done": False})
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" in res and "record" in res["refused"] and store["calls"] == []
+    assert _held("CIRC", "5")[T0] == S
+
+
+def test_an_old_or_dry_record_does_not_refuse(store):
+    _record("live_night_fill.json", {"mode": "on", "done": True}, age=ht.RECENT_S + 60)
+    _record("bars_junk_remove.json", {"mode": "dry", "done": False})
+    _record("split_auto.json", {"pass": ["2026-12-10 evening", "off", []]})
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res and res["total"]["rows"] == 3
+
+
+def test_it_refuses_while_the_night_fill_or_vendor_check_has_not_logged_its_end(store, monkeypatch):
+    night = int(QUIET.strftime("%Y%m%d"))
+    monkeypatch.setenv("BARS_NIGHT_FILL", "1")
+    assert ht.server_busy(QUIET) == f"the night fill has not logged its end of {night}"
+    _record("live_night_fill.json", {"night": night, "mode": "on", "done": False, "attempts": nf.MAX_ATTEMPTS,
+                                     "inserted": 0, "last_at": 0.0, "finished": []}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None                     # spent its attempts: ended
+    _record("live_night_fill.json", {"night": night, "mode": "on", "done": True, "attempts": 1, "inserted": 0,
+                                     "last_at": 0.0, "finished": []}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+    monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
+    assert ht.server_busy(QUIET) == f"the vendor check has not logged its end of {night}"
+    _record("bars_vendor_check.json", {"night": night, "mode": "on", "done": True, "attempts": 1},
+            age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res
+
+
+def test_a_pass_that_starts_mid_run_stops_it_at_the_next_ticker(store):
+    _raw("PTIV", "5", {T0: (0.3263, 0.3263, 0.3263, 0.3263, 10)})
+    store["5"]["PTIV"] = [{"t": T0, "o": 0.3264, "h": 0.3264, "l": 0.3264, "c": 0.3264, "v": 10}]
+    real = nf.read_proven
+
+    def read(sym, lo, hi, minutes=5, take=None):
+        _record("bars_regrain.json", {"mode": "on"})       # the server's regrain starts while CIRC is read
+        return real(sym, lo, hi, minutes=minutes, take=take)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC", "PTIV"], clock=lambda: QUIET, read=read)
+    assert res["ended"].startswith("stopped: the regrain") and res["total"]["tickers"] == 1
+    assert _held("PTIV", "5")[T0] == (0.3263, 0.3263, 0.3263, 0.3263, 10)
+
+
+def test_a_row_written_between_the_plan_and_the_write_is_raced_and_kept(store):
+    real = nf.read_proven
+    theirs = (0.2633, 0.2635, 0.2620, 0.2630, 9000)
+
+    def read(sym, lo, hi, minutes=5, take=None):
+        _raw("CIRC", "5", {T0: theirs})                     # the store moves after the tool read it
+        return real(sym, lo, hi, minutes=minutes, take=take)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET, read=read)
+    assert res["total"]["raced"] == 1 and res["total"]["written"] == 2
+    assert _held("CIRC", "5")[T0] == theirs
+
+
+def test_undo_keeps_a_row_written_since_and_reports_it(store):
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    later = (0.27, 0.28, 0.26, 0.275, 1)
+    _raw("CIRC", "5", {T0: later})
+    assert ht.undo(res["run"]) == {"restored": 2, "kept": 1}
+    assert _held("CIRC", "5")[T0] == later
+    assert _held("CIRC", "5")[T0 + 300] == (0.2622, 0.2648, 0.2622, 0.2643, 5235)
+
+
+def test_undo_of_an_unknown_run_is_refused_loudly(store, capsys):
+    with pytest.raises(ht.UnknownRun):
+        ht.undo(202612180000)                                # no table yet
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    with pytest.raises(ht.UnknownRun, match=str(res["run"])):
+        ht.undo(res["run"] + 1)                              # the runs it holds are named
+    assert ht.main(["undo", str(res["run"] + 1)]) == 2
+    assert "REFUSED" in capsys.readouterr().err
+    assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)
+
+
+def test_a_1m_series_is_repaired_from_the_vendors_1m(store):
+    _raw("CIRC", "1", {T0: (0.2633, 0.2633, 0.2633, 0.2633, 100), T0 + 60: (0.2627, 0.2633, 0.2627, 0.2633, 50)})
+    store["1"]["CIRC"] = [{"t": T0, "o": 0.2634, "h": 0.2634, "l": 0.2634, "c": 0.2634, "v": 999},
+                          {"t": T0 + 60, "o": 0.2628, "h": 0.2634, "l": 0.2628, "c": 0.2634, "v": 50}]
+    rev = bs.series_meta("CIRC", "1")["history_rev"]
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["per_tf"]["1"] == 2 and (("CIRC", 1) in store["calls"])
+    assert _held("CIRC", "1") == {T0: (0.2634, 0.2634, 0.2634, 0.2634, 100),
+                                  T0 + 60: (0.2628, 0.2634, 0.2628, 0.2634, 50)}
+    assert bs.series_meta("CIRC", "1")["history_rev"] > rev
+    assert ht.undo(res["run"])["restored"] == 5
+
+
+def test_a_series_written_in_parts_moves_its_history_once_even_when_a_later_part_fails(store, monkeypatch):
+    """L2: BATCH rows a transaction; a part that raises leaves the parts before it written AND re-read by devices."""
+    monkeypatch.setattr(ip, "BATCH", 1)
+    rev = bs.series_meta("CIRC", "5")["history_rev"]
+    real, n = bs._track, [0]
+
+    def track(pairs):
+        real(pairs)
+        n[0] += 1
+        if n[0] == 1:
+            raise RuntimeError("database is locked")         # after part 1 committed
+    monkeypatch.setattr(bs, "_track", track)
+    dropped = []
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda sym, tfs: dropped.append((sym, list(tfs))))
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["failed"] == 1 and res["failed"] == ["CIRC"]
+    assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)      # part 1, committed
+    assert _held("CIRC", "5")[T0 + 300][3] == 0.2643                           # part 2 never ran
+    assert bs.series_meta("CIRC", "5")["history_rev"] > rev
+    assert dropped == [("CIRC", ["5"])]
+    assert ht.undo(res["run"]) == {"restored": 1, "kept": 0}
+
+
+def test_multi_part_series_write_whole(store, monkeypatch):
+    monkeypatch.setattr(ip, "BATCH", 1)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["written"] == 3 and _held("CIRC", "5")[T0 + 300][3] == 0.2644
+    assert ht.undo(res["run"]) == {"restored": 3, "kept": 0}
+
+
+def test_a_failure_after_a_series_was_written_still_drops_its_caches_and_counts_it(store, monkeypatch):
+    real = ip.apply_series
+
+    def apply_series(sym, tf, night, rows, table=ip.UNDO_TABLE):
+        if tf == "15":
+            raise RuntimeError("database is locked")
+        return real(sym, tf, night, rows, table=table)
+    monkeypatch.setattr(ip, "apply_series", apply_series)
+    dropped = []
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda sym, tfs: dropped.append((sym, list(tfs))))
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["written"] == 2 and res["total"]["failed"] == 1 and res["per_tf"] == {
+        "1": 0, "5": 2, "15": 0, "30": 0, "60": 0}
+    assert dropped == [("CIRC", ["5", "15"])]
+
+
+def test_top_is_the_largest_share_first(store):
+    for sym, p in (("BAK", 0.5569), ("PTIV", 0.3263)):
+        _raw(sym, "5", {T0: (p, p, p, p, 10)})
+        q = round(p + 0.0001, 4)
+        store["5"][sym] = [{"t": T0, "o": q, "h": q, "l": q, "c": q, "v": 10}]
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["BAK", "CIRC", "PTIV"], clock=lambda: QUIET)
+    assert [x["sym"] for x in res["top"]][:1] == ["CIRC"] and res["top"][-1]["sym"] == "BAK"
+    assert [x["pct"] for x in res["top"]] == sorted((x["pct"] for x in res["top"]), reverse=True)
+
+
+def test_pick_takes_the_cheapest_names_with_a_row_in_the_span(store):
+    _raw("BIG", "5", {T0: (5.0, 5.0, 5.0, 5.0, 10)})
+    _raw("ONEM", "1", {T0: (0.1, 0.1, 0.1, 0.1, 10)})
+    _raw("OLD", "5", {T0 - 30 * 86400: (0.2, 0.2, 0.2, 0.2, 10)})
+    lo, hi = ht.span("2026-12-18", "2026-12-18")
+    assert ht.pick(lo, hi, 1.0, 200) == ["ONEM", "CIRC"]
+    assert ht.pick(lo, hi, 1.0, 1) == ["ONEM"]
+    assert ht.pick(lo, hi, 0.05, 200) == []
