@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "cloud-shapes-2/LN-2",
+   "mutant": "a length chosen in a function is not its call's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (expr && isLengthChoice(expr, { left: 200 })) frameLocalDefs.set",
+   "to": "if (false) frameLocalDefs.set",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'inside a function, by its parameter'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/TF-1",
+   "mutant": "a string field of a record is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return !!spec && spec.type === 'string'",
+   "to": "return false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'by name, by default, and through a function'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/NA-1",
+   "mutant": "a named argument is taken in the order it is written",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        placed[i] = { ...a, name: null }\n      } else {\n        if (named) return null   // a positional",
+   "to": "        placed.push({ ...a, name: null })\n      } else {\n        if (named) return null   // a positional",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'in any order'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/PV-3",
+   "mutant": "the period's high forgets the bar it begins on",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "        hi := high\n        lo := low\n    else",
+   "to": "        hi := na\n        lo := low\n    else",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'half a of the captures'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/AR-2",
+   "mutant": "a line switched on is left out as well",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const [taken, never] = v !== 0 ? [node.yes, node.no] : [node.no, node.yes]",
+   "to": "const [taken, never] = v === 0 ? [node.yes, node.no] : [node.no, node.yes]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'switched on it refuses by name'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-d/TM-1",
+   "mutant": "timenow is in seconds",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "timenow: () => cOp('*', [cSeries('nowtime'), cNum(1000)])",
+   "to": "timenow: () => cSeries('nowtime')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'is milliseconds, as .time. is'",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "cloud-timenow-/TN-5",
+   "mutant": "a read of another symbol inherits the moment",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, momentMs: undefined, withheldBarsSink",
+   "to": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, withheldBarsSink",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "a read of another symbol"
+  },
+  {
+   "id": "cloud-timenow-/TN-11",
+   "mutant": "a build is kept for one moment only",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "interpretOpts: iopts }",
+   "to": "interpretOpts }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "the build is kept from one moment to the next"
+  },
+  {
+   "id": "cloud-timenow-/TN-17",
+   "mutant": "the `runtime.error` stop's memo forgets the moment",
+   "file": "app/src/components/chart/engine/runtimeErrorStop.js",
+   "from": "(ctx && ctx.momentMs) ?? null, ",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "the `runtime.error` stop"
+  },
+  {
+   "id": "cloud-timenow-/TN-23",
+   "mutant": "a drawing between two slots to come is placed on neither",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "    return j >= 1 && j <= FUTURE_SLOTS ? last + j * slot : undefined\n",
+   "to": "    return undefined\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "an hourly chart: the first bar to come"
+  },
+  {
+   "id": "cloud-timenow-/TN-29",
+   "mutant": "the Python interpreter hands the moment to another symbol's bars",
+   "file": "api/services/ast_interpret.py",
+   "from": "historyFromListing=None, newest_bar_unconfirmed=None, moment_ms=None, **(",
+   "to": "historyFromListing=None, newest_bar_unconfirmed=None, **(",
+   "rail": "python3 -m pytest -q tests/test_timenow_moment.py",
+   "expectRed": "test_the_python_interpreter_takes_it_for_the_charts_own_bars_only"
+  },
+  {
+   "id": "drawings-first/FBV-22",
+   "mutant": "each mask call has its own empty store again, so a formula is priced from zero and the script is withheld whole (a script read as its trees)",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), clockOf: clockColumnsOf, maskFailed",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
+   "expectRed": "draws what TradingView drew on the same bars"
+  },
+  {
+   "id": "engine150-dec2/EARLY-2",
+   "mutant": "a read of this bar above the line counts as a read of the past",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!(isPunct(toks[i + 1], '[') && k && k.kind === 'number'",
+   "to": "if (false && !(isPunct(toks[i + 1], '[') && k && k.kind === 'number'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+   "expectRed": "CONTROL: from v3 on it is refused"
+  },
+  {
+   "id": "engine150-dec2/NAME-1",
+   "mutant": "named arguments of a built-in are read in the order written",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? BUILTIN_PARAM_NAMES[n.name] : null",
+   "to": "? null : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+   "expectRed": "is the call with them in order"
+  },
+  {
+   "id": "engine150-dec2/RISK-1",
+   "mutant": "a direction a setting chooses is not read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(n) => settledConstantOf(n, scope))",
+   "to": "() => null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-403'",
+   "expectRed": "hist-check-403"
+  },
+  {
+   "id": "engine150-dec2/TURNS-4",
+   "mutant": "two entries beside a waiting exit are served",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (made.length && exits.length) {",
+   "to": "if (made.length && exits.length > 9) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+   "expectRed": "two entries on one tick beside a waiting exit"
+  },
+  {
+   "id": "engine150-dec2/CALL-2",
+   "mutant": "a reversal left short of funds keeps every unit",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (!(reversed && longCall(t, price, bar))) marginCheck(price)",
+   "to": "if (!reversed) marginCheck(price)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+   "expectRed": "[B-MARGIN-CALL-LONG]"
+  },
+  {
+   "id": "evening-states/EV-10",
+   "mutant": "a read of another symbol inherits the fact",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, momentMs: undefined, withheldBarsSink",
+   "to": "              historyFromListing: undefined, momentMs: undefined, withheldBarsSink",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "a read of another symbol keeps its answer"
+  },
+  {
+   "id": "intraday-lists/R1-LISTING",
+   "mutant": "the late first trade of the listing day is a gap",
+   "file": "app/src/components/chart/engine/lowerTf.js",
+   "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
+   "to": "const fromListing = false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "on a daily chart"
+  },
+  {
+   "id": "intraday-lists/R5-STOP",
+   "mutant": "a timeframe above the chart is not refused without the option",
+   "file": "app/src/components/chart/engine/lowerTf.js",
+   "from": "if (place === 'above' && !ignoreInvalid) {",
+   "to": "if (place === 'above' && ignoreInvalid === null) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "without it, or with false"
+  },
+  {
+   "id": "intraday-lists/R8-RUNNING",
+   "mutant": "a running value is read as one that ends",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return child || !finiteReach(tree) ? null : maxLookback(tree)",
+   "to": "return child ? null : maxLookback(tree)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "reads back to the first bar there is"
+  },
+  {
+   "id": "small-gaps.jso/SG10",
+   "mutant": "a block handing on a record has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setChosenTy(slot, plainTy(armsTy))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "read by its field"
+  }
+ ]
+}
