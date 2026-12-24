@@ -19,8 +19,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   border: none;
   padding: 9px 16px;
   border-radius: var(--radius-md, 6px);
@@ -28,7 +28,7 @@
   font-size: 13px;
   font-weight: 600;
 }
-.primaryBtn:hover { background: var(--ut-gold-bright); }
+.primaryBtn:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .primaryBtn:disabled { opacity: 0.5; cursor: default; }
 .secondaryBtn {
   display: inline-flex;
@@ -153,7 +153,7 @@
 }
 .progressFill {
   height: 100%;
-  background: var(--ut-gold);
+  background: var(--text-bright);
   transition: width var(--duration-fast) var(--ease-out);
 }
 
@@ -267,7 +267,7 @@
   cursor: pointer;
   padding: 2px 4px;
 }
-.groupBulkBtn:hover { color: var(--ut-gold); }
+.groupBulkBtn:hover { color: var(--text-bright); }
 .noteRow {
   display: flex;
   align-items: center;

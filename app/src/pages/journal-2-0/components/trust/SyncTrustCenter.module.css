@@ -41,14 +41,14 @@
   padding: 3px 10px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
   background: transparent;
   border: 1px solid var(--border, #2a2e36);
   border-radius: var(--radius-md);
   cursor: pointer;
 }
 .headSyncBtn:hover:not(:disabled) {
-  border-color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
 }
 .headSyncBtn:disabled {
   opacity: 0.6;
@@ -345,9 +345,9 @@
 }
 .orphanBtn {
   appearance: none;
-  border: 1px solid var(--ut-gold, #dcbb5e);
-  background: transparent;
-  color: var(--ut-gold, #dcbb5e);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-size: 11px;
   font-weight: 700;
   padding: 4px 10px;
@@ -355,7 +355,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.orphanBtn:hover:not(:disabled) { background: rgba(220, 187, 94, 0.12); }
+.orphanBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .orphanBtn:disabled { opacity: 0.5; cursor: default; }
 .orphanDone {
   display: inline-flex;

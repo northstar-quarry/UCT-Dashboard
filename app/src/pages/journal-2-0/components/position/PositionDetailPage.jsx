@@ -330,8 +330,9 @@ export default function PositionDetailPage() {
               onTfChange={setTf}
               stored={null}
               tfCodes={TF_CODES}
-              // The page names the symbol just above; on a phone the big faded name covered the candles.
-              stockChartProps={{ height: '100%', showDrawingTools: false, hideWatermark: onPhone }}
+              // The page names the symbol just above, and the big faded name lay over the candles. On a phone the averages
+              // and the range buttons covered them too.
+              stockChartProps={{ height: '100%', showDrawingTools: false, hideWatermark: true, hideLegend: onPhone, hideScaleToggle: onPhone, ...(onPhone ? { showRangeSelector: false } : {}) }}
             />
           </Suspense>
         </div>

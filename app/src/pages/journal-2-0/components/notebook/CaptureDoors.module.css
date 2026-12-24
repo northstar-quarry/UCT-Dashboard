@@ -62,7 +62,7 @@
   text-decoration: underline;
 }
 .door:hover {
-  color: var(--accent);
+  color: var(--text-bright);
 }
 .srOnly {
   position: absolute;

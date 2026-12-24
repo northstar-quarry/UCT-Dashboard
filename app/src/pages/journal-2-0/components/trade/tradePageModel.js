@@ -3,8 +3,10 @@
  * (/journal-2-0/trade/:id). No React, no I/O: every function is a pure
  * transform of the Task-1 trade payload so they're trivially unit-tested.
  *
- * Three exports:
+ * Four exports:
  *   outcomeModel(trade)          → the outcome-header view-model
+ *   hasDateOnlyFill(trade)       → true when the entry or the exit was logged
+ *                                  with a date and no time
  *   buildTradeMarkers(trade, tf) → LW-charts markers + price lines for THIS
  *                                  trade only (useJ2ChartMarkers builds them
  *                                  for EVERY trade in a symbol, so it can't be
@@ -16,6 +18,7 @@
 import { rMultiple as fmtR } from '../../../../lib/journal-2-0'
 import { applyFilters } from '../../hooks/useJ2Filters'
 import { computeBarTime } from '../../../../components/chart/barTime'
+import { parseFillTime } from '../../../../components/chart/myTradeMarkers'
 
 const COLOR_GREEN = '#22c55e'
 const COLOR_RED = '#ef4444'
@@ -88,12 +91,35 @@ export function outcomeModel(trade, excursion = null) {
 
 // ── Chart markers (single trade) ────────────────────────────────────────────
 
+// A fill logged with a date and no time is stored as exactly midnight UTC
+// (trades.py), which is 7 or 8 pm in New York the evening BEFORE: read as an
+// instant it labelled the daily bar one session early, and on an intraday
+// chart it fell where no bar exists, so the chart library moved the arrow onto
+// the next bar (the first bar of the entry day). parseFillTime is the ONE
+// reading of a journal stamp (the /charts "My trades" markers use it too): a
+// date-only fill belongs to its own calendar date, so it is labelled from
+// noon UTC of that date (the same New York date all year) on the bars that
+// carry a date (D/W/M), and draws nothing on an intraday chart.
 function markerTimeFor(tf, isoDate) {
-  if (!isoDate) return null
-  const d = new Date(isoDate)
-  const sec = Math.floor(d.getTime() / 1000)
-  if (!Number.isFinite(sec)) return null
-  return computeBarTime(tf, sec)
+  const at = parseFillTime(isoDate)
+  if (!at) return null
+  if (!at.dateOnly) return computeBarTime(tf, at.unix)
+  const t = computeBarTime(tf, Date.parse(`${at.date}T12:00:00Z`) / 1000)
+  return typeof t === 'string' ? t : null
+}
+
+/**
+ * True when the entry or the exit was logged with a date and no time — the
+ * same reading the markers use (markerTimeFor), so the chart card's "no
+ * execution times" caption shows exactly when an intraday chart draws no arrow
+ * for that fill. PURE.
+ *
+ * @param {object} trade
+ * @returns {boolean}
+ */
+export function hasDateOnlyFill(trade) {
+  return [trade?.entryDate, trade?.exitDate]
+    .some((raw) => parseFillTime(raw)?.dateOnly === true)
 }
 
 function compareTime(a, b) {
@@ -111,7 +137,8 @@ function compareTime(a, b) {
  * red) for a SINGLE closed trade on the given timeframe. Exit arrow colored by
  * result (Win green / Loss red / BE yellow). The stop line is omitted when no
  * real stop was logged (originalStop == entryPrice) so it doesn't overdraw the
- * entry line. Shapes mirror useJ2ChartMarkers.js.
+ * entry line. Shapes mirror useJ2ChartMarkers.js. A fill with a date and no
+ * time gets its arrow on D/W/M only (markerTimeFor).
  *
  * When a real P2 `excursion` is passed, two extra DOTTED horizontal lines are
  * drawn — MFE (best price reached, green) + MAE (worst price reached, red) —

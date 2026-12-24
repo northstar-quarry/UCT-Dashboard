@@ -21,7 +21,7 @@
   font-size: 13px;
   cursor: pointer;
 }
-.source:hover:not(:disabled) { border-color: var(--accent); color: var(--text-bright); }
+.source:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .source:disabled { opacity: 0.5; cursor: not-allowed; }
 .sourceOn { border-color: var(--accent); color: var(--accent); }
 
@@ -169,11 +169,12 @@
 .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .chip {
   padding: 2px 8px;
-  border: 1px solid var(--accent);
+  border: 1px solid transparent;
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--text-bright);
   font-size: 12px;
   font-weight: 600;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .tasks { list-style: none; margin: 0; padding: 0; }
 .tasks li { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; font-size: 13px; }
@@ -207,9 +208,9 @@
   cursor: pointer;
 }
 .primary {
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--bg);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-weight: 600;
 }
 .primary:disabled { opacity: 0.6; cursor: not-allowed; }

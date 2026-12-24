@@ -147,7 +147,7 @@
 }
 
 .trade:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .add,
@@ -175,7 +175,7 @@
 }
 
 .add:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .trade:focus-visible,
@@ -248,8 +248,8 @@
 
 .save {
   color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
 }
 
 .add:disabled,

@@ -34,6 +34,6 @@
   cursor: pointer;
 }
 .noteRow:hover {
-  background: rgba(220, 187, 94, 0.1);
-  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-bright);
 }

@@ -49,7 +49,7 @@
   color: var(--text-bright);
   cursor: pointer;
 }
-.swatch:hover { border-color: var(--ut-gold); }
+.swatch:hover { border-color: var(--border-accent); }
 .swatch:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 .swatch[aria-pressed="true"] { border-color: var(--ut-gold); background: var(--bg-hover); }
 .sample {

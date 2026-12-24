@@ -57,7 +57,7 @@
   min-height: 44px;
 }
 .listItem:hover { background: var(--bg-hover); }
-.listItemActive { background: rgba(220, 187, 94, 0.12); border: 1px solid var(--ut-gold); }
+.listItemActive { background: color-mix(in srgb, var(--text) 14%, transparent); border: 1px solid var(--border-accent); box-shadow: inset 2px 0 0 var(--ut-gold); }
 .listItemTitle {
   font-size: 13px;
   font-weight: 500;

@@ -105,6 +105,6 @@
   cursor: pointer;
 }
 .action:hover {
-  border-color: var(--accent);
+  border-color: var(--border-accent);
   color: var(--text-bright);
 }

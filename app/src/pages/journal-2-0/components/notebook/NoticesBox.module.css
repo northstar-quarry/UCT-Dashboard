@@ -67,7 +67,7 @@
   overflow-wrap: anywhere;
 }
 a.title:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   text-decoration: underline;
 }
 a.title:focus-visible {

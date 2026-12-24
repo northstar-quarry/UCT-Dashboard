@@ -14,8 +14,8 @@
 }
 .card:hover {
   transform: translateY(-2px);
-  border-color: var(--ut-gold);
-  box-shadow: 0 6px 20px rgba(220, 187, 94, 0.18);
+  border-color: var(--border-accent);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 .body {
   flex: 1;
@@ -94,14 +94,14 @@
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
-  background: rgba(220, 187, 94, 0.1);
-  border: 1px solid rgba(220, 187, 94, 0.4);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
 }
 .restoreBtn:hover {
-  background: rgba(220, 187, 94, 0.18);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 /* Wave 5 bulk operations — the checkbox sits BESIDE the card (a checkbox
@@ -209,14 +209,14 @@
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
-  background: rgba(220, 187, 94, 0.1);
-  border: 1px solid rgba(220, 187, 94, 0.4);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
 }
 .shelfBtn:hover {
-  background: rgba(220, 187, 94, 0.18);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 /* Notebook simplify, Task 3: in a row, Unarchive sits at the row's end rather than under it. */
 .shelfRow {

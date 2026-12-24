@@ -48,8 +48,8 @@
   display: inline-flex;
   align-items: center;
   margin-right: 6px;
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-1, #101013);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   font-size: 12px;
   font-weight: 600;
@@ -63,8 +63,8 @@
 }
 
 .navBtn {
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-1, #101013);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   font-size: 18px;
   line-height: 1;
@@ -170,7 +170,7 @@
   cursor: pointer;
 }
 
-.cardActionBtn:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.cardActionBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .cardActionBtn:disabled { opacity: 0.5; cursor: default; }
 
 .cardActionError {
@@ -323,7 +323,7 @@
   cursor: pointer;
 }
 
-.stopSave { background: var(--accent, #dcbb5e); color: var(--bg); }
+.stopSave { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-bright); }
 .stopCancel { background: transparent; color: var(--text-muted, #8a8a8a); }
 
 /* ── Chart ──────────────────────────────────────────────────────────── */

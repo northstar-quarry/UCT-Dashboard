@@ -77,7 +77,7 @@
   align-items: center;
 }
 .addLink:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .pickerWrap {
   position: relative;
@@ -109,7 +109,7 @@
   cursor: pointer;
 }
 .pickerItem:hover {
-  background: rgba(220, 187, 94, 0.1);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .newPropForm {
   display: flex;
@@ -131,10 +131,8 @@
 }
 .newPropCreate {
   min-height: 32px;
-  background: var(--ut-gold);
-  /* Wave 8 (8A, A5): the app's .btn-primary ink -- dark on the dark themes' gold,
-     white on the light theme's dark gold. A fixed near-black read 2.9-3.1:1 on light. */
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   border: none;
   border-radius: var(--radius-sm, 4px);
   font-size: 12px;
@@ -221,8 +219,8 @@
   cursor: pointer;
 }
 .suggestBtn:hover:not(:disabled) {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 .suggestBtn:disabled {
   opacity: 0.5;
@@ -307,7 +305,7 @@
 }
 .editComputed:hover,
 .editComputed:focus-visible {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .computedEditor {
   flex: 0 0 100%;

@@ -22,7 +22,7 @@
 }
 .btn:hover:not(:disabled):not([aria-disabled='true']) {
   color: var(--text);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 /* `aria-disabled`: Lock and Archive while their write is in flight -- they keep focus,
    where `disabled` would drop it to <body> (F4 / A2R-07). Same look either way. */

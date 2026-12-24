@@ -21,7 +21,7 @@ import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import UIcon from '../../../components/ui/UIcon'
 import CompareSymbolSearch from '../../../components/CompareSymbolSearch'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
-import { money, moneySigned, percent, rMultiple as fmtR, dateShort, withResearchReturnParam } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, rMultiple as fmtR, dateShort, dateWord, withResearchReturnParam } from '../../../lib/journal-2-0'
 import { useIsPaid } from '../../../context/AuthContext'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 
@@ -287,8 +287,8 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             {[
               ['Entry', /* privacy: price */ money(trade.entryPrice)],
               ['Exit', /* privacy: price */ money(trade.exitPrice)],
-              ['Entry Date', dateShort(trade.entryDate)],
-              ['Exit Date', dateShort(trade.exitDate)],
+              ['Entry Date', dateWord(trade.entryDate)],
+              ['Exit Date', dateWord(trade.exitDate)],
               ['Shares', trade.shares != null ? trade.shares.toLocaleString() : '—'],
               ['Setup', trade.setup || '—'],
               ['P&L $', (
