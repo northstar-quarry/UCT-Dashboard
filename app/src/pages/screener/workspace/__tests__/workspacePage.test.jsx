@@ -640,10 +640,24 @@ test('Replay Mode: the day can be picked on a chart, or not after all', async ()
 })
 
 describe('a bare list whose screens come late', () => {
+  const bare = () => { net.savedDelay = 3600; net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20)]) }
+  test('says it is loading until they come, and never lists every stock in between', async () => {
+    const asked = [], scan = net.scan
+    net.scan = body => { asked.push(JSON.stringify(body.filters)); return scan(body) }
+    bare(); open()
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('Loading screen'), { timeout: 3000 })
+    await settle(3200)
+    expect([asked, widget('w-r').textContent.includes('Loading screen')]).toEqual([[], true])
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('NVDA'), { timeout: 4000 })
+    expect(asked).not.toContain('[]')
+  }, 12000)
+  // Much later (12 s) it stops waiting. That wait is shortened here; everything else runs at its own pace.
+  let quick = null
+  afterEach(() => { quick?.mockRestore(); quick = null })
   const late = async () => {
-    net.savedDelay = 3600
-    net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20)])
-    open()
+    const plain = globalThis.setTimeout
+    quick = vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...more) => plain(fn, ms === 12000 ? 3000 : ms, ...more))
+    bare(); open()
     await waitFor(() => expect(widget('w-r')).toHaveTextContent('IBM'), { timeout: 3500 }) // every stock, rather than nothing
   }
   test('opens on its screen when they come', async () => {
