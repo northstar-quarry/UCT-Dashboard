@@ -222,7 +222,8 @@ def test_a_series_that_is_not_in_SECONDS_refuses_the_TIME_columns_and_only_those
     # `dayopentime`, all read the SAME `t` the original eight do, so a fetch
     # that fails their unit gate fails these too.
     # (2026-11-17) 15 -> 17: `regularhours` and `regularfirst` read the same `t`.
-    assert len(time_derived) == 17, sorted(time_derived)
+    # (2026-12-23) 17 -> 23: `timenow`'s six, the newest bar's own time where no moment is handed in.
+    assert len(time_derived) == 23, sorted(time_derived)
     for name in sorted(exp):
         # ⭐ `False` EXPLICITLY — the same reasoning as the JS twin. Omit it and
         # the four realtime columns blank for want of a tri-state, which is the
@@ -325,14 +326,14 @@ def test_the_close_cases_are_not_vacuous():
     assert unk["timeclose"] == [None, None]
     # The vendor's 15:30 bar is CLIPPED at 16:00.
     assert vend["timeclose"][6] - vend["time"][6] == 1800
-    # Extended hours and weekends are blank; a weekly bar closes Friday 16:00.
-    assert prod["timeclose"][0] is None and prod["timeclose"][-3] is None
+    # (2026-12-23, hist-check-88) 04:00, 09:00 (our 09:30 bar ends it), 16:00 and 19:00 close one bar on; a week Friday 16:00.
+    assert [prod["timeclose"][k] - prod["time"][k] for k in (0, 1, 9, 10)] == [3600, 1800, 3600, 3600]
     wk = exp["weekly_instants"]
     assert [c - t for c, t in zip(wk["timeclose"][:5], wk["time"][:5])] ==         [369000, 369000, 282600, 369000, 369000]
     assert wk["timeclose"][5] is None
     # No timeframe: the close is unmeasured; the period flags still answer.
     assert all(v is None for v in exp["daily_instants_no_tf"]["timeclose"])
-    # "M" (2026-09-28, UNMEASURED -- no monthly capture): the close of the
+    # "M" (hist-check-88, SPY's months): the close of the
     # month's LAST vendor session; November 2025's is the 13:00 half-day.
     from datetime import datetime as _dt
     from zoneinfo import ZoneInfo as _Z
@@ -355,10 +356,10 @@ def test_the_close_cases_are_not_vacuous():
     vend = exp["sixty_vendor_grid_half_days"]
     assert vend["timeclose"][3] - vend["time"][3] == 3600      # 2020-11-27 12:30
     assert vend["timeclose"][10] - vend["time"][10] == 1800    # 2025-11-28 12:30
-    assert vend["timeclose"][11] is None and vend["dayclosetime"][11] is None
+    assert vend["timeclose"][11] - vend["time"][11] == 3600 and vend["dayclosetime"][11] is None   # after the half-day's close
     prod = exp["sixty_product_grid_half_day"]
     assert prod["timeclose"][3] - prod["time"][3] == 3600      # 12:00 -> 13:00
-    assert prod["timeclose"][4] is None                        # 13:00: after the close
+    assert prod["timeclose"][4] - prod["time"][4] == 3600      # 13:00: after the close, an extended bar
     # a weekly bar closes on the week's LAST vendor session: Friday 16:00 on the
     # 1999 / 9-11 / Ford / Sandy weeks (the vendor's own readings), Friday 13:00
     # after Thanksgiving, Thursday 13:00 before July 4, Thursday 16:00 before Good Friday
@@ -624,13 +625,13 @@ def test_the_wiring_guard_runs_WITHOUT_paying_for_the_lazy_seed(monkeypatch):
     seen = []
     real = compute_clock
 
-    def counted(passed, tf=None, newest_bar_is_forming=None):
+    def counted(passed, tf=None, newest_bar_is_forming=None, moment_ms=None):
         # ⛔ THE STUB'S SIGNATURE TRACKS THE REAL ONE. It shadowed a two-argument
         # `compute_clock`; the tri-state made it three, and a stub that silently
         # dropped the new parameter would raise TypeError from inside the very
         # seam this test is measuring — reading as a regression in the guard.
         seen.append(len(passed))
-        return real(passed, tf, newest_bar_is_forming)
+        return real(passed, tf, newest_bar_is_forming, moment_ms=moment_ms)
 
     monkeypatch.setattr(ai, "compute_clock", counted)
 

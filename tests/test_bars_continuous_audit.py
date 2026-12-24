@@ -1,6 +1,8 @@
 import time
 import threading
+from datetime import datetime
 from unittest.mock import patch, MagicMock
+from zoneinfo import ZoneInfo
 from api.services import bars_continuous_audit as bca
 
 
@@ -67,20 +69,34 @@ def test_run_universe_sweep_handles_missing_file():
 # ── the hot set is judged by what members are served (2026-12-22) ────────────
 
 VIEWED = ["NVDA", "AAPL", "MSFT", "AMZN", "META"]
+_ET = ZoneInfo("America/New_York")
 
 
-def _run_hot_check(monkeypatch, *, read_here, served):
-    from api.services import bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, bars_routed, jobs_split
+def _provider(days, frm, to):
+    """What `massive.get_agg_bars_minute` answers for a ticker that traded on `days`: one late bar a day."""
+    return [{"t": _bar(d, "19:00") * 1000, "v": 100} for d in days if frm <= d <= to]
+
+
+def _bar(day, hhmm="15:55"):
+    return int(datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=_ET).timestamp())
+
+
+def _run_hot_check(monkeypatch, *, read_here, served, traded=lambda t: [], cold=lambda tf, ts, now=None: ts < 1000):
+    from api.services import (bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, bars_routed, jobs_split,
+                              massive)
     pages, asked = [], []
+    monkeypatch.setattr(massive, "get_agg_bars_minute", lambda t, mult, frm, to: _provider(traded(t), frm, to))
     monkeypatch.setattr(jobs_split, "in_jobs_process", False)
     monkeypatch.setattr(bars_sqlite, "store_health", lambda: {"ok": True})
     monkeypatch.setattr(bars_prewarm, "daily_freshness_report", lambda: {"stale": False})
     monkeypatch.setattr(bars_fetch, "get_hot_intraday_tickers", lambda n: list(VIEWED))
     monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: 100)                  # stale in this store
     monkeypatch.setattr(bars_sqlite, "get_all_tickers", lambda: [])
-    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", lambda tf, ts, now=None: ts < 1000)
+    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", cold)
     monkeypatch.setattr(bars_routed, "read_here", lambda t: read_here)
-    monkeypatch.setattr(bca, "_served_last_ts", lambda t, tf: asked.append((t, tf)) or served)
+    monkeypatch.setattr(bca, "SERVED_REASK_S", 0)
+    monkeypatch.setattr(bca, "_served_last_ts", lambda t, tf: asked.append((t, tf)) or (
+        served(asked.count((t, tf)), t, tf) if callable(served) else served))
     monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, msg, meta=None, **k: pages.append((key, sev, msg)))
     bca._run_5min_check()
     return pages, asked
@@ -101,6 +117,61 @@ def test_a_tier_that_does_not_answer_pages(monkeypatch):
     """Web serves this very store while the tier is down, so silence is not good news."""
     pages, _ = _run_hot_check(monkeypatch, read_here=False, served=None)
     assert [k for k, _, _ in pages] == ["intraday_hotset_stale"] and "15 gave no answer" in pages[0][2]
+
+
+def test_a_first_answer_that_heals_is_not_a_broken_pipeline(monkeypatch):
+    """The first ask of the day may be answered with what the tier holds; a page asks again, and so does this."""
+    pages, asked = _run_hot_check(monkeypatch, read_here=False, served=lambda n, t, tf: 100 if n == 1 else 5000)
+    assert pages == [] and len(asked) == 30 and len(set(asked)) == 15
+    pages, _ = _run_hot_check(monkeypatch, read_here=False, served=lambda n, t, tf: None if n == 1 else 5000)
+    assert pages == []
+
+
+def test_a_chart_still_stale_at_the_second_ask_pages_by_name(monkeypatch):
+    pages, asked = _run_hot_check(monkeypatch, read_here=False, served=lambda n, t, tf: 100 if t == "NVDA" else 5000)
+    assert [s for _, s, _ in pages] == ["critical"] and "5 stale, 0 gave no answer (NVDA " in pages[0][2]
+    assert len(asked) - len(set(asked)) == 5                                 # only the stale ones are asked again
+
+
+def _stale_at(monkeypatch, bars, traded, spy=("2026-12-18", "2026-12-21")):
+    """The check with every served chart a session behind (`bars(t, tf)`: its last bar), and what the provider saw."""
+    return _run_hot_check(monkeypatch, read_here=False, served=lambda n, t, tf: bars(t, tf),
+                          traded=lambda t: spy if t == "SPY" else traded(t), cold=lambda tf, ts, now=None: True)
+
+
+def test_a_stock_that_has_not_traded_since_its_last_bar_is_not_behind(monkeypatch):
+    """2026-12-24: SCATR's last trade was 12-18, its five charts ended there, and they were 20% of the viewed set."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-17", "2026-12-18"])
+    assert pages == []
+
+
+def test_a_stock_that_traded_after_its_last_bar_is_behind(monkeypatch):
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-18", "2026-12-21"])
+    assert [k for k, _, _ in pages] == ["intraday_hotset_stale"] and "15 stale" in pages[0][2]
+
+
+def test_a_provider_that_names_no_day_proves_nothing(monkeypatch):
+    """A failed request and an unknown ticker both answer []: the charts stay stale."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: [])
+    assert "15 stale" in pages[0][2]
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: 1 / 0)
+    assert "15 stale" in pages[0][2]
+
+
+def test_a_feed_that_stopped_for_everyone_is_not_a_quiet_stock(monkeypatch):
+    """The provider has nothing after 12-18 for any stock, SPY included: that is the outage this check is for."""
+    for spy in (("2026-12-18",), ()):
+        pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-18"], spy=spy)
+        assert "15 stale" in pages[0][2] and "Not traded" not in pages[0][2]
+
+
+def test_each_chart_answers_for_its_own_last_bar(monkeypatch):
+    """The 60m a week behind the other four is still behind, though the stock has not traded since theirs."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-11" if tf == "60" else "2026-12-18"),
+                         lambda t: ["2026-12-10", "2026-12-11", "2026-12-18"])
+    assert [k for k, _, _ in pages] == ["intraday_hotset_stale"]
+    assert "3 stale" in pages[0][2] and "NVDA 60" in pages[0][2] and "NVDA 5" not in pages[0][2]
+    assert "Not traded since their last bar, so not counted: " in pages[0][2]
 
 
 def test_charts_read_from_this_store_are_judged_by_it(monkeypatch):

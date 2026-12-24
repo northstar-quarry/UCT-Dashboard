@@ -24,13 +24,15 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
+import { requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
+import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRuntimeClock.js'
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
+import { LOWER_TF_REFUSAL, resolveLowerTf } from '../lowerTf.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -195,6 +197,25 @@ const at = (site) => (site && site.target && Number.isInteger(site.target.line) 
 /** ⭐⭐⭐ ENGINE 138 — is a clock field answered from these bars' own times? (an intraday bar's is its moment; a day, a week or a
  *  month written as a date reads `na`, and `time` / `time_close` need `requestedBarMoments`) */
 const clocked = (target, bars) => target.moments === 'clock' && (!bars.length || etClockAt(bars[0].t) !== null)
+/** ⭐⭐ ENGINE 149 — is the newest daily bar held the last one of the newest `code` period (`barstate.isconfirmed` there)? The next
+ *  session decides, off the exchange's calendar, or the next day for a series that trades on the days it is closed. null: the
+ *  chart is not daily, or that day is not on the calendar. */
+const newestClosesPeriod = (rows, code, chartCode) => {
+  if (code === null) return true
+  const days = barDays(rows)
+  let day = days[days.length - 1]
+  if (chartCode !== 'D' || !day) return null
+  const from = tfBucket(day, code)
+  const everyDay = days.some((d) => d && covers(d) && !isTradingDay(d))
+  for (let k = 0; k < 10; k += 1) {
+    day = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    if (!everyDay && !covers(day)) return null
+    if (everyDay || isTradingDay(day)) return tfBucket(day, code) !== from
+  }
+  return null
+}
+const stateUnknown = (site) => `a \`request.security\`${at(site)} asks whether the bars it reads are finished, and whether the `
+  + 'newest one is, is not known on this chart'
 const momentsUnknown = (site) => `a \`request.security\`${at(site)} reads the time of the bars it asks for, which is known for days, `
   + 'weeks and months above a daily or intraday chart of a New York symbol only, so nothing is drawn rather than a blank line'
 
@@ -588,6 +609,7 @@ export function requestTargetsUnservable(targets, count) {
         + 'so which bars it needs is unknown'
     }
     if (target.unread === true) return unreadOwnSentence(target, null)
+    if (target.list === true) continue   // (a list of intraday bars was admitted when it was built: `lowerTfListRefusal`)
     // ⭐ RS RATING L11 — a daily read of another symbol below a weekly chart is the supply's, per chart
     if (target.below === true && ladderCode(target.code) === 'D' && target.ticker) continue
     // ⭐ RS RATING L12 PR 2 — a daily read above an intraday chart is the supply's, per chart
@@ -607,6 +629,66 @@ export function requestTargetsUnservable(targets, count) {
     }
   }
   return null
+}
+
+/** The symbol's first trading day as yyyymmdd, where this chart knows it: its own first bar when its history reaches the
+ *  listing, else the listing date the app holds. Null: not known. */
+function listingDayOf(rows, ctx) {
+  const said = ctx && ctx.historyFromListing === true && rows.length ? barDays([rows[0]])[0]
+    : ctx && ctx.symbol && typeof ctx.symbol.firstTradeDate === 'string' ? ctx.symbol.firstTradeDate : null
+  return said && /^\d{4}-\d{2}-\d{2}$/.test(said) ? Number(said.replaceAll('-', '')) : null
+}
+
+/** ⭐⭐⭐ THE INTRADAY BARS INSIDE EACH CHART BAR, for a list request (`request.security_lower_tf`). Every rule is
+ *  `lowerTf.js`'s: which bars there are (`intrabarSeries`), which of them each chart bar holds and which chart bars are
+ *  UNKNOWN (`intrabarGroups`). This only says what an unknown bar means for a run that carries state from bar to bar:
+ *    · before the first known bar: the supply does not reach that far, and the run starts where it does (`knownFrom`);
+ *    · from some bar to the newest one: they have not arrived, or are still forming: the run is cut there (`cutAt`);
+ *    · between known bars: a hole, and the run is refused by name.
+ *  ⛔ Never an empty list and never `na` for such a bar: TradingView's list there has items.
+ *  @returns {{refusal: object}|{pending: true}|{supply: object}} */
+function listRead(target, rows, ctx, where) {
+  const n = rows.length
+  if (target.code === null) {
+    // the chart's own timeframe: one item, the chart bar's own value (`hist-check-407` f1, f2)
+    return { supply: { runBars: rows, lists: Array.from({ length: n }, (_, i) => [i]) } }
+  }
+  const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
+    lowerTf: ctx && ctx.lowerTf }, { list: true, listedOn: listingDayOf(rows, ctx) })
+  const no = got && got.refused[0]
+  const what = `\`request.security_lower_tf\`${where} reads this symbol's \`${target.code}\`-minute bars`
+  if (!got || no) {
+    const e = ctx && ctx.lowerTf && typeof ctx.lowerTf.values === 'function' ? [...ctx.lowerTf.values()] : []
+    if (no && no.refusal === LOWER_TF_REFUSAL.NO_BARS && e.some((x) => x && x.status === 'loading')) return { pending: true }
+    return { refusal: { guard: no ? no.refusal : LOWER_TF_REFUSAL.NO_BARS, message: `${what}: ${no ? no.reason : 'they are not in hand'}` } }
+  }
+  const { bars, groups } = got.supply[target.code]
+  const lists = groups(rows, target.reach === null ? Infinity : target.reach)
+  const first = lists.findIndex(Boolean)
+  if (first < 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and the ones we hold do not cover any bar of this chart`
+      + `${target.reach === null ? ' from the first one the symbol ever traded, which this expression reads back to' : ''}, so nothing is drawn rather than a guess` } }
+  }
+  if (first > 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, knownFrom: first, message: `${what}, and the ones we hold do not reach the bars of this chart `
+      + `before ${String(rows[first].t)}, so what it reads there is not known.${CARRIES}` } }
+  }
+  let end = n
+  while (!lists[end - 1]) end -= 1
+  const hole = lists.findIndex((g, i) => !g && i < end)
+  if (hole >= 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and some of the ones inside ${String(rows[hole].t)} are missing, `
+      + `so what it reads there is not known.${CARRIES}` } }
+  }
+  if (end < n) {
+    // (one bar: the one still forming, or whose last intraday bar has not arrived. More than one: we are behind)
+    const soon = n - end === 1 && !(ctx && ctx.newestBarIsForming === false)
+    return { refusal: { guard: soon ? REQUEST_GUARD : LOWER_TF_REFUSAL.NO_BARS, cutAt: end, series: [`${target.code}-minute bars`], tailWait: true, tailPending: soon,
+      message: `${what}, and the ones we hold do not reach the bars of this chart from ${String(rows[end].t)} on, so those are not drawn` } }
+  }
+  const moments = target.moments === undefined ? null
+    : { open: Float64Array.from(bars, (b) => b.t * 1000), close: new Float64Array(bars.length).fill(NaN) }
+  return { supply: { runBars: bars, lists, ...(moments ? { moments } : {}) } }
 }
 
 /**
@@ -636,6 +718,12 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
   // ⭐⭐ (e85) the series whose newest bars a site waits for (a live-tail lag within the bound, below). ⛔ A wait never
   // hides a later site's refusal: every site is read, and the run waits only when none refuses.
   const waits = []
+  // ⭐⭐ ENGINE 149 — what the newest requested bar is (`vm.js::runRequest`): in real time while the chart's newest bar forms, and
+  // confirmed once that bar is and it closes the requested period. null: whether the chart's bar is finished is not known.
+  const stateOf = (closes) => {
+    const forming = newestBarIsFormingFrom(ctx)
+    return forming === null ? null : { realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }
+  }
   // ⭐⭐ (e90) whether a site waits for another series' OLDER bars (a deeper page coming, `pageEdgeOf`): the same rule
   let olderWait = false
   // ⭐ `knownFrom` (a DEPTH gap only, below): the first chart bar from which every read of this site is known
@@ -654,6 +742,22 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     }
     // ⭐ RS RATING L8 (4b) — the chart's own symbol at a timeframe the host does not read
     if (target.unread === true) return refuse(unreadOwnSentence(target, ctx && ctx.tf, at(site)))
+    if (target.list === true) {
+      const read = listRead(target, rows, ctx, at(site))
+      if (read.pending) { out.pending = true; return out }
+      if (read.refusal) { out.refusal = read.refusal; return out }
+      if (target.code !== null) { supply.push(read.supply); continue }
+      // (its own timeframe: what the chart's own bars can say of themselves is every other request's question, below)
+      if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
+        return refuse(`a \`request.security_lower_tf\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
+          + 'and this chart\'s history does not reach it')
+      }
+      const own = target.moments ? requestAlignment({ chartBars: rows, srcBars: rows, code: null, other: null, live: false, moments: chartCode === 'D',
+        opts: { tf: ctx && ctx.tf } }).moments : null
+      if (target.moments && !own) return refuse(momentsUnknown(site))
+      supply.push({ ...read.supply, ...(own ? { moments: own } : {}) })
+      continue
+    }
     // ⭐⭐ RS RATING L11 (Q-RS7) — a daily read of ANOTHER symbol below a weekly chart (`pine.js::
     // dailyOnWeeklyTargetOf`): held and sampled per week (`belowChartRead`), withheld by the rules below
     let aligned = null
@@ -802,7 +906,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       continue
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
-      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })
+      if (target.barState && stateOf(true) === null) return refuse(stateUnknown(site))
+      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i), ...(target.barState ? { state: stateOf(true) } : {}) })
       continue
     }
     if (long && !longPeriodPlaces(barDays(srcBars), code)) {
@@ -817,8 +922,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     if (!aligned) {
       aligned = requestAlignment({
         chartBars: rows, srcBars, code, other, live: target.live === true, gapsOn: target.gapsOn === true,
-        // (measured for a day, a week and a month; on a weekly or monthly chart nothing says it)
-        moments: !!target.moments && (code === null ? chartCode === 'D'
+        // (measured for a day, a week, a month and the long periods; on a weekly or monthly chart nothing says it)
+        moments: !!target.moments && (code === null || long ? chartCode === 'D'
           : TF_RESAMPLABLE.includes(code) && (chartCode === 'D' || INTRADAY_CODES.has(chartCode))),
         opts: {
           tf: ctx && ctx.tf,
@@ -830,6 +935,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       })
     }
     if (target.moments && !aligned.moments && !clocked(target, aligned.runBars)) return refuse(momentsUnknown(site))
+    const closes = target.barState ? newestClosesPeriod(srcBars, code, chartCode) : null
+    if (target.barState && (closes === null || stateOf(closes) === null)) return refuse(stateUnknown(site))
     const named = [...sink.entries()]
     // ⭐⭐ (e85) WHERE EACH WITHHELD BAR LIES AGAINST THE SERIES AS HELD — before its first row (a DEPTH gap), after its
     // last (the chart's live TAIL: not arrived yet), or between them (a HOLE). Asked only of another symbol's series
@@ -974,7 +1081,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         }
       }
     }
-    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}) })
+    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}),
+      ...(target.barState ? { state: stateOf(closes) } : {}) })
   }
   if (waits.length) {
     // ⭐⭐ (e85) PENDING, NOT REFUSED: nothing is supplied, and the run says which series it waits for

@@ -9,6 +9,8 @@
 //
 // Two-input kernels in `CARRIED2`'s shape `(st, off, first, second, n)`, so the VM drives them with the opcode it has.
 // They live here, not in `interpret.js`: they have no columnar or Python twin, because a column runs on every bar.
+import { exactSum } from '../ast/interpret.js'
+import { pineLe } from '../pineCompare.js'
 
 /** ring of the last n + 1 writes: [cursor, count, bar_0, value_0, …] */
 const CARRY_CELLS = (n) => 2 + 2 * (n + 1)
@@ -38,7 +40,7 @@ function carryStep(st, off, bar, value, n) {
 // read `source[k]`, so on code that skips bars they read k BARS back with the last run's value carried forward.
 // `ta.cci` takes its mean over the last n RUNS and its deviation over the last n BARS carried that way. One ring of the
 // last n + 1 writes answers both readings (`carryStep`'s argument).
-// ⛔ An `na` source follows the every-bar member (`FINITE_WINDOW.wma`'s `ffill`; an `na` anywhere for the other two):
+// ⛔ An `na` source follows the every-bar member (`FINITE_WINDOW.wma`'s `ffill`; an `na` anywhere for the others but `ta.percentrank`):
 // what TradingView answers for one on code that skips bars is not captured, and on every bar the two agree.
 /** ring of [cursor, count, finite count, last finite, bar_0, value_0, …] */
 const RING_HEAD = 4
@@ -65,6 +67,13 @@ function sumBarsBack(st, off, cur, bar, span, n, take) {
   }
   return total
 }
+/** the mean of the last n RUNS, exactly rounded, as `ta.sma`'s is (`hist-check-119`) */
+let _runs = new Float64Array(64)
+function runsMean(st, off, cur, n) {
+  if (_runs.length < n) _runs = new Float64Array(2 * n)
+  for (let j = 0; j < n; j += 1) _runs[j] = st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
+  return exactSum(_runs, 0, n - 1) / n
+}
 function runWmaStep(st, off, bar, value, n) {
   const live = Number.isFinite(value)
   if (live) { st[off + 2] = Math.min(n, st[off + 2] + 1); st[off + 3] = value }
@@ -78,15 +87,15 @@ function runSwmaStep(st, off, bar, value, n) {
 }
 function runPercentRankStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
-  const hits = sumBarsBack(st, off, cur, bar, n + 1, n, (v, q) => (Number.isFinite(v) ? (q > 0 && v <= value ? 1 : 0) : NaN))
-  return 100 * hits / n
+  // ⭐ ENGINE 149 — a missing value among the ones before is not one at or below this bar's: it is in the n, and not counted
+  // (`hist-check-341` a2, a source blank for two bars: 80 on bar 10 and 90 on bar 11, as `percentrankAt` has it)
+  const hits = sumBarsBack(st, off, cur, bar, n + 1, n, (v, q) => (q > 0 && pineLe(v, value) ? 1 : 0))
+  return Number.isFinite(value) ? 100 * hits / n : NaN
 }
 function runCciStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
   if (st[off + 1] < n) return NaN
-  let mean = 0
-  for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
-  mean /= n
+  const mean = runsMean(st, off, cur, n)
   const dev = sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n
   return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
 }
@@ -96,9 +105,7 @@ function runCciStep(st, off, bar, value, n) {
 function runDevStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
   if (st[off + 1] < n) return NaN
-  let mean = 0
-  for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]
-  mean /= n
+  const mean = runsMean(st, off, cur, n)
   return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n
 }
 /** `ta.cog`: weighted over the last n BARS, divided by the sum of the last n RUNS. */
@@ -114,10 +121,15 @@ function runAlmaStep(st, off, bar, value, n, _third, m) {
   const cur = ringPush(st, off, bar, value, n)
   const centre = m[0] * (n - 1)
   const wide = n / m[1]
-  const weight = (q) => Math.exp(-((n - 1 - q - centre) ** 2) / (2 * wide * wide))
+  // (each weight a share of the whole first: `interpret.js::almaCol`)
+  const share = new Float64Array(n)
   let norm = 0
-  for (let q = 0; q < n; q += 1) norm += weight(q)
-  return sumBarsBack(st, off, cur, bar, n, n, (v, q) => weight(q) * v) / norm
+  for (let k = 0; k < n; k += 1) { share[k] = Math.exp(-1 * Math.pow(k - centre, 2) / (2 * Math.pow(wide, 2))); norm += share[k] }
+  const back = new Float64Array(n)
+  if (Number.isNaN(sumBarsBack(st, off, cur, bar, n, n, (v, q) => { back[q] = v; return v }))) return NaN
+  let sum = 0
+  for (let k = 0; k < n; k += 1) sum += back[n - 1 - k] * (share[k] / norm)
+  return sum
 }
 /** ⭐ `ta.linreg(source, n, offset)` (`m`). TradingView keeps the source in n + 1 cells addressed by the BAR'S NUMBER, and a
  *  bar the call did not run on leaves its cell as it was: an older value, or 0 if nothing was ever written there. So bar
@@ -127,37 +139,74 @@ function linregStep(st, off, bar, value, n, _third, m) {
   const size = n + 1
   st[off + (bar % size)] = value
   if (bar < n - 1) return NaN
+  return fittedLine((q) => st[off + ((bar - q) % size)], n, m)
+}
+/** The least-squares line's value `m` bars back. ⭐ (2026-12-23) To the last digit: the bars numbered 1 to n from the oldest,
+ *  every sum added in that order (`hist-check-121` a2, a3 and `-122` b4 to b7: every bar of six columns). */
+function fittedLine(back, n, m) {
+  if (n === 1) return back(0)
+  let sx = 0
+  let sxx = 0
   let sy = 0
   let sxy = 0
-  for (let q = 0; q < n; q += 1) {
-    const y = st[off + ((bar - q) % size)]
+  for (let k = 1; k <= n; k += 1) {
+    const y = back(n - k)
+    sx += k
+    sxx += k * k
     sy += y
-    sxy += (n - 1 - q) * y
+    sxy += k * y
   }
-  const sx = n * (n - 1) / 2
-  const slope = n === 1 ? 0 : (n * sxy - sx * sy) / (n * (n - 1) * (2 * n - 1) / 6 * n - sx * sx)
-  return (sy - slope * sx) / n + slope * (n - 1 - m)
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx)
+  return sy / n - slope * sx / n + slope + slope * (n - 1 - m)
 }
-/** The last n RUNS in order: `ta.percentile_linear_interpolation`, `ta.percentile_nearest_rank`, `ta.mode`, `ta.range`. */
-const ORDER_CELLS = (n) => n + 2
-function orderInit(st, off, n) { st.fill(NaN, off, off + n); st[off + n] = 0; st[off + n + 1] = 0 }
+/** ⭐⭐ ENGINE 149 — THE BUILT-INS THAT SORT A WINDOW, AND THE VALUES THAT ARE MISSING IN IT (`hist-check-295`, a value missing every
+ *  seventh bar, and `-292` / `-296` in a loop; NYSE:CRCL daily, 391 of 391 bars in all 9 columns).
+ *    · `ta.range`, `ta.mode` and `ta.median` work over the last n values there WERE; a missing one adds nothing.
+ *    · `ta.percentile_linear_interpolation` and `ta.percentile_nearest_rank` keep a sorted list of the last n calls: a value goes in
+ *      before the first one that is not less than it, or last; a missing one goes last; then the call that left the window is
+ *      taken out, the first entry equal to it. So a missing value stays between the others where it was left, and the rank that
+ *      lands on it (or beside it) is missing. ⚰️ Any missing value in the window answered `na`.
+ *  state: [cursor, calls so far, the last n in the order they came, the sorted list] */
+const ORDER_CELLS = (n) => 2 * n + 2
+function orderInit(st, off, n) { st.fill(NaN, off, off + ORDER_CELLS(n)); st[off] = 0; st[off + 1] = 0 }
 function orderStep(st, off, value, _second, n, _third, m) {
-  const cur = st[off + n]
-  st[off + cur] = value
-  st[off + n] = (cur + 1) % n
-  if (st[off + n + 1] < n) st[off + n + 1] += 1
-  if (st[off + n + 1] < n) return NaN
-  const s = Array.from(st.subarray(off, off + n)).sort((a, b) => a - b)
-  if (s.some(Number.isNaN)) return NaN
-  if (m[0] === 'range') return s[n - 1] - s[0]
-  if (m[0] === 'nearest') return s[Math.max(0, Math.ceil(m[1] / 100 * n) - 1)]
-  if (m[0] === 'linear') {
-    const at = m[1] / 100 * n - 0.5
-    if (at <= 0) return s[0]
-    if (at >= n - 1) return s[n - 1]
-    const lo = Math.floor(at)
-    return s[lo] + (at - lo) * (s[lo + 1] - s[lo])
+  const ranked = m[0] === 'nearest' || m[0] === 'linear'
+  const came = off + 2
+  const list = came + n
+  if (ranked || !Number.isNaN(value)) {
+    const cur = st[off]
+    const left = st[came + cur]
+    st[came + cur] = value
+    st[off] = (cur + 1) % n
+    if (st[off + 1] < n) st[off + 1] += 1
+    if (ranked) {
+      let at = 0
+      if (Number.isNaN(value)) at = n
+      else while (at < n && !(st[list + at] >= value)) at += 1
+      let gone = 0
+      while (gone < n && !(st[list + gone] === left || (Number.isNaN(left) && Number.isNaN(st[list + gone])))) gone += 1
+      // (the new value may be the first one equal to the one leaving: then the list is what it was)
+      if (at <= gone && value === left) return orderRead(st, off, list, n, m)
+      if (at > gone) { for (let k = gone; k < at - 1; k += 1) st[list + k] = st[list + k + 1]; st[list + at - 1] = value }
+      else { for (let k = gone; k > at; k -= 1) st[list + k] = st[list + k - 1]; st[list + at] = value }
+    }
   }
+  return orderRead(st, off, list, n, m)
+}
+function orderRead(st, off, list, n, m) {
+  if (st[off + 1] < n) return NaN
+  if (m[0] === 'nearest') return st[list + Math.max(0, Math.ceil(m[1] / 100 * n) - 1)]
+  if (m[0] === 'linear') {
+    const at = n * m[1] / 100 - 0.5
+    if (at <= 0) return st[list]
+    if (at >= n - 1) return st[list + n - 1]
+    const lo = Math.floor(at)
+    const part = at - lo
+    return part === 0 ? st[list + lo] : st[list + lo] * (1 - part) + st[list + lo + 1] * part
+  }
+  const s = Array.from(st.subarray(off + 2, off + 2 + n)).sort((a, b) => a - b)
+  if (m[0] === 'range') return s[n - 1] - s[0]
+  if (m[0] === 'median') return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
   // the most frequent value, the smallest where several are
   let best = s[0]
   let most = 0
@@ -260,13 +309,7 @@ function openStep(st, off, value, second, n, len, m) {
     return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
   }
   if (kind === 'vwma') return sum((q) => v(q) * w(q)) / sum(w)
-  if (kind === 'linreg') {
-    if (len === 1) return value
-    const sx = len * (len - 1) / 2
-    const sy = sum(v)
-    const slope = (len * sum((q) => (len - 1 - q) * v(q)) - sx * sy) / (len * (len * (len - 1) * (2 * len - 1) / 6) - sx * sx)
-    return (sy - slope * sx) / len + slope * (len - 1 - m[1])
-  }
+  if (kind === 'linreg') return fittedLine(v, len, m[1])
   if (kind === 'correlation') {
     const [mv, mw] = [sum(v) / len, sum(w) / len]
     const both = Math.sqrt(sum((q) => (v(q) - mv) ** 2) * sum((q) => (w(q) - mw) ** 2))
@@ -296,9 +339,11 @@ export const COND_KERNELS = Object.freeze({
   runCog: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runCogStep }),
   runAlma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runAlmaStep }),
   runLinreg: Object.freeze({ cells: (n) => n + 1, init: linregInit, step: linregStep }),
-  runOrder: Object.freeze({ cells: ORDER_CELLS, init: orderInit, step: orderStep }),
+  // `goesOn`: a later call of the same bar, in a loop, that takes the state as it stands instead of the bar's start: a pass with
+  // nothing to add leaves what an earlier pass put in, and the second half of a site stepped twice follows its first
+  runOrder: Object.freeze({ cells: ORDER_CELLS, init: orderInit, step: orderStep, goesOn: (st, off, value) => Number.isNaN(value) }),
   runMax: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v > w) }),
   runMin: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v < w) }),
   runPivot: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runPivotStep }),
-  runSupertrend: Object.freeze({ inputs: 3, cells: () => 7, init: superInit, step: superStep }),
+  runSupertrend: Object.freeze({ inputs: 3, cells: () => 7, init: superInit, step: superStep, goesOn: (st, off) => st[off] === 1 }),
 })

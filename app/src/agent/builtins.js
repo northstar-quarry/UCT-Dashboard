@@ -66,6 +66,7 @@ import { registerChartDescribeCapability } from './capabilities/chartDescribe'
 import { registerMultiChartCapabilities } from './capabilities/multiChart'
 // ⭐ W2-C1 (multi-page host): the pages' own capabilities — offered only on their surface (AgentProvider)
 import { registerScreenerPageCapabilities } from './capabilities/screenerPage'
+import { registerScreenerBoardCapabilities } from './capabilities/screenerBoard'   // the Screener's boards (while the page has them)
 import { registerBreadthPageCapabilities } from './capabilities/breadthPage'
 import { registerCalendarCapabilities } from './capabilities/calendar'
 import { registerJournalCapabilities } from './capabilities/journal'
@@ -123,6 +124,7 @@ export function registerBuiltins() {
   registerAboutCapabilities()
   registerGuideCapabilities()
   registerScreenerPageCapabilities()
+  registerScreenerBoardCapabilities()
   registerBreadthPageCapabilities()
   registerCalendarCapabilities()
   registerJournalCapabilities()

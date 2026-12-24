@@ -66,9 +66,16 @@ def test_shared_trades_where_does_not_embed_the_exclusion():
     """`trades_where()` is shared by the trade list, the export and the calendar
     day-detail. Embedding the exclusion there would hide flagged trades from all
     three at once — the single most likely way to break the spec."""
-    src = (ROOT / "api/services/journal_two/filters.py").read_text(encoding="utf-8")
-    body = src.split("def trades_where", 1)[1].split("\ndef ", 1)[0]
-    assert not EXCLUSION.search(body), (
-        "The analytics exclusion leaked into trades_where() — that hides flagged "
-        "trades from the list/export/calendar-detail, violating 'flag, never hide'."
-    )
+    from api.services.journal_two.filters import FilterSpec, trades_where
+
+    every_filter = dict(date_from="2026-01-01", date_to="2026-12-31", symbol="NVDA", sides=["long"], setups=["a"],
+                        tags=["b"], mistakes=["c"], emotions=["d"])
+    for spec in (FilterSpec(**every_filter), FilterSpec(**every_filter, last_n=20)):
+        frag, _ = trades_where(spec, user_id="u", account_id="a")
+        assert not EXCLUSION.search(frag), (
+            "The analytics exclusion leaked into trades_where() — that hides flagged "
+            "trades from the list/export/calendar-detail, violating 'flag, never hide'."
+        )
+    # "Last N trades" of a STATISTIC counts the trades the statistic includes: by name only, never by default (e1c458855b).
+    frag, _ = trades_where(FilterSpec(last_n=20), user_id="u", aggregate=True)
+    assert EXCLUSION.search(frag), "the control: aggregate=True is where the exclusion belongs"

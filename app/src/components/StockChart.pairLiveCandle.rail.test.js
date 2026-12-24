@@ -25,16 +25,36 @@ describe('a pair\'s forming candle is painted from the store', () => {
     expect(paint.length).toBeGreaterThan(1500)
   })
   it('the live gate is liveUpdates OR a round-the-clock symbol', () => {
-    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClock \|\| \(_ratioId && liveUpdatesProp\)\n/)
+    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClockProp \|\| \(_ratioId && liveUpdatesProp\)\n/)
     expect(paint).toMatch(/\} else if \(!_storeLive\) \{\n\s+return/)
     expect(paint).not.toMatch(/!liveUpdates\b/)
     expect(paint).toMatch(/!cs\.heikinAshi && _storeLive\)/)
+  })
+  it('a pair is one by its symbol on every surface, with every hour shown; a frozen chart is not woken by it', () => {
+    expect(src).toMatch(/const _pairId = !studyMode && typeof sym === 'string' && isPairShaped\(sym\)\n/)
+    expect(src).toMatch(/const roundTheClock = roundTheClockProp \|\| _pairId\n/)
+    expect(src).toMatch(/const forceExtendedHours = _pairId \? true : forceExtendedHoursProp\n/)
+    expect(src).not.toMatch(/_storeLive = [^\n]*(_pairId|roundTheClock\b(?!Prop))/)
+    // (review) the bar polls' pace and the page's session are the host's word too: a frozen chart is not polled live, and a
+    // coin beside regular-hours stocks does not move their warms to the extended keys
+    expect(src).toMatch(/\n {4}roundTheClock: roundTheClockProp,/)
+    expect(src).toMatch(/const pageShowExtended = resolveShowExtended\(cs, forceExtendedHoursProp\)\n/)
+    expect(src).toMatch(/setPrefetchShowExtended\(pageShowExtended\)/)
+    expect(src).not.toMatch(/setPrefetchShowExtended\(showExtended\)/)
   })
   it('the session preview (the 4 PM freeze, the ext candle, the Pre/Post tags) never runs for a pair', () => {
     expect(src).toMatch(/const _sessionActive = sessionView != null && _isDWM && !roundTheClock\n/)
     for (const f of ['sessionCandleActive', 'sessionFreezeActive', 'sessionTagsActive']) {
       expect(src).toMatch(new RegExp(`const ${f} = _sessionActive && `))
     }
+  })
+  it('the resting legend reads the volume of the bar it reads the prices of (2026-12-24: 4.6M beside an axis at 7.37M)', () => {
+    const at = src.indexOf('const computeLatestCrosshair')
+    const fn = src.slice(at, at + 6000)
+    expect(at).toBeGreaterThan(0)
+    expect(fn).toMatch(/let c = last\.c, vol = last\.v\n/)
+    expect(fn).toMatch(/o = lb\.open; h = lb\.high; l = lb\.low; c = lb\.close\n\s+if \(!LEGACY_LIVE && lb\.volume > 0\) vol = lb\.volume/)
+    expect(fn.split('vol = last.v').length).toBe(2)
   })
   it('CONTROL: a stock keeps its gates (the SSE subscription still follows liveUpdates alone)', () => {
     expect(src).toMatch(/useChartRealtimePrices\(liveUpdates && sym \? \[sym\] : \[\]/)

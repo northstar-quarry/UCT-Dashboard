@@ -5,13 +5,17 @@
  * Today shows on its own when the member has hidden the coach strip (DisciplineLockStrip.jsx). The lock rows
  * themselves are built in coachLock.js.
  *
- * No emoji: every glyph is a gold <UIcon/>.
+ * No emoji: every glyph is a <UIcon/>, gold on the page and neutral on a board (gold there means chosen).
  */
+import { useContext } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './CoachStrip.module.css'
+import PrivateDollars from '../../../components/a11y/PrivateDollars'
+import { BoardPartContext } from '../lib/tabHotkey'
 
 /** The rows themselves. `onOpen(to, onOpenCallback)` is called by a row's open button. */
 export default function CoachRows({ items, onOpen }) {
+  const onBoard = useContext(BoardPartContext)
   return items.map((it) => (
     <div
       key={it.key}
@@ -20,11 +24,12 @@ export default function CoachRows({ items, onOpen }) {
       data-kind={it.kind}
       role="status"
     >
-      <span className={styles.icon} aria-hidden="true"><UIcon name={it.icon} size={15} /></span>
+      <span className={styles.icon} aria-hidden="true"><UIcon name={it.icon} size={15} gold={!onBoard} /></span>
       <div className={styles.body}>
         {it.label && <div className={styles.label}>{it.label}</div>}
-        <div className={styles.msg}>{it.message}</div>
+        <div className={styles.msg}><PrivateDollars text={it.message} /></div>
       </div>
+      {(it.to || it.action) && <div className={styles.btns}>
       {it.to && (
         <button
           type="button"
@@ -32,7 +37,7 @@ export default function CoachRows({ items, onOpen }) {
           onClick={() => onOpen(it.to, it.onOpen)}
         >
           {it.openLabel}
-          <UIcon name="chevronRight" size={13} style={{ verticalAlign: '-2px', marginLeft: 3 }} />
+          <UIcon name="chevronRight" size={13} gold={!onBoard} style={{ verticalAlign: '-2px', marginLeft: 3 }} />
         </button>
       )}
       {it.action && (
@@ -45,6 +50,7 @@ export default function CoachRows({ items, onOpen }) {
           {it.action.label}
         </button>
       )}
+      </div>}
     </div>
   ))
 }

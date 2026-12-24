@@ -80,6 +80,17 @@
   gap: 8px;
 }
 
+/* The page keeps the pager and the buttons as two rows; on a board they share one. */
+.rows { display: contents; }
+.oneRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.oneRow > .toolbar { margin-left: auto; }
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -167,7 +178,7 @@
 .dangerBtn {
   background: transparent;
   border: 1px solid var(--loss-border);
-  color: var(--loss);
+  color: var(--error);
   border-radius: var(--radius-lg);
   padding: 8px 14px;
   font-family: var(--font-sans);
@@ -178,8 +189,8 @@
 
 .dangerBtn:hover:not(:disabled) {
   background: var(--loss-bg);
-  color: var(--loss);
-  border-color: var(--loss);
+  color: var(--error);
+  border-color: var(--error);
 }
 
 .dangerBtn:disabled {
@@ -192,7 +203,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 13px;
 }
 
@@ -251,6 +262,7 @@
   background: #2c2e33;
   color: #f8f7f3;
 }
+:global([data-jboard-part]) .toolbarRight :global(.btn) { gap: 0; }
 :global([data-jboard-part]) .primaryBtn {
   background: rgba(248, 247, 243, 0.08);
   color: #f8f7f3;
@@ -258,4 +270,8 @@
 }
 :global([data-jboard-part]) .primaryBtn:hover:not(:disabled) {
   background: rgba(248, 247, 243, 0.13);
+}
+/* On a phone the board's own "Log Trade" is right above this row and opens the same form; a second one took a line. */
+@media (max-width: 640px) {
+  :global([data-jboard-part]) .addTrade { display: none; }
 }

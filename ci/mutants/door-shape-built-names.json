@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22, rig sets x/n/c2/d) the JavaScript shape check reads bar.past of a series name built from a string ('c' + i, a template) as that name, never as a value worked out on this bar; a top-level minus, comparison or either-or is not proved a string and stays refused; the turn is tagged mended_shape; the bar-colour mend declares every coloured output the run refuses, not only the first; DOOR_SHAPE_MEND=off restores both. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SBN-1",
+      "mutant": "a built series name is refused as a value worked out on this bar again",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if built_ok and built_series_name(first_code):\n            continue\n",
+      "to": "        if False:\n            continue\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_a_series_name_built_from_a_string_passes\"",
+      "expectRed": "test_a_series_name_built_from_a_string_passes"
+    },
+    {
+      "id": "SBN-2",
+      "mutant": "a top-level minus no longer disproves a string",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if c in \"-<>=&|^?:!~,;\":\n",
+      "to": "            if c in \"<>=&|^?:!~,;\":\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_CONTROL_a_near_miss_is_still_refused\"",
+      "expectRed": "test_CONTROL_a_near_miss_is_still_refused"
+    },
+    {
+      "id": "SBN-3",
+      "mutant": "any top-level sum passes, with no whole string operand",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    return all(parts) and any(_JS_BLANK_STRING.fullmatch(p) for p in parts)\n",
+      "to": "    return all(parts)\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_CONTROL_a_near_miss_is_still_refused\"",
+      "expectRed": "test_CONTROL_a_near_miss_is_still_refused"
+    },
+    {
+      "id": "SBN-4",
+      "mutant": "the turn that passes a built name is not tagged",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                trace[\"js\"][\"mended_shape\"] = True    # (2026-12-22) a built series name, read as the name it is\n",
+      "to": "                pass\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_THE_TURN_ships_on_one_call\"",
+      "expectRed": "test_THE_TURN_ships_on_one_call"
+    },
+    {
+      "id": "SBN-5",
+      "mutant": "the switch no longer restores the earlier refusal",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    built_ok = shape_mend_on()\n",
+      "to": "    built_ok = True\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_SWITCH_off_restores\"",
+      "expectRed": "test_SWITCH_off_restores"
+    },
+    {
+      "id": "SBN-6",
+      "mutant": "the bar-colour mend declares the first coloured output only",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    times = _BAR_COLOUR_MENDS if shape_mend_on() else 1\n",
+      "to": "    times = 1\n",
+      "rail": "python -m pytest tests/test_door_shape_built_names.py -q -p no:cacheprovider -k \"test_THE_MEND_declares_each_coloured_output\"",
+      "expectRed": "test_THE_MEND_declares_each_coloured_output"
+    }
+  ]
+}

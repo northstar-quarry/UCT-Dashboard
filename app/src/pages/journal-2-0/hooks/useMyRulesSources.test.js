@@ -92,7 +92,7 @@ describe('useMyRulesSources', () => {
     expect(renderHook(() => useMyRulesSources({ which: 'active' })).result.current.rulesState).toBe('ready')
   })
   it.each([
-    ['All Accounts', { accountId: null, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'no-account'],
+    ['All accounts', { accountId: null, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'no-account'],
     ['accounts loading', { accountId: null, isLoading: true, accounts: [] }, 'loading'],
     ['no accounts at all', { accountId: null, accounts: [] }, 'no-accounts'],
     ['accounts failed', { accountId: null, accounts: [], accountsError: new Error('500') }, 'accounts-error'],

@@ -83,6 +83,20 @@ describe('the captures', () => {
       holds(run, part, { from, shift: (title) => first[title] || 0, skip: (title, i) => (i === last && HELD[61].includes(title)) || (/^[qy]4$/.test(title) && i < from + 252) })
     })
   })
+  it('hist-check-63 (engine 141): two, three and fifteen sessions, three weeks, two months, and the moments of the long periods', () => {
+    for (const [sym, first] of [['rddt', {}], ['spy', { b2: 3707, b4: 2474, b6: 503, b8: 525, b10: 175 }]]) {
+      const { cap, rows, plots } = load(`hist-check-63-${sym}-1d-2026-12-22`)
+      const last = rows.length - 1
+      // (SPY's capture opens inside its periods: the ones of its first year are built from part of themselves)
+      const from = sym === 'spy' ? rows.findIndex((r) => r.t >= '2023-01-03') : 0
+      inParts(cap, plots, 10, (source, part, looped) => {
+        const run = paste(source, { bars: rows })
+        expect(run.ok, run.reason).toBe(true)
+        if (looped) run.plots.length -= 1
+        holds(run, part, { from, shift: (title) => first[title] || 0, skip: (title, i) => i === last && title === 'b11' })
+      })
+    }
+  })
   it('SPY back to 1993: the number of every group its first bar stands in', () => {
     const days = load('vw-bi-weekofyear-spy-1d-2026-11-19').cap.plotValues.rows.map((r) => new Date(r[0] * 1000).toISOString().slice(0, 10))
     expect(days[0]).toBe('1993-01-29')
@@ -214,13 +228,13 @@ describe('⛔ never a value that is not known', () => {
     expect(known(column(`request.security(${T}, "W", close, gaps = barmerge.gaps_on)`, { forming: true })[last])).toBe(false)
     expect(known(column(`request.security(${T}, "W", close[1], gaps = barmerge.gaps_on, lookahead = barmerge.lookahead_on)`, { bars: RDDT.rows.slice(0, 686), forming: true })[685])).toBe(false)
   })
-  it('a length no capture shows, a day the exchange is closed, a moment of a long period', () => {
-    expect(refusal([`plot(request.security(${T}, "2D", close))`])).toMatch(/2D.*resamples weekly and monthly \(and `4D`, `5D`, `10D`, `2W`, `3M`, `6M`, `12M`\) from the daily bars/)
-    expect(refusal([`plot(request.security(${T}, "3W", close))`])).toMatch(/3W.*has no bars for/)
+  it('a length no capture shows, a day the exchange is closed, a moment over such a day', () => {
+    expect(refusal([`plot(request.security(${T}, "6D", close))`])).toMatch(/6D.*resamples weekly and monthly \(and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`, `2M`, `3M`, `6M`, `12M`\) from the daily bars/)
+    expect(refusal([`plot(request.security(${T}, "4W", close))`])).toMatch(/4W.*has no bars for/)
     const saturday = [...RDDT.rows.slice(0, 40), { ...RDDT.rows[40], t: '2024-05-18' }, ...RDDT.rows.slice(41)]
     expect(refusal([`plot(request.security(${T}, "5D", close))`], { bars: saturday })).toMatch(/a day they are closed/)
     expect(refusal([`plot(request.security(${T}, "3M", close))`], { bars: saturday })).toMatch(/a day they are closed/)
-    expect(refusal([`plot(request.security(${T}, "3M", time))`])).toMatch(/the time of the bars it asks for/)
+    expect(refusal([`plot(request.security(${T}, "3M", time))`], { bars: saturday })).toMatch(/a day they are closed/)
     expect(refusal(['plot(request.security(ticker.heikinashi(syminfo.tickerid), "D", dayofweek))'])).toMatch(/the time of the bars it asks for/)
   })
   it('a long period on a weekly chart: its weeks are not cut into days', () => {

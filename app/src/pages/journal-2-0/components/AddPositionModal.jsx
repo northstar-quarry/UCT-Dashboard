@@ -1,5 +1,5 @@
 /**
- * Add Position modal — Journal 2.0.
+ * Add position modal — Journal 2.0.
  * Spec §8.
  *
  * Manual entry only in Phase 4. Stop-price prefill logic honors
@@ -41,8 +41,7 @@ import SecuritySymbolInput from './SecuritySymbolInput'
 import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
 import LogTradeChecklistSlot from './LogTradeChecklistSlot'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 // Pre-trade thesis flow (Wave 3, Thesis-Trade Link): the position has no
 // persisted id until AFTER it's created, so the thesis note is created/
@@ -66,11 +65,11 @@ function positionChartWindow(entryDateIso) {
 export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false }) {
   const titleId = useId()
   // `prefill` arrives from chart right-click (§8.2) — locks Symbol,
-  // seeds Entry Price + Entry Date from the clicked bar, and stamps a
+  // seeds Entry price + Entry date from the clicked bar, and stamps a
   // stop-source badge based on settings.defaultStop.
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
-  const [entryDate, setEntryDate] = useState(prefill?.entryDate || TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(prefill?.entryDate || todayET())
   const [shares, setShares] = useState('')
   const [sharesUserEdited, setSharesUserEdited] = useState(false)
   const [entryPrice, setEntryPrice] = useState(
@@ -121,7 +120,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   const [disciplineOverrideArmed, setDisciplineOverrideArmed] = useState(false)
   const { stats: setupStats } = useJ2SetupStats(accountId, setup)
 
-  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log Trade doors pass
+  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log trade doors pass
   // `preEntryChecklist` (IR-S7: they resolve the row they create); the member's preference turns it
   // on. The hook owns the ticks and the one save after the row exists (R-T8-1: "touched" per setup
   // list, a 10 s ceiling on the write, Try again for no answer / a timeout / a 5xx only).
@@ -459,18 +458,12 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {prefill?.symbol ? `Add ${prefill.symbol} to Portfolio` : 'Add Position'}
+            {prefill?.symbol ? `Add ${prefill.symbol} to Portfolio` : 'Add position'}
           </h2>
           <button type="button" className={styles.xBtn} onClick={handleClose} aria-label="Close">×</button>
         </div>
         {accountName && (
-          <div style={{
-            margin: '10px 20px 0', padding: '6px 12px',
-            background: 'var(--ut-gold-dim)', border: '1px solid var(--ut-gold-glow)',
-            color: 'var(--text-bright)', borderRadius: 6, fontSize: 12,
-          }}>
-            Adding to <strong style={{ color: 'var(--ut-gold)' }}>{accountName}</strong>
-          </div>
+          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
         )}
 
         <div className={styles.body}>
@@ -523,7 +516,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Price *</span>
+              <span className={styles.fieldLabel}>Entry price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -540,19 +533,19 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
           </div>
 
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>Entry Date *</span>
+            <span className={styles.fieldLabel}>Entry date *</span>
             <input
               type="date"
               value={entryDate}
               onChange={(e) => setEntryDate(e.target.value)}
               className={styles.textInput}
-              max={TODAY_ISO()}
+              max={todayET()}
             />
           </label>
 
           <label className={styles.field}>
             <span className={styles.fieldLabel}>
-              Stop Price
+              Stop price
               {prefill && stopSourceBadge && (
                 <span className={styles.sourceBadge}> {stopSourceBadge}</span>
               )}
@@ -574,7 +567,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
           {suggestedTarget != null && (
             <p
               className={styles.helper}
-              style={{ color: 'var(--ut-gold, #c9a84c)', marginTop: 4 }}
+              style={{ marginTop: 4 }}
             >
               Suggested target ({settings.defaultRMultipleTarget}R):{' '}
               <strong>${suggestedTarget.toFixed(2)}</strong>
@@ -608,9 +601,10 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                 }}
               />
               <CompassAssistButton
+                className={styles.softBtn}
                 pageHint={`AddPositionModal · ${symbol || 'new position'}`
                   + (setup ? ` · setup: ${setup}` : '')
-                  + (entryPrice ? ` · entry: $${entryPrice}` : '')}
+                  + (entryPrice ? ` · entry: $${/* privacy: price */ entryPrice}` : '')}
               />
             </div>
             <textarea
@@ -674,7 +668,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                       style={{
                         display: 'block', width: '100%', textAlign: 'left', background: 'none',
                         border: 'none', padding: '6px 10px', fontSize: 13, cursor: 'pointer',
-                        color: 'var(--ut-gold, #c9a84c)',
+                        color: 'var(--text-bright)',
                       }}
                     >
                       + Create new note: "{thesisQuery.trim()}"
@@ -768,13 +762,8 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                   setup: setup || undefined,
                 })}
                 disabled={verdictLoading || !symbol || !shares || !entryPrice || !stopPrice}
-                style={{
-                  width: '100%', padding: '8px 14px', fontSize: 12, fontWeight: 600,
-                  background: 'rgba(201,168,76,0.10)', color: 'var(--ut-gold, #c9a84c)',
-                  border: '1px solid rgba(201,168,76,0.5)', borderRadius: 6,
-                  cursor: verdictLoading ? 'wait' : 'pointer',
-                  margin: '0 0 6px',
-                }}
+                className={styles.softBtn}
+                data-wide=""
               >
                 {verdictLoading
                   ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>
@@ -789,7 +778,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                 || (overCap && !overrideArmed)
                 || (disciplineState?.locked && !disciplineOverrideArmed)
               }>
-              {saving ? 'Saving…' : 'Add Position'}
+              {saving ? 'Saving…' : 'Add position'}
             </button>
           </div>
           </>

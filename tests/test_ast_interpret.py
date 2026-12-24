@@ -350,7 +350,8 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-12-11, RULING-ISNEW-CLOSED) 155 -> 156: the clock leaf `isnew`.
     # (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
     # (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
-    assert len(ast_table.bar_names()) == 159, len(ast_table.bar_names())
+    # (2026-12-23) `nowtime` and its five calendar fields, Pine's `timenow`: 159 -> 165.
+    assert len(ast_table.bar_names()) == 165, len(ast_table.bar_names())
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     # ⭐ 111 -> 137 (2026-09-02): the TWENTY-SIX Wave-1 screener columns promoted
@@ -423,7 +424,7 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-22, e95 unit 2b) 300 -> 301: `refusedArm`.
     # (2026-12-02, E1) 301 -> 304: `cummax`, `cummin`, `cumSince`.
     # (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 305 -> 307.
-    assert len(declared) == 308, f"the table declares {len(declared)} names, not 308"  # +1 isnew (RULING-ISNEW-CLOSED)
+    assert len(declared) == 314, f"the table declares {len(declared)} names, not 314"  # +1 isnew (RULING-ISNEW-CLOSED), +6 `timenow`
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     leaked = sorted(_string_constants(pathlib.Path(ast_table.__file__)) & declared)
@@ -1884,3 +1885,77 @@ def test_the_scan_lane_ADMITS_a_cumFrom_comparison_and_NAMES_it_when_it_cannot_a
     # …and the CONTROL: on real instants it resolves, so the report above is the
     # bars' fault and not a name that can never answer.
     assert ast_interpret.unresolved_inputs(tree, {}, _CUM_BARS, -1) == []
+
+
+def test_na_and_nz_read_an_infinite_value_as_missing():
+    """⭐ hist-check-113 (v5) and hist-check-114 (v6): with `up = close / 0`, TradingView's `na(up)` is true and
+    `nz(up, 5)` is 5. The same two scalars in JavaScript (`infiniteValue.test.js`) answer the same."""
+    for x in (math.inf, -math.inf, math.nan):
+        assert ast_interpret._guarded_na(x) == 1.0
+        assert ast_interpret._guarded_nz(x, 5.0) == 5.0
+    for x in (0.0, -3.0, 1e308):
+        assert ast_interpret._guarded_na(x) == 0.0
+        assert ast_interpret._guarded_nz(x, 5.0) == x
+
+
+def test_a_deviation_is_tradingviews_to_the_last_digit():
+    """⭐ hist-check-119 (NYSE:RDDT 1D): `ta.stdev(close, 20)` and `ta.dev(close, 20)` on every bar, the same doubles the
+    JavaScript lane answers (`exactDeviation.test.js`). Before, 4 and 361 of the 674 bars were."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    cap = json.loads((root / "tests/fixtures/vendor/harness/hist-check-119-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+    at = cap["bars"]["fields"].index
+    rows = cap["bars"]["rows"]
+    closes = [float(r[at("close")]) for r in rows]
+    fields = cap["plotValues"]["fields"]
+    by_time = {r[0]: r for r in cap["plotValues"]["rows"]}
+    for title, reduce in (("a1", ast_interpret._window_stdev), ("a5", ast_interpret._window_mean_abs_dev)):
+        col = fields.index(next(p["id"] for p in cap["study"]["plots"] if p["title"] == title))
+        apart = [i for i in range(19, len(rows)) if reduce(closes, i - 19, i) != by_time[rows[i][at("time")]][col]]
+        assert apart == [], title
+    # a flat series has no spread at all: 0, never the root of a rounding error
+    assert ast_interpret._window_stdev([0.1] * 20, 0, 19) == 0.0
+
+
+def test_a_crossing_remembers_the_last_pair_it_knew():
+    """⭐ hist-check-998 (NYSE:RDDT 1D): over a level that is missing on some bars TradingView compares with the last bar
+    both sides were known (`crossingMemory.test.js`). Before, up to 46 of these 693 bars were wrong."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    cap = json.loads((root / "tests/fixtures/vendor/harness/hist-check-998-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+    fields, rows = cap["plotValues"]["fields"], cap["plotValues"]["rows"]
+    col = {p["title"]: [r[fields.index(p["id"])] for r in rows] for p in cap["study"]["plots"]}
+    by_time = {r[0]: r for r in cap["bars"]["rows"]}
+    close = [by_time[r[0]][cap["bars"]["fields"].index("close")] for r in rows]
+    gaps = lambda every, k: [math.nan if i % every < k else v for i, v in enumerate(col["w"])]
+    pine = ast_interpret.FN_PINE
+    for titles, level in ((("a1", "a2", "a3"), gaps(5, 1)), (("a4", "a5", "a6"), gaps(5, 2)), (("a7", "a8", "a9"), gaps(7, 4))):
+        first = next(i for i, v in enumerate(level) if not math.isnan(v))
+        for title, name in zip(titles, ("crossOver", "crossUnder", "crossAny")):
+            ours = (pine.get(name) or ast_interpret.FN[name])(close, level)
+            assert all(math.isnan(v) for v in ours[:first + 1]), title
+            assert ours[first + 1:] == col[title][first + 1:], title
+
+
+def test_the_built_ins_are_tradingviews_to_the_last_digit():
+    """⭐ hist-check-121 and -122 (NYSE:RDDT 1D): every bar the same double, as in JavaScript (`exactDeviation.test.js`)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    fn, pine = ast_interpret.FN, ast_interpret.FN_PINE
+    for n, wants in (
+        (121, {"a6": lambda b: fn["alma"](b["c"], 20, [0.85] * len(b["c"]), [6.0] * len(b["c"])),
+               "a7": lambda b: fn["ema"](b["c"], 20),
+               "b2": lambda b: [math.nan if v is None else v for v in ast_interpret._pine_mfi_points(b["bars"], 14)],
+               "b6": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 37.0),
+               "c8": lambda b: pine["macd"](b["c"], 12, 26)}),
+        (122, {"a4": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 0.0),
+               "a6": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 99.0),
+               "a9": lambda b: fn["percentileLinearInterpolation"](b["c"], 8, 50.0)}),
+    ):
+        cap = json.loads((root / f"tests/fixtures/vendor/harness/hist-check-{n}-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+        at, rows = cap["bars"]["fields"].index, cap["bars"]["rows"]
+        bars = [{k[0]: float(r[at(k)]) for k in ("open", "high", "low", "close", "volume")} for r in rows]
+        given = {"c": [b["c"] for b in bars], "bars": bars}
+        by_time = {r[0]: r for r in cap["plotValues"]["rows"]}
+        for title, of in wants.items():
+            col = cap["plotValues"]["fields"].index(next(p["id"] for p in cap["study"]["plots"] if p["title"] == title))
+            theirs = [by_time[r[at("time")]][col] for r in rows]
+            ours = [None if math.isnan(v) else v for v in of(given)]
+            assert [i for i in range(len(rows)) if ours[i] != theirs[i]] == [], (n, title)

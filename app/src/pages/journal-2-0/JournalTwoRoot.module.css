@@ -74,7 +74,7 @@
 
 .settingsPill:hover:not(:disabled) {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .settingsPill:disabled {
@@ -103,7 +103,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -134,7 +134,7 @@
 }
 
 .nestedTabActive {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   border-bottom-color: var(--ut-gold);
 }
 

@@ -155,7 +155,7 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
   bold, italic }` (`align` `'left'`/`'center'`/`'right'`, `valign` `'top'`/`'middle'`/`'bottom'`, `size` a word or points).
   `border` / `borderWidth` draw the lines between cells, `frame` / `frameWidth` the table's outer edge (pixels, 0 to 10). Draw a
   table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
-- `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
+- `bar.remove(id)`: deletes a drawing that is replaced or asked to go; a broken line stays, ended at its break bar.
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 
 Limits per run: the newest {{MAX_DRAWINGS}} drawings of each kind are kept; older ones are dropped and the chart says how

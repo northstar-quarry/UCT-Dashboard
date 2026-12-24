@@ -184,7 +184,7 @@ def get_verdict_scorecard(
             sql += " AND account_id = ?"
             params.append(account_id)
         if spec is not None:
-            frag, filter_params = trades_where(spec)
+            frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)

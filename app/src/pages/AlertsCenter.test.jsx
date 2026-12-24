@@ -41,7 +41,7 @@ test('Delete removes the alert and the list updates', async () => {
 test('no alerts: says so in words', async () => {
   rows = []
   ui()
-  await screen.findByText('No price alerts yet. Set one from any chart.')
+  await screen.findByText('No price alerts yet. Press New alert above, or set one from any chart.')
 })
 
 test('pure helpers', () => {

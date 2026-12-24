@@ -105,7 +105,8 @@ describe('the door', () => {
     expect(box()).toHaveValue('w/W')
     expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull()
     expect(screen.queryByTestId('focus-toast')).toBeNull()
-    expect(fetch.mock.calls.slice(before).filter(([, o]) => o?.method === 'POST')).toEqual([])
+    // (a count the page asked for as it opened can go out late: it is sent as a POST, and saves nothing)
+    expect(fetch.mock.calls.slice(before).filter(([u, o]) => o?.method === 'POST' && u !== '/api/screener/count')).toEqual([])
   })
 })
 

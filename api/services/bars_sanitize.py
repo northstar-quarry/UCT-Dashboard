@@ -207,6 +207,15 @@ _SPLIT_BOUNDARY_WINDOW = 7   # sessions either side of the DECLARED split date
 #: Rails: tests/test_split_heal_guards.py.
 _SPLIT_SIZE_TOL = 0.25
 
+#: F3d (2026-12-23): a step AFTER the split's own day is the stock's own move, not the split, when the price ran on
+#: across that day (the split is in the series already) and the shares traded rose this many times with the step.
+#: ⚰️ PRODUCTION: STKH's 1-for-3 was made on 2026-07-27 (0.42 -> 1.35 unadjusted, 6.34 -> 6.75 in the store). The next
+#: day it rose x2.7 on 177 times the volume, and every chart before it was served x3. WHLR the same: split on
+#: 2025-12-01, doubled on 12-05 on 284 times the volume. A split listed on a wrong day steps on that day too, the other
+#: way (BSNLF, PCIMF: the vendor adjusted at its listed date), and one that moved no volume is still healed.
+#: Rail: tests/test_split_heal_guards.py.
+_OWN_MOVE_VOLUME = 50
+
 
 def adjudicable(ratio: float, tol: float = _SPLIT_TOL) -> bool:
     """Can the ratio test tell this corporate action apart from an ORDINARY DAY?
@@ -589,6 +598,20 @@ def _note_declined(ticker: str, tf: str, declined: list) -> None:
             continue
 
 
+def _own_move(bars: list[dict], prev_live: list, anchor: int, j: int, i: int, ratio: float) -> bool:
+    """F3d: is the step from bar `j` to bar `i`, after the split's own day (`anchor`), the stock's own? See
+    `_OWN_MOVE_VOLUME`. A step on that day or before it (`range` is empty), unknown volume or an unreadable day: no."""
+    k = next((n for n in range(anchor, i) if bars[n].get("v") != 0), None)
+    if k is None or prev_live[k] is None:
+        return False
+    try:
+        across = float(bars[prev_live[k]]["c"]) / float(bars[k]["c"])
+        return (abs(math.log(across)) < 0.5 * abs(math.log(ratio))
+                and float(bars[i]["v"]) >= _OWN_MOVE_VOLUME * float(bars[j]["v"]) > 0)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return False
+
+
 def unadjusted_splits(bars: list[dict],
                       splits: list[tuple[str, float]],
                       *, window: int = _SPLIT_BOUNDARY_WINDOW,
@@ -623,6 +646,7 @@ def unadjusted_splits(bars: list[dict],
       * F3c: a zero-volume bar is never evidence. Each bar that traded is compared with the previous bar
         that TRADED (a filler carries the prior close, so a split right after one is still seen); `v`
         absent is unknown, not zero (session closes built from intraday bars carry none).
+      * F3d (2026-12-23): not the stock's own move, days after a split already in the series (`_own_move`).
     """
     if not splits or len(bars) < 2:
         return []
@@ -677,6 +701,8 @@ def unadjusted_splits(bars: list[dict],
             if not _within_split_size(observed, ratio):
                 if best_declined is None or err < best_declined[0]:
                     best_declined = (err, bar_dates[i], observed)
+                continue
+            if _own_move(bars, prev_live, anchor, j, i, ratio):
                 continue
             if best is None or err < best[0]:
                 best = (err, bar_dates[i], ratio)

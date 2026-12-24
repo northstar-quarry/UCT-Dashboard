@@ -19,6 +19,7 @@ import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
+import { modKeyLabel } from '../lib/platform'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -27,7 +28,10 @@ const SUGGESTED_PROMPTS = [
   'What is the biggest pattern in my recent losses?',
 ]
 
-export default function CompassChat({ accountId }) {
+export const CHAT_OFF = 'Compass is turned off for this account. Turn it on in the account settings.'
+
+// `fill`: on a Journal board, where the widget is the frame: no box or title of its own, the talk takes the height.
+export default function CompassChat({ accountId, fill = false }) {
   const {
     messages, status, isStreaming, streamingTokens, pendingAction,
     error, send, confirm, cancel, forgetAll,
@@ -48,7 +52,7 @@ export default function CompassChat({ accountId }) {
   const noHover = useHasNoHover()
   // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
   const hwKeyboard = useHardwareKeyboard()
-  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
+  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : `Type to Compass… (${modKeyLabel()}+Enter to send)`
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {
@@ -59,14 +63,14 @@ export default function CompassChat({ accountId }) {
   })
   const lastSpokenIdRef = useRef(null)
 
+  // The end stays in view while the member is at the end. That is read when they scroll, not after new text has landed:
+  // measured then, a long answer, the card that asks before a change, or a chat just opened was already "not at the end".
+  const atEnd = useRef(true)
+  const onScroll = (e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
   useEffect(() => {
     const el = scrollerRef.current
-    if (!el) return
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    if (distanceFromBottom < 80) {
-      el.scrollTop = el.scrollHeight
-    }
-  }, [messages.length, streamingTokens])
+    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens)))) el.scrollTop = el.scrollHeight
+  }, [messages.length, streamingTokens, pendingAction])
 
   useEffect(() => {
     try { localStorage.setItem('compassTtsEnabled', String(ttsEnabled)) } catch {}
@@ -114,7 +118,7 @@ export default function CompassChat({ accountId }) {
     return out
   }, [messages])
 
-  if (status && status.enabled === false) return null
+  if (status && status.enabled === false) return fill ? <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{CHAT_OFF}</p> : null
 
   const limitHit = status?.rate_limit_remaining <= 0
   const composerDisabled = isStreaming || limitHit
@@ -123,6 +127,7 @@ export default function CompassChat({ accountId }) {
     const t = (text ?? input).trim()
     if (!t) return
     setInput('')
+    atEnd.current = true       // their own words, and the answer, are what they want to see
     send(t)
   }
 
@@ -134,19 +139,21 @@ export default function CompassChat({ accountId }) {
   }
 
   const hasContent = messages.length > 0 || isStreaming
+  // On a board the main button is the board's soft one; gold there marks only what is chosen.
+  const solid = { background: 'color-mix(in srgb, var(--text) 12%, transparent)', color: 'var(--text-bright)' }
 
   return (
-    <section style={{
+    <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
       background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
       border: '1px solid var(--border)', borderRadius: 8,
       margin: '12px 0', padding: '12px 16px',
     }}>
       <header style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)',
+        ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
       }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ut-gold, #c9a84c)' }}>
-          <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>
+        <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--text-bright)' }}>
+          {fill && !isOnboarding ? null : <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>}
         </div>
         <div style={{ position: 'relative' }}>
           <button
@@ -220,8 +227,8 @@ export default function CompassChat({ accountId }) {
         </div>
       </header>
 
-      <div ref={scrollerRef} style={{
-        maxHeight: 480, overflowY: 'auto', padding: '4px 2px', minHeight: 80,
+      <div ref={scrollerRef} onScroll={onScroll} style={{
+        ...(fill ? { flex: '1 1 0' } : { maxHeight: 480 }), overflowY: 'auto', padding: '4px 2px', minHeight: 80,
         overscrollBehavior: 'contain',  // keep scroll inside the chat (no page-scroll bleed on touch)
       }}>
         {!hasContent && needsOnboarding && (
@@ -230,8 +237,8 @@ export default function CompassChat({ accountId }) {
             <div style={{ fontSize: 14, marginBottom: 4 }}>
               <strong style={{ color: 'var(--text-bright)' }}>Welcome to Compass.</strong>
             </div>
-            <div style={{ fontSize: 12, marginBottom: 14, lineHeight: 1.6 }}>
-              Before we start coaching, I'd like to interview you for a few minutes<br/>
+            <div style={{ fontSize: 12, margin: '0 auto 14px', maxWidth: 380, lineHeight: 1.6, textWrap: 'balance' }}>
+              Before we start coaching, I'd like to interview you for a few minutes
               so I can be useful to you.
             </div>
             <button
@@ -239,7 +246,7 @@ export default function CompassChat({ accountId }) {
               onClick={() => startOnboarding && startOnboarding()}
               style={{
                 padding: '10px 18px', fontSize: 13, fontWeight: 600,
-                background: 'var(--ut-gold, #c9a84c)', color: '#000',
+                background: solid.background, color: solid.color,
                 border: 'none', borderRadius: 6, cursor: 'pointer',
               }}
             >
@@ -277,12 +284,7 @@ export default function CompassChat({ accountId }) {
                 <button
                   key={p} type="button"
                   onClick={() => onSubmit(p)}
-                  style={{
-                    padding: '8px 12px', fontSize: 12, textAlign: 'left',
-                    background: 'rgba(201,168,76,0.06)',
-                    border: '1px solid rgba(201,168,76,0.3)',
-                    borderRadius: 4, color: 'var(--text-bright)', cursor: 'pointer',
-                  }}
+                  className={styles.starter}
                 >{p}</button>
               ))}
             </div>
@@ -320,10 +322,11 @@ export default function CompassChat({ accountId }) {
         }}>{String(error)}</div>
       )}
 
-      <div style={{ marginTop: 8 }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+      <div style={{ marginTop: 8, flex: 'none' }}>
+        {/* On a board the day's count is right under it, and the two would contradict each other. */}
+        {!fill && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
           <UnlimitedBadge />
-        </div>
+        </div>}
         <Textarea aria-label="Message Compass"
           rows={2}
           className={styles.composerInput}
@@ -339,9 +342,9 @@ export default function CompassChat({ accountId }) {
             border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
           }}
         />
-        <div style={{ display: 'flex', justifyContent: 'space-between',
-                       alignItems: 'center', marginTop: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className={fill ? styles.boardTools : undefined} style={{ display: 'flex', justifyContent: 'space-between',
+                       alignItems: fill ? 'flex-end' : 'center', gap: fill ? 8 : undefined, marginTop: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...(fill ? { flexWrap: 'wrap', flex: 1, minWidth: 0 } : null) }}>
             <VoiceInputButton
               onTranscript={(text) => {
                 if (autoSubmitVoice) {
@@ -351,9 +354,11 @@ export default function CompassChat({ accountId }) {
                 }
               }}
               disabled={composerDisabled}
+              hintInFlow={fill}
             />
             {voice && (
               <TalkToCompassButton
+                quiet={fill}
                 inVoiceSession={inVoiceSession}
                 disabled={composerDisabled && !inVoiceSession}
               />
@@ -371,7 +376,7 @@ export default function CompassChat({ accountId }) {
             disabled={composerDisabled || !input.trim()}
             style={{
               padding: '5px 14px', fontSize: 12, fontWeight: 600,
-              background: 'var(--ut-gold, #c9a84c)', color: '#000',
+              background: solid.background, color: solid.color,
               border: 'none', borderRadius: 4, cursor: composerDisabled ? 'not-allowed' : 'pointer',
               opacity: composerDisabled || !input.trim() ? 0.5 : 1,
             }}
@@ -397,7 +402,8 @@ export default function CompassChat({ accountId }) {
  * imported eagerly but only mounted from within this child, which itself
  * is only rendered when VoiceContext has a non-null value.
  */
-function TalkToCompassButton({ inVoiceSession, disabled }) {
+// `quiet`: on a board gold means chosen, so the button is gold only during a call.
+function TalkToCompassButton({ inVoiceSession, disabled, quiet = false }) {
   // This component is only rendered when VoiceContext has a non-null value,
   // so it is safe to call useRealtimeSession (which depends on useVoice).
   const { connect, disconnect } = useRealtimeSession()
@@ -411,9 +417,10 @@ function TalkToCompassButton({ inVoiceSession, disabled }) {
         : 'Open a full voice conversation with Compass'}
       style={{
         padding: '4px 10px', fontSize: 11, fontWeight: 600,
-        background: inVoiceSession ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-        color: inVoiceSession ? '#000' : 'var(--ut-gold, #c9a84c)',
-        border: '1px solid var(--ut-gold, #c9a84c)',
+        background: inVoiceSession ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+        boxShadow: inVoiceSession ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+        color: 'var(--text-bright)',
+        border: `1px solid ${inVoiceSession ? 'transparent' : 'var(--border)'}`,
         borderRadius: 4,
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.4 : 1,

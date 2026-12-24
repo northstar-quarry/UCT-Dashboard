@@ -170,3 +170,27 @@ test('re-enables the dismiss button when the dismiss request fails', async () =>
     expect(screen.getByLabelText(/Dismiss:/)).not.toBeDisabled()
   })
 })
+
+test('privacy mode: dollar figures in the focus, headline, body and dismiss label are masked; percents and R stay', async () => {
+  const { applyPrivacy, PRIVACY_MASK } = await import('../../lib/privacyMode')
+  h.data = {
+    insights: [
+      { id: 1, kind: 'daily_focus', headline: 'Focus', body: "You're down $1,240 today, 2.1% off the high.", dismissed_at: null },
+      { id: 2, kind: 'stop_proximity', symbol: 'NVDA', headline: 'NVDA within $85 of its stop', body: 'Risk $3.2k on 1.5R, -4% to stop.', dismissed_at: null },
+    ],
+  }
+  applyPrivacy(document.documentElement, true)
+  try {
+    const { container } = renderWithProviders(<CompassTodayTile />)
+    const masked = [...container.querySelectorAll('[data-private]')].map((n) => n.textContent)
+    expect(masked).toEqual(['$1,240', '$85', '$3.2k'])
+    // percents and R multiples are never inside a mark
+    expect(masked.join(' ')).not.toMatch(/%|R\b/)
+    expect(container.textContent).toContain('2.1% off the high')
+    expect(container.textContent).toContain('1.5R, -4% to stop')
+    const dismiss = screen.getByRole('button', { name: /^Dismiss: NVDA within/ })
+    expect(dismiss.getAttribute('aria-label')).toBe(`Dismiss: NVDA within ${PRIVACY_MASK} of its stop`)
+  } finally {
+    applyPrivacy(document.documentElement, false)
+  }
+})

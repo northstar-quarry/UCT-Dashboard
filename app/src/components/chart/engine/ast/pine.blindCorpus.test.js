@@ -498,8 +498,9 @@ plot(${body} ? 1 : 0)
     // check with a hole the size of the other. Both are asked now.
     // ⚰️ …AND A FOURTH TIME, 2026-10-30: `timeframe.isdwm` was SERVED (Pine
     // coverage Phase 1, a scalar beside `isminutes`) and the roster check below
-    // caught it by name, exactly as written. `timeframe.isticks` is unruled.
-    const CONTROL = 'timeframe.isticks'
+    // caught it by name, exactly as written; and a fifth, `timeframe.isticks`, in engine 149.
+    // ⭐ So it is a name Pine itself does not have, which nobody can rule on or serve.
+    const CONTROL = 'timeframe.isfortnightly'
     for (const [which, roster] of Object.entries({
       syminfo: BUILTIN_SYMBOL_UNSERVED,
       barstate: BUILTIN_BARSTATE_REFUSED,

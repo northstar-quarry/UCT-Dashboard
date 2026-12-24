@@ -98,10 +98,7 @@ describe('L4d — every pair no capture shows keeps runtime:object-op', () => {
   it.each([
     ['a table in the THEN arm', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
     ['a linefill in the THEN arm', 'a = line.new(bar_index, high, bar_index + 1, high)\nb = line.new(bar_index, low, bar_index + 1, low)\nt = close > open ? linefill.new(a, b, color.red) : na'],
-    ['a label in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],
-    ['an ELSE label whose THEN is not `na`', 'var label k = na\nt = close > open ? k : label.new(bar_index, high)'],
-    ['an ELSE label inside an `if` block', 'if bar_index % 2 == 0\n    t = close > open ? na : label.new(bar_index, high)'],
-    ['a THEN box inside a function body', 'f() =>\n    close > open ? box.new(bar_index, high, bar_index + 1, low) : na\nt = f()'],
+    ['a THEN box inside a function body, a label beside it', 'f() =>\n    close > open ? box.new(bar_index, high, bar_index + 1, low) : label(na)\nt = f()'],
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')
   })
@@ -111,6 +108,10 @@ describe('L4d — every pair no capture shows keeps runtime:object-op', () => {
   it.each([
     ['an ELSE label', 't = close > open ? na : label.new(bar_index, high)'],
     ['a THEN box', 't = close > open ? box.new(bar_index, high, bar_index + 1, low) : na'],
+    // ⭐ engine 144 (`hist-check-107`, `-108`)
+    ['a label in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],
+    ['an ELSE label whose THEN hands on a label', 'var label k = na\nt = close > open ? k : label.new(bar_index, high)'],
+    ['an ELSE label inside an `if` block', 'if bar_index % 2 == 0\n    t = close > open ? na : label.new(bar_index, high)'],
   ])('CONTROL (served): %s builds', (_, body) => {
     expect(refusalOf(W(body))).toBe(null)
   })

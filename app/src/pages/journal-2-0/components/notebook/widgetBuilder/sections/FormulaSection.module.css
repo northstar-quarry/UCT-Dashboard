@@ -43,7 +43,7 @@
 }
 .box[aria-invalid='true'],
 .input[aria-invalid='true'] {
-  border-color: var(--danger-ink, var(--loss));
+  border-color: var(--error-ink, var(--error));
 }
 
 /* The autocomplete list: under the box, never over the result line it describes. With no room under the box (a
@@ -105,7 +105,7 @@
   margin: 0;
   font-size: var(--text-sm);
   line-height: var(--lh-snug);
-  color: var(--danger-ink, var(--loss));
+  color: var(--error-ink, var(--error));
 }
 .first {
   margin: 0;
@@ -143,8 +143,9 @@
   cursor: pointer;
 }
 .offer[aria-pressed='true'] {
-  border-color: var(--ut-gold);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .offer[aria-disabled='true'] {
   opacity: 0.5;

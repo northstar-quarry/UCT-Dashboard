@@ -154,12 +154,13 @@ describe('a setting changes what is drawn', () => {
     expect(view().getAttribute('data-fig')).toBeNull()
     expect(view().hasAttribute('data-lone')).toBe(true)             // one figure alone takes the room
     expect(view().getAttribute('data-align')).toBeNull()
-    const full = view().textContent
+    const foot = () => screen.getByTestId('figure-foot').textContent
+    expect(foot()).toBe('28 trades')
     a.unmount()
     render(<EngineWidget card={{ payload: NUM }} opts={{ fig: 'l', align: 'center', counts: false }} />)
     expect(view().getAttribute('data-fig')).toBe('l')
     expect(view().getAttribute('data-align')).toBe('center')
-    expect(view().textContent.length).toBeLessThan(full.length)      // the "from 28 trades" line is gone
+    expect(foot()).toBe('')                                          // "28 trades" is gone; its room stays
     expect(view().textContent).toContain('+$120.00')
   })
 
@@ -171,16 +172,16 @@ describe('a setting changes what is drawn', () => {
     const b = render(<EngineWidget card={{ payload: LINE }} width={400} opts={{ fill: false }} />)
     expect(b.container.querySelectorAll('[data-area]')).toHaveLength(0)
     expect(screen.getByTestId('built-line-view').getAttribute('data-dots')).toBe('off')
-    expect(b.container.querySelectorAll('circle').length).toBe(3)    // still there for the pointer and keyboard
+    expect(b.container.querySelectorAll('circle:not([data-now] *)').length).toBe(3)    // still there for the pointer and keyboard
   })
 
   it('a list: its small bars and compact rows', () => {
     const a = render(<EngineWidget card={{ payload: LIST }} />)
-    const n = a.container.querySelectorAll('svg').length
-    expect(n).toBeGreaterThan(0)
+    const bars = c => c.querySelectorAll('li i[data-dir]').length
+    expect(bars(a.container)).toBeGreaterThan(0)
     a.unmount()
     const b = render(<EngineWidget card={{ payload: LIST }} opts={{ bars: false, dense: 'compact' }} />)
-    expect(b.container.querySelectorAll('svg').length).toBe(0)
+    expect(bars(b.container)).toBe(0)
     expect(screen.getByTestId('built-list-view').hasAttribute('data-dense')).toBe(true)
   })
 
@@ -203,6 +204,16 @@ describe('bars share the room a tall frame leaves (a board)', () => {
     expect(spreadRow(30, 9, 274, 10, 22)).toBe(28)
     expect(spreadRow(30, 12, 274, 10, 22)).toBe(30)
     expect(spreadRow(30, 9, 274, 10)).toBe(30)
+  })
+
+  it('closes its rows up to fit a card a little too short, down to 24 px a row and no further', () => {
+    const h = c => Number(c.querySelector('[data-testid="built-bar-view"]').getAttribute('height'))
+    const at = (height) => { const r = render(<BarView params={BAR} width={400} board height={height} />); const x = h(r.container); r.unmount(); return x }
+    const n = BAR.rows.length
+    const pad = at(1) - 30 * n                       // far too short: the natural rows, and the card scrolls
+    expect(at(26 * n + pad)).toBe(26 * n + pad)
+    expect(at(24 * n + pad)).toBe(24 * n + pad)
+    expect(at(23 * n + pad)).toBe(30 * n + pad)
   })
 
   it('a board\'s bar chart grows into its room; a note\'s embed never does', () => {

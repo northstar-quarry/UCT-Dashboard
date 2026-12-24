@@ -2465,7 +2465,7 @@ def _run_snapshot_resume() -> None:
             # Caught up: the steps the nightly runs after a complete build.
             try:
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: distributions error: {e}")
             try:
@@ -3280,7 +3280,7 @@ def register_screener_jobs(scheduler):
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's
                 # bands go cold with it. Compute them here, not on the first open.
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
                 # The market-wide time-of-day volume curve behind the live
                 # `rvol_live` column ("volume vs usual by now"). Its own job never
                 # raises and keeps the previous curve on a thin night; this
@@ -6255,6 +6255,17 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
 
+    # ⭐ (2026-12-23) the same pairs' prices recorded all day (one ~50 ms FMP call every 4 s), so their first chart waits
+    # on no vendor. It starts at once: its record has a hole for as long as the restart took.
+    try:
+        from api.services import crypto_recorder as _crypto_recorder
+        if not _light_skip("crypto-recorder"):
+            from api.services import crypto_mirror as _crypto_mirror
+            _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
+            _crypto_recorder.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
+
     # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
     # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
     try:
@@ -7371,11 +7382,18 @@ async def lifespan(app: FastAPI):
 
         def _s3_pull_loop():
             import time as _t
+            # The newest delta soon after a deploy: a pod replaced every ~20 min never reached its first cycle.
+            _t.sleep(data_sync.FIRST_DELTA_S)
+            try:
+                if data_sync.DELTA_ENABLED and (ts := data_sync.apply_newest_delta()):
+                    print(f"[data_sync] newest delta after boot: {ts}")
+            except Exception as e:
+                print(f"[data_sync] first delta error (non-fatal): {e}")
             while True:
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
                     if data_sync.DELTA_ENABLED:
-                        ts = data_sync.sync_with_deltas()
+                        ts = data_sync.sync_with_deltas(base_waits=True)
                         if ts:
                             print(f"[data_sync] synced via base+deltas through {ts}")
                     elif _legacy_replace:
@@ -7655,6 +7673,15 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
+    # This pod's stored days from before a split, read on today's scale (split_read_scale): the jobs process works the
+    # factors out; the leader only without one, or after a hand-back. BARS_SPLIT_READ=0 = off.
+    try:
+        from api.services import jobs_split as _js_srs, split_read_scale as _split_read_scale
+        _js_srs.on_handback(_split_read_scale.JOB, _split_read_scale.start_in_jobs)
+        if _js_srs.leader_runs(_split_read_scale.JOB):
+            _split_read_scale.start_in_jobs()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] split read scale start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
@@ -9707,7 +9734,7 @@ async def lifespan(app: FastAPI):
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
         _tw_poll_on = False
-        # TWITTERAPI_IO_ENABLED is the old vendor's switch: 0 still turns the poller off, but unset now means "on when
+        # TWITTERAPI_IO_ENABLED keeps the old vendor's name: 0 turns the poller off, and unset means "on when
         # SocialData has its key", so removing the dead vendor's variables cannot silently stop the tape.
         from api.services import twitterapi_io as _tw_io
         if _tw_io.polling_enabled():
@@ -9722,8 +9749,9 @@ async def lifespan(app: FastAPI):
             # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
-            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day).
-            from api.services.tweet_poller import backfill_own_posts as _tw_own
+            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day). It runs in web's jobs
+            # process (jobs_split "tweet_own_pages"); this one steps aside at run time and is the copy for a hand-back.
+            from api.services.tweet_poller import own_pages_on_leader as _tw_own
             _scheduler.add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET),
                                id="tweet_poll_own_pages", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
@@ -11909,6 +11937,11 @@ async def lifespan(app: FastAPI):
             print(f"[startup] chart monitor dead-man registration failed (non-fatal): {e}")
 
         _boot_mark("S10265")
+        try:
+            from api.services.job_spread import spread as _job_spread
+            print(f"[startup] {_job_spread(_scheduler)} interval jobs spread over a minute (job_spread)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] job spread failed (non-fatal, they start together): {e}")
         if _light_skip("apscheduler-jobs"):
             _scheduler.start(paused=True)
             print(f"[local-light] APScheduler started PAUSED: {len(_scheduler.get_jobs())} "
@@ -12333,6 +12366,12 @@ async def lifespan(app: FastAPI):
         event_loop_watchdog.start_watchdog()
     except Exception as _e:
         print(f"[startup] event-loop watchdog failed to start (non-fatal): {_e}")
+    # Python's full garbage collection stops every request while it walks ~2 GB of rows: timed, and kept short.
+    try:
+        from api.services import gc_watch
+        gc_watch.start()
+    except Exception as _e:
+        print(f"[startup] gc watch failed to start (non-fatal): {_e}")
 
     # -- Discord render V2 runtime (docs/discord-render/03-architecture.md) ---
     # Dark unless DISCORD_RENDER_V2_ENABLED. On boot it RESUMES the jobs a dead pod
@@ -12407,12 +12446,14 @@ async def lifespan(app: FastAPI):
         print(f"[shutdown] capability detector stop failed (non-fatal): {type(e).__name__}")
     # the beacon's housekeeping thread (started above): a thread this lifespan started is stopped by this lifespan
     try:
+        import asyncio as _pb_aio
         from api.services import perf_beacon as _perf_beacon_stop
-        _perf_beacon_stop.shutdown()
+        # off the loop: it waits up to 2 s for a thread that may itself be waiting for its lane turn (2026-12-24)
+        await _pb_aio.to_thread(_perf_beacon_stop.shutdown)
     except Exception as e:
         print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
-        trade_exchange_news_router.stop_background()
+        await trade_exchange_news_router.stop_background()
     except Exception as e:
         print(f"[shutdown] trade-exchange-news stop failed (non-fatal): {type(e).__name__}")
     # -- Massive WS graceful stop (deploy-survival P1) ---------------------
@@ -13636,6 +13677,13 @@ from api.routers import public_records as public_records_router  # noqa: E402  (
 app.include_router(public_records_router.router)  # /api/research/public-records/{ticker}
 from api.routers import event_study as event_study_router  # noqa: E402  (EVST: a member's own historical event study over stored series, paid)
 app.include_router(event_study_router.router)  # /api/research/event-study, /api/research/event-study/series
+from api.routers import what_if as what_if_router  # noqa: E402  (DROP: the held stocks' market sensitivity and past declines, paid)
+app.include_router(what_if_router.router)  # /api/research/what-if
+
+from api.routers import since_change as since_change_router  # noqa: E402  (SINCE: what changed on a list of stocks between two sessions, paid)
+app.include_router(since_change_router.router)  # /api/research/since
+from api.routers import table_test as table_test_router  # noqa: E402  (TABLE's "Test it": a member's own table since 2006, paid)
+app.include_router(table_test_router.router)  # /api/research/table-test, /{key}, /internal/take, /internal/note
 from api.routers import screener_new_today as screener_new_today_router  # noqa: E402  (dark)
 app.include_router(screener_new_today_router.router)
 from api.routers import screener_nl as screener_nl_router  # noqa: E402  (FT-024/030, dark)

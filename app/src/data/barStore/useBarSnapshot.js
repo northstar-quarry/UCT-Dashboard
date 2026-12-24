@@ -23,7 +23,8 @@ export function sameNonBarFields(a, b) {
   if (!a || !b) return false
   for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
   const fa = a.newestForming ?? null, fb = b.newestForming ?? null
-  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)
+    || (fa?.unconfirmed === true) !== (fb?.unconfirmed === true)) return false
   const da = a.developing ?? null, db = b.developing ?? null
   if (!da !== !db) return false
   if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false

@@ -25,12 +25,13 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, BARS_AFTER_AT, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -169,8 +170,15 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  weekly read it lagged the bar that closes the week.
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
+/** ⭐⭐ THE VALUES A LIST REQUEST READS (`request.security_lower_tf`): its region run once over the intraday bars, one
+ *  column a result, NOT lined up with the chart. Which of them each chart bar's list holds is the supply's `lists`. */
+function runListRequest(program, site, supply, ctx, budget, requested, requestCache, results, requestDepth, now) {
+  const n = supply.runBars.length
+  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, index: Int32Array.from({ length: n }, (_, j) => j) },
+    { ...ctx, bars: n }, budget, requested, requestCache, results, requestDepth, now)
+}
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
- *  two moments of a requested bar (engine 138: `REQUEST_SERIES_NAMES`, `supply.moments`). */
+ *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
 const _bareFields = new WeakMap()
 let _bareFieldPickOff = false
@@ -215,6 +223,13 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const n = bars.length
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
   const moments = supply.moments ? [supply.moments.open, supply.moments.close] : null
+  // ⭐⭐ ENGINE 149 — and how many requested bars come after each (`BARS_AFTER_AT`)
+  const after = Float64Array.from({ length: n }, (_, j) => n - 1 - j)
+  // …and its state, where the supply says what the newest one is (`supply.state`; `na` where it was not asked)
+  const said = supply.state || null
+  const where = (test) => Float64Array.from(after, (k) => (said ? (test(k) ? 1 : 0) : NaN))
+  const now3 = [after, where((k) => k === 0 && said.unconfirmed), where((k) => k === 0 && said.realtime),
+    where((k) => k === (said.unconfirmed ? 1 : 0))]
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -232,7 +247,7 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     const out = []
     for (let k = 0; k < results; k += 1) {
       const key = REQUEST_SERIES_KEYS[fields[k]]
-      const at = key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
+      const at = fields[k] >= BARS_AFTER_AT ? now3[fields[k] - BARS_AFTER_AT] : key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
       const col = new Float64Array(ctx.bars).fill(NaN)
       for (let i = 0; i < ctx.bars; i += 1) {
         const j = supply.index[i]
@@ -248,7 +263,7 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
   const sub = execute(program, {
     bars: n,
-    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [])],
+    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [after, after]), ...now3],
     columns: ctx.columns,
     confirmed: true,
     // (a clock field reads the moment the requested bar opens: `dayofweek` of a week is its first session's)
@@ -333,10 +348,10 @@ function regionScope(program, entry) {
   const rings = new Set()
   const outs = new Set()
   const seen = new Set()
-  const work = [{ from: entry, historyBase: 0, windowBase: 0 }]
+  const work = [{ from: entry, historyBase: 0, windowBase: 0, callBase: 0 }]
   while (work.length) {
     const w = work.pop()
-    const key = `${w.from}|${w.historyBase}|${w.windowBase}`
+    const key = `${w.from}|${w.historyBase}|${w.windowBase}|${w.callBase}`
     if (seen.has(key)) continue
     seen.add(key)
     const to = endOf(w.from)
@@ -347,12 +362,14 @@ function regionScope(program, entry) {
       else if (op === OP.WINDOW) {
         const win = wins[w.windowBase + a]
         if (!win) return null
-        if (Number.isInteger(win.historySlot)) rings.add(w.historyBase + win.historySlot)
+        // (an average keeps the values it saw itself: in a program that holds no ring there is none to read)
+        if (Number.isInteger(win.historySlot) && hist.length) rings.add(w.historyBase + win.historySlot)
       } else if (op === OP.CALL) {
         const fn = fns[a]
-        const site = sites[code[pc * 3 + 2]]
+        const site = sites[w.callBase + code[pc * 3 + 2]]
         if (!fn || !site || !Number.isInteger(fn.entry)) return null
-        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0 })
+        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0,
+          callBase: site.callBase || 0 })
       } else if (op === OP.EMIT) outs.add(a)
       else if (!SCOPE_PLAIN_OPS.has(op)) return null
     }
@@ -432,6 +449,7 @@ function regionCausal(program, entry) {
     for (let pc = from, to = endOf(from); pc < to; pc += 1) {
       const op = code[pc * 3]
       if (!CAUSAL_OPS.has(op)) return false
+      if ((op === OP.READ_SERIES || op === OP.READ_SERIES_HIST || op === OP.READ_SERIES_HIST_DYN) && code[pc * 3 + 1] >= BARS_AFTER_AT) return false
       if (op === OP.CALL) {
         const fn = fns[code[pc * 3 + 1]]
         if (!fn || !Number.isInteger(fn.entry)) return false
@@ -622,11 +640,13 @@ export function execute(program, ctx, limits, opts) {
     ? makeObjectStore({
       pineVersion: Number.isFinite(program.version) ? program.version : 6,
       caps: program.objectCaps || {},
+      copies: objectOps.some((o) => /(?:^|\.)copy$/.test(o.fn)),
     })
     : null)
   // ⭐ UIE PHASE 3 (M5) — THIS run holds its own drawings, so a drawing handle is ITS value:
   // a sized `array.new_line(n)` may hold Pine's `na` handle (`collections.js::ARRAY_NEW`).
   if (store && budget.objectsInRun === undefined) budget.objectsInRun = true
+  if (store && store.endsAt) store.endsAt(ctx.bars - 1)   // (its clean-up differs there: `objectPool.js::lastBarShift`)
 
   // ⭐⭐ S1 — THE RUN'S BROKER, for a program that declares one. A request's sub-run
   // (`opts.entry`) is another symbol's bars and never trades this chart's broker.
@@ -641,6 +661,7 @@ export function execute(program, ctx, limits, opts) {
   // run (`DisarmedBrokerRead`). Asked by `runtimeColumns.js` after the broker run refused by name: the member keeps
   // the plots no broker value reaches, and the backtest alone is refused.
   const disarmed = !!(opts && opts.brokerDisarmed === true)
+  const ordersUntil = opts && Number.isInteger(opts.ordersUntil) ? opts.ordersUntil : Infinity
   if (program.broker && !disarmed && !(opts && opts.entry !== undefined)) {
     // [B-START] a backtest is path-dependent: served only from TradingView's own first bar.
     if (program.broker.fromListing !== true) {
@@ -847,39 +868,20 @@ export function execute(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
+  const frCallBase = new Int32Array(depthLimit + 1)
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
-   *  VARIABLE (a `var`/global slot or a live frame local) spares its object; an
-   *  ARRAY element or a UDT FIELD is reported separately — the case no capture
-   *  separates. Asked only when a collection actually fires. */
+   *  VARIABLE (a `var`/global slot or a live frame local) spares its object, and
+   *  nothing else does (`objectPool.js`, engine 149). Asked only when a collection
+   *  actually fires. */
   let heldTop = 0
   const heldNow = () => {
     const vars = new Set()
-    const containers = new Set()
-    // ⭐ W-C22-DEL r6 — a drawing reached through ARRAYS only (`arrays`) is told apart
-    // from one a map, a matrix or a UDT field holds (`containers`): for boxes the
-    // array case is WITNESSED (objectPool.js C7, sonarlab-order-blocks-spy-1d).
-    const arrays = new Set()
-    const seen = [new Set(), new Set()]
-    const inside = (v, depth, pure) => {
-      const s = seen[pure ? 1 : 0]
-      if (depth > 32 || v === null || typeof v !== 'object' || s.has(v)) return
-      if (isDrawingHandle(v)) { (pure ? arrays : containers).add(v.id); return }
-      s.add(v)
-      if (Array.isArray(v)) { for (const x of v) inside(x, depth + 1, pure); return }
-      // ⭐ W6-T7 — a matrix's cells hold drawings too (`matrix<pivotGraphic>`)
-      if (isMatrix(v)) { for (const row of v.cells) inside(row, depth + 1, false); return }
-      if (isUdtRecord(v)) for (const x of Object.values(v.f)) inside(x, depth + 1, false)
-      if (isMap(v)) for (const x of v.m.values()) inside(x, depth + 1, false)
-    }
-    const top = (v) => {
-      if (isDrawingHandle(v)) vars.add(v.id)
-      else inside(v, 0, Array.isArray(v))
-    }
+    const top = (v) => { if (isDrawingHandle(v)) vars.add(v.id) }
     for (let i = 0; i < persist.length; i += 1) top(persist[i])
     for (let i = 0; i < heldTop; i += 1) top(locals[i])
-    return { vars, containers, arrays }
+    return { vars }
   }
 
   // ⭐ RT7 — read once: a budget's limits are fixed for its life (`limits.js`), and
@@ -1089,6 +1091,7 @@ export function execute(program, ctx, limits, opts) {
     let carriedBase = 0
     let carried2Base = 0
     let windowBase = 0
+    let callBase = 0
     for (;;) {
       const base = pc * 3
       const op = code[base]
@@ -1287,12 +1290,12 @@ export function execute(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: stack[sp - 1] = NOT(stack[sp - 1]); break
@@ -1352,7 +1355,8 @@ export function execute(program, ctx, limits, opts) {
         case 62 /* OP.JUMP_IF_INIT */: if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: {
           const fn = program.functions[a]
-          const site = program.callSites[b]
+          // ⭐⭐⭐ the entry of THIS PATH: the outer call says where its inner calls' entries start (`callPaths.js`)
+          const site = program.callSites[callBase + b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
           if (++cCall > capCall) { bc.CALL_COUNT = cCall - 1; budget.charge('CALL_COUNT', 1) }
           const newBase = localsTop
@@ -1384,6 +1388,8 @@ export function execute(program, ctx, limits, opts) {
           carried2Base = site.carried2Base || 0
           frWindowBase[depth - 1] = windowBase
           windowBase = site.windowBase
+          frCallBase[depth - 1] = callBase
+          callBase = site.callBase || 0
           pc = fn.entry
           break
         }
@@ -1450,6 +1456,9 @@ export function execute(program, ctx, limits, opts) {
           const bargs = new Array(bop.present.length)
           let k = sp
           for (let i = 0; i < bop.present.length; i += 1) bargs[i] = bop.present[i] ? stack[k++] : undefined
+          // ⭐⭐ ENGINE 150 — the newest bar, while a requested value there is not known yet: an order written on it could hang on a
+          // number this run withholds, so none is placed (one placed before it fills there as ever)
+          if (bar >= ordersUntil && bop.returns === 'void' && DISARMED_NO_OPS.has(bop.fn)) break
           const bv = broker.call(bop.fn, bargs, bar)
           if (bop.returns !== 'void') stack[sp++] = bv === undefined ? NaN : bv
           break
@@ -1536,6 +1545,7 @@ export function execute(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             // ⭐⭐ the version island: a v5 library's collection call inside a v6 program is judged under v5 for
@@ -1545,6 +1555,7 @@ export function execute(program, ctx, limits, opts) {
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.
@@ -1740,7 +1751,8 @@ export function execute(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
-          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
+          if (car2Loop[c2] !== null && !(car2Spec[c2].goesOn !== undefined && car2Loop[c2].bar === committed
+            && car2Spec[c2].goesOn(car2State, car2Offset[c2], v2cond))) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
             car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break
@@ -1786,6 +1798,7 @@ export function execute(program, ctx, limits, opts) {
           carriedBase = frCarriedBase[depth]
           carried2Base = frCarried2Base[depth]
           windowBase = frWindowBase[depth]
+          callBase = frCallBase[depth]
           break
         }
         case 40 /* OP.EMIT */: {
@@ -1898,10 +1911,10 @@ export function execute(program, ctx, limits, opts) {
               budget.peak('REQUEST_COUNT', requestCache.size + 1)
               flushHot()   // the sub-run shares this budget
               const before = reqLog && prepared ? countsOf(budget.counts) : null
-              series2 = runRequest(program, site, other, ctx, budget, requested, requestCache, b,
+              series2 = (other.lists ? runListRequest : runRequest)(program, site, other, ctx, budget, requested, requestCache, b,
                 requestDepth + 1, now)
               reloadHot()
-              requestBytes += 8 * b * ctx.bars
+              requestBytes += 8 * b * (other.lists ? other.runBars.length : ctx.bars)
               // ⭐⭐ (item 3) a prepared supply's sub-run, recorded for a resume over a new supply
               if (before) reqLog.push({ a, key, b, charged: chargedSince(before, budget.counts) })
               else if (reqLog) reqLog.push({ a, key, b, unprepared: true })
@@ -1910,6 +1923,14 @@ export function execute(program, ctx, limits, opts) {
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
+          } else if (site.target && site.target.list) {
+            // ⭐⭐ one new list per result, all of one length: the values of the intraday bars inside this chart bar, oldest
+            // first (`hist-check-407`, `-398`). A new one each time it is asked for, so a script that changes it changes its own
+            const inside = ctx.requestSupply[a].lists[bar]
+            if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
+            budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
+            budget.peak('ARRAY_ELEMENTS', inside.length)
+            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
           } else {
             for (let k = 0; k < b; k += 1) stack[sp++] = series2[k][bar]
           }
@@ -2089,6 +2110,6 @@ export function execute(program, ctx, limits, opts) {
 
 // ⭐ START-TAINT: for vmTaint.js — the module-level names `execute` reads, for its generated twin
 // (`app/scripts/gen-vm-taint.mjs` refuses to generate while one is missing here). Nothing else imports them.
-export { ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
+export { ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, runListRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
 // ⭐⭐ START-TAINT PART 2 — the off-listing taint run (`docs/pine/START-TAINT.md`), chosen once per run by its caller
 export { executeTainted } from './vmTaint.js'

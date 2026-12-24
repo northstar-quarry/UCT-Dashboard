@@ -1,0 +1,102 @@
+/* The Screener's own widgets, inside the Charts frame. The frame draws the edge, the title row and the
+   window buttons; these fill what is left. Colours: the Screener's Signature values (--scr-*,
+   focus/FocusMenus.module.css). Gold only on what is chosen. */
+.results { container: screener-results / size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--scr-text); font-family: var(--font-sans); }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* the list fills the widget; on the page it is a 340px column */
+.body > * { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; border: 0; border-radius: 0; background: transparent; }
+
+/* the open screen's name, in the frame's title row */
+.head { display: flex; align-items: center; min-width: 0; flex: 1; }
+.head > :global(*) { min-width: 0; }
+.head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 1px 7px 0; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
+
+/* One line of controls; in a narrow widget it takes a second line rather than cutting anything off. */
+.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; flex: none; min-height: 34px; box-sizing: border-box; padding: 2px 8px 2px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); white-space: nowrap; }
+.bar button { flex: none; }
+.pick b { font-weight: 600; color: var(--scr-text); }
+.pick b[data-changed] { color: var(--ut-gold); }
+/* Save and the rest stay together at the end of the last line */
+.ends { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.quiet { padding: 0 8px; }
+.quiet:hover { background: var(--scr-soft); }
+.n { margin-left: 5px; padding: 0 5px; border-radius: 5px; background: var(--scr-soft-hi); color: var(--scr-bright); font-size: 11px; font-variant-numeric: tabular-nums; }
+.spacer { flex: 1 1 0; min-width: 0; }
+/* when the data is from: always one line */
+.spacer + *, .spacer + * button { flex: none; white-space: nowrap; }
+.note { display: flex; align-items: center; gap: 10px; flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; line-height: 1.45; color: var(--scr-dim); }
+
+/* Only part of the list is on show: which part, and the ways back. */
+.parts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex: none; min-height: 34px; box-sizing: border-box; padding: 3px 8px 3px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
+.part { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; box-sizing: border-box; padding-left: 9px; border-radius: 7px; background: var(--scr-selected); color: var(--scr-bright); }
+.part > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part > button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; color: var(--scr-dim); cursor: pointer; }
+.part > button:hover { color: var(--scr-bright); }
+.part > button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; }
+@media (max-width: 1024px) { .part, .part > button { height: var(--tap-min); min-width: var(--tap-min); } }
+
+/* Why it's here, Screens: a root of their own to wear colours on */
+.reader { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.reader > * { flex: 1 1 auto; min-height: 0; }
+
+.empty { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; height: 100%; box-sizing: border-box; padding: 16px; font-family: var(--font-sans); font-size: 13px; line-height: 1.5; color: var(--scr-dim); }
+.empty p { margin: 0; }
+.empty b { color: var(--scr-bright); }
+
+/* the market sentence on one row with its button beside it */
+.note > :global([role='note']) { flex: 1 1 auto; flex-wrap: nowrap; }
+.head :global([data-guide='screener.screens'] > svg) { flex: none; }
+/* the frame's own icon stands in front of it */
+.head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }
+/* at its narrowest the row is the name's (the frame's own rule steps its + and pop-out aside there too) */
+@container uctw (max-width: 240px) { .head :global([data-guide='screener.screens'] > [data-testid='screen-count']) { display: none; } }
+
+/* The day a list is on (Charts' own button). */
+.day { display: inline-flex; }
+.day > button { margin-left: 0; }
+/* A narrow widget keeps its controls on one line by standing them closer. */
+@container screener-results (max-width: 460px) {
+  .bar { column-gap: 6px; padding-left: 10px; padding-right: 4px; }
+  .bar .quiet { padding: 0 4px; }
+  .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
+  .day:not([data-past]) > button > :not(:first-child) { display: none; }
+}
+/* "Save" beside the last words, not on a line of its own */
+@container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
+/* "Min RS Rating: 80" and "7 new" are two things. The room is after the choice, so counts on a line of their own start at its edge. */
+@container screener-results (max-width: 460px) { .bar .beforeCounts { margin-right: 8px; } }
+@container screener-results (max-width: 270px) {
+  .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
+  .note > :global([role='note']) > :first-child { flex: 1 0 100%; }
+}
+/* A short one gives its height to the stocks: the controls stay on one line and slide sideways, with Save and the
+   rest always in view, and the market sentence takes one line; at the shortest it waits for a taller widget. */
+@container screener-results (max-height: 340px) {
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 4px; }
+  .bar::-webkit-scrollbar { display: none; }
+  /* over the row's own padding too, or the words sliding under it show again at its right */
+  .ends { position: sticky; right: -4px; padding-right: 4px; margin-right: -4px; background: var(--scr-pane); }
+  .ends::before { content: ''; position: absolute; right: 100%; top: 0; bottom: 0; width: 22px; background: linear-gradient(to left, var(--scr-pane), transparent); pointer-events: none; }
+  .note { padding: 2px 12px; }
+  .note > :global([role='note']) > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container screener-results (max-height: 240px) { .note:not([role='alert']) { display: none; } }
+
+/* a phone: the controls on one line that slides, each a finger high */
+@media (max-width: 640px) {
+  .bar, .parts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .bar::-webkit-scrollbar, .parts::-webkit-scrollbar { display: none; }
+  .parts > span { flex: none; }
+  .parts > span:first-child { display: none; }
+  .ends { position: sticky; right: -8px; padding-right: 8px; margin-right: -8px; background: var(--scr-pane, var(--bg)); }
+  .parts .quiet { padding: 0 6px; }
+  .ends::before { content: ''; position: absolute; right: 100%; top: 0; bottom: 0; width: 22px; background: linear-gradient(to left, var(--scr-pane, var(--bg)), transparent); pointer-events: none; }
+}
+@media (max-width: 1024px) {
+  .day > button { min-width: var(--tap-min); height: var(--tap-min); justify-content: center; background: transparent; }
+  .bar .ends .quiet { min-width: var(--tap-min); justify-content: center; }
+}
+
+/* a past day: the Charts scanner's list, filling the widget */
+.past { display: flex; flex-direction: column; }
+.past > * { flex: 1 1 auto; min-height: 0; }

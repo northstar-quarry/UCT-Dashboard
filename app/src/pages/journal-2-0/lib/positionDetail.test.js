@@ -7,7 +7,7 @@ describe('yourPositionModel', () => {
   const long = { id: 1, symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }
   const snap = { price: 110, change_pct: 2, prev_close: 107.84 }
 
-  it('computes the six RH Your Position figures (long)', () => {
+  it('computes the six RH Your position figures (long)', () => {
     const m = yourPositionModel(long, snap, 5500, TODAY)
     expect(m.shares).toBe(10)
     expect(m.marketValue).toBe(1100)

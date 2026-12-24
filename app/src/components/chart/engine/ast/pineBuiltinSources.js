@@ -66,11 +66,76 @@ const SAR = (name) => `${name}(start, inc, max) =>
     result
 `
 
+/** ⭐ `ta.pivot_point_levels(type, anchor)` — the eleven levels [P, R1, S1, … R5, S5] of the period that ended where `anchor` was last
+ *  true, `na` before the first and for a level the type does not have. The reference gives no formula; each one here is READ: all six
+ *  types, all eleven levels, on every bar of `vw-bi-pivot-point-levels-a` / `-b` (NYSE:RDDT and AMEX:SPY daily from the listing, a
+ *  weekly anchor, Pine v6), and v5 on `hist-check-123` d3 (a monthly one). Woodie alone reads the new period's open; DM the ended
+ *  period's own.
+ *  ⭐ ENGINE 149 — `developing = true` reads the period being built instead, this bar included (`hist-check-342`, NYSE:CRCL daily from
+ *  its first bar: Traditional, Classic, Camarilla and DM, every bar, before the first anchor too). ⛔ Woodie has no such form: TradingView's
+ *  reference says the call stops. */
+const PIVOTS = (k, tail) => (name) => `${name}(type, anchor${tail ? ', developing' : ''}) =>
+    var float op = na
+    var float hi = na
+    var float lo = na
+    var float cl = na
+    var float ${k}o = na
+    var float ${k}h = na
+    var float ${k}l = na
+    var float ${k}c = na
+    var float next = na
+    if anchor
+        ${k}o := op
+        ${k}h := hi
+        ${k}l := lo
+        ${k}c := cl
+        next := open
+        op := open
+        hi := high
+        lo := low
+    else
+        op := na(op) ? open : op
+        hi := na(hi) ? high : math.max(hi, high)
+        lo := na(lo) ? low : math.min(lo, low)
+    cl := close
+${tail}    float d = h - l
+    float p = (h + l + c) / 3
+    float x = c == o ? h + l + 2 * c : c > o ? 2 * h + l + c : 2 * l + h + c
+    float w = (h + l + 2 * next) / 4
+    float none = na
+    if type == "Traditional"
+        array.from(p, 2 * p - l, 2 * p - h, p + d, p - d, 2 * p + h - 2 * l, 2 * p - 2 * h + l, 3 * p + h - 3 * l, 3 * p - 3 * h + l, 4 * p + h - 4 * l, 4 * p - 4 * h + l)
+    else if type == "Fibonacci"
+        array.from(p, p + 0.382 * d, p - 0.382 * d, p + 0.618 * d, p - 0.618 * d, p + d, p - d, none, none, none, none)
+    else if type == "Woodie"
+        array.from(w, 2 * w - l, 2 * w - h, w + d, w - d, h + 2 * (w - l), l - 2 * (h - w), h + 2 * (w - l) + d, l - 2 * (h - w) - d, none, none)
+    else if type == "Classic"
+        array.from(p, 2 * p - l, 2 * p - h, p + d, p - d, p + 2 * d, p - 2 * d, p + 3 * d, p - 3 * d, none, none)
+    else if type == "DM"
+        array.from(x / 4, x / 2 - l, x / 2 - h, none, none, none, none, none, none, none, none)
+    else if type == "Camarilla"
+        array.from(p, c + 1.1 * d / 12, c - 1.1 * d / 12, c + 1.1 * d / 6, c - 1.1 * d / 6, c + 1.1 * d / 4, c - 1.1 * d / 4, c + 1.1 * d / 2, c - 1.1 * d / 2, h / l * c, 2 * c - h / l * c)
+    else
+        runtime.error("ta.pivot_point_levels: a type TradingView does not have")
+        array.from(none)
+`
+
 /** version → the call's spelling → its source. */
+const DEVELOPING = `    if developing and type == "Woodie"
+        runtime.error("ta.pivot_point_levels: Woodie levels have no developing form")
+    float o = developing ? op : ended_o
+    float h = developing ? hi : ended_h
+    float l = developing ? lo : ended_l
+    float c = developing ? cl : ended_c
+`
+const PIVOTS_ENTRY = Object.freeze({ byArgs: Object.freeze({
+  2: Object.freeze({ name: '__uct_pivot_point_levels', source: PIVOTS('', '') }),
+  3: Object.freeze({ name: '__uct_pivot_point_levels_developing', source: PIVOTS('ended_', DEVELOPING) }) }) })
 const SAR_ENTRY = Object.freeze({ name: '__uct_ta_sar', source: SAR })
 // ⭐ v1 is a script with no version line. ⛔ v2 was not captured and refuses.
 const BUILTIN_SOURCES = new Map([
-  [6, Object.freeze({ 'ta.sar': SAR_ENTRY })], [5, Object.freeze({ 'ta.sar': SAR_ENTRY })],
+  [6, Object.freeze({ 'ta.sar': SAR_ENTRY, 'ta.pivot_point_levels': PIVOTS_ENTRY })],
+  [5, Object.freeze({ 'ta.sar': SAR_ENTRY, 'ta.pivot_point_levels': PIVOTS_ENTRY })],
   [4, Object.freeze({ sar: SAR_ENTRY })], [3, Object.freeze({ sar: SAR_ENTRY })], [null, Object.freeze({ sar: SAR_ENTRY })],
 ])
 /** Before v4 both arms of a `?:` run on every bar, and a `sar` in one was captured doing so. From v4 only the arm read runs. */
@@ -114,6 +179,28 @@ function statementStart(tokens, indents, at, lines) {
   return start
 }
 
+/** How many arguments does the call at token `at` give? */
+function argsGiven(tokens, at) {
+  let depth = 0
+  let n = 1
+  for (let i = at + 1; i < tokens.length; i += 1) {
+    if (isPunct(tokens[i], '(') || isPunct(tokens[i], '[')) depth += 1
+    else if (isPunct(tokens[i], ')') || isPunct(tokens[i], ']')) { depth -= 1; if (depth === 0) return i === at + 2 ? 0 : n }
+    else if (depth === 1 && isPunct(tokens[i], ',')) n += 1
+  }
+  return n
+}
+
+/** Is the name at token `at` being defined here: `name(…) =>`? */
+function definesHere(tokens, at) {
+  let depth = 0
+  for (let i = at + 1; i < tokens.length; i += 1) {
+    if (isPunct(tokens[i], '(')) depth += 1
+    else if (isPunct(tokens[i], ')') && (depth -= 1) === 0) return isPunct(tokens[i + 1], '=>')
+  }
+  return false
+}
+
 /** The lexed record with the called built-ins' functions spliced in, each before the top-level statement that first calls
  *  it, or the input unchanged. Their lines come after the script's own, as a linked library's do (`pineLibraries.js`). */
 export function linkBuiltinSources(lexed, { lexPine }) {
@@ -122,19 +209,23 @@ export function linkBuiltinSources(lexed, { lexPine }) {
   if (!held) return lexed
   const { tokens, indents } = lexed
   const base0 = Math.max((lexed.lines || []).length, indents.length)
+  // the source the call at token `i` runs: its spelling's one, or the one for as many arguments as it gives (null: none)
+  const entryAt = (i) => { const e = held[String(tokens[i].value)]; return e.byArgs ? e.byArgs[argsGiven(tokens, i)] || null : e }
   const at0 = tokens.flatMap((t, i) => (t.kind === 'ident' && !t.lib && !t.member && Object.hasOwn(held, String(t.value))
-    && isPunct(tokens[i + 1], '(') ? [i] : []))
+    && isPunct(tokens[i + 1], '(') && entryAt(i) !== null ? [i] : []))
+  // (a script's own `sar(a, b, c) => …` is the function its calls name: it is left alone)
+  if (at0.some((i) => definesHere(tokens, i))) return lexed
   // ⛔ ONE CALL THAT MAY NOT RUN ON EVERY BAR LEAVES THEM ALL, and the script refuses by name at `ta.sar`, as before
   if (!at0.length || !at0.every((i) => runsEveryBar(tokens, indents, statementStart(tokens, indents, i, base0), i, version))) return lexed
-  const calls = at0.map((i) => tokens[i])
+  const calls = new Map(at0.map((i) => [tokens[i], entryAt(i)]))
   const out = tokens.slice()
   const extraIndents = []
   const extraLines = []
-  for (const spelled of new Set(calls.map((t) => String(t.value)))) {
-    const { name, source } = held[spelled]
+  for (const entry of new Set(calls.values())) {
+    const { name, source } = entry
     const text = source(name)
     const fn = lexPine(version === null ? `\n${text}` : `//@version=${version}\n${text}`)
-    const at = out.findIndex((t) => t === calls.find((c) => String(c.value) === spelled))
+    const at = out.findIndex((t) => calls.get(t) === entry)
     const start = statementStart(out, indents, at, base0)
     const lineBase = base0 + extraLines.length
     const anchor = out[start].index
@@ -144,7 +235,7 @@ export function linkBuiltinSources(lexed, { lexPine }) {
   }
   for (let i = 0; i < out.length; i += 1) {
     const t = out[i]
-    if (calls.includes(t)) out[i] = { ...t, value: held[String(t.value)].name }
+    if (calls.has(t)) out[i] = { ...t, value: calls.get(t).name }
   }
   const pad = (list, fill) => [...list, ...Array.from({ length: base0 - list.length }, () => fill)]
   const linked = { ...lexed, tokens: out, indents: [...pad(indents, 0), ...extraIndents], lines: [...pad(lexed.lines || [], ''), ...extraLines] }

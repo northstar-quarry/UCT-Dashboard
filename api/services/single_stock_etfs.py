@@ -60,24 +60,25 @@ def _fetch_finviz_market() -> list[dict]:
     if not token:
         logger.warning("[ssetf] FINVIZ_API_KEY not set — fetch skipped")
         return []
-    url = "https://elite.finviz.com/export.ashx"
-    try:
-        r = httpx.get(
-            url,
-            params={"v": "152", "c": _EXPORT_COLS, "auth": token},
-            headers={"User-Agent": "Mozilla/5.0", "Accept": "text/csv"},
-            timeout=90.0,
-            follow_redirects=True,
-        )
-        r.raise_for_status()
-        return list(csv.DictReader(io.StringIO(r.text)))
-    except httpx.HTTPStatusError as e:
-        logger.warning("[ssetf] Finviz fetch failed: HTTP %s (url redacted)",
-                       e.response.status_code)
+    def export(only: str = "") -> list[dict]:
+        try:
+            r = httpx.get(
+                "https://elite.finviz.com/export.ashx",
+                params={"v": "152", "c": _EXPORT_COLS, "auth": token, **({"f": only} if only else {})},
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "text/csv"},
+                timeout=90.0,
+                follow_redirects=True,
+            )
+            r.raise_for_status()
+            return list(csv.DictReader(io.StringIO(r.text)))
+        except httpx.HTTPStatusError as e:
+            logger.warning("[ssetf] Finviz fetch failed: HTTP %s (url redacted)", e.response.status_code)
+        except Exception as e:
+            logger.warning("[ssetf] Finviz fetch failed: %s", type(e).__name__)
         return []
-    except Exception as e:
-        logger.warning("[ssetf] Finviz fetch failed: %s", type(e).__name__)
-        return []
+
+    from api.services.industry_map import with_etfs
+    return with_etfs(export(), export)
 
 
 # ── Store ────────────────────────────────────────────────────────────────────

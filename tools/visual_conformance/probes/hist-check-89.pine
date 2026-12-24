@@ -1,0 +1,12 @@
+//@version=5
+indicator("Hist Check 89")
+// a look-back that is negative or na on some bars, Pine 5: on a series of the script's own, on a chart series, and read by a function
+r = high - low
+k = bar_index % 4 == 0 ? -1 : bar_index % 4 == 1 ? 0 : bar_index % 4 == 2 ? 2 : na
+f(s, i) => s[i]
+var float held = 0.0
+held := bar_index % 7
+plot(r[k], "a1")
+plot(high[k], "a2")
+plot(f(r, k), "a3")
+plot(held[k], "a4")

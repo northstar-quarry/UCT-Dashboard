@@ -55,4 +55,11 @@ describe('AccountSelector: long-press never deletes', () => {
     expect(screen.queryByText(/couldn.t delete this account/i)).toBeNull()
     expect(deletes()).toEqual(['DELETE /api/j2/accounts/a2'])
   })
+
+  it('the row says what the press does: it opens options, it does not delete', () => {
+    render(<SWRConfig value={{ provider: () => new Map() }}><AccountSelector /></SWRConfig>)
+    fireEvent.click(screen.getByRole('button', { name: /main/i }))
+    const rows = screen.getAllByText('Swing').map((n) => n.closest('button')).filter((b) => b?.title)
+    expect(rows.map((b) => b.title)).toEqual(['Long-press or right-click for options'])
+  })
 })

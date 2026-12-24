@@ -358,15 +358,22 @@ def _raw(tid, handle="fakeperson"):
             "author": {"userName": handle, "name": "Fake Person"}}
 
 
+def _socialdata(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_API_KEY", "k")
+    monkeypatch.delenv("SOCIALDATA_OFF", raising=False)
+    monkeypatch.delenv("SOCIALDATA_PIECES", raising=False)
+    monkeypatch.setattr(twitterapi_io.socialdata, "is_gone", lambda i: True)
+
+
 def test_get_tweets_by_ids_normalizes_and_batches(monkeypatch):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
+    _socialdata(monkeypatch)
     seen = []
 
-    def fake_get(url, params=None, headers=None, timeout=None):
+    def fake_get(path, params=None, **kw):
         seen.append(params["tweet_ids"])
         return _Resp(200, {"tweets": [_raw(i) for i in params["tweet_ids"].split(",")]})
 
-    monkeypatch.setattr(twitterapi_io.requests, "get", fake_get)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get", fake_get)
     monkeypatch.setattr(twitterapi_io, "_TWEETS_BY_IDS_BATCH", 2)
     out = twitterapi_io.get_tweets_by_ids(["1", "2", "3"])
     assert seen == ["1,2", "3"]
@@ -382,8 +389,8 @@ def test_get_tweets_by_ids_normalizes_and_batches(monkeypatch):
     (418, twitterapi_io.TwitterApiTransientError),
 ])
 def test_both_vendor_readers_share_the_error_handling(monkeypatch, status, exc):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
-    monkeypatch.setattr(twitterapi_io.requests, "get", lambda *a, **k: _Resp(status, {}))
+    _socialdata(monkeypatch)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get", lambda *a, **k: _Resp(status, {}))
     with pytest.raises(exc):
         twitterapi_io.get_tweets_by_ids(["1"])
     with pytest.raises(exc):
@@ -391,8 +398,8 @@ def test_both_vendor_readers_share_the_error_handling(monkeypatch, status, exc):
 
 
 def test_find_deleted_tweet_ids_is_unchanged(monkeypatch):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
-    monkeypatch.setattr(twitterapi_io.requests, "get",
+    _socialdata(monkeypatch)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get",
                         lambda *a, **k: _Resp(200, {"tweets": [_raw("1")]}))
     assert twitterapi_io.find_deleted_tweet_ids(["1", "2"]) == {"2"}
     assert twitterapi_io.find_deleted_tweet_ids([]) == set()
@@ -401,8 +408,8 @@ def test_find_deleted_tweet_ids_is_unchanged(monkeypatch):
 @pytest.mark.parametrize("status", ["error", "ERROR", "fail", "", None, 500])
 def test_a_200_whose_status_is_not_success_is_transient(monkeypatch, status):
     """Without this a 200 error body has no tweets in it, which reads as every post being gone."""
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
-    monkeypatch.setattr(twitterapi_io.requests, "get",
+    _socialdata(monkeypatch)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get",
                         lambda *a, **k: _Resp(200, {"status": status, "message": "try later"}))
     with pytest.raises(twitterapi_io.TwitterApiTransientError):
         twitterapi_io.find_deleted_tweet_ids(["1", "2"])
@@ -418,8 +425,8 @@ def test_a_200_whose_status_is_not_success_is_transient(monkeypatch, status):
     {"tweets": [_raw("1")], "status": " OK "},
 ])
 def test_a_200_with_a_good_or_absent_status_still_answers(monkeypatch, body):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
-    monkeypatch.setattr(twitterapi_io.requests, "get", lambda *a, **k: _Resp(200, body))
+    _socialdata(monkeypatch)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get", lambda *a, **k: _Resp(200, body))
     assert twitterapi_io.find_deleted_tweet_ids(["1", "2"]) == {"2"}
     assert [t["id"] for t in twitterapi_io.get_tweets_by_ids(["1"])] == ["1"]
 
@@ -429,8 +436,8 @@ def test_a_200_with_a_non_json_body_is_transient(monkeypatch):
         def json(self):
             raise ValueError("not json")
 
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k")
-    monkeypatch.setattr(twitterapi_io.requests, "get", lambda *a, **k: _NotJson(200, {}))
+    _socialdata(monkeypatch)
+    monkeypatch.setattr(twitterapi_io.socialdata, "get", lambda *a, **k: _NotJson(200, {}))
     with pytest.raises(twitterapi_io.TwitterApiTransientError):
         twitterapi_io.get_tweets_by_ids(["1"])
     with pytest.raises(twitterapi_io.TwitterApiTransientError):

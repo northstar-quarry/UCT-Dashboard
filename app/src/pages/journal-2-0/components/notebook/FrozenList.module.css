@@ -33,11 +33,11 @@
   align-items: center;
   gap: 10px;
   padding: 4px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
 }
 .sym {
   font-weight: 600;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   min-width: 56px;
 }
 .note {
@@ -53,6 +53,9 @@
 .price { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .chg { min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .up { color: var(--gain); }
+/* Wearing the board list's look: symbols in its text colour, as on the board, and its own up colour. */
+.dressed .sym { color: var(--text-bright); }
+.dressed .up { color: var(--success-ink); }
 .down { color: var(--danger-ink); }
 
 .empty {

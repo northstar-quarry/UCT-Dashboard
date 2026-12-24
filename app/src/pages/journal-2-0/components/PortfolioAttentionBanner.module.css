@@ -32,7 +32,7 @@
 }
 
 .card:hover {
-  border-color: var(--accent, #dcbb5e);
+  border-color: var(--border-accent);
 }
 
 .cardNotable {
@@ -113,20 +113,36 @@
   color: var(--text-muted);
 }
 
-/* ── Inside a Journal board widget (UCT Signature): a notable position is a slightly lighter tile with a grey dot;
-   gold is not a border or a wash here. The page itself is unchanged. ── */
+/* One card across on a phone: it takes the whole row, not two thirds of it. */
+@media (max-width: 640px) { .card { max-width: none; } }
+
+/* ── Inside a Journal board widget (UCT Signature): a line a name under the holdings, not a second row of boxes. A name
+   nothing happened to has no line, and with none at all the heading goes too. The page itself is unchanged. ── */
+:global([data-jboard-part]) .wrap { margin: 0; }
+:global([data-jboard-part]) .wrap:has(.card):not(:has(.card:not([data-quiet]))) { display: none; }
+:global([data-jboard-part]) .header { margin: 0; padding: 0 8px 4px; font-size: 11.5px; font-weight: 500; }
+:global([data-jboard-part]) .header svg { display: none; }
+:global([data-jboard-part]) .grid { display: block; }
 :global([data-jboard-part]) .card {
-  border-color: transparent;
-  background: rgba(248, 247, 243, 0.035);
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) max-content;
+  align-items: baseline;
+  max-width: none;
+  padding: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
-:global([data-jboard-part]) .card:hover {
-  border-color: transparent;
-  background: rgba(248, 247, 243, 0.06);
-}
-:global([data-jboard-part]) .cardNotable {
-  border-color: transparent;
-  background: rgba(248, 247, 243, 0.06);
-}
-:global([data-jboard-part]) .notableDot {
-  background: #c9c6be;
+:global([data-jboard-part]) .card:hover { background: rgba(248, 247, 243, 0.04); }
+:global([data-jboard-part]) .card[data-quiet] { display: none; }
+:global([data-jboard-part]) .notableDot { display: none; }
+:global([data-jboard-part]) .symRow { font-family: inherit; font-size: 13px; }
+:global([data-jboard-part]) .factList { flex-flow: row wrap; gap: 0 18px; margin: 0; }
+:global([data-jboard-part]) .fact { font-size: 12.5px; }
+:global([data-jboard-part]) .factMeta { opacity: 1; }
+:global([data-jboard-part]) .context { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+@container (max-width: 620px) {
+  :global([data-jboard-part]) .card { grid-template-columns: 56px minmax(0, 1fr); }
+  :global([data-jboard-part]) .context { grid-column: 2; }
 }

@@ -30,6 +30,9 @@
 // lenient calendar does (`Date.UTC`'s rule: minute 75 is 01:15 of the next hour)
 // and reads a missing wall time at the standard-time offset, an ambiguous one at
 // the EARLIER instant.
+import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../../lib/marketClock/tradingViewSession.js'
+
+import { covers, isHalfDay, isTradingDay } from '../../../../lib/marketClock/sessionCalendar.js'
 
 /** A zone, canonicalised: `'exchange'`, or `'fixed:<minutes east of UTC>'`, or
  *  `null` when this engine does not answer for it. */
@@ -173,6 +176,13 @@ export function constantZoneOffsetMin(name) {
   return out
 }
 
+/** Minutes east of UTC a canonical zone keeps at an instant, or NaN. */
+export function zoneOffsetMin(ms, zone) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  return Math.round((wallAsUtc(p.y, p.m, p.d, p.h, p.min, p.sec) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
 /** The wall clock `y-mo-d h:mi:s`, NORMALISED (a lenient calendar: day 32 is the
  *  1st of the next month), read as UTC milliseconds. `Date.UTC` maps years 0–99
  *  onto 1900–1999, so the year is set separately. */
@@ -231,6 +241,27 @@ export function instantField(field, ms, zone) {
   if (!f) return NaN
   const p = partsIn(ms, zone)
   return p === null ? NaN : f(p)
+}
+
+/** ⭐⭐ ENGINE 148 — THE SESSIONS EITHER SIDE OF A DAY (`hist-check-305`, NYSE:RDDT 1D, 693 bars): `time("D", 0, 1)` is the day before the
+ *  bar's on the exchange's calendar (the bar before the listing's first too), `time("D", -1)` the day after it (Thursday 24 December on
+ *  the newest bar of the 23rd), each at 09:30; the close is that day's own (13:00 on a half day). `t` is the daily bar asked about,
+ *  `before` the bar before it, `step` -1 or 1.
+ *  ⛔ The calendar and the chart must agree: a day the calendar holds and the chart has no bar for (a halt, a closure TradingView's
+ *  calendar leaves out) stops the script by name, as no reading shows which of the two is counted. */
+export function sessionInstantFrom(t, before, step, closing) {
+  if (Number.isNaN(t)) return NaN
+  const day = (ms) => Date.UTC(...['year', 'month', 'dayofmonth'].map((f, i) => instantField(f, ms, 'exchange') - (i === 1 ? 1 : 0))) / 86400000
+  const parts = (d) => { const x = new Date(d * 86400000); return [x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()] }
+  const closeOf = (d) => { const [y, m, dd] = parts(d); return tradingViewCloseMinute(y * 10000 + m * 100 + dd) }
+  const next = (d, by) => { let x = d + by; while (closeOf(x) === null) x += by; return x }
+  const today = day(t)
+  if (closeOf(today) === null || (!Number.isNaN(before) && next(today, -1) !== day(before))) {
+    throw new Error(`the day ${step > 0 ? 'after' : 'before'} ${parts(today).join('-')}: the chart's bars skip a day the exchange's calendar holds, or hold one it does not, and TradingView was not asked which it counts there`)
+  }
+  let at = today
+  for (let k = Math.abs(step); k > 0; k -= 1) at = next(at, Math.sign(step))
+  return timestampMs('exchange', ...parts(at), 0, closing ? closeOf(at) : SESSION_OPEN_MINUTE, 0)
 }
 
 /** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with
@@ -300,41 +331,136 @@ export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
   return NaN
 }
 
-const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 })
+/** ⭐⭐ ENGINE 149 — THE BAR `ahead` BARS TO COME (`time(timeframe.period, -1)`) → `{ opens, closes }` in UNIX milliseconds, or why
+ *  not (a string). TradingView counts the exchange's own calendar: the sessions of the days ahead, holidays left out and an early
+ *  close kept (`hist-check-264`: 1D, 15 minutes regular and 60 minutes extended, 1 to 6 bars ahead on every one of 3,953 bars).
+ *  With extended hours an hour nobody traded in still counts, and a day that closes at 13:00 ends at 17:00.
+ *  A longer timeframe (`time("W", -1)`) is the week or month that bar is in (`hist-check-264` c1, c3, c4).
+ *  ⛔ A stock's session only: 09:30 for a day's bar, whole steps from 09:30 or from 04:00 inside a day. Any other bar is named. */
+const REGULAR = 570
+const steps = new Map()
+const dayGrid = (iso, minutes, first) => {
+  const key = `${iso}|${minutes}|${first}`
+  let g = steps.get(key)
+  if (g === undefined) {
+    g = []
+    if (isTradingDay(iso)) {
+      const close = isHalfDay(iso) ? 780 : 960
+      const end = first === REGULAR ? close : close === 960 ? 1200 : 1020
+      if (minutes === 0) g.push([REGULAR, close])
+      else for (let m = first; m < end; m += minutes) g.push([m, Math.min(m + minutes, end)])
+    }
+    if (steps.size > 20000) steps.clear()
+    steps.set(key, g)
+  }
+  return g
+}
+export function barAhead(ms, ownSecs, ahead, dayOpen, period = '') {
+  const zone = 'exchange'
+  const p = partsIn(ms, zone)
+  // (a chart with extended hours opens its day at 04:00: `time("D")`, `chartDayRegime`)
+  const opened = partsIn(dayOpen, zone)
+  const extended = opened !== null && opened.h * 60 + opened.min === 240
+  if (p === null || !Number.isInteger(ahead) || ahead < 1) return 'this is no bar to count from'
+  if (ahead > 5000) return `${ahead} bars ahead is past what is counted here (5,000)`
+  const minutes = ownSecs === 86400 ? 0 : ownSecs / 60
+  if (!(ownSecs === 86400 || (ownSecs < 86400 && Number.isInteger(minutes) && minutes >= 1))) return 'on this timeframe the bars to come were never read on TradingView'
+  const first = minutes > 0 && extended ? 240 : REGULAR
+  const now = p.h * 60 + p.min
+  let day = Date.UTC(p.y, p.m - 1, p.d)
+  const isoAt = (d) => new Date(d).toISOString().slice(0, 10)
+  let grid = dayGrid(isoAt(day), minutes, first)
+  let at = grid.findIndex((s) => s[0] === now)
+  if (at < 0) return 'this bar does not start where a US stock session puts one, so the bars to come cannot be counted'
+  let left = ahead
+  while (at + left >= grid.length) {
+    left -= grid.length - at
+    at = 0
+    do {
+      day += 86400000
+      if (!covers(isoAt(day))) return `the exchange calendar held here does not reach ${isoAt(day)}`
+      grid = dayGrid(isoAt(day), minutes, first)
+    } while (!grid.length)
+  }
+  const at0 = (on, m) => {
+    const d = new Date(on)
+    return timestampMs(zone, d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), Math.floor(m / 60), m % 60, 0)
+  }
+  const [open, close] = grid[at + left]
+  if (period === '') return { opens: at0(day, open), closes: at0(day, close) }
+  // `time("W", -1)` is the week the bar ahead is in, `"M"` its month, `"D"` its day: from the first session's open to the last one's close
+  const inPeriod = (on) => {
+    const a = new Date(on)
+    const b = new Date(day)
+    if (period === 'D') return on === day
+    if (period === 'M') return a.getUTCMonth() === b.getUTCMonth()
+    return Math.floor((on / 86400000 + 3) / 7) === Math.floor((day / 86400000 + 3) / 7) // 1970-01-01 was a Thursday
+  }
+  let start = day
+  let end = day
+  for (let on = day - 86400000; inPeriod(on); on -= 86400000) if (dayGrid(isoAt(on), minutes, first).length) start = on
+  for (let on = day + 86400000; inPeriod(on); on += 86400000) if (dayGrid(isoAt(on), minutes, first).length) end = on
+  const opens = at0(start, dayGrid(isoAt(start), minutes, first)[0][0])
+  if (minutes === 0) return { opens, closes: at0(end, dayGrid(isoAt(end), minutes, first)[0][1]) }
+  // inside a day a week ends where the next one opens (`hist-check-264` c4, 15 and 60 minutes); a day's and a month's end were not read there
+  if (period !== 'W') return { opens, closes: null }
+  let next = end + 86400000
+  while (!dayGrid(isoAt(next), minutes, first).length) next += 86400000
+  return { opens, closes: at0(next, dayGrid(isoAt(next), minutes, first)[0][0]) }
+}
 
-/** Pine's `timestamp(dateString)`: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or
- *  ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00, no zone is GMT+0
- *  (the reference, which says this form diverges from the exchange default).
- *  Returns UNIX milliseconds, or null when the text is not one of those shapes. */
+const MONTH_NAMES = Object.freeze(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
+  'october', 'november', 'december'])
+/** The number of a month written as its three letters or in full, any case, or 0. */
+const monthOf = (word) => {
+  const w = word.toLowerCase()
+  return MONTH_NAMES.findIndex((n) => n === w || n.slice(0, 3) === w) + 1
+}
+
+/** A zone written after a date: `Z`/`UTC`/`GMT`/`UT`, `±hhmm`, `±hh:mm`, `±h`, optionally
+ *  prefixed `GMT`/`UTC` (`GMT+10`, `UTC-5`). Minutes EAST of UTC, or null. */
+export function zoneMinutes(z) {
+  if (z === undefined || z === null || z === '') return 0
+  const t = String(z).trim()
+  if (/^(?:Z|UTC|GMT|UT)$/i.test(t)) return 0
+  const m = /^(?:(?:GMT|UTC)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(t)
+  if (!m) return null
+  const h = Number(m[2])
+  const mi = m[3] ? Number(m[3]) : 0
+  if (h > 14 || mi > 59) return null
+  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)
+}
+
+const ISO_TEXT = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(\S.*))?$/i
+const DAY_FIRST = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+const MONTH_FIRST = /^([A-Za-z]{3,9})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+
+/** ⭐ Pine's `timestamp(dateString)` — UNIX milliseconds, or null for a text this cannot read EXACTLY. The ONE reader: the
+ *  run's `timestamp("…")` and a time input's default (`runtimeInputs.js`) ask it.
+ *  The reference: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00,
+ *  and no zone is GMT+0, not the exchange's.
+ *  ⭐⭐ ENGINE 141 (`hist-check-64`, NYSE:RDDT 1D, eleven texts through `timestamp` and five through `input.time`): ISO with a
+ *  space and any offset (`+0000`, ` GMT+2`), `UTC-5` read as written (east is +), an hour of one digit, a month in full, in
+ *  capitals (`11 OCT 2010`) or standing first (`Jan 01 2018`). `hist-check-65`: a day the month does not have ("2025-06-31")
+ *  is counted on into the next one (1 July). ⛔ ONE day past the end only: what 31 February is was not read, so it is null. */
 export function dateStringMs(text) {
-  const s = String(text).trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(s)
-  let y, mo, d, h = 0, mi = 0, sec = 0, tz
-  if (m) {
-    [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
-  } else {
-    m = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(GMT|UTC|Z|[+-]\d{4}))?$/.exec(s)
-    if (!m) return null
-    const mon = MONTHS[m[2].toLowerCase()]
-    if (!mon) return null
-    ;[d, mo, y] = [Number(m[1]), mon, Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
+  if (typeof text !== 'string') return null
+  const s = text.trim()
+  let m = ISO_TEXT.exec(s)
+  let y, mo, d
+  if (m) [y, mo, d] = [+m[1], +m[2], +m[3]]
+  else {
+    m = DAY_FIRST.exec(s)
+    if (m) [y, mo, d] = [+m[3], monthOf(m[2]), +m[1]]
+    else {
+      m = MONTH_FIRST.exec(s)
+      if (!m) return null
+      ;[y, mo, d] = [+m[3], monthOf(m[1]), +m[2]]
+    }
   }
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
-  let offset = 0
-  if (tz && tz !== 'Z' && tz !== 'GMT' && tz !== 'UTC') {
-    const t = /^([+-])(\d{2}):?(\d{2})$/.exec(tz)
-    if (!t) return null
-    offset = (t[1] === '-' ? -1 : 1) * (Number(t[2]) * 60 + Number(t[3]))
-  }
-  const wall = wallAsUtc(y, mo, d, h, mi, sec)
-  const back = new Date(wall)
-  // ⛔ A DATE THAT DOES NOT EXIST ("2021-02-30") is not normalised here: the
-  // reference gives this form a fixed text, and reading it leniently would answer
-  // for a different day than the one written.
-  if (back.getUTCMonth() + 1 !== mo || back.getUTCDate() !== d) return null
-  return wall - offset * 60000
+  const [h, mi, sec] = [m[4], m[5], m[6]].map((v) => (v === undefined ? 0 : +v))
+  const zone = zoneMinutes(m[7])
+  if (zone === null || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
+  if (d > new Date(wallAsUtc(y, mo + 1, 0, 0, 0, 0)).getUTCDate() + 1) return null
+  return wallAsUtc(y, mo, d, h, mi, sec) - zone * 60000
 }

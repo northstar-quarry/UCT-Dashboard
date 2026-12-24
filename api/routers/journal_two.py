@@ -697,7 +697,8 @@ def list_trades(
     Optional ?account_id= filters to one account. Phase-6 additive filter +
     pagination params (date_from/date_to/symbol/sides/setups/limit/offset) are
     parsed by parse_filter_query. The response envelope is ADDITIVE: `trades`
-    is unchanged; `total`/`limit`/`offset` are new keys for paging clients."""
+    is unchanged; `total`/`limit`/`offset` are new keys for paging clients.
+    `window` is the days a named `range` came to, for the rows a client adds itself (closed options)."""
     trades, total = trades_service.list_trades_for_user(
         user["id"], account_id=account_id, spec=spec,
     )
@@ -706,6 +707,7 @@ def list_trades(
         "total": total,
         "limit": spec.limit,
         "offset": spec.offset,
+        "window": {"from": spec.date_from, "to": spec.date_to, "lastN": spec.last_n},
     }
 
 
@@ -2574,6 +2576,18 @@ def daily_note_endpoint(
     if isinstance(out, dict) and "note" in out:
         out = {**out, "note": _servable_note(out["note"])}
     return out
+
+
+@router.get("/notes/daily")
+def daily_note_glance_endpoint(date: str = Query(...), user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """`?date=YYYY-MM-DD` (the client sends `todayET()`): the first lines of that day's note for the Journal's "Today's
+    note" card, `{note: {id, title, lines, updatedAt} | null}`. It reads; only the POST above makes a note.
+    ⛔ Declared above every `/notes/{note_id}` route, like the POST."""
+    from api.services.journal_two import note_daily
+    try:
+        return {"note": note_daily.daily_note_glance(user["id"], date)}
+    except note_daily.DailyNoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/notes/today")

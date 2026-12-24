@@ -3,6 +3,7 @@ import CoverageLine from '../../../components/provenance/CoverageLine'
 import { sessionCloseLabel, isStaleSnapshot } from './dates'
 import { plainColumnLabel } from './plainWords'
 import { COLUMN_DEFS } from '../columnDefs'
+import useFloatMenu from './floatMenus'
 import styles from './FocusScreener.module.css'
 
 // eslint-disable-next-line react-refresh/only-export-components -- a pure helper the orchestrator shares with this receipt
@@ -71,16 +72,21 @@ const heldClock = v => new Date(v * 1000).toLocaleString('en-US', {
 // missed nightly is still said out loud for the columns it owns.
 // P7: a snapshot more than one session old is said out loud (amber), never a quiet date change.
 // `now` is injectable for tests.
-export default function DataReceipt({ snapshotDate, live, premarket, coverage, now }) {
+const NO_NOTES = []
+// `notes`: more sentences about the list, for a host with no other place to say them (a widget).
+export default function DataReceipt({ snapshotDate, live, premarket, coverage, now, notes = NO_NOTES }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   const btn = useRef(null)
+  const pop = useRef(null)
   const id = useId()
+  const float = useFloatMenu(open, btn, { align: 'right', width: 320 })
   useEffect(() => {
     if (!open) return undefined
-    const onDown = e => { if (!box.current?.contains(e.target)) setOpen(false) }
-    document.addEventListener('pointerdown', onDown)
-    return () => document.removeEventListener('pointerdown', onDown)
+    const onDown = e => { if (!box.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false) }
+    const doc = btn.current?.ownerDocument || document
+    doc.addEventListener('pointerdown', onDown)
+    return () => doc.removeEventListener('pointerdown', onDown)
   }, [open])
   const onKeyDown = e => {
     if (e.key !== 'Escape' || !open) return
@@ -107,14 +113,16 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
         onClick={() => setOpen(o => !o)}>
         <span className={isLive || isPre ? styles.liveDot : styles.idleDot} aria-hidden="true" />
         {isPre
-          ? <>{extLabel}{preClock ? ` · ${preClock}` : ''}</>
+          ? <span>{extLabel}{preClock && <>{' '}<span className={styles.extClock}>{`· ${preClock}`}</span></>}</span>
           : isLive
-          ? <>Live{clock ? ` · ${clock}` : ''}{stale && nightlyShort ? <> · <span className={styles.staleTag}>nightly {nightlyShort}</span></> : null}</>
+          ? (stale && nightlyShort
+            ? <><span className={styles.liveWords}>Live{clock ? ` · ${clock}` : ''}</span> <span className={styles.liveWords}>·</span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>
+            : <>Live{clock ? ` · ${clock}` : ''}</>)
           : <span className={stale ? styles.staleTag : undefined}>{day(snapshotDate)}{stale ? ' · stale' : ''}</span>}
         <span className={styles.infoMark} aria-hidden="true">i</span>
       </button>
-      {open && (
-        <div id={id} role="region" aria-label="About this data" className={`${styles.menu} ${styles.menuRight} ${styles.receipt}`}>
+      {open && float.draw(
+        <div ref={pop} id={id} style={float.style || undefined} role="region" aria-label="About this data" className={`${styles.menu} ${styles.menuRight} ${styles.receipt}`}>
           {isPre ? (
             <>
               <p className={styles.receiptHead}>{extLabel}{preClock ? `, updated ${preClock} ET` : ''}: {PREMARKET_COLUMNS.map(columnName).join(', ')}. {ah === 'current'
@@ -135,6 +143,7 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
           {/* TERM-047: the scan's own four-count receipt, with its reasons and its
               "nothing could be answered" refusal, through the shared CoverageLine. */}
           <CoverageLine coverage={coverage ?? null} density="compact" />
+          {notes.map(n => <p key={n} className={styles.receiptHead}>{n}</p>)}
         </div>
       )}
     </span>

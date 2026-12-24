@@ -14,10 +14,10 @@ import { interpret } from '../../ast/interpret.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 
-// `offset()` as a call is not read by this engine; `ta.range` and `ta.mode` answer `na` one bar longer than a written 4 (left
+// `ta.range` and `ta.mode` answer `na` one bar longer than a written 4 (left
 // refused: `FRACTION_LENGTH_ARGS`), and the ordinary lane has no `ta.variance`
 const V5 = ['b7 ordinary', 'b17 bar by bar', 'b17 ordinary', 'b18 bar by bar', 'b18 ordinary']
-const KNOWN = { 42: ['f2 bar by bar', 'f2 ordinary'], 46: V5, 47: V5 }
+const KNOWN = { 46: V5, 47: V5 }
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/frac-length')
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort()
 const T = 240000
@@ -85,7 +85,7 @@ describe('⭐⭐⭐ every length function of versions 1 to 6 takes the division 
       }
     }
     expect(off.map((x) => x.replace(/: .*/, ''))).toEqual(KNOWN[n] || [])
-    expect(same).toBe({ 42: 56, 43: 8, 44: 90, 45: 88, 46: 103, 47: 103 }[n])
+    expect(same).toBe({ 42: 58, 43: 8, 44: 90, 45: 88, 46: 103, 47: 103 }[n])
   }, T)
 })
 

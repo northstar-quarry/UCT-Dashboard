@@ -139,6 +139,16 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "the nightly member-scan sweep and its boot catch-up, in a child process of the jobs process: it reads the "
         "definitions, the bars store and the screener snapshot and writes scan_hits / scan_coverage / scan_refused "
         "(SQLite), which every reader reads on every call; the leader's jobs step aside at run time"),
+    # 2026-12-23: moved off the leader the day after it was added there.
+    "tweet_own_pages": (
+        "api.services.tweet_poller:start_own_pages_in_jobs",
+        "our own X accounts' pages, six times a day: it writes only the tweet store (SQLite, WAL), which every reader "
+        "reads on every call; what it spends is added to the leader's under one lock (twitterapi_io.SharedBudget)"),
+    # 2026-12-24: a NEW task, born here.
+    "split_read_scale": (
+        "api.services.split_read_scale:start_in_jobs",
+        "the nightly proof of which stored days are on the scale of before a split: it reads bars.db and writes only "
+        "<DATA_DIR>/split_read_scale.json (atomic), which the store's read door looks at once a minute in every process"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -146,7 +156,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
-                                      "earnings_pack", "scan_sweep")
+                                      "earnings_pack", "scan_sweep", "tweet_own_pages", "split_read_scale")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

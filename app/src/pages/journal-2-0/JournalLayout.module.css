@@ -9,6 +9,23 @@
   font-family: var(--font-sans);
 }
 
+/* The account picker's place while it loads. */
+.accountHold { display: inline-block; width: 132px; min-height: 30px; }
+@media (max-width: 1024px) { .accountHold { min-height: var(--tap-min, 44px); } }
+
+/* The Journal as one section of boards: its own 44px bar is the top of the page (board/WorkspaceBar.jsx), so the page
+   keeps only a gutter. `--journal-page-foot`: what a page that measures the window leaves under itself (NotebookTab). */
+.root[data-boards] { --page-pad-top: 0px; --page-pad-x: 12px; --journal-page-foot: 12px; padding: 0 var(--page-pad-x) var(--journal-page-foot); }
+:global([data-journal-bar]) .logTradeWrap .menu { left: auto; right: 0; }
+/* ...and there it is the menu every other control of that bar opens (board/Board.module.css .wMenu). */
+:global([data-journal-bar]) .logTradeWrap .menu { min-width: 184px; gap: 0; padding: 4px; background: #1a1b1f; border-color: #383b41; border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+:global([data-journal-bar]) .logTradeWrap .menuItem { gap: 8px; min-height: 0; padding: 8px 12px; border-radius: 6px; color: #ededed; font-weight: 400; }
+:global([data-journal-bar]) .logTradeWrap .menuItem svg { color: #a9a59b; flex: none; }
+:global([data-journal-bar]) .logTradeWrap .menuItem:is(:hover, :focus-visible) { background: #2c2e33; color: #ededed; outline: none; }
+@media (max-width: 1024px) {
+  :global([data-journal-bar]) .logTradeWrap .menuItem { min-height: 44px; }
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -85,7 +102,7 @@
 
 .settingsPill:hover:not(:disabled) {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .settingsPill:disabled {
@@ -111,10 +128,10 @@
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -123,8 +140,8 @@
 }
 
 .logTradeBtn:hover {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.2));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .logTradeBtn span {
@@ -182,7 +199,7 @@
 
 .menuItem:hover {
   background: var(--bg-hover);
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .errorBanner {
@@ -191,7 +208,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -227,7 +244,7 @@
 }
 
 .navItemActive {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   border-bottom-color: var(--ut-gold);
 }
 
@@ -357,17 +374,50 @@
 /* The Journal's buttons in UCT Signature: the app-wide .btn-primary is a gold fill and .btn-ghost gold text; inside the
    Journal a primary action is the soft button one step brighter, a ghost one plain text (docs/uct-signature-style.md:
    no gold buttons). Scoped to the Journal, so the rest of the app keeps its own until it is converted. */
-.root :global(.btn-primary) {
+/* A window opened from the Journal hangs on <body>, so it is reached through the mark on <html> (JournalLayout.jsx). */
+.root :global(.btn-primary),
+:global(html[data-journal-page] [role='dialog'] .btn-primary) {
   background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text-bright);
   border-color: transparent;
   box-shadow: none;
 }
-.root :global(.btn-primary:hover:not(:disabled)) {
+.root :global(.btn-primary:hover:not(:disabled)),
+:global(html[data-journal-page] [role='dialog'] .btn-primary:hover:not(:disabled)) {
   background: color-mix(in srgb, var(--text) 16%, transparent);
   color: var(--text-bright);
 }
+/* The browser's own controls (radios, tick boxes, the lists a select opens) follow the theme: on a computer they were
+   drawn white on the dark page. (styles/mobileTokens.css does this for the touch tier.) */
+:global(html[data-journal-page]:not([data-theme='light'])) { color-scheme: dark; }
+/* Radio circles are drawn, so the chosen one shows on every browser: a ring, and a light dot when chosen. */
+:global(:where(html[data-journal-page] input[type='radio'])) {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--field-edge);
+  cursor: pointer;
+}
+:global(:where(html[data-journal-page] input[type='radio']:checked)) {
+  background: radial-gradient(circle, var(--text-bright) 0 4px, transparent 4.5px);
+  box-shadow: inset 0 0 0 1.5px var(--text-bright);
+}
+:global(:where(html[data-journal-page] input[type='checkbox'])) { accent-color: var(--text-bright); }
 .root :global(.btn-ghost) { color: var(--text); }
+/* Icons are plain in the Journal (docs/uct-signature-style.md: icons stay grey). The shared icon paints itself gold
+   unless a caller says otherwise; a mark that MEANS something keeps it with `data-gold` (the AI spark, a favourite). */
+.root :global(svg[stroke^='url(#uig']:not([data-gold])),
+:global(html[data-journal-page] :is([role='dialog'], [role='menu']) svg[stroke^='url(#uig']:not([data-gold])) {
+  stroke: currentColor;
+  color: inherit !important;
+  filter: none !important;
+}
 .root :global(.btn-ghost:hover:not(:disabled)) { color: var(--text-bright); background: color-mix(in srgb, var(--text) 7%, transparent); }
 
 .surfaceFallback {
@@ -403,10 +453,10 @@
   gap: 7px;
   min-height: var(--tap-min);
   padding: 0 18px;
-  background: var(--ut-gold, #dcbb5e);
-  border: 1px solid var(--ut-gold, #dcbb5e);
+  background: var(--text-bright);
+  border: 1px solid var(--text-bright);
   border-radius: var(--radius-pill);
-  color: var(--bg); /* dark ink on gold — high-contrast, prominent */
+  color: var(--bg); /* the page's own ink on the light pill */
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;

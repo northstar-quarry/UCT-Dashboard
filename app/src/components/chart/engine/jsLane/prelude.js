@@ -2810,8 +2810,9 @@ var __lib = (function () {
     len = whole(len, "percentile", 1);
     if (typeof p !== "number" || !(p >= 0 && p <= 100)) throw new Error("bar.ta.percentile(src, len, p): p is a percent from 0 to 100");
     var w = __sortedWindow(src, len, __i); if (!w) return null;
-    var pos = (len - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos), v = __nth(w, lo);
-    return lo === hi ? v : v + (pos - lo) * (__nth(w, hi) - v);
+    // (2026-12-23) the rank TradingView reads is len * p / 100 - 0.5, held inside the window (hist-check-121 and -122)
+    var pos = Math.min(Math.max(len * p / 100 - 0.5, 0), len - 1), lo = Math.floor(pos), f = pos - lo, v = __nth(w, lo);
+    return f === 0 ? v : v * (1 - f) + __nth(w, lo + 1) * f;
   }
   function median(src, len) {
     len = whole(len, "median", 1);

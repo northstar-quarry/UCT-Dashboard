@@ -47,8 +47,8 @@
     "`substituted` {sha256: [names]} for the member door to disclose. No such record exists yet.",
     "",
     "RS RATING L8 (2026-11-15): RUN-HALF OBJECT EVIDENCE, FROM THESE SAME RECORDS. A host document whose",
-    "run half draws what the host draws none of (run-half:no-comparable-objects) is drawn only on recorded",
-    "evidence: a capture entry may carry `objectsV2: \"MATCH\"` (or the grade it got), the objects-v2 grade",
+    "run half draws what the host draws none of was drawn only on recorded evidence until 2026-12-23 (the",
+    "browser draws it now: engine/runHalfObjectRail.js); the evidence stays recorded: a capture entry may carry `objectsV2: \"MATCH\"` (or the grade it got), the objects-v2 grade",
     "of the RUN's drawings in docs/pine/vendor-harness/runtime-on/verdicts.json (tests/",
     "test_pine_run_half_evidence.py holds every such claim to that file). For each SERVED record those",
     "entries are served by /api/user-definitions/runtime-kill as `run_half_evidence` (absent when none)",
@@ -90,7 +90,8 @@
     "INCONCLUSIVE). calc-bars is HELD (not a row): its 2 / 2 evidence passes the count, but only",
     "wyckoff-accumulation-distribution-spy-1d-2026-10-02 runs on more bars than its calc_bars_count; Sweep",
     "Reversal Map declares calc_bars_count = 10000 on charts of 666 and 8507 bars, so ignoring the argument",
-    "draws the same picture and the capture witnesses nothing about it.",
+    "draws the same picture and the capture witnesses nothing about it. ADMITTED 2026-12-23 (engine 145): three more",
+    "community scripts, each on a chart longer than its window, MATCH.",
     "",
     "S28 (2026-11-15): every obj:* row is re-derived with the S28 x re-captures. A script with ANY capture whose x",
     "DIVERGES, or on the committed kill list (pine_runtime_killlist.json), is evidence for no object family:",
@@ -260,6 +261,93 @@
        "runtimePane": "on",
        "objectsV2": "MATCH",
        "graded": "engine 118, the corpus harness runtime-on with the run half admitted for the grade (2026-12-18): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (exact bar), drawn by the run half"
+      }
+     ]
+    },
+    {
+     "slug": "dual-view-htf-candlestick-patterns-theultimator5",
+     "sha256": "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3",
+     "source": "corpus/committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine",
+     "evidence": "MATCH on two captures taken 2026-12-23 with the object x table, each on a chart that starts at its listing (NYSE:RDDT and NYSE:CRCL 1D): its plot agrees on every bar and its lines, labels and boxes agree with TradingView's field by field on objects v2 (849 of 849 and 641 of 641 positions on the exact bar). Its drawings are the RUN's: the host object program withholds them by name (pine:object-removal-lost). On SPY 1D its oldest marks sit on 1993 bars, before the bars that chart had loaded, so SPY is not evidence here; the 2026-09-28 / 2026-10-03 captures (no x table) stay as history and admit nothing",
+     "capabilities": [
+      "collections:array",
+      "core",
+      "fn-multi",
+      "fn-single",
+      "for",
+      "generics",
+      "if-block",
+      "obj:box",
+      "obj:collection",
+      "obj:delete",
+      "obj:label",
+      "obj:line",
+      "realtime-state",
+      "reassign",
+      "request-other",
+      "ternary",
+      "tuple-destructure",
+      "var",
+      "while"
+     ],
+     "captures": [
+      {
+       "id": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-12-23",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 147, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (849, exact bar), drawn by the run half"
+      },
+      {
+       "id": "dual-view-htf-candlestick-patterns-theultimator5-crcl-1d-2026-12-23",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 147, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (641, exact bar), drawn by the run half"
+      }
+     ]
+    },
+    {
+     "slug": "average-day-range-adr-pivots",
+     "sha256": "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0",
+     "source": "corpus/committed/average-day-range-adr-pivots__38b8c996e9.pine",
+     "evidence": "MATCH on all four committed captures (NYSE:RDDT 1D 2026-09-28 and 2026-11-15, AMEX:SPY 1D 2026-10-03 and 2026-11-15), drawn by the run since engine 148: every plot on every bar, and its lines, boxes and table agree with TradingView's field by field. The two of 2026-11-15 carry the object x table: 8 of 8 positions on the exact bar in each, the newest lines of the SPY chart (bar 8,507) among them, and the text of its table (\"Price near 'D' Support\"). The formula lane still draws that SPY chart with an empty cell, so it stays on the host's known-divergence list and the picture is the run's",
+     "capabilities": [
+      "collections:array",
+      "conditional-ta",
+      "core",
+      "fn-multi",
+      "fn-single",
+      "for",
+      "history-expr",
+      "if-block",
+      "obj:box",
+      "obj:collection",
+      "obj:delete",
+      "obj:label",
+      "obj:line",
+      "obj:table",
+      "realtime-state",
+      "reassign",
+      "request-other",
+      "ternary",
+      "tuple-destructure",
+      "var"
+     ],
+     "captures": [
+      {
+       "id": "average-day-range-adr-pivots-rddt-1d-2026-11-15",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 148, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (8, exact bar), drawn by the run"
+      },
+      {
+       "id": "average-day-range-adr-pivots-spy-1d-2026-11-15",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 148, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (8, exact bar), drawn by the run"
       }
      ]
     }
@@ -595,6 +683,88 @@
         {"capture": "grid-1-rddt-1d-2026-12-22", "script": "Grid Check 1", "community": false, "verdict": "MATCH", "runtimePane": "on"}
       ],
       "note": "matrix.new and every `matrix.*` operation, and `for row in m` / `for [i, row] in m`, drawn by the run and graded MATCH on TradingView captures of a community script and of our own check (its file's name; the id inside it says grid-1): docs/pine/evidence/2026-12-22-matrix-grids. What TradingView was not read for still stops by name (runtime/matrices.js, header)."
+    },
+    "calc-bars": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "0ab3bab5960413c4928f206ecf3e175cf1d5b173b65c1b021fbbe7d79669b0f9"},
+      "evidence": [
+        {
+          "capture": "breakout-boxes-chartprime-b27d58-spy-1d-2026-12-23",
+          "script": "Breakout Boxes [ChartPrime]",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "inversion-fair-value-gaps-ifvg-chartprime-2c2e3b-spy-1d-2026-12-23",
+          "script": "Inversion FVG [ChartPrime]",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "rsi-divergence-157956-spy-1d-2026-12-23",
+          "script": "RSI Divergence",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "wyckoff-accumulation-distribution-spy-1d-2026-10-02",
+          "script": "Wyckoff Accumulation Distribution",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        }
+      ],
+      "note": "indicator(calc_bars_count = N) (engine 145): the script runs on the newest N bars only. Every capture's chart holds more bars than its script asks for, so leaving the argument out would draw another picture. docs/pine/evidence/2026-12-23-fifty-nine-scripts."
+    },
+    "collections:map": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "30bb3a4f3e5cddbcd20c0d2c0687e4d119d3e5237b71adbcb9a021020a994e12"},
+      "evidence": [
+        {"capture": "opening-auction-ledger-joat-6fa75b-rddt-1d-2026-12-23", "script": "OAL[JOAT]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "hist-check-39-rddt-1d-2026-12-22", "script": "Hist Check 39", "community": false, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "vw-w6-forin-map-rddt-1d-2026-11-16", "script": "vw-w6-forin-map", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "map.new, every `map.*` operation the run holds and `for [k, v] in m` (engine 145): a community script under MPL-2.0 and two readings of our own, each graded MATCH on TradingView captures. docs/pine/evidence/2026-12-23-fifty-nine-scripts."
+    },
+    "enum": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "b32e573d500564f13691d879356afdee703b5e400bce01f390605dd107b18d6a"},
+      "evidence": [
+        {"capture": "ict-equal-highs-lows-eqheql-liquidity-pools-a63732-rddt-1d-2026-12-23", "script": "Equal Highs & Lows (kronos)", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "hist-check-216-rddt-1d-2026-12-23", "script": "Hist Check 216", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "enum types, `input.enum` and their titles as text (engine 145). docs/pine/evidence/2026-12-23-fifty-nine-scripts."
+    },
+    "varip": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "242f15c7f09741fccbb83970c550156b146c092bbf1863430c2211daf8b8779c"},
+      "scope": "closed-bar-history",
+      "evidence": [
+        {"capture": "absorbing-system-d4786a-rddt-1d-2026-12-23", "script": "Absorbing System", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "inside-barscandles-codecraftedtrading-4ff943-rddt-1d-2026-12-23", "script": "InsideBars", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "tick-renko-4o1dzo-rddt-1d-2026-12-23", "script": "Tick Renko", "community": true, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "varip declarations (engine 145), admitted for CLOSED-BAR HISTORY ONLY like realtime-state: on finished bars a varip holds what a var does. No capture grades a forming bar, so a script admitted by capability that uses one is refused BY NAME while the newest bar is forming. docs/pine/evidence/2026-12-23-fifty-nine-scripts."
+    },
+    "obj:polyline": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 145, "rowSha256": "f7aed7708f655a018e3d3a2258e3c63548a2bc8006d44b43a233c0844057c957"},
+      "evidence": [
+        {"capture": "anchored-vwap-suite-flux-charts-79c7f5-rddt-1d-2026-12-23", "script": "Anchored VWAP Suite | Flux Charts", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 7, "objectsX": "MATCH"},
+        {"capture": "double-tap-3d-indicator-neblok-633eef-rddt-1d-2026-12-23", "script": "Double Tap 3D [Neblok]", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 10, "objectsX": "MATCH"},
+        {"capture": "high-probability-order-blocks-algoalpha-b0da81-rddt-1d-2026-12-23", "script": "AlgoAlpha - High Probability OB", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 16, "objectsX": "MATCH"},
+        {"capture": "volume-channel-flow-chartprime-9b7dab-rddt-1d-2026-12-23", "script": "Volume Channel Flow [ChartPrime]", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 31, "objectsX": "MATCH"},
+        {"capture": "volume-profile-pivot-levels-chartprime-950d0b-rddt-1d-2026-12-23", "script": "Volume Profile + Pivot Levels [ChartPrime]", "community": true, "verdict": "MATCH", "runtimePane": "on", "objectsV2": "MATCH", "objectsLane": "runtime", "objectsPaired": 1, "objectsX": "MATCH"}
+      ],
+      "note": "polyline.* drawings (engine 145). objectsPaired is the capture's POLYLINE records, each compared point by point (objectRecords.js), 65 on five community scripts under MPL-2.0, drawn by the run. docs/pine/evidence/2026-12-23-fifty-nine-scripts."
     },
     "switch": {
       "status": "conformant",

@@ -1,0 +1,118 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A picture build's assumed number is fitted to the picture with no model call (door_picture_fit): only a number setting the member did not type and the differing part is computed from, on a capped ladder (40 runs, 4 s), kept only as the unique best that brings the items inside or lowers the miss with none worse, and only when the door's own check of the rewritten program agrees; the repair note keeps it and the member is told in one sentence. DOOR_PICTURE_FIT=off is the stacked base. Every rule and control, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FT1",
+   "mutant": "a fit that makes another compared item worse is accepted",
+   "file": "api/services/door_picture_fit.py",
+   "from": "    return all(best[k][\"miss\"] <= base[k][\"miss\"] + _EPS for k in base)",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_RULE_a_fit_that_makes_another_item_worse_is_refused"
+  },
+  {
+   "id": "FT2",
+   "mutant": "a tie between two values is fitted anyway",
+   "file": "api/services/door_picture_fit.py",
+   "from": "    if found[\"tie\"]:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_tie_fits_nothing"
+  },
+  {
+   "id": "FT3",
+   "mutant": "a number the member typed is fitted",
+   "file": "api/services/door_picture_fit.py",
+   "from": " and not _typed(words, numbers[k][\"default\"])]",
+   "to": "]",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_length_the_member_typed_is_never_moved"
+  },
+  {
+   "id": "FT4",
+   "mutant": "the door's check of the rewritten program is not held to fewer differences and no new finding",
+   "file": "api/services/door_picture_fit.py",
+   "from": "    if not now < was or any(getattr(f, \"code\", None) not in codes",
+   "to": "    if False and any(getattr(f, \"code\", None) not in codes",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_CONTROL_the_check_of_the_rewritten_program_must_agree"
+  },
+  {
+   "id": "FT5",
+   "mutant": "the lane never ships the fitted program",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    if fit:\n                        picture_fit[\"fit\"] = fit",
+   "to": "                    if False:\n                        picture_fit[\"fit\"] = fit",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_the_fit_ships_and_no_repair_is_spent"
+  },
+  {
+   "id": "FT6",
+   "mutant": "the repair note no longer says what was fitted",
+   "file": "api/services/script_js_conversation.py",
+   "from": "door_picture_fit.with_note(note, picture_fit.get(\"fit\")))",
+   "to": "door_picture_fit.with_note(note, None))",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_what_still_differs_is_repaired_and_the_note_keeps_the_fit"
+  },
+  {
+   "id": "FT7",
+   "mutant": "a fit starts with no time left in the turn",
+   "file": "api/services/door_picture_fit.py",
+   "from": "    if budget < MIN_S:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_CAPS_a_turn_with_no_time_left_fits_nothing"
+  },
+  {
+   "id": "FT8",
+   "mutant": "the run cap is not held",
+   "file": "api/services/door_picture_fit.py",
+   "from": "        if count[0] >= max_runs - 1 or _now()",
+   "to": "        if False or _now()",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_CAPS_runs_and_seconds"
+  },
+  {
+   "id": "FT9",
+   "mutant": "the seconds cap is not held",
+   "file": "api/services/door_picture_fit.py",
+   "from": " or _now() - started + slowest[0] > budget_s:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_CAPS_runs_and_seconds"
+  },
+  {
+   "id": "FT10",
+   "mutant": "the two settings share no runs (the first takes them all)",
+   "file": "api/services/door_picture_fit.py",
+   "from": "        per = max(1, room // max(1, len(keys)))",
+   "to": "        per = max_runs",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_FIT_two_settings_take_a_second_pass"
+  },
+  {
+   "id": "FT11",
+   "mutant": "the switch does not turn the fit off",
+   "file": "api/services/door_picture_fit.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\") and dpf.on()",
+   "to": "        return dpf.on()",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_SWITCH_off"
+  },
+  {
+   "id": "FT12",
+   "mutant": "the member's sentence is not said",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if fit_said and fit_said not in said:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_the_fit_ships_and_no_repair_is_spent"
+  },
+  {
+   "id": "FT13",
+   "mutant": "the ladder ignores the declared max",
+   "file": "api/services/door_picture_fit.py",
+   "from": "        if lo is not None and v < lo or hi is not None and v > hi:",
+   "to": "        if lo is not None and v < lo:",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_LADDER_holds_to_the_declared_bounds_and_step"
+  },
+  {
+   "id": "FT14",
+   "mutant": "the rewrite edits a setting named twice",
+   "file": "api/services/door_picture_fit.py",
+   "from": "        if len(hits) != 1:\n",
+   "to": "        if not hits:\n",
+   "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_REWRITE_a_setting_named_twice_is_not_guessed"
+  }
+ ]
+}

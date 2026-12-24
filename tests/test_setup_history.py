@@ -111,16 +111,6 @@ def test_the_week_starts_on_saturday_new_york_time():
     assert S.week_key(_et(2031, 6, 6, 23, 59)) == "2031-05-31"   # the Friday before
 
 
-def test_a_build_may_start_only_inside_the_quiet_span_with_room_left():
-    assert S.build_window_open(SATURDAY)
-    assert S.build_window_open(TUESDAY_NIGHT)
-    assert not S.build_window_open(TUESDAY_NOON)
-    assert not S.build_window_open(_et(2031, 6, 10, 6, 30))       # quiet now, busy within the margin
-    assert not S.build_window_open(_et(2031, 6, 10, 5, 40))       # the 90-minute margin runs past 07:00
-    assert S.build_window_open(_et(2031, 6, 10, 5, 0))
-    assert S.BUILD_MARGIN_S == 90 * 60
-
-
 def test_the_window_and_the_bounded_read_cover_the_years_and_the_longest_warm_up():
     assert S.window_start("2031-06-06", 10) == "2021-06-06"
     assert S.read_sessions(10) == 10 * 262 + max(s.warmup for s in C.LIBRARY) + 20
@@ -264,14 +254,6 @@ def test_a_checkpoint_that_cannot_be_written_never_stops_the_build(monkeypatch):
     assert ans["status"] == "ok" and S.unfinished() is None
 
 
-def test_going_on_needs_only_the_time_that_is_left_to_read():
-    late = _et(2031, 6, 10, 6, 30)
-    assert not S.build_window_open(late) and not S.build_window_open(late, 0.5)
-    assert S.build_window_open(late, 0.9)
-    assert not S.build_window_open(_et(2031, 6, 10, 6, 50), 0.99)   # never under the quarter hour
-    assert not S.build_window_open(TUESDAY_NOON, 0.99)
-
-
 def test_with_no_index_declines_held_the_build_stops_and_says_so(monkeypatch):
     monkeypatch.setattr(S, "_read_bars", _reader())
     monkeypatch.setattr(S, "_market", lambda wait_s: _market("computing"))
@@ -291,63 +273,146 @@ def test_a_build_that_runs_into_the_trading_day_sleeps_longer(monkeypatch):
 
 # ── held, weekly, never built on the request ──────────────────────────────────────────────────
 
-def test_outside_the_quiet_span_with_nothing_held_the_answer_is_waiting_and_nothing_builds(monkeypatch):
-    calls = []
-    monkeypatch.setattr(S, "_read_bars", lambda *a, **k: calls.append(a) or {"status": "unavailable"})
+@pytest.fixture
+def r2(monkeypatch):
+    return fake_r2(monkeypatch)
+
+
+def fake_r2(monkeypatch):
+    """R2 in a dict: `r2["data"]`, or `r2["down"] = True` for a store that cannot be read."""
+    from api.services.screener import asof_archive as A
+    held = {"data": None, "down": False, "reads": 0}
+    def get(key):
+        held["reads"] += 1
+        return (None, False) if held["down"] else (held["data"], True)
+    monkeypatch.setattr(A, "_r2_get_checked", get)
+    monkeypatch.setattr(A, "_r2_put_retrying", lambda key, data, kind: held.update(data=data) or True)
+    return held
+
+
+def _publish(monkeypatch, r2, **over):
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    ans, _note = S.build_study(symbols=SYMS, pause=lambda s: None)
+    assert S.publish({**ans, **over})
+    return {**ans, **over}
+
+
+def _fetch():
+    S.get_study()
+    S._STUDY.drain(10)
+    return S.get_study()
+
+
+def hold_study(monkeypatch):
+    """For other suites: the made-up study built, published as the worker does, and fetched as the website does. Their own
+    `_read_bars` is put back."""
+    reads = S._read_bars
+    _publish(monkeypatch, fake_r2(monkeypatch))
+    monkeypatch.setattr(S, "_read_bars", reads)
+    return _fetch()
+
+
+def test_the_website_never_builds_with_nothing_published_it_waits(monkeypatch, r2):
+    monkeypatch.setattr(S, "build_study", lambda *a, **k: pytest.fail("the website built the study"))
+    for t in (SATURDAY, TUESDAY_NOON):
+        monkeypatch.setattr(S, "now_et", lambda t=t: t)
+        assert _fetch() == {"status": "waiting", "detail": S.WAITING_DETAIL}
+        S._STUDY.reset()
+    r2["down"] = True
+    assert _fetch()["status"] == "waiting"
+
+
+def test_the_website_serves_what_the_worker_published_at_any_hour(monkeypatch, r2):
+    built = _publish(monkeypatch, r2)
     monkeypatch.setattr(S, "now_et", lambda: TUESDAY_NOON)
-    ans = S.get_study()
-    assert ans["status"] == "waiting" and "20:15" in ans["detail"]
-    S._STUDY.drain(2)
-    assert calls == [] and S.held_study() is None
+    ans = _fetch()
+    assert ans["status"] == "ok" and ans["refreshing"] is False and ans["setups"] == built["setups"]
 
 
-def test_in_the_quiet_span_the_first_request_answers_computing_and_the_one_build_fills_it(monkeypatch):
-    monkeypatch.setattr(S, "_read_bars", _reader())
-    first = S.get_study()
-    assert first["status"] == "computing"
-    S._STUDY.drain(30)
-    held = S.get_study()
-    assert held["status"] == "ok" and held["refreshing"] is False and held["built_for"] == "2031-06-07"
+def test_an_older_study_stands_until_a_newer_one_is_published(monkeypatch, r2):
+    first = _publish(monkeypatch, r2, built_at="2031-06-07T12:00:00+00:00")
+    clock = [1_000_000.0]
+    monkeypatch.setattr(S.time, "time", lambda: clock[0])
+    assert _fetch()["built_at"] == first["built_at"]
+    monkeypatch.setattr(S, "now_et", lambda: _et(2031, 6, 14, 9))               # the next Saturday
+    assert S.get_study()["refreshing"] is True
+    reads = r2["reads"]
+    S.get_study(); S._STUDY.drain(10)
+    assert r2["reads"] == reads                                                # looked for once each FETCH_S
+    clock[0] += S.FETCH_S + 1
+    ans = _fetch()
+    assert r2["reads"] == reads + 1 and ans["built_at"] == first["built_at"]    # nothing newer: the same one, said to be old
+    r2["down"] = True
+    clock[0] += S.FETCH_S + 1
+    assert _fetch()["status"] == "ok"                                          # an unreadable store never costs the held one
+    r2["down"] = False
+    clock[0] += S.FETCH_S + 1
+    _publish(monkeypatch, r2, built_at="2031-06-14T12:00:00+00:00", built_for="2031-06-14")
+    ans = _fetch()
+    assert ans["built_for"] == "2031-06-14" and ans["refreshing"] is False
 
 
-def test_a_held_study_is_rebuilt_once_a_week_and_only_in_the_quiet_span(monkeypatch, tmp_path):
-    monkeypatch.setattr(S, "_read_bars", _reader())
-    S.get_study()
-    S._STUDY.drain(30)
-    built = []
-    monkeypatch.setattr(S, "build_study", lambda previous=None, **k: built.append(1) or (S.held_study(), "again"))
-    monkeypatch.setattr(S, "now_et", lambda: SATURDAY + timedelta(days=2))     # the Monday after: same week
-    assert S.get_study()["status"] == "ok"
-    S._STUDY.drain(5)
-    monkeypatch.setattr(S, "now_et", lambda: _et(2031, 6, 16, 12))             # next week, trading hours
-    assert S.get_study()["built_for"] == "2031-06-07"
-    S._STUDY.drain(5)
-    assert built == []
-    monkeypatch.setattr(S, "now_et", lambda: _et(2031, 6, 16, 21))             # next week, evening
-    assert S.get_study()["status"] == "ok"                                     # the held answer, at once
-    S._STUDY.drain(5)
-    assert built == [1]
+def test_a_study_of_the_window_before_is_served_as_old_and_another_library_is_not(monkeypatch, r2):
+    _publish(monkeypatch, r2)
+    monkeypatch.setattr(S, "HISTORY_YEARS", 3)
+    ans = _fetch()
+    assert ans["status"] == "ok" and ans["window"]["years"] == 2 and ans["refreshing"] is True
+    assert not S.published_is_current()                                         # so the worker builds the longer one
+    S.reset_for_tests()
+    monkeypatch.setattr(S, "library_version", lambda years=None: "another")
+    assert S._valid_study(ans) is False
 
 
-def test_the_study_survives_a_restart_from_disk_and_a_changed_library_is_not_served(monkeypatch, tmp_path):
-    monkeypatch.setattr(S, "_read_bars", _reader())
-    S.get_study()
-    S._STUDY.drain(30)
+def test_the_study_survives_a_restart_from_disk(monkeypatch, r2, tmp_path):
+    _publish(monkeypatch, r2)
+    _fetch()
     assert (tmp_path / "setup_history" / "setup_history_v1.json").exists()
     S.reset_for_tests()
-    monkeypatch.setattr(S, "now_et", lambda: TUESDAY_NOON)
-    assert S.get_study()["status"] == "ok"                                     # from disk, in trading hours
-    S.reset_for_tests()
-    monkeypatch.setattr(S, "library_version", lambda: "another")
-    assert S.get_study()["status"] == "waiting"                               # not served as if it were this one
+    r2["down"] = True
+    assert S.get_study()["status"] == "ok"
+
+
+# ── the worker ───────────────────────────────────────────────────────────────────────────────
+
+def test_the_worker_builds_once_a_week_in_the_quiet_span(monkeypatch, r2):
+    from api.services import setup_history_worker as W
+    runs = []
+    monkeypatch.setattr(W.subprocess, "run", lambda cmd, **k: runs.append(cmd) or W.subprocess.CompletedProcess(cmd, W.child(), stdout="x"))
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    monkeypatch.setattr(S.time, "sleep", lambda s: None)
+    assert W.run_once(TUESDAY_NOON) == "busy hours" and not runs
+    assert W.run_once(SATURDAY) == "built" and len(runs) == 1
+    assert S.published()["built_for"] == "2031-06-07" and S.unfinished() is None
+    assert W.run_once(TUESDAY_NIGHT) == "current" and len(runs) == 1
+
+
+def test_a_study_that_could_not_be_uploaded_keeps_its_checkpoint(monkeypatch, r2):
+    from api.services import setup_history_worker as W
+    from api.services.screener import asof_archive as A
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    monkeypatch.setattr(A, "_r2_put_retrying", lambda *a: False)
+    assert W.child() == 4 and S.unfinished() == 1.0
+    monkeypatch.setattr(A, "_r2_put_retrying", lambda key, data, kind: r2.update(data=data) or True)
+    monkeypatch.setattr(S, "_read_bars", lambda *a, **k: pytest.fail("a stock was read again"))
+    assert W.child() == 0 and S.unfinished() is None and S.published_is_current()
+
+
+def test_the_worker_waits_for_index_declines_that_reach_the_session(monkeypatch):
+    from api.services import setup_history_worker as W
+    old = _market(); old["indexes"]["SPX"]["last"] = DAYS[-30]
+    answers = [old, old, _market()]
+    monkeypatch.setattr(S, "_market", lambda wait_s: answers.pop(0))
+    assert W._index_ready(sleep=lambda s: None) and answers == []
+    monkeypatch.setattr(S, "_market", lambda wait_s: old)
+    assert W._index_ready(wait_s=0.0, sleep=lambda s: None) is False
 
 
 # ── one stock ──────────────────────────────────────────────────────────────────────────────────
 
-def test_one_stock_lists_its_signals_newest_first_and_attaches_the_universe_line(monkeypatch):
+def test_one_stock_lists_its_signals_newest_first_and_attaches_the_universe_line(monkeypatch, r2):
     monkeypatch.setattr(S, "_read_bars", _reader())
-    S.get_study()
-    S._STUDY.drain(30)
+    _publish(monkeypatch, r2)
+    _fetch()
     ans = S.get_stock("QZSA")
     if ans["status"] == "computing":
         S._STOCK.drain(10)
@@ -362,7 +427,7 @@ def test_one_stock_lists_its_signals_newest_first_and_attaches_the_universe_line
         assert f"{r['setup']}|{r['phase'] or 'all'}" in u["lines"]
 
 
-def test_one_stocks_list_is_cut_from_the_oldest_end_and_says_so(monkeypatch):
+def test_one_stocks_list_is_cut_from_the_oldest_end_and_says_so(monkeypatch, r2):
     monkeypatch.setattr(S, "_read_bars", _reader())
     monkeypatch.setattr(S, "STOCK_MAX_ROWS", 3)
     ans = S.get_stock("QZSB")
@@ -372,7 +437,7 @@ def test_one_stocks_list_is_cut_from_the_oldest_end_and_says_so(monkeypatch):
     assert ans["total"] > 3 and ans["shown"] == 3 and ans["cut"] == "oldest" and len(ans["signals"]) == 3
     newest = C.stock_signals(S.bar_dicts(_rows(2), KEY), S.phase_source(_market())["map"], DAYS[0], KEY)["signals"][:3]
     assert ans["signals"] == newest                                            # the newest three, never the oldest
-    assert ans["universe"]["state"] in ("computing", "ok")
+    assert ans["universe"]["state"] in ("computing", "waiting")
 
 
 def test_a_stock_with_no_prices_says_not_held_and_its_read_is_held_for_the_session(monkeypatch):
@@ -388,7 +453,7 @@ def test_a_stock_with_no_prices_says_not_held_and_its_read_is_held_for_the_sessi
     assert seen[0][1] is None                                                  # one stock: its whole history
 
 
-def test_outside_the_quiet_span_the_universe_line_waits_while_the_stock_answers(monkeypatch):
+def test_with_no_study_yet_the_universe_line_waits_while_the_stock_answers(monkeypatch, r2):
     monkeypatch.setattr(S, "_read_bars", _reader())
     monkeypatch.setattr(S, "now_et", lambda: TUESDAY_NOON)
     ans = S.get_stock("QZSC", now=TUESDAY_NOON)

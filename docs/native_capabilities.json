@@ -213,7 +213,18 @@
         "desktop"
       ],
       "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
-      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). Not on desktop yet: the last viewed symbols in the Jump List (the phone method quickActions.setRecent has no desktop counterpart)"
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). The last viewed symbols in the Jump List are the desktop capability `recent-symbols` (0.1.25)."
+    },
+    "recent-symbols": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "The phones carry this feed inside `quick-actions` (bridge v4 quickActions.setRecent, the long-press menu's symbols): lib/nativeBridge.js setQuickActionSymbols sends the same list to whichever shell the page runs in, so no second capability is needed there.",
+        "android": "As ios: the feed is part of `quick-actions` (quickActions.setRecent, UCTQuickActions.java)."
+      },
+      "web_fallback": "No Jump List in a browser: recent symbols are in the search palette and the chart's symbol box.",
+      "added": "2026-12-23 (uct-desktop 0.1.25, Lane DK, contract method setRecentSymbols): the Windows Jump List's \"Recent tickers\", the last six tickers viewed on the Charts board (lib/desktopRecents.js: a ticker counts after 1.5 s on screen, fed from pages/charts/ChartsTitleSync.jsx), each opening its chart; setQuickActionSymbols([]) at sign-out (forgetAppMember) removes them. The shell checks every entry as a ticker (uct-desktop shared/deep-links.ts, the phones' cleanSymbol rule) in its preload and main process."
     },
     "widgets": {
       "platforms": [
@@ -330,6 +341,14 @@
       },
       "web_fallback": "None needed: a browser has no widget. A page that offers 'Show this list on my widget' does so only when hasNativeCapability('widget-config'); without it nothing is shown.",
       "added": "2026-12-23 (ios + android bridge v12: widgets.getConfig / widgets.setDefaultList; uct-ios lane WG, docs/widgets-and-share.md). The watchlist widget (iOS small 1 / medium 4 / large 8 rows + Lock Screen; Android resizable 1-8 rows) shows ONE of the member's lists from GET /api/app/widget/quotes, read natively with the X11 scoped, session-bound, read-only token (never the cookie, never page JS: no credential crosses the bridge). Each widget may pick its own list (iOS 17 App Intents, Android configuration screen); one without follows the page's setDefaultList({id, name}), else the server's default (Flagged when it holds symbols)."
+    },
+    "system-search": {
+      "platforms": ["ios", "android"],
+      "not_applicable": {
+        "desktop": "Windows Search does not index app content (the old Windows Search protocol handlers and Cortana app search are gone); the desktop app's own Jump List already holds its doors, and its command palette (Ctrl+K) searches every ticker."
+      },
+      "web_fallback": "None needed: a browser has no system search to join. The page's lazy indexer (components/mobile/SystemSearchIndexer.jsx) mounts only when hasNativeCapability('system-search'); everywhere else nothing runs and the site's own search (the command palette) is the door.",
+      "added": "2026-12-23 (ios + android bridge v13: systemSearch.viewed / setWatchlist / clear; uct-ios lane SH, docs/system-search.md). iOS: Spotlight (CoreSpotlight) finds the member's recently opened tickers (12) and their list symbols (150), a result opens /today?hub=SYM; Siri and the Shortcuts app suggest the same symbols for 'Open NVDA in UCT', and gain Show my watchlist (/watchlists) and Set a price alert (/today?hub=SYM&alert=<side>[:<price>], the hub's alert form prefilled, never created without Set). Android: the last 4 tickers as launcher shortcuts (pushDynamicShortcut); setWatchlist keeps nothing there. Symbols and display names only; native refuses updates while signed out and wipes on sign-out, the page clears at sign-out and account deletion."
     }
   }
 }

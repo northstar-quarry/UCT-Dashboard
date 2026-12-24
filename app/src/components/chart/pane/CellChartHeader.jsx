@@ -20,6 +20,7 @@ import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import { headerScaleFor, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { menuVarsForCanvas } from '../../../utils/dividerColor'
 import { tfLabel, tfSortKey } from '../timeframes'
+import { COINGECKO_CREDIT, pairDayGain, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { TF_ORDER } from '../keyboardShortcuts'
 import wsStyles from '../../../pages/charts/ChartsWorkspace.module.css'
 
@@ -75,10 +76,17 @@ export default function CellChartHeader({
   const ink = useMemo(() => headerColors(headerCs, canvasTheme), [headerCs, canvasTheme])
   const colors = hdr.colors || {}
   const titleMode = hdr.titleMode
+  // A COIN, as ChartPane's header reads one: its own name and its own quote (cents would write PEPEUSD's move "0.00"), no
+  // market clock. Nothing is asked for any other symbol.
+  const pair = useCryptoPair(sym)
+  const { quote: pairQuote } = useCryptoQuote(sym, !!pair)
+  const pairGain = pair ? pairDayGain(pairQuote) : null
+  const pairView = pair ? pairQuoteView(pairQuote) : null
+  const name = pair?.name || companyName
   const titleLabel = !sym ? ''
     : titleMode === 'ticker' ? sym
-    : titleMode === 'both' ? (companyName && companyName !== sym ? `${sym} (${companyName})` : sym)
-    : (companyName || sym)
+    : titleMode === 'both' ? (name && name !== sym ? `${sym} (${name})` : sym)
+    : (name || sym)
   const headScale = headerScaleFor(effectiveCs?.textSize ?? 11, 11)
   // painted with the canvas the chart DRAWS (effectiveCs: the main blob over the seed), so the header never wears a
   // default background the blob does not carry (12-20: #17181a over a #0f0f0f chart)
@@ -152,10 +160,13 @@ export default function CellChartHeader({
         labelColor={colors.title || null}
         defaultLabelColor={ink.title}
         logoSym={sym || null}
-        showChange={!!sym && !rowHideChange && hdr.showChange !== false}
+        showChange={!!sym && !rowHideChange && hdr.showChange !== false && !(pair && !pairGain)}
+        dayGain={pairGain ? { ...pairGain, title: pairSourceTitle(pairView) } : null}
+        // (their plan requires the credit wherever their price shows)
+        sourceNote={pairGain && !rowHideChange && pairView.source === 'CoinGecko' ? { text: COINGECKO_CREDIT, title: pairSourceTitle(pairView) } : null}
         dayGainColors={{ up: ink.dayChangeUp, down: ink.dayChangeDown }}
         session={rowHideSession ? null : session}
-        showClock={rowFull}
+        showClock={rowFull && !pair}
         middleSlot={(
           <ChartTfBar rootRef={tfBarRef} tf={tf} visibleTfs={shownTfs} onTf={onTf} onTfIntent={onTfIntent} menu={tfMenu} styles={wsStyles}>
             {sym && !rowHideChartType && (

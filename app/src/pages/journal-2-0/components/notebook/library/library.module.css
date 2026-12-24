@@ -93,7 +93,7 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--border-accent);
   color: var(--text-primary, var(--text));
 }
 
@@ -172,8 +172,8 @@
 }
 
 .switchOn::before {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
+  background: var(--text-bright);
+  border-color: var(--text-bright);
 }
 
 .knob {
@@ -246,7 +246,8 @@
 }
 
 .btnPrimary {
-  border-color: var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .btn:disabled,
@@ -373,7 +374,7 @@
   align-self: flex-start;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--border-accent);
   font-size: var(--text-sm, 13px);
   color: var(--text-primary, var(--text));
 }
@@ -406,7 +407,7 @@
 }
 
 .badge {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .librarySection {

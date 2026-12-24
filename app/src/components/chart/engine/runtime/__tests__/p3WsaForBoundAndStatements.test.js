@@ -130,11 +130,10 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(src)).toEqual(Array(N).fill(6))
   })
 
-  it('⛔⛔ v6: a `slice` shares its source\'s storage — the source is never told apart: refused', () => {
+  it('⭐⭐ v6: a `slice` shares its source\'s storage — a push through it lengthens the walk over the source (engine 149, `hist-check-395` a1)', () => {
     const src = `${v6}a = array.from(1.0, 2.0)\nv = a.slice(0, 1)\nfloat s = 0.0\nfor i = 0 to array.size(a) - 1\n`
       + '    s += 1\n    if array.size(a) < 4\n        array.push(v, 9.0)\nplot(s)\n'
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
+    expect(run(src)).toEqual(Array(N).fill(4))
   })
 
   it('⭐⭐ v6: `b = a` makes two names ONE array — pushing through `b` grows the walk over `a`', () => {
@@ -150,12 +149,10 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(src)).toEqual(Array(N).fill(4))
   })
 
-  it('⛔⛔ v6: an array reached through a function parameter is never told apart — refused', () => {
+  it('⭐⭐ v6: one array handed to a function twice — pushing to one lengthens the walk over the other (engine 149, `hist-check-395` b2)', () => {
     const src = `${v6}f(arr, src) =>\n    out = array.new_float(0)\n    for i = 0 to array.size(src) - 1\n`
-      + '        array.push(arr, 1.0)\n    array.size(arr)\nx = array.from(1.0)\nplot(f(x, x))\n'
-    const r = refusalOf(src)
-    expect(r.guard).toMatch(/runtime:loop|runtime:function/)
-    expect(r.message).toMatch(/Pine 6 re-reads/)
+      + '        if array.size(arr) < 6\n            array.push(arr, 1.0)\n        array.push(out, 1.0)\n    array.size(out)\nx = array.from(1.0)\nplot(f(x, x))\n'
+    expect(run(src)).toEqual(Array(N).fill(6))
   })
 
   it('⭐⭐ v6: a function called in the body that pushes to the bound\'s array — the walk grows', () => {

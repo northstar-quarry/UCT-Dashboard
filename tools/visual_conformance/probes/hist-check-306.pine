@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 306")
+// a list printed with a format a function was handed, and a format that is empty or missing
+s(float[] q, string f) => str.tostring(q, f)
+t(float v, string f) => str.tostring(v, f)
+string none = na
+list = array.from(1.0, 2.5, 3.14159)
+plot(str.length(s(list, "#.#")), "a1 length of the list printed with #.#", display = display.data_window)
+plot(str.length(str.tostring(list, "#.#")), "a2 the same, written in place", display = display.data_window)
+plot(s(list, "#.#") == "[1, 2.5, 3.1]" ? 1 : 0, "a3 it is [1, 2.5, 3.1]", display = display.data_window)
+plot(str.length(t(3.14159, "")), "a4 length with an empty format", display = display.data_window)
+plot(str.length(t(3.14159, none)), "a5 length with a missing format", display = display.data_window)
+plot(t(3.14159, "") == str.tostring(3.14159) ? 1 : 0, "a6 an empty format is no format", display = display.data_window)

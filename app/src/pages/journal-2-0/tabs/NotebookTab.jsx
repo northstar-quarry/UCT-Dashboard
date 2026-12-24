@@ -96,6 +96,7 @@ import { TIPS_PREF, seenTips } from '../lib/notebookTips'
 import TourOfferDoor from '../components/notebook/onboarding/TourOfferDoor'
 import NotebookPlusFab from '../components/notebook/NotebookPlusFab'
 import { holdImageForNote } from '../lib/pendingImageInsert'
+import { todayET } from '../lib/calendar'
 import { GettingStartedSkipLink } from '../components/notebook/onboarding/keyboardDoors'
 import GettingStartedChecklist, { useGettingStartedCardUp } from '../components/notebook/GettingStartedChecklist'
 // Fix round 1 (first-open bytes): what the list needs before a press about the sample notebook is its keys module and
@@ -869,11 +870,14 @@ export default function NotebookTab() {
       raf = requestAnimationFrame(() => {
         const node = wrapRef.current
         if (!node) return
+        // On a Journal board the widget is the frame: its card's height, whatever that is.
+        if (node.closest('[data-jboard-part]')) { node.style.height = '100%'; return }
         if (window.innerWidth <= 640) { node.style.height = ''; return } // phones: page scroll
         const top = node.getBoundingClientRect().top
         // Leave room for the journal layout's bottom padding so the page itself
-        // never gains a scrollbar (44 ≈ .root padding-bottom).
-        node.style.height = `${Math.max(360, window.innerHeight - top - 44)}px`
+        // never gains a scrollbar (44 ≈ .root padding-bottom; the boards' page says its own).
+        const foot = parseFloat(getComputedStyle(node).getPropertyValue('--journal-page-foot')) || 44
+        node.style.height = `${Math.max(360, window.innerHeight - top - foot)}px`
       })
     }
     fit()
@@ -1512,7 +1516,7 @@ export default function NotebookTab() {
   // Review, Invalidated. Ordinary saved-view rows once created -- fully
   // renameable/deletable like any other.
   const addStarterThesisViews = async () => {
-    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayIso = todayET()     // the trading day, not the day in London
     const starters = [
       { name: 'Active Theses', filter: [{ propertyId: 'builtin:thesis_status', op: 'eq', value: 'active' }] },
       {
@@ -3171,8 +3175,9 @@ export default function NotebookTab() {
             <div className={styles.menuSlot}>
               <button {...viewMenu.triggerProps} type="button" className={`btn btn-secondary btn-sm ${styles.toolBtn}`}
                 data-tour="view-switcher" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
-                {/* the visible words ARE the name: "View: List" (a menu button, so a reader hears "menu") */}
-                View: {currentView.short}
+                {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"). On a phone "View:" is
+                    read out but not drawn: with it, "Calendar" pushed ⋯ onto a line of its own. */}
+                <span><span className={styles.viewWord}>View:</span>{' '}{currentView.short}</span>
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {viewMenu.open && (
@@ -3201,10 +3206,10 @@ export default function NotebookTab() {
             <span className={styles.trashLabel}>Trash</span>
           ) : (
             // VIS-6 (live finding, 390 px): the touch tier's `select { font-size: 16px !important }` (tokens.css, it
-            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. At <=1024 px the
-            // select stays 16 px but is a transparent layer over `.sortFace`, a face drawn with the SAME button classes
-            // as View. The select is still the control (its name, its keyboard, the native picker); the face is
-            // aria-hidden. Above 1024 px the face is not drawn and the select renders as before.
+            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. The select is a
+            // transparent layer over `.sortFace`, a face drawn with the SAME button classes as View. The select is still
+            // the control (its name, its keyboard, the native picker); the face is aria-hidden. At every width: on a
+            // computer the bare select was the one outlined box in a row of soft buttons.
             <span className={styles.sortWrap} data-sort-wrap="">
             <span className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.sortFace}`} aria-hidden="true" data-sort-face="">
               {SORT_OPTIONS.find((o) => o.value === sortField)?.[onPhone ? 'short' : 'label'] || 'Sort'}

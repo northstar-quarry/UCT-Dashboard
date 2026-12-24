@@ -58,6 +58,7 @@ export default function useJ2Trades(apiParams) {
   return {
     trades: data?.trades ?? [],
     total: data?.total ?? 0,
+    window: data?.window ?? null,
     isLoading,
     error,
     refresh: () => mutate(),

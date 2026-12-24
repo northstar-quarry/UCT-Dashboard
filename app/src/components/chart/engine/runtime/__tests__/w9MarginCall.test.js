@@ -111,11 +111,14 @@ describe('[B-MARGIN-CALL] what the capture does not witness still stops by name 
     expect(err, err && err.message).toBeUndefined()
     expect(rec.rulesUsed).toContain('B-TICK-PRICES')
   })
-  it('a call due at an open where an order fills too (bar 12\'s close fills at bar 13\'s open of 125)', () => {
-    // position 732 at 99 after bar 4; at 125: Available -11,604 (the third rail), due before the close's fill
+  it('[B-MARGIN-CALL-LAST] a call due at an open where the close of the whole short fills too: the close, and no call (hist-check-436)', () => {
+    // (bar 12's close fills at bar 13's open of 125) position 732 at 99 after bar 4; at 125: Available -11,604 (the third rail), due before the close's fill
     const bars = barsOf([FLAT, FLAT, FLAT, FLAT, [99, 103, 98.5, 100], ...Array.from({ length: 8 }, () => FLAT),
       [125, 126, 124.5, 125], FLAT, FLAT])
-    stops(SHORT(), bars, /same tick as an order's fill/)
+    const { err, rec } = run(SHORT(), bars)
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.rulesUsed).toContain('B-MARGIN-CALL-LAST')
+    expect(rec.orders.filter((o) => o.kind === 'margin_call' && o.fillPrice === 125)).toEqual([])
   })
 })
 

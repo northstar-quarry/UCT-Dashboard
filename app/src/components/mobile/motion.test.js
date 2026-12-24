@@ -1,6 +1,6 @@
 // motion.js: a sheet's exit animates a COPY drawn where the sheet was; the real sheet is already gone.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { dragEnd, dragMove, dragStart, sheetEnter, sheetExit } from './motion'
+import { crossFade, dragEnd, dragMove, dragStart, sheetEnter, sheetExit } from './motion'
 import styles from './Sheet.module.css'
 
 let anims
@@ -58,6 +58,19 @@ test('a bottom sheet leaves as a copy that slides down while the scrim fades', (
   expect(anims[0].opts.duration).toBe(200)
   expect(anims[1].el).toBe(copy)
   expect(anims[1].keyframes).toEqual({ backgroundColor: 'transparent' })
+})
+
+test('the copy never takes a chosen radio circle away from the real sheet', () => {
+  const backdrop = mountSheet()
+  backdrop.firstElementChild.insertAdjacentHTML('beforeend', '<input type="radio" name="fmt" value="a"><input type="radio" name="fmt" value="b">')
+  const [a, b] = backdrop.querySelectorAll('input')
+  a.checked = true
+  sheetExit(backdrop, {})
+  const [copy] = copies()
+  // jsdom does not play the group rule a browser does on insert, so the cause itself is pinned: no shared name.
+  expect(copy.querySelector('input[name]')).toBeNull()
+  expect([a.checked, b.checked]).toEqual([true, false])
+  expect([...copy.querySelectorAll('input')].map((el) => el.checked)).toEqual([true, false]) // and it still looks chosen
 })
 
 test('a modal leaves the way it came in: fade and a slight scale', () => {
@@ -181,4 +194,54 @@ test('CONTROL: a sheet opening with no copy of its own leaving is left alone', (
   expect(sheetEnter(mountSheet(), {})).toBe(false)
   expect(copies()).toHaveLength(1)
   expect(anims).toHaveLength(0)
+})
+
+// ── crossFade: the tab switch ──
+function withViewTransitions() {
+  const started = []
+  document.startViewTransition = vi.fn((update) => { const p = update(); started.push(p); return {} })
+  return started
+}
+
+test('crossFade navigates inside a View Transition, and its snapshot waits for the page to commit', async () => {
+  const started = withViewTransitions()
+  const main = document.body.appendChild(Object.assign(document.createElement('main'), { id: 'main-content' }))
+  main.appendChild(document.createElement('section')) // the page it leaves
+  const go = vi.fn()
+  expect(crossFade(go)).toBe(true)
+  expect(go).toHaveBeenCalledTimes(1)
+  let settled = false
+  started[0].then(() => { settled = true })
+  await Promise.resolve()
+  expect(settled).toBe(false) // the page has not committed yet
+  main.replaceChildren(document.createElement('article')) // the new page commits
+  await new Promise((r) => setTimeout(r, 0))
+  expect(settled).toBe(true)
+  delete document.startViewTransition
+})
+
+test('a page that does not commit in 250 ms: the fade runs anyway (never a longer frozen screen)', async () => {
+  vi.useFakeTimers()
+  try {
+    const started = withViewTransitions()
+    document.body.appendChild(Object.assign(document.createElement('main'), { id: 'main-content' }))
+    let settled = false
+    crossFade(() => {})
+    started[0].then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(249)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(settled).toBe(true)
+  } finally { vi.useRealTimers(); delete document.startViewTransition }
+})
+
+test('no View Transitions, or Reduce Motion: crossFade does nothing and says so (the caller navigates)', () => {
+  const go = vi.fn()
+  expect(crossFade(go)).toBe(false)
+  withViewTransitions()
+  vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} }))
+  expect(crossFade(go)).toBe(false)
+  expect(go).not.toHaveBeenCalled()
+  expect(document.startViewTransition).not.toHaveBeenCalled()
+  delete document.startViewTransition
 })

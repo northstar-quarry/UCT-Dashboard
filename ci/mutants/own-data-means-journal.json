@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Own data means the member's journal (2026-12-22, DOOR_OWN_DATA_NARROW): a request whose words fit the own-data reading but which describes its own trade (a strategy, a state machine, a sizing sum, a typed entry) is the JavaScript lane's; a request that names the journal, or describes no such trade, stays formula-first; switched off, the old words alone decide. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "ODJ-1",
+   "mutant": "the narrowing never applies (a described trade is read as the journal again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return not (own_data_narrow() and describes_its_own_trade(message))\n",
+   "to": "    return True\n",
+   "rail": "python -m pytest tests/test_door_own_data_means_journal.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "THE_FINDING"
+  },
+  {
+   "id": "ODJ-2",
+   "mutant": "the journal's own name no longer wins over a described trade",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return (isinstance(message, str) and not _OWN_DATA_NAMED.search(message)\n",
+   "to": "        return (isinstance(message, str)\n",
+   "rail": "python -m pytest tests/test_door_own_data_means_journal.py -q -p no:cacheprovider -k \"still_read_as_one or still_starts_on_the_formula_lane\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ODJ-3",
+   "mutant": "every request the old words fit is called a described trade (no journal ask is left)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                and bool(_OWN_DATA_DESCRIBED.search(message)))\n",
+   "to": "                and True)\n",
+   "rail": "python -m pytest tests/test_door_own_data_means_journal.py -q -p no:cacheprovider -k \"still_read_as_one or still_starts_on_the_formula_lane\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "ODJ-4",
+   "mutant": "the switch is ignored (off no longer restores the old reading)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return (os.environ.get(OWN_DATA_NARROW_ENV) or \"\").strip().lower() not in OWN_DATA_NARROW_OFF\n",
+   "to": "        return True\n",
+   "rail": "python -m pytest tests/test_door_own_data_means_journal.py -q -p no:cacheprovider -k \"SWITCHED_OFF\"",
+   "expectRed": "SWITCHED_OFF"
+  },
+  {
+   "id": "ODJ-5",
+   "mutant": "a sizing sum is no longer a described trade",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\bposition\\s+siz\\w+|\\bsiz(?:e|es|ed|ing)\\s+(?:my|the|a|each)\\s+(?:position|trade)s?\\b\"\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_own_data_means_journal.py -q -p no:cacheprovider -k \"each_kind\"",
+   "expectRed": "each_kind"
+  }
+ ]
+}

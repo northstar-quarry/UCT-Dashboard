@@ -86,7 +86,7 @@ def _butterflies(con, underlyings, prices: dict) -> tuple:
     debit = "(c.p_ask_c + hi.ask_c - 2 * c.bid_c)"
     centers = con.execute(
         f"WITH liq AS (SELECT {ss._COLS}, {ss._neighbour_cols('LAG', 'p_')} FROM contracts "
-        f"WHERE cp = 'C' AND dte BETWEEN 14 AND 60 AND oi >= 100{sc} "
+        f"WHERE cp = 'C' AND dte BETWEEN 14 AND 60 AND oi >= 100{sc} AND {ss.STANDARD_SQL.format(c='')} "
         f"WINDOW w AS (PARTITION BY underlying, exp ORDER BY strike_m)) "
         f"SELECT {ss._qual('c')}, {', '.join('c.p_' + x for x in ss._LEG_COLS)}, {ss._qual('hi')} "
         f"FROM liq c JOIN liq hi ON hi.underlying = c.underlying AND hi.exp = c.exp "
@@ -135,7 +135,7 @@ def _by_expiration(con, underlyings, prices: dict, limit: int) -> tuple:
     for und, exp_i, dte, vol, oi, cvol, n, n_vol in groups:
         atm = con.execute(
             "SELECT iv_bp, otm_d FROM contracts WHERE underlying = ? AND exp = ? AND iv_bp IS NOT NULL "
-            "AND otm_d IS NOT NULL ORDER BY ABS(otm_d), cp LIMIT 1", [und, exp_i]).fetchone()
+            f"AND otm_d IS NOT NULL AND {ss.STANDARD_SQL.format(c='')} ORDER BY ABS(otm_d), cp LIMIT 1", [und, exp_i]).fetchone()
         out.append({"underlying": und, "underlying_price": prices.get(und),
                     "expiration": f"{exp_i // 10000:04d}-{exp_i // 100 % 100:02d}-{exp_i % 100:02d}",
                     "dte": dte, "volume": None if vol is None else int(vol),

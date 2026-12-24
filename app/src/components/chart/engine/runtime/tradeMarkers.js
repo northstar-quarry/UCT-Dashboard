@@ -150,6 +150,21 @@ function tieKindOf(o) {
   return level === null ? null : [o.leg === 'loss' ? 1 : 2, level]
 }
 
+/** In each run of market orders filled on one tick at one price, the buys before the sells, each side in its own order (in place). */
+function buysFirst(orders) {
+  const market = (o) => (tieKindOf(o) || [])[0] === 0
+  for (let i = 0; i < orders.length;) {
+    let j = i + 1
+    while (j < orders.length && market(orders[i]) && market(orders[j]) && orders[j].fillTime === orders[i].fillTime
+      && orders[j].fillTick === orders[i].fillTick && orders[j].fillPrice === orders[i].fillPrice) j += 1
+    if (j - i > 1) {
+      const run = orders.slice(i, j)
+      orders.splice(i, j - i, ...run.filter((o) => o.side === 'buy'), ...run.filter((o) => o.side !== 'buy'))
+    }
+    i = j
+  }
+}
+
 /** Do these tied orders, in the order our broker filled them, follow the four measured rules? */
 export function measuredTie(orders) {
   return orders.every((b, i) => {
@@ -241,6 +256,10 @@ export function tradeMarkersOf(record, opts = {}) {
   const unwitnessed = []
   const orders = record.orders.filter((o) => o.status === 'filled' && (o.opened.length || o.closed.length))
     .slice().sort((a, b) => (a.fillTime - b.fillTime) || ((a.fillSeq || 0) - (b.fillSeq || 0)) || (a.n - b.n))
+  // ⭐⭐ ONE TICK'S BUYS COME BEFORE ITS SELLS in TradingView's list, whatever order the script called them in (hist-check-426, -427, -433,
+  // -435 and -441; every pair of market orders at one price in every capture). Stops and limits keep their place, and so does every order
+  // of a script run again after a fill (`calc_on_order_fills`: its orders of one price are two passes, s1b-v4-margin-g8)
+  if (!(record.settings && record.settings.calc_on_order_fills === true)) buysFirst(orders)
   const markers = []
   for (const o of orders) {
     const role = MARKER_ROLE_OF[o.kind]

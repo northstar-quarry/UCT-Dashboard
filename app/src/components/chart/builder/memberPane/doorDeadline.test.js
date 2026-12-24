@@ -32,6 +32,10 @@ function chain(depth, { input = false } = {}) {
   lines.push(`plot(a${depth})`)
   return lines.join(LF)
 }
+/** Slow, and never too large: three chains, each under the size one formula may grow to (engine 140, `PINE_WRITTEN_OUT_MAX`; one
+ *  chain past it is refused by its size at once, before any clock). Served in ~8 s on the dev PC when let finish. */
+const SLOW = ['//@version=5', 'indicator("door deadline rail")', ...['a', 'b', 'c'].flatMap((n, k) => [`${n}0 = close * ${k + 1}`,
+  ...Array.from({ length: 14 }, (_, i) => `${n}${i + 1} = ${n}${i} + ${n}${i}[1]`), `plot(${n}14)`])].join(LF)
 const FAST = ['//@version=5', 'indicator("fast")', 'len = input.int(20, "Length")', 'plot(ta.sma(close, len))'].join(LF)
 const memberView = () => {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
@@ -55,8 +59,6 @@ afterEach(() => {
 })
 
 describe('the door deadline, on the wall clock', () => {
-  // a slow synthetic: its door call runs for seconds (measured locally ~19 s at depth 17, served when let finish)
-  const SLOW = chain(17)
   const BUDGET_MS = 400
   // the work the door cannot interrupt between two checks (one jsep parse of the printed formula, measured ~0.3 s at
   // this depth on the dev PC) on a runner up to ~3x slower, plus the call's own overhead
@@ -242,7 +244,7 @@ describe('a saved script whose re-check ran out of time keeps its picture', () =
   it('retranslateRow answers inconclusive (drawn as stored), never refused, for a door timeout', () => {
     memberView()
     __setMemberDoorBudgetForTests(400)
-    const row = { def_id: 'u_saved', version: 3, pine_source: chain(17), definition: { id: 'u_saved', compute: { kind: 'ast' } } }
+    const row = { def_id: 'u_saved', version: 3, pine_source: SLOW, definition: { id: 'u_saved', compute: { kind: 'ast' } } }
     const r = retranslateRow(row, memberPaneDefinition)
     expect(r.status).toBe('inconclusive')
     expect(r.reason).toMatch(/^the check ran out of time: this script is not drawn/)

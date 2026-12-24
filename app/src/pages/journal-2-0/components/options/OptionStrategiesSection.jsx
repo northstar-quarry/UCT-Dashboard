@@ -81,7 +81,7 @@ export default function OptionStrategiesSection({
             type="button"
             className={styles.addBtn}
             onClick={onAddClick}
-            title="Add Option Strategy"
+            title="Add option strategy"
           >
             + Option Strategy
           </button>
@@ -101,22 +101,22 @@ export default function OptionStrategiesSection({
             <>
               {summary.hasMarks && (
                 <>
-                  <Stat label="Market Value" value={money(summary.totalCurrentValue)} />
-                  <Stat
+                  <Stat isPrivate label="Market value" value={money(summary.totalCurrentValue)} />
+                  <Stat isPrivate
                     label="Open P&L"
                     value={moneySigned(summary.totalOpenPnl)}
                     tone={summary.totalOpenPnl > 0 ? 'pos' : summary.totalOpenPnl < 0 ? 'neg' : null}
                   />
                 </>
               )}
-              <Stat label="Net Debit" value={money(summary.totalDebit)} />
-              <Stat label="Net Credit" value={money(summary.totalCredit)} />
+              <Stat isPrivate label="Net debit" value={money(summary.totalDebit)} />
+              <Stat isPrivate label="Net credit" value={money(summary.totalCredit)} />
               <Stat label="Expiring ≤ 7d" value={summary.expiringSoon} warn={summary.expiringSoon > 0} />
             </>
           ) : (
             <>
-              <Stat label="Total P&L" value={moneySigned(summary.totalPnl)} tone={summary.totalPnl > 0 ? 'pos' : summary.totalPnl < 0 ? 'neg' : null} />
-              <Stat label="Win Rate" value={summary.winRate != null ? percent(summary.winRate, { dp: 0 }) : '—'} />
+              <Stat isPrivate label="Total P&L" value={moneySigned(summary.totalPnl)} tone={summary.totalPnl > 0 ? 'pos' : summary.totalPnl < 0 ? 'neg' : null} />
+              <Stat label="Win rate" value={summary.winRate != null ? percent(summary.winRate, { dp: 0 }) : '—'} />
               <Stat label="Avg R" value={summary.avgR != null ? summary.avgR.toFixed(2) + 'R' : '—'} />
             </>
           )}
@@ -156,7 +156,7 @@ export default function OptionStrategiesSection({
                     <th className={styles.right}>P&L %</th>
                     <th className={styles.right}>Fees</th>
                     <th className={styles.right}>DTE</th>
-                    <th className={styles.right}>Max Risk</th>
+                    <th className={styles.right}>Max risk</th>
                     <th>Status</th>
                   </>
                 ) : (
@@ -194,11 +194,12 @@ export default function OptionStrategiesSection({
   )
 }
 
-function Stat({ label, value, tone, warn }) {
+function Stat({ label, value, tone, warn, isPrivate }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
       <span
+        data-private={isPrivate || undefined}
         className={[
           styles.statValue,
           tone === 'pos' ? styles.pos : '',
@@ -260,7 +261,7 @@ function StrategyRow({
             {typeLabel}
           </span>
         </td>
-        <td className={styles.right} title={isCredit ? 'Credit received' : isDebit ? 'Debit paid' : 'Even entry'}>
+        <td data-private className={styles.right} title={isCredit ? 'Credit received' : isDebit ? 'Debit paid' : 'Even entry'}>
           {money(Math.abs(strategy.netEntry))}
           <span className={styles.entryTag}>
             {isCredit ? ' cr' : isDebit ? ' dr' : ''}
@@ -268,22 +269,22 @@ function StrategyRow({
         </td>
         {variant === 'open' ? (
           <>
-            <td className={styles.right}>
+            <td data-private className={styles.right}>
               {curVal == null
                 ? <span className={styles.muted} title="Current value updates on each broker sync">—</span>
                 : money(Math.abs(curVal))}
             </td>
-            <td className={`${styles.right} ${openPnl > 0 ? styles.pos : openPnl < 0 ? styles.neg : ''}`}>
+            <td data-private className={`${styles.right} ${openPnl > 0 ? styles.pos : openPnl < 0 ? styles.neg : ''}`}>
               {openPnl == null ? <span className={styles.muted}>—</span> : moneySigned(openPnl)}
             </td>
             <td className={`${styles.right} ${openPnlPct > 0 ? styles.pos : openPnlPct < 0 ? styles.neg : ''}`}>
               {openPnlPct == null ? <span className={styles.muted}>—</span> : percent(openPnlPct, { dp: 1, isRatio: true, signed: true })}
             </td>
-            <td className={styles.right}>{money(strategy.fees)}</td>
+            <td data-private className={styles.right}>{money(strategy.fees)}</td>
             <td className={`${styles.right} ${expiringSoon ? styles.warn : ''} ${expired ? styles.neg : ''}`}>
               {dte == null ? '—' : expired ? `${dte}d` : `${dte}d`}
             </td>
-            <td className={styles.right}>
+            <td data-private className={styles.right}>
               {maxRisk != null ? money(maxRisk) : (
                 <span className={styles.muted} title="Undefined (naked short)">—</span>
               )}
@@ -296,10 +297,10 @@ function StrategyRow({
           </>
         ) : (
           <>
-            <td className={styles.right}>
+            <td data-private className={styles.right}>
               {strategy.netExit == null ? '—' : moneySigned(strategy.netExit)}
             </td>
-            <td className={`${styles.right} ${strategy.pnlDollar > 0 ? styles.pos : strategy.pnlDollar < 0 ? styles.neg : ''}`}>
+            <td data-private className={`${styles.right} ${strategy.pnlDollar > 0 ? styles.pos : strategy.pnlDollar < 0 ? styles.neg : ''}`}>
               {strategy.pnlDollar == null ? '—' : moneySigned(strategy.pnlDollar)}
             </td>
             <td className={`${styles.right} ${strategy.pnlPercent > 0 ? styles.pos : strategy.pnlPercent < 0 ? styles.neg : ''}`}>
@@ -422,7 +423,7 @@ function LegsTable({ legs, variant }) {
             <td className={styles.right}>${Number(l.entryPrice).toFixed(2)}</td>
             {variant === 'closed' && (
               <td className={styles.right}>
-                {l.exitPrice == null ? '—' : `$${Number(l.exitPrice).toFixed(2)}`}
+                {l.exitPrice == null ? '—' : `$${/* privacy: price */ Number(l.exitPrice).toFixed(2)}`}
               </td>
             )}
           </tr>

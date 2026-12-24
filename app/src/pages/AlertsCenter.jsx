@@ -29,6 +29,8 @@ import { MQ } from '../styles/breakpoints'
 import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
 import { etDate, etTime } from '../lib/presentation/marketTime'
 import ErrorState from '../components/ErrorState'
+import NewAlertDoor from './NewAlertDoor'
+import IndicatorAlertsSection from './IndicatorAlertsSection'
 import { showAppToast } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
@@ -162,14 +164,18 @@ export default function AlertsCenter() {
   return (
     <PullToRefresh onRefresh={refresh}>
     <div className={styles.page} data-testid="alerts-center" ref={pageRef} onKeyDown={onRowKey}>
-      <h1 className={styles.title}>Price alerts</h1>
+      {/* Lane AL (round 3, #3): "New alert" beside the title: pick a symbol, then the phone alert sheet (NewAlertDoor). */}
+      <div className={styles.head}>
+        <h1 className={styles.title}>Price alerts</h1>
+        <NewAlertDoor />
+      </div>
       <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
       {note && <p className={styles.note} role="status">{note}</p>}
       {/* a failed read is said, with Retry that asks again in place (never a page reload) */}
       {error && !data && <ErrorState compact testId="alerts-error" message="Your alerts could not be loaded right now." onRetry={() => mutate()} />}
       {!error && !data && <p className={styles.sub} role="status">Loading…</p>}
       {data && armed.length + fired.length + expired.length === 0 && (
-        <p className={styles.empty}>No price alerts yet. Set one from any chart.</p>
+        <p className={styles.empty}>No price alerts yet. Press New alert above, or set one from any chart.</p>
       )}
       {armed.length > 0 && (
         <section aria-labelledby="alerts-armed">
@@ -198,6 +204,8 @@ export default function AlertsCenter() {
           </ul>
         </section>
       )}
+      {/* Lane AL (round 3, #3): the member's indicator alerts, below the price alerts (the phone sheet's model). */}
+      <IndicatorAlertsSection docked={docked} shownSym={shownId ? null : hubSym} onShow={openTicker} />
     </div>
     </PullToRefresh>
   )

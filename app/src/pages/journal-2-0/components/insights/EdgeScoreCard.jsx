@@ -5,7 +5,7 @@
  * renders the backend `edgeScore` composite
  *   { score, components: { winRate, profitFactor, rConsistency, tradeCount } }
  * (from `analytics.py::_edge_score`) — a big hero number, the
- * `= Win Rate × Profit Factor × R-Consistency` formula, and the 4 components,
+ * `= Win rate × Profit Factor × R-Consistency` formula, and the 4 components,
  * each through `<ConfidenceStat>` so any stat behind n<10 trades reads dimmed
  * with the "n=X, need 10" affordance (Global Constraint: confidence = 10).
  *
@@ -34,6 +34,8 @@ import useScope from '../../hooks/useScope'
 import { scopeToSearchParams } from '../../../../lib/journal-2-0/scope'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderEdgeCardPng } from '../../lib/edgeCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import styles from './EdgeScoreCard.module.css'
 
@@ -69,6 +71,7 @@ export default function EdgeScoreCard({ edge }) {
   // The `tradePng` flag is the shared "shareable images" gate (trade-card +
   // edge-card PNG). Copy-link is ALWAYS available; only the image actions gate.
   const pngEnabled = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   // null = idle · 'ok' = copied · 'fail' = clipboard unavailable/blocked
   const [copied, setCopied] = useState(null)
   const timerRef = useRef(null)
@@ -89,7 +92,7 @@ export default function EdgeScoreCard({ edge }) {
   const hasComponents = c.winRate != null || c.tradeCount != null
   // Only offer the image actions once there's a real score to share — the honest
   // null state hides them (cleaner than exporting a "not enough data" card).
-  const showImageActions = pngEnabled && hasScore
+  const showImageActions = pngEnabled && hasScore && !privacy
 
   const onCopy = useCallback(async () => {
     const url = buildShareUrl(scope)
@@ -140,14 +143,14 @@ export default function EdgeScoreCard({ edge }) {
   }, [edge, flashImg])
 
   return (
-    <section className={styles.card} aria-label="Edge Score">
+    <section className={styles.card} aria-label="Edge score">
       <header className={styles.header}>
         <span className={styles.brandMark} aria-hidden="true">
           <UIcon name="compass" size={18} />
         </span>
         <div className={styles.titleWrap}>
           <span className={styles.eyebrow}>UCT Intelligence</span>
-          <h3 className={styles.title}>Edge Score</h3>
+          <h3 className={styles.title}>Edge score</h3>
         </div>
         <div className={styles.actions}>
           <button
@@ -159,6 +162,7 @@ export default function EdgeScoreCard({ edge }) {
             <UIcon name={copied === 'ok' ? 'check' : 'link'} size={14} gold={false} />
             <span>{copied === 'ok' ? 'Copied!' : 'Copy link'}</span>
           </button>
+          {pngEnabled && hasScore && privacy && <PrivacyShareNote />}
           {showImageActions && (
             <>
               <button
@@ -195,16 +199,16 @@ export default function EdgeScoreCard({ edge }) {
           <span
             className={styles.scoreDim}
             data-testid="edge-score-null"
-            aria-label="Edge Score not yet available"
+            aria-label="Edge score not yet available"
           >
             —
           </span>
         )}
-        {/* One text node so the formula's "Win Rate"/"Profit Factor" wording
+        {/* One text node so the formula's "Win rate"/"Profit Factor" wording
             never collides with the ConfidenceStat component labels below. */}
         <p className={styles.formula}>
-          <span className={styles.formulaEq}>=</span> Win Rate × Profit Factor ×
-          R-Consistency
+          <span className={styles.formulaEq}>=</span> Win rate × profit factor ×
+          R consistency
         </p>
       </div>
 
@@ -224,7 +228,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPct1}
-              label="Win Rate"
+              label="Win rate"
             />
           </div>
           <div className={styles.comp}>
@@ -233,7 +237,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPF}
-              label="Profit Factor"
+              label="Profit factor"
             />
           </div>
           <div className={styles.comp}>
@@ -242,7 +246,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPct0}
-              label="R Consistency"
+              label="R consistency"
             />
           </div>
           <div className={styles.comp}>

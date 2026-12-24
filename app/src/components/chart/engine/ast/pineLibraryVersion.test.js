@@ -90,7 +90,8 @@ const CASES = [
   ['box.new with bgcolor, without text_color', '    b = box.new(bar_index, x, bar_index + 1, x - 1, bgcolor = color.new(color.blue, 50))\n    x', /`box\.new` without `text_color`/, F.OBJECT_DEFAULTS],
   // ⚰️ 'table.cell without text_color' stood here until e93: a cell's unset text is `color.black` in v5 AND v6
   // (witnessed), so it is no longer a construct the versions draw differently (railed below: NOT held)
-  ['a const int division', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a const int division over a name', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a division of two written whole numbers', '    x + 34 / 60', /division of two values that may be `const int`/, F.LITERAL_DIVISION],
   ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, null],
   ['na() of a value not shown to be a number', '    b = x > 0\n    na(b) ? 1.0 : x', /`na\(\)` of a value not shown to be a number/, F.BOOL_NA],
   ['history of a bool', '    b = x > 0\n    b[1] ? 1.0 : x', /history of the bool `b`/, F.BOOL_NA],
@@ -140,6 +141,16 @@ export kept(float x) =>
     c == #FFEB3B or c == #FF5252 ? 1.0 : 0.0
 `,
     uses: 'plot(il.teal(close))\nplot(il.kept(close))\n',
+  },
+  // `34 / 60`: 0 at v5, 0.5666… at v6 (read: `lib-v5-in-v6-rddt-1d-2026-11-16`, `riset`)
+  [F.LITERAL_DIVISION]: {
+    lib: `export whole(float x) => x + -34 / 60
+export kept(float x) =>
+    var float n = 0.0
+    n := n + 7 / 2
+    n + x * 0
+`,
+    uses: 'plot(il.whole(close))\nplot(il.kept(close))\n',
   },
   // `str.tostring` of a numeric literal: in full at v5, ten decimals at v6 (`pineTextFormat.js::literalTostringText`)
   [F.TOSTRING_LITERAL]: {
@@ -435,14 +446,15 @@ describe('⭐⭐ a clean v5 library in a v6 script', () => {
 })
 
 describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an admitted version links across versions', () => {
-  it('a clean v5 library that is NOT admitted is refused by name in both lanes, as the committed table leaves it', () => {
+  it('a clean v5 library that is NOT admitted is refused by name in both lanes', () => {
     const src = `${V6}${USES}`
-    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(false)
-    const t = translatePine(src, { libraries: LIBS, mode: 'host' })
+    const none = { admitServed: false, admit: [] }
+    expect(crossVersionAdmitted('tester/cleanlib/1', admissionTableOf(none))).toBe(false)
+    const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: none, mode: 'host' })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe(LIBRARY_VERSION)
     expect(t.refusal.message).toMatch(/only for a version graded against TradingView in v6 scripts/)
-    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS })
+    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS, libraryCrossVersion: none })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe(LIBRARY_VERSION)
     // ⭐ CONTROL — the same library in a v5 script is the exact path and needs no admission
@@ -450,7 +462,7 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
   })
 
   it('the table fails closed: a document it cannot read admits nothing', () => {
-    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }]) {
+    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }, { admitServed: true }, { admitServed: 'yes', admit: [] }]) {
       expect(admissionTableOf(bad)).toBe(null)
       expect(crossVersionAdmitted('a/b/1', admissionTableOf(bad))).toBe(false)
     }
@@ -461,10 +473,17 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
     expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 
-  it('the committed table is readable and admits exactly its rows', () => {
-    const table = admissionTableOf(COMMITTED_ADMISSION)
-    expect(table).not.toBe(null)
-    for (const row of COMMITTED_ADMISSION.admit) expect(crossVersionAdmitted(row.path)).toBe(true)
+  it('⭐ (2026-12-23) the committed table admits every version a store serves, and a changed construct is still refused', () => {
+    expect(COMMITTED_ADMISSION.admitServed).toBe(true)
+    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(true)
+    const src = `${V6}${USES}`
+    expect(translatePine(src, { libraries: LIBS, mode: 'host' }).ok).toBe(true)
+    expect(buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS }).ok).toBe(true)
+    // v5 cuts `5 / 2` to 2 and v6 answers 2.5: the page's engine, which reads one version, refuses by name
+    const lib = '//@version=5\nlibrary("cut")\nexport f(float x) =>\n    x * (5 / 2)\n'
+    const t = translatePine(`${V6}import tester/cut/1 as c\nplot(c.f(close))\n`, { libraries: fixtureLibraries({ 'tester/cut/1': { path: 'tester/cut/1', licence: 'MPL-2.0', attribution: 'cut (test fixture)', source: lib } }), mode: 'host' })
+    expect(t.ok).toBe(false)
+    expect(t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 })
 
@@ -912,13 +931,14 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     expect(pasted.cols[0].slice(7)).toEqual(BARS.slice(7).map((b) => b.c))
   })
 
-  it('an `na` index stops as the v5 script stops; pasted into the v6 script it reads `na`', () => {
-    const use = 'plot(ir.naindex(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /array\.get: index NaN is outside an array of 2/)
-    const pasted = runStop(`${V6}${pastedLib}plot(naindex(close))\n`)
-    expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
-    expect(pasted.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
-    expect(pasted.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+  // ⚰️ (2026-12-23) the v5 script was held to stop there; TradingView reads `na` in v5 as in v6 (`hist-check-90`, `-110`)
+  it('an `na` index reads `na` in the island, in the v5 script and pasted into the v6 script', () => {
+    for (const src of [`${V6}${imp}plot(ir.naindex(close))\n`, `${V5}${imp}plot(ir.naindex(close))\n`, `${V6}${pastedLib}plot(naindex(close))\n`]) {
+      const got = runStop(src)
+      expect(got.stop, got.why || (got.stop && got.stop.message)).toBe(null)
+      expect(got.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
+      expect(got.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+    }
   })
 
   it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {

@@ -59,6 +59,7 @@ import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import PageLayoutEditorSlot from '../components/layout/PageLayoutEditorSlot'
 // P4b: the shared layouts library, opened from Customize. The door holds the gallery's lazy import.
 import LayoutLibraryDoor from '../components/layout/LayoutLibraryDoor'
+import { invalidateJournal } from '../lib/invalidateJournal'
 import { SkeletonLine, SkeletonBlock } from '../../../components/Skeleton'
 import LoadFailed from '../components/LoadFailed'
 import styles from './TodaySurface.module.css'
@@ -98,17 +99,9 @@ export default function TodaySurface() {
   const { refresh: refreshPositions } = useJ2Positions()
   const { mutate } = useSWRConfig()
 
-  // B1 fix: after the FIRST logged trade/position, the zero-data signal must
-  // re-evaluate so Today "comes alive" without a remount. `useJ2AccountComparison`
-  // (the closed-trade count behind `zeroData`) has no auto-revalidate, and the
-  // coach `overview` (the lead + coach strip source) is a separate fetch — so
-  // mutate BOTH keys here. Predicate form matches the exact keys:
-  //   comparison → '/api/j2/accounts/comparison'
-  //   overview   → '/api/j2/accounts/<scope>/coach/overview'
-  const refreshTodaySignals = () => {
-    mutate((k) => typeof k === 'string' && k.startsWith('/api/j2/accounts/comparison'))
-    mutate((k) => typeof k === 'string' && k.startsWith('/api/j2/accounts/') && k.endsWith('/coach/overview'))
-  }
+  // B1 fix: after the FIRST logged trade/position, the zero-data signal must re-evaluate so Today "comes alive" without
+  // a remount: the closed-trade count behind it (accounts/comparison) and the coach overview are both journal views.
+  const refreshTodaySignals = () => { invalidateJournal(mutate) }
 
   // Zero-data / quick-entry modals live here so every lead can trigger them.
   const [modal, setModal] = useState(null) // 'import' | 'trade' | 'position' | null
@@ -190,7 +183,7 @@ export default function TodaySurface() {
 
   // ── First-Insight onboarding (P0) ───────────────────────────────────────────
   // Once the account crosses 10 closed trades and the report hasn't been seen,
-  // Today leads with "Your First Edge Report" INSTEAD of the normal lead — the
+  // Today leads with "Your first edge report" INSTEAD of the normal lead — the
   // funnel ends at a generated insight, not an empty dashboard. Evaluated AFTER
   // the loading gate so the closed-trade count has settled (no flash). A CSV
   // import / broker first-sync revalidates the comparison key, so crossing 10

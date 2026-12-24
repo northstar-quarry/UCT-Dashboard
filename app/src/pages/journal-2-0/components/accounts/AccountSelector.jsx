@@ -3,7 +3,7 @@
  * Replaces the legacy "Settings $X" pill.
  *
  * Click → dropdown of accounts (with color dots + balances) +
- * "All Accounts" + "+ New Account" link.
+ * "All accounts" + "+ New account" link.
  *
  * Delete an account: long-press a row on touch, or right-click on desktop.
  * Both open a ContextPopover (bottom-sheet on touch / anchored menu on
@@ -33,7 +33,8 @@ import DeleteAccountModal from './DeleteAccountModalDoor'
 import styles from './AccountSelector.module.css'
 
 /* One account row in the dropdown. Long-press (touch) / right-click (desktop)
- * both surface the delete affordance via onRequestDelete. */
+ * both open the row's menu (onRequestDelete), whose "Delete account…" asks first;
+ * the title says "for options" because the press opens that menu, never a delete. */
 function AccountRow({ acc, active, onSelect, onRequestDelete }) {
   const lp = useLongPress((e) => onRequestDelete(e, acc))
   return (
@@ -43,7 +44,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
       aria-selected={active}
       className={`${styles.item} ${active ? styles.itemActive : ''}`}
       onClick={() => onSelect(acc.id)}
-      title="Long-press or right-click to delete"
+      title="Long-press or right-click for options"
       {...lp}
     >
       <span
@@ -52,7 +53,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
         aria-hidden="true"
       />
       <span className={styles.itemName}>{acc.name}</span>
-      <span className={styles.itemBalance}>{money(acc.balance)}</span>
+      <span data-private className={styles.itemBalance}>{money(acc.balance)}</span>
     </button>
   )
 }
@@ -135,8 +136,8 @@ export default function AccountSelector({ onNewAccount }) {
           <span className={styles.name}>Accounts didn't load</span>
         ) : isAll ? (
           <>
-            <span className={styles.allDot}><UIcon name="globe" size={14} /></span>
-            <span className={styles.name}>All Accounts</span>
+            <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
+            <span className={styles.name}>All accounts</span>
           </>
         ) : (
           <>
@@ -147,7 +148,7 @@ export default function AccountSelector({ onNewAccount }) {
             />
             <span className={styles.name}>{account?.name || '—'}</span>
             {account && (
-              <span className={styles.balance}>
+              <span data-private className={styles.balance}>
                 {comparisonError && !(account.id in balanceById) ? "balance didn't load" : money(balanceFor(account))}
               </span>
             )}
@@ -179,16 +180,17 @@ export default function AccountSelector({ onNewAccount }) {
             className={`${styles.item} ${isAll ? styles.itemActive : ''}`}
             onClick={() => { setAccount(null); setOpen(false) }}
           >
-            <span className={styles.allDot}><UIcon name="globe" size={14} /></span>
-            <span className={styles.itemName}>All Accounts</span>
+            <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
+            <span className={styles.itemName}>All accounts</span>
           </button>
           <div className={styles.sep} />
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className={styles.item}
             onClick={() => { setOpen(false); onNewAccount?.() }}
           >
-            + New Account
+            <span className={styles.allDot}><UIcon name="plus" size={14} gold={false} /></span>
+            <span className={styles.itemName}>New account</span>
           </button>
         </div>
       )}

@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 278", overlay=true, max_boxes_count=20, max_lines_count=20)
+var line b = na
+if true
+    b := line.new(bar_index, high, bar_index + 1, low)
+line.set_x2(b[1], bar_index)
+plot(line.all.size(), "alive")
+plot(line.all.size() > 0 ? line.get_x1(line.all.first()) : -1, "oldest bar")
+plot(na(b) ? -1 : line.get_x1(b), "held bar")

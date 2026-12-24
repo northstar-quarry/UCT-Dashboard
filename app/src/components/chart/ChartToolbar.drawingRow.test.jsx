@@ -92,3 +92,9 @@ describe('drawing tools row — UCT Signature', () => {
     expect(light.iconActive).toBe('#7a5c16')
   })
 })
+
+it('the tools row shows no scrollbar inside a widget, whose frame gives everything in it a thin one', () => {
+  const frame = readFileSync(resolve(__dirname, '../../pages/charts/ChartsWorkspace.module.css'), 'utf8')
+  expect(frame).toMatch(/\.widgetBody \* \{\s*scrollbar-width: thin;/) // one class: `.tools` alone ties with it, and load order decides
+  expect(rule('.toolbar .tools')).toMatch(/scrollbar-width: none/)
+})

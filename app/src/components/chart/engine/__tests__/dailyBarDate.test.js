@@ -84,11 +84,21 @@ describe('⛔ and nothing else is', () => {
     const btc = Array.from({ length: 60 }, (_, i) => bar(Date.UTC(2025, 0, 1) / 1000 + i * DAY, i)).filter((_, i) => i % 9 !== 3)
     expect(keepsMidnightInstants(btc, 'D')).toBe(true)
   })
-  it('a YYYYMMDD int is still refused, every day of a century', () => {
+  it('⭐⭐ (2026-12-23) a YYYYMMDD int, our store\'s own key, is that date, every day of a century, on every timeframe it keys', () => {
     for (let d = Date.UTC(1950, 0, 1); d < Date.UTC(2050, 0, 1); d += DAY * 1000) {
-      const n = Number(new Date(d).toISOString().slice(0, 10).replaceAll('-', ''))
-      if (barOpenInstant(n, 'D') !== null) throw new Error(String(n))
+      const day = new Date(d).toISOString().slice(0, 10)
+      const n = Number(day.replaceAll('-', ''))
+      for (const tf of ['D', 'W', 'M']) if (barDateKey(n, tf) !== day || barOpenInstant(n, tf) !== barOpenInstant(day, tf)) throw new Error(`${n} ${tf}`)
+      if (barOpenInstant(n, 'D') === null || barDateKey(n, '60') !== null) throw new Error(String(n))
     }
+  })
+  it('⛔ a number that spells no day is not one, and a series of store keys never keeps "midnight instants"', () => {
+    for (const n of [20250230, 20251301, 20250100, 19000100, 20250115.5, 1, 99999999]) expect(barDateKey(n, 'D'), String(n)).toBe(null)
+    const every = Array.from({ length: 30 }, (_, i) => bar(Number(new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10).replaceAll('-', '')), i))
+    expect(keepsMidnightInstants(every, 'D')).toBe(false)
+    // read as seconds, 2014 to 2021 is one Saturday of 1970 and 2022 to 2030 its Sunday
+    expect(keepsMidnightInstants(Array.from({ length: 13 }, (_, i) => bar((2014 + i) * 10000 + 601, i)), 'D')).toBe(false)
+    expect(run('dayofmonth', every)).toEqual(every.map((_, i) => i + 1))
   })
 })
 

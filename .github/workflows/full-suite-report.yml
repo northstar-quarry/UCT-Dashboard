@@ -473,7 +473,10 @@ jobs:
           # tests-07 ran 3 testcases in ~90 s and ~220 files never ran, every night. With it the
           # collection error is still an ERROR by file (junit <error>, the totals line, non-zero
           # exit) and the shard's other files still run. Rail: tests/test_pytest_shards_balance.py
-          xargs -a shard_files.txt python -m pytest -q -p no:cacheprovider \
+          # 2026-12-23: `timeout`, inside the job's own cap. On 12-20 and 12-22 `api-01` printed its totals and then
+          # never exited (a thread one failed test left waiting), so the job's cap CANCELLED it and with it the run.
+          # Ended here instead, the totals and the junit are kept and the shard counts. Healthy shards take <= 18 min.
+          timeout -k 30 1440 xargs -a shard_files.txt python -m pytest -q -p no:cacheprovider \
             --continue-on-collection-errors \
             --timeout=120 --timeout-method=signal \
             --junitxml=pytest-junit.xml 2>&1 | tee pytest.log
@@ -535,7 +538,11 @@ jobs:
     # ⚰️ 10 -> 15 (2026-11-12): `collect-profile — tests` (the whole tree's import) took 572 s on
     # 42846929317 and was killed at 600 s on 43048737780, so the profile row went missing. It measures
     # ONE import of the tree, so it cannot be split like a test shard; 15 is headroom, not a trend.
-    timeout-minutes: 15
+    # ⚰️ 15 -> 30 (2026-12-23): it WAS a trend. 844 s on 11-21, and killed at 900 s in every run of 12-17 to 12-22.
+    # A job killed by its cap is CANCELLED, which cancels the whole run in spite of `continue-on-error`, so for a
+    # week no run was valid and new failures had no baseline. The listing now stops itself at 25 minutes (below):
+    # past that the profile row says so and the run still counts.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -562,7 +569,7 @@ jobs:
         run: python -m pip install --quiet -r requirements.txt
       - name: Collect-only, timed and measured
         run: |
-          /usr/bin/time -v python -m pytest --collect-only -q "${{ matrix.dir }}" \
+          /usr/bin/time -v timeout 1500 python -m pytest --collect-only -q "${{ matrix.dir }}" \
             -p no:cacheprovider > collect.log 2> time.log || true
           tail -3 collect.log || true
           grep -E "Maximum resident set size|Elapsed \(wall clock\)" time.log || true

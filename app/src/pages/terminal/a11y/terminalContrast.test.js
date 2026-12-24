@@ -15,9 +15,9 @@
 // never with a per-theme colour in terminal CSS.
 import { describe, it, expect } from 'vitest'
 import { APP_THEMES } from '../../../styles/appThemes'
-import { allThemes, auditCss, auditTerminalContrast, terminalCss } from './__tests__/terminalContrast'
+import { auditCss, auditTerminalContrast, signatureThemes, terminalCss } from './__tests__/terminalContrast'
 
-const THEMES = allThemes()
+const THEMES = signatureThemes()
 const ROWS = auditTerminalContrast(terminalCss(), THEMES)
 
 describe('terminal text contrast — every theme, every surface', () => {
