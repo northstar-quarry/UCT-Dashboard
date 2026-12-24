@@ -797,6 +797,10 @@ const TF_CODES = Object.freeze(new Set(Object.values(PINE_TF_SPELLING)))
  *  clock column (`hour`, `minute`, `dayofweek`) is already read in. A symbol, so
  *  no string a script could write compares equal to it. */
 const SESSION_EXCHANGE_TZ = Symbol('exchange timezone')
+/** Does this text, in a session's place, name none? An empty one, and a zone written there: `time("D", syminfo.timezone)` (`hist-check-72`
+ *  t4) and ⭐ ENGINE 147 `time("D", "Europe/London")` answer as `time("D")` does (`hist-check-253` b5, 60 minutes and 1D, 5,520 bars). */
+const isNoSession = (text, given) => text === '' || (given === 2 && (text === SESSION_EXCHANGE_TZ
+  || (typeof text === 'string' && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(text.trim()))))
 export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regular': '0930-1600', 'session.extended': '0400-2000' })
 /** ⭐⭐ ENGINE 139 — `time(<tf>, bars_back = n)` is `time(<tf>)[n]` (`hist-check-72` t14, t15: `""` and `"60"`, one bar back, on three
  *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
@@ -1871,6 +1875,7 @@ const PHASE1_MODERN_SPELLING = Object.freeze({
  *  runtime lane's object door and, since the W1 re-review, a runtime build that
  *  draws its own objects (both `objectDoor`). The bounded rewrites (`obvN`,
  *  `pvtN`) are not these names and keep drawing.
+ *  ⭐ ENGINE 147: a run whose bars start at the listing draws them (`Resolver.totalsFromListing`).
  *  ⚠️ Phase 1's three (`accdist`, `nvi`, `pvi`) are running totals as well and are
  *  NOT held here: they reach drawings on master already, and withdrawing a drawing
  *  is an owner decision, not this wave's. */
@@ -9718,6 +9723,9 @@ export class Resolver {
      *  Read in ONE place, `seriesTreeOf`: a running total `PINE_DRAWING_HELD_SERIES`
      *  holds is refused there by name, exactly as the host object pass refuses it. */
     this.objectDoor = opts.objectDoor === true
+    /** ⭐⭐ ENGINE 147 — the bars start at the symbol's first one, so such a total is TradingView's own and a drawing may print it:
+     *  `hist-check-250` (NYSE:RDDT 1D, 693 bars: a label's and a cell's `ta.obv`, `ta.pvt`, `ta.wad`). */
+    this.totalsFromListing = opts.totalsFromListing === true
     /** ⭐ C22 — the op the object pass is converting (`{topTok, siteIndex}`),
      *  so a window read inside a helper is placed at its call (`windowReadPos`). */
     this.windowReadSite = null
@@ -15431,7 +15439,7 @@ export class Resolver {
     const args = (node.args || []).filter(Boolean)
     // ⭐ ENGINE 139 — a zone where the session goes is no session, and TradingView reads the call without it (`hist-check-72` t4)
     if (!isChange && args.length === 2 && !args.some((a) => a.name)
-      && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === SESSION_EXCHANGE_TZ) args.pop()
+      && isNoSession(this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]), 2)) args.pop()
     if (!isChange && this.strict && (args.length === 2 || args.length === 3)
       && !args.some((a) => a.name && !['timeframe', 'session', 'timezone'].includes(a.name))) return this.sessionClockOf(args, node.tok, true)
     if (args.some((a) => a.name && a.name !== 'timeframe')) {
@@ -18021,7 +18029,7 @@ export class Resolver {
    *  says a chart may draw it). */
   seriesTreeOf(short, pineName, tok) {
     if (!this.strict && PINE_WINDOW_DEPENDENT_SERIES.has(short)) return null
-    if ((this.objectPass || this.objectDoor) && PINE_DRAWING_HELD_SERIES.has(short)) {
+    if ((this.objectPass || (this.objectDoor && !this.totalsFromListing)) && PINE_DRAWING_HELD_SERIES.has(short)) {
       throw new PineRefusal('pine:window-dependent',
         `${REFUSALS['pine:window-dependent']} — \`${pineName}\` is a running total from the first bar `
         + 'the chart loaded, and a drawing prints it with nothing to say how much history that was '
@@ -18647,7 +18655,7 @@ export class Resolver {
       // ⭐⭐ ENGINE 135 — an EMPTY session is no session: `time("D", "", tz)` is `time("D")`, `time("W", "")` is `time("W")`
       // (`hist-check-36`: the daily bar's own time, the week's Monday open)
       const wholeDay = bare === 'time' && args.length >= 2 && args.every((a) => !a || !a.name)
-        && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === ''
+        && isNoSession(this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]), args.length)
       if (wholeDay) args = args.slice(0, 1)
       const anchorForm = bare === 'time' && args.length === 1
       // ⭐⭐ PHASE 1 (2026-10-30) — PINE'S UNBOUNDED `ta.barssince(cond)` ON A PANE,

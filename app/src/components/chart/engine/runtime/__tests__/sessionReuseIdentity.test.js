@@ -229,6 +229,8 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // (engine 147: the door's own check again: a total from the listing is held from a drawing only on a chart that has bars and starts later)
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       // ⭐ engine 144: "are there bars at all" again (the class `none`): the door's own check has no listing to ask of
       'const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0',
       'if (!(Array.isArray(bars) && bars.length > MAX_BARS_BACK_CEILING)) return false',

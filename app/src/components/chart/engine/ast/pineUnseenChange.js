@@ -92,6 +92,9 @@ const closeOf = (toks, open) => {
 const identOf = (t) => (t && t.kind === 'ident' ? String(t.value) : null)
 const plain = (v) => v !== null && !v.includes('.')
 
+/** Is this line `for … in <list>`, its value taken or not (`z = for v in a`: 244 z17)? */
+const walksList = (l) => l.toks.some((t, i) => identOf(t) === 'for' && (i === 0 || isP(l.toks[i - 1], '=') || isP(l.toks[i - 1], ':=')))
+  && l.toks.some((t) => identOf(t) === 'in')
 const rootOf = (v) => (v === null ? null : v.split('.')[0])
 const GIVES = [':=', '+=', '-=', '*=', '/=', '%=']
 /** Is `w` a member that only reads `list` (`list.get`, `list.size`)? */
@@ -294,7 +297,7 @@ export function withoutUnseenChanges(stmts, version) {
       size = group.size
       for (const l of lines) {
         if (l.owner !== owner || isChange.has(l)) continue
-        const overList = l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')
+        const overList = walksList(l)
         const op = overList || l.st === owner ? -1 : topAt(l.toks, ['=', ':='])
         if (op > 0) {
           const left = l.toks.slice(0, op)
@@ -404,7 +407,7 @@ export function withoutUnseenChanges(stmts, version) {
     if (readers === null) continue
     const sees = (l) => reads(l, group) || l.toks.some((t) => readers.has(identOf(t)))
     const later = lines.some((l) => l.at > line.at && l.owner === line.owner && !isChange.has(l) && sees(l))
-    const again = line.loops.some((l) => !(l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')) && sees(l))
+    const again = line.loops.some((l) => !walksList(l) && sees(l))
       || line.blocks.some((l) => l.word === 'else' && sees(l))
     if (!later && !again && !pastADrawing(line) && handsOn(line, group)) gone.add(line.st)
   }

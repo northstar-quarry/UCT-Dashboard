@@ -1,0 +1,5 @@
+//@version=5
+indicator("Hist Check 251")
+method = input.string("B", "Method", options = ["A", "B"])
+v = method == "B" ? 2 : 1
+plot(v, "a1")

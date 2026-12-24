@@ -2,6 +2,8 @@
 //
 // ENGINE 147 — small rules of the per-bar run, one describe each.
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
@@ -140,5 +142,73 @@ describe('a source setting written as plain `input(close)`', () => {
     const plain = at('input(close, "Source")')
     expect(plain.ok, plain.refusal && plain.refusal.message).toBe(true)
     expect(at('input.source(close, "Source")').ok).toBe(true)
+  })
+})
+
+describe('read on TradingView, NYSE:RDDT from its first bar, every plot on every bar', () => {
+  const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+  const play = (name, tf) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(DIR, `${name}.json`), 'utf8'))
+    const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
+    const built = buildRuntimeIr(cap.source.text, { bars, inputs: {}, tf, basePeriod: tf, objectsInRun: true, pane: true, symbolAtBind: true,
+      realtimeLedger: true, plotColours: true, newestBarIsForming: false, historyFromListing: true,
+      interpretOpts: { tf, newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'RDDT', exchange: 'NYSE' } },
+      symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
+    expect(built.ok, built.refusal && built.refusal.message).toBe(true)
+    const program = lowerIrProgram(built.ir, { historyFromListing: true })
+    const { outputs } = execute(program, { bars: bars.length, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t),
+      series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k]))) })
+    const read = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const off = []
+    cap.study.plots.filter((p) => p.type === 'line').forEach((p, k) => {
+      const at = cap.plotValues.fields.indexOf(p.id)
+      const bad = bars.findIndex((b, i) => {
+        const [want, got] = [(read.get(b.t) || [])[at] ?? NaN, outputs[k][i]]
+        return Number.isNaN(want) !== Number.isNaN(got) || Math.abs(want - got) > 1e-6 * Math.max(1, Math.abs(want))
+      })
+      if (bad >= 0) off.push(`${p.title} bar ${bad}: ${read.get(bars[bad].t)[at]} not ${outputs[k][bad]}`)
+    })
+    return off
+  }
+  it.each([
+    ['hist-check-250-rddt-1d-2026-12-23', 'D', 'the totals from the first bar, plotted in a script that also prints them in a label and a cell'],
+    ['hist-check-251-rddt-1d-2026-12-23', 'D', '`method` as a name'],
+    ['hist-check-252-rddt-1d-2026-12-23', 'D', '`polyline.all`, and what a `for … in` yields'],
+    ['hist-check-253-rddt-1d-2026-12-23', 'D', 'sessions and clocks in zones that keep daylight saving'],
+    ['hist-check-253-rddt-60-2026-12-23', '60', 'the same on hours, across three years of clock changes'],
+    ['hist-check-254-rddt-1d-2026-12-23', 'D', 'a past drawing in brackets, an alert as a function\'s last line, values nobody reads'],
+    ['hist-check-255-rddt-1d-2026-12-23', 'D', 'a loop whose passes are skipped or left, and lists of drawings'],
+  ])('%s: %s: %s', (name, tf) => { expect(play(name, tf)).toEqual([]) })
+})
+
+describe('a clock only the run answers, and its past', () => {
+  const IN = 'x = not na(time(timeframe.period, "0800-1700", "Europe/London"))\n'
+  const at = (src) => buildRuntimeIr(`//@version=6\nindicator("t")\n${src}`, { bars: BARS, inputs: {}, tf: '60', basePeriod: '60', objectsInRun: true, pane: true })
+  it.each([
+    ['under a name', `${IN}plot(x and not x[1] ? 1 : 0)`],
+    ['in a branch', `${IN}var n = 0\nif close > open\n    if x and not x[1]\n        n += 1\nplot(n)`],
+    ['in a function', `${IN}f() => x and not x[1]\nplot(f() ? 1 : 0)`],
+    ['asked in a function', 'st(s, z) =>\n    a = not na(time(timeframe.period, s, z))\n    a and not a[1]\nplot(st("0800-1700", "Europe/London") ? 1 : 0)'],
+    ['an hour elsewhere', 'h = hour(time, "Europe/London")\nplot(h != h[1] ? 1 : 0)'],
+    ['a moment built from the bar\'s day', 't = timestamp("Europe/London", year, month, dayofmonth, 8, 0)\nplot(t - t[1])'],
+  ])('%s', (_what, src) => {
+    const b = at(src)
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+  })
+  it('a date written out stays one number, so an input may start from it', () => {
+    const b = at('from = timestamp("1 Jan 2022 05:00")\nstart = input.time(from, "Start")\nplot(time > start ? 1 : 0)')
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+  })
+})
+
+describe('lists of drawings asked in their member spelling', () => {
+  it('reads `label.all.size()` as `array.size(label.all)`, and a member no list has is refused', () => {
+    const src = (q) => `l = label.new(bar_index, high, "a")\nplot(${q})\n`
+    const at = (q) => buildRuntimeIr(`//@version=6\nindicator("t")\n${src(q)}`, { bars: BARS, inputs: {}, objectsInRun: true })
+    for (const q of ['label.all.size()', 'label.all.last().get_x()', 'label.all.get(0).get_x()', 'polyline.all.size()']) {
+      const b = at(q)
+      expect(b.ok, `${q}: ${b.refusal && b.refusal.message}`).toBe(true)
+    }
+    expect(at('label.all.tidy()').ok).toBe(false)
   })
 })
