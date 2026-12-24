@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { Children, useContext, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BoardPartContext } from '../lib/tabHotkey'
 
@@ -10,5 +10,13 @@ import { BoardPartContext } from '../lib/tabHotkey'
  * stay where they are written.
  */
 export default function OutOfCard({ children }) {
-  return useContext(BoardPartContext) ? createPortal(children, document.querySelector('[data-boards]') || document.body) : children
+  const onBoard = useContext(BoardPartContext)
+  if (!onBoard) return children
+  return Children.toArray(children).length ? <OnThePage>{children}</OnThePage> : null
+}
+
+/** The place is looked up once, as the window opens: one that changed between two draws would start the open window over. */
+function OnThePage({ children }) {
+  const [page] = useState(() => document.querySelector('[data-boards]') || document.body)
+  return createPortal(children, page)
 }

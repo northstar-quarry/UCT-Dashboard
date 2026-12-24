@@ -3838,7 +3838,7 @@
    "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
    "w": 4,
    "h": 3,
-   "minW": 4,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,

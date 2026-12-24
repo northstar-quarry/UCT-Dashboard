@@ -178,10 +178,10 @@
 
 .ghost {
   padding: 8px 16px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
+  background: none;
+  border: none;
   border-radius: var(--radius-lg);
-  color: var(--text-bright);
+  color: var(--text);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -189,7 +189,8 @@
 }
 
 .ghost:hover {
-  border-color: var(--ut-gold);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .primary {

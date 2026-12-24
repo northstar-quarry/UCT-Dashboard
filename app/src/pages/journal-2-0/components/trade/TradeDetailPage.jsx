@@ -559,7 +559,6 @@ export default function TradeDetailPage() {
   // null when the nightly job hasn't computed it yet.
   const excursion = data?.excursion || null
   const out = outcomeModel(trade, excursion)
-  const isLong = trade.side === 'Long'
   const isDateOnly = !String(trade.entryDate || '').includes('T')
   const chart = buildTradeMarkers(trade, tf, excursion)
   const isBroker = trade.source === 'broker'
