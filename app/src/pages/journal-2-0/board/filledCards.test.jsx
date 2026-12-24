@@ -16,6 +16,7 @@ import { BoardPartContext } from '../lib/tabHotkey'
 import { renderMarkdown } from '../lib/coachMarkdown'
 import { AuthContext } from '../../../context/AuthContext'
 import CompassReview from '../components/CompassReview'
+import ChatMessage from '../components/ChatMessage'
 import CoachRows from '../components/CoachRows'
 import EODRecap from '../components/EODRecap'
 import TraderProfileEditor from '../components/TraderProfileEditor'
@@ -46,6 +47,11 @@ describe('what Compass writes', () => {
   it('a bullet over two lines stays one bullet, a rule draws nothing, and a hyphen in a sentence is not a list', () => {
     const { container } = render(<div>{renderMarkdown('- Waits for the\n  retest\n---\nLong-term - and patient')}</div>)
     expect([...container.firstChild.children].map(n => `${n.tagName} ${n.textContent}`)).toEqual(['UL Waits for the retest', 'P Long-term - and patient'])
+  })
+  it('a numbered list is a numbered list, and a sentence that wraps onto a number is not', () => {
+    const { container } = render(<div>{renderMarkdown('## What did not\n1. Early entries\n2. Twice the cap\n\n3. No stop\n- A bullet\n\nYou took 14 and kept\n9. Good.')}</div>)
+    expect([...container.firstChild.children].map(n => `${n.tagName}${n.getAttribute('start') || ''} ${[...n.querySelectorAll('li')].map(l => l.textContent).join('|') || n.textContent}`))
+      .toEqual(['H2 What did not', 'OL1 Early entries|Twice the cap', 'OL3 No stop', 'UL A bullet', 'P You took 14 and kept\n9. Good.'])
   })
   it('the review names its week once, in words, and its buttons come after what they are about', () => {
     const { container } = page(<CompassReview alone review={{ id: 'r', body: REVIEW, week_start: '2026-12-14', created_at: '2026-12-20T13:05:00Z', feedback: 'helpful' }} onFeedback={noop} onRegenerate={noop} onForget={noop} />)
@@ -114,5 +120,22 @@ describe('what stands out', () => {
     expect(rule('.row')).toMatch(/flex-wrap: wrap/)
     expect(rule('.body')).toMatch(/flex: 1 1 min\(230px, calc\(100% - 26px\)\)/)
     expect(rule('.btns')).toMatch(/display: flex/)
+  })
+})
+
+describe('a conversation with Compass', () => {
+  const said = (over) => page(<ChatMessage message={{ id: 'm', role: 'assistant', content: 'Wait for 9:45.', ...over }} />).container
+  it('says what it looked at in words, never in a code name', () => {
+    const c = said({ tool_calls: ['get_setup_stats', 'analyze_time_of_day', 'set_a_plus_setups', 'mute_setup'].map((name) => ({ id: name, name })) })
+    expect(within(c).getAllByRole('button').map(b => b.textContent)).toEqual(['Setup stats', 'Time of day', 'Set A+ setups', 'Mute setup'])
+  })
+  it('an answer it could not check says so in words; one it could says nothing', () => {
+    expect(said({ metadata: { audit_passed: false } }).textContent).toContain('Some claims unverified')
+    expect(said({}).textContent).toBe('CompassWait for 9:45.')
+  })
+  it('has no gold and no outlined box', () => {
+    const c = said({ tool_calls: [{ id: 't', name: 'get_quote' }] })
+    expect(c.innerHTML).not.toMatch(/201, ?168, ?76|--ut-gold|border: ?1px/)
+    expect(css('../components/CoachWriting.module.css').split('.mine,')[1].split('.thumbs,')[0]).not.toMatch(/border:|gold/)
   })
 })

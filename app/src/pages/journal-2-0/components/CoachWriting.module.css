@@ -19,7 +19,21 @@
 .h3:first-child,
 .p:first-child { margin-top: 0; }
 .body { max-width: 76ch; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-.said { margin: 0 0 8px; font-size: 12px; color: var(--danger-ink); }
+.said { margin: 0 0 8px; font-size: 12px; color: var(--error-ink); }
+
+/* A chat: the member's words on a tile at the right, Compass's as plain text. */
+.mine,
+.theirs { display: flex; margin: 12px 0; }
+.mine { justify-content: flex-end; }
+.bubble { min-width: 0; font-size: 13px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
+.mine .bubble { max-width: 80%; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-bright); }
+.theirs .bubble { max-width: 76ch; }
+.bubble :is(.p, .list):last-child { margin-bottom: 0; }
+.from { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 11px; color: var(--text-muted); }
+/* What it asks before it changes something. */
+.ask { max-width: 76ch; margin: 12px 0; padding: 12px 16px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.what { margin-bottom: 8px; font-size: 13px; line-height: 1.5; color: var(--text-bright); overflow-wrap: anywhere; }
+.unsure { margin-left: 4px; color: var(--error-ink); }
 
 .thumbs,
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -45,6 +59,8 @@
 .thumbs .act { min-width: 32px; padding: 0 8px; color: var(--text-muted); }
 .act:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text-bright); }
 .act[aria-pressed='true'] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
+.act[data-main] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
+.act[data-main='danger'] { background: color-mix(in srgb, var(--error-ink) 14%, transparent); color: var(--error-ink); }
 .act:disabled { opacity: 0.4; cursor: default; }
 .act:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 50%, transparent); outline-offset: 2px; }
 
