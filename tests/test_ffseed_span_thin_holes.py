@@ -184,3 +184,60 @@ def test_end_to_end_armed_the_thin_series_is_packed_whole_and_named_and_a_heavy_
         # ⛔ A COPY NAMED WHOLE IS NEVER SHORT: it holds every regular-session row the store has of the series
         for s in p["rth_whole"]:
             assert p["bars"][s] == _rth_rows(s, tf), (tf, s)
+
+
+
+# ---- review of #6404 (F1-F3): the gap that runs to the window's end, the limit's exact boundary at the pass ---------
+
+def _end_store() -> SpanStore:
+    """The series' rows stop on D2: from there to the window's end (Friday) the store holds nothing, and the daily printed
+    every session of it (`traded_gap_end` returns hi + 1: under the old rule, no span at all)."""
+    st = SpanStore()
+    st.daily["END"] = _all_sessions(D1, FRI)
+    seed(st, "END", (D1, D2))
+    return st
+
+
+def test_f1_a_thin_gap_running_to_the_windows_end_is_spanned_armed_and_left_unspanned_off():
+    st = _end_store()
+    stats, _ = _pass(st, "END", thin_holes=False, heavy=[D1, D2], days=(D1, D2))
+    assert st.notes == [] and stats["tfs"]["5"]["span_hole"] == 1 and stats["tfs"]["5"]["span_unproven"] == 1
+    st = _end_store()
+    stats, _ = _pass(st, "END", thin_holes=True, heavy=[D1, D2], days=(D1, D2))
+    assert {(n[1], n[2], n[3]) for n in st.notes if n[1] in ("5", "15")} == {
+        (tf, intraday.day_bounds(D1)[0], _hi()) for tf in ("5", "15")}
+    assert stats["tfs"]["5"]["span_thin"] == 1 and stats["tfs"]["5"]["span_hole"] == 0
+    assert intraday.covered(st.proven("END", "5"), et(D2, 14, 0), _hi())
+
+
+def test_f3_a_heavy_day_on_the_windows_last_day_still_cuts_a_gap_running_to_the_end():
+    st = _end_store()
+    stats, _ = _pass(st, "END", thin_holes=True, heavy=[D1, D2, FRI], days=(D1, D2))
+    assert st.notes == []                                                  # no span, exactly as before
+    assert stats["tfs"]["5"]["span_hole"] == 1 and stats["tfs"]["5"]["span_thin"] == 0
+
+
+@pytest.mark.parametrize("shares, hole", [(999, False), (1000, True)])
+def test_f2_at_the_pass_a_day_of_exactly_the_limit_is_heavy_and_one_share_under_is_thin(store, monkeypatch, shares, hole):
+    # the pass's own heavy read (the real store's daily, `_daily_traded` at the thin-day limit): no injected reads
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
+    monkeypatch.delenv("FFSEED_THIN_DAY_SHARES", raising=False)
+    bars_fetch._proven_cache.clear()
+    try:
+        intraday.save_depth({tf: {"ZZEDGE": (FRI - timedelta(days=400)).isoformat()} for tf in ffseed.GATED_TFS})
+        gap_day = date(2026, 10, 28)
+        bs.put_bars("ZZEDGE", "D", _daily_rows(lambda d: 50000 if d in DAYS else (shares if d == gap_day else 12)),
+                    date_tf=True)
+        for tf in ("5", "15"):
+            bs.put_bars("ZZEDGE", tf, thin((D1, D2, THU), tf))
+        for tf in ("30", "60"):
+            bs.put_bars("ZZEDGE", tf, bars_fetch._resample_derived(tf, thin((D1, D2, THU), "15")))
+        stats = intraday.complete_session(FRI, ["ZZEDGE"], fetch=thin_provider([], {"ZZEDGE": DAYS}), n_workers=1,
+                                          now=AFTER, depth={}, spans=True, thin_holes=True)
+        assert stats["tfs"]["5"]["span_hole"] == (1 if hole else 0)
+        assert stats["tfs"]["5"]["span_thin"] == (0 if hole else 1)
+        p = _pack("5", ("ZZEDGE",))
+        assert p["first"]["ZZEDGE"] == (THU if hole else D1)
+        assert ("ZZEDGE" in p["rth_whole"]) is (not hole)
+    finally:
+        bars_fetch._proven_cache.clear()
