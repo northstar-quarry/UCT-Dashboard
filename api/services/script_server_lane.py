@@ -34,6 +34,7 @@ import re
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import door_in_view   # (2026-12-22) where a check's drawings stand, and what it drew along the way
+from api.services import door_last_bar_drawing   # (2026-12-24) the ids left after a check's run
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
@@ -956,6 +957,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          # (2026-12-22) where each stands, and what was drawn and taken off before the last bar
                          # (its own key: `placed` is the picture compare's, another shape)
                          "stand": door_in_view.placed(drawings), "drew": door_in_view.recorded(ctx),
+                         "ids": door_last_bar_drawing.alive_ids(drawings),   # (2026-12-24) the check's only
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

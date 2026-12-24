@@ -39,6 +39,7 @@ from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
+from api.services import door_last_bar_drawing              # (2026-12-24) a newest-bar drawing never drawn
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -2758,6 +2759,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = door_in_view.lead(said, verdict, trace["js"])
             # (2026-12-23) a cause the in-view repair names, still there on the build that ships: said, never silence
             said = door_in_view_repair.with_said(said, verdict, source, message, asked_before, trace["js"])
+            said = door_last_bar_drawing.with_said(said, verdict, trace["js"])   # (2026-12-24) a newest-bar drawing never drawn
             # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
             moved = door_followup_kept.said_line(verdict.facts) if prior else None
             if moved and moved not in said:
@@ -3251,6 +3253,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
                         messages = _with_repair(messages, tool_use_id, answer, note)
                         continue
+                # ⭐⭐ (2026-12-24) a drawing made only on the newest bar that the newest bar never reaches (an after-hours
+                # bar the program returns on first): ONE repair while a call fits; else it ships with its sentence
+                last_bar = door_last_bar_drawing.repair_note(verdict.facts)
+                if (last_bar and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["last_bar_repaired"] = True
+                    messages = _with_repair(messages, tool_use_id, answer, last_bar)
+                    continue
                 # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
                 # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
                 # while a call is left and the turn has room; this program is the fallback, and it says so if it ships
