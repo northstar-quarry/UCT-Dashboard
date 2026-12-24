@@ -37,8 +37,8 @@ import { usePanelWriteBack } from './commandWriteBack'
 import {
   DEFAULT_METRICS, FUND_CATALOG_URL, FUND_CODE, FUND_POLL_MS, FUND_SOURCE, FUND_SOURCE_LINE, MAX_METRICS, MAX_PEERS,
   TABLE_QUARTERS, WORD_OF_METRIC, barsUrl, companyOf, companyWithStatements, dateText, etDay, fundCommandArgs, fundFailure, fundLine, fundView,
-  lagNote, metricSub, normMetrics, normPeers, ownLimitations, peerInput, pricesOf, readCatalog, seriesIdsFor, seriesUrl,
-  shownColumns, statementsNote, unitWords, valuationNote, wantsStatements,
+  lagNote, metricSub, normMetrics, normPeers, ownLimitations, peerInput, pricesOf, readCatalog, rowUnitWords, seriesIdsFor, seriesUrl,
+  shownColumns, statementsNote, valuationNote, wantsStatements,
 } from './fundMetricsModel'
 import { STATEMENTS_SOURCE, statementsUrl } from './fundStatements'
 import styles from './marketPanels.module.css'
@@ -50,11 +50,11 @@ export { FUND_CATALOG_URL, FUND_CODE, FUND_POLL_MS, FUND_SOURCE } from './fundMe
 const POLL = { refreshInterval: FUND_POLL_MS }
 const LINE_CLASS = [own.line0, own.line1, own.line2, own.line3]
 
-function MetricName({ m }) {
+function MetricName({ m, rows = null }) {
   return (
     <>
       <span className={own.name}>{m.name}</span>
-      <span className={own.sub}>{metricSub(m)}</span>
+      <span className={own.sub}>{metricSub(m, rowUnitWords(m, rows))}</span>
     </>
   )
 }
@@ -91,13 +91,13 @@ function PeriodTable({ groups, columns, compare, showDates, syms }) {
             <tbody key={g.metric.id} data-testid={`terminal-fund-metric-${g.metric.word}`}>
               {compare ? (
                 <tr className={own.groupHead}>
-                  <th scope="rowgroup" className={own.label}><MetricName m={g.metric} /></th>
+                  <th scope="rowgroup" className={own.label}><MetricName m={g.metric} rows={g.rows} /></th>
                   <td colSpan={span} />
                 </tr>
               ) : null}
               {g.rows.map((r) => (
                 <tr key={r.sym} data-testid={`terminal-fund-row-${g.metric.word}-${r.sym}`} data-state={r.words ? 'words' : 'cells'}>
-                  <th scope="row" className={own.label}>{compare ? <PanelSymbol sym={r.sym} /> : <MetricName m={g.metric} />}</th>
+                  <th scope="row" className={own.label}>{compare ? <PanelSymbol sym={r.sym} /> : <MetricName m={g.metric} rows={g.rows} />}</th>
                   {r.words ? (
                     <td colSpan={span} className={own.rowWords} data-testid="terminal-fund-row-words">
                       <span className={own.rowWordsText}>{r.words}</span>
@@ -461,7 +461,7 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
         <dl className={own.methods}>
           {shownMetrics.map((m) => (
             <div key={m.id} className={own.method}>
-              <dt className={own.methodName}>{`${m.name} (${unitWords(m.unit)})`}</dt>
+              <dt className={own.methodName}>{`${m.name} (${rowUnitWords(m, view.groups.find((g) => g.metric.id === m.id)?.rows)})`}</dt>
               <dd className={own.methodText}>{[m.methodology, ownLimitations(m)].filter(Boolean).join(' ')}</dd>
             </div>
           ))}

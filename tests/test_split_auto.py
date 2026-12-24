@@ -75,6 +75,7 @@ def tk(store, monkeypatch):
         return [b for b in t[tf] if lo <= b["t"] < hi and b["t"] not in v.get("hole", ())]
     monkeypatch.setattr(sa, "_daily", daily)
     monkeypatch.setattr(sa, "_minutes", minutes)
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {})      # (its own tests below give it one)
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R)])
     return t, v
 
@@ -361,6 +362,33 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert not res["refused"] and res["rows"]["60"] and res["rows"]["D"]
     want = {b["t"]: b["c"] for b in t["60"]}
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
+
+
+def halted(t, days):
+    """No trade in the last `days` days before the split: neither the vendor nor the store has a bar there."""
+    lo = EX - timedelta(days=days)
+    for tf in ALL:
+        a, b = (key(lo), key(EX)) if tf in "DWM" else (start_of(lo), start_of(EX))
+        t[tf] = [x for x in t[tf] if not a <= x["t"] < b]
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>=? AND ts<?", (tf, a, b))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf IN ('W', 'M')")
+    bs._conn().commit()
+    iso = [{**x, "t": sa._iso(x["t"])} for x in t["D"]]           # the weeks and months of what did trade
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**x, "t": int(x["t"].replace("-", ""))} for x in f(iso, "SMU")]
+        bs.put_bars("SMU", tf, t[tf])
+
+
+@pytest.mark.parametrize("today", [EX, DAYS[-1]])                # its first days (`require_applied`), and after them
+def test_a_company_halted_for_two_weeks_before_its_split_is_repaired(tk, today):
+    """AZTR, DDC and ITP, 2026-12-23: 13 and 14 days without a trade, and the check looked back 12."""
+    t, _v = tk
+    halted(t, 20)
+    spoil(t, "D")
+    spoil(t, "5")
+    res = check(today=today)
+    assert res["refused"] == {}, res
+    assert right(t, "D") == [] and right(t, "5") == []
 
 
 def closes(v, monkeypatch, over):
@@ -807,6 +835,87 @@ def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch,
     assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
 
 
+SECOND = sa._second_source                                         # (the fixture stubs it)
+
+
+def crashed(t, monkeypatch, at=20, held_from=30, by=4.0):
+    """The price fell to a quarter on DAYS[at]; the vendor holds DAYS[held_from] on; every timeframe is on the old scale."""
+    for tf in ALL:
+        cut = key(DAYS[at]) if tf in "DWM" else start_of(DAYS[at])
+        t[tf] = [{**b, **{k: b[k] * by for k in "ohlc"}} if b["t"] < cut else b for b in t[tf]]
+    iso = [{**b, "t": sa._iso(b["t"])} for b in t["D"]]
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**b, "t": int(b["t"].replace("-", ""))} for b in f(iso, "SMU")]
+    for tf in ("D", "W", "M"):
+        spoil(t, tf)
+    for tf in ("1", "5", "15", "30", "60"):
+        bs.put_bars("SMU", tf, t[tf])
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+
+
+def test_a_violent_day_older_than_the_vendor_is_not_taken_for_the_split(tk, monkeypatch):
+    """OPNW, ZNB, CYPH, GMHS, OLB, 2026-12-21..23: `older` stops at the crash and leaves every day before it on the old
+    scale. The second source holds those days: they are judged by it."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    asked = []
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: asked.append((sym, before)) or {
+        b["t"]: b["c"] for b in t["D"] if b["t"] < before})
+    res = check()
+    assert res["refused"] == {} and [right(t, tf) for tf in ("D", "W")] == [[], []]
+    assert asked == [("SMU", key(DAYS[29]) + 1)]
+    assert "45 proven 0 inferred" in res["facts"]["D"]
+    assert check()["rows"] == {}
+
+
+def test_and_without_one_it_is_what_it_was(tk, monkeypatch):
+    """The control of the one above: the same store with no second source is left half right."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    check()
+    wrong = right(t, "D")
+    assert wrong and max(wrong) < key(DAYS[20])
+
+
+@pytest.mark.parametrize("theirs", [
+    lambda t: {b["t"]: 77.0 + i % 9 * 11 for i, b in enumerate(t["D"])},             # another company's prices
+    lambda t: {t["D"][0]["t"]: t["D"][0]["c"]},                                      # a single day of it
+])
+def test_a_second_source_that_proves_nothing_is_not_followed(tk, monkeypatch, theirs):
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {k: c for k, c in theirs(t).items() if k < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "15 proven 30 inferred" in res["facts"]["D"]
+
+
+def test_what_the_second_source_is(monkeypatch):
+    bar = lambda d, c: {"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1}      # noqa: E731
+    full = [bs.AddOnlyBar(bar("2026-09-01", 9.0)), bar("2026-09-02", 5.0), bar("2026-09-03", 6.0), bar("2026-09-04", 7.0)]
+    monkeypatch.setattr(sa, "_take", lambda: None)
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda sym, n, deep=False: full if deep else [])
+    assert SECOND("SMU", 20260904) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer")))
+    assert SECOND("SMU", 20260904) == {}
+
+
+def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):
+    """BTLN: the second source proves its whole days, and `older` takes the ones before from there."""
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {
+        b["t"]: b["c"] for b in t["D"] if key(DAYS[10]) <= b["t"] < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "35 proven 10 inferred" in res["facts"]["D"]
+
+
 # ---- what it would change must be proven -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sure, guessed, stray, refused", [
@@ -1024,6 +1133,76 @@ def test_every_stretch_must_be_proven_not_only_the_series(tk, monkeypatch):
     t["5"] = [x for i, x in enumerate(t["5"]) if i == 0 or x["t"] >= start_of(first)]
     res = check()
     assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def coarse_first(t, monkeypatch, by=0.08, first=True):
+    """The 5m on the old scale; one stretch of it (its oldest, or its newest before the split) `by` beside the vendor."""
+    monkeypatch.setitem(sa._SPAN, "5", 20)
+    cut = date.fromordinal((DAYS[0].toordinal() // 20 + 1) * 20)
+    if not first:
+        cut = date.fromordinal(EX.toordinal() // 20 * 20)
+    rng, rows, mine = random.Random(3), [], []
+    for b in t["5"]:
+        if b["t"] < start_of(EX):
+            if (b["t"] < start_of(cut)) == first:
+                f = 1 + rng.uniform(-by, by)
+                b = {**b, **{k: b[k] * f for k in "ohlc"}}
+                mine.append(b["t"])
+            b = old_scale(b)
+        rows.append(b)
+    bs.put_bars("SMU", "5", rows)
+    return mine
+
+
+def test_a_coarse_oldest_stretch_does_not_keep_the_series_on_the_old_scale(tk, monkeypatch):
+    """INVZ's 1m and MDXH's 5m, 2026-12-23: whole cents from another source, a few percent beside the vendor."""
+    t, _v = tk
+    mine = coarse_first(t, monkeypatch)
+    assert len(mine) > 100
+    res = check()
+    assert "5" not in res["refused"] and res["rows"]["5"] == sum(1 for b in t["5"] if b["t"] < start_of(EX))
+    want = {b["t"]: b["c"] for b in t["5"]}
+    assert all(abs(r[4] / want[r[0]] - 1) < 0.09 for r in _rows("SMU", "5"))
+    assert check()["rows"] == {}, "and the next night finds it right"
+
+
+def test_a_coarse_stretch_with_no_proven_one_after_it_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, first=False)
+    before = _rows("SMU", "5")
+    res = check()
+    assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_two_coarse_stretches_in_a_row_are_refused(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setitem(sa._SPAN, "5", 12)
+    rng = random.Random(3)
+    cut = start_of(date.fromordinal((DAYS[0].toordinal() // 12 + 2) * 12))
+    bs.put_bars("SMU", "5", [old_scale({**b, **{k: b[k] * (1 + x) for k in "ohlc"}}) if b["t"] < start_of(EX) else b
+                             for b in t["5"] for x in [rng.uniform(-.08, .08) if b["t"] < cut else 0]])
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_a_stretch_further_than_coarse_from_the_vendor_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, by=0.5)
+    before = _rows("SMU", "5")
+    assert "5" in check()["refused"] and _rows("SMU", "5") == before
+
+
+@pytest.mark.parametrize("ratio, far", [(1 / 6, True), (0.05, True), (2.0, True), (1.5, True), (0.8, False), (1.1, False)])
+def test_coarse_only_where_no_factor_can_be_taken_for_another(ratio, far):
+    assert sa._far_apart([("2026-10-01", 1, 5.0)], [("2026-11-04", ratio)]) is far
+
+
+def test_coarse_is_refused_for_a_small_split(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setattr(sa, "_far_apart", lambda rows, events: False)
+    coarse_first(t, monkeypatch)
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
 
 
 def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):

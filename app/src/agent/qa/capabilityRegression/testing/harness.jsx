@@ -38,6 +38,7 @@ import { ECON_SYMBOLS } from '../../../../pages/terminal/panels/economyModel'
 import { LIQ_SYMBOLS } from '../../../../pages/terminal/panels/liquidityModel'
 import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
+import { screenerStandIn } from './screenerStandIn'
 import { recordServerReplay, replayLog } from './serverReplay'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
@@ -56,6 +57,8 @@ export const BOARDS = {
   // gap audit N-A1: the UCT TERMINAL page (surface 'terminal'): the panel mounts as the Terminal's, with the Terminal's page
   // host (testing/terminalStandIn.js: the real host over a four-panel board). The chart beside it is the fixture's, unused.
   TERMINAL: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: true }],
+  // the SCREENER page of boards (surface 'screener'): the real planner and page host over testing/screenerStandIn.js. Unused chart, as above.
+  SCREENER: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'screener', screener: true }],
   EMPTY: () => [[], {}],
   ONE: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }],
   // ONE with SPY and QQQ compared (Tools → Compare Symbols), as "compare it with SPY and QQQ" leaves it: each on its own % scale
@@ -1219,6 +1222,11 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     mounted.h.surface = 'terminal'
     mounted.h.terminalBoard = t.host.terminalBoard
   }
+  if (extra.screener) {
+    st.screener = screenerStandIn()
+    mounted.h.surface = 'screener'
+    mounted.h.screenerBoard = st.screener.host.screenerBoard
+  }
   if (seed.boards) {
     // C1-167..170: the member's Drawing Boards in the REAL drawings store (seed.boards: { names, active, drawings }: names by
     // position, '' = unnamed ("Board N"); `drawings`: { boardIndex: count } horizontal lines on NVDA), written only through
@@ -1466,6 +1474,7 @@ export function panelHost(boardName) {
   const board = makeBoard(...spec)
   const base = board.host.charts
   const d = (x) => (x ? { ...x, label: `Chart (${x.symbol})` } : x)
-  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn().host.terminalBoard } : {}
+  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn().host.terminalBoard }
+    : spec[2]?.screener ? { surface: 'screener', screenerBoard: screenerStandIn().host.screenerBoard } : {}
   return { ...board.host, ...term, charts: { ...base, list: () => base.list().map(d), read: (r) => d(base.read(r)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => null } }
 }

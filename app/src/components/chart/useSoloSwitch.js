@@ -12,6 +12,7 @@
 //   * `search`   the typed ticker's warms for SymbolSearch, as ChartPane passes its own: the device read of the top
 //                completion on each key (no network), and the store's typed warms (data/barStore/prefetch: one text live,
 //                two names at most, each aborted by the next text), so Enter finds the copy in
+//   * `primeSym` the device's read of a name about to be picked; a coin's is asked of the server too (no pack holds coins)
 //   * `primeTf`  the device's background read (no network) of the symbol shown on a timeframe about to be pressed
 // No group: nothing here takes part in a linked group's decision or round (hooks/handoffGroups).
 import { useMemo, useRef, useState } from 'react'
@@ -21,13 +22,18 @@ import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
 import { deviceStoreEnabled } from '../../data/deviceStore/switch'
 import { deviceWarm, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
+import { isPairShaped } from '../../lib/cryptoPairs'
 
 const NO_SEARCH = Object.freeze({ onTypedIntent: null, onTypedCandidates: null, onTypedLocal: null })
 const _up = (s) => String(s || '').toUpperCase()
+/** How long the pointer rests on a coin before its chart is asked for: a pointer swept down the board asks for none. */
+export const COIN_REST_MS = 60
 /** A warm never costs the caller anything: a throw or a rejection is dropped. */
 const _quiet = (fn) => { try { Promise.resolve(fn()).catch(() => {}) } catch { /* a warm only */ } }
 
 const _extOf = (ref) => (typeof ref?.current === 'boolean' ? ref.current : undefined)
+/** The session `s` is drawn on: a coin has none, so every hour (StockChart does the same by the symbol); else the chart's. */
+const _extFor = (s, ref) => (isPairShaped(_up(s)) ? true : _extOf(ref))
 
 /**
  * @param {string|null} requested   the symbol the host was asked for (its own state: the one authority)
@@ -39,30 +45,34 @@ const _extOf = (ref) => (typeof ref?.current === 'boolean' ? ref.current : undef
  */
 export default function useSoloSwitch(requested, tf, extRef) {
   const [member] = useState(() => ({}))
-  const handed = useSymbolHandoff(requested, tf, { showExtended: extRef, member })
+  const askedRef = useRef(requested)
+  askedRef.current = requested
+  const [sess] = useState(() => ({ get current() { return _extFor(askedRef.current, extRef) } }))   // read when the switch starts
+  const handed = useSymbolHandoff(requested, tf, { showExtended: sess, member })
   // A chart with nothing on it has nothing to keep: the first symbol is drawn at once, a cleared one is cleared at once.
   const sym = requested ? (handed || requested) : null
 
   const live = useRef(null)
   live.current = { sym, tf }
   const topRef = useRef(null)
+  // A security about to be picked, asked for whole (its newest rows and the history its view waits for): one at a time on the
+  // page, the next one aborts it (prefetch.warmTypedSymbol)
+  const onTypedIntent = useMemo(() => (text) => {
+    const s = _up(text)
+    const { tf: t } = live.current
+    if (!s) return
+    let cover = 0
+    try { cover = viewNeed(member, t) } catch { cover = 0 }
+    _quiet(() => warmTypedSymbol(s, t, { cover, showExtended: _extFor(s, extRef) }))
+    if (t === 'D' || t === 'W' || t === 'M') _quiet(() => prepareTypedDaily(s, t, { cover }))
+  }, [member, extRef])
   const search = useMemo(() => {
     if (!BARSTORE) return NO_SEARCH
-    const ext = () => _extOf(extRef)
-    const onTypedIntent = (text) => {
-      const s = _up(text)
-      const { tf: t } = live.current
-      if (!s) return
-      let cover = 0
-      try { cover = viewNeed(member, t) } catch { cover = 0 }
-      _quiet(() => warmTypedSymbol(s, t, { cover, showExtended: ext() }))
-      if (t === 'D' || t === 'W' || t === 'M') _quiet(() => prepareTypedDaily(s, t, { cover }))
-    }
     const onTypedCandidates = (list) => {
       const syms = Array.isArray(list) ? list.filter(Boolean) : []
       const top = syms.length ? _up(syms[0]) : null
       if (!syms.length) { topRef.current = null; return }
-      _quiet(() => warmTypedCandidates(syms, live.current.tf, { showExtended: ext() }))
+      _quiet(() => warmTypedCandidates(syms, live.current.tf, { showExtended: _extFor(top, extRef) }))
       const id = `${top}|${live.current.tf}`
       if (id !== topRef.current) { topRef.current = id; onTypedIntent(top) }
     }
@@ -70,15 +80,15 @@ export default function useSoloSwitch(requested, tf, extRef) {
     const onTypedLocal = !deviceStoreEnabled() ? null : (list) => {
       const { sym: cur, tf: t } = live.current
       const top = (Array.isArray(list) ? list : []).map(_up).find((s) => s && s !== _up(cur))
-      if (top) _quiet(() => deviceWarm(top, t, { showExtended: ext() }))
+      if (top) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
-  }, [member, extRef])
+  }, [onTypedIntent, extRef])
 
   // A pointer crossing the timeframe bar names each button in turn: one read at a time, the newest wins, the ones passed
   // are dropped (latestOnly), on the device client's background lane, so a real pick's urgent read is never behind them.
   const primeTf = useMemo(() => {
-    const read = latestOnly(({ cur, code }) => deviceWarm(cur, code, { showExtended: _extOf(extRef), background: true }))
+    const read = latestOnly(({ cur, code }) => deviceWarm(cur, code, { showExtended: _extFor(cur, extRef), background: true }))
     return (code) => {
       const { sym: cur, tf: t } = live.current
       if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
@@ -91,13 +101,19 @@ export default function useSoloSwitch(requested, tf, extRef) {
   // ones passed dropped (latestOnly), on the background lane. The pick itself reads urgently (the handoff's prepare), so
   // it is never behind rows the member only passed.
   const primeSym = useMemo(() => {
-    const read = latestOnly((s) => deviceWarm(s, live.current.tf, { showExtended: _extOf(extRef), background: true }))
+    const read = latestOnly((s) => deviceWarm(s, live.current.tf, { showExtended: _extFor(s, extRef), background: true }))
+    let rest = 0
     return (s) => {
       const { sym: cur } = live.current
-      if (!BARSTORE || !s || _up(s) === _up(cur) || !deviceStoreEnabled()) return
-      read(_up(s))
+      clearTimeout(rest)
+      if (!BARSTORE || !s || _up(s) === _up(cur)) return
+      // ⭐ (2026-12-23) A COIN IS ASKED FOR, NOT ONLY READ. The daily pack that puts every stock on the device holds no coins,
+      // so the device read found nothing and the click waited out the whole trip. The row the pointer rests on is asked for as a
+      // typed security is: the newest rows alone left the click waiting for the history (118 ms on the real page, 45 held whole).
+      if (isPairShaped(_up(s))) rest = setTimeout(() => onTypedIntent(s), COIN_REST_MS)
+      if (deviceStoreEnabled()) read(_up(s))
     }
-  }, [extRef])
+  }, [onTypedIntent, extRef])
 
   return { sym, member, search, primeTf, primeSym }
 }

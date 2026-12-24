@@ -14,7 +14,8 @@ it('side effect', async () => {
   const ALL = ['themes', 'breadth', 'indexes', 'calendar', 'optionsflow', 'nhnl', 'volumescan', 'scatter', 'tradeExchangeNews', 'news', 'fundamentals', 'periodsort']
   const o = { enabled: true, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold }
   let n = 0, hit = 0, added = 0, ctx = 0; const by = {}
-  for (const intent of corpus.intents.filter(i => !isDark(i))) for (const ph of phrasingsOf(intent)) {
+  // what is said on the Screener's own boards never meets a /charts board (nor its manifest, read above)
+  for (const intent of corpus.intents.filter(i => !isDark(i) && i.board !== 'SCREENER')) for (const ph of phrasingsOf(intent)) {
     n++
     const a = routeManifest(full, ph.text, { ...o, names: { widgetTypes: [] } })
     const b = routeManifest(full, ph.text, { ...o, names: { widgetTypes: ALL } })

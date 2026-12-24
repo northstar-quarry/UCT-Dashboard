@@ -2866,6 +2866,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if hoisted != source and program_check(hoisted)[0] is None:
                     trace["js"]["benchmark_setting"] = True
                     source = answer["source"] = hoisted
+            # ⭐⭐ (2026-12-23, writer shortfalls 9c) a colour setting's opacity cut off and rewritten in code is moved into a
+            # colour setting, with no call, kept only when the run's look is the same (`door_alpha_mend`)
+            if problem is None and not answered and not declined:
+                from api.services import door_alpha_mend   # noqa: PLC0415 -- read where it is used
+                alpha = door_alpha_mend.mended(source, (prior or {}).get("source") if prior else None)
+                if alpha != source:
+                    trace["js"]["alpha_mended"] = True
+                    source = answer["source"] = alpha
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:
