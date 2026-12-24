@@ -904,6 +904,18 @@ def test_what_the_second_source_is(monkeypatch):
     assert SECOND("SMU", 20260904) == {}
 
 
+def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):
+    """BTLN: the second source proves its whole days, and `older` takes the ones before from there."""
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {
+        b["t"]: b["c"] for b in t["D"] if key(DAYS[10]) <= b["t"] < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "35 proven 10 inferred" in res["facts"]["D"]
+
+
 # ---- what it would change must be proven -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sure, guessed, stray, refused", [
