@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-1",
+   "mutant": "an unknown newest bar counts as finished",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "opts.newestBarIsForming !== false || (opts.tf",
+   "to": "opts.newestBarIsForming === true || (opts.tf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "a bar that may still be forming: unknown"
+  },
+  {
+   "id": "calendar-newes/CAL-8",
+   "mutant": "another symbol is never known",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "const series = f.under === 'sym' ? supplied[f.sym] : null",
+   "to": "const series = null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "another symbol with the same newest day"
+  },
+  {
+   "id": "engine152-dec2/IN-2",
+   "mutant": "the lines outside the request read the argument too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (!inside || !t || t.kind !== 'ident') return t\n        const label",
+   "to": "        if (!t || t.kind !== 'ident') return t\n        const label",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "a sum with a memory is worked out once a bar"
+  },
+  {
+   "id": "engine152-dec2/LI-2",
+   "mutant": "a list pushed to is still fixed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!stmts.every(reads)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "CONTROL: a list pushed to"
+  },
+  {
+   "id": "engine152-dec2/CO-3",
+   "mutant": "a count that could be negative is proved",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "Number.isInteger(node.value) && node.value >= 0 ? node.value : null\n  const a",
+   "to": "Number.isInteger(node.value) ? node.value : null\n  const a",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/historyReadInRequest.test.js",
+   "expectRed": "a count that could be negative"
+  },
+  {
+   "id": "engine152-dec2/PY-3",
+   "mutant": "a count that could be negative is proved (Python)",
+   "file": "api/services/ast_interpret.py",
+   "from": "        return v if v is not None and v >= 0 else None\n",
+   "to": "        return v\n",
+   "rail": "python -m pytest -q tests/test_pine_history_read_in_request.py",
+   "expectRed": "test_a_changing_count_inside_a_request"
+  },
+  {
+   "id": "engine152-dec2/RQ-3",
+   "mutant": "the line a request stands on makes it another",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "{ ...target, line: null }",
+   "to": "target",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "another symbol, a week, the transformed candles"
+  },
+  {
+   "id": "engine152-dec2/OV-1",
+   "mutant": "a call is never the plain function's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (which === 'plain') return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "the function, by its three arguments"
+  },
+  {
+   "id": "engine152-dec2/VL-4",
+   "mutant": "`ta.linreg` read by runs",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "return w ? fittedLine((q) => w[q], len, m[1]) : NaN",
+   "to": "return w ? fittedLine(run, len, m[1]) : NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-455"
+  },
+  {
+   "id": "engine152-dec2/GP-1",
+   "mutant": "a percentile blanks every window with a missing value",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (i >= n - 1) out[i] = read(list, n)\n",
+   "to": "    if (i >= n - 1 && !list.some(Number.isNaN)) out[i] = read(list, n)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "456 B1"
+  },
+  {
+   "id": "engine152-dec2/GP-8",
+   "mutant": "a longer window is not filled from the bars",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "    const v = j < st[off + 1] ? st[off + 3 + 2 * ((st[off] - 1 - j + 2 * n) % n)] : NaN\n",
+   "to": "    const v = NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-456"
+  },
+  {
+   "id": "engine152-dec2/FO-1",
+   "mutant": "a growing window writes its running value out twice a slot",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          const slot = [P('('), ...has(j), P('=='), N(1), P('?'), ...v(j), P(':'), ...none, P(')')]\n          body = step(body, slot)\n",
+   "to": "          body = [P('('), ...has(j), P('=='), N(1), P('?'), ...step(body, v(j)), P(':'), ...body, P(')')]\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/objectWindowReductions.test.js",
+   "expectRed": "a window of 12"
+  },
+  {
+   "id": "engine152-look/LK-4",
+   "mutant": "an area with breaks bridges its gap",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      if (o.breaks && live[k].i !== live[k - 1].i + 1) { k += 1; continue }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "left open"
+  },
+  {
+   "id": "engine152-look/LK-11",
+   "mutant": "a candle's `show_last` is not carried",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "        ...(Number.isInteger(showLast) ? { showLast } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/w4T13CandlePane.test.js",
+   "expectRed": "limits the bars drawn"
+  },
+  {
+   "id": "engine152-look/WL-3",
+   "mutant": "a sign at a block's own indent carries on the line above",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(tok.value === '+' || tok.value === '-') && indent % 4 !== 0",
+   "to": "(tok.value === '+' || tok.value === '-')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with a sign"
+  },
+  {
+   "id": "engine152-look/AB-1",
+   "mutant": "a colour is moved twice past the newest bar",
+   "file": "app/src/components/chart/engine/aheadOfNewest.js",
+   "from": "  const least = Math.min(own, other)\n",
+   "to": "  const least = Math.max(own, other)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/aheadOfNewest.test.js",
+   "expectRed": "is as much longer as"
+  },
+  {
+   "id": "engine152-look/PW-2",
+   "mutant": "a number setting that says where it is shown is taken for a word",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return !(inInput && PLOT_WORD_NAMES.has(n.name))",
+   "to": "return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "still a number"
+  },
+  {
+   "id": "engine152-look/LK-18",
+   "mutant": "a pasted Deepvue indicator is drawn as Pine's too",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.compute.kind === 'ast' && !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "to": "def.compute.kind === 'ast' || !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "look"
+  },
+  {
+   "id": "engine152-look/LK-25",
+   "mutant": "a cell asked for no words is no wider than nothing",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "Math.max(BLANK_PX, Math.ceil((2 * px) / 3))",
+   "to": "0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "has its room"
+  },
+  {
+   "id": "engine152-look/ST-1",
+   "mutant": "a script's lines stay over the candles",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (ctx.candlesOnTop === true && typeof ctx.priceSeries === 'function') attempt(",
+   "to": "if (false) attempt(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "engine152-look/ST-8",
+   "mutant": "a front script's bands stay behind",
+   "file": "app/src/components/chart/engine/fillPrimitive.js",
+   "from": "opts.front === true ? 'normal' : 'bottom'",
+   "to": "'bottom'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "its bands too"
+  },
+  {
+   "id": "ha-own-daily.j/G3",
+   "mutant": "the reader takes another symbol's Heikin-Ashi bars as this chart's",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    return symbol !== null && this.ownSymbolNameOf(symbol) !== null\n",
+   "to": "    return symbol !== null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-447"
+  },
+  {
+   "id": "per-run-133.js/PR2",
+   "mutant": "centre of gravity weighted by runs from 0",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "(v, q) => (q + 1) * v) / runsTotal",
+   "to": "(v, q) => q * v) / runsTotal",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  }
+ ]
+}
