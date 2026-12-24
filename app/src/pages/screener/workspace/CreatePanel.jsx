@@ -65,6 +65,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const ask = async words => {
     const said = words.trim()
     if (!said || door.busy) return
+    setText(words) // an example, or words handed over: in the box until they are read, so a failure loses none
     // "Only above the 50-day" is about the plan on show; with none, about the open list.
     const onShow = plan?.kind === 'screen' && spec, now = !onShow && list ? list.acts.specNow() : null
     const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null

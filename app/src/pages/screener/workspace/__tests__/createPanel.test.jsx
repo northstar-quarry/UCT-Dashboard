@@ -434,3 +434,16 @@ describe('when it does not work', () => {
     expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()
   })
 })
+
+test('an example that could not be read stays in the box, and is gone from it once it was', async () => {
+  answer = { status: 503, detail: 'Busy. Try again.' }
+  await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+  const p = within(await panel()), words = 'Median RS rank of my list by sector'
+  fireEvent.click(p.getByRole('button', { name: words }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Busy. Try again.')
+  expect(p.getByRole('textbox', { name: 'What do you want to see?' })).toHaveValue(words)
+  answer = PLAN
+  fireEvent.click(p.getByRole('button', { name: 'Show the plan' }))
+  await screen.findByRole('region', { name: 'The plan' })
+  expect(p.getByRole('textbox', { name: 'What do you want to see?' })).toHaveValue('')
+})
