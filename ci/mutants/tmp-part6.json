@@ -1,0 +1,195 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "cloud-shapes/ST-5",
+   "mutant": "a loop that ends an arm hands nothing on",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "endsInLoop(lines, atObjectDoor || statementOnlyFn(String(nameTok.value)) ? null : servedLoopLine)",
+   "to": "endsInLoop(lines, null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a loop that ends an arm of the last'",
+   "expectRed": "a loop that ends an arm of the last"
+  },
+  {
+   "id": "cloud-shapes/TM-4",
+   "mutant": "a missing timeframe is the chart's own",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const code = untyped || isChange || constantArgOf(arg, scope).frameName === undefined ? textCall('timeframe/chosen', [lowerExpr(arg, scope), str(node.quiet || node.forChange ? 'timeframe.change' : node.name)]) : lowerExpr(arg, scope)",
+   "to": "const code = lowerExpr(arg, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js",
+   "expectRed": "one no line chose is the chart"
+  },
+  {
+   "id": "engine148-de/E148-6",
+   "mutant": "a line on both sides of a test is not made",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (none !== 'na' && none !== `${made}(na)` && madeBy(no) !== made) return lines",
+   "to": "if (none !== 'na' && none !== `${made}(na)`) return lines",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "303-rddt-1d"
+  },
+  {
+   "id": "engine148-de/E148-15",
+   "mutant": "the next session is the next weekday, holidays or not",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "while (closeOf(x) === null) x += by; return x",
+   "to": "while ([0, 6].includes(new Date(x * 86400000).getUTCDay())) x += by; return x",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "steps over a weekend and a holiday"
+  },
+  {
+   "id": "engine148-de/E148-23",
+   "mutant": "a symbol whose exchange is not known takes a guessed one",
+   "file": "app/src/components/chart/engine/ast/bind.js",
+   "from": "consts[`sym:${who}`] || (/^[A-Z0-9]+$/",
+   "to": "consts[`sym:${who}`] || (/^[A-Z0-9-]+$/",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "351: what is not known of the other symbol"
+  },
+  {
+   "id": "engine148-de/E148-33",
+   "mutant": "every chart is asked for its hours",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "\n          && this.chartConsts().isdaily === 1) return cNum(0)",
+   "to": ") return cNum(0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "before the open and after the close"
+  },
+  {
+   "id": "engine149-de/LIST-1",
+   "mutant": "a sized v5 list starts with false",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)",
+   "to": "filled(n, 0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-265"
+  },
+  {
+   "id": "engine149-de/ZONE-2",
+   "mutant": "an unknown zone is read as New York",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "const z = typeof v === 'string' ? canonicalZone(v) : null",
+   "to": "const z = typeof v === 'string' ? canonicalZone(v) || 'exchange' : 'exchange'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "a zone it does not know"
+  },
+  {
+   "id": "engine149-de/GC-4",
+   "mutant": "a short chart that does not begin at the listing shows them all",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "if (caps && caps.offListing) for",
+   "to": "if (caps && caps.offListing && false) for",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/draw1CountAtCap.test.js",
+   "expectRed": "shorter than that"
+  },
+  {
+   "id": "engine149-de/WIN-2",
+   "mutant": "the newest of two equal extremes, read per bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), over(), val(lenNode))",
+   "to": "}), over(), val(lenNode))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "two equal extremes"
+  },
+  {
+   "id": "engine149-de/TC-2",
+   "mutant": "timeframe.change on some bars reads the every-bar column",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (n.name === 'timeframe.change') return true      //",
+   "to": "if (n.name === 'timeframe.changed') return true      //",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-283"
+  },
+  {
+   "id": "engine149-de/END-2",
+   "mutant": "deletes on the last bar itself count",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "d.all - (d.bar === bar ? d.on : 0)",
+   "to": "d.all",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-392"
+  },
+  {
+   "id": "engine149-de/TICK-1",
+   "mutant": "no chart is asked whether it counts ticks",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  'timeframe.isticks': timeframeIsTicks,\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-396"
+  },
+  {
+   "id": "per-run-135/AR6",
+   "mutant": "ta.valuewhen in a loop keeps one value a bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "carried2Call(pushCarried2({ fn: 'valuewhen', n: k, name: site }), val(given[0]), val(given[1]))\n      }\n      case 'ta.crossover'",
+   "to": "two('valuewhen', k, val(given[0]), val(given[1]))\n      }\n      case 'ta.crossover'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+   "expectRed": "l_when"
+  },
+  {
+   "id": "per-run-135/OH6",
+   "mutant": "the past of an expression in a block is every bar's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (open) return boundedSlotOffset(hoisted.slot, node.n, at, scope, open)\n",
+   "to": "    if (open) return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+   "expectRed": "openHistoryOffset"
+  },
+  {
+   "id": "evening-stat/EV-6",
+   "mutant": "the runtime lane's run key forgets the fact",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "|${tf}|${forming}${newestBarUnconfirmedFrom(ctx) ? 'u' : ''}|${symbolKey(symbolOf(ctx))}",
+   "to": "|${tf}|${forming}|${symbolKey(symbolOf(ctx))}",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "the runtime lane's run (runKey)"
+  },
+  {
+   "id": "lists-and-ha/SL-4",
+   "mutant": "a list shorter than the window is read past its end",
+   "file": "app/src/components/chart/engine/runtime/slices.js",
+   "from": "  const n = Math.max(0, Math.min(v.len, p.length - v.from))",
+   "to": "  const n = v.len",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "a list grown shorter than the window cuts it, and grown again fills it"
+  },
+  {
+   "id": "lists-and-ha/UC-7",
+   "mutant": "a map's `put` is not a change",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": " || member === 'put')",
+   "to": ")",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "a map and a matrix too; a list the function was handed never"
+  },
+  {
+   "id": "lists-and-ha/UC-12",
+   "mutant": "a copy is a list of its own",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "(member === 'slice' || member === 'copy') && !defs.has(member)) return [rootOf(v)]",
+   "to": "(member === 'slice' || member === 'copy') && !defs.has(member)) return member === 'copy' ? [] : [rootOf(v)]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
+  },
+  {
+   "id": "lists-and-ha/SP-7",
+   "mutant": "a list picked by a choice between two new ones is no list",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.type === 'ternary') return !atObjectDoor && (holdsArray(",
+   "to": "    if (node.type === 'ternary') return false && (holdsArray(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
+  },
+  {
+   "id": "lists-and-ha/UC-20",
+   "mutant": "a drawing read around the loop counts",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "line.blocks.slice(line.blocks.indexOf(line.loops[line.loops.length - 1]))",
+   "to": "line.blocks",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
+  }
+ ]
+}
