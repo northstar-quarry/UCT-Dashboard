@@ -129,7 +129,7 @@ def test_round_robin_a_symbol_read_last_night_goes_behind_one_never_read(sq, pla
 def test_round_robin_a_flag_newer_than_the_last_read_is_new_information():
     by = {"OLD": [{"t": 1000, "dv": 9_000}], "NEW": [{"t": 5000, "dv": 100}], "NEVER": [{"t": 10, "dv": 1}]}
     last = {"OLD": 2000.0, "NEW": 2000.0}
-    assert pr._arb_order(by, set(), last, {}) == ["NEW", "NEVER", "OLD"]
+    assert pr._arb_order(by, set(), last, {}) == ["NEVER", "NEW", "OLD"], "re-flagged: after the never-read"
     last["NEW"] = 6000.0
     assert pr._arb_order(by, set(), last, {}) == ["NEVER", "OLD", "NEW"], "the older read first among the read"
 
@@ -298,3 +298,55 @@ def test_round_robin_the_record_is_written_as_the_arbitration_goes(sq, plan, mon
         seen.append(sorted((pr._read_json(pr._ARBITRATED_FILE).get("syms") or {})))
     pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(w)), checkpoint=checkpoint)
     assert seen == [["ONE"], ["ONE", "TWO"]]
+
+
+# -- review of #6415 (H1, M1, L4) ---------------------------------------------------------------------------------------
+
+def test_review_a_chronic_symbol_re_flagged_every_night_never_jumps_a_never_read_one():
+    """(M1) AMOD's shape: read last night, re-flagged on the newest session with the largest |dv| of the night. A symbol
+    never read, with a tiny |dv| and no hot rank, still goes first; the chronic one goes before a read one with nothing
+    newer."""
+    by = {"AMOD": [{"t": 9000, "dv": 39_000_000}, {"t": 100, "dv": 1_000_000}], "TAIL": [{"t": 50, "dv": 101}],
+          "QUIET": [{"t": 10, "dv": 5_000}]}
+    last = {"AMOD": 8000.0, "QUIET": 1000.0}
+    assert pr._arb_order(by, set(), last, {"AMOD": 0}) == ["TAIL", "AMOD", "QUIET"]
+    for night in range(3):                              # every night AMOD is re-read and re-flagged again
+        last["AMOD"] = 8000.0 + night
+        by["AMOD"][0]["t"] = 9000 + night
+        assert pr._arb_order(by, set(), last, {"AMOD": 0})[0] == "TAIL"
+
+
+def test_review_a_symbol_whose_read_failed_is_not_recorded(sq, plan):
+    """(H1) a vendor brownout: the chunk raised, nothing was decided: the symbol stays in front."""
+    w = _world(sq, {"DIA": [FRI, MON], "OK": [MON]})
+    flags = [_flag("DIA", d, 10, 0, 9_000, w["DIA"][d]) for d in (FRI, MON)] + [_flag("OK", MON, 10, 0, 500,
+                                                                                      w["OK"][MON])]
+    good = _days_of(_vendor(w))
+
+    def days(sym, ymds):
+        if sym == "DIA":
+            raise RuntimeError("vendor 503")
+        return good(sym, ymds)
+    _rows, _done, st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    rec = pr._read_json(pr._ARBITRATED_FILE)["syms"]
+    assert st["failed"] == 2 and "DIA" not in rec and "OK" in rec
+
+
+def test_review_a_symbol_with_a_short_vendor_session_is_not_recorded(sq, plan):
+    """(H1) the vendor answered fewer 5m than bars-api stores (late or truncated): `vendor_partial`, not decided."""
+    w = _world(sq, {"DIA": [MON]})
+    flags = [_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])]
+    short = {"DIA": {MON: w["DIA"][MON][:100]}}
+    _rows, _done, st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(short)))
+    assert st["vendor_partial"] == 1
+    assert "DIA" not in (pr._read_json(pr._ARBITRATED_FILE).get("syms") or {})
+
+
+def test_review_a_record_that_is_not_a_mapping_reads_as_never_read(sq, plan):
+    """(L4) a `syms` list (or any non-dict) is no record: every symbol never read, nothing raises."""
+    pr._write_json(pr._ARBITRATED_FILE, {"syms": ["DIA", "SPY"]})
+    assert pr._arbitrated(1e12) == {}
+    w = _world(sq, {"DIA": [MON]})
+    _rows, done, st = pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6,
+                                   vendor_days=_days_of(_vendor(w)))
+    assert len(done) == 1 and st["never_read"] == 1

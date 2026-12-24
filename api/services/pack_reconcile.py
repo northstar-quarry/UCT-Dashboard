@@ -1315,11 +1315,13 @@ def arbitrate_n() -> Tuple[int, int]:
 #: nights): their flags decide nothing that changes a store (the vendor lacks a bar bars-api holds, `vendor_lacks`
 #: 46,528; an absent bar on `dry`, 47,866; a short vendor day, 2,815) so they come back the same, and the other ~4,400
 #: tickers were never read. PACK_RECONCILE_ARB_PLAN=1 (`arb_plan`, default 0: as before):
-#:   * ROUND ROBIN (`_arb_order`): a symbol arbitrated on an earlier night goes behind every one not read since, unless
-#:     one of its flags is on a session newer than that read (new information); among equals the members' recorded hot
-#:     set first (`bars_boot_warm.hot_tickers`, the leader's `.bars-hotset.json`), then the largest |dv|. The record
-#:     (`_ARBITRATED_FILE`, {sym: read instant}) is written as the arbitration goes; a symbol one of whose flags did
-#:     not fit the object (`capped`) is not recorded, so it stays at the front.
+#:   * ROUND ROBIN (`_arb_order`): never-read symbols first; then the read ones re-flagged on a bar newer than their
+#:     read; then the rest; the oldest read first in each tier; among equals the members' recorded hot set
+#:     (`bars_boot_warm.hot_tickers`, the leader's `.bars-hotset.json`), then the largest |dv|. The record
+#:     (`_ARBITRATED_FILE`, {sym: read instant}) is written as the arbitration goes; a symbol not decided whole
+#:     (`UNDECIDED_COUNTS`: a capped flag, a failed read, a short vendor session) is not recorded: it stays in front.
+#:     The 30-day expiry (ARBITRATED_KEEP_S) holds while a cycle over the flagged symbols takes under 30 nights
+#:     (~4,746 symbols: at least ~160 symbols a night).
 #:   * ONE READ A CHUNK (`_vendor_days`): a symbol's flagged sessions are read from the vendor together, every
 #:     ARB_CHUNK_DAYS calendar days in one 5m read and one native 15m read (the same `_fetch_intraday_range` call as a
 #:     day's, over a wider window; an answer not read to its end (`facts["complete"]`) decides nothing), then split
@@ -1347,7 +1349,9 @@ def arb_plan() -> bool:
 def _arbitrated(now: float) -> Dict[str, float]:
     """(THE BACKLOG) {sym: the instant its arbitration last read the vendor}, records older than ARBITRATED_KEEP_S
     dropped."""
-    got = _read_json(_ARBITRATED_FILE).get("syms") or {}
+    got = _read_json(_ARBITRATED_FILE).get("syms")
+    if not isinstance(got, dict):                       # (review L4 of #6415) anything else: as never read
+        return {}
     out = {}
     for s, at in got.items():
         try:
@@ -1368,17 +1372,31 @@ def _hot_rank() -> Dict[str, int]:
 
 
 def _arb_order(by: Dict[str, List[dict]], refused: set, last: Dict[str, float], hot: Dict[str, int]) -> List[str]:
-    """(THE BACKLOG) the symbols in the round-robin order: refused-only last (as before); then a symbol never read, or
-    with a flag on a session that closed after its last read, before one read since; the oldest read first; then the
-    hot set's rank; then the largest |dv|."""
-    def since(s: str) -> float:
+    """(THE BACKLOG) the symbols in the round-robin order: refused-only last (as before); then three tiers: never read
+    (0), read before and RE-FLAGGED on a bar newer than that read (1), read before with nothing newer (2); within a
+    read tier the oldest read first; then the hot set's rank; then the largest |dv|.
+    ⛔ (review M1 of #6415) a re-flagged symbol is NEVER ranked with the never-read: the chronic ones (AMOD: `missing`
+    flags the vendor lacks, re-flagged on each new session: 12-21, 12-22, 12-23) would otherwise tie with them every
+    night and win on |dv|, the defect this order exists to end."""
+    def since(s: str) -> Tuple[int, float]:
         at = last.get(s)
         if at is None:
-            return 0.0
+            return 0, 0.0
         newest = max(int(f["t"]) for f in by[s])
-        return 0.0 if newest > at else at                   # a bar newer than that read: new information
+        return (1 if newest > at else 2), at                # a bar newer than that read: new information, after tier 0
     return sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]), since(s), hot.get(s, len(hot)),
                                      -max(abs(f["dv"]) for f in by[s]), s))
+
+
+#: (review H1 of #6415) the counts that say a symbol's flags were NOT all decided on this read: a flag past the object's
+#: cap, a failed read (a chunk that raised or was not read to its end), a vendor session too short to judge
+#: (`vendor_partial` = `vendor_short` + `vendor_15m_short`). A symbol any of them
+#: moved for is not recorded: it stays in front for the next night, as the switch-off order would keep it.
+UNDECIDED_COUNTS = ("capped", "failed", "vendor_partial")
+
+
+def _undecided(st: dict) -> int:
+    return sum(int(st.get(k) or 0) for k in UNDECIDED_COUNTS)
 
 
 def _chunks(ymds: List[int]) -> List[List[int]]:
@@ -1521,7 +1539,7 @@ def _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_d
         if st["symbols"] >= n_syms:
             break
         st["symbols"] += 1
-        capped0 = st["capped"]
+        undecided0 = _undecided(st)
         days: Dict[int, List[dict]] = {}
         for f in by[sym]:
             days.setdefault(int(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y%m%d")), []).append(f)
@@ -1671,8 +1689,8 @@ def _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_d
                     st["absent_failed"] += 1
                     log.warning("[pack-reconcile] inserting into bars-api's %s failed: %s", sym, type(e).__name__)
         finished.append(sym)
-        if last is not None and st["capped"] == capped0:
-            last[sym] = time.time()                     # (THE BACKLOG) read whole: behind the ones not read since
+        if last is not None and _undecided(st) == undecided0:
+            last[sym] = time.time()                     # (THE BACKLOG) decided whole: behind the ones not read since
             st["arb_recorded"] = st.get("arb_recorded", 0) + 1
             if st["arb_recorded"] % ARB_RECORD_EVERY == 0:  # a run a deploy kills keeps most of its record
                 _write_json(_ARBITRATED_FILE, {"syms": last})
