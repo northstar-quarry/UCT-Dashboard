@@ -8,6 +8,7 @@ import {
 } from '../../../lib/presentation/presentationPrimitives'
 import { memberText, memberSentence } from '../../../lib/presentation/memberCopy'
 import { usePanelFreshness } from '../../../components/terminal/terminalPanel'
+import { movedDays, orderPeriods, readLine } from './estimateHistoryModel'
 import ResearchLoading from '../ResearchLoading'
 import SwitchedOff, { isSwitchedOff } from '../SwitchedOff'
 
@@ -39,31 +40,40 @@ const chg = (c) => {
   return { text: signedPct(c.pct, 2), cls: c.pct > 0 ? styles.up : c.pct < 0 ? styles.down : '' }
 }
 
+const Move = ({ v }) => <td className={`${styles.num} ${v > 0 ? styles.up : v < 0 ? styles.down : ''}`}>{v == null ? '' : signedPct(v, 2)}</td>
+
 function Period({ p, ccy }) {
+  const rows = movedDays(p.points, (pt) => [epsIn(pt.eps_avg, ccy), revIn(pt.rev_avg, ccy)])
+  const read = readLine(p.points, rows)
   const e = chg(p.eps_change)
   const r = chg(p.rev_change)
   return (
     <div className={styles.card} data-testid={`period-${p.period_end}`}>
-      <h3 className={styles.title}>Fiscal period ending {p.period_end}</h3>
+      <h3 className={styles.title}>Fiscal period ending {p.period_end}{p.ended ? ' (already over)' : ''}</h3>
       {p.state === 'revisions'
         ? <div className={styles.muted} data-testid={`revision-${p.period_end}`}>
             Since {p.first_snapshot} ({p.n} snapshots): EPS <span className={e.cls}>{e.text}</span>, revenue <span className={r.cls}>{r.text}</span>.
           </div>
         : <div className={styles.gap} data-testid={`collecting-${p.period_end}`}>Collecting: {memberText(p.reason)}.</div>}
+      {read && <div className={styles.muted}>{read}</div>}
       <div className={styles.scroll}>
         <table className={styles.grid} aria-label={`Estimate history, fiscal period ending ${p.period_end}`}>
           <thead><tr>
-            <th scope="col">Snapshot</th><th scope="col" className={styles.num}>{headIn('EPS', ccy)} (low–high)</th>
+            <th scope="col">Day</th><th scope="col" className={styles.num}>{headIn('EPS', ccy)} (low–high)</th>
+            <th scope="col" className={styles.num}>Change</th>
             <th scope="col" className={styles.num}># EPS</th><th scope="col" className={styles.num}>{headIn('Revenue', ccy)}</th>
+            <th scope="col" className={styles.num}>Change</th>
             <th scope="col" className={styles.num}># Rev</th>
           </tr></thead>
           <tbody>
-            {p.points.map((pt) => (
+            {rows.map(({ pt, e: epsText, r: revText, eps: epsMove, rev: revMove }) => (
               <tr key={pt.snap_date}>
                 <td>{pt.snap_date}</td>
-                <td className={styles.num}>{epsIn(pt.eps_avg, ccy)} ({eps(pt.eps_low)}–{eps(pt.eps_high)})</td>
+                <td className={styles.num}>{epsText} ({eps(pt.eps_low)}–{eps(pt.eps_high)})</td>
+                <Move v={epsMove} />
                 <td className={styles.num}>{pt.n_eps ?? ABSENT}</td>
-                <td className={styles.num}>{revIn(pt.rev_avg, ccy)}</td>
+                <td className={styles.num}>{revText}</td>
+                <Move v={revMove} />
                 <td className={styles.num}>{pt.n_rev ?? ABSENT}</td>
               </tr>
             ))}
@@ -106,7 +116,7 @@ export default function EstimateHistoryTab({ sym }) {
         <p className={styles.muted} data-testid="esthist-currency" data-currency={normalizeCurrencyCode(ccy)}>{ccyNote}</p>
       )}
       {data.state === 'no_upcoming_periods' && <div className={styles.gap}>{memberSentence(data.reason)}</div>}
-      {(data.periods || []).map((p) => <Period key={p.period_end} p={p} ccy={ccy} />)}
+      {orderPeriods(data.periods, data.last_snapshot).map((p) => <Period key={p.period_end} p={p} ccy={ccy} />)}
       {failed.length > 0 && (
         <div className={styles.gap} data-testid="esthist-failed">
           Days with no snapshot (the read failed): {failed.map((f) => f.snap_date).join(', ')}.
