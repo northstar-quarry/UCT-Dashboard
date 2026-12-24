@@ -22,10 +22,10 @@
   },
   {
    "id": "RTL-4",
-   "mutant": "a bound over a possible `slice` view is re-read",
+   "mutant": "a bound in a script with a `slice` view keeps the refusal again",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && owner === null && !irCallsUserFn(toIr)",
+   "from": "const toMoved = !atObjectDoor && !irCallsUserFn(toIr)",
+   "to": "const toMoved = !atObjectDoor && !(lexed.tokens || []).some((t) => t && /slice$/.test(String(t.value))) && !irCallsUserFn(toIr)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js -t \"slice\"",
    "expectRed": "slice"
   },
@@ -33,17 +33,17 @@
    "id": "RTL-5",
    "mutant": "a bound whose call is the script's own function is re-read",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices",
+   "from": "const toMoved = !atObjectDoor && !irCallsUserFn(toIr)",
+   "to": "const toMoved = !atObjectDoor",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaReviewFixes.test.js -t \"keeps .var. state\"",
    "expectRed": "keeps"
   },
   {
    "id": "RTL-6",
-   "mutant": "a loop in a function body over a parameter is re-read",
+   "mutant": "a loop in a function body over a parameter keeps the refusal again",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && !scriptSlices && !irCallsUserFn(toIr)",
+   "from": "const toMoved = !atObjectDoor && !irCallsUserFn(toIr)",
+   "to": "const toMoved = !atObjectDoor && owner === null && !irCallsUserFn(toIr)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js -t \"function parameter\"",
    "expectRed": "function parameter"
   }

@@ -6,8 +6,8 @@
    "id": "RTA-1",
    "mutant": "a named argument on `array.unshift` keeps its refusal (the pre-change state)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "    'array.unshift': Object.freeze(['id', 'value']),",
-   "to": "",
+   "from": "array.lastindexof array.push array.unshift',",
+   "to": "array.lastindexof array.push',",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.unshift\\(id, value =\\)\"",
    "expectRed": "array.unshift(id, value =)"
   },
@@ -15,8 +15,8 @@
    "id": "RTA-2",
    "mutant": "a named argument on `array.push` keeps its refusal (the pre-change state)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "    'array.push': Object.freeze(['id', 'value']),",
-   "to": "",
+   "from": "array.lastindexof array.push array.unshift',",
+   "to": "array.lastindexof array.unshift',",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.push\\(value =, id =\\)\"",
    "expectRed": "array.push(value =, id =)"
   },
@@ -24,8 +24,8 @@
    "id": "RTA-3",
    "mutant": "a named argument on `array.set` keeps its refusal (the pre-change state)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "    'array.set': Object.freeze(['id', 'index', 'value']),",
-   "to": "",
+   "from": "'id index value': 'array.insert array.set',",
+   "to": "'id index value': 'array.insert',",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.set\\(id, value =, index =\\)\"",
    "expectRed": "array.set(id, value =, index =)"
   },
@@ -33,8 +33,8 @@
    "id": "RTA-4",
    "mutant": "a named argument on `array.insert` keeps its refusal (the pre-change state)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "    'array.insert': Object.freeze(['id', 'index', 'value']),",
-   "to": "",
+   "from": "'id index value': 'array.insert array.set',",
+   "to": "'id index value': 'array.set',",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.insert\\(id, index =, value =\\)\"",
    "expectRed": "array.insert(id, index =, value =)"
   }
