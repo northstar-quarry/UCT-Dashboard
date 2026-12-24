@@ -144,8 +144,8 @@ describe('⭐ array.get at an `na` index reads `na` and does not stop — v4, v5
     expect(Array.from(outputs[0]).every(Number.isNaN)).toBe(true)
   })
   it('v5: `na` too (hist-check-90-rddt-1d-2026-12-23)', () => expect(runPine(GET, 5)[0].every(Number.isNaN)).toBe(true))
-  it('⛔ a fractional index and an index past the end keep the stop', () => {
-    expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 0.5))')).toThrow(/array\.get: index 0\.5/)
+  it('a fractional index reads the item below it (engine 149, `hist-check-344`); ⛔ one past the end keeps the stop', () => {
+    expect(new Set(runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 0.5))\nplot(array.get(a, 1.9))').map((p) => p[5]))).toEqual(new Set([10, 20]))
     expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 2))')).toThrow(/array\.get: index 2 is outside/)
   })
   it('⛔ the C18 object door\'s run keeps master\'s stop (it is the one caller that carries `budget.unmeasured`)', () => {

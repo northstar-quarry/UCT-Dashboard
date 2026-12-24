@@ -525,12 +525,14 @@ def test_A7_obj_box_is_admitted_with_the_count_at_cap_carve_out():
     # witnesses) — re-graded on the engine-68 tree (feat/pine-host-known-divergence), the grade no longer reads "boxes
     # count of boxes held — vendor 52, ours 50" (the engine-66 run that drew 50): our boxes are withheld by name, and
     # every other family's counts and texts agree
+    # ⭐ Engine 149: which drawings a script that reads a box variable's past keeps is measured (`hist-check-272` to `-280`),
+    # so the run now holds TradingView's own 52 boxes here, on every graded field; the guard stays for the shapes not measured
     r = _verdicts()[OBJ_BOX_COUNT_CAPTURE]
+    assert r["verdict"] == "MATCH" and r["objects"]["verdict"] == "MATCH", r.get("reason")
     o = r["objectsV2"]
-    assert "our boxes are withheld by name (objects:count-at-cap" in o["reason"], o["reason"]
-    assert "every other object family's counts and texts agree" in o["reason"], o["reason"]
+    assert o["verdictWithoutX"] == "MATCH" and o["reason"].startswith("every paired record agrees on 416 graded fields"), o["reason"]
     boxes = next(f for f in o["families"] if f["family"] == "boxes")
-    assert boxes["paired"] == 0 and boxes["differing"] == 0, boxes
+    assert boxes["paired"] == 52 and boxes["differing"] == 0, boxes
     cap = json.loads((ROOT / r["file"]).read_text(encoding="utf-8"))
     tv = [b["id"] for b in cap["objects"]["records"]["boxes"]]
     assert len(tv) == 52 and tv == list(range(107, 159)), tv[:3]
@@ -1207,7 +1209,7 @@ def test_RT1_the_trend_targets_kill_is_lifted_on_its_own_condition():
 DRAW1_NEW_OBJECT_FAMILIES = {"obj:box", "obj:table"}
 #: (contraction-box-doji-lines was the eighth: lifted on its own condition, below.)
 DRAW1_KILLED_SLUGS = {"heat-map-seasons", "multicator-table", "htf-candle-footprint-cartel-console",
-                      "sonarlab-order-blocks", "vw-object-gc-a", "vw-object-gc-b", "vw-object-gc-c",
+                      "sonarlab-order-blocks",   # (vw-object-gc-a, -b, -c lifted by engine 149: both lanes MATCH)
                       # engine 92 follow-up (coordinator ruling 2026-11-21, C): the probes the engine-92 regrade names
                       "vw-lastbar-forming", "vw-tf-format-date-rare", "vw-tf-format-date-styles",
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",

@@ -24,10 +24,11 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
+import { requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
+import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRuntimeClock.js'
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
@@ -195,6 +196,25 @@ const at = (site) => (site && site.target && Number.isInteger(site.target.line) 
 /** ⭐⭐⭐ ENGINE 138 — is a clock field answered from these bars' own times? (an intraday bar's is its moment; a day, a week or a
  *  month written as a date reads `na`, and `time` / `time_close` need `requestedBarMoments`) */
 const clocked = (target, bars) => target.moments === 'clock' && (!bars.length || etClockAt(bars[0].t) !== null)
+/** ⭐⭐ ENGINE 149 — is the newest daily bar held the last one of the newest `code` period (`barstate.isconfirmed` there)? The next
+ *  session decides, off the exchange's calendar, or the next day for a series that trades on the days it is closed. null: the
+ *  chart is not daily, or that day is not on the calendar. */
+const newestClosesPeriod = (rows, code, chartCode) => {
+  if (code === null) return true
+  const days = barDays(rows)
+  let day = days[days.length - 1]
+  if (chartCode !== 'D' || !day) return null
+  const from = tfBucket(day, code)
+  const everyDay = days.some((d) => d && covers(d) && !isTradingDay(d))
+  for (let k = 0; k < 10; k += 1) {
+    day = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    if (!everyDay && !covers(day)) return null
+    if (everyDay || isTradingDay(day)) return tfBucket(day, code) !== from
+  }
+  return null
+}
+const stateUnknown = (site) => `a \`request.security\`${at(site)} asks whether the bars it reads are finished, and whether the `
+  + 'newest one is, is not known on this chart'
 const momentsUnknown = (site) => `a \`request.security\`${at(site)} reads the time of the bars it asks for, which is known for days, `
   + 'weeks and months above a daily or intraday chart of a New York symbol only, so nothing is drawn rather than a blank line'
 
@@ -636,6 +656,12 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
   // ⭐⭐ (e85) the series whose newest bars a site waits for (a live-tail lag within the bound, below). ⛔ A wait never
   // hides a later site's refusal: every site is read, and the run waits only when none refuses.
   const waits = []
+  // ⭐⭐ ENGINE 149 — what the newest requested bar is (`vm.js::runRequest`): in real time while the chart's newest bar forms, and
+  // confirmed once that bar is and it closes the requested period. null: whether the chart's bar is finished is not known.
+  const stateOf = (closes) => {
+    const forming = newestBarIsFormingFrom(ctx)
+    return forming === null ? null : { realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }
+  }
   // ⭐⭐ (e90) whether a site waits for another series' OLDER bars (a deeper page coming, `pageEdgeOf`): the same rule
   let olderWait = false
   // ⭐ `knownFrom` (a DEPTH gap only, below): the first chart bar from which every read of this site is known
@@ -802,7 +828,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       continue
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
-      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })
+      if (target.barState && stateOf(true) === null) return refuse(stateUnknown(site))
+      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i), ...(target.barState ? { state: stateOf(true) } : {}) })
       continue
     }
     if (long && !longPeriodPlaces(barDays(srcBars), code)) {
@@ -830,10 +857,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       })
     }
     if (target.moments && !aligned.moments && !clocked(target, aligned.runBars)) return refuse(momentsUnknown(site))
-    if (target.confirmed === true && (chartCode !== 'D' || !aligned.moments.confirmed)) {
-      return refuse(`a \`request.security\`${at(site)} asks whether the week or month it reads is over (\`barstate.isconfirmed\`), which is `
-        + (chartCode !== 'D' ? 'read on a daily chart only' : 'not known while this chart cannot say whether its newest bar is finished'))
-    }
+    const closes = target.barState ? newestClosesPeriod(srcBars, code, chartCode) : null
+    if (target.barState && (closes === null || stateOf(closes) === null)) return refuse(stateUnknown(site))
     const named = [...sink.entries()]
     // ⭐⭐ (e85) WHERE EACH WITHHELD BAR LIES AGAINST THE SERIES AS HELD — before its first row (a DEPTH gap), after its
     // last (the chart's live TAIL: not arrived yet), or between them (a HOLE). Asked only of another symbol's series
@@ -978,7 +1003,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         }
       }
     }
-    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}) })
+    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}),
+      ...(target.barState ? { state: stateOf(closes) } : {}) })
   }
   if (waits.length) {
     // ⭐⭐ (e85) PENDING, NOT REFUSED: nothing is supplied, and the run says which series it waits for

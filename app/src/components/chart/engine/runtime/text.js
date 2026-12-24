@@ -27,7 +27,7 @@
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
 import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText } from '../pineTextFormat.js'
-import { canonicalZone, sessionInstantFrom, timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, PICKED_TFS, pickedTfAt } from './clockFns.js'
+import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, barAhead, PICKED_TFS, pickedTfAt } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
@@ -433,14 +433,6 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   'length/zero': { args: ['string'], returns: 'number',
     fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
-  // (engine 148) a zone the script chose, as this lane names it
-  'zone/chosen': { args: ['any'], returns: 'string',
-    fn: (text) => {
-      const given = typeof text === 'string' && text !== ''
-      const zone = given ? canonicalZone(text) : null
-      if (zone === null) throw new PineRuntimeError(!given ? 'a time zone no line chose (`na`): TradingView was not asked what a missing one is' : `"${text}" is a time zone not read here`)
-      return zone
-    } },
   // (engine 148) the daily bar, the one before it, -1 / 1 for the day before or after it, 1 for the close
   'time/sessions': { args: ['number', 'number', 'number', 'number'], returns: 'number',
     fn: (t, before, step, closing) => sessionInstantFrom(t, before, step, closing === 1) },
@@ -468,6 +460,24 @@ export const CLOCK_TEXT_FNS = Object.freeze({
       const why = i < 0 ? 'it is not one of the timeframes read here' : missing === '' ? undefined : JSON.parse(missing)[PICKED_TFS[i]]
       if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)
       return values[i]
+    } },
+  // (engine 149) a zone's text as this engine names it (`canonicalZone`); one it does not know stops the run by name
+  // ⭐ a missing one is the exchange's (`hist-check-134` a3, NYSE:RDDT daily and 60 minutes: 361 and 835 bars with none), 1 where that is New York
+  'zone/of': { args: ['any', 'number'], returns: 'string',
+    fn: (v, newYork) => {
+      const z = typeof v === 'string' ? canonicalZone(v) : null
+      if (z !== null) return z
+      if (typeof v !== 'string' && newYork === 1) return 'exchange'
+      throw new PineRuntimeError(typeof v === 'string' ? `a clock was read in "${v}", a time zone not read here`
+        : 'a clock was read in a time zone no line chose (`na`), the exchange\'s, and this chart\'s exchange is not known here to be in New York')
+    } },
+  // (engine 149) the bar's opening instant, the chart's own bar length in seconds, how many bars ahead, the open of its day, 1 for `time_close`, the timeframe asked (`''`: the chart's own)
+  'time/ahead': { args: ['number', 'number', 'number', 'number', 'number', 'string'], returns: 'number',
+    fn: (t, own, ahead, day, closing, period) => {
+      const bar = barAhead(t, own, ahead, day, period)
+      if (typeof bar === 'string') throw new PineRuntimeError(`\`${closing === 1 ? 'time_close' : 'time'}\` of a bar still to come: ${bar}`)
+      if (closing === 1 && bar.closes === null) throw new PineRuntimeError('`time_close` of a day or a month still to come, on a chart inside a day, was never read on TradingView')
+      return closing === 1 ? bar.closes : bar.opens
     } },
   // (engine 139) the bar's opening instant, the chart's own bar length in seconds, minutes, the open of its day (0 for the chart's own timeframe), session, zone, 1 for `time_close`, 1 before v5
   'time/session': { args: ['number', 'number', 'number', 'number', 'string', 'string', 'number', 'number'], returns: 'number',

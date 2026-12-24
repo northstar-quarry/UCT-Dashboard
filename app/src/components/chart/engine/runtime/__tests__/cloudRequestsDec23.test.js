@@ -9,7 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadCapture, gradeCapture } from '../../__tests__/vendorHarness/harness.js'
-import { requestAlignment } from '../../ast/interpret.js'
+import { runtimeRequestSupply } from '../requestSupply.js'
 import { paste, walk, openDoor, closeDoor } from './memberDoorRun.js'
 
 beforeAll(openDoor)
@@ -99,10 +99,12 @@ describe('is the requested week or month over?', () => {
     const days = ALL.slice(0, 60)
     const friday = days.findLastIndex((b) => new Date(`${b.t}T00:00:00Z`).getUTCDay() === 5)
     const chartBars = days.slice(0, friday + 1)
-    const ask = (f) => requestAlignment({ chartBars, srcBars: chartBars, code: 'W', live: true, moments: 'time', opts: { newestBarIsForming: f } }).moments.confirmed
-    expect(ask(undefined)).toBe(null)
-    expect(ask(false).at(-1)).toBe(1)
-    expect(ask(true).at(-1)).toBe(0)
+    const target = { sym: null, code: 'W', live: true, barState: true }
+    const ask = (f) => runtimeRequestSupply([{ target }], chartBars, { tf: 'D', newestBarIsForming: f, historyFromListing: true })
+    expect(ask(undefined).refusal.message).toMatch(/asks whether the bars it reads are finished/)
+    expect(ask(false).refusal).toBe(null)
+    expect(ask(false).supply[0].state).toEqual({ realtime: false, unconfirmed: false })
+    expect(ask(true).supply[0].state).toEqual({ realtime: true, unconfirmed: true })
   })
 
   it('v4: `lookahead = barmerge.gaps_on` reads the period the bar is inside', () => {
@@ -114,9 +116,6 @@ describe('is the requested week or month over?', () => {
   it('refused by name: the spellings and the requested bars no capture answers', () => {
     expect(why(`${RUN}plot(n)\nplot(security(syminfo.tickerid, "W", high, lookahead = barmerge.gaps_off))`, { v: 4 })).toMatch(/request/)
     expect(why(`${RUN}plot(n)\nplot(request.security(syminfo.tickerid, "W", high, lookahead = barmerge.gaps_on))`)).toMatch(/request/)
-    const ask = (sym, tf) => `${RUN}plot(n)\nplot(request.security(${sym}, "${tf}", barstate.isconfirmed ? high : low, lookahead = barmerge.lookahead_on))`
-    expect(why(ask('"SPY"', 'W'))).toMatch(/barstate\.isconfirmed/)
-    expect(why(ask('syminfo.tickerid', '6M'))).toMatch(/barstate\.isconfirmed/) // (a quarter was read: `hist-check-350`)
   })
 
   it('refused by name on an hourly chart', () => {

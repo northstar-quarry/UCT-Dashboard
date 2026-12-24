@@ -235,9 +235,9 @@ describe('time', () => {
     expect(c).toEqual(d)
     expect(a[5]).toBe(BARS[4].t * 1000)
   })
-  it('… sixteen bars to come, and two of the timeframe\'s, are not read', () => {
-    expect(why('plot(time("D", -16))')).toMatch(/as far as it was read/)
-    expect(why('plot(time("D", 1, 2))')).toMatch(/as far as it was read/)
+  it('… a bar to come is read (`engine149.vendor.test.js`), two of the timeframe\'s are not', () => {
+    expect(why('plot(time("D", -1))')).toBeNull()
+    expect(why('plot(time("D", 1, 2))')).not.toBeNull()
   })
   it('a timeframe an `if` chose is that timeframe', () => {
     const [chosen, written] = cols('tf = if input.bool(true)\n    "W"\nelse\n    "M"\nplot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)')

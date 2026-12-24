@@ -25,7 +25,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, BARS_AFTER_AT, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
@@ -215,8 +215,14 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const bars = supply.runBars
   const n = bars.length
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
-  const { confirmed, newest, live } = supply.moments || {}
-  const moments = supply.moments ? [supply.moments.open, supply.moments.close, ...[confirmed, newest, live].map((x) => x || new Float64Array(n).fill(NaN))] : null
+  const moments = supply.moments ? [supply.moments.open, supply.moments.close] : null
+  // ⭐⭐ ENGINE 149 — and how many requested bars come after each (`BARS_AFTER_AT`)
+  const after = Float64Array.from({ length: n }, (_, j) => n - 1 - j)
+  // …and its state, where the supply says what the newest one is (`supply.state`; `na` where it was not asked)
+  const said = supply.state || null
+  const where = (test) => Float64Array.from(after, (k) => (said ? (test(k) ? 1 : 0) : NaN))
+  const now3 = [after, where((k) => k === 0 && said.unconfirmed), where((k) => k === 0 && said.realtime),
+    where((k) => k === (said.unconfirmed ? 1 : 0))]
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -234,7 +240,7 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     const out = []
     for (let k = 0; k < results; k += 1) {
       const key = REQUEST_SERIES_KEYS[fields[k]]
-      const at = key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
+      const at = fields[k] >= BARS_AFTER_AT ? now3[fields[k] - BARS_AFTER_AT] : key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
       const col = new Float64Array(ctx.bars).fill(NaN)
       for (let i = 0; i < ctx.bars; i += 1) {
         const j = supply.index[i]
@@ -250,7 +256,7 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
   const sub = execute(program, {
     bars: n,
-    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [])],
+    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [after, after]), ...now3],
     columns: ctx.columns,
     confirmed: true,
     // (a clock field reads the moment the requested bar opens: `dayofweek` of a week is its first session's)
@@ -436,6 +442,7 @@ function regionCausal(program, entry) {
     for (let pc = from, to = endOf(from); pc < to; pc += 1) {
       const op = code[pc * 3]
       if (!CAUSAL_OPS.has(op)) return false
+      if ((op === OP.READ_SERIES || op === OP.READ_SERIES_HIST || op === OP.READ_SERIES_HIST_DYN) && code[pc * 3 + 1] >= BARS_AFTER_AT) return false
       if (op === OP.CALL) {
         const fn = fns[code[pc * 3 + 1]]
         if (!fn || !Number.isInteger(fn.entry)) return false
@@ -626,11 +633,13 @@ export function execute(program, ctx, limits, opts) {
     ? makeObjectStore({
       pineVersion: Number.isFinite(program.version) ? program.version : 6,
       caps: program.objectCaps || {},
+      copies: objectOps.some((o) => /(?:^|\.)copy$/.test(o.fn)),
     })
     : null)
   // ⭐ UIE PHASE 3 (M5) — THIS run holds its own drawings, so a drawing handle is ITS value:
   // a sized `array.new_line(n)` may hold Pine's `na` handle (`collections.js::ARRAY_NEW`).
   if (store && budget.objectsInRun === undefined) budget.objectsInRun = true
+  if (store && store.endsAt) store.endsAt(ctx.bars - 1)   // (its clean-up differs there: `objectPool.js::lastBarShift`)
 
   // ⭐⭐ S1 — THE RUN'S BROKER, for a program that declares one. A request's sub-run
   // (`opts.entry`) is another symbol's bars and never trades this chart's broker.
@@ -855,36 +864,16 @@ export function execute(program, ctx, limits, opts) {
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
-   *  VARIABLE (a `var`/global slot or a live frame local) spares its object; an
-   *  ARRAY element or a UDT FIELD is reported separately — the case no capture
-   *  separates. Asked only when a collection actually fires. */
+   *  VARIABLE (a `var`/global slot or a live frame local) spares its object, and
+   *  nothing else does (`objectPool.js`, engine 149). Asked only when a collection
+   *  actually fires. */
   let heldTop = 0
   const heldNow = () => {
     const vars = new Set()
-    const containers = new Set()
-    // ⭐ W-C22-DEL r6 — a drawing reached through ARRAYS only (`arrays`) is told apart
-    // from one a map, a matrix or a UDT field holds (`containers`): for boxes the
-    // array case is WITNESSED (objectPool.js C7, sonarlab-order-blocks-spy-1d).
-    const arrays = new Set()
-    const seen = [new Set(), new Set()]
-    const inside = (v, depth, pure) => {
-      const s = seen[pure ? 1 : 0]
-      if (depth > 32 || v === null || typeof v !== 'object' || s.has(v)) return
-      if (isDrawingHandle(v)) { (pure ? arrays : containers).add(v.id); return }
-      s.add(v)
-      if (Array.isArray(v)) { for (const x of v) inside(x, depth + 1, pure); return }
-      // ⭐ W6-T7 — a matrix's cells hold drawings too (`matrix<pivotGraphic>`)
-      if (isMatrix(v)) { for (const row of v.cells) inside(row, depth + 1, false); return }
-      if (isUdtRecord(v)) for (const x of Object.values(v.f)) inside(x, depth + 1, false)
-      if (isMap(v)) for (const x of v.m.values()) inside(x, depth + 1, false)
-    }
-    const top = (v) => {
-      if (isDrawingHandle(v)) vars.add(v.id)
-      else inside(v, 0, Array.isArray(v))
-    }
+    const top = (v) => { if (isDrawingHandle(v)) vars.add(v.id) }
     for (let i = 0; i < persist.length; i += 1) top(persist[i])
     for (let i = 0; i < heldTop; i += 1) top(locals[i])
-    return { vars, containers, arrays }
+    return { vars }
   }
 
   // ⭐ RT7 — read once: a budget's limits are fixed for its life (`limits.js`), and
@@ -1751,7 +1740,8 @@ export function execute(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
-          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
+          if (car2Loop[c2] !== null && !(car2Spec[c2].goesOn !== undefined && car2Loop[c2].bar === committed
+            && car2Spec[c2].goesOn(car2State, car2Offset[c2], v2cond))) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
             car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break

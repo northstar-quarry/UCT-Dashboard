@@ -206,6 +206,7 @@ _LINE_SENSITIVE = frozenset(fid for fid, _l, rx, fl in FEATURES if fl & re.M or 
 def strip_code(src):
     """Remove // comments and string CONTENTS (quotes kept). Returns (code, strings)."""
     out, strings, i, n = [], [], 0, len(src)
+    open_ended = set()  # the quotes seen to open a text that never closes: looked for once each
     while i < n:
         c = src[i]
         if c == "/" and src.startswith("//", i):
@@ -222,7 +223,15 @@ def strip_code(src):
             continue
         if c in "\"'":
             q, j, buf = c, i + 1, []
-            while j < n and src[j] != q and src[j] != "\n":
+            # a text runs over a line break, as in the engine's lexer (`pine.js::lexPine`) and `runtime_repaint.lex`; one
+            # that never closes ends at its line, so the lines below it are still read as code
+            close = i + 1
+            while q not in open_ended and close < n and src[close] != q:
+                close += 2 if src[close] == "\\" else 1
+            closed = q not in open_ended and close < n
+            if not closed:
+                open_ended.add(q)
+            while j < n and src[j] != q and (closed or src[j] != "\n"):
                 if src[j] == "\\" and j + 1 < n:
                     buf.append(src[j:j + 2])
                     j += 2
@@ -536,8 +545,8 @@ def capabilities_of(source):
 # (`tests/test_pine_capabilities.py`) goes red while the fingerprint and the version disagree, so a
 # changed regex can never be served from sets an older detector computed.
 #: how `strip_code` reads a text; code, not a pattern, so it is named here for the fingerprint to see it change
-STRIP_RULE = "quotes, and triple quotes over lines"
-DETECTOR_VERSION = 7
+STRIP_RULE = "quotes and triple quotes, both over lines"
+DETECTOR_VERSION = 8
 DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988b96b5681a5bbf",
                          # U15: one `library:Author/Library/N` capability per imported version
                          2: "339c2da47bb157266da82837801cc1695ae7a00bcd38ad692d53aefa694039cf",
@@ -553,7 +562,9 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          # the repaint rules, no longer a per-tick read (repaints)
                          6: "f4e5587878f3b183b1f75e0771836b49aa481e7be65ceece079119006ef3b5d0",
                          # engine 145: a text in triple quotes (Pine v6) is a text, so its words are no longer read as code
-                         7: "190fe9a6f0539ecc6180147d6c4ee11ef013d0bfe27c98d1bd9f2bc185a55d2d"}
+                         7: "190fe9a6f0539ecc6180147d6c4ee11ef013d0bfe27c98d1bd9f2bc185a55d2d",
+                         # engine 149: a text in one quote runs over a line break too, as the engine reads it
+                         8: "ffaebd586e12a72d00f7edaf8b0e8c19cf4f3c67eb37933b2f698525d396c69e"}
 
 
 def reads_breadth(strings) -> bool:

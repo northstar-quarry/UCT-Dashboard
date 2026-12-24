@@ -99,13 +99,14 @@ export function v4Margin0ShapeOf(named) {
  * Read a `strategy(...)` declaration (its parse node) into the broker's config.
  * @param {object} call  the parse node of `strategy(...)`
  * @param {number} version the script's `//@version`
+ * @param {string|null} symbolCurrency what the chart's symbol is quoted in (`syminfo.currency`), or null where it is not known
  * @returns {{pyramiding:number, defaultQty:(number|null), qtyType:(string|null), qtyValue:(number|null),
  *   initialCapital:(number|null),
  *   marginLong:(number|null), marginShort:(number|null), calcOnEveryTick:boolean, version:number,
  *   processOrdersOnClose:boolean, calcOnOrderFills:boolean,
  *   commission:{type:(string|null), value:number, typeDefaulted:boolean}, slippage:number}}  (W9-T5 costs)
  */
-export function readStrategyDeclaration(call, version) {
+export function readStrategyDeclaration(call, version, symbolCurrency = null) {
   const v = Number(version)
   const d = DECLARATION_DEFAULTS[v] || null
   const named = new Map()
@@ -171,10 +172,15 @@ export function readStrategyDeclaration(call, version) {
       }
       case 'calc_bars_count': need(key, n === 0, 'other than 0 is not served'); break
       case 'close_entries_rule': need(key, literalText(node) === 'FIFO', 'other than "FIFO" is not served'); break
-      // W9-T4: an identity currency needs a broker rule the ledger can pin (capture row W9-D2), and
-      // `brokerRules.js` names none yet, so any account currency but NONE still refuses here.
-      case 'currency': need(key, nameOf(node) === 'currency.NONE', '(an account currency other than the symbol\'s; '
-        + 'capture row W9-D2) is not served'); break
+      // ⭐ The account currency the symbol is quoted in converts nothing: `currency.USD` on NYSE:RDDT is the report without it, trade
+      // for trade (`opt-currency-usd-rddt-1d-2026-12-10`, `s1b-v4-margin-g6-rddt-1d-2026-12-10`). ⛔ Any other one converts at a
+      // rate this engine does not hold, and one on a symbol whose own currency is not known here cannot be told from it.
+      case 'currency': {
+        const asked = nameOf(node) || (literalText(node) && `currency.${literalText(node)}`)
+        need(key, asked === 'currency.NONE' || (!!symbolCurrency && asked === `currency.${symbolCurrency}`),
+          '(an account currency other than the symbol\'s; capture row W9-D2) is not served')
+        break
+      }
       default: throw new StrategyOptionError(`the strategy() property \`${key}\` is not one this broker reads`, node && node.tok)
     }
   }

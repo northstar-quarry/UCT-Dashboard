@@ -920,6 +920,11 @@ export function timeframeIsDwm(code) {
   return isMinuteCode(code) || isSecondsCode(code) ? 0 : 1
 }
 
+/** ⭐ ENGINE 149 — `timeframe.isticks`: false on every timeframe this engine holds (none is made of ticks; `hist-check-396` b2). */
+export function timeframeIsTicks(code) {
+  return TF_CODES.has(code) ? 0 : null
+}
+
 /** `timeframe.in_seconds(<code>)`, or `null` when the code is not one this engine
  *  holds a length for. */
 export function timeframeSeconds(code) {
@@ -2196,6 +2201,7 @@ export const BUILTIN_TIMEFRAME_SCALAR = Object.freeze({
   'timeframe.isminutes': timeframeIsMinutes,
   'timeframe.isseconds': timeframeIsSeconds,
   'timeframe.isdwm': timeframeIsDwm,
+  'timeframe.isticks': timeframeIsTicks,
 })
 
 /** The `timeframe.*` names that arrive as CALLS. Their arity and their argument
@@ -6133,7 +6139,8 @@ export function pineConstIntValue(node, lookup, ctx, depth = 0) {
       else if (node.op === '*') v = a * b
       else if (b === 0) return null
       else if (node.op === '%') v = a - b * Math.trunc(a / b)
-      else if (!constIntDivisionTruncates(version)) return null
+      // ⭐ ENGINE 149 — judged at the `/` itself: a v5 library's `34 / 60` is 0 inside a v6 script too (`versionAt`)
+      else if (!constIntDivisionTruncates(versionAt(node.tok, version))) return null
       else v = Math.trunc(a / b)
       return Number.isSafeInteger(v) ? v + 0 : null
     }
@@ -12002,6 +12009,9 @@ export class Resolver {
     // `vw-type-word-names-spy-1d-2026-10-02`: the dotted name is Pine's namespace, the bare name the variable. Every
     // bindable type word is read the same way (`box.new` beside `box = hl2`); a type the script DECLARED is still one.
     if (!this.types.has(head) && TYPE_WORDS_BINDABLE.has(head)) return null
+    // ⭐ ENGINE 149 — and `timeframe = input.timeframe(…)` beside `timeframe.period`: nine published scripts are written so
+    // (TradingView's own `Open Interest` and `Technical Ratings` among them), and `hist-check-286` draws one.
+    if (!this.types.has(head) && head === 'timeframe' && TIMEFRAME_MEMBERS.has(name.slice(dot + 1))) return null
     return new PineRefusal('pine:type',
       `${REFUSALS['pine:type']} — \`${name}\``,
       this.types.get(head) || locate(tok))
@@ -20197,6 +20207,8 @@ function reassignedNames(tokens) {
  *  word (`box.new`, `line.new`, `color.new` beside `color`, W10) is one dotted identifier, so it stays the
  *  namespace. Rail: `vendorHarness.c45TypeWordNames.test.js`.
  *  ⛔ ONLY what a witness shows: `array`, `polyline`, `linefill` as a name keep refusing. */
+const TIMEFRAME_MEMBERS = Object.freeze(new Set(['period', 'main_period', 'multiplier', 'isdaily', 'isweekly', 'ismonthly', 'isdwm',
+  'isintraday', 'isminutes', 'isseconds', 'isticks', 'in_seconds', 'from_seconds', 'change']))
 const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table',
   // ⭐ small built-ins — and three more that published scripts bind (`int[] map = …`, `string matrix = …`, v4 `input = input(…)`):
   // TradingView publishes a script only once it compiles. `array`, `polyline` and `linefill` have no such witness.
@@ -20846,7 +20858,7 @@ function ifBranches(stmts, i) {
  *  assignment, a tuple, a `varip`) leaves `{type: 'unsettled', why}` in the name, which no reader reads.
  *  @returns {{value: object|null, names: Map<string, object>}} the last statement's value, and the names at the end */
 const SETTLED_NODE_CAP = 6000
-export function settledStatementsOf(stmts, tracked = null, fields = null) {
+export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null) {
   let size = 0
   const unsettled = (why, tok = null) => ({ type: 'unsettled', why, tok })
   const naNode = (tok) => ({ type: 'name', name: 'na', tok })
@@ -20952,12 +20964,22 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
       } else if (isWord(h[0], 'for') || isWord(h[0], 'while')) lost('a loop writes it')
       else if (eq < 0) value = st.sub && st.sub.length ? unsettled('a block it is read from is not followed', h[0]) : read(h, names)
       else if (isPunct(h[0], '[')) {
-        for (const n of writtenIn([{ header: h }])) {
-          if (!holds(n)) continue
-          if (own) own.add(n)
-          names.set(n, unsettled('it is one of the values a call returns', h[0]))
+        // ⭐ `[a, b] = switch k` / `[a, b] = if c`, every arm a written bracket list (or a call `tupleOf` takes apart): each name is
+        // its own place of the list the arm taken writes
+        const opens = h[eq + 1]
+        value = null
+        if (isWord(opens, 'if') || isWord(opens, 'switch')) {
+          const b = block(list, i, eq + 1, names)
+          value = b.value
+          next = b.next
+        } else if (!(st.sub && st.sub.length)) value = read(h.slice(eq + 1), names)
+        let place = 0
+        for (const t of h.slice(1, h.findIndex((x) => isPunct(x, ']')))) {
+          if (t.kind !== 'ident') { if (isPunct(t, ',')) place += 1; continue }
+          if (!holds(t.value)) continue
+          if (own) own.add(t.value)
+          names.set(t.value, tuplePartOf(value, place, tupleOf) || unsettled('it is one of the values a call returns', h[0]))
         }
-        value = unsettled('it is one of the values a call returns', h[0])
       } else {
         const nameTok = boundName(h, eq)
         const name = nameTok ? nameTok.value : null
@@ -20986,6 +21008,20 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
   const names = new Map((fields || []).map((f) => [f, unsettled(`nothing has written \`${f}\` yet`)]))
   const value = run(stmts || [], names, null)
   return { value, names }
+}
+
+/** The `k`-th value of a bracket list, through the choices it stands behind, or null where a side is no list that is written out.
+ *  `tupleOf(call)` answers the list a call of the script's own function hands back, or null. */
+function tuplePartOf(node, k, tupleOf, depth = 0) {
+  if (!node || depth > 64) return null
+  if (node.type === 'collection') return node.elements[k] || null
+  if (node.type === 'name' && node.name === 'na') return node   // (no arm taken: every name is `na`)
+  if (node.type === 'ternary') {
+    const yes = tuplePartOf(node.yes, k, tupleOf, depth + 1)
+    const no = yes && tuplePartOf(node.no, k, tupleOf, depth + 1)
+    return no ? { ...node, yes, no } : null
+  }
+  return node.type === 'call' && tupleOf ? tuplePartOf(tupleOf(node), k, tupleOf, depth + 1) : null
 }
 
 /** ⭐⭐ (request unit PR 2, engine 90) — A SCRIPT FUNCTION'S RESULT AS ONE EXPRESSION, for the runtime lane's

@@ -1,0 +1,37 @@
+//@version=6
+indicator("Hist Check 284", overlay = false)
+// a period's first bar asked where the question is not asked on every bar: an arm, the right of and / or, a function, a switch
+up = close > open
+plot(up ? (timeframe.change("W") ? 1 : 0) : 0, "a1 arm")
+plot(up and timeframe.change("W") ? 1 : 0, "a2 and")
+plot(up or timeframe.change("W") ? 1 : 0, "a3 or")
+f() => timeframe.change("W") ? 1 : 0
+plot(up ? f() : 0, "a4 function in an arm")
+var int k = 0
+if up
+    k += f()
+plot(k, "a5 function in a block")
+plot(timeframe.change("W") and up ? 1 : 0, "a6 left of and")
+var int s = 0
+switch
+    up => s += timeframe.change("W") ? 1 : 0
+    => s += timeframe.change("W") ? 100 : 0
+plot(s, "a7 switch")
+bool held = false
+if up
+    held := timeframe.change("M")
+plot(held ? 1 : 0, "a8 month in a block")
+var int d = 0
+if up
+    if timeframe.change("D")
+        d += 1
+plot(d, "a9 day in a block")
+var int w = 0
+i = 0
+while i < 2
+    if timeframe.change("W")
+        w += 1
+    i += 1
+plot(w, "b1 twice in a loop")
+plot(timeframe.change("W") ? 1 : 0, "b2 week")
+plot(up ? 1 : 0, "b3 up")

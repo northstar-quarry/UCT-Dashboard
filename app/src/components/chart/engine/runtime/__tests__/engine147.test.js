@@ -34,17 +34,13 @@ describe('a `for` bound that reads one field of a record while the body writes a
     expect(out).toEqual([1, 2, 4, 6, 9, 12])
   })
 
-  it('stays refused by name when the body writes the field the bound reads', () => {
-    const b = build(`${TYPE}count(Zone k) =>\n    for i = 0 to k.upTo\n        k.upTo := 1\n        k.hits += 1\n    k.hits\n${MAKE}plot(count(z))\n`)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
-    expect(b.refusal.message).toMatch(/writes a field the bound reads/)
+  it('is read again before every pass when the body writes the field the bound reads (engine 149, `hist-check-395` c1)', () => {
+    // two passes a bar, not the three `upTo = 2` would make on the first
+    expect(run(`${TYPE}count(Zone k) =>\n    for i = 0 to k.upTo\n        k.upTo := 1\n        k.hits += 1\n    k.hits\n${MAKE}plot(count(z))\n`)).toEqual([2, 4, 6, 8, 10, 12])
   })
 
   it('…and when a function called in the body writes it', () => {
-    const b = build(`${TYPE}cut(Zone k) =>\n    k.upTo := 1\n    0\ncount(Zone k) =>\n    for i = 0 to k.upTo\n        k.hits += cut(k)\n    k.hits\n${MAKE}plot(count(z))\n`)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
+    expect(run(`${TYPE}cut(Zone k) =>\n    k.upTo := 1\n    1\ncount(Zone k) =>\n    for i = 0 to k.upTo\n        k.hits += cut(k)\n    k.hits\n${MAKE}plot(count(z))\n`)).toEqual([2, 4, 6, 8, 10, 12])
   })
 })
 

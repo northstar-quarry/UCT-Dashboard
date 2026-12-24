@@ -187,17 +187,23 @@ const at = (arr, i, what, budget) => {
  *     v6 value directly.
  *   · v5: `hist-check-90-rddt-1d-2026-12-23` (692 bars, the index `na` on every other one): `array.get` reads `na`,
  *     and `array.set` at that index CHANGES NOTHING, and the script runs on; v6 the same (`hist-check-110`).
- *  ⛔ Only an `na` index (a fraction or an index out of range keeps the stop); `array.set` only in v5 and v6, the
+ *  ⛔ Only an `na` index (an index out of range keeps the stop; a fraction is `cutIndex`'s); `array.set` only in v5 and v6, the
  *  versions witnessed; and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
 const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))
 const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) && !!budget
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
 const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
+/** ⭐ `array.get` AT A FRACTION READS THE ITEM BELOW IT (`(from + to) / 2` in Pine 6, whose `/` keeps the half). READ:
+ *  `support-and-resistance-logistic-regression-flux-charts` puts each label at the time held at the middle of its line, `array.get(times,
+ *  54.5)`: all 11 labels on NYSE:RDDT and all 33 on AMEX:SPY (captures of 2026-11-17) stand on the bar below, none stops the script.
+ *  ⛔ `array.get` of a v6 script, and a fraction above zero, as those are; any other keeps the stop. */
+const cutIndex = (i, budget) => (i > 0 && !Number.isInteger(i) && Number.isFinite(i) && !!budget && ruleVersion(budget) >= 6
+  && !doorKeepsMaster(budget) ? Math.floor(i) : i)
 
 /** What `array.new<T>(size)` holds with no initial value.
  *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
  *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
- *  `false` for a v6 `bool`. ⛔ A `bool` in an older script has a third state and was not read: see below.
+ *  `false` for a v6 `bool`. ⭐⭐ ENGINE 149 — and `na` for a `bool` before v6 (`hist-check-265`).
  *
  *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
@@ -1103,7 +1109,8 @@ const ARRAY_NEW = {
     // spelling. This is checked BEFORE the default lookup, deliberately: after
     // it, the lookup's verdict decides a case it has no stake in.
     if (n === 0) return []
-    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : unfilledOf(typeArg))
+    // ⭐ ENGINE 149 — missing before v6 (`hist-check-265`: its text is "NaN", `na()` is true, `includes(a, false)` is false)
+    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)
     // ⭐⭐ UIE PHASE 3 (M5) — A RUN THAT HOLDS ITS OWN DRAWINGS (`budget.objectsInRun`, set by
     // the VM when it owns the object store) fills a sized drawing array with Pine's `na`
     // handle — the reference's default `initial_value` for `array.new_line` & co. The
@@ -1229,14 +1236,14 @@ const ARRAY_FNS_RAW = Object.freeze({
   'array.size': { args: ['array'], returns: 'number', fn: (a) => a[0].length },
   'array.get': {
     args: ['array', 'number'], returns: 'any',
-    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], a[1], 'array.get', budget)]),
+    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)]),
   },
   'array.set': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
-      a[0][at(a[0], a[1], 'array.set', budget)] = a[2]
+      a[0][at(a[0], cutIndex(a[1], budget), 'array.set', budget)] = a[2]
     },
   },
   'array.push': {

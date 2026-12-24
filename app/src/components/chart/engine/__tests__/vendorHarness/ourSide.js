@@ -25,6 +25,7 @@
 // reachability rail's TEST_INFRA rule), invoked by the harness tests and the
 // vitest CLI entry, and must never be imported by a member surface.
 
+import { newestBarUnconfirmedAt } from './captureClock.js'
 import { memberPaneDefinition, WITHHELD_COLOUR_INK } from '../../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../../nativeRegistry'
 import { createBinder, drawShiftOf, paintColoursFor, plotStripNoticesOf, showLastOf } from '../../binder'
@@ -687,8 +688,9 @@ const warmCandidateRows = new Map()
 // never pick a supplier the full scan would not. Gitignored; rewritten atomically when it changes.
 export const WARM_INDEX_NAME = '.warm-candidates.index'
 // ⛔ v3 (2026-11-19): a row's `listing` is the claim as `history_claim.mjs` reads it (a claim the capture's own
-// bar_index row refutes is false), so every v2 row, which stored the raw claim, is rebuilt.
-export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v3'
+// bar_index row refutes is false), so every v2 row, which stored the raw claim, is rebuilt. v4 (2026-12-23): or one a
+// witness proves (`listing_witness.mjs`).
+export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v4'
 
 /** A capture's bar times, run-length encoded on their deltas: `t0;d1xn1,d2xn2,...`. Small enough to
  *  keep in the index for every capture, and enough to place the window's first bar exactly. */
@@ -839,7 +841,7 @@ export function compareWarmSuppliers(a, b) {
 export function warmBarsSupply(capture, { dir = OTHER_CAPTURE_DIR, useIndex = true } = {}) {
   const none = (kind, reason, refused = []) => ({ kind, rows: null, file: null, bars: 0, refused, reason, historyFromListing: null })
   if (startsAtBar0Holds(capture)) {
-    return none('bar0', 'the capture starts at the listing (history.startsAtBar0); there is no history before bar 0')
+    return none('bar0', 'the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0')
   }
   if (barIndexStartsAtZero(capture)) {
     return none('bar0', "the capture's own bar_index control reads 0 on its first bar; TradingView's history started there")
@@ -1309,6 +1311,7 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
     tf: ctx.tf,
     symbol: ctx.symbol,
     newestBarIsForming: ctx.newestBarIsForming,
+    ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
     historyFromListing: ctx.historyFromListing === true,
     barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
     secondary: ctx.secondary || null,
@@ -1577,6 +1580,7 @@ function hostObjectsOf(def, bars, ctx, cols, built = null, inputs = undefined) {
     const reader = objectReaderFor(def, bars, {
       // ⭐ SETTINGS PARITY (2c) — the capture's own settings, as the chart's object lane reads them
       inputs, tf: ctx.tf, symbol: ctx.symbol, newestBarIsForming: ctx.newestBarIsForming,
+      ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
       historyFromListing: ctx.historyFromListing === true,
       barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
       secondary: ctx.secondary || null, exchangeOf: ctx.exchangeOf,
@@ -1923,6 +1927,8 @@ function runOurSideOnTheParityClock(capture) {
       tf,
       symbol: symbolOf(capture),
       newestBarIsForming: capture.newestBarIsForming ?? null,
+      // ⭐ ENGINE 149 — taken before 20:00 New York, a closed day's bar was not confirmed yet (`captureClock.js`)
+      ...(newestBarUnconfirmedAt(capture, tf) ? { newestBarUnconfirmed: true } : {}),
       // ⭐ C12w — the product states this from the listing date
       // (`StockChart`, `listingSeed.historyFromListingOf`); a capture states it as
       // `history.startsAtBar0`, asserted only when the vendor's loaded history

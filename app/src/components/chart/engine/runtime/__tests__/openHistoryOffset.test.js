@@ -96,11 +96,15 @@ describe('its limits', () => {
     }
     expect(K.some((k) => k % 2 === 1)).toBe(true)
   })
-  it('a name born in a loop of a block holds the last pass of each run (engine 148, `hist-check-257`)', () => {
+  it('⭐ a name born in a loop of a block: what its last pass left on the last bar that ran it (engine 149, `hist-check-299`)', () => {
     const got = run('float y = na\nif close > open\n    for i = 0 to 2\n        b = close * i\n        y := b[k + 1]\nplot(y)')
-    const byHand = run('var float held = na\nif close > open\n    held := close * 2\nz = held[k + 1]\nplot(close > open ? z : na)')
-    expect(byHand.filter(Number.isFinite).length).toBeGreaterThan(100)
-    expect(got).toEqual(byHand)
+    const left = []
+    for (let i = 0; i < N; i += 1) {
+      left.push(up(i) ? S[3][i] * 2 : i ? left[i - 1] : NaN)
+      const y = up(i) ? at(left, i, K[i] + 1) : NaN
+      if (Number.isNaN(y)) expect(got[i], `bar ${i}`).toBeNaN()
+      else expect(got[i], `bar ${i}`).toBeCloseTo(y, 7)
+    }
   })
   it('CONTROL: a negative offset is what stops it, not the shape: the same read, never negative, answers', () => {
     expect(run('plot(x[math.max(k - 1, 0)])').filter(Number.isFinite).length).toBeGreaterThan(290)

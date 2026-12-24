@@ -42,6 +42,7 @@
 // ⭐ BUDGET: a member charges `ARRAY_OPERATIONS` for the cells it touches (`det`, `inv`, `mult`, `eigen…`:
 // their real cost), and no matrix passes `ARRAY_ELEMENTS`, 100,000, TradingView's own limit. `get` and the
 // size reads touch at most one cell and are counted as steps, as `array.get` is.
+import { ruleVersion } from './maps.js'
 import {
   transpose, multiply, factor, determinant, inverseOf, rankOf, symmetricEigen,
 } from './matrixMath.js'
@@ -61,7 +62,15 @@ export const matrixFromParts = (rows, cols, cells, elem) => makeMatrix(rows, col
 
 /** What a new matrix holds when no initial value is given: `na`, and `false` in a `matrix<bool>`
  *  (grid-check-3 B01, E01). A type that is not here was not read. */
-const DEFAULT_CELL = Object.freeze({ float: NaN, int: NaN, string: NaN, bool: 0 })
+const DEFAULT_CELL = Object.freeze({ float: NaN, int: NaN, string: NaN, bool: 0, color: NaN })
+/** ⭐ ENGINE 149 (`hist-check-281` v6, `-282` v5, 391 bars): `matrix.new<line>(2, 3)`, `<label>`, `<box>` and `<color>` hold `na`; a
+ *  `<bool>` holds false in v6 and `na` before it. A drawing's `na` is a value of a run that holds its drawings only. */
+const DRAWING_CELLS = new Set(['line', 'label', 'box', 'linefill', 'polyline', 'table'])
+const defaultCell = (typeArg, budget) => {
+  if (typeArg === 'bool' && ruleVersion(budget) < 6) return NaN
+  if (DRAWING_CELLS.has(typeArg) && budget && budget.objectsInRun === true) return NaN
+  return Object.hasOwn(DEFAULT_CELL, typeArg) ? DEFAULT_CELL[typeArg] : undefined
+}
 /** The types whose default row or column of `na` was read (`add_row`, `add_col`). */
 const NUMERIC = new Set(['float', 'int'])
 
@@ -218,7 +227,7 @@ export function buildMatrixFns({ CollectionError, isUnfilled }) {
         let init
         if (a.length > 2) init = a[2]
         else if (rows * cols === 0) init = NaN // no element exists to hold the default
-        else if (Object.hasOwn(DEFAULT_CELL, typeArg)) init = DEFAULT_CELL[typeArg]
+        else if (defaultCell(typeArg, budget) !== undefined) init = defaultCell(typeArg, budget)
         else throw unpinned(`matrix.new<${typeArg || '?'}>(${rows}, ${cols}) with no initial value (an \`na\` element of that type)`)
         const cells = []
         for (let r = 0; r < rows; r += 1) cells.push(new Array(cols).fill(init))
