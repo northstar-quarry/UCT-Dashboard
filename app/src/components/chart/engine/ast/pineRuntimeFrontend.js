@@ -164,7 +164,8 @@ import { pointFieldsOf, POINT_OVERLOADS } from './pineObjects.js'
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
 /** ⭐ Pine's own parameter names of the collection functions, in the reference's order (`array.slice(id, index_from, index_to)`): a
- *  call that names its arguments is the call with them in these places (`argsInReferenceOrder`). */
+ *  call that names its arguments is the call with them in these places (`argsInReferenceOrder`). (The two `fill()` keep their brackets
+ *  so no reader takes them for a plot's `fill` field: `defSchema.test.js`.) */
 const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id': 'array.abs array.avg array.clear array.copy array.every array.first array.last array.mode array.pop array.range array.reverse '
     + 'array.shift array.size array.some array.standardize array.sum matrix.avg matrix.columns matrix.copy matrix.det matrix.eigenvalues '
@@ -175,7 +176,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',
   'id index': 'array.get array.percentrank array.remove',
   'id index value': 'array.insert array.set',
-  'id value index_from index_to': 'array.fill',
+  'id value index_from index_to': 'array.fill()',
   'id index_from index_to': 'array.slice',
   'id val': 'array.binary_search array.binary_search_leftmost array.binary_search_rightmost',
   'id nth': 'array.max array.min',
@@ -193,7 +194,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id column': 'matrix.col matrix.remove_col',
   'id row array_id': 'matrix.add_row',
   'id column array_id': 'matrix.add_col',
-  'id value from_row to_row from_column to_column': 'matrix.fill',
+  'id value from_row to_row from_column to_column': 'matrix.fill()',
   'id from_row to_row from_column to_column': 'matrix.submatrix',
   'id power': 'matrix.pow',
   'id rows columns': 'matrix.reshape',
@@ -203,7 +204,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id key': 'map.contains map.get map.remove',
   'id key value': 'map.put',
   'id id2': 'map.put_all',
-}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn, Object.freeze(params.split(' '))]))))
+}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn.replace('()', ''), Object.freeze(params.split(' '))]))))
 const NAMES_A_COLLECTION_ARG = (toks) => Array.isArray(toks) && toks.some((t, i) => t && t.kind === 'ident' && isPunct(toks[i + 1], '=')
   && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ',')))
 
