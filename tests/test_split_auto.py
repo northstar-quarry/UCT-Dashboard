@@ -75,7 +75,7 @@ def tk(store, monkeypatch):
         return [b for b in t[tf] if lo <= b["t"] < hi and b["t"] not in v.get("hole", ())]
     monkeypatch.setattr(sa, "_daily", daily)
     monkeypatch.setattr(sa, "_minutes", minutes)
-    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {})      # (its own tests below give it one)
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before, events: {})      # (its own tests below give it one)
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R)])
     return t, v
 
@@ -861,7 +861,7 @@ def test_a_violent_day_older_than_the_vendor_is_not_taken_for_the_split(tk, monk
     t, _v = tk
     crashed(t, monkeypatch)
     asked = []
-    monkeypatch.setattr(sa, "_second_source", lambda sym, before: asked.append((sym, before)) or {
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before, events: asked.append((sym, before)) or {
         b["t"]: b["c"] for b in t["D"] if b["t"] < before})
     res = check()
     assert res["refused"] == {} and [right(t, tf) for tf in ("D", "W")] == [[], []]
@@ -889,7 +889,7 @@ def test_a_second_source_that_proves_nothing_is_not_followed(tk, monkeypatch, th
     spoil(t, "D")
     real = sa._daily
     monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
-    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {k: c for k, c in theirs(t).items() if k < before})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before, events: {k: c for k, c in theirs(t).items() if k < before})
     res = check()
     assert not res["refused"] and right(t, "D") == [] and "15 proven 30 inferred" in res["facts"]["D"]
 
@@ -899,9 +899,43 @@ def test_what_the_second_source_is(monkeypatch):
     full = [bs.AddOnlyBar(bar("2026-09-01", 9.0)), bar("2026-09-02", 5.0), bar("2026-09-03", 6.0), bar("2026-09-04", 7.0)]
     monkeypatch.setattr(sa, "_take", lambda: None)
     monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda sym, n, deep=False: full if deep else [])
-    assert SECOND("SMU", 20260904) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    ev = [("2026-11-04", R)]
+    assert SECOND("SMU", 20260904, ev) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    full[-1] = bar("2026-09-04", 6.0 / R)
+    assert SECOND("SMU", 20260904, ev) == {}, "the step is at the vendor's first day"
     monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer")))
-    assert SECOND("SMU", 20260904) == {}
+    assert SECOND("SMU", 20260904, ev) == {}
+
+
+BTLN = [(20251230, 0.848), (20251231, 0.926), (20260102, 7.6), (20260105, 7.216)]
+
+
+@pytest.mark.parametrize("events, held", [
+    ([("2026-09-28", 0.125)], 2),                                       # its 1-for-8, missing on the two oldest days
+    ([("2025-06-01", 0.125)], 4),                                       # a split made before the step: it is not that one
+    ([("2026-01-02", 0.125)], 4),                                       # made that very day: the step is its own move
+    ([("2026-09-28", 0.25)], 4),                                        # x8 is no 1-for-4: a violent day
+    ([("2026-09-28", 8.0)], 4),                                         # nor an 8-for-1, which would step down
+])
+def test_a_second_source_is_not_followed_past_a_split_it_misses(events, held):
+    assert sa._whole_until(BTLN, events) == BTLN[-held:]
+
+
+def test_a_small_split_is_no_reason_to_drop_it():
+    days = [(20260101 + i, c) for i, c in enumerate([10.0, 8.1, 8.0])]                # a -19% day, and a 5-for-4 later
+    assert sa._whole_until(days, [("2026-09-28", 0.8)]) == days == sa._whole_until(days, [("2026-09-28", 1.25)])
+
+
+def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):
+    """BTLN: the second source proves its whole days, and `older` takes the ones before from there."""
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before, events: {
+        b["t"]: b["c"] for b in t["D"] if key(DAYS[10]) <= b["t"] < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "35 proven 10 inferred" in res["facts"]["D"]
 
 
 # ---- what it would change must be proven -------------------------------------------------------------------------
