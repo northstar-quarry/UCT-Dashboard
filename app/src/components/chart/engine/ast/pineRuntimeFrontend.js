@@ -29,7 +29,7 @@
 // next true dependency is exposed rather than hidden behind `pine:state`.
 
 import {
-  lexPine, blockStatements, refuseOffBlockIndent, parseWholeExpression, Resolver,
+  lexPine, blockStatements, refuseOffBlockIndent, parseWholeExpression as parsePineExpression, Resolver,
   findTop, isPunct, boundName, locate, PineRefusal, functionParams,
   VALUE_NAMESPACES, PINE_CALL_SHAPES, PINE_NAMESPACED_TREE, colourHexByName, objectEnumValue,
   OWN_TF_NAMES, basePeriodOf, periodTextOf, notePeriodRead, BUILTIN_CALL_TREE, BUILTIN_CALL_TREE_MIN_ARGS, inputColourDefaultNode,
@@ -163,6 +163,50 @@ import { pointFieldsOf, POINT_OVERLOADS } from './pineObjects.js'
 
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
+/** ⭐ Pine's own parameter names of the collection functions, in the reference's order (`array.slice(id, index_from, index_to)`): a
+ *  call that names its arguments is the call with them in these places (`argsInReferenceOrder`). */
+const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
+  'id': 'array.abs array.avg array.clear array.copy array.every array.first array.last array.mode array.pop array.range array.reverse '
+    + 'array.shift array.size array.some array.standardize array.sum matrix.avg matrix.columns matrix.copy matrix.det matrix.eigenvalues '
+    + 'matrix.eigenvectors matrix.elements_count matrix.inv matrix.is_antidiagonal matrix.is_antisymmetric matrix.is_binary matrix.is_diagonal '
+    + 'matrix.is_identity matrix.is_square matrix.is_stochastic matrix.is_symmetric matrix.is_triangular matrix.is_zero matrix.max matrix.median '
+    + 'matrix.min matrix.mode matrix.pinv matrix.rank matrix.reverse matrix.rows matrix.trace matrix.transpose map.clear map.copy map.keys '
+    + 'map.size map.values',
+  'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',
+  'id index': 'array.get array.percentrank array.remove',
+  'id index value': 'array.insert array.set',
+  'id value index_from index_to': 'array.fill',
+  'id index_from index_to': 'array.slice',
+  'id val': 'array.binary_search array.binary_search_leftmost array.binary_search_rightmost',
+  'id nth': 'array.max array.min',
+  'id biased': 'array.stdev array.variance',
+  'id percentage': 'array.percentile_linear_interpolation array.percentile_nearest_rank',
+  'id separator': 'array.join',
+  'id order': 'array.sort_indices',
+  'id order sort_field': 'array.sort',
+  'id1 id2': 'array.concat matrix.concat matrix.diff matrix.kron matrix.mult matrix.sum',
+  'id1 id2 biased': 'array.covariance',
+  'rows columns initial_value': 'matrix.new',
+  'id row column': 'matrix.get',
+  'id row column value': 'matrix.set',
+  'id row': 'matrix.remove_row matrix.row',
+  'id column': 'matrix.col matrix.remove_col',
+  'id row array_id': 'matrix.add_row',
+  'id column array_id': 'matrix.add_col',
+  'id value from_row to_row from_column to_column': 'matrix.fill',
+  'id from_row to_row from_column to_column': 'matrix.submatrix',
+  'id power': 'matrix.pow',
+  'id rows columns': 'matrix.reshape',
+  'id row1 row2': 'matrix.swap_rows',
+  'id column1 column2': 'matrix.swap_columns',
+  'id column order': 'matrix.sort',
+  'id key': 'map.contains map.get map.remove',
+  'id key value': 'map.put',
+  'id id2': 'map.put_all',
+}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn, Object.freeze(params.split(' '))]))))
+const NAMES_A_COLLECTION_ARG = (toks) => Array.isArray(toks) && toks.some((t, i) => t && t.kind === 'ident' && isPunct(toks[i + 1], '=')
+  && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ',')))
+
 /** The sort directions `array.sort_indices` reads, as the strings the
  *  collection layer compares. Two entries, and a name that is neither stays
  *  an ordinary unbound name rather than silently defaulting to ascending. */
@@ -1748,7 +1792,7 @@ export function paramDefaultsOf(toks, arrow) {
     if (eq >= 0) {
       const rest = seg.slice(eq + 1)
       if (!paramDefaultShapeOk(rest)) return null
-      try { node = parseWholeExpression(rest) } catch { return null }
+      try { node = parsePineExpression(rest) } catch { return null }
       if (!node) return null
       any = true
     }
@@ -2023,6 +2067,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // until a capture proves each one exact. ONE flag, ONE refusal: the rail is
   // `runtime/__tests__/objectDoorGate.test.js`.
   const atObjectDoor = opts.objectDoor === true
+  /** ⭐ THE ONE PARSER OF THIS BUILD: `pine.js`'s, with a collection call that names its arguments written in the reference's order, so
+   *  every reader of a call (its types, its element kind, its lowering) finds the list first. One that cannot be ordered stays as
+   *  written and is refused by name (`admitArrayCall`). ⛔ Not a function of the script's own under that name. */
+  const parseWholeExpression = (toks) => {
+    const node = parsePineExpression(toks)
+    if (atObjectDoor || !NAMES_A_COLLECTION_ARG(toks)) return node
+    const ordered = (n) => {
+      if (!n || typeof n !== 'object') return n
+      if (Array.isArray(n)) return n.map(ordered)
+      const out = {}
+      for (const [k, v] of Object.entries(n)) out[k] = k === 'tok' ? v : ordered(v)
+      if (n.type !== 'call' || !Array.isArray(out.args) || !out.args.some((a) => a && a.name)
+        || !Object.prototype.hasOwnProperty.call(COLLECTION_PARAM_NAMES, String(n.name)) || definedNames.has(n.name)) return out
+      const args = argsInReferenceOrder(out.args, COLLECTION_PARAM_NAMES[n.name])
+      return args ? { ...out, args } : out
+    }
+    return ordered(node)
+  }
   const objectDoorRefuses = (what, at) => {
     if (!atObjectDoor) return
     throw new RuntimeRefusal('runtime:object-door', `${what} is served on the runtime pane only, not to a drawing `
@@ -5140,7 +5202,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  helper, even one called on every bar): there a run IS a bar, and the state is the same one. */
   const PER_RUN_ONLY = new Set(['ta.mom', 'ta.roc', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.cog', 'ta.tsi', 'ta.cmo', 'ta.bbw',
     'ta.kcw', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank', 'ta.range', 'ta.variance', 'ta.mode', 'ta.max', 'ta.min',
-    'ta.vwma', 'ta.linreg', 'ta.alma'])
+    'ta.vwma', 'ta.linreg', 'ta.alma', 'macdlineleg', 'supertrendvalue', 'supertrenddirection'])
   /** ⭐ Calls no lane of ours held at all, so they are the run's wherever they are written: `ta.variance`, `ta.mode`, the
    *  running `ta.max(x)` / `ta.min(x)`, and `ta.stdev(x, n, false)`. */
   const perRunAlone = (node) => {
@@ -5906,6 +5968,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const heldText = (node, scope) => (node.type === 'string' ? lowerExpr(node, scope) : textCall('text/held', [lowerExpr(node, scope)]))
   /** What `str.tostring` / `str.format` is handed: a missing text prints nothing, a missing number `NaN`. */
   const shownValue = (node, scope) => (holdsText(node, scope) ? heldText(node, scope) : lowerExpr(node, scope))
+  const holdsTextField = (node, scope, depth = 0) => {
+    const dot = String(node.name).lastIndexOf('.')
+    if (dot <= 0) return false
+    const type = udtTypeOf({ type: 'name', name: node.name.slice(0, dot), tok: node.tok }, scope, depth + 1)
+    const spec = type ? fieldSpec(type, node.name.slice(dot + 1)) : null
+    return !!spec && spec.type === 'string'
+  }
   const holdsText = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 24) return false
     if (node.type === 'string') return true
@@ -5915,6 +5984,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (slot !== null) return isTextTy(slotTy(slot))
       const bound = env.get(node.name)
       if (bound) return !!(bound.kind === 'expr' && holdsText(bound.node, scope, depth + 1))
+      // ⭐ a field its type declares a `string` (`r.tf`)
+      if (!atObjectDoor && holdsTextField(node, scope, depth)) return true
       // ⭐⭐ `timeframe.period` IS TEXT, and this reader is where a BINDING to it
       // learns that. `tf = timeframe.period` then `request.security(sym, tf, x)`
       // is the corpus idiom; without this the bound name reads as numeric, the
@@ -5945,6 +6016,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ The ARRAY's element kind is a property of the SLOT, recorded where the
     // collection is declared; there is no other place that knows it.
     if (matrixCellKind(node, scope) === 'text') return true
+    // (`names.get(i)` reads what `array.get(names, i)` does)
+    const uf = !atObjectDoor && node.type === 'call' && !ARRAY_READS_ELEMENT.has(node.name) ? splitMethodName(String(node.name || '')) : null
+    if (uf && ARRAY_READS_ELEMENT.has(`array.${uf.method}`)) {
+      const s0 = scope.lookup(uf.recv)
+      if (s0 !== null && slotTy(s0) && slotTy(s0).kind === 'array') return slotElemKind(s0) === 'text'
+    }
     if (node.type === 'call' && ARRAY_READS_ELEMENT.has(node.name)) {
       const a0 = (node.args || [])[0]
       const av = a0 && a0.value !== undefined ? a0.value : a0
@@ -8268,13 +8345,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'color.from_gradient': Object.freeze(['value', 'bottom_value', 'top_value', 'bottom_color', 'top_color']),
     // ⭐ CENSUS-RT-ARRAYS — the reference's `array.push(id, value)`, `array.unshift(id, value)`,
     // `array.set(id, index, value)`, `array.insert(id, index, value)`
-    'array.push': Object.freeze(['id', 'value']),
-    'array.unshift': Object.freeze(['id', 'value']),
-    'array.set': Object.freeze(['id', 'index', 'value']),
-    'array.insert': Object.freeze(['id', 'index', 'value']),
-    'array.min': Object.freeze(['id', 'nth']),
-    'array.max': Object.freeze(['id', 'nth']),
-    'array.sort': Object.freeze(['id', 'order', 'sort_field']),
+    ...COLLECTION_PARAM_NAMES,
   })
   const ARRAY_NEW_PARAM_NAMES = Object.freeze(['size', 'initial_value'])
   const referenceParamNames = (name) => (
@@ -8296,6 +8367,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // (`array.sort(id, sort_field = "v")`: `order.ascending` is the default the reference states, `hist-check-66` a3)
     if (names[2] === 'sort_field' && placed.length === 3 && placed[1] === undefined) placed[1] = { name: null, value: { type: 'name', name: 'order.ascending', tok: placed[2].value && placed[2].value.tok } }
+    // (`matrix.sort(id, order = …)` sorts by column 0, and `array.fill(id, value, index_to = n)` fills from item 0: the reference's own defaults)
+    const FROM_ZERO = { column: names[2] === 'order', index_from: true }
+    for (let i = 0; i < placed.length; i += 1) {
+      if (placed[i] === undefined && FROM_ZERO[names[i]] === true) placed[i] = { name: null, value: { type: 'number', value: 0, tok: args[0].tok || (args[0].value && args[0].value.tok) } }
+    }
     for (let i = 0; i < placed.length; i += 1) if (placed[i] === undefined) return null
     return placed
   }
@@ -9351,6 +9427,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const scan = (st, top, inFn) => {
         const h = st.header || []
         const fn = inFn || findTop(h, (x) => isPunct(x, '=>')) > 0 && isPunct(h[1], '(')
+        // ⭐ `[a, b] = …` declares each of its names
+        const close = !fn && isPunct(h[0], '[') ? h.findIndex((x) => isPunct(x, ']')) : -1
+        if (close > 0 && isPunct(h[close + 1], '=')) {
+          for (const x of h.slice(1, close)) {
+            if (x.kind !== 'ident') continue
+            const w = at(x.value)
+            w.last = Math.max(w.last, h[h.length - 1].index)
+            if (st === top) { w.declared += 1; w.tops.add(top) }
+          }
+        }
         let depth = 0
         h.forEach((x, i) => {
           if (isPunct(x, '(') || isPunct(x, '[')) depth += 1
@@ -9389,6 +9475,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (atObjectDoor || env.has(name) || root.lookup(name.split('.')[0]) === null) return null
     if (!settledTops.has(name)) {
       settledTops.set(name, null) // (a name worked out from itself is not settled)
+      const made = name.includes('.') ? madeFieldOf(name, at) : null
+      if (made) {
+        settledTops.set(name, { value: made })
+        return made
+      }
       const track = new Set([name])
       const lines = new Set()
       let ok = true
@@ -9416,12 +9507,93 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (ok && last >= 0 && last >= at) { settledTops.delete(name); return null }
       if (ok) {
         const value = settledStatementsOf(stmts.filter((st) => lines.has(st)), (n) => track.has(n),
-          [...track].filter((n) => n.includes('.'))).names.get(name)
-        if (value) settledTops.set(name, { value: unsettleSlots(value) })
+          [...track].filter((n) => n.includes('.')), settledTupleOf).names.get(name)
+        if (value && writtenOutFits(value)) settledTops.set(name, { value: unsettleSlots(value) })
       }
     }
     const s = settledTops.get(name)
     return s ? s.value : null
+  }
+  /** Is this expression, written out in full, one a reader can walk? Its parts are shared (a line read twice by the next, and so on),
+   *  so what is held is small where what is read doubles with every line. */
+  const writtenOutFits = (node) => {
+    const seen = new Map()
+    const size = (n) => {
+      if (!n || typeof n !== 'object') return 0
+      if (seen.has(n)) return seen.get(n)
+      let of = Array.isArray(n) ? 0 : 1
+      for (const [k, v] of Object.entries(n)) if (k !== 'tok') of += size(v)
+      seen.set(n, of)
+      return of
+    }
+    return size(node) <= 6000
+  }
+  /** The bracket list a call of the script's own function hands back, its parameters read as the arguments given (`g(k) =>` / `switch k`
+   *  of lists), or null: a body that is no one expression, a name it reads that this place does not read alike, a default or a
+   *  named argument. */
+  const settledTupleOf = (call, scope = root) => {
+    const s = !atObjectDoor && inlineBodyByName.has(call.name) ? settledFunctionNamed(call.name) : null
+    const args = call.args || []
+    if (!s || s.refused || args.length !== s.params.length || args.some((a) => !a || a.name)) return null
+    const names = new Map(s.params.map((p, k) => [p, argNode(args[k])]))
+    let alike = true
+    const put = (n) => {
+      if (!n || typeof n !== 'object') return n
+      if (Array.isArray(n)) return n.map(put)
+      if (n.type === 'name' && typeof n.name === 'string') {
+        if (names.has(n.name)) return names.get(n.name)
+        if (!s.env || s.env.get(n.name) !== env.get(n.name) || scope.lookup(n.name) !== root.lookup(n.name)) alike = false
+        return n
+      }
+      const out = {}
+      for (const [k, v] of Object.entries(n)) out[k] = k === 'tok' ? v : put(v)
+      return out
+    }
+    for (const line of s.lines) names.set(line.name, put(line.node))
+    const out = put(s.node)
+    return alike && writtenOutFits(out) ? out : null
+  }
+  /** What a field of a record holds on every bar, as one expression, where the record is made once (`var r = conf.new(…)`, `r = …`) at
+   *  the top level, never replaced, and no line of the script writes a field of that name: what its constructor was given, or the
+   *  type's own default. Else null. */
+  const madeFieldOf = (name, at) => {
+    const parts = name.split('.')
+    if (parts.length !== 2) return null
+    const [head, field] = parts
+    const w = settledWritesOf(head)
+    if (!w || w.declared !== 1 || w.again || w.inFn || w.tops.size !== 1) return null
+    let other = 0
+    const scan = (st) => {
+      const h = st.header || []
+      const arrow = findTop(h, (x) => isPunct(x, '=>'))
+      h.forEach((t, i) => {
+        if (t.kind !== 'ident') return
+        const op = h[i + 1] && h[i + 1].kind === 'punct' ? h[i + 1].value : ''
+        const writes = op === ':=' || /^[-+*/%]=$/.test(op)
+        // the field written on any record, or the name given to something else (a block's own, a parameter, a loop's)
+        if (writes && (t.value.endsWith(`.${field}`) || (t.value === field && isPunct(h[i - 1], '.')))) other += 1
+        if (t.value === head && ((arrow > 0 && i < arrow) || isPunct(h[0], '[') || (h[0].kind === 'ident' && h[0].value === 'for') || op === '=')) other += 1
+      })
+      for (const x of st.sub || []) scan(x)
+    }
+    for (const st of stmts) scan(st)
+    if (other !== 1) return null   // its own declaration is the one
+    const h = [...w.tops][0].header
+    const eq = findTop(h, (t) => isPunct(t, '='))
+    let made
+    try { made = parseWholeExpression(h.slice(eq + 1)) } catch { return null }
+    const ctor = made && made.type === 'call' ? udtCtorOf(made) : null
+    const k = ctor && !ctor.builtin ? ctor.fields.findIndex((f) => f.name === field) : -1
+    if (k < 0) return null
+    const args = made.args || []
+    const given = args.find((a) => a && a.name === field) || args.filter((a) => !(a && a.name))[k]
+    let value = given ? argNode(given) : null
+    if (!value) {
+      const def = ctor.fields[k].def
+      if (!def || !def.length) return null
+      try { value = parseWholeExpression(def) } catch { return null }
+    }
+    return settledFill(value, null, at)
   }
   const isIdentAt = (st, word) => !!st && !!st.header && !!st.header[0] && st.header[0].kind === 'ident' && st.header[0].value === word
   const allTokensOf = (st) => [...(st.header || []), ...(st.sub || []).flatMap(allTokensOf)]
@@ -11035,6 +11207,35 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** ⭐⭐ W4-T2 — `e` with every simple root name replaced by its value at that
    *  read, as a parse `number` node; the SAME object when nothing folds. */
+  /** ⭐ …and one of several a call hands back (`[fast, slow] = lengths(mode)`): the number the arm the setting takes gives
+   *  (`settledNameOf`), or null. */
+  const settledNumbers = new Map()
+  const settledNumberOf = (name, at) => {
+    const key = `${name}|${inRequestValue ? 1 : 0}`
+    if (settledNumbers.has(key)) return settledNumbers.get(key)
+    const w = settledReadable(name)
+    let out = null
+    if (w && !w.again && [...w.tops].every((st) => isPunct(st.header[0], '['))) {
+      settledNumbers.set(key, null)   // (asked again while it is worked out: not settled)
+      const s = settledNameOf(name, at)
+      const v = s ? constValueOf(settledChoicesOf(s), root) : null
+      if (v && Number.isFinite(v.value)) out = v.value
+    }
+    settledNumbers.set(key, out)
+    return out
+  }
+  /** `node` with every choice whose test is settled before bar 0 taken. */
+  const settledChoicesOf = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 64) return node
+    if (Array.isArray(node)) return node.map((x) => settledChoicesOf(x, depth + 1))
+    if (node.type === 'ternary') {
+      const v = settledTestOf(node.test, root, 0)
+      if (v !== null) return settledChoicesOf(v !== 0 ? node.yes : node.no, depth + 1)
+    }
+    const out = {}
+    for (const [k, v] of Object.entries(node)) out[k] = k === 'tok' ? v : settledChoicesOf(v, depth + 1)
+    return out
+  }
   const simpleValueOf = (e, scope) => {
     if (atObjectDoor || !scope || !e || typeof e !== 'object') return e
     let changed = false
@@ -11044,7 +11245,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (x.type === 'name' && typeof x.name === 'string') {
         const s = scope.lookup(x.name)
         if (s === null || !x.tok || !Number.isInteger(x.tok.index)) return x
-        const v = simpleValueAt(x.name, x.tok.index)
+        const v = simpleValueAt(x.name, x.tok.index) ?? (s === root.lookup(x.name) ? settledNumberOf(x.name, x.tok.index) : null)
         if (v === null) return x
         changed = true
         return { type: 'number', value: v, tok: x.tok }
@@ -11065,6 +11266,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  function body binds `name = expr` (never `var`, never reassigned anywhere in
    *  the script; `/` and `%` are refused downstream by the fold: T17), and read only by `frameSubstitute`. */
   const frameLocalDefs = new Map()
+  /** ⭐ A local a function's `switch` or `if` chooses from its parameters (`n = switch k`, `[a, b] = if k == "x"`), as the choice it is:
+   *  the call site that fixes the parameter fixes the local (`frameSubstitute`). ⛔ Only one written once, whose every arm is read. */
+  const keepChosenLocals = (lines, names, slotsOf, scope) => {
+    if (atObjectDoor || owner === null) return
+    const held = settledStatementsOf(lines, null, null, (call) => settledTupleOf(call, scope)).names   // (read as far as `room`)
+    names.forEach((name, k) => {
+      const expr = mut.mutated.has(name) ? null : held.get(name)
+      if (expr && isLengthChoice(expr, { left: 200 })) frameLocalDefs.set(slotsOf[k], { expr, scope, chosen: true })
+    })
+  }
+  /** Is this a choice between numbers and texts worked out from names, small enough to be read again at each length it sizes? */
+  const isLengthChoice = (n, room) => {
+    if (!n || typeof n !== 'object') return true
+    if (Array.isArray(n)) return n.every((x) => isLengthChoice(x, room))
+    room.left -= 1
+    if (room.left < 0) return false
+    if (n.type && !['number', 'string', 'name', 'binary', 'unary', 'ternary'].includes(n.type)
+      && !(n.type === 'call' && /^(math\.[a-z]+|int|round|max|min)$/.test(String(n.name)))) return false
+    return Object.entries(n).every(([k, v]) => k === 'tok' || isLengthChoice(v, room))
+  }
   /** coverage-b3: a name bound ONCE to a block-valued `if` whose every arm is one expression line
    *  (`ix2 = if c1 \n i + p + 1 \n else \n i + p`, reees/TA/11 `div_bull`), by slot: the arms'
    *  parse expressions, the scope they were written in, and whether no final `else` leaves it `na`.
@@ -11082,6 +11303,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const frameSubstitute = (e, scope) => {
     let foreign = null
     let series = null
+    let chosen = false
+    let room = 4000   // (a choice read through choices grows with each: past this it is one the frame cannot fix)
     const sub = (x, sc, d) => {
       if (!x || typeof x !== 'object' || d > 64) return x
       if (Array.isArray(x)) return x.map((y) => sub(y, sc, d + 1))
@@ -11097,7 +11320,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             return x
           }
           const def = atObjectDoor ? undefined : frameLocalDefs.get(s)
-          if (def !== undefined) return sub(def.expr, def.scope, d + 1)
+          if (def !== undefined && !(def.chosen && room <= 0)) {
+            if (def.chosen) { chosen = true; room -= 200 }
+            return sub(def.expr, def.scope, d + 1)
+          }
           if (foreign === null) foreign = x.name
         }
         return x
@@ -11107,7 +11333,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return out
     }
     const node = sub(e, scope, 0)
-    return { node, foreign, series }
+    return { node: chosen && foreign === null && series === null ? settledChoicesOf(node) : node, foreign, series }
   }
 
   /** ⭐⭐ RT3 — a parse expression's value before bar 0, WITHOUT side effects (no
@@ -11957,7 +12183,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (isBarTimeNode(given[0], scope) && zone === 'exchange' && CLOCK_FIELDS.includes(name)) return clock(name)
       return textCall(`${name}/instant`, [lowerExpr(given[0], scope), str(zone)])
     }
-    if (name === 'time' && given.length >= 1 && given.length <= 3 && !inRequestValue) {
+    // (`time_close(tf, session)` with a session a call site fixes is the column its literal is, as `time`'s)
+    if ((name === 'time' ? given.length >= 1 : name === 'time_close' && given.length >= 2) && given.length <= 3 && !inRequestValue) {
       const rebuilt = rebuiltSessionClockCall(node, scope)
       return rebuilt ? column(columnOf(rebuilt, at)) : null
     }
@@ -12006,7 +12233,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (c.frameName) {
         throw frameBoundRefusal(c.frameName, at,
-          `is the ${['timeframe', 'session', 'zone'][k]} \`time\` reads the clock on`)
+          `is the ${['timeframe', 'session', 'zone'][k]} \`${node.name}\` reads the clock on`)
       }
       if (typeof c.text !== 'string') return null
       rebuilt.push(k === 0 && c.text === ''
@@ -16875,7 +17102,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const dot = v.lastIndexOf('.')
         return dot >= 0 && names.has(v.slice(dot + 1)) ? v.slice(dot + 1) : null
       }
-      const markAll = (toks) => { for (const tk of toks || []) { const n = useOf(tk); if (n) valueUse.add(n) } }
+      // (a function is only ever called: its name without a bracket after it is a type of the same name, `dwm(dwm d) =>`)
+      const markAll = (toks) => (toks || []).forEach((tk, i) => {
+        const n = atObjectDoor || isPunct(toks[i + 1], '(') ? useOf(tk) : null
+        if (n) valueUse.add(n)
+      })
       const BLOCK_WORDS = new Set(['if', 'else', 'switch', 'for', 'while'])
       const walk = (list, valueTail) => {
         // ⭐ ENGINE 145: `title(a), title(b)` on one line are two calls, each on a line of its own (`hist-check-206` d2)
@@ -18831,7 +19062,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         calcBarsRefusal(toks)
         // ⭐⭐ S1 — the broker's properties come from this declaration ([B-DECL]).
         if (brokerMode) {
-          try { brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion) } catch (e) {
+          try { brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion, bindConsts['syminfo.currency'] || null) } catch (e) {
             throw brokerRefusal(e, first)
           }
         }
@@ -19127,7 +19358,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // pass with or without a `by` (L02-L05: the re-read answers, L04 with `by 2`), and the `by` STEP IS NOT
           // re-read (L06 = 10 passes, the read-once answer) — which is how this lane already reads it (`lowerIr.js`,
           // `stepS` fixed at entry). So a body that moves the step is served, and a `by` no longer keeps the refusal.
-          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+          const toMoved = !atObjectDoor && !irCallsUserFn(toIr)
             && forBoundMovedBy([toIr], body)
           if (toMoved) {
             retestTo = true
@@ -19354,7 +19585,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const tslots = nameToks.map((nt) => scope.declare(nt.value, newSlot(nt.value, false)))
           for (const ts of tslots) out.push(declare(ts, naValue()))
           const label = `[${nameToks.map((nt) => nt.value).join(', ')}] = ${tupBlk.value} …`
+          // ⭐ a value every arm gives as a text is one under its name (`[on, hours] = switch where`)
+          const textParts = atObjectDoor ? [] : nameToks.map((_, k) => {
+            wantPart = k
+            try { return tyOrUnknown(() => (tupBlk.value === 'if' ? ifChainTyIn(list, i, scope, null) : switchTyIn(st.sub, scope, null))) } finally { wantPart = null }
+          })
           const mkArm = armAssignerFor({ slots: tslots }, label, scope)
+          const blkAt = i
           if (tupBlk.value === 'if') {
             const chain = lowerIfChainInto(list, i, toks.slice(eqAt + 2), scope, mkArm)
             i = chain.next
@@ -19364,6 +19601,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               `[${nameToks.map((nt) => nt.value).join(', ')}] =`, tupBlk)) out.push(s)
           }
           if (mkArm.paints) mkArm.paints.forEach((t, k) => { if (paintIsColour(t)) setSlotTy(tslots[k], makeTy('colour')) })
+          keepChosenLocals(list.slice(blkAt, i + 1), nameToks.map((nt) => nt.value), tslots, scope)
+          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setSlotTy(tslots[k], makeTy('text')) })
           continue
         }
         const rhs = parseWholeExpression(toks.slice(eqAt + 1))
@@ -19419,7 +19658,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             res.elements.forEach((el, k) => {
               let ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
               if (!ty) { told = told || partTysOf(rhs, slotsOut.length, scope); ty = told[k] === NA_TY ? null : told[k] }
-              if (ty && (isCollectionTy(ty) || ty.kind === 'udt')) setSlotTy(slotsOut[k], plainTy(ty))
+              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setSlotTy(slotsOut[k], plainTy(ty))
             })
           }
         }
@@ -19432,6 +19671,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             paints.forEach((p, k) => { if (p === 'colour' && !slotTy(slotsOut[k])) setSlotTy(slotsOut[k], makeTy('colour')) })
           }
         }
+        if (rhs.type === 'call' && isUserFn(rhs.name)) keepChosenLocals([st], nameToks.map((nt) => nt.value), slotsOut, scope)
         out.push(destructure(slotsOut, lowered))
         continue
       }
@@ -19907,6 +20147,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (`o = switch` / `up => rec.new(close)`, then `o.v`: `hist-check-106` d2). Read before the arms are lowered.
         const armsTy = atObjectDoor ? null : tyOrUnknown(() => (rhsHead.value === 'if' ? ifChainTyIn(list, i, scope, null) : switchTyIn(st.sub, scope, null)))
         let blk
+        const blkAt = i
         if (rhsHead.value === 'if') {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered
           // lowering and the nested-never-flattened shape all live there, shared
@@ -19924,11 +20165,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           blk = lowerSwitchInto(st.sub, toks.slice(eqBlk + 2), scope, mkArm,
             `${nameTok.value} =`, rhsHead)
         }
+        if (!once) keepChosenLocals(list.slice(blkAt, i + 1), [nameTok.value], [slot], scope)
         // W4-T12 - `c = switch ... / if ...` WHOSE EVERY LEAF IS A COLOUR OR `na` IS
         // A COLOUR SLOT, marked at its binding exactly as `c = cond ? a : b` is.
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
         // ⭐ ENGINE 146 — or a list, a map or a matrix (`g = if c` / `a` / `else` / `array.from(…)`, then `g.get(0)`)
-        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))
+        // ⭐ or a text (`hours = switch where`, each arm a session), which a clock call reads bar by bar (`sessionClockPlanOf`)
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))

@@ -20797,7 +20797,7 @@ function ifBranches(stmts, i) {
  *  assignment, a tuple, a `varip`) leaves `{type: 'unsettled', why}` in the name, which no reader reads.
  *  @returns {{value: object|null, names: Map<string, object>}} the last statement's value, and the names at the end */
 const SETTLED_NODE_CAP = 6000
-export function settledStatementsOf(stmts, tracked = null, fields = null) {
+export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null) {
   let size = 0
   const unsettled = (why, tok = null) => ({ type: 'unsettled', why, tok })
   const naNode = (tok) => ({ type: 'name', name: 'na', tok })
@@ -20903,12 +20903,22 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
       } else if (isWord(h[0], 'for') || isWord(h[0], 'while')) lost('a loop writes it')
       else if (eq < 0) value = st.sub && st.sub.length ? unsettled('a block it is read from is not followed', h[0]) : read(h, names)
       else if (isPunct(h[0], '[')) {
-        for (const n of writtenIn([{ header: h }])) {
-          if (!holds(n)) continue
-          if (own) own.add(n)
-          names.set(n, unsettled('it is one of the values a call returns', h[0]))
+        // ⭐ `[a, b] = switch k` / `[a, b] = if c`, every arm a written bracket list (or a call `tupleOf` takes apart): each name is
+        // its own place of the list the arm taken writes
+        const opens = h[eq + 1]
+        value = null
+        if (isWord(opens, 'if') || isWord(opens, 'switch')) {
+          const b = block(list, i, eq + 1, names)
+          value = b.value
+          next = b.next
+        } else if (!(st.sub && st.sub.length)) value = read(h.slice(eq + 1), names)
+        let place = 0
+        for (const t of h.slice(1, h.findIndex((x) => isPunct(x, ']')))) {
+          if (t.kind !== 'ident') { if (isPunct(t, ',')) place += 1; continue }
+          if (!holds(t.value)) continue
+          if (own) own.add(t.value)
+          names.set(t.value, tuplePartOf(value, place, tupleOf) || unsettled('it is one of the values a call returns', h[0]))
         }
-        value = unsettled('it is one of the values a call returns', h[0])
       } else {
         const nameTok = boundName(h, eq)
         const name = nameTok ? nameTok.value : null
@@ -20937,6 +20947,20 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
   const names = new Map((fields || []).map((f) => [f, unsettled(`nothing has written \`${f}\` yet`)]))
   const value = run(stmts || [], names, null)
   return { value, names }
+}
+
+/** The `k`-th value of a bracket list, through the choices it stands behind, or null where a side is no list that is written out.
+ *  `tupleOf(call)` answers the list a call of the script's own function hands back, or null. */
+function tuplePartOf(node, k, tupleOf, depth = 0) {
+  if (!node || depth > 64) return null
+  if (node.type === 'collection') return node.elements[k] || null
+  if (node.type === 'name' && node.name === 'na') return node   // (no arm taken: every name is `na`)
+  if (node.type === 'ternary') {
+    const yes = tuplePartOf(node.yes, k, tupleOf, depth + 1)
+    const no = yes && tuplePartOf(node.no, k, tupleOf, depth + 1)
+    return no ? { ...node, yes, no } : null
+  }
+  return node.type === 'call' && tupleOf ? tuplePartOf(tupleOf(node), k, tupleOf, depth + 1) : null
 }
 
 /** ⭐⭐ (request unit PR 2, engine 90) — A SCRIPT FUNCTION'S RESULT AS ONE EXPRESSION, for the runtime lane's
