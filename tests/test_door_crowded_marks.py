@@ -338,3 +338,150 @@ def test_IN_THE_TURN_CONTROL_a_repair_with_the_row_ships(model):
     out = _turn(trace)
     assert out["script"]["source"] == ROW and trace["js"]["crowded_marks_repaired"] is True
     assert "crowded_marks_lost" not in trace["js"] and "tints most of the chart" not in out["reply"]
+
+
+# ── (2026-12-24, second rig drive) the row is quiet: the smallest size, a colour no other mark wears ─────────────────
+def _built(state="#ef444433", **more):
+    """A build of our own: a red signal, a yellow one coloured bar by bar, a line, the shade, and colour settings."""
+    outs = {"warn": {"type": "marker", "label": "Warning day", "color": "#EF4444", "position": "above"},
+            "go": {"type": "marker", "label": "Go day", "color": "#FACC15", "barColor": True, "position": "below"},
+            "avg": {"type": "line", "label": "Average", "color": "#2962FF"},
+            "note": {"type": "value", "label": "Count", "color": "#123456"},
+            "gone": {"type": "marker", "label": "Hidden mark", "color": "#00FF00", "hidden": True},
+            "on": {"type": "background", "label": "Warning on", "color": state}}
+    outs.update(more)
+    ins = {"warnCol": {"type": "color", "default": "#ef4444", "label": "Warning colour"},
+           "edgeCol": {"type": "color", "default": "#a78bfa", "label": "Edge line colour"},
+           "onCol": {"type": "color", "default": state, "label": "Warning on colour"},
+           "len": {"type": "int", "default": 20, "label": "Length"}}
+    return {"pane": "price", "outputs": outs, "inputs": ins}
+
+
+GO_COLOURS = [0, 0xFF15CCFA, 0, 0xFF5A1EE8]        # packed 0xTTBBGGRR: #FACC15, then #E81E5A on a later bar
+COLS = {"on": _col(0.85), "go__color": GO_COLOURS, "warn": [0] * N, "go": [0] * N}
+
+
+def test_QUIET_the_note_asks_for_the_smallest_size_and_names_every_colour_taken_in_the_programs_order():
+    d = dcm.findings(_built(), COLS, ASK)[0].detail
+    assert d.startswith("TO FIX: ") and "`size: 'tiny'` (the smallest size)" in d and "ONE `marker` output" in d
+    assert ("they are drawn in #EF4444 (`Warning day`), #FACC15 (`Go day`), #E81E5A (`Go day`), #2962FF (`Average`), "
+            "#A78BFA (`Edge line colour`).") in d
+    assert "#123456" not in d and "#00FF00" not in d and "Warning on colour" not in d    # a value, a hidden mark, its own
+    assert "Change nothing else." in d and dcm.findings(_built(), COLS, ASK)[0].detail == d   # the same every time
+
+
+def test_QUIET_the_size_named_is_the_smallest_the_writers_contract_offers():
+    from pathlib import Path
+    contract = (Path(__file__).resolve().parents[1] / "api" / "data" / "script_lane_contract.md").read_text("utf-8")
+    assert f"`size` is `'{dcm.ROW_SIZE}'` to `'huge'`" in contract
+
+
+def test_QUIET_a_state_in_another_marks_hue_is_asked_for_a_neutral_grey():
+    d = dcm.findings(_built(), COLS, ASK)[0].detail
+    assert "The state's own hue #EF4444 is already the colour of `Warning day`, so draw the row in the neutral grey '#787B86'" in d
+
+
+def test_QUIET_a_state_in_a_hue_of_its_own_is_asked_for_a_muted_version_of_it():
+    d = dcm.findings(_built(state="#22d3ee33"), COLS, ASK)[0].detail
+    assert "Draw the row in a muted version of the state's own hue, '#4DA7BA' (from #22D3EE)" in d and "grey" not in d
+
+
+def test_QUIET_a_grey_another_mark_wears_is_never_offered():
+    more = {"base": {"type": "line", "label": "Base", "color": "#787b86"}}
+    d = dcm.findings(_built(**more), COLS, ASK)[0].detail
+    assert "#787B86 (`Base`)" in d and "neutral grey '#9598A1'" in d
+
+
+def test_QUIET_a_state_painted_bar_by_bar_with_no_colour_declared_reads_the_colour_it_paints():
+    meta = _built()
+    del meta["outputs"]["on"]["color"]
+    painted = [0] * 20 + [0x334444EF] * 180                         # #EF4444 at 20% on 180 of 200 bars
+    d = dcm.findings(meta, {**COLS, "on": painted}, ASK)[0].detail
+    assert "own hue #EF4444 is already the colour of `Warning day`" in d
+
+
+def test_QUIET_CONTROL_nothing_else_drawn_names_no_colours():
+    d = _found(0.85)[0].detail
+    assert "they are drawn in" not in d and "a muted version of the state's own hue" in d and "`size: 'tiny'`" in d
+
+
+def test_QUIET_the_kill_switch_gives_the_first_words(monkeypatch):
+    monkeypatch.setenv(dcm.QUIET_ENV, "off")
+    d = dcm.findings(_built(), COLS, ASK)[0].detail
+    assert d == dcm.REPAIR.format(key="on", pct=85) and "tiny" not in d and "same hue at full strength" in d
+    assert dcm.COLOURS not in dcm.marks(_built(), COLS, ASK)
+
+
+def test_QUIET_marks_carry_each_drawn_outputs_colours_and_its_edge():
+    row = {"type": "marker", "label": "Warning on", "color": "#ef4444", "position": "bottom", "shape": "square"}
+    m = dcm.marks(_built(**{"on": row}), COLS, ASK)
+    assert m[dcm.COLOURS] == {"warn": (frozenset({"#EF4444"}), False), "go": (frozenset({"#FACC15", "#E81E5A"}), False),
+                              "avg": (frozenset({"#2962FF"}), False), "on": (frozenset({"#EF4444"}), True)}
+
+
+def _cv(marks, colours, *codes):
+    return _v({**marks, dcm.COLOURS: colours} if colours is not None else marks, *codes)
+
+
+RED, GREY = frozenset({"#EF4444"}), frozenset({"#787B86"})
+
+
+def test_CLASH_a_row_in_another_marks_colour_is_held_and_its_draft_ships():
+    now = _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (RED, True), "ftd": (RED, False)})
+    assert dcm.row_clash(DRAFT, now) and dcm.keep_draft(DRAFT, now) and not dcm.state_lost(DRAFT, now)
+
+
+@pytest.mark.parametrize("now", [
+    _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (GREY, True), "ftd": (RED, False)}),     # a colour of its own
+    _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (RED, False), "ftd": (RED, False)}),     # not an edge row
+    _cv({"row": (320, FTD), "ftd": (320, FTD), "s": (320, STATE)},
+        {"row": (RED, True), "ftd": (RED, False)}),                                                  # the row is not the state
+    _cv({"row": (320, STATE), "ftd": (320, FTD)}, None),                                             # no colours read
+])
+def test_CLASH_CONTROL_a_quiet_row_or_one_that_is_not_the_state_is_no_clash(now):
+    assert not dcm.row_clash(DRAFT, now) and not dcm.keep_draft(DRAFT, now)
+
+
+def test_CLASH_CONTROL_a_repair_that_mended_something_else_ships_and_the_switch_holds_nothing(monkeypatch):
+    draft = _v({"on": (320, STATE), "ftd": (320, FTD)}, dcm.CODE, "never-fires")
+    now = _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (RED, True), "ftd": (RED, False)})
+    assert dcm.row_clash(draft, now) and not dcm.keep_draft(draft, now)
+    monkeypatch.setenv(dcm.QUIET_ENV, "off")
+    assert not dcm.row_clash(DRAFT, now) and not dcm.keep_draft(DRAFT, now)
+
+
+def test_CLASH_the_colours_entry_is_never_read_as_an_output():
+    now = _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (GREY, True)})
+    assert not dcm.state_lost(DRAFT, now)
+    assert dcm.state_lost(DRAFT, _cv({"ftd": (320, FTD)}, {"ftd": (RED, False)}))
+
+
+RED_FTD = SHADED.replace("position: 'below' }", "position: 'below', color: '#f5c542' }")
+LOUD = RED_FTD.replace("on: { type: 'background', label: 'Follow-through on', color: '#f5c54233' }",
+                       "on: { type: 'marker', label: 'Follow-through on', position: 'bottom', shape: 'square', color: '#f5c542' }")
+QUIET = LOUD.replace("shape: 'square', color: '#f5c542' }", "shape: 'square', size: 'tiny', color: '#787b86' }")
+
+
+def test_ON_A_RUN_a_row_in_the_signals_colour_clashes_and_a_grey_tiny_row_does_not():
+    def run(src):
+        return dsv.verify_js(src, ASK, {"sym": "AAPL", "tf": "D"}, bars=list(BARS))
+    draft = run(RED_FTD)
+    if not draft.ran:
+        pytest.skip(f"the server lane did not run here: {draft.skipped}")
+    f = [x for x in draft.findings if x.code == dcm.CODE][0]
+    assert "#F5C542 (`Follow-through day`)" in f.detail and "neutral grey '#787B86'" in f.detail
+    loud, quiet = run(LOUD), run(QUIET)
+    assert dcm.row_clash(draft, loud) and dcm.keep_draft(draft, loud)
+    assert assert_row_ok(quiet) and not dcm.row_clash(draft, quiet) and not dcm.keep_draft(draft, quiet)
+
+
+def test_IN_THE_TURN_a_repair_whose_row_wears_a_signals_colour_ships_the_draft(model):
+    model["answers"] += [_answer(SHADED), _answer(ROW)]
+    draft = _verdict(dcm.CODE)
+    draft.marks = {"on": (N, STATE), "ftd": (N, FTD)}
+    model["verdicts"] += [draft, _cv({"on": (N, STATE), "ftd": (N, FTD)}, {"on": (RED, True), "ftd": (RED, False)}),
+                          _verdict()]
+    trace = {}
+    out = _turn(trace)
+    assert out["script"]["source"] == SHADED and trace["js"]["crowded_marks_lost"] is True
+    assert "is on 85% of the bars checked, so it tints most of the chart" in out["reply"]
