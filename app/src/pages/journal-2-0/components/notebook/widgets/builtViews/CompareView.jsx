@@ -1,4 +1,4 @@
-import { measuresOf, cellOf, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf, signedValue } from './builtModel'
+import { measuresOf, cellOf, tooFewBare, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf, signedValue } from './builtModel'
 import { useCellGroup } from './cellGroup'
 import { boardCount, CountLine, FigureNote, FigureNotes } from './Counts'
 import styles from './builtViews.module.css'
@@ -21,7 +21,7 @@ export function changeText(now, then, fmt) {
   if (typeof now !== 'number' || typeof then !== 'number') return ''
   if (fmt === 'pf' && (now >= PF_CAP || then >= PF_CAP)) return ''
   const diff = now - then
-  if (fmt === 'pct') return `${diff > 0 ? '+' : ''}${(diff * 100).toFixed(1)} pts`
+  if (fmt === 'pct' || fmt === 'pct_signed') return `${diff > 0 ? '+' : ''}${(diff * 100).toFixed(1)} pts`
   const t = fmtValue(diff, fmt === 'pf' ? 'ratio' : fmt)
   return diff > 0 && !t.startsWith('+') ? `+${t}` : t
 }
@@ -32,12 +32,13 @@ const BAR_H = 10
  *  for all of them. A change in a plain number (how many trades) is neither good nor bad, so it takes no colour. */
 function BoardCompare({ p, measures, value, compare, vsLabel, notes, onDrill, group }) {
   const counts = new Set(measures.map((m, k) => (m.kind === 'count' ? '' : boardCount(p, k + 1, m).text)).filter(Boolean))
+  const small = measures.some((m, k) => cellOf(value, k + 1, m).small)
   return (
     <>
       <div className={styles.numbers} data-testid="built-compare-view" style={{ '--jb-n': measures.length }} {...group.groupProps}>
         {measures.map((m, k) => {
-          const now = cellOf(value, k + 1, m)
-          const then = compare ? cellOf(compare, k + 1, m) : null
+          const now = tooFewBare(cellOf(value, k + 1, m))
+          const then = compare ? tooFewBare(cellOf(compare, k + 1, m)) : null
           const label = m.label || `Measure ${k + 1}`
           const change = changeText(now.value, then?.value, m.fmt)
           const judged = signedValue(now) !== null || m.fmt === 'pct' || m.fmt === 'pf'
@@ -51,7 +52,6 @@ function BoardCompare({ p, measures, value, compare, vsLabel, notes, onDrill, gr
               <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
                 <span className={`${styles.metricValue} ${typeof now.value !== 'number' ? styles.metricHidden : toneOf(signedValue(now))}`}>
                   {now.text}
-                  {now.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
                 </span>
                 <span className={styles.metricLabel}>{label}</span>
                 <span className={styles.pair} aria-hidden="true">
@@ -69,7 +69,7 @@ function BoardCompare({ p, measures, value, compare, vsLabel, notes, onDrill, gr
       </div>
       <p className={styles.figFoot} data-testid="figure-foot">
         <span>{`Against ${vsLabel}`}</span>
-        {counts.size === 1 && <span>{[...counts][0]}</span>}
+        {(counts.size === 1 || small) && <span>{[counts.size === 1 ? [...counts][0] : '', small ? SMALL_SAMPLE : ''].filter(Boolean).join(', ')}</span>}
         {notes.map((n) => <FigureNote key={n.id} note={n} />)}
       </p>
     </>

@@ -24,6 +24,7 @@ import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { buildTradeMarkers } from './tradePageModel'
 import styles from './TradeBeforeAfter.module.css'
 import { planRoleColor } from '../../lib/planColors'
+import { dateWord } from '../../../../lib/journal-2-0'
 
 const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
 
@@ -84,6 +85,8 @@ function FrozenChart({ symbol, day, markers, priceLines, label }) {
               // doesn't need a live crosshair readout or an A/L/% scale picker.
               hideLegend: true,
               hideScaleToggle: true,
+              // The line above the chart names it; the big faded name covered half the candles at this size.
+              hideWatermark: true,
             }}
           />
         </Suspense>
@@ -133,13 +136,13 @@ export default function TradeBeforeAfter({ tradeId }) {
           {/* FIN-A11Y (review R4, M-16): the arrows drawn on the two charts, in words. */}
           <p className={styles.planLine} data-testid="before-after-fills">
             Fills drawn: {String(trade.side || '').toLowerCase() === 'short' ? 'short' : 'long'} entry
-            at {trade.entryPrice ?? '—'} on {trade.entryDay}, exit at {trade.exitPrice ?? '—'} on {trade.exitDay}.
+            at {trade.entryPrice ?? '—'} on {dateWord(trade.entryDay)}, exit at {trade.exitPrice ?? '—'} on {dateWord(trade.exitDay)}.
           </p>
           <div className={styles.pair}>
             <FrozenChart symbol={trade.symbol} day={trade.entryDay} markers={beforeMarkers} priceLines={lines}
-              label={`Before: ${trade.symbol} as of the entry day, ${trade.entryDay}`} />
+              label={`Before: ${trade.symbol} as of the entry day, ${dateWord(trade.entryDay)}`} />
             <FrozenChart symbol={trade.symbol} day={trade.exitDay} markers={markersAll} priceLines={lines}
-              label={`After: ${trade.symbol} as of the exit day, ${trade.exitDay}`} />
+              label={`After: ${trade.symbol} as of the exit day, ${dateWord(trade.exitDay)}`} />
           </div>
           {data.planChart?.image?.url && (
             <figure className={styles.planChart}>

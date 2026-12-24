@@ -109,8 +109,8 @@ export function computeDaysToExpiration(legs, asOf = new Date()) {
 
 /**
  * Build a compact human label for a strategy. Examples:
- *   "NVDA 550/560 Call Credit Spread Jun 20"
- *   "SPY 420/415/440/445 Iron Condor May 16"
+ *   "NVDA 550/560 call credit spread Jun 20"
+ *   "SPY 420/415/440/445 iron condor May 16"
  *   "AMD 140C Jun 20"
  */
 export function buildStrategyLabel(strategy) {
@@ -124,18 +124,18 @@ export function buildStrategyLabel(strategy) {
       )
     : ''
 
-  // Single-leg: "AMD 140C Jun 20"
+  // Single-leg: "AMD 140C long Jun 20"
   if (legs.length === 1) {
     const l = legs[0]
     const cp = l.contractType === 'call' ? 'C' : 'P'
-    const sideWord = l.side === 'buy' ? 'Long' : 'Short'
+    const sideWord = l.side === 'buy' ? 'long' : 'short'
     return `${underlying} ${l.strike}${cp} ${sideWord} ${expCode}`.trim()
   }
 
-  // Verticals: "NVDA 550/560 Call Credit Spread Jun 20"
+  // Verticals: "NVDA 550/560 call credit spread Jun 20"
   if (type.startsWith('vertical_')) {
-    const cp = type.endsWith('_call') ? 'Call' : 'Put'
-    const kind = type.includes('debit') ? 'Debit Spread' : 'Credit Spread'
+    const cp = type.endsWith('_call') ? 'call' : 'put'
+    const kind = type.includes('debit') ? 'debit spread' : 'credit spread'
     const strikes = legs
       .map(l => Number(l.strike))
       .sort((a, b) => a - b)
@@ -149,12 +149,12 @@ export function buildStrategyLabel(strategy) {
       .map(l => Number(l.strike))
       .sort((a, b) => a - b)
       .join('/')
-    const kind = type === 'iron_condor' ? 'Iron Condor' : 'Iron Butterfly'
+    const kind = type === 'iron_condor' ? 'iron condor' : 'iron butterfly'
     return `${underlying} ${strikes} ${kind} ${expCode}`.trim()
   }
 
   // Generic fallback
-  const pretty = type.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
+  const pretty = type.replaceAll('_', ' ')
   return `${underlying} ${pretty} ${expCode}`.trim()
 }
 
@@ -172,26 +172,26 @@ function formatExpShort(exp) {
 
 /**
  * Pretty strategy-type name for display: "vertical_credit_call" →
- * "Call Credit Spread"; "iron_condor" → "Iron Condor"; etc.
+ * "Call credit spread"; "iron_condor" → "Iron condor"; etc.
  */
 export function prettyStrategyType(type) {
   const map = {
-    long_call: 'Long Call',
-    long_put: 'Long Put',
-    short_call: 'Short Call',
-    short_put: 'Short Put',
-    vertical_debit_call: 'Call Debit Spread',
-    vertical_credit_call: 'Call Credit Spread',
-    vertical_debit_put: 'Put Debit Spread',
-    vertical_credit_put: 'Put Credit Spread',
+    long_call: 'Long call',
+    long_put: 'Long put',
+    short_call: 'Short call',
+    short_put: 'Short put',
+    vertical_debit_call: 'Call debit spread',
+    vertical_credit_call: 'Call credit spread',
+    vertical_debit_put: 'Put debit spread',
+    vertical_credit_put: 'Put credit spread',
     calendar: 'Calendar',
     diagonal: 'Diagonal',
     straddle: 'Straddle',
     strangle: 'Strangle',
-    iron_condor: 'Iron Condor',
-    iron_butterfly: 'Iron Butterfly',
-    call_butterfly: 'Call Butterfly',
-    put_butterfly: 'Put Butterfly',
+    iron_condor: 'Iron condor',
+    iron_butterfly: 'Iron butterfly',
+    call_butterfly: 'Call butterfly',
+    put_butterfly: 'Put butterfly',
     custom: 'Custom',
   }
   return map[type] || type
@@ -202,7 +202,7 @@ export function prettyStrategyType(type) {
  * by both `GET /api/j2/option-strategies` and the calendar day-detail
  * endpoint's `strategies.closed`/`strategies.expiring`) into a trade-table
  * row so options can sit beside shares wherever TradesTable/TradeDrawer
- * expect a trade row (Symbol "CRWV Oct 16 $110C", Side "Long Call"). Field
+ * expect a trade row (Symbol "CRWV Oct 16 $110C", Side "Long call"). Field
  * shape matches TradesTable/summaryStats exactly (pnlPercent is a fraction,
  * like share trades) -- shared by TradeJournalTab.jsx and DayDetailPage.jsx
  * so the two surfaces can never diverge on how an option strategy becomes a
@@ -231,7 +231,7 @@ export function optionClosedToRow(s) {
     // The REAL chartable ticker — `symbol` above is a synthesized display
     // label ("SPY Oct 16 $110C"), never a valid chart/bars-API symbol.
     underlying: s.underlying,
-    side: `${isLong ? 'Long' : 'Short'} ${isCall ? 'Call' : 'Put'}`,
+    side: `${isLong ? 'Long' : 'Short'} ${isCall ? 'call' : 'put'}`,
     result: s.result,
     shares: leg.qty,                          // contracts
     entryPrice: leg.entryPrice,               // premium per contract

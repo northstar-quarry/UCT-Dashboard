@@ -236,8 +236,8 @@ export default function CompassChat({ accountId, fill = false }) {
             <div style={{ fontSize: 14, marginBottom: 4 }}>
               <strong style={{ color: 'var(--text-bright)' }}>Welcome to Compass.</strong>
             </div>
-            <div style={{ fontSize: 12, marginBottom: 14, lineHeight: 1.6 }}>
-              Before we start coaching, I'd like to interview you for a few minutes<br/>
+            <div style={{ fontSize: 12, margin: '0 auto 14px', maxWidth: 380, lineHeight: 1.6, textWrap: 'balance' }}>
+              Before we start coaching, I'd like to interview you for a few minutes
               so I can be useful to you.
             </div>
             <button

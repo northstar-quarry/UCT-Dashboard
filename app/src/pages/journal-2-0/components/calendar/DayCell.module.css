@@ -162,6 +162,14 @@
   :global([data-jboard-part]) .pnlBig { font-size: 11px; }
   :global([data-jboard-part]) .pnlSmall { font-size: 9px; }
 }
+/* A narrow day (a tablet, a small card): the figures keep inside it, one under the other. */
+@media (min-width: 641px) {
+  .cell[data-narrow] { padding-inline: 8px; }
+  .cell[data-narrow] .head { flex-wrap: wrap; gap: 4px 6px; }
+  .cell[data-narrow] .tradeCount { white-space: nowrap; }
+  .cell[data-narrow] .pnlBig { font-size: 14px; }
+  .cell[data-narrow] .pnlSmall { flex-wrap: wrap; gap: 0 6px; }
+}
 :global([data-jboard-part]) .expBadge {
   color: #c9c6be;
   background: rgba(248, 247, 243, 0.06);

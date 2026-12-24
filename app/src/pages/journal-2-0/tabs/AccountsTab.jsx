@@ -3,7 +3,7 @@
  * Spec §7.3.
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import useJ2AccountComparison from '../hooks/useJ2AccountComparison'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -12,15 +12,19 @@ import ComparisonGrid from '../components/accounts/ComparisonGrid'
 // with the page. Same props, same confirmation, same requests (the dialog's own). ⛔ Never a static
 // import of DeleteAccountModal (rail: components/notebook/RefusedCopyOffer.lazy.test.js).
 import DeleteAccountModal from '../components/accounts/DeleteAccountModalDoor'
+import OutOfCard from '../components/OutOfCard'
 import GoalProgress from '../components/accounts/GoalProgress'
 import Milestones from '../components/accounts/Milestones'
 import BrokerConnectionsCard from '../components/BrokerConnectionsCard'
+import { TileCardSkin } from '../../../components/TileCard'
 import { colorHex } from '../lib/accountColors'
+import { BoardPartContext } from '../lib/tabHotkey'
 import { money } from '../../../lib/journal-2-0'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './AccountsTab.module.css'
 
 export default function AccountsTab({ onNewAccount }) {
+  const onBoard = useContext(BoardPartContext)
   const { accounts, isLoading, error, refresh } = useJ2Accounts()
   const { accounts: comparison, isLoading: cmpLoading } = useJ2AccountComparison()
   const { accountId, account, setAccount } = useJ2SelectedAccount()
@@ -69,7 +73,7 @@ export default function AccountsTab({ onNewAccount }) {
     <div className={styles.wrap}>
       <div className={styles.header}>
         <div>
-          <h2 className={styles.title}>Trading Accounts</h2>
+          <h2 className={styles.title}>Trading accounts</h2>
           <p className={styles.subtitle}>
             Manage your trading accounts and compare performance.
           </p>
@@ -79,7 +83,7 @@ export default function AccountsTab({ onNewAccount }) {
           className={styles.primary}
           onClick={onNewAccount}
         >
-          + New Account
+          + New account
         </button>
       </div>
 
@@ -95,7 +99,7 @@ export default function AccountsTab({ onNewAccount }) {
       )}
 
       <section className={styles.section}>
-        <h3 className={styles.sectionHeader}><UIcon name="user" size={13} /> Your Accounts</h3>
+        <h3 className={styles.sectionHeader}><UIcon name="user" size={13} gold={false} /> Your accounts</h3>
         {isLoading && accounts.length === 0 ? (
           <p className={styles.hint}>Loading…</p>
         ) : (
@@ -131,7 +135,7 @@ export default function AccountsTab({ onNewAccount }) {
                         aria-label={`Rename ${a.name}`}
                         onClick={() => { setRenameId(a.id); setRenameValue(a.name) }}
                       >
-                        <UIcon name="edit" size={12} />
+                        <UIcon name="edit" size={12} gold={false} />
                       </button>
                     </span>
                   )}
@@ -151,9 +155,10 @@ export default function AccountsTab({ onNewAccount }) {
                   <button
                     type="button"
                     className={styles.smallBtn}
+                    aria-pressed={a.id === accountId}
                     onClick={() => setAccount(a.id)}
                   >
-                    Select
+                    {a.id === accountId ? 'Selected' : 'Select'}
                   </button>
                   <button
                     type="button"
@@ -161,7 +166,7 @@ export default function AccountsTab({ onNewAccount }) {
                     onClick={() => setDeleteTarget(a)}
                     aria-label={`Delete ${a.name}`}
                   >
-                    Del
+                    Delete
                   </button>
                 </div>
               </div>
@@ -175,7 +180,8 @@ export default function AccountsTab({ onNewAccount }) {
           "Brokerage Connections"), so it stands as its own section without a
           redundant stacked header. Self-contained SWR; also rendered in global
           Settings (safe to appear in both). */}
-      <BrokerConnectionsCard />
+      {/* On a board the brokerage card is one more card of this page: no gold icon, no coloured edge, no second box. */}
+      <TileCardSkin.Provider value={onBoard ? 'signature' : 'tile'}><BrokerConnectionsCard /></TileCardSkin.Provider>
 
       {(accountId != null && account) && (
         <>
@@ -187,35 +193,36 @@ export default function AccountsTab({ onNewAccount }) {
       )}
 
       <section className={styles.section}>
-        <h3 className={styles.sectionHeader}><UIcon name="chart" size={13} /> Account Comparison</h3>
+        <h3 className={styles.sectionHeader}><UIcon name="chart" size={13} gold={false} /> Account comparison</h3>
         <ComparisonGrid accounts={comparison} isLoading={cmpLoading} />
       </section>
 
       <section className={`${styles.section} ${styles.helpSection}`}>
-        <h3 className={styles.sectionHeader}><UIcon name="book" size={13} /> How Accounts Work</h3>
+        <h3 className={styles.sectionHeader}><UIcon name="book" size={13} gold={false} /> How accounts work</h3>
         <ol className={styles.helpList}>
           <li>
-            <strong>Create accounts</strong> for each broker, strategy, or
-            book you want to track separately. Distinct names + colors
-            keep them visually identifiable everywhere in the app.
+            <strong>Create an account</strong> for each broker, strategy or book
+            you want to track on its own. Its name and color follow it
+            everywhere in the app.
           </li>
           <li>
-            <strong>Switch accounts</strong> using the selector pill in the
-            J2.0 header — every tab (Open Positions, Trade Journal, Calendar)
-            scopes to the selected account. "All Accounts" aggregates across.
+            <strong>Switch accounts</strong> with the account button at the top
+            of the Journal. Every board follows the one you choose.
+            All Accounts adds them together.
           </li>
           <li>
-            <strong>New trades + positions</strong> are tagged with the
-            currently-selected account. Switch first, then add.
+            <strong>New trades and positions</strong> go to the account you have
+            chosen. Switch first, then add.
           </li>
           <li>
-            <strong>Per-account settings</strong> — each account has its
-            own size, stop style, breakeven range, and setups list.
-            Open settings (<UIcon name="gear" size={13} style={{ verticalAlign: '-2px' }} /> in header) while a single account is selected.
+            <strong>Each account has its own settings</strong>: size, stop style,
+            breakeven range and setups. Choose one account, then open
+            Account settings in the "..." menu.
           </li>
         </ol>
       </section>
 
+      <OutOfCard>
       {deleteTarget && (
         <DeleteAccountModal
           account={deleteTarget}
@@ -223,6 +230,7 @@ export default function AccountsTab({ onNewAccount }) {
           onClose={() => { setDeleteTarget(null); refresh() }}
         />
       )}
+      </OutOfCard>
     </div>
   )
 }

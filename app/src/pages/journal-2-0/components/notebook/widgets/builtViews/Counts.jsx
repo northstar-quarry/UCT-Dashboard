@@ -48,7 +48,7 @@ export function CountLine({ params, i, measure }) {
 
 /** Under a chart view: one line per measure whose count is short of what the widget read, so a bar of averages
  *  never hides that most trades had no stop. Nothing when every measure is known on every row. */
-export function CoverageNote({ params }) {
+export function CoverageNote({ params, board = false }) {
   const p = params || {}
   const lines = measuresOf(p).map((m, k) => {
     const cov = Array.isArray(p.coverage) ? p.coverage[k] : null
@@ -56,6 +56,15 @@ export function CoverageNote({ params }) {
     return short ? { key: `c${k}`, label: m.label || `Measure ${k + 1}`, ...countText(p.value, k + 1, m, p.coverage) } : null
   }).filter(Boolean)
   if (!lines.length) return null
+  // On a board one line is about the one thing drawn: it does not name it again. Two measures short of the same trades say it once.
+  if (board && new Set(lines.map((l) => l.text)).size === 1) {
+    const own = boardCount(p, Number(lines[0].key.slice(1)) + 1, measuresOf(p)[Number(lines[0].key.slice(1))])
+    return (
+      <ul className={styles.coverage} data-testid="built-coverage">
+        <li>{own.text}{own.hint && <>{' '}<HintLink hint={own.hint} /></>}</li>
+      </ul>
+    )
+  }
   return (
     <ul className={styles.coverage} data-testid="built-coverage">
       {lines.map((l) => (

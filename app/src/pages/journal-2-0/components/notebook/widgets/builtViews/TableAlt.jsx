@@ -31,7 +31,7 @@ export default function TableAlt({ params, onDrill, look = null, board = false, 
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i} className={!board ? undefined : `${c.hidden ? styles.valueDimText : toneOf(i > 0 ? signedValue(c) : null)} ${faintOf(c, signedValue(c))}`.trim() || undefined}>
+                  <td key={model.columns[i]?.key || i} title={c.full} className={!board ? undefined : `${c.hidden ? styles.valueDimText : toneOf(i > 0 ? signedValue(c) : null)} ${faintOf(c, signedValue(c))}`.trim() || undefined}>
                     {c.text}
                     {i === 0 && r.flagged ? ' (Flagged)' : ''}
                     {c.small ? (board ? <Small board /> : ` (${SMALL_SAMPLE})`) : ''}

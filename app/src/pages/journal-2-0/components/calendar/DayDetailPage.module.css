@@ -33,7 +33,7 @@
 
 .layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -171,7 +171,8 @@
   white-space: nowrap;
 }
 
-.thRight { text-align: right; }
+/* `.table th` above says left, and says it louder than one class: the headings stood off their figures. */
+.table .thRight { text-align: right; }
 .tdRight { text-align: right; }
 
 .table td {
@@ -238,14 +239,10 @@
   font-weight: 700;
 }
 
-.sideLong, .sideBadge.sideLong {
-  background: var(--gain-bg);
-  color: var(--gain);
-}
-
-.sideShort, .sideBadge.sideShort {
-  background: var(--loss-bg);
-  color: var(--loss);
+/* A side and a result are words. Up and down colours belong to signed numbers (docs/uct-signature-style.md). */
+.sideLong, .sideShort, .resWin, .resLoss, .resBe {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text-bright);
 }
 
 .tradePnl {
@@ -274,9 +271,6 @@
   letter-spacing: 0.5px;
 }
 
-.resWin { background: var(--gain-bg); color: var(--gain); }
-.resLoss { background: var(--loss-bg); color: var(--loss); }
-.resBe { background: var(--warn-bg); color: var(--warn); }
 
 .placeholder {
   padding: 18px;
@@ -315,7 +309,7 @@
 }
 
 @media (max-width: 1024px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .metricsRow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 

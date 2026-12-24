@@ -157,7 +157,7 @@ function Section({
         aria-expanded={open}
       >
         <span className={styles.chev}>{open ? '▼' : '▶'}</span>
-        <span className={styles.icon}><UIcon name={icon} size={14} /></span>
+        <span className={styles.icon}><UIcon name={icon} size={14} gold={false} /></span>
         <span className={styles.title}>{label}</span>
         {!open && preview && (
           <span className={styles.preview}>{preview}{text.length > 80 ? '…' : ''}</span>
@@ -166,8 +166,10 @@ function Section({
       </button>
       {open && (
         <div className={styles.body}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+          {/* hintInFlow: the first-run tip floats above the mic otherwise, and this card cut it in half */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
             <VoiceInputButton
+              hintInFlow
               onTranscript={(spoken) => {
                 const next = text ? `${text} ${spoken}` : spoken
                 setText(next)
@@ -177,6 +179,7 @@ function Section({
               }}
             />
             <CompassAssistButton
+              className={styles.assist}
               pageHint={`Daily Notes · ${label}${date ? ` · ${date}` : ''}`}
             />
             {suggestion && !text.includes(suggestion.slice(0, 20)) && (

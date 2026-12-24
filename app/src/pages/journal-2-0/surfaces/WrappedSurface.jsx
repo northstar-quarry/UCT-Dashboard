@@ -26,7 +26,7 @@
  */
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import useSWR from 'swr'
-import TileCard from '../../../components/TileCard'
+import TileCard, { TileCardSkin } from '../../../components/TileCard'
 import UIcon from '../../../components/ui/UIcon'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { tier3Enabled } from '../lib/tier3Flag'
@@ -237,7 +237,7 @@ export default function WrappedSurface() {
   } else {
     landing = `${title}, four sections`
     body = (
-      <>
+      <TileCardSkin.Provider value="signature">
         <TileCard title="Best setups" icon="star" className={styles.tile}>
           <BestSetups rows={data.bestSetups || []} />
         </TileCard>
@@ -250,7 +250,7 @@ export default function WrappedSurface() {
         <TileCard title="Lessons you wrote into your rules" icon="book" className={styles.tile}>
           <Lessons rows={data.lessons || []} />
         </TileCard>
-      </>
+      </TileCardSkin.Provider>
     )
   }
 
@@ -260,7 +260,7 @@ export default function WrappedSurface() {
       <Link className={styles.back} to="/journal">Back to the Journal</Link>
       <header className={styles.header}>
         <h1 id="wrapped-title" className={styles.title}>
-          <UIcon name="calendar" size={18} className={styles.titleIcon} />
+          <UIcon name="calendar" size={18} gold={false} className={styles.titleIcon} />
           {title}
         </h1>
         {!refused ? (

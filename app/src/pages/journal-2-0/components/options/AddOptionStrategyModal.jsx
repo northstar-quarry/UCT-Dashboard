@@ -177,7 +177,7 @@ export default function AddOptionStrategyModal({
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey)}`}
+            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey).replace(/^./, c => c.toLowerCase())}`}
           </h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
@@ -397,7 +397,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
         <span className={styles.legsTitle}>Legs</span>
         {strategyType !== 'custom' && strategyType !== 'calendar' && strategyType !== 'diagonal' && (
           <span className={styles.legsHint}>
-            Template-seeded — fill strike, exp, qty, price.
+            Filled in from the template. Add each strike, expiration and price.
           </span>
         )}
         <button
@@ -495,7 +495,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
                   disabled={legs.length <= 1}
                   aria-label={`Remove leg ${i + 1}`}
                 >
-                  <UIcon name="x" size={13} />
+                  <UIcon name="x" size={13} gold={false} />
                 </button>
               </td>
             </tr>
