@@ -20,7 +20,8 @@ set per row, each row's pre- and post-image logged BEFORE its UPDATE in the same
 changed series (`changed_from` = its oldest changed key: every device holding it re-reads it), served caches dropped.
 UNDO: `python -m api.services.bars_half_tick_repair undo <run>` puts back every logged row still exactly as written.
 
-HOW (bars-api, quiet hours only: never 04:00-20:00 ET, never beside the night fill or a split run):
+HOW (bars-api, quiet hours only: never 04:00-20:00 ET, never before that night's settle is recorded, never beside the
+night fill or a split run):
     python -m api.services.bars_half_tick_repair dry   2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair apply 2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair undo  <run>
@@ -201,6 +202,8 @@ def run(lo_day: str, hi_day: str, how: str = "dry", symbols: Optional[List[str]]
         raise ValueError("how is dry or apply")
     bars_api_roles.leader_only("half-tick repair")
     clock = clock or (lambda: datetime.now(_ET))
+    if bls._settle.get("done_ymd") is None:          # an operator's process: the night's settle as bars.db records it
+        bls._load_settle_marker()
     if vc._must_stop(clock()):
         return {"refused": "not in quiet hours (04:00-20:00 ET), or the night fill / a split run is running"}
     if read is None:

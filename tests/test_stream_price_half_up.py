@@ -30,9 +30,18 @@ def test_a_half_tick_rounds_to_the_vendors_price_where_the_old_grain_put_it_one_
     assert pg.px_half_up(frame) == vendor            # the rule: the vendor's own aggregate
 
 
-def test_half_up_is_not_half_even():
-    """FGL's 0.69505 -> 0.6951: Decimal's half EVEN would give 0.695 (0 is even). Only half up is the vendor's."""
-    assert pg.px_half_up(0.69505) == 0.6951 and pg.px_half_up(0.12345) == 0.1235
+#: (the frame's price, the vendor's REST 1m) where NEITHER Python's round NOR half even gives the vendor's: measured
+#: 2026-12-24 over 87 half ticks of three frames (12-17 14:00, 12-18 11:00 / 12:30): the vendor held HALF UP on all 84 not
+#: split-adjusted since (Python's round was one tick low on 41 of them, half even on 42; neither was ever right alone).
+ONLY_HALF_UP = [(0.20065, 0.2007), (0.49505, 0.4951), (0.96585, 0.9659), (0.42045, 0.4205), (0.92145, 0.9215),
+                (0.52645, 0.5265), (0.69505, 0.6951)]
+
+
+@pytest.mark.parametrize("frame,vendor", ONLY_HALF_UP)
+def test_half_up_is_not_half_even(frame, vendor):
+    from decimal import ROUND_HALF_EVEN, Decimal
+    assert float(Decimal(repr(frame)).quantize(Decimal("0.0001"), ROUND_HALF_EVEN)) != vendor != pg.px(frame)
+    assert pg.px_half_up(frame) == vendor
 
 
 def test_off_a_tie_and_at_the_grain_it_is_the_stores_own_round():
@@ -40,7 +49,7 @@ def test_off_a_tie_and_at_the_grain_it_is_the_stores_own_round():
     for _ in range(20000):
         x = round(rng.uniform(0.0001, 3000.0), 4)
         assert pg.px_half_up(x) == x                 # a price at 4 decimals is unchanged
-    for x in (0.334082, 5.565822, 28.836561, 0.270001, 0.43615):
+    for x in (0.334082, 5.565822, 28.836561, 0.270001, 12.34561):
         assert pg.px_half_up(x) == pg.px(x)
     for x in (float("nan"), float("inf"), float("-inf")):
         y = pg.px_half_up(x)
@@ -176,7 +185,7 @@ def test_plan_refuses_an_impossible_bar():
 
 D = (2026, 12, 18)
 T0 = ts(12, 30, D)
-QUIET = datetime(2026, 12, 18, 22, 0, tzinfo=ET)
+QUIET = AT                                                # the settle of that night done (the fixture's NIGHT)
 
 
 def _raw(sym, tf, rows):
@@ -250,7 +259,7 @@ def test_an_unproven_read_changes_nothing(store):
 
 
 def test_it_refuses_the_session_hours(store):
-    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: datetime(2026, 12, 18, 13, 0, tzinfo=ET))
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: datetime(2026, 12, 10, 13, 0, tzinfo=ET))
     assert "refused" in res and store["calls"] == []
 
 

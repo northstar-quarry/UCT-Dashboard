@@ -22,7 +22,9 @@ def px(value) -> float:
 # minute frames hold them exactly (live1m/2026-12-18: CIRC 12:30 0.26335, SITC 11:05 0.74035, BAK 10:46 0.55695, PTIV
 # 10:32 0.32635, NPWR 09:45 0.68055, FGL 15:27 0.69505). The vendor's own historical aggregates (REST 1m / 5m / 15m:
 # what the worker stores and the device packs carry) hold the same bars at 4 decimals rounded HALF UP on the decimal
-# value (0.2634, 0.7404, 0.557, 0.3264, 0.6806, 0.6951: FGL's 0.69505 -> 0.6951 is half up, not half even). bars-api
+# value (0.2634, 0.7404, 0.557, 0.3264, 0.6806, 0.6951: FGL's 0.69505 -> 0.6951 is half up, not half even; over 87 half
+# ticks of three frames the vendor's 1m held half up on all 84 not split-adjusted since, Python's round was one tick low
+# on 41 of them and half even on 42). bars-api
 # stores the stream's minute through `px` (Python's round of the BINARY double, ties to even), which puts every half
 # tick whose double lies just under the half ONE TICK LOW (0.26335 is 0.263349999... -> 0.2633), and its 5m / 15m / 30m
 # / 60m inherit it: the device paints the pack's (the vendor's) 0.2634, /api/bars answers 0.2633, and the switch counts
