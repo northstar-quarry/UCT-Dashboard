@@ -25,7 +25,7 @@ import {
   COMPUTING_POLL_MS, FED_CODE, FED_SOURCE, FED_URL, FED_WHAT, HELD_POLL_MS, boardMissingWords, chanceText, fedRead,
   headlineCutWords, headlineDay, holdsToday, instantDay, meetingWords, projectionText, rangeText, rateLateWords, rateMissingWords,
   rateText, redlineAlt, redlineParagraphs, redlineSummary, shownBuckets, showsRedline, staleBoardWords, surveyLine, surveyRate,
-  weekdayText,
+  weekdayText, EFFR_URL, withStandin,
 } from './fedWatchModel'
 import { dayText } from './ratesModel'
 import styles from './marketPanels.module.css'
@@ -48,7 +48,11 @@ function Section({ title, testId, children, state }) {
 }
 
 function Glance({ view }) {
-  const { rates, calendar } = view
+  const { calendar } = view
+  // The New York Fed's daily rate is old: the St. Louis Fed's copy of the same number is asked for, and only then.
+  const behind = rateLateWords(view.rates) != null
+  const copy = useMarketRead(behind ? EFFR_URL : null, { refreshInterval: HELD_POLL_MS })
+  const rates = behind ? withStandin(view.rates, copy.body) : view.rates
   const range = rangeText(rates)
   const late = rateLateWords(rates)
   const m = calendar.nextMeeting
@@ -58,13 +62,13 @@ function Glance({ view }) {
         <dt>Target range</dt>
         <dd data-testid="terminal-fed-range">
           {range
-            ? <>{range}{rates.upper.date || rates.lower.date ? <span className={styles.muted}> ({dayText(rates.upper.date || rates.lower.date)})</span> : null}</>
+            ? <>{range}{rates.upper.date || rates.lower.date ? <span className={styles.muted}> ({rates.fromStatement ? "from the Fed's statement of " : ''}{dayText(rates.upper.date || rates.lower.date)})</span> : null}</>
             : <span className={styles.muted}>No figure. {rateMissingWords(rates)}</span>}
         </dd>
         <dt>Effective rate</dt>
         <dd data-testid="terminal-fed-effr">
           {rates.effective.value != null
-            ? <>{rateText(rates.effective.value)}{rates.effective.date ? <span className={styles.muted}> ({dayText(rates.effective.date)})</span> : null}</>
+            ? <>{rateText(rates.effective.value)}{rates.effective.date ? <span className={styles.muted}> ({dayText(rates.effective.date)}{rates.standin ? ", the St. Louis Fed's copy" : ''})</span> : null}</>
             : <span className={styles.muted}>No figure. {rateMissingWords(rates)}</span>}
         </dd>
         <dt>Next FOMC decision</dt>
@@ -77,6 +81,7 @@ function Glance({ view }) {
         Rates: Federal Reserve Bank of New York, through the site&apos;s economic data.
         {m.state === 'ok' && m.source ? ` Next meeting: ${m.source}.` : ''}
         {rates.notice && (rates.effective.value != null || range) ? ` ${rates.notice}` : ''}
+        {rates.standin?.notice ? ` ${rates.standin.notice}` : ''}
       </p>
     </Section>
   )

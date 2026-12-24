@@ -90,6 +90,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("ECON_PUBLISH_R2", "0")
     monkeypatch.setenv("FRED_API_KEY", KEY)
     monkeypatch.setattr(F, "SERIES", {SID: F.SERIES[SID]})      # one series: the fake answers every id the same
+    monkeypatch.setattr(F, "BACKUPS", ())
     serving.clear_cache()
     FS._demand.update({"day": None, "n": 0, "at": {}})
     st = S.connect(str(tmp_path / "econ.db"))
