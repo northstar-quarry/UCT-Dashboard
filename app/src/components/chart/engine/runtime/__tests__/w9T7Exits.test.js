@@ -460,8 +460,8 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err && err.rule, rule).toBe(rule)
     }
   })
-  it('the D7 scorecard stays derived: 81 of every named rule', () => {
+  it('the D7 scorecard stays derived: 87 of every named rule', () => {
     for (const r of T7_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^81 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^87 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

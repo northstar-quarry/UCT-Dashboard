@@ -2436,6 +2436,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   let brokerTaint = null
   if (brokerMode) { try { brokerTaint = strategyTaintSinks(stmts) } catch { brokerTaint = null } }
   // ⭐⭐ HTF-NEWEST-NARROW — the ORIGINAL statements, for each request site's newest-bar reach (`requestNewestReachOf`)
+  // ⭐⭐ ENGINE 150 — `varip` IN A STRATEGY THAT RUNS ONCE A BAR IS `var` (`hist-check-422`: 693 of 693 bars; the ones that run
+  // again are refused before this build, `strategyRepaint.js`). So it needs no ledger from tick to tick.
+  // (the plain build made first is asked the same: `buildRuntimeIr` goes on to the broker's only when it stands)
+  if (brokerMode || (opts.strategyBroker === true && stmts.some((s) => s.header && s.header[0] && s.header[0].value === 'strategy' && isPunct(s.header[1], '(')))) {
+    const isVarip = (t) => !!t && t.kind === 'ident' && t.value === 'varip'
+    const once = (t) => (isVarip(t) ? { ...t, value: 'var' } : t)
+    const all = (list) => (list || []).map((s) => ({ ...s, header: (s.header || []).map(once), ...(s.sub ? { sub: all(s.sub) } : {}) }))
+    if (tokens.some(isVarip)) stmts = all(stmts)
+  }
   const sourceStmts = stmts
   // ⭐⭐ W34-I6a — a wrapped `switch` arm is one expression (see `wrappedArmOf`); pane only.
   if (!atObjectDoor) stmts = joinWrappedSwitchArms(stmts, indents, String(source || '').split(/\r?\n/))
@@ -4374,6 +4383,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const topLevelHistory = (value) => {
     if (!(objectsInRun && condDepth === 0)) return false
     try { return statefulTree(makeResolver().resolve(value)) } catch { return false }
+  }
+  /** ⭐⭐⭐ ENGINE 149 — `ma = maType == "SMA" ? ta.sma(close, 9) : ta.ema(close, 9)`, and `own = request.security(syminfo.tickerid,
+   *  timeframe.period, ta.rsi(close, 14))`: a value that hangs on a text only the run holds (`dependsOnTextInput`: a setting, the
+   *  symbol) is no column, so this lane steps its `ta.*` itself. The name is worked out where it is written, on every bar.
+   *  ⚰️ LIVE FAULT: it was a macro in a build with no drawing, so `if up` / `x := ma` stepped the average on the up bars only and
+   *  read another number, and so did `up and ta.crossover(ma, 60)`, with nothing said (`hist-check-424`: 2 of 13 entries lost).
+   *  A value the columnar lane holds is a column, right wherever it is read, and stays one. */
+  const steppedHereSeries = (value, scope) => {
+    if (atObjectDoor || inRequestValue || objectsInRun || condDepth > 0) return false
+    const steps = (n, d = 0) => {
+      if (!n || typeof n !== 'object' || d > 48) return false
+      if (Array.isArray(n)) return n.some((x) => steps(x, d + 1))
+      if (n.type === 'call' && !/^request\./.test(String(n.name || '')) && lexArmHistory({ ...n, args: [] })) return true
+      return Object.keys(n).some((k) => k !== 'tok' && n[k] && typeof n[k] === 'object' && steps(n[k], d + 1))
+    }
+    return steps(value) && dependsOnTextInput(value, scope)
   }
   const readsFrameName = (n) => {
     if (!n || typeof n !== 'object') return false
@@ -13353,6 +13378,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
     }
 
+    // ⭐⭐ ENGINE 149 — AND OF EVERY v6 `and` / `or`, whatever route brought it, as `case 'ternary'` asks it of every `?:`: the
+    // right side runs only where the left lets it, so its history is those bars'. ⚰️ The route decision asked it of a column
+    // candidate or a pair that reads a slot, so `spy > spyAverage and ta.crossover(own, 50)` (another symbol: neither) read the
+    // crossing from EVERY bar in a script with no drawing, and lost 2 of TradingView's 13 entries (`hist-check-424`).
+    if (!atObjectDoor && node.type === 'binary' && SHORT_CIRCUIT.has(node.op)) armHistoryGuard(node, scope, false)
     switch (node.type) {
       case 'number': return num(node.value)
       case 'string': return str(node.value)
@@ -20949,7 +20979,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const ownSeries = !mutable && ((perRunHere(nameTok) && (pastReadNames.has(nameTok.value) || lexCondHistory(value)))
           // (engine 148: in a loop too; a value fixed before bar 0 stays the constant a length or an offset reads)
           || (loopPastHere(nameTok) && pastReadNames.has(nameTok.value) && constValueOf(value, scope) === null)
-          || armSeries(value, scope))
+          || armSeries(value, scope) || steppedHereSeries(value, scope))
           || (condDepth === 0 && writtenOutSize(value) > MAX_WRITTEN_OUT)
         if (!ownSeries && !mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
           && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {

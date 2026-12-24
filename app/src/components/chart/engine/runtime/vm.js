@@ -654,6 +654,7 @@ export function execute(program, ctx, limits, opts) {
   // run (`DisarmedBrokerRead`). Asked by `runtimeColumns.js` after the broker run refused by name: the member keeps
   // the plots no broker value reaches, and the backtest alone is refused.
   const disarmed = !!(opts && opts.brokerDisarmed === true)
+  const ordersUntil = opts && Number.isInteger(opts.ordersUntil) ? opts.ordersUntil : Infinity
   if (program.broker && !disarmed && !(opts && opts.entry !== undefined)) {
     // [B-START] a backtest is path-dependent: served only from TradingView's own first bar.
     if (program.broker.fromListing !== true) {
@@ -1448,6 +1449,9 @@ export function execute(program, ctx, limits, opts) {
           const bargs = new Array(bop.present.length)
           let k = sp
           for (let i = 0; i < bop.present.length; i += 1) bargs[i] = bop.present[i] ? stack[k++] : undefined
+          // ⭐⭐ ENGINE 150 — the newest bar, while a requested value there is not known yet: an order written on it could hang on a
+          // number this run withholds, so none is placed (one placed before it fills there as ever)
+          if (bar >= ordersUntil && bop.returns === 'void' && DISARMED_NO_OPS.has(bop.fn)) break
           const bv = broker.call(bop.fn, bargs, bar)
           if (bop.returns !== 'void') stack[sp++] = bv === undefined ? NaN : bv
           break

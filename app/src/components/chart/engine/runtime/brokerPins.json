@@ -22,6 +22,9 @@
   "B-CLOSE-ENTER": [
    "s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10"
   ],
+  "B-CLOSE-FIFO": [
+   "hist-check-434-rddt-1d-2026-12-24"
+  ],
   "B-CLOSE-PCT": [
    "size-check-2-rddt-1d-2026-12-22",
    "size-check-3-rddt-1d-2026-12-22",
@@ -147,6 +150,9 @@
    "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15",
    "w9-q-s1i-short-v6-rddt-1d-2026-11-16"
   ],
+  "B-FUNDS-TURN": [
+   "hist-check-433-rddt-1d-2026-12-24"
+  ],
   "B-GAP": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
@@ -195,6 +201,17 @@
   ],
   "B-MARGIN-CALL-ALL": [
    "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
+  ],
+  "B-MARGIN-CALL-LAST": [
+   "hist-check-436-rddt-1d-2026-12-24"
+  ],
+  "B-MARGIN-CALL-LONG": [
+   "hist-check-437-rddt-1d-2026-12-24",
+   "hist-check-438-rddt-1d-2026-12-24"
+  ],
+  "B-MARGIN-CALL-ONE": [
+   "hist-check-433-rddt-1d-2026-12-24",
+   "hist-check-436-rddt-1d-2026-12-24"
   ],
   "B-MARGIN-ZERO": [
    "w9-q-s1b-v4-shape-b-rddt-1d-2026-11-17"
@@ -245,6 +262,16 @@
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x3-oca-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
+  ],
+  "B-PLACED-ORDER": [
+   "hist-check-426-rddt-1d-2026-12-24",
+   "hist-check-427-rddt-1d-2026-12-24",
+   "hist-check-429-rddt-1d-2026-12-24",
+   "hist-check-430-rddt-1d-2026-12-24",
+   "hist-check-432-rddt-1d-2026-12-24",
+   "hist-check-433-rddt-1d-2026-12-24",
+   "hist-check-434-rddt-1d-2026-12-24",
+   "hist-check-435-rddt-1d-2026-12-24"
   ],
   "B-POC": [
    "s1b-v4-margin-g4-rddt-1d-2026-12-10",

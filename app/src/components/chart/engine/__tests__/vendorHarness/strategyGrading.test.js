@@ -332,6 +332,23 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-413-rddt-1d-2026-12-24': 'W9-X5',
   'hist-check-414-rddt-1d-2026-12-24': 'W9-X4',
   'hist-check-415-rddt-1d-2026-12-24': 'W9-X4',
+  // strategies that read weeks, months, the kind of bar and the clock; several orders on one tick; small margin calls (engine 150)
+  'hist-check-419-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-420-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-421-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-422-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-424-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-426-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-427-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-429-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-430-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-432-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-433-rddt-1d-2026-12-24': 'Q-S1i',
+  'hist-check-434-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-435-rddt-1d-2026-12-24': 'Q-S1d',
+  'hist-check-436-rddt-1d-2026-12-24': 'Q-S1i',
+  'hist-check-437-rddt-1d-2026-12-24': 'Q-S1i',
+  'hist-check-438-rddt-1d-2026-12-24': 'Q-S1i',
 })
 
 function committedReportCaptures() {

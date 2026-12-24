@@ -2459,6 +2459,7 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   try {
     res = execute(runProgram, runCtx, runLimits, {
       ...injectedNow(opts),
+      ...(runProgram.broker && reqSupply && reqSupply.newestWithheld && rows.length ? { ordersUntil: rows.length - 1 } : {}),
       ...(runProbe ? { probe: runProbe } : {}),
       ...(resumeFrom ? { resume: resumeFrom } : {}),
       ...(realtime ? { realtime: realtime.hooks } : {}),

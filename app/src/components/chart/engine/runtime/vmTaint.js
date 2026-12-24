@@ -121,6 +121,7 @@ export function executeTainted(program, ctx, limits, opts) {
   const brokerOps = program.brokerOps || []
   let broker = null
   const disarmed = !!(opts && opts.brokerDisarmed === true)
+  const ordersUntil = opts && Number.isInteger(opts.ordersUntil) ? opts.ordersUntil : Infinity
   // (generated) the armed broker's setup is not copied: refused above
   const runBars = broker && ctx.confirmed === false ? Math.max(0, ctx.bars - 1) : ctx.bars
 
@@ -632,6 +633,7 @@ export function executeTainted(program, ctx, limits, opts) {
           const bargs = new Array(bop.present.length)
           let k = sp
           for (let i = 0; i < bop.present.length; i += 1) bargs[i] = bop.present[i] ? stack[k++] : undefined
+          if (bar >= ordersUntil && bop.returns === 'void' && DISARMED_NO_OPS.has(bop.fn)) break
           const bv = broker.call(bop.fn, bargs, bar)
           if (bop.returns !== 'void') stack[sp++] = bv === undefined ? NaN : bv
           break

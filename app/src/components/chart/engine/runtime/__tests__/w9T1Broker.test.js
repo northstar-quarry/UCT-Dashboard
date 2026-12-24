@@ -46,7 +46,7 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       'B-TXT-CLOSE-ALL-ID', 'B-TXT-CLOSE-ID', 'B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT', 'B-V3', 'B-V4-MARGIN0', 'B-VAL', 'B-WHEN',
       // engine 128 (docs/pine/evidence/2026-12-22-size-checks)
       'B-CLOSE-PCT', 'B-ENTER-CLOSE', 'B-PART-COST', 'B-QTY-COST', 'B-QTY-PART', 'B-SAME-STOP',
-      'B-ORDER-TURN', // engine 150
+      'B-ORDER-TURN', 'B-PLACED-ORDER', 'B-CLOSE-FIFO', 'B-FUNDS-TURN', 'B-MARGIN-CALL-ONE', 'B-MARGIN-CALL-LAST', 'B-MARGIN-CALL-LONG', // engine 150
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
     ].sort())
@@ -149,34 +149,28 @@ describe('W9-T1 the history window and the forming bar', () => {
   })
 })
 
-describe('W9-T1 rule 11: repaint-class inputs refuse broker mode by name', () => {
+describe('W9-T1 rule 11: what a run cannot say the same of twice refuses broker mode by name', () => {
   const read = 'plot(strategy.position_size)\n'
-  const cases = {
-    'security with lookahead_on': 'x = request.security(syminfo.tickerid, "W", close, lookahead = barmerge.lookahead_on)\n',
-    'security (higher timeframe)': 'x = request.security(syminfo.tickerid, "W", close)\n',
-    timenow: 'x = timenow\n',
-    'barstate.isrealtime': 'x = barstate.isrealtime ? 1 : 0\n',
-    'barstate.islast': 'x = barstate.islast ? 1 : 0\n',
-    'barstate.isconfirmed': 'x = barstate.isconfirmed ? 1 : 0\n',
-    varip: 'varip int x = 0\n',
-  }
-  for (const [name, body] of Object.entries(cases).filter(([k]) => !['barstate.isrealtime', 'barstate.isconfirmed', 'varip'].includes(k))) {
-    it(`${name} refuses runtime:strategy-repaint`, () => {
-      const r = attempt(`${V5}${body}if bar_index == 3\n    strategy.entry("L", strategy.long)\n${read}`, { pins: ALL }).refused
-      expect(r && r.guard).toBe('runtime:strategy-repaint')
-    })
-  }
-  // These three are already refused BY NAME by the first build (they never reach the broker retry),
-  // so the broker cannot serve them either; rule 11 holds them under their own guards.
-  const OWN = { 'barstate.isrealtime': 'runtime:realtime-untold', 'barstate.isconfirmed': 'runtime:realtime-untold', varip: 'runtime:varip' }
-  for (const [name, guard] of Object.entries(OWN)) {
-    it(`${name} is refused by name (${guard}) before the broker is reached`, () => {
-      const r = attempt(`${V5}${cases[name]}if bar_index == 3
-    strategy.entry("L", strategy.long)
-${read}`, { pins: ALL }).refused
-      expect(r && r.guard).toBe(guard)
-    })
-  }
+  const src = (head, body) => `//@version=5\nstrategy("t"${head})\n${body}if bar_index == 3\n    strategy.entry("L", strategy.long)\n${read}`
+  // engine 150: read on TradingView, every trade equal (hist-check-419 to -424), so they build. The requests of a higher timeframe are
+  // supplied by the caller, so what is asked here is only that nothing refuses them by name
+  it.each([
+    ['security with lookahead_on', 'x = request.security(syminfo.tickerid, "W", close, lookahead = barmerge.lookahead_on)\n'],
+    ['security (higher timeframe)', 'x = request.security(syminfo.tickerid, "W", close)\n'],
+    ['timenow', 'x = timenow\n'],
+    ['barstate.islast', 'x = barstate.islast ? 1 : 0\n'],
+    ['varip', 'varip int x = 0\nx += 1\n'],
+  ])('%s is served (engine 150)', (_n, body) => {
+    expect(attempt(src('', body), { pins: ALL }).refused).toBeUndefined()
+  })
+  it.each(['barstate.isrealtime', 'barstate.isconfirmed'])('%s: a chart that does not say whether its newest bar is finished keeps its own refusal', (name) => {
+    expect(attempt(src('', `x = ${name} ? 1 : 0\n`), { pins: ALL }).refused.guard).toBe('runtime:realtime-untold')
+  })
+  it.each(['calc_on_order_fills', 'calc_on_every_tick'])('varip in a strategy that runs again on a bar (%s) refuses', (flag) => {
+    expect(attempt(src(`, ${flag} = true`, 'varip int x = 0\nx += 1\n'), { pins: ALL }).refused).toBeDefined()
+    // the control: that setting written `false` is the once-a-bar strategy
+    expect(attempt(src(`, ${flag} = false`, 'varip int x = 0\nx += 1\n'), { pins: ALL }).refused).toBeUndefined()
+  })
   it('a construct only in a comment or a string does not refuse', () => {
     const r = attempt(`${V5}// timenow barstate.islast\nplot(strategy.position_size, title = "varip timenow")\n`, { pins: ALL })
     expect(r.refused).toBeUndefined()
