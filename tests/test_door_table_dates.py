@@ -54,10 +54,11 @@ indicator({ name: 'Dated rows', pane: 'price', inputs: inp, outputs: { v: { type
   } })"""
 
 #: the same dated rows, but a column read from a stop above every close: n/a wherever the dates are
-STOPPED = EVENTS.replace("v.b == null ? 'n/a' : v.b.toFixed(2)",
-                         "bar.size({ account: 100000, riskPct: 1, stop: bar.close + 5 }) === null ? 'n/a' : 'x1'")
-STOPPED = STOPPED.replace("v.a == null ? 'n/a' : v.a.toFixed(2)",
-                          "bar.size({ account: 100000, riskPct: 1, stop: bar.close + 5 }) === null ? 'n/a' : 'x2'")
+STOPPED = (EVENTS
+           .replace("v.b == null ? 'n/a' : v.b.toFixed(2)",
+                    "bar.size({ account: 100000, riskPct: 1, stop: bar.close + 5 }) === null ? 'n/a' : 'x1'")
+           .replace("v.a == null ? 'n/a' : v.a.toFixed(2)",
+                    "bar.size({ account: 100000, riskPct: 1, stop: bar.close + 5 }) === null ? 'n/a' : 'x2'"))
 
 
 def _record(source, bars=BARS, inputs=None):
