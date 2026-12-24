@@ -1,27 +1,27 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1373,
-   "admitted": 1176,
-   "runtimeLane": 548,
+   "scripts": 1374,
+   "admitted": 1177,
+   "runtimeLane": 566,
    "hostLane": 385,
-   "refused": 243,
+   "refused": 226,
    "coreOnly": 74
   },
   "committed": {
    "scripts": 266,
    "admitted": 227,
-   "runtimeLane": 85,
+   "runtimeLane": 87,
    "hostLane": 67,
-   "refused": 75,
+   "refused": 73,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 83,
+   "runtimeLane": 84,
    "hostLane": 116,
-   "refused": 61,
+   "refused": 60,
    "coreOnly": 7
   },
   "builtin": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1373,
+  "capture": 1374,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -614,7 +614,7 @@
   },
   {
    "capture": "adaptive-trend-following-suite-alpha-extract-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -3463,6 +3463,28 @@
    ]
   },
   {
+   "capture": "hist-check-132-rddt-1d-2026-12-23",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "method-call",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "reassign",
+    "ternary",
+    "var"
+   ]
+  },
+  {
    "capture": "hist-check-15-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -4098,7 +4120,7 @@
   {
    "capture": "hist-check-237-rddt-1d-2026-12-23",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4112,8 +4134,8 @@
   },
   {
    "capture": "hist-check-238-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4134,8 +4156,8 @@
   },
   {
    "capture": "hist-check-239-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4175,8 +4197,8 @@
   },
   {
    "capture": "hist-check-240-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4197,8 +4219,8 @@
   },
   {
    "capture": "hist-check-241-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4273,8 +4295,8 @@
   },
   {
    "capture": "hist-check-244-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4297,8 +4319,8 @@
   },
   {
    "capture": "hist-check-245-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4321,8 +4343,8 @@
   },
   {
    "capture": "hist-check-246-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4344,8 +4366,8 @@
   },
   {
    "capture": "hist-check-247-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -4367,8 +4389,8 @@
   },
   {
    "capture": "hist-check-248-rddt-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -11008,7 +11030,7 @@
   },
   {
    "capture": "supertrend-relative-volume-kernel-optimized-flux-charts-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -14319,7 +14341,7 @@
   },
   {
    "capture": "vw-draw-count-at-cap-rddt-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -14337,7 +14359,7 @@
   },
   {
    "capture": "vw-draw-count-at-cap-spy-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -14385,8 +14407,8 @@
   },
   {
    "capture": "vw-else-arm-draw-rddt-1d-2026-12-18",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -14402,8 +14424,8 @@
   },
   {
    "capture": "vw-else-arm-draw-spy-1d-2026-12-18",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -14997,8 +15019,8 @@
   },
   {
    "capture": "vw-getter-history-2-spy-1d-2026-10-02",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -17590,8 +17612,8 @@
   },
   {
    "capture": "vw-w6-forin-fn-value-rddt-1d-2026-11-16",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -19212,8 +19234,8 @@
   {
    "key": "committed:bull-vs-bear-market-intraday-sessions-kioseff-trading__0999ba6cd8",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:no-output",
+   "declined": "runtime:udt-method",
    "caps": [
     "collections:array",
     "collections:map",
@@ -19731,8 +19753,8 @@
   {
    "key": "committed:stop-loss-clustering-breakouts-kioseff-trading__c6388de20b",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:reassign",
+   "declined": "pine:type",
    "caps": [
     "calc-bars",
     "collections:array",
@@ -19794,8 +19816,8 @@
   {
    "key": "committed:volume-footprint-measuring-classical-indicators-by-math-geometry-intro__e15e52b27d",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:input-kind",
+   "declined": "pine:builtin",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -20167,8 +20189,8 @@
   {
    "key": "reference:auto-trendlines-trendoscope__c1dc011801",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:loop",
    "caps": [
     "calc-bars",
     "collections:array",
@@ -21254,8 +21276,8 @@
   {
    "key": "reference:footprint-strategy__c1753fd287",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:no-output",
+   "declined": "pine:request",
    "caps": [
     "collections:array",
     "collections:map",
@@ -21911,8 +21933,8 @@
   {
    "key": "reference:lorentzian-classification-advanced-trading-dashboard__0de1c85a2f",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:reassign",
+   "declined": "runtime:call-undeclared-builtin-state",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -22480,8 +22502,8 @@
   {
    "key": "reference:open-interest-stochastic-money-flow-index__kGyXZBhXgx",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:request",
    "caps": [
     "core",
     "fn-multi",
@@ -23162,8 +23184,8 @@
   {
    "key": "reference:solar-system-in-3d-astro-tool-w-zodiac-alien-algorithms__213cfb6fbb",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:no-output",
+   "declined": "runtime:loop",
    "caps": [
     "calc-bars",
     "collections:array",
@@ -23352,8 +23374,8 @@
   {
    "key": "reference:supertrend-ladder-atr-1909capital-trendoscope__c61e4a062a",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:function",
    "caps": [
     "collections:array",
     "core",
@@ -24221,9 +24243,9 @@
   },
   {
    "key": "reference:vwap-trendfollow-strategy-wbburgin__0279619ca1",
-   "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -24358,8 +24380,8 @@
   {
    "key": "builtin:24-hour-volume__24hVolume",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:request",
+   "declined": "pine:builtin",
    "caps": [
     "compound-assign",
     "core",
@@ -24437,8 +24459,8 @@
   {
    "key": "builtin:auto-fib-extension__Auto1Fib1Ext",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:block-value",
    "caps": [
     "collections:array",
     "core",
@@ -24467,8 +24489,8 @@
   {
    "key": "builtin:auto-fib-retracement__Auto1Fib1Ret",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:udt-method",
    "caps": [
     "conditional-ta",
     "core",
@@ -24492,8 +24514,8 @@
   {
    "key": "builtin:auto-pitchfork__Auto1Pitchfo",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "runtime:expression-statement",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -24822,8 +24844,8 @@
   {
    "key": "builtin:cumulative-volume-delta__Cumulative1V",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:tuple",
+   "declined": "lower-tf:store-unmeasured",
    "caps": [
     "compound-assign",
     "core",
@@ -25323,8 +25345,8 @@
   {
    "key": "builtin:net-volume__Net1Volume",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "pine:library-version",
    "caps": [
     "compound-assign",
     "core",
@@ -25893,8 +25915,8 @@
   {
    "key": "builtin:technical-ratings-strategy__Technical1Ra",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:no-output",
+   "declined": "runtime:strategy-repaint",
    "caps": [
     "conditional-ta",
     "core",
@@ -25912,8 +25934,8 @@
   {
    "key": "builtin:technical-ratings__Technical1Ra",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:tuple",
+   "declined": "pine:type",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -26055,8 +26077,8 @@
   {
    "key": "builtin:updown-volume__UP_DOWN_Volu",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:library-version",
+   "declined": "pine:library-version",
    "caps": [
     "compound-assign",
     "core",
@@ -26117,8 +26139,8 @@
   {
    "key": "builtin:volume-delta__Volume1Delta",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:tuple",
+   "declined": "lower-tf:store-unmeasured",
    "caps": [
     "compound-assign",
     "core",
@@ -26231,8 +26253,8 @@
   {
    "key": "builtin:zigzag__Zig_Zag",
    "lane": null,
-   "guard": "pine:module",
-   "declined": "runtime:library",
+   "guard": "pine:no-output",
+   "declined": "runtime:udt-method",
    "caps": [
     "core",
     "import",
@@ -26272,7 +26294,7 @@
   },
   {
    "key": "committed:adaptive-trend-following-suite-alpha-extract__d615e5a027",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -28957,7 +28979,7 @@
   },
   {
    "key": "committed:supertrend-relative-volume-kernel-optimized-flux-charts__47728a39df",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",

@@ -7690,6 +7690,8 @@ export function printFormula(node, parentBp = 0) {
       // The engine's fifth node type, spelled the way its own parser reads it —
       // which is the way Pine spells it too, so what a member sees in the formula
       // box is the sub-expression they pasted.
+      // ⭐ ENGINE 146: a number's past in brackets, `(3)[1]`; the parser reads `3[1]` as a 3 and a list.
+      if (node.args[0] && node.args[0].type === 'num') return `(${printFormula(node.args[0], 0)})[${printNumber(node.value)}]`
       return `${printFormula(node.args[0], POSTFIX_BP)}[${printNumber(node.value)}]`
     case 'tf':
       // The SIXTH node type, spelled the way this engine's own parser reads it:
@@ -10521,6 +10523,10 @@ export class Resolver {
             bound.at || locate(tok))
         }
         staleLastWord()
+        // ⭐⭐ ENGINE 146 — AN UPDATE THAT NEVER READS THE NAME IS THE VALUE ON EVERY BAR, THE FIRST ONE INCLUDED (`var k = 0.0`, then
+        // `k := close` on every bar): no running value is kept, so nothing is left blank where one would start. ⛔ Not one written from a
+        // call in a block (`stateRuns`): the block's guard is kept beside this tree, which has to be this name's own.
+        if (!bound.stateRuns && !containsFreeSelfSeries(update, this.table)) return update
         const args = []
         // ⭐⭐ C47 — A v6 `var x = bool(na)` LATCH: seeded `false`, and a test that
         // is `na` is not taken (`v6BoolNaLatch`). Null for every other shape.

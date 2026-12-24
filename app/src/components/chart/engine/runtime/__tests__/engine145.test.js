@@ -66,6 +66,8 @@ describe('a slice is a window on its list', () => {
 })
 
 describe('a change no later line reads is not made', () => {
+  /** Two numbers apart, or one of them missing. */
+  const apart = (a, b) => (a === null || a === undefined || Number.isNaN(a) ? !Number.isNaN(b) : !(Math.abs(a - b) <= 1e-9))
   const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
   it.each([226, 227, 228, 231, 232, 233, 234, 235, 236])('hist-check-%i: every plot on every bar, as read', (n) => {
     const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
@@ -79,14 +81,14 @@ describe('a change no later line reads is not made', () => {
     const off = []
     cap.study.plots.forEach((p, k) => {
       const at = cap.plotValues.fields.indexOf(p.id)
-      const bad = bars.findIndex((b, i) => read.has(b.t) && Math.abs((read.get(b.t)[at] ?? NaN) - outputs[k][i]) > 1e-9)
+      const bad = bars.findIndex((b, i) => read.has(b.t) && apart(read.get(b.t)[at], outputs[k][i]))
       if (bad >= 0) off.push(`${p.title} bar ${bad}: ${read.get(bars[bad].t)[at]} not ${outputs[k][bad]}`)
     })
     expect(cap.study.plots.length).toBeGreaterThan(10)
     expect(off).toEqual([])
   })
-  // each of these holds cells the run does not build yet, refused by name; every other cell is played alone, on every bar
-  const NOT_BUILT = { a7: [238, 239], a17: [240, 241], a15: [242, 243], f: [244, 245], h: [244, 245] }
+  // the one cell the run does not build (`math.random`, whose numbers are TradingView's own); every other is played alone, on every bar
+  const NOT_BUILT = { a15: [242, 243] }
   it.each([238, 239, 240, 241, 242, 243, 244, 245, 246, 247])('hist-check-%i: what the loop is for, and a drawing read on the way, cell by cell', (n) => {
     const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
     const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
@@ -112,7 +114,7 @@ describe('a change no later line reads is not made', () => {
       titles.forEach((title, k) => {
         played += 1
         const at = cap.plotValues.fields.indexOf(cap.study.plots.find((p) => p.title === title).id)
-        const bad = bars.findIndex((b, i) => read.has(b.t) && Math.abs((read.get(b.t)[at] ?? NaN) - outputs[k][i]) > 1e-9)
+        const bad = bars.findIndex((b, i) => read.has(b.t) && apart(read.get(b.t)[at], outputs[k][i]))
         if (bad >= 0) off.push(`${title} bar ${bad}: ${read.get(bars[bad].t)[at]} not ${outputs[k][bad]}`)
       })
     }

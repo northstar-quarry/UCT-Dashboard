@@ -6427,6 +6427,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const drawingHandles = new Map()
   const noteHandle = (name, value, scope = null) => {
     const hit = holdsObjectCall(value)
+    // ⭐ ENGINE 146 — a LIST of drawings (`a = array.from(label.new(…), …)`) holds a list, not a label: `a.set(1, o)` is the
+    // list's own `set` (`hist-check-238` a7)
+    if (hit && scope && !atObjectDoor) {
+      let ty = null
+      try { ty = exprType(value, scope) } catch { ty = null }
+      if (ty && ty !== NA_TY && isCollectionTy(ty)) return
+    }
     if (hit) { drawingHandles.set(String(name), hit.slice(0, hit.indexOf('.'))); return }
     // ⭐ DRAW-1 — `b = box(na)` holds a box's handle exactly as `box b = na` does.
     const cast = drawingCastFamily(value, scope)
@@ -6580,7 +6587,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** The sentence a drawing made in one arm of `?:` is refused with (`lowerObjectCall`, and A6's frame form). */
   const DRAW_IN_ARM_WHY = 'a drawing call inside one arm of `?:` — Pine makes it only when that arm is taken, this lane evaluates both '
     + '(served only as `t = c ? label.new(…) : na`, `line.new` or `box.new`, or `t = c ? na : label.new(…)`, '
-    + 'the whole value of a root declaration, Q-RT5a / Q-RS5)'
+    + 'the whole value a name is given, Q-RT5a / Q-RS5)'
   /** ⭐ A6 — the first drawing call an arm of this `?:` makes (a call `lowerObjectCall` would refuse in an arm:
    *  not a getter), written in the arm itself; null when neither arm makes one. Lexical, no lowering. */
   const armMakesDrawing = (node) => {
@@ -6660,9 +6667,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const drawArmRoots = new WeakSet()
   /** Marks a `?:` that is the WHOLE value of a declaration, of a `:=`, or of a block: only the arm that is taken makes its
    *  drawing. At the root and in a function body (Q-RT5a, 2026-12-18 E03 / E04), and in a block that runs on some bars
-   *  (`hist-check-108` a3, a4). ⛔ Not in a loop, and not where an arm or a test inside one keeps history. */
+   *  (`hist-check-108` a3, a4). ⭐ ENGINE 146: on a pass of a loop too (`hist-check-240` a17), and given with `:=` in a function
+   *  on a test that moves from bar to bar (`hist-check-132`). ⛔ Not where an arm or a test inside one keeps history. */
   const markDrawArmRoot = (value, scope) => {
-    if (atObjectDoor || loopDepth > 0 || inRequestValue || armDepth > 0) return
+    if (atObjectDoor || inRequestValue || armDepth > 0) return
     if (!drawArmFamily(value, scope)) return
     if (lexArmHistory(value.yes) || lexArmHistory(value.no)) return     // history in the arm: `armHistoryGuard` names it
     const mark = (n) => { if (n && n.type === 'ternary') { drawArmRoots.add(n); mark(n.yes); mark(n.no) } }
@@ -7752,13 +7760,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** The arms' common type. ⛔ `na` takes the other arms' type; an arm that cannot
    *  be typed (`null`) or two arms that DISAGREE answer `null`, never the first. */
+  // ⭐ ENGINE 146 — a name bound to a list says what its items are only for texts, colours and records (`initialiserTy`), so a list that
+  // says nothing beside one of numbers, yes/nos or drawings is such a list; beside any other it is not known
+  const sameList = (a, b) => {
+    const says = (ty) => !!ty.elem && !/^(num|bool|drawing)$/.test(ty.elem.kind)
+    return !atObjectDoor && a.kind === b.kind && (a.kind === 'array' || a.kind === 'matrix') && (!a.elem || !b.elem) && !says(a) && !says(b)
+      ? makeTy(a.kind, { elem: null }) : null
+  }
   const joinTys = (tys) => {
     let out = null
     for (const t of tys) {
       if (t === NA_TY) continue
       if (!t) return null
       if (!out) out = t
-      else if (tyKey(out) !== tyKey(t)) return null
+      else if (tyKey(out) !== tyKey(t)) {
+        out = sameList(out, t)
+        if (!out) return null
+      }
     }
     return out || NA_TY
   }
@@ -7923,6 +7941,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (member) return makeTy('enum', { name: member.decl.name })
     const slot = tenv ? root.lookup(name) : lookupReadable(name, scope)
     if (slot !== null && slot !== undefined) return slotTy(slot)
+    // ⭐ ENGINE 146 — `label.all` is a list of labels, so its members are a list's (`label.all.size()`, `hist-check-242` a20)
+    if (!atObjectDoor && objectAllName({ type: 'name', name })) return makeTy('array', { elem: makeTy('drawing', { name: String(name).split('.')[0] }) })
     const parts = String(name).split('.')
     if (parts.length > 1) {
       let ty = nameTyIn(parts[0], scope, tenv, depth + 1)
@@ -8096,7 +8116,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const w = blockKeywordOf(lines[h])
     if (w === 'if') return ifChainTyIn(lines, h, scope, tenv)
     if (w === 'switch') return switchTyIn(lines[h].sub, scope, tenv)
-    if (w === 'for' || w === 'while') return null
+    if (w === 'for' || w === 'while') return atObjectDoor ? null : loopTyIn(lines[h], scope, tenv)
     if (isPunct(t[0], '[')) return wantPart !== null ? partTyIn(t, scope, tenv) : null
     const walrus = findTop(t, (x) => isPunct(x, ':='))
     if (walrus > 0) return rhsTyIn(lines, h, walrus + 1, scope, tenv)
@@ -8105,12 +8125,31 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (lines[h].sub && lines[h].sub.length) return null
     return exprTypeIn(parseWholeExpression(t), scope, tenv)
   }
+  /** ⭐ ENGINE 146 — what a loop whose value is carried (`servedLoopLine`) hands on: the type its last line has on a pass. */
+  const loopTyIn = (ln, scope, tenv) => {
+    if (!servedLoopLine(ln)) return null
+    const t = ln.header
+    const env2 = new Map(tenv || [])
+    const at = findTop(t, (x) => x.kind === 'ident' && x.value === 'in')
+    if (t[0].value === 'for' && at > 0) {
+      const names = t.slice(1, at).filter((x) => x.kind === 'ident').map((x) => String(x.value))
+      const src = exprTypeIn(parseWholeExpression(t.slice(at + 1)), scope, tenv)
+      const row = src && src.kind === 'matrix' ? makeTy('array', { elem: src.elem || null }) : null
+      env2.set(names[names.length - 1], row || (src && src !== NA_TY && src.kind === 'array' ? src.elem || null : null))
+      if (names.length > 1) env2.set(names[0], makeTy('num'))
+    } else if (t[0].value === 'for') {
+      const eq = findTop(t, (x) => isPunct(x, '='))
+      if (eq > 0) env2.set(String(t[eq - 1].value), makeTy('num'))
+    }
+    return listTyIn(ln.sub, scope, env2)
+  }
   /** The right-hand side of the binding on line `k`, from token `from`. */
   const rhsTyIn = (lines, k, from, scope, tenv) => {
     const t = lines[k].header || []
     const head = t[from]
     if (head && head.kind === 'ident' && head.value === 'if') return ifChainTyIn(lines, k, scope, tenv)
     if (head && head.kind === 'ident' && head.value === 'switch') return switchTyIn(lines[k].sub, scope, tenv)
+    if (!atObjectDoor && head && head.kind === 'ident' && (head.value === 'for' || head.value === 'while')) return loopTyIn({ ...lines[k], header: t.slice(from) }, scope, tenv)
     return exprTypeIn(parseWholeExpression(t.slice(from)), scope, tenv)
   }
   /** A type asked for AHEAD of the lowering: a line that does not read as an expression is a type not known (`null`), and what
@@ -8190,6 +8229,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const [k, v] = ta
       return ta.length === 2 ? [enumDecls.has(String(k)) ? 'string' : k, enumDecls.has(String(v)) ? 'string' : v].join(MAP_TYPE_SEP) : null
     }
+    // ⭐ ENGINE 146 — an enum's cell is held as text, and starts missing as a text's does (`hist-check-237` m1)
+    if (node.name === 'matrix.new' && !atObjectDoor && node.tok && Array.isArray(node.tok.typeArgs)
+      && enumDecls.has(String(node.tok.typeArgs[0]))) return 'string'
     if ((node.name === 'map.put' || node.name === 'map.remove') && !asStatement) return MAP_ANSWER_READ
     return null
   }
@@ -13052,9 +13094,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // as for a test on the input itself (C47 above): the copy compiled for that call site (C35,
         // `frameConsts`) lowers only the arm the value takes, and the drawing is an ordinary drawing there.
         // The shared frame refuses with the parameter named (`drawArmParam`), so the call site can fix it.
-        // ⛔ Only a test over the frame's parameters and constants; a per-bar test keeps the refusal (no
-        // capture says what Pine draws from an arm on a per-bar test: capture queue Q-A6-1). ⛔ Only where an
-        // arm makes a drawing (`armMakesDrawing`): every other `?:` is lowered exactly as before.
+        // ⭐ ENGINE 146 — on a test that moves from bar to bar the arm is a jump, as at the root (`drawArmRoots`; `hist-check-132`
+        // a2, `g(s, y)`): the parameter is named only when an arm there cannot be one (its arguments keep history or have an
+        // effect). ⛔ Only where an arm makes a drawing (`armMakesDrawing`): every other `?:` is lowered exactly as before.
+        let nameArmParam = null
         if (owner !== null && !atObjectDoor && !inRequestValue && armMakesDrawing(node)) {
           const fixedHere = frameConsts ? fixedFrameTestOf(node.test, scope) : null
           if (fixedHere !== null) return lowerExpr(fixedHere ? node.yes : node.no, scope)
@@ -13063,12 +13106,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           let culprit = null
           try { if (!invariantTest(node.test, scope)) culprit = r4CulpritSeen } catch { culprit = null } finally { r4CulpritSeen = prevSeen }
           if (typeof culprit === 'string') {
-            const fn = armMakesDrawing(node)
-            note('runtime:object-op')
-            const err = new RuntimeRefusal('runtime:object-op', `\`${fn}\` — ${DRAW_IN_ARM_WHY}`, locate(node.tok))
-            err.frameName = culprit
-            err.drawArmParam = true
-            throw err
+            nameArmParam = () => {
+              note('runtime:object-op')
+              const err = new RuntimeRefusal('runtime:object-op', `\`${armMakesDrawing(node)}\` — ${DRAW_IN_ARM_WHY}`, locate(node.tok))
+              return Object.assign(err, { frameName: culprit, drawArmParam: true })
+            }
+            if (!drawArmRoots.has(node)) throw nameArmParam()
           }
         }
         // ⭐⭐ L4c — `t = c ? label.new(…) : na` at the root (`drawArmRoots`): a JUMP, so the
@@ -13089,8 +13132,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
             return made
           }
-          const yes = armOf(node.yes)
-          return { ...ternary(test, yes, armOf(node.no)), lazy: true }
+          try {
+            const yes = armOf(node.yes)
+            return { ...ternary(test, yes, armOf(node.no)), lazy: true }
+          } catch (e) {
+            if (nameArmParam && e && e.guard && e.guard !== 'pine:timeout' && e.frameName === undefined) throw nameArmParam()
+            throw e
+          }
         }
         // ⭐⭐⭐ W4 T4 — AN ARM WITH WITNESSED HISTORY RUNS ONLY WHEN IT IS CHOSEN
         // (`armHistoryGuard` cleared this node). Each arm is its own conditional
@@ -15980,8 +16028,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  a mutation proved a second check here dead. */
   const isDrawingCallStmt = (ln) => {
     const w = blockKeywordOf(ln)
-    return w !== null && callFamily(w) === 'runtime:object-op'
-      && isPunct((ln.header || [])[1], '(') && !(ln.sub && ln.sub.length)
+    if (w === null || callFamily(w) !== 'runtime:object-op' || !isPunct((ln.header || [])[1], '(') || (ln.sub && ln.sub.length)) return false
+    // ⭐ ENGINE 146 — a line that READS a drawing (`label.get_y(g)`, `label.get_y(g) + 1`) is a value (`hist-check-244` f, h)
+    return !(objectsInRun && Object.hasOwn(OBJECT_OPS, w) && /^(number|string)$/.test(OBJECT_OPS[w].returns))
   }
   /** ⭐ SMALL BUILT-INS — a body whose last line MAKES a drawing (`f(y) =>` / `    line.new(…)`) hands that drawing back, as
    *  `l = line.new(…)` / `l` does and as the one-line `f(y) => line.new(…)` does: read as the binding it could have been written
@@ -18183,7 +18232,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       throw err
     }
-    if (srcTy.kind === 'map') return lowerForInMap(st, first, scope, out, { src, exprSrc, srcNode, srcTy, idxTok, elemTok, refuse, loopSink })
+    if (srcTy.kind === 'map' && loopSink) refuse('the value of a walk over a map has not been compared with TradingView')
+    if (srcTy.kind === 'map') return lowerForInMap(st, first, scope, out, { src, exprSrc, srcNode, srcTy, idxTok, elemTok, refuse })
     if (srcTy.kind === 'matrix') {
       matrixWalkRefusals(st, first, scope, { src, srcTy, idx, elem, refuse })
       return lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'matrix.row', size: 'matrix.rows', loopSink })
@@ -18282,7 +18332,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** The walk itself, over a list or over a matrix's rows: a counted `for` that reads the collection once,
    *  its size before every pass, and pass i's element with `get`. */
-  const lowerWalk = (st, first, scope, out, { srcNode, srcTy, idx, elem, get, size, loopSink }) => {
+  const lowerWalk = (st, first, scope, out, { srcNode, srcTy, idx, elem, get, size, loopSink = null }) => {
     const at = `for … in@${first.line}:${first.column}`
     const outer = new Scope(scope)
     const listName = `${at} list`
@@ -19512,8 +19562,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (slot === null) refuseUnboundReassign(nameTok, toks)
         // ⭐ W6-T10 — `x := E.field` only into a variable of that enum (`admitEnumAssign`).
         admitEnumAssign(slot, value, scope, nameTok)
-        // (in a function body only a declaration is read, E03 / E04; a `:=` there is not: `hist-check-132` asks, so A6 keeps it)
-        if (owner === null) markDrawArmRoot(value, scope)
+        markDrawArmRoot(value, scope)
         out.push(assign(slot, lowerExpr(value, scope)))
         continue
       }
@@ -19642,21 +19691,31 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // semantics, structurally rather than by a rule someone must remember.
       const eqBlk = findTop(toks, (t) => isPunct(t, '='))
       const rhsHead = eqBlk > 0 ? toks[eqBlk + 1] : null
-      // ⭐ ENGINE 147 — `x = for …`: the loop's last finished pass is its value (`hist-check-252` b1 to b3)
+      // ⭐⭐ ENGINE 146 — `z = for [i, v] in a` / `z = for i = 0 to 3`: the name holds what the last pass ended with, `na` when there was
+      // none (`hist-check-244` z17). A loop whose value this lane does not carry (`servedLoopLine`) keeps its refusal, as does a
+      // `var`. ⛔ In Pine 6 a yes/no from a loop that never ran is not read: refused by name.
       if (!atObjectDoor && rhsHead && rhsHead.kind === 'ident' && (rhsHead.value === 'for' || rhsHead.value === 'while')
-          && !(word === 'var' || word === 'varip')) {
-        const nameTok = boundName(toks, eqBlk)
+        && word !== 'var' && word !== 'varip') {
         const loop = { ...st, header: toks.slice(eqBlk + 1) }
-        if (!nameTok || !servedLoopLine(loop)) {
-          note('runtime:loop')
-          throw new RuntimeRefusal('runtime:loop', 'the value of a loop that ends in a call, a choice or a jump', locate(first))
+        const nameTok = boundName(toks, eqBlk)
+        if (nameTok && servedLoopLine(loop)) {
+          const ty = bindingTy(declaredTyAt(toks, eqBlk), tyOrUnknown(() => loopTyIn(loop, scope, null)))
+          if (ty && ty.kind === 'bool' && versionAt(first, pineVersion) >= 6) {
+            note('runtime:block-value')
+            throw new RuntimeRefusal('runtime:block-value', `\`${nameTok.value} = ${rhsHead.value} …\`: a yes/no taken from a loop, whose value `
+              + 'when the loop never runs has not been compared with TradingView', locate(rhsHead))
+          }
+          const slot = newSlot(nameTok.value, false)
+          const sink = valueSinkOf(slot)
+          sink.paint = { colour: 0, na: 0, other: 0 }
+          out.push(declare(slot, naValue()))
+          pendingLoopSink = { sink, label: `${nameTok.value} = ${rhsHead.value} …`, atTok: rhsHead, vstate: { allow: false, valueless: false, end: null } }
+          try { for (const s of lowerStmts([loop], scope)) out.push(s) } finally { pendingLoopSink = null }
+          // the name is there only after the loop: a pass that reads it reads nothing of this name yet
+          scope.declare(nameTok.value, slot)
+          setSlotTy(slot, paintIsColour(sink.paint) ? makeTy('colour') : ty && ty !== NA_TY ? plainTy(ty) : null)
+          continue
         }
-        const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))
-        out.push(declare(slot, naValue()))
-        const passes = armAssignerFor(slot, `${nameTok.value} = ${rhsHead.value} …`, scope)
-        for (const s of passes([loop], first)) out.push(s)
-        if (paintIsColour(passes.paint)) setSlotTy(slot, makeTy('colour'))
-        continue
       }
       if (rhsHead && rhsHead.kind === 'ident'
           && (rhsHead.value === 'if' || rhsHead.value === 'switch')) {
@@ -19748,7 +19807,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // W4-T12 - `c = switch ... / if ...` WHOSE EVERY LEAF IS A COLOUR OR `na` IS
         // A COLOUR SLOT, marked at its binding exactly as `c = cond ? a : b` is.
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
-        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing')) setSlotTy(slot, plainTy(armsTy))
+        // ⭐ ENGINE 146 — or a list, a map or a matrix (`g = if c` / `a` / `else` / `array.from(…)`, then `g.get(0)`)
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))
@@ -20878,8 +20938,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         say('runtime:object-op')
         const dr = new RuntimeRefusal('runtime:object-op',
           `\`${p}\` decides whether a drawing in one arm of \`?:\` in \`${node.name}\` is made, and this call passes a value `
-          + 'that is not fixed before bar 0 — Pine makes it only on the calls that arm is taken, and what TradingView draws '
-          + 'there is not captured (capture queue 2026-11-20-a6 Q-A6-1)', at)
+          + 'that is not fixed before bar 0 — Pine makes it only on the calls that arm is taken, and an arm there that keeps '
+          + 'history or has an effect of its own has not been compared with TradingView', at)
         dr.drawArmParam = true
         if (blockedBy.has(p)) dr.frameName = blockedBy.get(p)
         return dr
