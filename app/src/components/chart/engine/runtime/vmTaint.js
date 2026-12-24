@@ -18,6 +18,7 @@ import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 import {
   udtRecord, fieldGet as recFieldGet, fieldSet as recFieldSet, isUdtRecord,
@@ -707,12 +708,14 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             const outer = budget.opVersion
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           if (spec.returns !== 'void') stack[sp++] = out
           break
         }

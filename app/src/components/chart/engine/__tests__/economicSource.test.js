@@ -275,7 +275,7 @@ describe('formats: one function for axis and legend, scale applied', () => {
     [3.6, 'pct1', '3.6%'], [3.875, 'pct2', '3.88%'], [0.52, 'pp2', '0.52 pp'], [25, 'bps0', '25 bp'],
     [773900, 'usd_compact@1000000', '$773.90B'], [-78000, 'usd_compact@1000000', '-$78.00B'],
     [231000, 'k_persons', '231.0K'], [162, 'k_persons@1000', '162.0K'], [-140, 'k_persons@1000', '-140.0K'],
-    [426398, 'mbbl@1000', '426.4M bbl'], [3245, 'bcf', '3,245 Bcf'], [3.156, 'usd3', '$3.156'],
+    [426398, 'mbbl@1000', '426.4M bbl'], [3245, 'bcf', '3,245 Bcf'], [3245, 'bcf@1000000000', '3,245 Bcf'], [-62, 'bcf@1000000000', '-62 Bcf'], [3.156, 'usd3', '$3.156'],
   ])('%s as %s -> %s', (v, key, want) => { expect(formatFundamentalValue(v, key)).toBe(want) })
 
   it('fundamentals output is unchanged (regression)', () => {

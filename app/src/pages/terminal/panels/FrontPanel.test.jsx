@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 vi.mock('../../../hooks/useLivePrices', () => ({ default: () => ({ prices: { SPY: { price: 728.7, change_pct: -0.38 }, UPA: { price: 40, change_pct: 9 }, LOW: { price: 2, change_pct: 30 } } }) }))
-vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: true }) }))
+let clock = { isOpen: true }
+vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => clock }))
 vi.mock('../../../hooks/useMyTickers', () => ({ default: () => ({ syms: new Set(['ZZA']), state: 'ready', explainer: '' }) }))
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import { PanelListContext } from '../../../components/terminal'
@@ -28,7 +29,7 @@ const answers = (url) => {
   return {}
 }
 beforeEach(() => {
-  down = []; run = vi.fn(); open = vi.fn()
+  clock = { isOpen: true }; down = []; run = vi.fn(); open = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const bad = down.some((d) => String(url).includes(d))
     const body = bad ? {} : answers(String(url))
@@ -52,6 +53,14 @@ it('writes the headline from the sectors and says each card\'s own day', async (
   await waitFor(() => expect(card('themes').textContent).toMatch(/Shipping\+2\.00%.*Photonics-6\.00%/))
   await waitFor(() => expect(card('highs').textContent).toMatch(/81at a 52-week high.*165at a 52-week low/))
   await expectNoAxeViolations(container)
+})
+
+it('after the close the movers are named as the regular day\'s moves, never as after-hours ones', async () => {
+  clock = { isExtended: true }
+  show()
+  await waitFor(() => expect(card('movers').textContent).toContain('UPA'))
+  expect(card('movers').textContent).toContain("Today's regular session, stocks at $5 or more")
+  expect(card('movers').textContent).not.toMatch(/after hours/i)
 })
 
 it('a source that is down is one card\'s words, never an empty list, and the rest stands', async () => {

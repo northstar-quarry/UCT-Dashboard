@@ -245,17 +245,13 @@ describe('⛔ C — the unmeasured and the impossible stop BY NAME, never answer
     expect(runPine('a = array.from(close)\nplot(a.indexof(close[1]))\n')[0][0]).toBe(-1)
   })
 
-  it('⛔ `array.slice` is a VIEW in Pine — served as a copy only while neither side is written', () => {
-    // ⚰️ C18 — this refused at build. It is served now, and the view/copy
-    // difference is refused where it could show: a write to the slice OR to its
-    // source after the slice stops the run by name (`collections.js::SLICED`).
+  it('⭐ `array.slice` is a VIEW, live both ways (engine 145, `runtime/slices.js`)', () => {
+    // ⚰️ C18 — this refused at build, then stopped the run on a write to either side.
     const ok = runPine('a = array.from(close, high)\nb = array.slice(a, 0, 1)\nplot(b.size())\nplot(b.get(0))\n')
     expect(ok[0]).toEqual(new Array(N).fill(1))
     expect(ok[1]).toEqual(closes)
-    expect(() => runPine('a = array.from(close, high)\nb = array.slice(a, 0, 1)\narray.set(b, 0, 5.0)\nplot(b.size())\n'))
-      .toThrow(/array\.set: this array shares storage with an `array\.slice`/)
-    expect(() => runPine('a = array.from(close, high)\nb = array.slice(a, 0, 1)\narray.push(a, 5.0)\nplot(b.size())\n'))
-      .toThrow(/array\.push: this array shares storage with an `array\.slice`/)
+    expect(runPine('a = array.from(close, high)\nb = array.slice(a, 0, 1)\narray.set(b, 0, 5.0)\nplot(a.get(0))\n')[0]).toEqual(new Array(N).fill(5))
+    expect(runPine('a = array.from(close, high)\nb = array.slice(a, 0, 1)\narray.push(b, 5.0)\nplot(a.size() * 10 + b.size())\n')[0]).toEqual(new Array(N).fill(32))
     // ⛔ CONTROL — `array.copy` of a slice is an ordinary array, freely written.
     const c = runPine('a = array.from(close, high)\nb = array.copy(array.slice(a, 0, 1))\narray.set(b, 0, 5.0)\nplot(b.get(0))\n')
     expect(c[0]).toEqual(new Array(N).fill(5))

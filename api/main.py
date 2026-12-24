@@ -11921,6 +11921,11 @@ async def lifespan(app: FastAPI):
             print(f"[startup] chart monitor dead-man registration failed (non-fatal): {e}")
 
         _boot_mark("S10265")
+        try:
+            from api.services.job_spread import spread as _job_spread
+            print(f"[startup] {_job_spread(_scheduler)} interval jobs spread over a minute (job_spread)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] job spread failed (non-fatal, they start together): {e}")
         if _light_skip("apscheduler-jobs"):
             _scheduler.start(paused=True)
             print(f"[local-light] APScheduler started PAUSED: {len(_scheduler.get_jobs())} "

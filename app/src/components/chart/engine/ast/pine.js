@@ -3459,6 +3459,8 @@ const MUTATORS = Object.freeze(new Set([':=', '+=', '-=', '*=', '/=', '%=']))
 const IDENT_START = /[A-Za-z_]/
 const IDENT_PART = /[A-Za-z0-9_]/
 const DIGIT = /[0-9]/
+/** What a backslash and a letter stand for in Pine text; any other letter stands for itself. */
+const ESCAPED = { n: '\n', t: '\t' }
 
 /**
  * Source → a flat token list, the per-line indent, and the `//@version=` a Pine
@@ -3852,7 +3854,11 @@ export function lexPine(src) {
 
     // string
     if (ch === '"' || ch === "'") {
-      let j = i + 1
+      // ⭐ ENGINE 145 — TEXT IN TRIPLE QUOTES (`"""…"""`, `'''…'''`; Pine v6) is kept as it is written: line breaks,
+      // indents, `//` and single quotes in it are text; the escapes below work in it. READ: `hist-check-204` t1..t12.
+      const close = text[i + 1] === ch && text[i + 2] === ch ? ch + ch + ch : ch
+      const ends = (k) => (close.length === 1 ? text[k] === ch : text.startsWith(close, k))
+      let j = i + close.length
       let out = ''
       // ⭐⭐ A PINE STRING MAY SPAN LINES, and this lexer used to stop at the
       // first newline and then call the result unterminated. Measured on the
@@ -3867,7 +3873,7 @@ export function lexPine(src) {
       let newlines = 0
       let lastBreak = -1
       const eat = (k) => { if (text[k] === '\n') { newlines += 1; lastBreak = k } }
-      while (j < text.length && text[j] !== ch) {
+      while (j < text.length && !ends(j)) {
         // ⭐⭐ `\n` IS A NEWLINE, NOT THE LETTER `n`. This branch used to keep
         // whatever followed the backslash, which is right for `\\`, `\"` and
         // `\'` and wrong for the one escape the corpus writes most (380 of 389
@@ -3875,20 +3881,21 @@ export function lexPine(src) {
         // TradingView the same day: `position-size-calculator` builds its label
         // from `"\n Account Balance : " + …` and the vendor's label text carries
         // real line breaks, where ours read `n Account Balance : 1000n Risk…`.
-        // ⛔ ONLY `n`. Pine's other escapes are not evidenced by any capture, and
+        // ⭐ `\t` IS A TAB (engine 145, `hist-check-204` t6; it printed the letter `t`).
+        // ⛔ ONLY THESE TWO. Pine's other escapes are not evidenced by any capture, and
         // a letter mapped to a control character on a guess is a text the author
         // did not write.
-        if (text[j] === '\\' && j + 1 < text.length) { eat(j + 1); out += text[j + 1] === 'n' ? '\n' : text[j + 1]; j += 2; continue }
+        if (text[j] === '\\' && j + 1 < text.length) { eat(j + 1); out += ESCAPED[text[j + 1]] || text[j + 1]; j += 2; continue }
         eat(j)
         out += text[j]
         j += 1
       }
-      if (j >= text.length || text[j] !== ch) {
+      if (j >= text.length) {
         throw new PineRefusal('pine:character', REFUSALS['pine:character'],
           at(i, line, col, ch))
       }
       tokens.push({ kind: 'string', value: out, line, column: col, index: i })
-      i = j + 1
+      i = j + close.length
       // ⭐ the token carries the line the string OPENED on; the counter moves on
       if (newlines) { line += newlines; lineStart = lastBreak + 1 }
       continue
@@ -7392,8 +7399,28 @@ function historyReadBufferOf(source) {
     : { limit: AUTO_MAX_BARS_BACK, auto: true }
 }
 
+/** The arm a `?:` over settled numbers takes, or null when its test is not settled. */
+function settledArm(node) {
+  const [selector, whenTrue, whenFalse] = node.args
+  const sides = selector && selector.type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(selector.name)
+    ? selector.args.map((a) => constantValueOf(a)) : [null]
+  const settled = constantTestValue(sides.includes(null) ? selector : cOp(selector.name, sides.map(cNum)))
+  return settled === null ? null : settled !== 0 ? whenTrue : whenFalse
+}
+/** ⭐⭐ ENGINE 145 — `int(m / 2)` with `m = len % 2 == 0 ? len + 1 : len`: the choice stands INSIDE the length, and its test is
+ *  settled. The tree with every such choice taken; the same tree when there is none. */
+function withSettledChoices(node, depth = 0) {
+  if (!node || !Array.isArray(node.args) || depth > 64) return node
+  if (node.type === 'op' && node.name === '?:' && node.args.length === 3) {
+    const arm = settledArm(node)
+    if (arm) return withSettledChoices(arm, depth + 1)
+  }
+  const args = node.args.map((a) => withSettledChoices(a, depth + 1))
+  return args.every((a, i) => a === node.args[i]) ? node : { ...node, args }
+}
+
 function foldWindow(node) {
-  const v = constantValueOf(node)
+  const v = constantValueOf(node) ?? (node && (node.type === 'call' || (node.type === 'op' && node.name !== '?:')) ? constantValueOf(withSettledChoices(node)) : null)
   // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
   // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
   // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
@@ -7405,10 +7432,8 @@ function foldWindow(node) {
   if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
     const [selector, whenTrue, whenFalse] = node.args
     // ⭐ engine 135 — `round(n * .001) == 0 ? 1 : round(n * .001)`: a test of settled numbers takes its arm here
-    const sides = selector && selector.type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(selector.name)
-      ? selector.args.map((a) => constantValueOf(a)) : [null]
-    const settled = constantTestValue(sides.includes(null) ? selector : cOp(selector.name, sides.map(cNum)))
-    if (settled !== null) return foldWindow(settled !== 0 ? whenTrue : whenFalse)
+    const arm = settledArm(node)
+    if (arm) return foldWindow(arm)
     const a = foldWindow(whenTrue)
     const b = foldWindow(whenFalse)
     return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])

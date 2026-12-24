@@ -79,7 +79,7 @@ function trimLeading(rows, weeks, hasValue) {
 
 const SYM = Object.freeze({
   crude: 'USCRUDEINV', change: 'USCRUDEINVCHG', gasoline: 'USGASINV', distillate: 'USDISTINV', spr: 'USSPR',
-  production: 'USCRUDEPROD', refining: 'USREFUTIL', gasPrice: 'USGASPRICE', dieselPrice: 'USDIESELPRICE',
+  production: 'USCRUDEPROD', refining: 'USREFUTIL', gasStocks: 'USNATGASSTOR', gasChange: 'USNATGASCHG', gasPrice: 'USGASPRICE', dieselPrice: 'USDIESELPRICE',
 })
 export const OIL_SYMBOLS = Object.freeze(Object.values(SYM))
 export const OIL_LATEST_URL = `/api/econ/latest?symbols=${OIL_SYMBOLS.join(',')}`
@@ -89,7 +89,7 @@ export const LINE_SYMBOL = SYM.crude
 /**
  * The table, group by group, in reading order. Only series the registry serves to members
  * (api/services/econ/registry/series.json: status enabled, source verified, cleared). Natural gas storage
- * (USNATGASSTOR, USNATGASCHG) is `unverified` there and is not served, so it is not asked for.
+ * joined on 2026-12-23, once the EIA's keyed service had verified the series.
  */
 export const OIL_GROUPS = Object.freeze([
   Object.freeze({ key: 'stocks', title: 'Inventories', rows: Object.freeze([
@@ -102,6 +102,10 @@ export const OIL_GROUPS = Object.freeze([
   Object.freeze({ key: 'supply', title: 'Production and refining', rows: Object.freeze([
     Object.freeze({ key: 'production', label: 'Crude oil production', symbol: SYM.production }),
     Object.freeze({ key: 'refining', label: 'Refinery utilization', symbol: SYM.refining }),
+  ]) }),
+  Object.freeze({ key: 'natgas', title: 'Natural gas in storage', rows: Object.freeze([
+    Object.freeze({ key: 'gas_stocks', label: 'Natural gas, lower 48 states', symbol: SYM.gasStocks }),
+    Object.freeze({ key: 'gas_change', label: 'Natural gas, weekly injection or withdrawal', symbol: SYM.gasChange, buildDraw: true, gas: true }),
   ]) }),
   Object.freeze({ key: 'pump', title: 'Pump prices (U.S. average)', rows: Object.freeze([
     Object.freeze({ key: 'gas_price', label: 'Gasoline, regular', symbol: SYM.gasPrice }),
@@ -193,6 +197,20 @@ export function millionBarrels(bbl) {
 export function buildDrawWord(v) {
   if (!Number.isFinite(v)) return null
   return v > 0 ? 'build' : v < 0 ? 'draw' : 'no change'
+}
+
+/** A signed weekly change of natural gas in storage, in Bcf: '-101 Bcf', '+12 Bcf', 'unchanged'. null for no figure. */
+export function signedGas(v, meta) {
+  if (!Number.isFinite(v)) return null
+  const r = Math.round(v)
+  if (r === 0) return 'unchanged'
+  return `${r > 0 ? '+' : ''}${oilValueText(r, meta)}`
+}
+
+/** Natural gas has its own words: an 'injection' into storage, a 'withdrawal' from it. null for no figure. */
+export function gasFlowWord(v) {
+  if (!Number.isFinite(v)) return null
+  return v > 0 ? 'injection' : v < 0 ? 'withdrawal' : 'no change'
 }
 
 /**
@@ -334,8 +352,11 @@ export function oilRow(spec, series, points, { today = null, history = 'ok' } = 
   const pts = (points || []).filter((p) => p && isDay(p.pe))
   if (series.state === 'no_data' || !pts.length) return { ...common, state: 'no_data', words: NOT_HELD.no_data }
   // a build or draw reads as a signed number of barrels; every other figure in its own units
-  const figure = (v) => (spec.buildDraw ? signedBarrels(Number.isFinite(v) ? v * scaleOf(meta) : null) : oilValueText(v, meta))
-  const word = (v) => (spec.buildDraw ? buildDrawWord(v) : null)
+  const figure = (v) => {
+    if (!spec.buildDraw) return oilValueText(v, meta)
+    return spec.gas ? signedGas(v, meta) : signedBarrels(Number.isFinite(v) ? v * scaleOf(meta) : null)
+  }
+  const word = (v) => (!spec.buildDraw ? null : spec.gas ? gasFlowWord(v) : buildDrawWord(v))
   const last = pts[pts.length - 1]
   const latest = {
     value: num(last.v), text: figure(last.v), period: periodText(last, meta), released: releasedText(last, today), t: last.t, word: word(last.v),
@@ -390,13 +411,16 @@ export function nextSentence(what, next) {
  *   { state: 'ok', headline: 'Draw of 2.3 million barrels', word, week: 'the week to Fri Nov 13',
  *     released: 'Wed Nov 18', derived, next, pumpNext }
  *   { state: 'not_found' | 'no_data' | 'no_figure', words, next, pumpNext }
- * `next` is the next weekly petroleum report from the release calendar; `pumpNext` the next pump price survey.
+ * `next` is the next weekly petroleum report from the release calendar; `pumpNext` the next pump price survey;
+ * `gasNext` the next natural gas storage report, null when that series is not published here.
  */
 export function reportHead(by, points, today) {
   const ch = by[SYM.change]
   const next = nextOf([by[SYM.crude], ch], today)
   const pumpNext = nextOf([by[SYM.gasPrice], by[SYM.dieselPrice]], today)
-  const shell = { next, pumpNext, note: releaseNote((by[SYM.crude] || ch)?.currentness) }
+  const gas = [by[SYM.gasStocks], by[SYM.gasChange]].filter((s) => s && s.state !== 'not_found')
+  const gasNext = gas.length ? nextOf(gas, today) : null
+  const shell = { next, pumpNext, gasNext, note: releaseNote((by[SYM.crude] || ch)?.currentness) }
   if (!ch || ch.state === 'not_found') {
     return { ...shell, state: 'not_found', words: 'The weekly change in crude oil stocks is not among the economic series this server publishes.' }
   }
