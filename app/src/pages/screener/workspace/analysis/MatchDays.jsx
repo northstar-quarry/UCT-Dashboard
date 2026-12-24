@@ -110,7 +110,7 @@ function Timeline({ about, days: all, live, moves, size }) {
         {moves && <><text className={css.axisName} x={left + 4} y={12}>New</text><text className={css.axisName} x={left + 4} y={top + h - 5}>Gone</text></>}
         {mine >= 0 && <rect className={css.picked} x={left + slot * mine} y={top + h + 1} width={Math.max(3, slot)} height={2} />}
       </svg>
-      {seen && <Tip x={X(at)} y={Math.max(0, Math.min(height - 96, Y(moves ? most : seen.n ?? 0) - 14))} width={width}><Told day={seen} moves={moves} /></Tip>}
+      {seen && <Tip x={X(at)} y={Y(moves ? most : seen.n ?? 0) - 14} width={width}><Told day={seen} moves={moves} /></Tip>}
       <span className="sr-only" role="status">{seen ? sayDay(seen) : ''}</span>
     </div>
   )
