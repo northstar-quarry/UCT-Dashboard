@@ -109,11 +109,11 @@ describe('(b) SERVED: a format fixed before bar 0 prints, on both lanes, as the 
     expect(r.refusal, r.refusal && r.refusal.message).toBeUndefined()
     expect(rtCell(r.fin)).toBe(want)
   })
-  it('a switch on a text input: the host lane folds it; the runtime lane holds a `switch` value in a slot and keeps its refusal, by name', () => {
+  it('a switch on a text input: the host lane folds it; the runtime lane reads the text the `switch` left (engine 149)', () => {
     expect(hostCell(host(tableOf('fmt', SWITCH)).run)).toBe(TWO)
     expect(hostCell(host(tableOf('fmt', SWITCH.replace('input.string("Two"', 'input.string("One"'))).run)).toBe('112.1')
-    const r = runtime(tableOf('fmt', SWITCH))
-    expect(r.refusal && r.refusal.guard).toBe('runtime:call-text-state')
+    expect(rtCell(runtime(tableOf('fmt', SWITCH)).fin)).toBe(TWO)
+    expect(rtCell(runtime(tableOf('fmt', SWITCH.replace('input.string("Two"', 'input.string("One"'))).fin)).toBe('112.1')
   })
   it('a label, too: drawn with its number (was: not drawn at all)', () => {
     const h = host(labelOf('fmt', 'fmt = "#.##"\n'))

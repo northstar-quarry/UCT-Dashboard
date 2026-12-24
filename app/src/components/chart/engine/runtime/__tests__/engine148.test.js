@@ -181,10 +181,10 @@ describe('the hours the chart shows', () => {
     const p = (id) => go(src, { bars: toProductBars(capture(id)), tf: '15' })[0]
     expect([p('304-rddt-15')[5], p('304-rddt-15-ext')[5], p('304-rddt-15')[5]]).toEqual([0, 1, 0])
   })
-  it('a zone no line chose, or one not read here, stops by name', () => {
+  it('a zone no line chose is the exchange\'s (`hist-check-134` a3); one not read here stops by name', () => {
     const src = (z) => `string z = na\nif close > open\n    z := ${z}\nplot(na(time(timeframe.period, "0930-1600", z)) ? 0 : 1)`
     const o = { bars: toProductBars(capture('304-rddt-15')), tf: '15' }
-    expect(why(src('"America/New_York"'), o)).toContain('no line chose')
+    expect(go(src('"America/New_York"'), o)[0].every((x) => x === 1)).toBe(true)
     expect(why(src('"Mars/Base"').replace('= na', '= "Mars/Base"'), o)).toContain('not read here')
   })
 })

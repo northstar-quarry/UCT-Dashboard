@@ -461,13 +461,15 @@ export const CLOCK_TEXT_FNS = Object.freeze({
       if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)
       return values[i]
     } },
-  // (engine 149) a zone's text as this engine names it (`canonicalZone`); one it does not know, or a missing one, stops the run by name
-  'zone/of': { args: ['any'], returns: 'string',
-    fn: (v) => {
+  // (engine 149) a zone's text as this engine names it (`canonicalZone`); one it does not know stops the run by name
+  // ⭐ a missing one is the exchange's (`hist-check-134` a3, NYSE:RDDT daily and 60 minutes: 361 and 835 bars with none), 1 where that is New York
+  'zone/of': { args: ['any', 'number'], returns: 'string',
+    fn: (v, newYork) => {
       const z = typeof v === 'string' ? canonicalZone(v) : null
       if (z !== null) return z
+      if (typeof v !== 'string' && newYork === 1) return 'exchange'
       throw new PineRuntimeError(typeof v === 'string' ? `a clock was read in "${v}", a time zone not read here`
-        : 'a clock was read in a time zone no line chose (`na`): TradingView was not asked what a missing one is')
+        : 'a clock was read in a time zone no line chose (`na`), the exchange\'s, and this chart\'s exchange is not known here to be in New York')
     } },
   // (engine 149) the bar's opening instant, the chart's own bar length in seconds, how many bars ahead, the open of its day, 1 for `time_close`, the timeframe asked (`''`: the chart's own)
   'time/ahead': { args: ['number', 'number', 'number', 'number', 'number', 'string'], returns: 'number',

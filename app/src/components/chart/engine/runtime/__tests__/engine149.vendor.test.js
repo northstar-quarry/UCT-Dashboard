@@ -68,12 +68,12 @@ const READINGS = [
     389, 391, 392, 393, 394].map((k) => [`hist-check-${k}-crcl-1d-2026-12-23`, 391]),
 ]
 
-const replay = (id) => {
+const replay = (id, sourceOf = (text) => text) => {
   const d = JSON.parse(readFileSync(resolve(DIR, `${id}.json`), 'utf8'))
   const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
   const interpretOpts = { tf: 'D', newestBarIsForming: false }
   const opts = { bars, inputs: {}, pane: true, objectsInRun: true, basePeriod: 'D', newestBarIsForming: false, historyFromListing: true, interpretOpts, symbol: { ticker: d.symbol.name, exchange: 'NYSE' } }
-  const built = buildRuntimeIr(d.source.text, opts)
+  const built = buildRuntimeIr(sourceOf(d.source.text), opts)
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
   const program = lowerIrProgram(built.ir, { historyFromListing: true })
   const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars, (b) => b[k]))
@@ -99,13 +99,34 @@ describe('TradingView readings, replayed', () => {
   })
 })
 
+describe('the sessions around a bar, on 1,630 days of SPY', () => {
+  it('hist-check-133: the day and the week ahead, and the day before (its line for the week before is refused by name)', () => {
+    const { d, bars, outputs } = replay('hist-check-133-spy-1d-2026-12-23', (text) => text.replace(/^plot\(time\("W", 0, 1\).*$/m, 'plot(0)'))
+    // ⚠️ KNOWN: TradingView's calendar of days to come holds no half day of 2020 (its `time_close` ahead is 16:00 there), and counts
+    // the Mondays 2023-01-02 and 2024-01-01 as sessions when six are counted over them, never landing on one. Not reproduced.
+    const known = (title, i) => {
+      const day = new Date(bars[i].t * 1000).toISOString().slice(0, 10)
+      return (/^a2/.test(title) && ['2020-11-25', '2020-12-23'].includes(day))
+        || (/^a5/.test(title) && ((day >= '2022-12-23' && day <= '2022-12-30') || (day >= '2023-12-22' && day <= '2023-12-29')))
+    }
+    const wrong = []
+    d.study.plots.forEach((p, k) => {
+      if (/^a7/.test(p.title)) return
+      d.plotValues.rows.forEach((row, i) => { if (row[k + 1] !== outputs[k][i] && !known(p.title, i)) wrong.push([p.title, i, row[k + 1], outputs[k][i]]) })
+    })
+    expect(bars.length).toBe(1630)
+    expect(wrong.slice(0, 5)).toEqual([])
+  })
+})
+
 describe('asked at the member\'s door, every item on every bar', () => {
   beforeAll(openDoor)
   afterAll(closeDoor)
   // a parameter named `timeframe`; a colour choice whose arms keep a past; what a requested bar knows of itself (`barstate.*`,
   // `last_bar_index`, `timeframe.*`, `ta.tr`, `ta.obv`, `ta.vwap`), with look-ahead off and on
-  it.each(['286', '287', '289', '294'])('hist-check-%s', (n) => {
-    const { verdict } = gradeCapture(loadCapture(resolve(DIR, `hist-check-${n}-crcl-1d-2026-12-23.json`)).capture, { objectColour: true, paints: true })
+  // … and a timeframe that turns while the script runs, a zone missing on some bars, and another symbol's bar states (134)
+  it.each(['286-crcl', '287-crcl', '289-crcl', '294-crcl', '134-rddt'])('hist-check-%s', (n) => {
+    const { verdict } = gradeCapture(loadCapture(resolve(DIR, `hist-check-${n}-1d-2026-12-23.json`)).capture, { objectColour: true, paints: true })
     expect(verdict.verdict, verdict.reason).toBe('MATCH')
   }, 60000)
 })

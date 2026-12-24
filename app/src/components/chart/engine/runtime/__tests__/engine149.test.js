@@ -101,6 +101,14 @@ describe('a zone or a session handed to a function, or held in a record', () => 
   })
 })
 
+describe('a zone no line chose', () => {
+  it('is the exchange\'s, and is refused where that is not known to be New York', () => {
+    const src = 'string z = na\nif bar_index == 3\n    z := "America/New_York"\nplot(na(time(timeframe.period, "0930-1600", z)) ? 0 : 1)\n'
+    expect(intraday(src)).toEqual(DAY.map(() => 1))
+    expect(() => intraday(src, { symbol: { ticker: 'BTCUSD', exchange: 'BITSTAMP' } })).toThrow(/no line chose/)
+  })
+})
+
 describe('a window as long as a script\'s own method says', () => {
   it('reads the length the method answers', () => {
     const src = 'type L\n    int n\nmethod len(L this) => this.n + 1\nvar x = L.new(2)\nplot(ta.highest(bar_index, x.len()))\n'

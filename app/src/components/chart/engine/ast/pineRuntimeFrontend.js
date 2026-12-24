@@ -12442,7 +12442,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const at = locate(node.tok)
     if (plan.asColumns) return column(columnOf(plan.asColumns, at))
     const { minutes, zn, session, text, heldZone } = plan
-    const zone = heldZone ? textCall('zone/of', [lowerExpr(zn, scope)]) : str(clockZoneOf(zn, scope, at, node.name))
+    const zone = heldZone ? textCall('zone/of', [lowerExpr(zn, scope), num(bindConsts['syminfo.timezone'] === 'America/New_York' ? 1 : 0)]) : str(clockZoneOf(zn, scope, at, node.name))
     return textCall('time/session', [
       lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope),
       column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok: node.tok }, at)),
