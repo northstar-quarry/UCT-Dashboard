@@ -1669,19 +1669,23 @@
  ],
  "symbol": [
   "syminfo.basecurrency",
+  "syminfo.country",
   "syminfo.currency",
   "syminfo.industry",
   "syminfo.mincontract",
+  "syminfo.minmove",
   "syminfo.mintick",
   "syminfo.pointvalue",
   "syminfo.prefix",
+  "syminfo.pricescale",
   "syminfo.root",
   "syminfo.sector",
   "syminfo.session",
   "syminfo.ticker",
   "syminfo.tickerid",
   "syminfo.timezone",
-  "syminfo.type"
+  "syminfo.type",
+  "syminfo.volumetype"
  ],
  "barstate": [
   "barstate.isconfirmed",
@@ -1740,10 +1744,10 @@
   },
   {
    "name": "plotarrow",
-   "ok": false,
+   "ok": true,
    "lane": "host",
-   "state": "runs-elsewhere",
-   "headline": "Runs in alerts; the chart cannot draw it yet: How it is drawn"
+   "state": "runs",
+   "headline": "Runs on the chart and in alerts; screens and scans need a threshold"
   },
   {
    "name": "plotchar",
@@ -1780,8 +1784,8 @@
  "pitfalls": [
   {
    "id": "candle-one-colour",
-   "state": "runs-elsewhere",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   },
   {
    "id": "drawings-beside-plain-plots",
