@@ -26,11 +26,12 @@ describe('the W / M rule: the client resamplers equal the server resample', () =
         expect(norm(deriveWmFromDaily(FIX.daily.map((b) => ({ ...b })), tf))).toEqual(norm(FIX[tf]))
       }
     })
-    it(`${tf}: the incremental twin over a tick`, () => {
-      const rows = FIX.daily
+    it(`${tf}: the incremental twin over a tick (frozen rows: the store's, so it answers, never the full resample)`, () => {
+      const rows = FIX.daily.map((b) => Object.freeze({ ...b }))
       const prev = rows.slice(0, -3)
       const out = resampleDailyIncremental(prev, resample(prev, 'D', tf), rows, tf, dailyRowsClean(prev))
-      expect(norm(out ?? resample(rows, 'D', tf))).toEqual(norm(FIX[tf]))
+      expect(out).not.toBeNull()
+      expect(norm(out)).toEqual(norm(FIX[tf]))
     })
     it(`${tf}: the device's column twin (deviceStore/resample.bucketColumns)`, () => {
       const d = FIX.daily
@@ -45,6 +46,6 @@ describe('the W / M rule: the client resamplers equal the server resample', () =
     const monday = FIX.W.map((b) => ({ ...b, t: iso(unix(b.t) - 4 * 86400) }))
     expect(norm(resample(FIX.daily, 'D', 'W'))).not.toEqual(norm(monday))
     // the holiday weeks are in it: a week whose Friday is closed, and the ISO week 53 across the year end
-    expect(FIX.W.map((b) => b.t)).toEqual(expect.arrayContaining(['2026-04-03', '2021-01-01', '2026-11-27']))
+    expect(FIX.W.map((b) => b.t)).toEqual(expect.arrayContaining(['2026-04-03', '2021-01-01', '2026-11-27', '2026-01-02']))
   })
 })

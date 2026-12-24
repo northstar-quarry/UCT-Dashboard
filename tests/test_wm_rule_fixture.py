@@ -24,7 +24,7 @@ def test_the_fixture_is_the_servers_resample_today():
 def test_the_fixture_holds_the_calendar_cases_and_a_null_volume():
     b = _tool().build()
     weeks = {w["t"]: w for w in b["W"]}
-    assert {"2021-01-01", "2026-04-03", "2026-11-27"} <= set(weeks)
+    assert {"2021-01-01", "2026-04-03", "2026-11-27", "2026-01-02"} <= set(weeks)
     days = {d["t"] for d in b["daily"]}
     assert "2021-01-01" not in days and "2026-04-03" not in days and "2026-11-26" not in days   # closed
     assert any(d["v"] is None for d in b["daily"])

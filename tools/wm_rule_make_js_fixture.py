@@ -5,7 +5,8 @@ device's column twin, deviceStore/resample.bucketColumns) to the server's bars, 
 
 The daily covers the calendar cases the rule names: a holiday week (Thanksgiving 2026, its half day), a week whose Friday
 is a holiday (Good Friday 2026-04-03), an ISO week 53 across a year end (2020-12-28..2021-01-01, New Year's Day closed),
-a month starting mid-week, a session with no volume. Sessions only (NYSE calendar: `bars_fetch._is_trading_day_ymd`).
+a year-end week with sessions on both sides of Jan 1 (2025-12-29..2026-01-02), a month starting mid-week, a
+session with no volume. Sessions only (NYSE calendar: `bars_fetch._is_trading_day_ymd`).
 Synthetic prices only: this repository is public and never carries vendor data. tests/test_wm_rule_fixture.py fails
 when the file is not what this script writes.
 
@@ -22,7 +23,8 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 OUT = REPO / "app" / "src" / "utils" / "__fixtures__" / "wm_rule.json"
-SPANS = ((date(2020, 12, 14), date(2021, 1, 22)), (date(2026, 3, 23), date(2026, 4, 17)),
+SPANS = ((date(2020, 12, 14), date(2021, 1, 22)), (date(2025, 12, 22), date(2026, 1, 9)),
+         (date(2026, 3, 23), date(2026, 4, 17)),
          (date(2026, 11, 2), date(2026, 12, 11)))
 NO_VOLUME = "2026-04-07"
 
