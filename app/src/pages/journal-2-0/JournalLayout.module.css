@@ -102,7 +102,7 @@
 
 .settingsPill:hover:not(:disabled) {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .settingsPill:disabled {
@@ -128,10 +128,10 @@
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -140,8 +140,8 @@
 }
 
 .logTradeBtn:hover {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.2));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .logTradeBtn span {
@@ -199,7 +199,7 @@
 
 .menuItem:hover {
   background: var(--bg-hover);
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .errorBanner {
@@ -420,10 +420,10 @@
   gap: 7px;
   min-height: var(--tap-min);
   padding: 0 18px;
-  background: var(--ut-gold, #dcbb5e);
-  border: 1px solid var(--ut-gold, #dcbb5e);
+  background: var(--text-bright);
+  border: 1px solid var(--text-bright);
   border-radius: var(--radius-pill);
-  color: var(--bg); /* dark ink on gold — high-contrast, prominent */
+  color: var(--bg); /* the page's own ink on the light pill */
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;

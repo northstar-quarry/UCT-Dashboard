@@ -76,8 +76,8 @@
 }
 
 .openBtn:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .actionBtn {

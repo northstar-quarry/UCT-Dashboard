@@ -27,7 +27,7 @@
 
 .cardMine:hover {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .head {

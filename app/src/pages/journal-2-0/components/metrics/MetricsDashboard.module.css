@@ -79,7 +79,7 @@
   border-radius: var(--radius-md);
 }
 
-.iconBtn:hover { color: var(--accent); background: rgba(220, 187, 94, 0.08); }
+.iconBtn:hover { color: var(--text-bright); background: color-mix(in srgb, var(--text) 12%, transparent); }
 
 .stats {
   display: grid;
@@ -208,7 +208,7 @@
   cursor: pointer;
 }
 
-.addBtn:hover { border-color: #dcbb5e; color: var(--accent); }
+.addBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 
 .vocab {
   margin: 0;
@@ -230,7 +230,7 @@
   cursor: pointer;
 }
 
-.periodSelect:hover { color: var(--accent); border-color: #dcbb5e; }
+.periodSelect:hover { color: var(--text-bright); border-color: var(--border-accent); }
 
 .kpiPeriod {
   font-size: 11px;

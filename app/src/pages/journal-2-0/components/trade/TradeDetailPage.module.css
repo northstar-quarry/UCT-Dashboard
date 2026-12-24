@@ -170,7 +170,7 @@
   cursor: pointer;
 }
 
-.cardActionBtn:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.cardActionBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .cardActionBtn:disabled { opacity: 0.5; cursor: default; }
 
 .cardActionError {
@@ -323,7 +323,7 @@
   cursor: pointer;
 }
 
-.stopSave { background: var(--accent, #dcbb5e); color: var(--bg); }
+.stopSave { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-bright); }
 .stopCancel { background: transparent; color: var(--text-muted, #8a8a8a); }
 
 /* ── Chart ──────────────────────────────────────────────────────────── */

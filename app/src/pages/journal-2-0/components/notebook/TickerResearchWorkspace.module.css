@@ -23,7 +23,7 @@
   padding: 4px 2px;
 }
 .backLink:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .header {
   display: flex;
@@ -117,7 +117,7 @@
   text-decoration: none;
 }
 .viewAll:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 /* Touch tier (phone + tablet, <=1024px): `.backLink` and `.viewAll` are
@@ -156,7 +156,7 @@
   text-align: left;
 }
 .row:hover {
-  border-color: rgba(220, 187, 94, 0.4);
+  border-color: var(--border-accent);
   background: var(--bg-hover);
 }
 .rowTitle {

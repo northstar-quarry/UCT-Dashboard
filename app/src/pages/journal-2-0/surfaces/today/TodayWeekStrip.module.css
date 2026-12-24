@@ -55,7 +55,7 @@
 }
 
 .cell:hover .dayNum {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .cellToday {

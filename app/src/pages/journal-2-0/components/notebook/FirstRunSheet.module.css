@@ -56,9 +56,10 @@
   cursor: pointer;
 }
 .pack[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
   font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .previewLine,
 .promise {
@@ -130,7 +131,7 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.optionActive { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.optionActive { background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 .optionSym { font-weight: 600; color: var(--accent); }
 .optionName { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions {

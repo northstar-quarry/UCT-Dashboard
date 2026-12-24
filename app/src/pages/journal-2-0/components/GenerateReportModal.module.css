@@ -195,7 +195,7 @@
 }
 
 .ghost:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .primary {

@@ -47,8 +47,9 @@
   box-shadow: 0 0 0 2px var(--ut-gold);
 }
 .optionOn {
-  border-color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .radio {
   margin: 3px 0 0;

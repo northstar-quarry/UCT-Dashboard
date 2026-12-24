@@ -10,7 +10,7 @@
   font-size: 14px;
   transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
-.empty:hover { border-color: var(--ut-gold); color: var(--accent); }
+.empty:hover { border-color: var(--border-accent); color: var(--text-bright); }
 .empty:focus {
   outline: none;
   border-color: var(--ut-gold);
