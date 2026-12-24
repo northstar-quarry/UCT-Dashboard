@@ -57,10 +57,10 @@
   flex-shrink: 0;
   border-radius: 7px;
   color: var(--widget-text, var(--text-muted, #a9a59b));
-  background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent);
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 7%, transparent);
 }
-.find:focus-within { border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 22%, transparent); }
+.find:focus-within { border-color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 22%, transparent); }
 .find svg, .find svg * { stroke: currentColor !important; filter: none !important; }
 .find input {
   flex: 1;
@@ -91,7 +91,7 @@
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
-  color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 82%, transparent);
+  color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 82%, transparent);
   cursor: pointer;
 }
 .item:hover { background: var(--widget-row-hover, rgba(255, 255, 255, 0.06)); color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
@@ -231,8 +231,8 @@
   height: 30px;
   padding: 0 9px;
   border-radius: 7px;
-  border: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 26%, transparent);
-  background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 26%, transparent);
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 7%, transparent);
   outline: none;
   font: inherit;
   font-size: 12.5px;
@@ -289,11 +289,11 @@
   width: calc(100% - 24px);
   margin: 12px auto 4px;
   padding: 7px 10px;
-  border: 1px dashed color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 22%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 22%, transparent);
   border-radius: 8px;
   font-size: 12.5px;
 }
-.newList:hover { border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 40%, transparent); }
+.newList:hover { border-color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 40%, transparent); }
 /* Softer dim behind the slid-over library (owner 11-13): the list keeps its colour and just
    recedes a little, instead of going black. */
 .scrim { background: color-mix(in srgb, var(--bg, #101012) 22%, transparent); }
@@ -308,11 +308,11 @@
   height: 32px;
   border: none;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent);
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 7%, transparent);
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
   font-weight: 600;
 }
-.newList:hover { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 12%, transparent); border: none; }
+.newList:hover { background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 12%, transparent); border: none; }
 .createCard {
   display: flex;
   flex-direction: column;
@@ -320,8 +320,8 @@
   margin: 10px 12px 4px;
   padding: 10px;
   border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 12%, transparent);
-  background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 12%, transparent);
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 4%, transparent);
 }
 .createLabel { font-size: 11.5px; font-weight: 600; color: var(--widget-text, var(--text-muted, #a9a59b)); }
 .createCard input {
@@ -330,7 +330,7 @@
   padding: 0 10px;
   box-sizing: border-box;
   border-radius: 7px;
-  border: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 14%, transparent);
   background: var(--wl-bg-solid, var(--widget-canvas, var(--bg, #101012)));
   outline: none;
   font: inherit;
@@ -338,7 +338,7 @@
   font-weight: 600;
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
 }
-.createCard input:focus { border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 34%, transparent); }
+.createCard input:focus { border-color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 34%, transparent); }
 .createCard input::placeholder { color: var(--widget-text, var(--text-muted, #a9a59b)); font-weight: 500; opacity: 0.8; }
 .createActions { display: flex; justify-content: flex-end; gap: 6px; }
 .createCancel, .createGo {
@@ -356,7 +356,7 @@
 .createGo:disabled { opacity: 0.4; cursor: default; }
 .createCancel:focus-visible, .createGo:focus-visible, .createCard input:focus-visible { outline: 2px solid var(--accent, #dcbb5e); outline-offset: 1px; }
 /* The name field: a quiet brightened border on focus, like the other fields (no gold ring). */
-.createCard input:focus-visible { outline: none; border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 40%, transparent); }
+.createCard input:focus-visible { outline: none; border-color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright, #f8f7f3)) 40%, transparent); }
 
 /* Closing (owner 11-13): the opening slide in reverse, and the dimmed background fades out with it. */
 @keyframes railOut { from { transform: none; opacity: 1; } to { transform: translateX(-12px); opacity: 0; } }
