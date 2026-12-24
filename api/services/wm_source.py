@@ -328,7 +328,12 @@ def observe(ticker_up: str, tf: str, stored_rows: list, d_last, *, now: Optional
     if run is not None:
         run(job)
     else:
-        threading.Thread(target=job, name="wm-source-dry", daemon=True).start()
+        from api.services import bars_cpu_pin as _cpu_pin
+        try:
+            threading.Thread(target=_cpu_pin.bg(job), name="wm-source-dry", daemon=True).start()
+        except Exception:   # (review of #6304 R2-2) a thread that never started must not hold the count shut until restart
+            _busy.release()
+            return False
     return True
 
 
