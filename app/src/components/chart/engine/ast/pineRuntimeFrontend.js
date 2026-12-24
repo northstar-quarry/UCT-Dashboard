@@ -4476,7 +4476,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const bound = env.get(n.name)
       if (!bound || bound.kind !== 'expr' || enumNamesInFlight.has(n.name)) return false
       enumNamesInFlight.add(n.name)
-      try { return containsObjectEnum(bound.node) } finally { enumNamesInFlight.delete(n.name) }
+      try { return containsObjectEnum(bound.node, inInput) } finally { enumNamesInFlight.delete(n.name) }
     }
     const within = inInput || (n.type === 'call' && /^input(\.|$)/.test(String(n.name)))
     return Object.values(n).some((v) => (Array.isArray(v) ? v.some((x) => containsObjectEnum(x, within))

@@ -166,7 +166,7 @@ import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { tablePaneBinding } from './chart/engine/objectTablePane.js'
-import { makeRoomForLabels } from './chart/labelRoom'
+import { makeRoomForLabels, AHEAD_ROOM_BARS } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
@@ -15446,6 +15446,17 @@ function StockChartBody({
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        // ⭐⭐ ENGINE 152 — a cloud or a line drawn N bars past the newest bar gets the room a label at the newest bar gets
+        // (`chart/labelRoom.js`: the newest bar moves left, never past its cap), once per symbol and reach.
+        onDrawnPastNewest: (n) => {
+          requestAnimationFrame(() => {
+            try {
+              const ts = chart.timeScale()
+              const spacing = ts.options().barSpacing
+              makeRoomForLabels(ts, (Math.min(n, AHEAD_ROOM_BARS) - ts.scrollPosition()) * spacing)
+            } catch { /* chart mid-teardown */ }
+          })
+        },
         legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data

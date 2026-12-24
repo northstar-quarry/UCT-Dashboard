@@ -3108,16 +3108,11 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // Pine's `plot(x, offset = -N)` draws bar i's value at bar i - N. The binder
   // applies it at draw time; the column (scan, alerts, `source` references) keeps
   // the value on the bar that computed it.
-  // ⛔ NEGATIVE ONLY. A rightward displacement is an exact identity with a bar offset
-  // in the TREE (`x[N]`), which is where the translator puts it; a positive value
-  // here would shift a column that has already been shifted.
-  if (plot.displace !== undefined
-      && !(Number.isInteger(plot.displace) && plot.displace < 0)) {
-    errors.push(
-      `${path}.displace: expected a negative whole number of bars (a leftward displacement), got ` +
-      `${fmt(plot.displace)}. A rightward displacement belongs in the tree as a bar offset ` +
-      `(\`x[N]\`), never here — carrying it on the plot too would draw it twice as far.`,
-    )
+  // ⭐ ENGINE 152 — EITHER SIDE: above zero the drawing stands later, and its newest values past the newest bar
+  // (`aheadOfNewest.js`). ⛔ A column whose tree already holds the shift (`x[N]`) carries none here: it would move twice.
+  if (plot.displace !== undefined && !(Number.isInteger(plot.displace) && plot.displace !== 0)) {
+    errors.push(`${path}.displace: expected a whole number of bars other than 0 (negative: drawn that many bars earlier, `
+      + `positive: later), got ${fmt(plot.displace)}`)
   }
   // ⭐ (pine/show-last-drawn) `plots[].showLast`: HOW MANY of the newest bars are drawn (Pine `show_last = N`), never
   // what a bar's value is. The binder blanks the drawing before the last N bars of the loaded series; the column keeps

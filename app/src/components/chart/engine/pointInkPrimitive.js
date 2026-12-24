@@ -15,6 +15,8 @@
 //
 // ⛔ It draws the very points the series was handed (`{time, value, color}`) and changes none of them.
 
+import { xReader } from './aheadOfNewest'
+
 const DASH = Object.freeze({ dotted: [1, 1], dashed: [2, 2], largeDashed: [6, 6], sparseDotted: [1, 4] })
 export const HALO_ALPHA = 0.15
 export const diamondReach = (width) => 1.75 * width + 3
@@ -121,7 +123,7 @@ export function createPointInkPrimitive() {
           let spacing = 0
           try { spacing = ts.options().barSpacing } catch { spacing = 0 }
           paintPointInk(context, inkPoints(opts.points, {
-            timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
+            timeToX: xReader(ts),
             priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
             width: mediaSize ? mediaSize.width : Infinity,
           }), { ...opts, spacing, ratio: globalThis.devicePixelRatio })

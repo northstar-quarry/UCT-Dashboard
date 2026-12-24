@@ -29,6 +29,7 @@ import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
 import { marks } from './alertMarks.js'
 import { createTextRows } from './markerTextRows.js'
+import { isAhead, xReader } from './aheadOfNewest'
 import { isPineMark, paintBlockArrow, paintPineMark, pineMarkSide } from './pineMarks.js'
 
 /** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
@@ -332,12 +333,13 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
         if (legendInk && markers.some((mk) => mk.edge === 'top')) {
           try { topInk = legendInk.linesIn(series.getPane().getHTMLElement()) } catch { topInk = null }
         }
-        const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+        const timeToX = xReader(ts)
         target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(toPaint(ts, map, timeToX), range), {
           height: mediaSize ? mediaSize.height : null, margins, topInk, barSpacing: spacingOf(ts),
           timeToX,
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
-          barAt: (t) => map.get(t) || null,
+          // a mark past the newest bar stands over or under the newest one's high or low, as TradingView's does (hist-check-471)
+          barAt: (t) => map.get(isAhead(t) ? t.last : t) || null,
         }))
       },
     }),
@@ -465,7 +467,7 @@ export function markersFor({ column, times, marker, color,
       color: c,
     }
     // `location.top` / `bottom`: the one case the translator flags as not standing on its bar (`pine.js::PINE_MARKER_LOCATIONS`)
-    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] }
+    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] } else if (own && isAhead(times[i])) { m.position = 'atPriceMiddle'; m.price = column[i] }
     if (marker.positionApprox === true && marker.position !== 'inBar' && !atPrice) m.edge = marker.position === 'belowBar' ? 'bottom' : 'top'
     if (marker.text) m.text = marker.text
     if (isPineMark(marker)) {
@@ -575,5 +577,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       }
     },
     get attached() { return controller !== null || glyphs !== null },
+    /** The marks its own glyph layer holds (LWC's own are the controller's). */
+    get glyphMarks() { return glyphs ? glyphs.markers : [] },
   }
 }

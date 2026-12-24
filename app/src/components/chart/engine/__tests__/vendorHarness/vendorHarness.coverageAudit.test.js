@@ -436,11 +436,10 @@ describe('F2 — RT3 Q-NL: an `na` operand of `and` / `or` / `not` is false (v4 
       expect(item(v, t).verdict, `${id} ${t}`).toBe('MATCH')
     }
     // B07 `not <na literal>` now folds to a constant 1 on every bar (TradingView's 1): its
-    // VALUES agree on all 636 bars; only its colour is unresolvable (a hidden constant row)
+    // values agree on all 636 bars, and so does its colour (engine 152 draws a constant row)
     const b07 = item(v, 'B07_not_naLiteral')
-    expect(b07.verdict).toBe('INCONCLUSIVE')
+    expect(b07.verdict, b07.reason).toBe('MATCH')
     expect(b07.stats.steady.divergent).toBe(0)
-    expect(b07.reason).toMatch(/values agree/)
     // non-vacuity: the rows are graded from bar 0 (a capture from the listing), so the
     // `na` warm-up bars 0..18 are compared, not excused
     expect(item(v, 'B04_na_of_naBool_or_false').stats.steady.compared).toBe(636)

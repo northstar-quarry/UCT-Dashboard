@@ -29,6 +29,7 @@ import { newestBarUnconfirmedAt } from './captureClock.js'
 import { memberPaneDefinition, WITHHELD_COLOUR_INK } from '../../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../../nativeRegistry'
 import { createBinder, drawShiftOf, paintColoursFor, plotStripNoticesOf, showLastOf } from '../../binder'
+import { isAhead } from '../../aheadOfNewest'
 import { OHLC_DEF_STYLES } from '../../defSchema'
 import { bindWithheldPaintsOf, runStopOf } from './paintColours'
 import { bindingKey, resolvePlotForInstance } from '../../pool'
@@ -1406,11 +1407,15 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
       }))
       continue
     }
+    // ⭐ ENGINE 152: past the newest bar the point is in the layer that draws it there (`aheadOfNewest.js`); a look with no
+    // such layer (a histogram) draws nothing there, which is no reading of its colour.
+    const past = new Map([b.ahead, b.pointInk].flatMap((h) => (h && h.options && Array.isArray(h.options.points) ? h.options.points : []))
+      .filter((p) => p && isAhead(p.time)).map((p) => [p.time.ahead, p]))
     const colors = bars.map((_bar, i) => {
       const at = i + shift
-      if (at < 0) return undefined
+      if (at < 0 || (at >= bars.length && !past.size)) return undefined
       if (shownLast !== null && at < bars.length - shownLast) return undefined
-      const p = at < bars.length ? byTime.get(String(bars[at].t)) : null
+      const p = at < bars.length ? byTime.get(String(bars[at].t)) : past.get(at - bars.length + 1) || null
       if (!p || !Number.isFinite(p.value)) return null
       if (pointsWithheld && !p.color) return COLOUR_WITHHELD_POINT
       // ⭐⭐ WHAT THE RENDERER WAS HANDED IS FINAL. The pool already folded the

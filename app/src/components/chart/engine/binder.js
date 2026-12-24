@@ -80,6 +80,8 @@ import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { createPointInkPrimitive, pointInkOf } from './pointInkPrimitive'
+import { aheadBarsOf, bandAhead, columnTo, createAheadPrimitive, timesAhead } from './aheadOfNewest'
+import { isPineMark } from './pineMarks.js'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
 // marker layer above it: the capability is handed in, and a host that does not
@@ -429,12 +431,10 @@ function toOhlcPoints(payload, adjustTime) {
 // `colColors`/`condColumn` for a per-bar conditional colour, and the call site at
 // the C1-B fill wiring passes six arguments. Master's four-arg spelling would drop
 // two silently — the parameters are read in the body below.
-/** A plot's leftward displacement in bars (Pine `offset = -N`), or 0.
+/** A plot's displacement in bars (Pine `offset = N`: below zero earlier, above zero later), or 0.
  *
- *  ⭐ 2026-09-26 — A DRAWING FACT, READ ONLY HERE. `defSchema` accepts only a
- *  negative whole number; anything else is 0, so a rightward displacement — which
- *  the translator already put in the TREE as `x[N]` — can never be applied a
- *  second time by the renderer. */
+ *  ⭐ 2026-09-26 — A DRAWING FACT, READ ONLY HERE. ⛔ A document whose TREE already holds
+ *  the shift (`x[N]`) says no `displace`, so it is never applied a second time. */
 export function drawShiftOf(plot, def = null, inputs = null) {
   if (!plot) return 0
   // ⭐⭐ e98 E3 — A DISPLACEMENT THE MEMBER'S SETTING DECIDES (`plots[].displaceInput`, Pine `offset = <input>`): the
@@ -451,10 +451,26 @@ export function drawShiftOf(plot, def = null, inputs = null) {
     return Number.isInteger(d) ? d : 0
   }
   const d = plot.displace
-  return Number.isInteger(d) && d < 0 ? d : 0
+  return Number.isInteger(d) ? d : 0
 }
 
 const _displacedMemo = new WeakMap()
+
+/** ⭐⭐ ENGINE 152 — THE POINTS A SHIFTED PLOT DRAWS FROM THE NEWEST BAR ON (`aheadOfNewest.js`): the newest bar's own, then
+ *  one for each value past it, in its colours; null where nothing stands there. ⛔ Not a JavaScript indicator's: its own
+ *  lane draws them (`prelude.js`, 'ahead:' paths). */
+export function pointsPastNewest(b, column, columnOf, cs, times) {
+  const shift = drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
+  const d = aheadBarsOf(shift)
+  const n = times ? times.length : 0
+  if (!d || !n || !column || isOhlcPayload(column) || column.length !== n || (b.def && b.def.compute && b.def.compute.kind === 'script')) return null
+  const k = pointsInputsOf(b, column, columnOf, cs)
+  const m = n + d
+  const cond = k.cc ? columnTo(columnOf(bindingKey(b.instanceId, k.cc.key)), shift, m) : undefined
+  const out = toPointsInto(new Array(d + 1), n - 1, m, columnTo(column, shift, m), null, null, k.sc, k.cc, cond, k.unknownNone,
+    timesAhead(times, d), n - 1)
+  return out.some((p, i) => i > 0 && Number.isFinite(p.value)) ? out : null
+}
 
 /** `column` as it is DRAWN under a leftward displacement `d` (< 0): the value the
  *  script computed at bar i sits at bar i + d, so bar j shows the value computed at
@@ -1516,6 +1532,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   /** ⭐⭐ Bands hosted on the CHART'S OWN PRICE SERIES, for an instance that has no
    *  visible binding of its own to host them: `instanceId → {host, fills: Map}`. */
   let priceHosted = new Map()
+  let roomAsked = { bars: 0, sym: '' }   // how far past the newest bar the last pass drew, and for which symbol
   /** ⭐⭐ One paint layer per (host series, INSTANCE) (`fillPrimitive.createFillLayerGroup`):
    *  every band one instance rides on one series paints into it, so its bands do not
    *  compound and the chart's own background stays under them.
@@ -1747,7 +1764,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const computed = paintColoursFor(withPackedTheme(withPaintColours(p, inst, i), chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
           { unknownNone: unknownColourRule(def) })
         if (!computed) return
-        const colours = paintRenderColours(p, computed, n)
+        // (engine 152: a background shifted later shades past the newest bar too, hist-check-471)
+        const past = p && p.kind === 'bgcolor' && Number.isInteger(p.offset) && p.offset > 0 ? aheadBarsOf(p.offset) : 0
+        const placed = paintRenderColours(p, computed, n)
+        const colours = past && placed ? placed.concat(Array.from({ length: past }, (_, k) => { const at = n + k - p.offset; return at >= 0 && at < n ? computed[at] : null })) : placed
         if (p.kind === 'bgcolor') {
           if (!host || typeof host.attachPrimitive !== 'function') return
           const key = `${inst.instanceId}#${i}`
@@ -1768,7 +1788,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const sig = colours.join('|') + '#' + n + ':' + (n ? bars[n - 1].t : '')
           if (L.sig !== sig) {
             L.sig = sig
-            L.handle.setOptions({ times: timesOf(), colors: colours })
+            L.handle.setOptions({ times: timesAhead(timesOf(), past), colors: colours })
           }
           return
         }
@@ -2650,6 +2670,20 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
+    // ⭐⭐ ENGINE 152 — one list of the bars' times for every layer that reaches past the newest bar, and how far this pass did
+    let _passTimes = nfTimes
+    const passTimes = () => _passTimes || (_passTimes = bars.map((bar) => adjustTime(bar.t)))
+    let pastNewest = 0
+    /** A band's two edges, colours and times as they are drawn (`aheadOfNewest.js::bandAhead`). ⛔ A JavaScript indicator's
+     *  stops at the newest bar here: its own lane draws the rest. */
+    const bandDrawn = (def, o) => {
+      if (def && def.compute && def.compute.kind === 'script') {
+        return { upper: displacedColumn(o.upper, o.own), lower: displacedColumn(o.lower, o.other), colors: displacedColumn(o.colors, o.own), times: passTimes() }
+      }
+      const out = bandAhead({ ...o, times: passTimes() })
+      pastNewest = Math.max(pastNewest, out.times.length - bars.length)
+      return out
+    }
     let nfMisses = 0   // memo misses of the chart's own bars this pass (a new row, or new bars)
     let nfHits = 0     // …of which a prepared answer took the place
     const nfT0 = nf && typeof performance !== 'undefined' ? performance.now() : 0
@@ -3732,8 +3766,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const plotShift = (key) => drawShiftOf(((b.def && b.def.plots) || []).find((p) => p && p.key === key), b.def, b.inst && b.inst.inputs)
       if (fillWith) {
         const ownShift = drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
-        const other = displacedColumn(columns.get(bindingKey(b.instanceId, fillWith)), plotShift(fillWith))
-        const own = displacedColumn(columns.get(b.key), ownShift)
+        const other = columns.get(bindingKey(b.instanceId, fillWith))
+        const own = columns.get(b.key)
         if (own && other) {
           const colour = effectiveFillColour(b.plot, (b.inst && b.inst.inputs) || null)
           if (!fill) {
@@ -3741,12 +3775,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             attempt(() => series.attachPrimitive(fill.primitive))
           }
           fill.setOptions({
-            upper: own, lower: other, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: colour.color, opacity: colour.opacity,
             gradient: (fillSpec && fillSpec.gradient) || null,
-            // ⛔ a per-point band colour travels with its edges; the door refuses a
-            // band whose two edges are displaced differently (memberPaneDefinition).
-            colors: displacedColumn(bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), ownShift),
+            // each edge where its own plot is drawn, the colours with the first; past the newest bar too
+            ...bandDrawn(b.def, { upper: own, lower: other, own: ownShift, other: plotShift(fillWith),
+              colors: bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)) }),
           })
         }
       }
@@ -3767,7 +3800,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             glow = createGlowPrimitive()
             attempt(() => series.attachPrimitive(glow.primitive))
           }
-          glow.setOptions({ values: own, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
+          glow.setOptions({ values: own, times: passTimes(),
             color: effectiveColor(b.plot, '#00f5ff'), width: b.plot.width || 2 })
         }
       }
@@ -3811,8 +3844,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const hp = withDrawnColours(hp0, b.inst)
           const hw = hp.fill && typeof hp.fill.with === 'string' && fillActiveFor(hp.fill, b) ? hp.fill.with : null
           if (!hw || hw === hp.key) continue
-          const upper = displacedColumn(columns.get(bindingKey(b.instanceId, hp.key)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs))
-          const lower = displacedColumn(columns.get(bindingKey(b.instanceId, hw)), plotShift(hw))
+          const upper = columns.get(bindingKey(b.instanceId, hp.key))
+          const lower = columns.get(bindingKey(b.instanceId, hw))
           // ⛔ FAIL CLOSED, exactly as the own-fill path does for an
           // unresolvable `with`: no band rather than a band between whatever is
           // lying around.
@@ -3824,12 +3857,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           }
           const hc = effectiveFillColour(hp, (b.inst && b.inst.inputs) || null)
           h.setOptions({
-            upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: hc.color, opacity: hc.opacity,
             gradient: (hp.fill && hp.fill.gradient) || null,
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
-            colors: displacedColumn(bandColoursFor(hp, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs)),
+            ...bandDrawn(b.def, { upper, lower, own: drawShiftOf(hp, b.def, b.inst && b.inst.inputs), other: plotShift(hw),
+              colors: bandColoursFor(hp, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)) }),
           })
           kept.set(hp.key, h)
         }
@@ -3884,8 +3917,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ 2026-09-26 — a displaced glyph sits where Pine draws it: a pivot
         // marked on the pivot bar, not on the bar that confirmed it.
         const markShift = drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
-        const own = lastBarsColumn(displacedColumn(columns.get(b.key), markShift), showLastOf(b.plot))
+        // ⭐ ENGINE 152 — a script's marks shifted later stand past the newest bar too (hist-check-471, 472: `aheadOfNewest.js`)
+        const markAhead = isPineMark(markerSpec) && !(b.def && b.def.compute && b.def.compute.kind === 'script') ? aheadBarsOf(markShift) : 0
+        const moved = (column) => (markAhead ? columnTo(column, markShift, bars.length + markAhead) : displacedColumn(column, markShift))
+        const lastDrawn = showLastOf(b.plot)
+        const own = lastBarsColumn(moved(columns.get(b.key)), lastDrawn === null ? null : lastDrawn + markAhead)
         if (own) {
+          pastNewest = Math.max(pastNewest, markAhead)
           if (!markerLayer) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
             markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
@@ -3898,11 +3936,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             markerLayer.onPrice = markerHost !== series
           }
           const cc = columnColorsForPlot(withPackedTheme(b.plot, chartThemeOf(ctx.cs)))
-          const markCond = cc ? displacedColumn(columns.get(bindingKey(b.instanceId, cc.key)), markShift) : null
+          const markCond = cc ? moved(columns.get(bindingKey(b.instanceId, cc.key))) : null
           const unknownNone = unknownColourRule(b.def)
           attempt(() => markerLayer.set(markersFor({
             column: own,
-            times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
+            times: timesAhead(passTimes(), markAhead),
             marker: markerSpec,
             color: effectiveColor(b.plot, DEFAULT_MARKER_COLOR),
             condColumn: markCond,
@@ -3919,17 +3957,17 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // ⭐⭐ (2026-11-29) a label that shows another column's value (`plots[].marker.textFrom`)
             // ⭐ (visual step 14) a plotarrow's lengths scale against its one value column (`marker.arrow.of`)
             scaleColumn: markerSpec.arrow && markerSpec.arrow.of
-              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
+              ? moved(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of))) : null,
             textColumn: markerSpec.textFrom
-              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
+              ? moved(columns.get(bindingKey(b.instanceId, markerSpec.textFrom))) : null,
             // (2026-12-21) ...written in that output's own unit: a percent output's value is a percent (`markerValueText.js`)
             textFormat: markerTextFormatOf(b.def, markerSpec),
             // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
             atColumn: markerSpec.at
-              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
+              ? moved(columns.get(bindingKey(b.instanceId, markerSpec.at))) : null,
             // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
-            standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
-              markerSpec.position || 'aboveBar', _priceIdx), markShift) : null,
+            standColumn: siblingHost ? moved(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
+              markerSpec.position || 'aboveBar', _priceIdx)) : null,
           }), { spaceEdges: labelSpacingOn(b.def, b.inst) }))
         }
       }
@@ -4005,6 +4043,25 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         applySeriesData(series, drawn, bars)
       }
 
+      // ⭐⭐ ENGINE 152: WHAT A PLOT SHIFTED LATER DRAWS PAST THE NEWEST BAR (`aheadOfNewest.js`), in its own look; attached
+      // and detached as the layers above are.
+      const tailKind = b.plot && !markerSpec ? { line: 'line', area: 'line', stepline: 'step', markers: 'dots' }[b.plot.style || 'line'] : undefined
+      const past = tailKind && !holdPicture ? pointsPastNewest(b, columns.get(b.key), (key) => columns.get(key), ctx.cs, passTimes()) : null
+      if (past) pastNewest = Math.max(pastNewest, past.length - 1)
+      let ahead = (b.from && b.from.ahead) || null
+      if (ahead && (b.source !== 'same' || ownInk || (!past && !holdPicture))) {
+        attempt(() => series.detachPrimitive(ahead.primitive))
+        ahead = null
+      }
+      if (past && !ownInk) {
+        if (!ahead) {
+          ahead = createAheadPrimitive()
+          attempt(() => series.attachPrimitive(ahead.primitive))
+        }
+        ahead.setOptions({ points: past, kind: tailKind, color: p.options.color || p.options.lineColor || DEFAULT_MARKER_COLOR,
+          width: tailKind === 'dots' ? p.options.pointMarkersRadius : p.options.lineWidth, breaks: b.plot.sparse === true, lineStyle: p.options.lineStyle })
+      }
+
       // ⭐⭐ ENGINE 152: THE CROSS, THE STEP BETWEEN BARS AND ITS DIAMONDS (`pointInkPrimitive.js`), from the points this
       // series was just handed; attached once, detached when the series takes another tenant or the plot another shape.
       let pointInk = (b.from && b.from.pointInk) || null
@@ -4017,7 +4074,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           pointInk = createPointInkPrimitive()
           attempt(() => series.attachPrimitive(pointInk.primitive))
         }
-        pointInk.setOptions({ points: drawn, ink: ownInk, color: effectiveColor(b.plot, DEFAULT_MARKER_COLOR),
+        pointInk.setOptions({ points: past ? drawn.concat(past.slice(1)) : drawn, ink: ownInk, color: effectiveColor(b.plot, DEFAULT_MARKER_COLOR),
           width: b.plot.width, breaks: b.plot.sparse === true, join: b.plot.join === true, lineStyle: b.plot.lineStyle })
       }
 
@@ -4078,6 +4135,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // detach it when this series changes tenant.
         fill,
         glow,
+        ahead,
         pointInk,
         // ⭐ (j) j.2 — the bands this series HOSTS for hidden siblings, keyed by
         // the owning plot's key. Same lifecycle as `fill` and carried for the
@@ -4217,22 +4275,27 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       for (const hp0 of hidden) {
         if (drawnHidden(inst, hp0.key)) continue
         const hp = withDrawnColours(hp0, inst)
-        const upper = displacedColumn(columns.get(bindingKey(id, hp.key)), drawShiftOf(hp, def, inst.inputs))
-        const lower = displacedColumn(columns.get(bindingKey(id, hp.fill.with)), shiftOf(hp.fill.with))
+        const upper = columns.get(bindingKey(id, hp.key))
+        const lower = columns.get(bindingKey(id, hp.fill.with))
         if (!upper || !lower || !registry.hasAnyFinite(upper) || !registry.hasAnyFinite(lower)) continue
         let h = prev.get(hp.key) || null
         if (!h) { h = createFillPrimitive({ group: fillGroupFor(priceSeriesNow, id) }); attempt(() => priceSeriesNow.attachPrimitive(h.primitive)) }
         const hc = effectiveFillColour(hp, inst.inputs || null)
         h.setOptions({
-          upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
           color: hc.color, opacity: hc.opacity,
           gradient: (hp.fill && hp.fill.gradient) || null,
-          colors: displacedColumn(bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, def, inst.inputs)),
+          ...bandDrawn(def, { upper, lower, own: drawShiftOf(hp, def, inst.inputs), other: shiftOf(hp.fill.with),
+            colors: bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)) }),
         })
         kept.set(hp.key, h)
       }
       for (const [k, h] of prev) if (!kept.has(k)) attempt(() => priceSeriesNow.detachPrimitive(h.primitive))
       if (kept.size) { keptPriceHosted.set(id, { host: priceSeriesNow, fills: kept }); fillHostSeen.add(id) }
+    }
+    // ⭐ ENGINE 152 — room on the right for what is drawn past the newest bar, asked once per symbol and reach
+    if (pastNewest !== roomAsked.bars || (pastNewest && passSym !== roomAsked.sym)) {
+      roomAsked = { bars: pastNewest, sym: passSym }
+      if (pastNewest && typeof ctx.onDrawnPastNewest === 'function') attempt(() => ctx.onDrawnPastNewest(pastNewest))
     }
     for (const [id, was] of priceHosted) {
       if (keptPriceHosted.has(id)) continue

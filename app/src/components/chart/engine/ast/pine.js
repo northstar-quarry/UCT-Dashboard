@@ -34175,7 +34175,10 @@ function translatePineResult(source, opts = {}) {
       // ⭐⭐ e98 E3 — an offset a SETTING decides is never put in the tree: the drawing moves, the series does not
       // (Pine User Manual v4, `plot` annotation: "the shift is only cosmetic; the actual values in the series are not
       // moved"). `displaceSetting` rides on the row and the chart draws it at the member's value.
-      const ast = shift > 0 && !displaceSetting ? { type: 'offset', value: shift, args: [base] } : base
+      // ⭐⭐ ENGINE 152 — and at the member's chart (`displaceAhead`) a WRITTEN one is drawn the same way, so the values past
+      // the newest bar are there to be drawn (`aheadOfNewest.js`); every other reader keeps the tree's `x[N]`.
+      const inTree = shift > 0 && !displaceSetting && !(opts.displaceAhead === true && OFFSET_SETTINGS_ON)
+      const ast = inTree ? { type: 'offset', value: shift, args: [base] } : base
       // ⭐ 2026-09-26 — A POSITIVE DISPLACEMENT THAT IS AN INPUT'S OWN VALUE CARRIES
       // THAT INPUT'S PARAMETER ID, on the OFFSET NODE (a bare number cannot hold a
       // property). `pineParamManifest` turns it into a locator ending at `'value'`
@@ -34183,7 +34186,7 @@ function translatePineResult(source, opts = {}) {
       // so a member's edit moves the displacement with the rest of the input's
       // uses instead of leaving it at the author's default. Non-enumerable, like
       // every other tag: `astHash` and every persisted copy never see it.
-      if (shift > 0 && !displaceSetting && shiftParamId !== undefined) {
+      if (inTree && shiftParamId !== undefined) {
         Object.defineProperty(ast, '__uctParamId',
           { value: shiftParamId, enumerable: false, configurable: true })
       }
@@ -34360,7 +34363,7 @@ function translatePineResult(source, opts = {}) {
         // ⚠️ NEGATIVE ONLY — a positive displacement is IN the tree above, so
         // recording it here too would be the same fact in two places and a
         // renderer would shift a column that has already been shifted.
-        displace: shift < 0 && !displaceSetting ? shift : 0,
+        displace: !inTree && !displaceSetting ? shift : 0,
         // ⭐⭐ (pine/show-last-drawn) `show_last = N`: the drawing is the last N bars of the loaded series, the values
         // every bar's (a scan, an alert and the legend read the column, which is not touched). A DRAWING fact, like
         // `displace`; the member door carries it as `plots[].showLast`.
@@ -34371,7 +34374,8 @@ function translatePineResult(source, opts = {}) {
         // ⭐⭐ WAVE B: what the AUTHOR said this output should look like.
         // ⭐ C1-A: the env and this output's resolver, so a colour CONDITION can
         // be resolved into a real tree here rather than guessed at downstream.
-        presentation: displacedPresentation(outputPresentation(args, { env, resolver, kind: out.kind }), shift),
+        // ⚰️ ENGINE 152 — a colour rule beside a drawing the CHART moves was moved here too, so it stood twice as far off
+        presentation: displacedPresentation(outputPresentation(args, { env, resolver, kind: out.kind }), inTree ? shift : 0),
         // ⭐ THE HANDLE TRAVELS WITH THE ROW so a hidden column can be labelled by the
         // name its author gave it (`mPlot`) rather than by the SCRIPT's title, which is
         // the label that made this a mistranslation in the first place.
@@ -34422,12 +34426,12 @@ function translatePineResult(source, opts = {}) {
       // TradingView exports the first UNSHIFTED (the vendor harness, `leadBy`).
       // Non-enumerable like `_bareRole`: a hand-off, not part of the row's shape,
       // so no digest and no persisted copy sees it.
-      if (shift > 0 && !displaceSetting) Object.defineProperty(row, '_treeShift', { value: shift, enumerable: false })
+      if (inTree) Object.defineProperty(row, '_treeShift', { value: shift, enumerable: false })
       // ⭐ 2026-09-26 — A LEFTWARD DISPLACEMENT'S RELATION TO ITS INPUT, for the
       // chart door (`memberPaneDefinition`) to carry onto the saved plot so a
       // definition-parameter edit moves the drawing too. Non-enumerable, like
       // `_bareRole`: it is a hand-off to one reader, not part of the row's shape.
-      if (shift < 0 && !displaceSetting) {
+      if (shift !== 0 && !inTree && !displaceSetting) {
         Object.defineProperty(row, '_displaceFrom', { value: displaceFrom, enumerable: false })
         Object.defineProperty(row, '_displaceParams', { value: displaceParams, enumerable: false })
       }
@@ -34582,6 +34586,12 @@ function translatePineResult(source, opts = {}) {
             const written = pargs.some((a) => a && a.name === 'offset')
               || (Number.isInteger(at) && pargs.filter((a) => a && !a.name).length > at)
             Object.defineProperty(row, '_offsetWritten', { value: written, enumerable: false })
+            // ⭐ ENGINE 152 — and the whole number it settles to at the script's own settings, through a `switch` or an `if` on one
+            const byName = pargs.find((a) => a && a.name === 'offset')
+            const settled = byName ? resolver.settledLookOf(byName.value, env) : null
+            if (settled && settled.type === 'number' && Number.isInteger(settled.value)) {
+              Object.defineProperty(row, '_offsetSettled', { value: settled.value, enumerable: false })
+            }
             // ⭐ H4 — and whether its author hid it (`display = display.none`), read
             // by the reader a translated row's `hidden` comes from. A refused row
             // never carried `hidden`, so the runtime document drew a plot
@@ -35229,7 +35239,7 @@ function translatePineResult(source, opts = {}) {
   // drawing that moves on every bar (high-low-open-mid-ranges: 171 ops, 0 dropped, 7 such rows).
   // A plot of `na` draws nothing on TradingView (the reference: `na` is "not available", no
   // value is plotted) and nothing here. ⛔ ONLY `na`: a constant NUMBER (`plot(50)`) is a line
-  // TradingView draws and this pane hides as `constant`, so it keeps the refusal. Host lane
+  // TradingView draws, so the script has a plot to answer for and keeps the refusal. Host lane
   // only: the screener contract is unchanged (still no column to filter on).
   const naOnlyObjectsWin = isHostLane(opts) && resolved.length > 0
     && resolved.every((r) => r.refusal === null && r.hidden && r.hiddenReason === 'constant' && isNaConstantTree(r.ast))

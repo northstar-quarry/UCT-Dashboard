@@ -73,10 +73,6 @@ export function runFillPlan({ outputs, version, displays = [], edgeOf }) {
     const b = edgeOf(ro.lower)
     const bad = !a.ok ? a : !b.ok ? b : null
     if (bad) { no(bad.why); return }
-    if (a.shift !== b.shift || (a.by || null) !== (b.by || null)) {
-      no(`it joins two plots drawn at different displacements (${a.shift} and ${b.shift} bars), and which bar's colour such a band takes is not captured`)
-      return
-    }
     fills.push({ out, line, upper: ro.upper, lower: ro.lower, ...colour, ...(hiddenWhen ? { hiddenWhen } : {}) })
   })
   return { fills, withheld, hidden }

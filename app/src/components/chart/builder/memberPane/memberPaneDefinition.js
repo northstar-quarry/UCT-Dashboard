@@ -24,7 +24,7 @@
 // `buildDefinition` call are the shapes it already proved land a valid document.
 import { staticPlotRefusalsOf } from '../../engine/otherSymbols.js'
 import { checkDoorDeadline } from '../../engine/ast/doorDeadline'
-import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
+import { isNaConstantTree, printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
@@ -353,8 +353,8 @@ function lookNotesOf(o, notes, { settingsShown = false } = {}) {
  *  `displaceSetting` `{name, scale, add, at}`) gets `plots[].displaceInput = {key, scale, add}`, the member's own int
  *  setting, drawn at draw time either side (`binder.drawShiftOf`), as TradingView shifts the DRAWING ("the shift is only
  *  cosmetic; the actual values in the series are not moved", Pine User Manual v4, `plot` annotation).
- *  ⛔ A setting this document does not declare (its name cannot key an input) is drawn at its default: leftward as
- *  `displace` (today's field); a rightward or zero default draws at the bar that computed it, and is SAID by name.
+ *  ⛔ A setting this document does not declare (its name cannot key an input) is drawn at its default, as `displace`; a
+ *  zero default draws at the bar that computed it, and is SAID by name.
  *  `pending`: Map row -> the output's `displaceSetting`. */
 const DISPLACE_PENDING = Symbol('e98 E3 displace pending')
 export function settleDisplaceInputs(rows, pending, inputs, notes, { entries = null, byParam = false } = {}) {
@@ -407,10 +407,10 @@ export function settleDisplaceInputs(rows, pending, inputs, notes, { entries = n
       row.displaceInput = { key: spec.key, scale: s.scale, add: s.add }
       continue
     }
-    if (Number.isInteger(s.at) && s.at < 0) { row.displace = s.at; continue }
+    if (Number.isInteger(s.at) && s.at !== 0) { row.displace = s.at; continue }
     const name = row.label || row.key
     notes.push({ name, note: `\`${name}\` is drawn at the bar that computed it: its \`offset\` setting \`${s.name}\` `
-      + 'cannot be offered as a setting here' + (s.at > 0 ? `, so its default shift of ${s.at} bars to the right is not drawn` : '') + '.' })
+      + 'cannot be offered as a setting here.' })
   }
   return out
 }
@@ -691,6 +691,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // ⭐⭐ E105 — an intraday higher timeframe a script requests (`"60"`), read on each chart above it
         // (`pine.js::chartAgnosticIntradayRead`), only while the capability is admitted (`intradayHtfGate.js`)
         intradayHtfReads: intradayHtfAdmitted(),
+        displaceAhead: true,
         // ⭐⭐ `input.string(…, options = [...])` as a LIVE dropdown knob
         // (`pine.js::enumCompare`), not welded to the author's default.
         // (`enumInputs: false` is the pre-enum door, kept for the saved-document rail.)
@@ -1449,8 +1450,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
     if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
-    if (!Number.isInteger(d) || d >= 0) return
-    rows[i].displace = d
+    if (!Number.isInteger(d) || !rows[i]) return
+    if (d !== 0) rows[i].displace = d
+    if (d === 0) return
     const from = o._displaceFrom
     const tracked = from && manifest[from.param] ? from.param : null
     if (tracked) rows[i].displaceFrom = { param: from.param, scale: from.scale, add: from.add }
@@ -1465,24 +1467,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the settings minted for a name that cannot key an input (`settleDisplaceInputs`), appended after every other input
   const displaceSpecs = []
   const displaceDropped = new Set()
-  // ⛔ A BAND BETWEEN TWO PLOTS DRAWN AT DIFFERENT DISPLACEMENTS IS REFUSED BY NAME.
-  // Each edge would be drawn where its own plot is, but which bar's colour a band
-  // takes when its edges disagree is not something this door has measured against
-  // TradingView — drawing one guess would be a band that looks right and is not.
-  // No committed corpus script does this (measured 2026-09-26).
-  for (const r of rows) {
-    const w = r.fill && r.fill.with
-    if (!w) continue
-    const other = rows.find((x) => x.key === w)
-    const a = r.displace || 0
-    const b = (other && other.displace) || 0
-    if (a !== b) {
-      return no(`a fill joins two plots drawn at different displacements (${a} and ${b} bars), `
-        + 'and which bar\'s colour such a band takes has not been measured against TradingView — '
-        + 'so it is not drawn as a guess. TO UNBLOCK: give both plots the same `offset`.',
-      'pine:plot-offset', t)
-    }
-  }
+  // (a band between two plots drawn at different displacements: each edge where its own plot is, measured, `aheadOfNewest.js::bandAhead`)
 
   // ⭐⭐ AN OBJECTS-ONLY SCRIPT NEEDS AN ANCHOR ROW, AND ITS PEERS ALREADY WROTE
   // ONE. A definition's primary `source`/`ast` come from its first plot, and a
@@ -2966,17 +2951,15 @@ function shiftValueOf(node, ctx, keys, depth = 0) {
  * input at 0), and the swing-pivot family, each drawing a correct value on the
  * wrong bar or nothing at all.
  *
- * ⭐ A LEFTWARD displacement is now CARRIED, as `plots[].displace` — the field a
+ * ⭐ A displacement is CARRIED, as `plots[].displace` — the field a
  * host row already carries (2026-09-26) and the binder already draws
  * (`binder.drawShiftOf` → `displacedColumn`: bar i's value at bar i + d, Pine's
  * rule), so ONE renderer draws both lanes' shifts. Zero is no displacement.
  *
  * ⛔ WHAT STAYS WITHHELD, BY NAME:
- *   · a RIGHTWARD displacement — the binder draws only leftward ones (a host row
- *     puts a rightward one in its tree as `x[N]`, and a runtime row has no tree);
- *   · an `offset` that reads anything but integer literals and the script's own
- *     literal `input.int` settings (a variable, `na`, a call) — its value per run
- *     is not known here;
+ *   · an `offset` that does not settle to a whole number before the first bar (integer
+ *     literals, the script's own settings, and what a `switch`, a `? :` or a one-expression
+ *     function makes of them: `_offsetSettled`, `pine.js::settledLookOf`);
  *   · a positional `offset` below v5 (`transp` moves it one place).
  *
  * ⛔⛔ AN OFFSET THAT READS A SETTING PINS THAT SETTING. The document's displacement
@@ -3008,14 +2991,37 @@ function runtimeRowShift(o, ctx) {
   }
   if (!arg) return { ok: true, displace: 0, keys: [] }
   const keys = new Set()
-  const v = shiftValueOf(arg.value !== undefined ? arg.value : arg, ctx, keys)
+  let v = shiftValueOf(arg.value !== undefined ? arg.value : arg, ctx, keys)
+  if (v === null && Number.isInteger(o._offsetSettled)) {
+    v = o._offsetSettled
+    for (const k of settingsBehind(arg.value !== undefined ? arg.value : arg, ctx)) keys.add(k)
+  }
   if (v === null) {
     return { ok: false, why: `${OFFSET_WITHHELD}; its \`offset\` is not a whole number this door can read before the run` }
   }
-  if (v > 0) {
-    return { ok: false, why: `it is drawn ${v} bar${v === 1 ? '' : 's'} to the RIGHT of the bar that computed it (\`offset\`), which this pane does not draw yet` }
-  }
   return { ok: true, displace: v, keys: [...keys] }
+}
+
+/** Every setting an expression's value can follow: the names it reads, and those of every statement that gives one of them a value. */
+function settingsBehind(node, ctx) {
+  const seen = new Set()
+  const names = []
+  const note = (name) => { if (typeof name === 'string' && !seen.has(name)) { seen.add(name); names.push(name) } }
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'name') note(n.name)
+    for (const v of Object.values(n)) if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object' && v.type) walk(v)
+  }
+  walk(node)
+  const wordsOf = (st) => [...(st.header || []), ...(st.body || [])]   // a statement's own tokens, its block's included
+  for (let i = 0; i < names.length; i += 1) {
+    for (const st of ctx.stmts || []) {
+      const words = wordsOf(st)
+      if (!words.some((t, k) => t.kind === 'ident' && t.value === names[i] && words[k + 1] && words[k + 1].kind === 'punct' && /^(=|:=|\+=|-=|\*=|\/=|%=)$/.test(words[k + 1].value))) continue
+      for (const t of words) if (t.kind === 'ident') note(t.value)
+    }
+  }
+  return names.filter((name) => ctx.settings.has(name))
 }
 
 /** The script's statements and literal whole-number settings, read once per document
@@ -3058,7 +3064,7 @@ function runtimeShiftContext(source, version, specs) {
   // on the bar the offset reads it: not read here either, so the row is withheld.
   for (const k of reassigned) ints.delete(k)
   for (const k of ints.keys()) binds.delete(k)
-  return { stmts, version: Number.isInteger(version) ? version : null, ints, binds }
+  return { stmts, version: Number.isInteger(version) ? version : null, ints, binds, settings: new Set((specs || []).map((s) => s && s.key).filter(Boolean)) }
 }
 
 /**
@@ -3531,8 +3537,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       // ⭐⭐ e98 E1 — the plot's `linestyle`, read from the host row (`pine.js::outputLineStyleOf`), as the host lane's rows
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
       ...lookNotesOf(o, lineStyleNotes, { settingsShown: true }),
-      // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
-      ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      // ⭐ WS-E — an `offset`, drawn by the binder as a host row's is.
+      ...(Number.isInteger(displace) && displace !== 0 ? { displace } : {}),
       // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
       // its own fact (`runtimeCandlePresentation`, withheld by name)
       ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
@@ -4310,26 +4316,15 @@ function guardInputSpecs(t, stamp, existing) {
  * `supertrend-strategy-{rddt,spy}-1d-2026-10-02`), while pmax-explorer's identical line with
  * `display=display.none` reads back `display: 0, visible: false`, and that one is 'author' here, hidden as
  * before. So a fill anchor's visibility follows ONLY its own `display` argument.
- * ('constant' keeps its lane's rule: the runtime lane draws it (B7), the host lane hides it as before, EXCEPT a
- * constant whose COLOUR follows the bars (`colouredConstant`).)
+ * ⭐⭐ ENGINE 152: and 'constant' is a SCREENING judgement too ("this column cannot move"): `plot(0, "Zero")`, `plot(70)`
+ * are lines TradingView draws (hist-check-472's sixteen), and the run always drew them (B7). ⚰️ The host lane left them out
+ * without a word: the zero line or the levels of 215 real scripts. Only one that is `na` on every bar draws nothing.
  */
 function paneHides(o) {
   // ⭐ e97 U6 — and a display that keeps it off the pane at every setting (`offPane`), or one this engine cannot read
   // (`displayUnread`, withheld by name: never guessed as drawn)
-  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !colouredConstant(o)) || plotarrowWithheld(o)
+  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !(o.hiddenReason === 'constant' && !isNaConstantTree(o.ast))) || plotarrowWithheld(o)
     || !!(o && (o.offPane === true || o.displayUnread))
-}
-
-/** ⭐⭐ (2026-12-10, house gallery `squeeze`) A CONSTANT WHOSE COLOUR FOLLOWS THE BARS IS DRAWN. `plot(0, "Squeeze dots",
- *  color = sqz ? color.red : color.green, style = plot.style_circles)` reads no bar for its VALUE, so `pine.js` marks it
- *  `'constant'` (never offered as a column: screening), but its colour IS the signal and TradingView draws it. The host
- *  lane left it undrawn with no word (the member got the histogram and no dots). A plain constant (one fixed colour)
- *  keeps the host lane's rule. */
-function colouredConstant(o) {
-  if (!o || o.hiddenReason !== 'constant') return false
-  const p = pineRowPresentation(o)
-  return (typeof p.colorUp === 'string' && typeof p.colorDown === 'string' && !!p.colorCondition)
-    || (Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) || !!p.colorGradient
 }
 
 /** ⭐⭐ PLOTARROW, WITHHELD BY NAME (coordinator ruling 2026-11-19). The reference: `plotarrow` "Plots up and down

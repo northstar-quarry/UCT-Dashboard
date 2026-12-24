@@ -29,6 +29,7 @@
 // invisible as a bug — it looks like a band.
 
 import { fillPaint } from './fillPaint'
+import { isAhead, xReader } from './aheadOfNewest'
 
 /**
  * The contiguous spans in which BOTH columns hold a finite value.
@@ -330,6 +331,12 @@ export function timesAscending(times, m = lengthOf(times)) {
   let kind
   for (let i = 0; i < m; i += 1) {
     const t = times[i]
+    // ⭐ ENGINE 152 — the places past the newest bar (`aheadOfNewest.js`) come after every bar, one by one
+    if (isAhead(t)) {
+      if (i === 0 || t.ahead !== (isAhead(times[i - 1]) ? times[i - 1].ahead : 0) + 1) return false
+      continue
+    }
+    if (i > 0 && isAhead(times[i - 1])) return false
     const kd = timeKind(t)
     if (kd === undefined) return false
     const k = timeKey(t)
@@ -400,7 +407,7 @@ function createFillGeometry() {
   return {
     reset() { c = null; sortedFor = null; sortedLen = -1 },
     groups({ upper, lower, times, colors, ts, series }) {
-      const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+      const timeToX = xReader(ts)
       const priceToY = (p) => { try { return series.priceToCoordinate(p) } catch { return null } }
       const n = Math.min(lengthOf(upper), lengthOf(lower))
       const m = Math.min(n, lengthOf(times))

@@ -108,9 +108,10 @@ describe('e98 E3 — an Offset only the plot reads is the member\'s setting, on 
 })
 
 describe('e98 E3 — what keeps today\'s path', () => {
-  it('a LITERAL offset: +N in the tree, -N as displace, no setting', () => {
+  it('a LITERAL offset: carried as displace either side (engine 152), no setting', () => {
     const pos = door('plot(ta.sma(close, 9), "MA", offset = 3)').definition
-    expect(pos.compute.source).toBe('sma(close, 9)[3]')
+    expect(pos.compute.source).toBe('sma(close, 9)')
+    expect(maPlot(pos).displace).toBe(3)
     expect(maPlot(pos).displaceInput).toBeUndefined()
     const neg = door('plot(ta.sma(close, 9), "MA", offset = -2)').definition
     expect(maPlot(neg).displace).toBe(-2)
@@ -188,7 +189,7 @@ describe('e98 E3 — every draw-shift reader asks with the instance\'s inputs (s
     const binder = stripComments(fs.readFileSync(path.join(HERE, 'binder.js'), 'utf8'))
     const harness = stripComments(fs.readFileSync(path.join(HERE, '__tests__/vendorHarness/ourSide.js'), 'utf8'))
     const sites = [...calls(binder), ...calls(harness)]
-    expect(sites.length).toBe(12)   // + the neon glow (visual step 15), + marks at their own price in their own pane (#5930)
+    expect(sites.length).toBe(11)   // + the neon glow (visual step 15), + marks at their own price in their own pane (#5930)
     for (const c of sites) expect(c.args, c.text).toBe(3)
   })
 })

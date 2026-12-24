@@ -757,7 +757,7 @@ function carryHandoffs(from, to) {
   // `colourOnlyInputs` below.
   // `_offsetWritten` / `_authorHidden` (H4): a REFUSED row's offset and
   // `display.none`, read by the runtime document (`memberPaneDefinition`).
-  for (const k of ['_displaceFrom', '_displaceParams', '_treeShift', '_colourInputs', '_offsetWritten', '_authorHidden']) {
+  for (const k of ['_displaceFrom', '_displaceParams', '_treeShift', '_colourInputs', '_offsetWritten', '_offsetSettled', '_authorHidden']) {
     if (Object.prototype.hasOwnProperty.call(from, k)) {
       Object.defineProperty(to, k, { value: from[k], enumerable: false })
     }

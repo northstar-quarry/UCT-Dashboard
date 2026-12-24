@@ -289,11 +289,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // two renderers over one column. A row whose style the member has since
       // changed drops its marker rather than making the document unsaveable.
       ...(r.marker && r.marker.shape && r.style === 'markers' ? { marker: r.marker } : {}),
-      // ⭐ 2026-09-26 — A LEFTWARD PLOT DISPLACEMENT (Pine `offset = -N`), a DRAWING
-      // fact the binder applies; the tree and its column stay undisplaced. Only a
-      // negative whole number is carried — a rightward one is already `x[N]` in the
-      // tree, and carrying it here too would shift it twice.
-      ...(Number.isInteger(r.displace) && r.displace < 0 ? { displace: r.displace } : {}),
+      // ⭐ 2026-09-26 — A PLOT'S DISPLACEMENT (Pine `offset = N`, either side), a DRAWING fact the binder
+      // applies; the tree and its column stay undisplaced. ⛔ A row whose tree holds the shift (`x[N]`) says 0 here.
+      ...(Number.isInteger(r.displace) && r.displace !== 0 ? { displace: r.displace } : {}),
       // ⭐ (pine/show-last-drawn) Pine `show_last = N`: the last N bars are drawn (`binder.js::lastBarsColumn`), the
       // column is every bar's
       ...(Number.isInteger(r.showLast) && r.showLast >= 0 ? { showLast: r.showLast } : {}),

@@ -7670,7 +7670,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // ⭐⭐ ENGINE 57 — `ta.stoch` (`builtinWitnessMask`).
   [STOCH_FLAT_WINDOW]: () => 'A stochastic divides by how far price moved over its window. On some bars here that was nothing at '
     + 'all while the value it measures stood somewhere else, so the answer is infinite. TradingView draws nothing there either, '
-    + 'and those bars, with the ones that build on them, are left blank; every other bar is drawn.',
+    + 'and those bars, with the ones that build on them, are withheld (left blank); every other bar is drawn. '
+    + 'What would settle it: nothing is missing, a bar with no finite answer is blank on both charts.',
   // ⭐⭐ ENGINE 57 (review F1) — off the listing, the first bars of `ta.stoch` / `ta.rci` over a
   // source that starts `na` on this chart.
   [STOCH_LEFT_EDGE]: () => 'TradingView\'s `ta.stoch` reads the last `length` values of its high and low that are '
@@ -7685,8 +7686,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
   [PERCENTILE_LEFT_EDGE]: () => 'A percentile over a value that is missing on some bars depends on every bar since the last stretch with '
-    + 'none missing, and on this chart that stretch may lie before the first loaded bar. Those bars are left blank; the bars after '
-    + 'the first full stretch are drawn. A chart that starts at the symbol\'s listing draws them all.',
+    + 'none missing, and on this chart that stretch may lie before the first loaded bar. Those bars are withheld (left blank); the bars after '
+    + 'the first full stretch are drawn. What would settle it: a chart that starts at the symbol\'s listing, which draws them all.',
   [RCI_LEFT_EDGE]: () => 'TradingView\'s `ta.rci` ranks an `na` of its source inside the window as the lowest '
     + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars are not known to start there, so where the '
     + 'window reaches the first bars of a source that is warming up on this chart, such as '
