@@ -194,6 +194,13 @@ def test_the_rows_load_into_the_publisher_from_the_bucket_s_gzip(sq, tmp_path):
 
 # ── the catch-up (BARS_D_PRECISION_HEAL_CATCHUP, 2026-12-23) ──────────────────────────────────────────────────────────
 
+@pytest.fixture
+def nights(monkeypatch):
+    """Later settled nights: the night fill of a new `done_ymd` would hold every quiet-hours pass (`_must_stop`)."""
+    from api.services import bars_vendor_check as vc
+    monkeypatch.setattr(vc, "_must_stop", lambda now: False)
+
+
 def _drop_d_meta(s, sym):
     """A ticker that holds D rows and no `series_meta` D row (AXIA, BK, HLX on bars-api 12-23), with a W row."""
     c = s._conn()
@@ -217,7 +224,7 @@ def test_the_wide_universe_holds_a_ticker_with_d_rows_and_no_d_meta_row(sq, monk
     assert dp.universe(wide=False) == ["CVX"]
 
 
-def test_a_ticker_that_joined_behind_the_cursor_is_read_by_the_catch_up_only(sq, monkeypatch, tmp_path):
+def test_a_ticker_that_joined_behind_the_cursor_is_read_by_the_catch_up_only(sq, nights, monkeypatch, tmp_path):
     v = Vendor()
     first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["DHR"])
     assert first["done"] and first["cursor"] == "DHR"
@@ -257,7 +264,7 @@ def test_the_seed_names_only_what_the_rows_file_proves_read(sq, monkeypatch, tmp
     assert (tmp_path / dp.READ_FILE.format(mode="on")).read_text().split() == ["DHR", "CVX"]
 
 
-def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, monkeypatch):
+def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, nights, monkeypatch):
     monkeypatch.setenv(dp.CATCHUP_ENV, "1")
     v = Vendor(fail={"CVX"})
     first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
@@ -269,7 +276,7 @@ def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, monkeypatc
     assert second["tonight"]["late"] == 1, "DHR, answered, is not read again"
 
 
-def test_a_pass_begun_again_begins_its_read_log_again(sq, monkeypatch):
+def test_a_pass_begun_again_begins_its_read_log_again(sq, nights, monkeypatch):
     """A new UNTIL is a new pass: what the old pass read is no answer of the new one's (a failure in it is asked again)."""
     monkeypatch.setenv(dp.CATCHUP_ENV, "1")
     v = Vendor()
