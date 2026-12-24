@@ -256,10 +256,10 @@
 :global([data-theme='light']) .gridBody:not([data-merged]) .cell { border-color: rgba(0, 0, 0, 0.34); }
 .cellActive > .cell, .cell:focus-within { border-color: var(--border, #1f2937); box-shadow: none; }
 .gridBody[data-merged] .cellActive > .cell, .gridBody[data-merged] .cell:focus-within { border-color: transparent; }
-.cellIconBtn:hover { color: var(--text-bright, #f8f7f3); border-color: transparent; background: color-mix(in srgb, var(--text-bright, #f8f7f3) 7%, transparent); }
-.cellEmpty:hover { color: var(--text-bright, #f8f7f3); }
-.cellEmpty:hover .cellEmptyPlus { border-color: color-mix(in srgb, var(--text-bright, #f8f7f3) 40%, transparent); }
-.undoToast button { color: var(--text-bright, #f8f7f3); }
+.cellIconBtn:hover { color: var(--text-bright, var(--text-bright)); border-color: transparent; background: color-mix(in srgb, var(--text-bright, var(--text-bright)) 7%, transparent); }
+.cellEmpty:hover { color: var(--text-bright, var(--text-bright)); }
+.cellEmpty:hover .cellEmptyPlus { border-color: color-mix(in srgb, var(--text-bright, var(--text-bright)) 40%, transparent); }
+.undoToast button { color: var(--text-bright, var(--text-bright)); }
 
 /* ═══ Density (owner 2026-12-23) ═══
    1-2 rows draw each chart's chrome as the workspace does. 3 rows (density 1) and 4+ rows (density 2) shrink the
@@ -276,10 +276,10 @@
 /* ═══ Paging (owner 2026-12-23) ═══ a chart's place in the list, its sort value, the pin. Quiet Pro: neutral text, green
    only for "pinned" (on), blue dot for "new in the list". */
 .pageTag { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; padding-left: 6px; white-space: nowrap;
-  font: 600 11px var(--font-sans); color: var(--widget-text-muted, #8b96a2); font-variant-numeric: tabular-nums; }
-.pageMetric { font-weight: 500; color: var(--widget-text, #c4ccd4); }
-.pageRank { color: var(--widget-text-muted, #8b96a2); }
-.pageNew { width: 6px; height: 6px; border-radius: 3px; background: #5aa9ff; flex: 0 0 auto; }
+  font: 600 11px var(--font-sans); color: var(--widget-text-muted, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.pageMetric { font-weight: 500; color: var(--widget-text, var(--text)); }
+.pageRank { color: var(--widget-text-muted, var(--text-muted)); }
+.pageNew { width: 6px; height: 6px; border-radius: 3px; background: var(--info); flex: 0 0 auto; }
 .pinBtn { opacity: 0; }
 .cell:hover .pinBtn, .pinBtn:focus-visible, .pinOn { opacity: 1; }
 .pinOn, .pinOn:hover { color: var(--ut-green-bright, #34d17c); }

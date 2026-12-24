@@ -20303,7 +20303,12 @@ function StockChartBody({
           : cssLengthPx(stackCs.getPropertyValue('--study-more-h'), rootPx)
         chromeMeas.moreRows = studyDisclosureRows(moreH, cssLengthPx(stackCs.rowGap))
       }
-      if (leg) chromeMeas.legBottom = leg.getBoundingClientRect().bottom - cTop
+      if (leg) {
+        chromeMeas.legBottom = leg.getBoundingClientRect().bottom - cTop
+        // Owner 2026-12-23: a host may draw the legend smaller (`--chart-legend-z` → CSS zoom on .legend). Read with the rest
+        // of the chrome (observer delivery), never in the overlay pass's frame.
+        chromeMeas.legZoom = parseFloat(getComputedStyle(leg).zoom) || 1
+      }
     }
     // the nodes the observer watches beside the container: the legend and the stack (their size), and each one's parent (a
     // sibling above that wraps moves them without resizing them)
@@ -20484,7 +20489,7 @@ function StockChartBody({
               const share = plan.priceHeight * STUDY_STACK_MAX_FRAC
               // Owner 2026-12-23: a host may draw the legend smaller (`--chart-legend-z` → CSS zoom on .legend), and a
               // smaller row fits more often. `room` and `share` are screen px, so the row is too.
-              const legendZoom = legendRef.current ? (parseFloat(getComputedStyle(legendRef.current).zoom) || 1) : 1
+              const legendZoom = meas.legZoom || 1
               const fit = Math.max(0, Math.floor(Math.min(room, share) / (STUDY_ROW_PX * legendZoom)))
               if (fit !== studyRowBudgetRef.current) { setStudyRowBudget(fit); foldSettled = false }
               // The disclosure's real cost (measured with the stack: `measureChrome`)

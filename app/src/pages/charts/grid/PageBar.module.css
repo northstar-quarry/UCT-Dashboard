@@ -48,7 +48,7 @@
   font: 500 12px var(--font-sans); color: var(--signature-page-dim, var(--signature-dim)); }
 .segBtn:hover { color: var(--signature-page-bright, var(--signature-bright)); }
 .segOn { color: var(--signature-page-bright, var(--signature-bright)); background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 9%, transparent); }
-.err { padding: 0 6px; font-size: 12px; color: #f0827a; white-space: nowrap; }
+.err { padding: 0 6px; font-size: 12px; color: var(--loss); white-space: nowrap; }
 
 /* ── Menus ── */
 .menu {
@@ -58,43 +58,43 @@
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); font-family: var(--font-sans);
 }
 .barOn .menu { left: -2px; }
-.section { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.2px; color: var(--menu-text-muted, #a9a59b); }
-.note { padding: 6px 10px 8px; font-size: 12px; line-height: 1.4; color: var(--menu-text-muted, #a9a59b); }
+.section { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.2px; color: var(--menu-text-muted, var(--text-muted)); }
+.note { padding: 6px 10px 8px; font-size: 12px; line-height: 1.4; color: var(--menu-text-muted, var(--text-muted)); }
 .item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px 5px 10px; border: none; border-radius: 6px;
-  background: transparent; cursor: pointer; text-align: left; font: 400 13px var(--font-sans); color: var(--menu-text, #e9e6de); box-sizing: border-box;
+  background: transparent; cursor: pointer; text-align: left; font: 400 13px var(--font-sans); color: var(--menu-text, var(--text)); box-sizing: border-box;
 }
-.item:hover { background: var(--menu-hover, rgba(255, 255, 255, 0.07)); color: var(--menu-text-strong, #f8f7f3); }
-.itemOn { color: var(--menu-text-strong, #f8f7f3); }
+.item:hover { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); color: var(--menu-text-strong, var(--text-bright)); }
+.itemOn { color: var(--menu-text-strong, var(--text-bright)); }
 .itemLbl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hint { flex: 0 0 auto; font-size: 12px; color: var(--menu-text-muted, #a9a59b); font-variant-numeric: tabular-nums; }
-.tagSm { flex: 0 0 auto; font-size: 11px; color: var(--menu-text-muted, #a9a59b); }
+.hint { flex: 0 0 auto; font-size: 12px; color: var(--menu-text-muted, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.tagSm { flex: 0 0 auto; font-size: 11px; color: var(--menu-text-muted, var(--text-muted)); }
 .check { flex: 0 0 14px; display: inline-flex; justify-content: center; color: var(--ut-green-bright, #34d17c); }
 
 /* ── The scan library: search on top, shelves on the left, the shelf's lists on the right ── */
 .library { width: 560px; height: min(70vh, 520px); padding: 0; gap: 0; overflow: hidden; }
 .searchRow { position: relative; flex: 0 0 auto; padding: 10px; border-bottom: 1px solid var(--menu-divider, #2c2e33); }
-.searchIcon { position: absolute; left: 21px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--menu-text-muted, #a9a59b); pointer-events: none; }
+.searchIcon { position: absolute; left: 21px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--menu-text-muted, var(--text-muted)); pointer-events: none; }
 .search {
   width: 100%; height: 32px; box-sizing: border-box; padding: 0 10px 0 32px; border-radius: 7px; outline: none;
-  border: 1px solid rgba(248, 247, 243, 0.08); background: rgba(248, 247, 243, 0.05);
-  font: 400 13px var(--font-sans); color: var(--menu-text-strong, #f8f7f3);
+  border: 1px solid color-mix(in srgb, var(--text-bright) 8%, transparent); background: color-mix(in srgb, var(--text-bright) 5%, transparent);
+  font: 400 13px var(--font-sans); color: var(--menu-text-strong, var(--text-bright));
 }
-.search:focus { border-color: rgba(248, 247, 243, 0.2); }
+.search:focus { border-color: color-mix(in srgb, var(--text-bright) 20%, transparent); }
 .libBody { flex: 1 1 auto; min-height: 0; display: flex; }
 .shelves { flex: 0 0 150px; display: flex; flex-direction: column; gap: 1px; padding: 8px 6px; box-sizing: border-box;
   border-right: 1px solid var(--menu-divider, #2c2e33); overflow-y: auto; }
 .shelf {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
-  background: transparent; cursor: pointer; text-align: left; font: 500 13px var(--font-sans); color: var(--menu-text-muted, #a9a59b);
+  background: transparent; cursor: pointer; text-align: left; font: 500 13px var(--font-sans); color: var(--menu-text-muted, var(--text-muted));
 }
-.shelf:hover { color: var(--menu-text-strong, #f8f7f3); background: var(--menu-hover, rgba(255, 255, 255, 0.05)); }
-.shelfOn, .shelfOn:hover { color: var(--menu-text-strong, #f8f7f3); background: rgba(248, 247, 243, 0.07); }
-.shelfN { font-size: 11px; font-weight: 500; color: var(--menu-text-muted, #a9a59b); font-variant-numeric: tabular-nums; }
+.shelf:hover { color: var(--menu-text-strong, var(--text-bright)); background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 5%, transparent)); }
+.shelfOn, .shelfOn:hover { color: var(--menu-text-strong, var(--text-bright)); background: color-mix(in srgb, var(--text-bright) 7%, transparent); }
+.shelfN { font-size: 11px; font-weight: 500; color: var(--menu-text-muted, var(--text-muted)); font-variant-numeric: tabular-nums; }
 .scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 4px 6px 8px; scrollbar-width: thin; }
 .libFoot { flex: 0 0 auto; display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--menu-divider, #2c2e33); }
 .footBtn {
   display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent;
-  cursor: pointer; font: 500 12.5px var(--font-sans); color: var(--menu-text-muted, #a9a59b);
+  cursor: pointer; font: 500 12.5px var(--font-sans); color: var(--menu-text-muted, var(--text-muted));
 }
-.footBtn:hover { color: var(--menu-text-strong, #f8f7f3); background: var(--menu-hover, rgba(255, 255, 255, 0.07)); }
+.footBtn:hover { color: var(--menu-text-strong, var(--text-bright)); background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); }

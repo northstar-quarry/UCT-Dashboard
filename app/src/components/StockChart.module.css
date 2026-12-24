@@ -2222,8 +2222,8 @@ div.legAboutTitle {
 .scaleToggleBoard .scaleToggleBtn {
   min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 4px;
   font-size: 10.5px; font-weight: 600; letter-spacing: 0.2px;
-  color: var(--widget-text-muted, #8b96a2);
+  color: var(--widget-text-muted, var(--text-muted));
 }
-.scaleToggleBoard .scaleToggleBtn:hover { color: var(--widget-text, #c4ccd4); background: rgba(255, 255, 255, 0.06); }
+.scaleToggleBoard .scaleToggleBtn:hover { color: var(--widget-text, var(--text)); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
 .scaleToggleBoard .scaleToggleActive,
-.scaleToggleBoard .scaleToggleActive:hover { color: var(--text-bright, #f8f7f3); background: rgba(255, 255, 255, 0.09); }
+.scaleToggleBoard .scaleToggleActive:hover { color: var(--text-bright, var(--text-bright)); background: color-mix(in srgb, var(--text-bright) 9%, transparent); }

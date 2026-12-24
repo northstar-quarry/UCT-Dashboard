@@ -33,10 +33,10 @@
 .nameInput {
   height: 26px; width: 170px; padding: 0 8px; border-radius: 6px;
   border: 1px solid var(--menu-border, #383b41); background: var(--menu-bg, #1b1c20);
-  color: var(--menu-text-strong, #f8f7f3); font: 500 12.5px var(--font-sans); outline: none;
+  color: var(--menu-text-strong, var(--text-bright)); font: 500 12.5px var(--font-sans); outline: none;
 }
 .nameInput:focus { border-color: var(--ut-gold, #dcbb5e); }
-.err { position: absolute; top: 100%; left: 4px; margin-top: 4px; white-space: nowrap; font-size: 11.5px; color: #f0827a; z-index: 61; }
+.err { position: absolute; top: 100%; left: 4px; margin-top: 4px; white-space: nowrap; font-size: 11.5px; color: var(--loss); z-index: 61; }
 
 .menuWrap { position: relative; display: inline-flex; }
 .menu {
@@ -48,14 +48,14 @@
 .item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 7px 10px;
   border: none; border-radius: 6px; background: transparent; cursor: pointer; text-align: left;
-  font: 400 13px var(--font-sans); color: var(--menu-text, #e9e6de);
+  font: 400 13px var(--font-sans); color: var(--menu-text, var(--text));
 }
-.item > svg { flex: 0 0 auto; color: var(--menu-text-muted, #a9a59b); }
-.item:hover:not(:disabled), .item:focus-visible { background: var(--menu-hover, rgba(255, 255, 255, 0.07)); color: var(--menu-text-strong, #f8f7f3); outline: none; }
-.item:disabled { cursor: default; color: var(--menu-text-muted, #a9a59b); }
-.danger, .danger > svg { color: #f0827a; }
+.item > svg { flex: 0 0 auto; color: var(--menu-text-muted, var(--text-muted)); }
+.item:hover:not(:disabled), .item:focus-visible { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); color: var(--menu-text-strong, var(--text-bright)); outline: none; }
+.item:disabled { cursor: default; color: var(--menu-text-muted, var(--text-muted)); }
+.danger, .danger > svg { color: var(--loss); }
 .sep { height: 1px; margin: 5px 4px; background: var(--menu-border, #383b41); }
-.section { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--menu-text-muted, #a9a59b); }
+.section { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--menu-text-muted, var(--text-muted)); }
 
 /* ═══ UCT Signature · Quiet Pro (owner 2026-12-21): same tabs as the layout dock — a soft pill for the open grid. ═══ */
 .root { align-self: center; margin-bottom: 0; }

@@ -168,6 +168,6 @@
    text until the pointer is on it. No resting outline; a faint fill on hover; a bright hairline (not gold) while typing.
    The steppers lose the gold hover the same way. */
 .field { border-color: transparent; border-radius: 5px; }
-.field:hover { border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent); }
-.field:focus { border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 30%, transparent); background: transparent; }
-.step:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent); }
+.field:hover { border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 7%, transparent); }
+.field:focus { border-color: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 30%, transparent); background: transparent; }
+.step:hover { color: var(--widget-text-strong, var(--text-bright, var(--text-bright))); border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 7%, transparent); }

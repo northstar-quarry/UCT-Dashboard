@@ -42,6 +42,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 
 import ChartsWorkspace from './ChartsWorkspace'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
+import { __resetPressClockForTests } from '../../lib/pressClock'
 
 const MAIN = { background: '#222222', chartType: 'line' }
 const NEXT = { background: '#abcdef', chartType: 'area' }
@@ -61,6 +62,9 @@ function openGrid() {
   act(() => { screen.getByRole('button', { name: 'Mode: Workspace' }).click() })
   act(() => { screen.getByRole('menuitemradio', { name: /^Multi Chart/ }).click() })
   expect(grid.props, 'the grid never rendered: vacuous').toBeTruthy()
+  // (12-23) under the layer keep the switch pauses the board with an off-screen press (onLayerHide D4), which holds a
+  // save for the quiet window on the REAL clock this suite does not fake; the write under test comes long after it
+  __resetPressClockForTests()
   setPref.mockClear()
 }
 
