@@ -17,17 +17,74 @@ const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */
 export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newestForming', 'developing'])
+/** The compared fields but the developing bar's values: the marks, the forming flag, and a developing bar on both sides
+ *  or on neither (sameNonBarFields and redrawsNothing share it, so neither can forget a field the other compares). */
+function _sameMarks(a, b) {
+  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
+  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
+  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  return !(a.developing ?? null) === !(b.developing ?? null)
+}
+/** The marks equal and the developing bar, when there is one, of the SAME bucket: its values are the developing channel's
+ *  to paint (useBarSnapshotBars devFlushTakes), never a reason to render. */
+function _sameButDevValues(a, b) {
+  if (!_sameMarks(a, b)) return false
+  const da = a.developing ?? null, db = b.developing ?? null
+  return !da || da.t === db.t
+}
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true
   if (!a || !b) return false
-  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
-  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
-  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  if (!_sameMarks(a, b)) return false
   const da = a.developing ?? null, db = b.developing ?? null
-  if (!da !== !db) return false
   if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false
   return true
+}
+
+/** The most closed rows redrawsNothing compares (chart/doubleBuffer BARS_EQUAL_MAX: a longer pair is not compared, and
+ *  the change renders at once as before). */
+export const REDRAW_ROWS_MAX = 60_000
+// (a bars array is one revision, never written again: reducer freezeBar / finalize. A pair walked once is remembered by
+// the arrays' identity, weakly both ways)
+const _rowsMemo = new WeakMap()   // bars -> WeakMap(bars -> boolean)
+function _sameClosedRows(a, b) {
+  if (a === b) return Array.isArray(a)
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length || a.length > REDRAW_ROWS_MAX) return false
+  const known = _rowsMemo.get(a)?.get(b)
+  if (known !== undefined) return known
+  let eq = true
+  // (newest first: a live change differs at the end)
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i], y = b[i]
+    if (x === y) continue
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { eq = false; break }
+    for (const k of DEV_FIELDS) if (x[k] !== y[k]) { eq = false; break }
+    if (!eq) break
+  }
+  let m = _rowsMemo.get(a)
+  if (!m) { m = new WeakMap(); _rowsMemo.set(a, m) }
+  m.set(b, eq)
+  return eq
+}
+/**
+ * ⚡ (2026-12-21, a rig build that tallied why each change of a shown chart's base rendered synchronously, after hours, 105
+ * switches on a two-chart board: 24 of 462 changes redrew nothing, 37 more were olderRowsOnly but for a bar that had
+ * ticked; each a synchronous render of the whole chart, ~20 ms on the low-end rig, 0.5-1.2 s after the press)
+ * DOES `next` REDRAW NOTHING OF THE CHART THAT RENDERED `shown`? Every CLOSED row
+ * equal by value (t/o/h/l/c/v, the whole of a drawn bar), every other field the chart renders from equal, and the
+ * developing bar, when there is one, of the SAME bucket: its values are the developing channel's to paint (it takes a
+ * flush of such a base: useBarSnapshotBars devFlushTakes). What moved is the store's own bookkeeping. On every switch the
+ * stream re-sends the last ~15 minutes of closed bars (lib/barsStreamManager), and a final that restates a row a LOCAL
+ * copy holds (the device's, which the switch painted) re-sources that row (reducer `_wins`: the row is the stream's now,
+ * so a later server answer competes with it by its rules): a new bars array, the same candles, once per final.
+ * A predicate of PRIORITY only, as olderRowsOnly: the render it defers reads the store's snapshot of now.
+ */
+export function redrawsNothing(shown, next) {
+  if (!shown || !next || shown === next || shown.key !== next.key) return false
+  if (!Array.isArray(shown.bars) || !Array.isArray(next.bars) || !shown.bars.length) return false
+  if (!_sameButDevValues(shown, next)) return false
+  return _sameClosedRows(shown.bars, next.bars)
 }
 
 /**
@@ -35,8 +92,9 @@ export function sameNonBarFields(a, b) {
  * @param {{depth?:number, session?:'rth'|'eth', priority?:'visible'|'urgent'|'grid'|'background', store?:object, wake?:'all'|'base'}} [opts]
  * @returns {import('./types').Snapshot|null}
  */
-/** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition */
-const _olderStats = { transitions: 0 }
+/** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition (`transitions`), and how
+ *  many as a transition because they redraw nothing (`quiet`: redrawsNothing) */
+const _olderStats = { transitions: 0, quiet: 0 }
 export function olderRowsStats() { return { ..._olderStats } }
 
 /** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
@@ -67,13 +125,18 @@ export function smallCatchUp(shown, next) {
  * offset), the newest row unchanged by value, and every other rendered field the same. Such a change moves nothing on
  * screen (the rows are left of the render window), so the shown chart renders it as an interruptible TRANSITION. A
  * predicate of PRIORITY only: whatever it answers, the render reads the store's snapshot of now.
+ * ⛔ (2026-12-21, measured on the rig, after hours: 22 of 148 changes of a shown chart's base were a deep history joined
+ * under a developing bar that had TICKED since the chart's last render, each a synchronous full setData) THE DEVELOPING
+ * BAR IS COMPARED BY ITS BUCKET, NOT ITS VALUES. Its values move with every trade and are painted by the developing
+ * channel, never by this render; compared by value, the history of any symbol that trades joined synchronously, which
+ * is the case this rule was written for. A bar opened, closed or of another bucket is still no older-rows change.
  */
 export function olderRowsOnly(shown, next) {
   if (!shown || !next || shown === next) return false
   const a = shown.bars
   const b = next.bars
   if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || b.length <= a.length) return false
-  if (!sameNonBarFields(shown, next)) return false
+  if (!_sameButDevValues(shown, next)) return false
   const off = b.length - a.length
   if (a[0]?.t !== b[off]?.t) return false
   const x = a[a.length - 1], y = b[b.length - 1]
@@ -117,14 +180,23 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     if (!key) return () => {}
     // ⚡ (2026-12-04) the SHOWN chart: a change that only adds older rows (olderRowsOnly) renders as a transition (React
     // yields to a key every few ms); every other change, and every catch-up a show or a flush runs, stays synchronous
+    // ⚡ (2026-12-21) ...and so does a BASE change that redraws nothing (redrawsNothing: the closed rows and every rendered
+    // field equal by value, the developing bar still the channel's). Each was a synchronous render of the whole chart in
+    // the stream frame's own task, one per restated final of the burst a switch's subscription brings, in front of the
+    // next key; as transitions the burst is ONE interruptible render, and a key that re-targets the chart drops it. Only
+    // the chart's base feed (`wake: 'base'`): a reader of every change (`all`) has no developing channel to paint for it.
     const cb = (...args) => {
       const sh = shownRef.current
-      let older = false
+      let older = false, quiet = false
       if (sh && sh.key === key && !(layer && boardHiddenNow(layer))) {
-        try { older = olderRowsOnly(sh.snap, base ? s.getBaseSnapshot(key) : s.getSnapshot(key)) } catch { older = false }
+        try {
+          const next = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+          older = olderRowsOnly(sh.snap, next)
+          quiet = !older && base && redrawsNothing(sh.snap, next)
+        } catch { older = false; quiet = false }
       }
-      if (!older) { syncCb(...args); return }
-      _olderStats.transitions += 1
+      if (!older && !quiet) { syncCb(...args); return }
+      if (older) _olderStats.transitions += 1; else _olderStats.quiet += 1
       const tick = ++idleSeqRef.current
       startTransition(() => setIdleTick(tick))
     }
