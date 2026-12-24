@@ -363,6 +363,33 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
 
 
+def halted(t, days):
+    """No trade in the last `days` days before the split: neither the vendor nor the store has a bar there."""
+    lo = EX - timedelta(days=days)
+    for tf in ALL:
+        a, b = (key(lo), key(EX)) if tf in "DWM" else (start_of(lo), start_of(EX))
+        t[tf] = [x for x in t[tf] if not a <= x["t"] < b]
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>=? AND ts<?", (tf, a, b))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf IN ('W', 'M')")
+    bs._conn().commit()
+    iso = [{**x, "t": sa._iso(x["t"])} for x in t["D"]]           # the weeks and months of what did trade
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**x, "t": int(x["t"].replace("-", ""))} for x in f(iso, "SMU")]
+        bs.put_bars("SMU", tf, t[tf])
+
+
+@pytest.mark.parametrize("today", [EX, DAYS[-1]])                # its first days (`require_applied`), and after them
+def test_a_company_halted_for_two_weeks_before_its_split_is_repaired(tk, today):
+    """AZTR, DDC and ITP, 2026-12-23: 13 and 14 days without a trade, and the check looked back 12."""
+    t, _v = tk
+    halted(t, 20)
+    spoil(t, "D")
+    spoil(t, "5")
+    res = check(today=today)
+    assert res["refused"] == {}, res
+    assert right(t, "D") == [] and right(t, "5") == []
+
+
 def closes(v, monkeypatch, over):
     """The vendor's adjusted daily closes, with `over` = [(factor, which days)] on top."""
     real = sa._daily

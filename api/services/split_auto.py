@@ -95,6 +95,9 @@ UNRESOLVED_SHARE = 0.01
 STEP_TOL = 0.1
 #: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
 BRACKET_DAYS = 7
+#: how far back the last day before a split is looked for: a company is often HALTED for the two weeks before its reverse
+#: split. At 12 days AZTR (13 days), DDC (14) and ITP (13) were refused every night, "the vendor has no bar before its
+#: split", and their dailies stayed 8 to 40x too low in the store (2026-12-23). Also:
 #: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
@@ -226,7 +229,7 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
     ex, ratio = date.fromisoformat(events[-1][0]), events[-1][1]
     if (today - ex).days > 4:
         return
-    frm, to = (ex - timedelta(days=12)).isoformat(), (ex - timedelta(days=1)).isoformat()
+    frm, to = (ex - timedelta(days=GAP_DAYS)).isoformat(), (ex - timedelta(days=1)).isoformat()
     raw, adj = _daily(sym, frm, to, False), _daily(sym, frm, to, True)
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
@@ -251,7 +254,7 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
     recent = [e for e in events if e[0] >= first]
     if not recent:
         return None
-    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=12)).isoformat(), today.isoformat())
+    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=GAP_DAYS)).isoformat(), today.isoformat())
     for ex, ratio in recent:
         k = int(ex.replace("-", ""))
         before, after = [d for d in close if d < k], [d for d in close if d >= k]
