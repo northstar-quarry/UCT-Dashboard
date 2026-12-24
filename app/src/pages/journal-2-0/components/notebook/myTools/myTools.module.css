@@ -115,7 +115,7 @@
 .error {
   background: var(--warn-bg, transparent);
   border: 1px solid var(--warn-border, var(--border));
-  color: var(--danger-ink, var(--color-danger));
+  color: var(--error-ink, var(--color-danger));
 }
 /* The one live region, between messages: present (so a screen reader keeps listening), no box. */
 .liveIdle {
@@ -127,7 +127,7 @@
   margin: 0;
   font-size: var(--text-md);
   line-height: 1.4;
-  color: var(--danger-ink, var(--color-danger));
+  color: var(--error-ink, var(--color-danger));
 }
 .stateBox {
   display: flex;
@@ -178,8 +178,8 @@
   background: var(--ut-gold-bright, var(--ut-gold));
 }
 .btnDanger {
-  border-color: var(--danger-ink, var(--color-danger));
-  color: var(--danger-ink, var(--color-danger));
+  border-color: var(--error-ink, var(--color-danger));
+  color: var(--error-ink, var(--color-danger));
   font-weight: 600;
 }
 .btn:disabled,

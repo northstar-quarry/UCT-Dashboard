@@ -639,14 +639,15 @@ def walk_viewport(br, state, base, req, w: Walk, width: int, errors: list, serve
         press(pg.get_by_role("button", name="Close replay"), touch)
 
     # 6 -- switch the timeframe
-    sel = frame.get_by_label("Embed timeframe")
-    if not touch:
-        frame.hover()
-    sel.select_option("W")
+    # (2026-12-22) a computer switches it in the chart's own header; the touch tier keeps the toolbar's list
+    if touch:
+        frame.get_by_label("Embed timeframe").select_option("W")
+    else:
+        frame.locator('[data-chrome="chart-head"]').get_by_role("button", name="1W", exact=True).click()
     stored, ok6 = wait_stored(req, base, nid, lambda e: (e[0].get("params") or {}).get("tf") == "W")
     w.raw[f"{tag}_tf_after"] = (stored[0].get("params") if stored else None)
     w.record(f"{tag}-6_timeframe_switch", ok6 and any("tf=W" in s["url"] for s in served),
-             f"embed toolbar -> W; stored params.tf={(stored[0].get('params') or {}).get('tf') if stored else None}; "
+             f"chart timeframe -> W; stored params.tf={(stored[0].get('params') or {}).get('tf') if stored else None}; "
              f"a tf=W bars request was made={any('tf=W' in s['url'] for s in served)}")
     pg.wait_for_timeout(1200)
     w.shot(pg, f"{tag}-6-weekly")

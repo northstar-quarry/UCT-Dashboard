@@ -18,7 +18,7 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
 import { USER_LISTS_URL, userListsFetcher, userListRows } from '../../hooks/useUserTickerSet'
 import jsonFetcher from '../../utils/jsonFetcher'
-import { timeAgoShort } from '../../utils/timeAgo'
+import { relativeTime } from '../../lib/presentation/relativeTime'
 import { safeInternalPath } from '../../utils/safeInternalPath'
 import { renderInlineMarkdown } from '../../lib/inlineMarkdown'
 import { topPickSyms } from '../setupFeedback'
@@ -28,12 +28,18 @@ import MoversSidebar from '../../components/MoversSidebar'
 import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
+import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
+import NewsWidget, { NEWS_URL } from './NewsWidget'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
+  FLAGGED_CHOICE, setTodayWatchlist,
 } from './todayLayout'
 import styles from './Today.module.css'
+import { wireLead } from './wireLead'
+import { quoteNumber, quotePercent, quotePrice, quoteSpoken, quoteTone } from '../../lib/presentation/quoteFormat'
+import { etHour, etLongDate } from '../../lib/presentation/marketTime'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -42,38 +48,31 @@ export const PICKUP_WAIT_MAX_MS = 1500
 const SESSION_LABEL = { PREMARKET: 'Pre-market', LIVE: 'Market open', CLOSED: 'Market closed', WEEKEND: 'Weekend' }
 
 function greeting(now = new Date()) {
-  const h = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/New_York' }).format(now))
+  const h = etHour(now)
   if (h < 12) return 'Good morning'
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
-const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
-const fmtPx = (v) => (v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2))
+// lib/presentation/quoteFormat, the one quote formatter of every phone screen: "1,234.56" (this card dropped the cents
+// at 1,000 and above: "1,235"), "0.0045" (was "0.00"), "+1.23%" / "0.00%" in grey.
+const fmtPx = (v) => quotePrice(v)
+const QUOTE_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
 /** What VoiceOver / TalkBack reads for a quote row: "NVDA, 181.20, up 2.30 percent" (", delayed" when stale). */
 export function quoteLabel(sym, px, chg, stale = false) {
   const parts = [sym]
   if (px != null) parts.push(fmtPx(px))
-  if (chg != null) parts.push(chg === 0 ? 'unchanged' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`)
+  const move = quoteSpoken(chg)
+  if (move) parts.push(move)
   if (stale) parts.push('delayed')
   return parts.join(', ')
 }
 
-/** The Wire's lead, as text: the first paragraph of the rundown with real words in it. */
-export function wireLead(html) {
-  if (!html || typeof DOMParser === 'undefined') return ''
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-    for (const p of doc.querySelectorAll('p')) {
-      const t = (p.textContent || '').replace(/\s+/g, ' ').trim()
-      if (t.length > 40 && !/loading/i.test(t)) return t.length > 260 ? `${t.slice(0, 257).trimEnd()}…` : t
-    }
-  } catch { /* fall through */ }
-  return ''
-}
+// The Wire's lead (its own module, so the app's offline snapshot reads the same words without loading this page).
+export { wireLead }
 
-function Card({ w, children, onCustomize }) {
+function Card({ w, children, onCustomize, to = w.to, openLabel }) {
   return (
     <section className={styles.card} data-today-widget={w.id} aria-labelledby={`today-${w.id}`}>
       <header className={styles.cardHead}>
@@ -82,7 +81,7 @@ function Card({ w, children, onCustomize }) {
           <span>{w.title}</span>
         </h2>
         {w.to && (
-          <Link to={w.to} className={styles.open}>
+          <Link to={to} className={styles.open} aria-label={openLabel}>
             {w.open}
             <UIcon name="chevronRight" size={14} gold={false} />
           </Link>
@@ -94,10 +93,12 @@ function Card({ w, children, onCustomize }) {
 }
 
 function WireWidget() {
-  const { data, error } = useSWR('/api/rundown', jsonFetcher, { revalidateOnFocus: true })
+  const { data, error, mutate } = useSWR('/api/rundown', jsonFetcher, { revalidateOnFocus: true })
   const lead = useMemo(() => wireLead(data?.html), [data?.html])
   const picks = useMemo(() => topPickSyms(data?.html).slice(0, 8), [data?.html])
-  if (error) return <p className={styles.muted}>The Wire could not be read right now.</p>
+  // A failed read says so, with Retry (the app's one section-error block; top-tier audit round 2, Lane E2), but only
+  // when there is nothing to show: a failed RE-read (focus, resume, pull) keeps the last good Wire on screen.
+  if (error && !data) return <ErrorState compact testId="today-wire-error" message="The Wire could not be read right now." onRetry={() => mutate()} />
   // (QA pass 4 round 2) the placeholder is the Wire card's own height, not the 64 px every card shared: the first two
   // cards replacing short placeholders moved the page 0.13 on a first launch (phone profile)
   if (!data) return <div className={`${styles.skeleton} ${styles.skeletonWire}`} aria-busy="true" />
@@ -121,12 +122,14 @@ function AlertsWidget() {
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   // AlertBell's own key: one request between them, and the bell's poll keeps this fresh.
-  const { data, error } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
+  const { data, error, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
   // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
-  const { data: watching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
+  const { data: watching, mutate: mutateWatching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
   const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
-  if (error && !active.length) return <p className={styles.muted}>Alerts could not be read right now.</p>
+  if (error && !data && !active.length) {
+    return <ErrorState compact testId="today-alerts-error" message="Your alerts could not be read right now." onRetry={() => Promise.all([mutate(), mutateWatching()])} />
+  }
   if (!data && !watching) return <div className={`${styles.skeleton} ${styles.skeletonAlerts}`} aria-busy="true" />
   if (!fired.length && !active.length) {
     return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
@@ -166,7 +169,7 @@ function AlertsWidget() {
                       <span className={`${styles.rowTitle} ${!x.read ? styles.unread : ''}`}>{renderInlineMarkdown(x.title)}</span>
                       {x.message && <span className={styles.rowSub}>{renderInlineMarkdown(x.message)}</span>}
                     </span>
-                    {x.created_at && <span className={styles.rowMeta}>{timeAgoShort(x.created_at)}</span>}
+                    {x.created_at && <span className={styles.rowMeta}>{relativeTime(x.created_at)}</span>}
                   </button>
                 </li>
               )
@@ -180,9 +183,7 @@ function AlertsWidget() {
 
 /** "Crosses above $150.00" for a stored price alert. */
 export function alertLevelText(x) {
-  const n = Number(x?.target_price)
-  const price = Number.isFinite(n)
-    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}` : ''
+  const price = quotePrice(quoteNumber(x?.target_price), { dollar: true, absent: '' })
   return `Crosses ${x?.direction === 'above' ? 'above' : 'below'} ${price}`.trim()
 }
 
@@ -204,7 +205,7 @@ function QuoteRows({ syms, empty }) {
               aria-label={quoteLabel(s, num(q?.price), chg, stale)} data-stale={stale ? '' : undefined}>
               <span className={styles.sym}>{s}</span>
               <span className={styles.px}>{fmtPx(num(q?.price))}</span>
-              <span className={`${styles.chg} ${chg == null ? '' : chg >= 0 ? styles.up : styles.down}`}>{fmtPct(chg)}</span>
+              <span className={`${styles.chg} ${QUOTE_TONE[quoteTone(chg)]}`}>{quotePercent(chg)}</span>
             </button>
           </li>
         )
@@ -227,37 +228,101 @@ export function primaryWatchlist(lists) {
 
 const FLAG_HINT = 'Flag a ticker on any chart (the flag button) and it shows here with its price.'
 
-function WatchlistWidget() {
+const listSyms = (wl) => [...new Set((Array.isArray(wl?.items) ? wl.items : [])
+  .map((it) => String(it?.sym || it?.ticker || '').toUpperCase()).filter(Boolean))]
+
+/** Every list the card can switch to (Lane AL, round 3 #10): Flagged when anything is flagged, then the member's own
+ *  lists in the server's order. `value` is what `today_layout.watchlist` stores. */
+export function watchlistOptions(flaggedSyms, lists) {
+  const out = flaggedSyms?.length ? [{ value: FLAGGED_CHOICE, name: 'Flagged' }] : []
+  for (const wl of userListRows(lists)) {
+    if (wl && typeof wl === 'object' && wl.id != null) out.push({ value: String(wl.id), name: String(wl.name || 'Watchlist') })
+  }
+  return out
+}
+
+/** What the card shows for the member's `choice`: that list when it still exists, else the default (Flagged when
+ *  anything is flagged, else the first own list with tickers). null when there is nothing at all. */
+export function pickWatchlist(choice, flaggedSyms, lists) {
+  const flagged = flaggedSyms?.length ? { value: FLAGGED_CHOICE, name: 'Flagged', syms: flaggedSyms } : null
+  if (choice === FLAGGED_CHOICE && flagged) return flagged
+  if (choice != null && choice !== FLAGGED_CHOICE) {
+    const wl = userListRows(lists).find((x) => x && x.id != null && String(x.id) === String(choice))
+    if (wl) return { value: String(wl.id), name: String(wl.name || 'Watchlist'), syms: listSyms(wl), id: wl.id }
+  }
+  if (flagged) return flagged
+  const best = primaryWatchlist(lists)
+  return best ? { value: String(best.id), name: best.name, syms: best.syms, id: best.id } : null
+}
+
+/** Where the watchlist card's "Open" goes: the list it shows, through the Charts workspace's ?openWatchlist= door
+ *  (ChartsWorkspace WATCH_KEY_RE), with ?ensure=watchlist so the phone opens that widget as the page. */
+export function watchlistHref(value) {
+  if (value == null || value === '') return '/charts'
+  const key = value === FLAGGED_CHOICE ? 'flagged' : `user:${encodeURIComponent(String(value))}`
+  return `/charts?openWatchlist=${key}&ensure=watchlist`
+}
+
+function WatchlistWidget({ choice = null, onChoose, onShown }) {
   const auth = useContext(AuthContext)
   const { flagged } = useFlagged()
   const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
   // The app shell's own key and fetcher: LogoPrewarm already polls it at the app root, so this shares that one
-  // cache entry and adds no request and no polling site of its own.
-  const { data: lists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
+  // cache entry and adds no request and no polling site of its own. Read with flags too: the switcher lists them.
+  const { data: lists, error: listsError, mutate: mutateLists } = useSWR(auth?.user ? USER_LISTS_URL : null, userListsFetcher, {
     revalidateOnFocus: false,
   })
-  const list = useMemo(() => primaryWatchlist(lists), [lists])
-  const listSyms = useMemo(() => (list ? list.syms.slice(0, 8) : []), [list])
-  if (flaggedSyms.length) return <QuoteRows syms={flaggedSyms} empty={FLAG_HINT} />
+  const shown = useMemo(() => pickWatchlist(choice, flaggedSyms, lists), [choice, flaggedSyms, lists])
+  const options = useMemo(() => watchlistOptions(flaggedSyms, lists), [flaggedSyms, lists])
+  const syms = useMemo(() => (shown ? shown.syms.slice(0, 8) : []), [shown])
+  // A list the member picked waits for the lists (it cannot be shown before they answer); Flagged shows at once.
+  const waitingForChoice = choice != null && choice !== FLAGGED_CHOICE && lists === undefined
+  // The header's "Open" follows the list on screen (its text never changes, so nothing moves when it lands).
+  const shownValue = waitingForChoice ? null : shown?.value ?? null
+  const shownName = waitingForChoice ? null : shown?.name ?? null
+  useEffect(() => { onShown?.(shownValue == null ? null : { value: shownValue, name: shownName }) }, [onShown, shownValue, shownName])
+  if (!waitingForChoice && shown?.value === FLAGGED_CHOICE) {
+    return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
+  }
+  // A failed read is said, with Retry: it held the placeholder for ever.
+  if (auth?.user && lists === undefined && listsError) {
+    return <ErrorState compact testId="today-watchlist-error" message="Your watchlists could not be read right now." onRetry={() => mutateLists()} />
+  }
   if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
-  if (!list) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  if (!shown) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
+}
+
+// The card's first line names the list, and with two or more to choose from it IS the switcher: a dropdown in the
+// same line (the same height either way, so the line turning into a switcher moves nothing).
+function ListBody({ shown, options, onChoose, syms }) {
+  const flaggedList = shown.value === FLAGGED_CHOICE
   return (
-    <div data-today-watchlist={list.id ?? ''}>
-      <div className={styles.kicker}>{list.name}</div>
-      <QuoteRows syms={listSyms} empty={`${list.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
+    <div data-today-watchlist={flaggedList ? FLAGGED_CHOICE : (shown.id ?? '')}>
+      <div className={`${styles.kicker} ${styles.wlHead}`}>
+        {options.length > 1 && onChoose ? (
+          <select className={styles.wlPick} aria-label="Watchlist to show" value={shown.value}
+            onChange={(e) => onChoose(e.target.value)}>
+            {options.map((o) => <option key={o.value} value={o.value}>{o.name}</option>)}
+          </select>
+        ) : <span>{shown.name}</span>}
+      </div>
+      <QuoteRows syms={syms} empty={flaggedList ? FLAG_HINT
+        : `${shown.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
     </div>
   )
 }
 
 function Uct20Widget() {
-  const { data, error } = useSWR('/api/leadership', jsonFetcher, { revalidateOnFocus: true })
+  const { data, error, mutate } = useSWR('/api/leadership', jsonFetcher, { revalidateOnFocus: true })
   const { data: port } = useSWR('/api/uct20/portfolio', jsonFetcher, { revalidateOnFocus: false })
   const stocks = Array.isArray(data) ? data : Array.isArray(data?.stocks) ? data.stocks : []
   const syms = useMemo(() => stocks.slice(0, 6).map((r) => r.ticker ?? r.sym ?? r.symbol).filter(Boolean), [stocks])
   const wireDate = typeof data?.last_updated === 'string' ? data.last_updated.slice(0, 10) : null
   const added = wireDate ? (port?.open_positions ?? []).filter((p) => p.entry_date === wireDate).map((p) => p.symbol) : []
   const dropped = wireDate ? [...new Set((port?.trades ?? []).filter((t) => t.exit_date === wireDate).map((t) => t.symbol))] : []
-  if (error) return <p className={styles.muted}>The UCT 20 could not be read right now.</p>
+  // Only with nothing to show: a failed re-read keeps the last good list (as the Wire card does).
+  if (error && !data) return <ErrorState compact testId="today-uct20-error" message="The UCT 20 could not be read right now." onRetry={() => mutate()} />
   if (!data) return <div className={styles.skeleton} aria-busy="true" />
   return (
     <div>
@@ -279,6 +344,7 @@ const BODIES = {
   uct20: Uct20Widget,
   movers: () => <MoversSidebar />,
   catalysts: () => <CatalystTable />,
+  news: NewsWidget,
 }
 
 function CustomizeSheet({ open, onClose, layout, onChange }) {
@@ -309,6 +375,13 @@ function CustomizeSheet({ open, onClose, layout, onChange }) {
   )
 }
 
+/** What a pull on Today re-reads: the rundown, leaders, breadth, movers, the watchlist card's lists, the alerts card's
+ *  watched alerts, the UCT 20 card's book and the market news. */
+export const TODAY_REFRESH_KEYS = Object.freeze([
+  '/api/rundown', '/api/leadership', '/api/breadth', '/api/movers', USER_LISTS_URL, '/api/watchlist-alerts',
+  '/api/uct20/portfolio', NEWS_URL,
+])
+
 export default function Today() {
   const auth = useContext(AuthContext)
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
@@ -332,14 +405,19 @@ export default function Today() {
     setLocal(next)
     setPref('today_layout', JSON.stringify(next)) // literal for the S5 CP2 rail: TODAY_LAYOUT_KEY
   }, [setPref])
+  const [wlShown, setWlShown] = useState(null)
+  const chooseList = useCallback((value) => change(setTodayWatchlist(layout, value)), [change, layout])
 
-  const refresh = useCallback(() => Promise.all(
-    ['/api/rundown', '/api/leadership', '/api/breadth', '/api/movers'].map((k) => mutate(k)),
-  ), [mutate])
+  // Pull to refresh: every widget's own read, re-read in place (never a page reload). The alerts card's feed is keyed
+  // `[url, userId]` (the bell's key), so it is matched by its url.
+  const refresh = useCallback(() => Promise.all([
+    ...TODAY_REFRESH_KEYS.map((k) => mutate(k)),
+    mutate((k) => Array.isArray(k) && typeof k[0] === 'string' && k[0].startsWith('/api/alerts?')),
+  ]), [mutate])
 
   const first = (auth?.user?.display_name || '').trim().split(' ')[0]
   const widgets = visibleWidgets(layout)
-  const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date())
+  const today = etLongDate(new Date())
 
   return (
     <div className={styles.page} data-today>
@@ -362,7 +440,11 @@ export default function Today() {
         <div className={styles.grid} style={settling ? { visibility: 'hidden' } : undefined} data-today-settling={settling ? '' : undefined}>
           {widgets.map((w) => {
             const Body = BODIES[w.id]
-            return <Card key={w.id} w={w}><Body /></Card>
+            // The watchlist card's list is part of the layout (today_layout.watchlist), so the choice syncs with it.
+            const extra = w.id === 'watchlist' ? { choice: layout.watchlist ?? null, onChoose: chooseList, onShown: setWlShown } : null
+            const head = w.id === 'watchlist' && wlShown
+              ? { to: watchlistHref(wlShown.value), openLabel: `Open ${wlShown.name}` } : null
+            return <Card key={w.id} w={w} {...head}><Body {...extra} /></Card>
           })}
           {!widgets.length && (
             <p className={styles.muted}>Every widget is hidden. <button type="button" className={styles.linkBtn} onClick={() => setEditing(true)}>Customize</button> to bring some back.</p>

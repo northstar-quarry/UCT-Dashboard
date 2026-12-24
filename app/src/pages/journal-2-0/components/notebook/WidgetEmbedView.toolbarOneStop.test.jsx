@@ -16,6 +16,8 @@ vi.mock('../../lib/embedArchive', async (orig) => ({
   kickSnapshotWarm: vi.fn(),
 }))
 vi.mock('./ChartEmbed', () => ({ default: () => <div data-testid="chart-embed-stub" /> }))
+const touch = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsTouch: () => touch.on }))
 vi.mock('./ChartPlanPanel', () => ({ default: () => <div data-testid="plan-panel-stub" /> }))
 
 import WidgetEmbedView from './WidgetEmbedView'
@@ -36,7 +38,7 @@ beforeAll(() => {
   }
 })
 afterAll(() => { globalThis.IntersectionObserver = RealIO })
-beforeEach(() => { __resetNotebookFlags() })
+beforeEach(() => { __resetNotebookFlags(); touch.on = false })
 afterEach(() => __resetNotebookFlags())
 
 async function mount(planOn = true) {
@@ -52,7 +54,7 @@ async function mount(planOn = true) {
 describe('the chart toolbar in a note is one Tab stop', () => {
   it('is a named toolbar and exactly one of its controls is in the Tab order', async () => {
     const { controls, stops } = await mount()
-    // NON-VACUITY: there is a real row to walk. Six since P0.2 (the hide toggle, the timeframe,
+    // NON-VACUITY: there is a real row to walk. Six since P0.2 (the hide toggle, Live / Snapshot,
     // Draw, Plan, Replay and More); the other nine controls moved under More.
     expect(controls().length).toBeGreaterThanOrEqual(6)
     expect(stops().length).toBe(1)
@@ -108,7 +110,8 @@ describe('the chart toolbar in a note is one Tab stop', () => {
     expect(seen.size).toBe(all.length)
   })
 
-  it('Up and Down are left alone, so the timeframe list still changes with them', async () => {
+  it('Up and Down are left alone, so the touch tier\'s timeframe list still changes with them', async () => {
+    touch.on = true
     const { bar } = await mount()
     const select = bar.querySelector('select')
     select.focus()

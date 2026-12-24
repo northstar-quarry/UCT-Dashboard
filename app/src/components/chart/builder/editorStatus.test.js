@@ -828,15 +828,28 @@ describe('the runtime lane\'s own disclosure of the calls it never draws is a wi
   it('real door: a runtime document that does not draw its fill: ONE withheld value on the fill\'s line, in its words', () => {
     runtimeOn()
     const src = '//@version=6\nindicator("r")\nvar float acc = 0\nacc += close\np1 = plot(acc, "Acc")\np2 = plot(acc * 0.9, "Lo")\n'
-      + 'fill(p1, p2, color = color.new(color.blue, 80))'
+      + 'fill(p1, p2, acc, acc * 0.9, color.new(color.blue, 80), color.new(color.red, 80))\nfill(p1, p2, color = color.new(color.blue, 80))'
     const { pane, status } = statusOf(src)
     expect(pane.lane, 'control: the runtime lane draws it').toBe('runtime')
+    // (engine 129: the solid fill on line 8 is drawn, so only the gradient on line 7 is listed)
+    expect(pane.definition.plots.filter((p) => p.fill)).toHaveLength(1)
     const own = pane.notes.find((n) => n.name === RUNTIME_UNDRAWN_NOTE)
     expect(own && own.note, 'control: the document says it does not draw the fill').toMatch(/a fill between two plots/)
     const fills = status.items.filter((x) => x.name === '`fill`')
-    expect(fills).toHaveLength(1)
+    expect(fills, JSON.stringify(fills, null, 1)).toHaveLength(1)
     expect(fills[0]).toMatchObject({ severity: SEVERITY.WITHHELD, line: 7, reason: own.note, family: 'presentation' })
     expect(status.items.some((x) => x.kind === 'pane-note' && x.reason === own.note)).toBe(false)
+  })
+
+  it('real door (engine 129): a fill of a runtime document withheld by name is ONE withheld value, on its line', () => {
+    runtimeOn()
+    const { pane, status } = statusOf('//@version=6\nindicator("r")\nvar float acc = 0\nacc += close\np1 = plot(acc, "Acc")\np2 = plot(acc * 0.9, "Lo")\n'
+      + 'fill(p1, p2, color = color.new(color.blue, 80), show_last = 5)')
+    expect(pane.lane, 'control').toBe('runtime')
+    const said = status.items.filter((x) => /`fill`/.test(`${x.name} ${x.reason}`))
+    expect(said, JSON.stringify(said, null, 1)).toHaveLength(1)
+    expect(said[0]).toMatchObject({ severity: SEVERITY.WITHHELD, line: 7, guard: 'runtime:presentation' })
+    expect(said[0].reason).toMatch(/it writes `show_last`/)
   })
 
   it('real door (e96): a level both doors DRAW is no withheld value; one the chart door cannot read is, on its line', () => {

@@ -259,7 +259,8 @@ FAMILIES: dict[str, Family] = {
         "EVST, a member's own historical event study and its series menu: every new spec computes over "
         "the whole stored history (on a two-worker pool, held per spec per evening), so it gets a "
         "TIGHTER bucket than the research reads its prefix sits under (longest prefix wins).",
-        ("/api/research/event-study",),
+        # DROP reads up to 40 whole price histories on a first ask: the same tighter bucket.
+        ("/api/research/event-study", "/api/research/what-if"),
     ),
     "screener": Family(
         TIER_STANDARD,
@@ -294,6 +295,8 @@ FAMILIES: dict[str, Family] = {
         "alerts, the hub, the chart workspace (autosave is debounced).",
         ("/api/j2", "/api/watchlists", "/api/watchlist", "/api/watchlist-alerts",
          "/api/watchlist-performance", "/api/ticker-tags", "/api/alerts", "/api/hub",
+         # Which phone notifications the member wants: one read per Settings open, one write per switch.
+         "/api/notifications",
          "/api/upb", "/api/member", "/api/portfolio", "/api/risk-summary",
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",
@@ -310,6 +313,8 @@ FAMILIES: dict[str, Family] = {
          # draft (lib/serverDrafts.js: fire-and-forget, only once a draft outlives the editor's save window), one read
          # per note open, one DELETE when a save settles it: the note autosave's own cadence.
          "/api/me/drafts",
+         # "Your context" on the stock page (member_ticker_context.py): one read per symbol the member opens.
+         "/api/me/ticker-context",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",

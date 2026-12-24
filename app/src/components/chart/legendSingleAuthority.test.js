@@ -42,6 +42,9 @@ function sourceFiles(dir = SRC, out = []) {
 /** The modules allowed to name `showLegend` in code (not in prose). */
 const RESOLVER = path.join(SRC, 'components', 'chart', 'legendMode.js')
 const SCHEMA = path.join(SRC, 'components', 'chart', 'chartDefaults.js')
+// The default VALUES (CHART_DEFAULTS, which ships `showLegend: true`) moved out of the schema module verbatim
+// (Lane E2, 2026-12-23): the same schema, in two files.
+const SCHEMA_VALUES = path.join(SRC, 'components', 'chart', 'chartDefaultValues.js')
 // A frozen JSON preset blob — stored DATA carrying the legacy key, which is the
 // exact input the resolver's fallback exists to read. Not a reader.
 const PRESET_BLOB = path.join(SRC, 'pages', 'charts', 'ChartsWorkspace.jsx')
@@ -92,7 +95,7 @@ describe('the legend has ONE authority', () => {
   })
 
   it('no module outside the resolver, the schema and a stored preset blob reads header.showLegend', () => {
-    const allowed = new Set([RESOLVER, SCHEMA, PRESET_BLOB])
+    const allowed = new Set([RESOLVER, SCHEMA, SCHEMA_VALUES, PRESET_BLOB])
     const offenders = files
       .filter(f => !allowed.has(f))
       .filter(f => codeReferences(f) > 0)

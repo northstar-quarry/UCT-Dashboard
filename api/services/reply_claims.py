@@ -229,7 +229,11 @@ def _style_whys(sentence: str, drawn: str) -> List[str]:
 
 
 def _rule_whys(sentence: str, code: str, drawn: Optional[str] = None) -> List[str]:
-    return (_boundary_whys(sentence, _code_boundaries(code)) + _count_whys(sentence, _most_conditions(code))
+    # (2026-12-22) a comparison against a setting counts at its default (`door_reply_facts`): "at least 1%" over
+    # `>= <the gap setting, default 1>` was cut for another quantity's `> 1`
+    from api.services import door_reply_facts           # noqa: PLC0415 -- read where it is used
+    built = door_reply_facts.boundaries_with_settings(_code_boundaries(code), code)
+    return (_boundary_whys(sentence, built) + _count_whys(sentence, _most_conditions(code))
             + _style_whys(sentence, code if drawn is None else drawn))
 
 
@@ -540,13 +544,75 @@ def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
 _JS_PEER_TYPES = frozenset({"line", "step", "histogram", "area", "candles"})
 
 
-def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
+#: (2026-12-23) kill switch of `title_keeps_name`: ``DOOR_TITLE_KEEPS_NAME=off`` restores the label join on any gone
+#: output, and the join or append over a name the member gave
+TITLE_KEEPS_NAME_ENV = "DOOR_TITLE_KEEPS_NAME"
+#: words of a title that name no part ("My Trend Pal"): never the word a gone output shares with it
+_TITLE_FILLER = frozenset({"a", "an", "the", "and", "or", "of", "on", "in", "with", "my", "for", "to", "vs", "by"})
+
+
+def _title_keeps_name_on() -> bool:
+    import os                                                     # noqa: PLC0415
+    return (os.environ.get(TITLE_KEEPS_NAME_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _title_words(text: str) -> "set[str]":
+    """A title's or a part's words, numbers and filler out, a plural read as its singular ("Bands" names "Upper band")."""
+    words = {w for w in _js_words(text) if not w.isdigit() and w not in _TITLE_FILLER}
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words}
+
+
+def _named_a_gone_output(name: str, before: List[Dict[str, Any]], after_keys: "set[str]") -> bool:
+    """Does the title name an output this edit took away: a word of it (no number, no filler) is a word of a gone
+    output's key or label ("10 EMA + 50 SMA" with its EMA line gone: yes; "Trend Pal" with its band lines gone: no)."""
+    gone: "set[str]" = set()
+    for o in before:
+        if o["key"] not in after_keys:
+            gone |= _title_words(str(o.get("key") or "")) | _title_words(str(o.get("label") or ""))
+    return bool(_title_words(name) & gone)
+
+
+def _member_named_it(name: str, earlier: Any) -> bool:
+    """Did an earlier member message ask for this name ("rename it to Trend Pal", "call it Trend Pal")? The door's own
+    naming-ask reader (`definition_conversation._named_after_intent`: the name within ten words after a naming verb).
+    Only the turns the door is sent are read (`MAX_SNIPPETS`): an ask older than them is not known here."""
+    from api.services import definition_conversation as dc       # noqa: PLC0415 -- the one naming-ask reader
+    label = dc._label_text(name)
+    return bool(label) and any(isinstance(t, str) and dc._named_after_intent(label, dc._label_text(t))
+                               for t in (earlier or ()))
+
+
+def _asks_a_name(message: Any) -> bool:
+    from api.services import definition_conversation as dc       # noqa: PLC0415
+    return isinstance(message, str) and bool(dc._RENAME_INTENT.search(message))
+
+
+def title_keeps_name(name: str, before: List[Dict[str, Any]], after_keys: "set[str]", message: Any = None,
+                     earlier: Any = None, *, gone: bool) -> "str | None":
+    """(2026-12-23, saved rig drives: a follow-up that only hid some lines renamed a name the member had given to the
+    drawn outputs' labels joined by " + "; the writer had kept the name every time) why the door leaves this name as it
+    is instead of joining or appending output labels, or None to sync it as before. ``gone``: an output of the old
+    program is gone. ``"member"``: an earlier member message asked for this name and this one asks for no name;
+    ``"unnamed"``: an output is gone but the title named none of the gone ones."""
+    if not _title_keeps_name_on() or not name.strip():
+        return None
+    if not _asks_a_name(message) and _member_named_it(name, earlier):
+        return "member"
+    if gone and not _named_a_gone_output(name, before, after_keys):
+        return "unnamed"
+    return None
+
+
+def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, *, message: Any = None,
+                    earlier: Any = None, trace: Optional[Dict[str, Any]] = None) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
     that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
     (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one (2026-12-07 ruling): a new
     line DERIVED from one still drawn (band, signal, fill, marker) keeps the title ("Session VWAP" + a band stays
     "Session VWAP"); a new PEER line is appended ("10 EMA" + a 50 SMA -> "10 EMA + 50 SMA"); when an output the title
-    named is gone, the title becomes the drawn outputs' labels."""
+    named is gone, the title becomes the drawn outputs' labels. (2026-12-23) Neither happens over a name the member
+    asked for (``earlier``: their earlier messages) unless ``message`` asks for a name, and the join on a gone output
+    only when the title named it (`title_keeps_name`); ``trace["title_kept"]`` says which."""
     old, new = js_defaults(prior_source), js_defaults(source)
     changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
     unchanged_values = {v for k, v in new.items() if old.get(k) == v}
@@ -585,6 +651,14 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
                      and str(o.get("type") or "line").lower() in _JS_PEER_TYPES]
             if peers and len(peers) <= 2:
                 joined = " + ".join([name.strip() or title] + peers)
+    if joined:
+        # (2026-12-23) a name the member gave, or a title that named none of the gone outputs, stands
+        kept_why = title_keeps_name(name.strip() or title, before, after_keys, message, earlier,
+                                    gone=not before_keys <= after_keys)
+        if kept_why:
+            joined = ""
+            if isinstance(trace, dict):
+                trace["title_kept"] = kept_why
     if joined:
         name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
         title = name

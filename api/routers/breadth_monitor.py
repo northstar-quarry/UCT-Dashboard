@@ -175,7 +175,7 @@ def breadth_live_diag(request: Request):
     except Exception as e:
         return {"enabled": True, "error": repr(e)}
     keys = ("ok", "reason", "session_live", "market_open", "session_date", "levels_as_of",
-            "anchored", "anchored_to", "degraded", "bars_coverage", "counts_anchored",
+            "anchored", "anchored_to", "degraded", "bars_coverage", "list_drift", "counts_anchored",
             "anchor_withheld", "measured", "universe_size", "universe_date", "snapshot_size",
             "traded_share", "as_of")
     return {k: p.get(k) for k in keys}
@@ -1721,6 +1721,16 @@ def sample_live_for_scheduler() -> dict:
 INTRADAY_READ_MEMO_S = 20
 
 
+def _published_today(session_date: str) -> dict:
+    """What the Morning Wire of `session_date` published ({"uct_exposure": n}), or {}. Never raises: a wire that
+    cannot be read leaves the stored rating carried, as before."""
+    try:
+        from api.services import breadth_eod_extras
+        return breadth_eod_extras.wire_regime(session_date)
+    except Exception:                                     # noqa: BLE001 — see docstring
+        return {}
+
+
 def _live_payload(force: bool, persist: bool) -> dict:
     from api.services import breadth_live as live
 
@@ -1733,7 +1743,11 @@ def _live_payload(force: bool, persist: bool) -> dict:
 
     recent = svc.get_history(11)
     latest = recent[0] if recent else {}
-    carried = {k: latest[k] for k in live.NOT_LIVE if latest.get(k) is not None}
+    # The Morning Wire publishes the session's exposure rating before the open, so from then on it is TODAY'S value and
+    # not a carried one. On 2026-12-23 the live row showed the day before's 90 all day while that morning's wire said 5.
+    # `wire_regime` answers only for the wire of the date asked; with none yet, the last stored rating stays carried.
+    published = _published_today(payload["session_date"])
+    carried = {k: latest[k] for k in live.NOT_LIVE if latest.get(k) is not None and k not in published}
     payload["carried"] = carried
     payload["carried_from"] = latest.get("date")
 
@@ -1745,7 +1759,7 @@ def _live_payload(force: bool, persist: bool) -> dict:
 
     # The row a surface renders: live metrics + carried fields, run through the
     # same derivation every stored row gets.
-    payload["row"] = svc.derive_live_row({**carried, **payload["metrics"],
+    payload["row"] = svc.derive_live_row({**carried, **published, **payload["metrics"],
                                           "date": payload["session_date"]}, recent)
 
     # Record the session's shape HERE rather than inside compute_live, because
@@ -1759,6 +1773,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
     # collector has written describes a day that already has an authoritative
     # answer; and requiring `anchored` means every sample in a path shares one
     # basis, so the line cannot step when coverage drifts mid-session.
+    if persist:
+        from api.services import breadth_alerts
+        breadth_alerts.check_live(payload)
     try:
         from api.services import breadth_intraday
         if (persist and payload.get("session_live") and payload.get("anchored")
@@ -1775,6 +1792,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
                                                    extremes={k: v[:3] for k, v in day.items()})
             except Exception:
                 pass
+            # (2026-12-23) a record that began late gets its missing start back from the kept per-stock minutes
+            from api.services import breadth_live_gapfill
+            breadth_live_gapfill.maybe_start(payload["session_date"])
         # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
         # (not on anchored/degraded): a custom metric counts stocks directly, so a coverage drift that degrades
         # the headline read does not make its per-stock prices wrong.
@@ -2338,7 +2358,10 @@ async def breadth_industries(request: Request,
     tickers = [str(t).upper() for t in tickers if t][:500]  # cap per call
     try:
         from api.services import industry_map
-        groups = industry_map.get_groups(tickers)
+        # ⛔ OFF THE EVENT LOOP: this route is async and get_groups reads SQLite. In the stored stall captures of
+        # 12-15..12-22 it was the frame holding every request on the process for 0.5-1.2 s.
+        from starlette.concurrency import run_in_threadpool
+        groups = await run_in_threadpool(industry_map.get_groups, tickers)
         industries = {t: g.get("industry") for t, g in groups.items()}
         sectors = {t: g.get("sector") for t, g in groups.items()}
     except Exception as e:

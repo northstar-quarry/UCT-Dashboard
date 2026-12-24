@@ -37,8 +37,8 @@ import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const capture = (file) => JSON.parse(fs.readFileSync(path.join(DIR, file), 'utf8'))
-const RDDT = capture('vw-call-site-history-rddt-1d-2026-10-01.json')
-const SPY = capture('vw-call-site-history-spy-1d-2026-10-01.json')
+const RDDT = capture('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json')
+const SPY = capture('../superseded/vw-call-site-history-spy-1d-2026-10-01.json')
 
 afterEach(() => { vi.unstubAllEnvs() })
 

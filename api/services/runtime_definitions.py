@@ -126,6 +126,8 @@ STAGE_COHORT = "cohort"
 STAGES = (STAGE_OFF, STAGE_ADMINS, STAGE_COHORT, STAGE_ALL)
 #: W5 T12 (owner ruling Q4, 2026-11-02): the stage of the SERVER lanes. Same ladder, own variable.
 SERVER_STAGE_ENV = "PINE_RUNTIME_SERVER_STAGE"
+#: Who sees a script run from TradingView's first bar on an intraday chart (`tv_start_permitted`): off, admins, all.
+TV_START_ENV = "PINE_TV_START"
 
 #: ⭐ DECLARED AS A MODE TABLE so `feature_flag_index.mode_flags()` derives it
 #: (the stage carries no ENABLED marker, so `gates()` cannot see it). The
@@ -141,9 +143,12 @@ PINE_RUNTIME_MODE_FLAGS = {
     # U5 (2026-11-14): the capability detector in its own process (pine_capability_worker), off
     # the request GIL. Off: in-process, byte for byte as before.
     "PINE_CAPABILITY_DETECTOR_WORKER": ("off", ("off", "on")),
+    # 2026-12-22: an intraday chart runs a script from TradingView's first bar where that bar is held and certain.
+    "PINE_TV_START": (STAGE_OFF, (STAGE_OFF, STAGE_ADMINS, STAGE_ALL)),
 }
 assert STAGE_ENV in PINE_RUNTIME_MODE_FLAGS
 assert SERVER_STAGE_ENV in PINE_RUNTIME_MODE_FLAGS
+assert TV_START_ENV in PINE_RUNTIME_MODE_FLAGS
 
 # ─── WS-I Part 2: admission by capability (both variables read per call) ─────
 CAPABILITY_ADMISSION_ENV = "PINE_RUNTIME_CAPABILITY_ADMISSION"
@@ -336,6 +341,15 @@ def pane_permitted(role: Any, user_id: Any = None) -> bool:
         return bool(rollout_gate.pine_runtime_cohort_enabled_for(
             str(user_id) if user_id else None))
     return False
+
+
+def tv_start_permitted(role: Any) -> bool:
+    """May THIS member's intraday charts run a script from TradingView's first bar? `PINE_TV_START`, read PER CALL.
+
+    ``all`` -> everyone; ``admins`` -> ``role == "admin"`` only; anything else, unset or misspelt included -> nobody.
+    It opens nothing on its own: a script reaches the per-bar lane only where `pane_permitted` says so."""
+    v = os.environ.get(TV_START_ENV, STAGE_OFF).strip().lower()
+    return v == STAGE_ALL or (v == STAGE_ADMINS and role == "admin")
 
 
 # --- W5 T12: the SERVER lanes' admission (docs/pine/SERVER-RUNTIME-DESIGN.md, 3.5) ---
@@ -921,6 +935,38 @@ def capability_deny() -> list[str]:
     return out
 
 
+def _open_libraries(admitted: list, withheld: dict, denied: list, history_only: list, deny: set) -> None:
+    """⭐⭐ (2026-12-23) A LIBRARY IS OPEN WHILE WHAT IT IS WRITTEN IN IS. Adds ``library:Author/Library/N`` for each promoted
+    version whose recorded constructs are all admitted and whose imports are all open (`pine_library_store.construct_rows`),
+    as a member's own script is. One of them closed-bar history only makes the library so too. A version with a registry row
+    of its own keeps that row's answer. Mutates the four collections it is given; a version it cannot open is not named."""
+    from api.services import pine_library_store, pine_capabilities
+    prefix = pine_capabilities.LIBRARY_PREFIX
+    rows = {prefix + p: r for p, r in pine_library_store.construct_rows().items()}
+    have, history = set(admitted), set(history_only)
+    waiting = [n for n in sorted(rows) if n not in have and n not in withheld]
+    grew = True
+    while grew:
+        grew = False
+        for name in list(waiting):
+            needs = rows[name]["constructs"] + [prefix + p for p in rows[name]["imports"]]
+            if any(n not in have for n in needs):
+                continue
+            waiting.remove(name)
+            if name.lower() in deny or name in deny:
+                withheld[name] = [f"`{name}` is subtracted by {CAPABILITY_DENY_ENV}"]
+                denied.append(name)
+                continue
+            grew = True
+            have.add(name)
+            admitted.append(name)
+            if history & set(needs):
+                history.add(name)
+                history_only.append(name)
+    admitted.sort()
+    history_only.sort()
+
+
 @_once_per_request
 def admitted_capabilities() -> dict:
     """WS-I Part 2 -- the capabilities admitted for capability admission, read per call:
@@ -931,8 +977,9 @@ def admitted_capabilities() -> dict:
 
     A registry row admits its capability only when `rollout_gate.pine_capability_admission`
     says so, the name is one the detector can return (`pine_capabilities.CAPABILITY_IDS`) and
-    `PINE_RUNTIME_CAPABILITY_DENY` does not name it. ⛔ FAIL CLOSED: an unreadable or malformed
-    JSON admits nothing. Never raises."""
+    `PINE_RUNTIME_CAPABILITY_DENY` does not name it; a promoted library version, also when what it is
+    written in is admitted (`_open_libraries`). ⛔ FAIL CLOSED: an unreadable or malformed JSON admits
+    nothing. Never raises."""
     from api.services import pine_capabilities, rollout_gate
     doc = _allowlist_doc()
     registry = doc.get("capabilities") if doc else None
@@ -957,6 +1004,7 @@ def admitted_capabilities() -> dict:
             admitted.append(name)
             if rollout_gate.pine_capability_history_only(name, registry[name]):
                 history_only.append(name)
+    _open_libraries(admitted, withheld, denied, history_only, deny)
     return {"admitted": admitted, "withheld": withheld, "denied": denied, "historyOnly": history_only}
 
 

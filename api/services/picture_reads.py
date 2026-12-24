@@ -44,6 +44,13 @@ BARS_SLACK = 0.25
 RARE = 0.05
 #: a line's value may sit this share from the printed number (another vendor's close, a rounding inside the formula)
 VALUE_TOLERANCE = 0.02
+#: ⭐⭐ (2026-12-22, rig picture-P014: two EMAs 0.3-0.7 off the legend's 347.38 / 347.72, inside 2%: +-6.96) a value the
+#: picture PRINTS as text (the writer marks it ``printed``) may sit only its last digit and this share from the build's
+#: (`value_differs`); one the writer did not mark keeps `VALUE_TOLERANCE` (`DOOR_PICTURE_REPAIR_ALWAYS=off`: always)
+PRINTED_TOLERANCE = 0.001
+#: kill switch for the picture findings' repair whenever it fits the turn, the printed value's tolerance and the reply
+#: naming both figures (`door_picture_facts`): ``DOOR_PICTURE_REPAIR_ALWAYS=off`` is master before them
+ALWAYS_ENV = "DOOR_PICTURE_REPAIR_ALWAYS"
 #: the fewest candles a picture's stretch is compared over, and the most markers counted one by one
 MIN_BARS, MAX_COUNT = 20, 60
 
@@ -76,6 +83,22 @@ FIELD = {
 ASK_NOTE = ("\n\nALSO SAY WHAT THE PICTURE PRINTS, in `picture_reads`: its ticker, its newest close, about how many "
             "candles it shows, how many of each marker you can count, and the number its legend prints for a line. "
             "Only what can be read beyond doubt. UCT runs this build on the member's chart and checks it against them.")
+
+
+def always_on() -> bool:
+    """Is `ALWAYS_ENV` on (on unless off / 0 / false / no)? Never raises (on)."""
+    try:
+        return (os.environ.get(ALWAYS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                              # noqa: BLE001
+        return True
+
+
+#: what the writer says of a value it copied as text (`PRINTED_TOLERANCE`); a value not so marked keeps the wide margin
+PRINTED_NOTE = (" `printed`: true when that number is printed as text on the picture, not judged from the line's "
+                "height.")
+if always_on():           # read ONCE, at import, as every tool schema is (`ALWAYS_ENV=off`: yesterday's bytes)
+    FIELD["properties"]["values"]["items"]["properties"]["printed"] = {"type": "boolean"}
+    FIELD["description"] += PRINTED_NOTE
 
 
 def ask_note(picture: Any) -> str:
@@ -142,6 +165,8 @@ def reads_of(answer: Any, outputs: Sequence[Mapping[str, Any]]) -> Optional[Dict
         for row in raw.get("values") or []:
             key = by_name.get(str(row.get("output") or "").strip().lower()) if isinstance(row, Mapping) else None
             number = printed_number(row.get("value")) if isinstance(row, Mapping) else None
+            if number and row.get("printed") is True:
+                number["printed"] = True       # copied as text: held to its last digit (`value_differs`)
             if key and number:
                 out["values"][key] = number
         return out if out["markers"] or out["values"] else None
@@ -203,10 +228,12 @@ def count_differs(picture: int, fewest: int, most: int) -> Optional[str]:
     return None
 
 
-def value_differs(printed: Mapping[str, float], built: float) -> bool:
-    """Is the build's value further from the printed number than the print can tell: one step of its last digit, and
-    `VALUE_TOLERANCE` of the number."""
-    return abs(built - printed["value"]) > printed["unit"] + VALUE_TOLERANCE * abs(printed["value"])
+def value_differs(printed: Mapping[str, Any], built: float) -> bool:
+    """Is the build's value further from the printed number than the print can tell: one step of its last digit (half a
+    step either way, for its rounding), and `VALUE_TOLERANCE` of the number, or `PRINTED_TOLERANCE` of it when the
+    writer said the number is printed as text (`ALWAYS_ENV` on)."""
+    share = PRINTED_TOLERANCE if printed.get("printed") is True and always_on() else VALUE_TOLERANCE
+    return abs(built - printed["value"]) > printed["unit"] + share * abs(printed["value"])
 
 
 def differences(answer: Any, outputs: Sequence[Mapping[str, Any]], verdict: Any, chart: Any,

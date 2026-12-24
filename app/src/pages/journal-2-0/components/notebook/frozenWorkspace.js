@@ -71,6 +71,8 @@ export function frozenWorkspaceValue({ symbol = null } = {}) {
     floatNewWidget: () => {},
     applyThemeToAllCharts: () => {},
     applyThemeToAllWidgets: () => {},
+    // the main chart's mark and its menu row are the /charts board's (2026-12-22): a note offers neither
+    mainChartKey: null,
     // Chart Settings "Apply to all charts" (11-16) writes the /charts layout; a frozen
     // embed has none, so the door is absent (null ⇒ no control offered).
     countOtherCharts: null,

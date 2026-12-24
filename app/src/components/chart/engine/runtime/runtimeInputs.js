@@ -59,11 +59,11 @@
 //     (`Resolver.requestTargetOf`) reads it exactly as it reads a literal, and the supply applies
 //     its rules unchanged: a timeframe it does not serve is refused with its own sentence;
 //   * at the default nothing is handed, and the run builds the author's program, exactly.
-import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName } from '../ast/pine.js'
+import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, objectEnumValue } from '../ast/pine.js'
 import { KEY_RE } from '../ast/parse.js'
 import { pineColourHex } from '../pinePalette.js'
 import { isSessionString, TIME_INPUT_MAX_ABS_MS } from '../defSchema.js'
-import { instantField } from './clockFns.js'
+import { dateStringMs, instantField, zoneMinutes } from './clockFns.js'
 
 /** The bar series a member may pick for a source input. */
 export const RUNTIME_SOURCES = Object.freeze(new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3',
@@ -256,7 +256,7 @@ const TEXT_KIND_OF_LEGACY_TYPE = Object.freeze({
 
 /** Which TEXT input this call is (`string`, `text_area`, `session`, `timeframe`, `symbol`),
  *  or null. A v4 `input(…)` is text when its `type` says so, or — with no type — when its
- *  default is a quoted string (Pine infers the input's type from `defval`). */
+ *  default is text, quoted or a named constant (Pine infers the input's type from `defval`). */
 export function textInputKindOf(node) {
   if (!node || node.type !== 'call' || typeof node.name !== 'string') return null
   if (Object.prototype.hasOwnProperty.call(TEXT_KIND_OF_CALL, node.name)) return TEXT_KIND_OF_CALL[node.name]
@@ -264,7 +264,8 @@ export function textInputKindOf(node) {
   const legacy = legacyInputType(node)
   if (legacy) return TEXT_KIND_OF_LEGACY_TYPE[legacy] || null
   const d = argOf(node, 'defval', 0)
-  return d && d.type === 'string' ? 'string' : null
+  // ⭐ and a named text constant is one too: `input(size.normal, options = [size.large, size.normal])`
+  return d && (d.type === 'string' || (d.type === 'name' && typeof objectEnumValue(d.name) === 'string')) ? 'string' : null
 }
 
 /** ⛔ WHICH TEXT INPUTS MUST NEVER BE FOLDED BY THE COLUMNAR LANE: the ones a member can SET.
@@ -315,23 +316,6 @@ export function pickOf(node) {
  *  validator, the run and this module answer one question). */
 export { isSessionString }
 
-const MONTHS = Object.freeze(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct',
-  'nov', 'dec'])
-
-/** A zone written after a date: `Z`/`UTC`/`GMT`/`UT`, `±hhmm`, `±hh:mm`, `±h`, optionally
- *  prefixed `GMT`/`UTC` (`GMT+10`, `UTC-5`). Minutes EAST of UTC, or null. */
-function zoneMinutes(z) {
-  if (z === undefined || z === null || z === '') return 0
-  const t = String(z).trim()
-  if (/^(?:Z|UTC|GMT|UT)$/i.test(t)) return 0
-  const m = /^(?:(?:GMT|UTC)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(t)
-  if (!m) return null
-  const h = Number(m[2])
-  const mi = m[3] ? Number(m[3]) : 0
-  if (h > 14 || mi > 59) return null
-  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)
-}
-
 function utcMs(y, mo, d, h, mi, sec, zone) {
   if (zone === null) return null
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59) return null
@@ -341,27 +325,8 @@ function utcMs(y, mo, d, h, mi, sec, zone) {
   return ms - zone * 60000
 }
 
-/** ⭐ `timestamp(dateString)` — UNIX milliseconds, or null for a string this cannot read
- *  EXACTLY. The reference (v6): the string is IETF RFC 2822 or ISO 8601 ("DD MMM YYYY
- *  hh:mm:ss ±hhmm" or "YYYY-MM-DDThh:mm:ss±hh:mm"); no time means 00:00; **no zone means
- *  GMT+0** — unlike every other `timestamp` form, which reads the exchange's zone.
- *  ⚠️ `GMT+10` / `UTC-5` after the date is not RFC 2822 grammar; TradingView compiles it
- *  (the corpus writes it) and it is read here as an offset EAST of UTC — NEEDS CAPTURE. */
-export function timestampOfDateString(str) {
-  if (typeof str !== 'string') return null
-  const s = str.trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(s)
-  if (m) {
-    return utcMs(+m[1], +m[2], +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0, m[6] ? +m[6] : 0, zoneMinutes(m[7]))
-  }
-  m = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(.+))?$/.exec(s)
-  if (m) {
-    const mo = MONTHS.indexOf(m[2].toLowerCase())
-    if (mo < 0) return null
-    return utcMs(+m[3], mo + 1, +m[1], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0, m[6] ? +m[6] : 0, zoneMinutes(m[7]))
-  }
-  return null
-}
+/** ⭐ `timestamp(dateString)` as UNIX milliseconds, or null: the run's own reader (`clockFns.js::dateStringMs`). */
+export const timestampOfDateString = dateStringMs
 
 /** ⭐ A time input's DEFAULT as UNIX milliseconds (`{ ms }`), or `{ skip }` saying why not.
  *  Pine requires a `const int`: a literal, a `timestamp("…")` over a const date string, or a
@@ -400,17 +365,27 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
  *  ⛔ An ISO `Z` suffix is a TradingView COMPILE ERROR and refuses with that witness (`TIME_ISO_Z_SKIP`); every
  *  other spelling (a named zone, a weekday, a space-separated ISO time with an offset) refuses by name. */
 const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
+const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
+  // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
+  // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
+  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0
+  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{2}:\\d{2}(?::\\d{2})?)?$`),
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
   // ISO `T` with a `±hh:mm` offset, with or without seconds (the spellings capture); ⛔ never `Z` (a compile error)
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?[+-]\d{2}:\d{2}$/,
+  // ⭐⭐ ENGINE 141 (`hist-check-64`): ISO with `+0000`, or with a space and a `GMT` / `UTC` offset
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})? ?\+0000$/,
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? (?:GMT|UTC)[+-]\d{1,2}$/,
+  // … and a month in full, in capitals or first, an hour of one digit, `UTC` alone or with an offset
+  new RegExp(`^(?:\\d{1,2} ${MONTH_WORD}|${MONTH_WORD} \\d{1,2}) \\d{4} \\d{1,2}:\\d{2}(?::\\d{2})? (?:[+-]\\d{3,4}|(?:GMT|UTC)[+-]\\d{1,2}|UTC)$`),
 ])
 /** Is `text` a date-string default written in a witnessed form? */
 export const witnessedTimeDefault = (text) => typeof text === 'string' && WITNESSED_TIME_DEFAULTS.some((re) => re.test(text))
@@ -420,7 +395,7 @@ const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1,
   + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`, and by the spellings capture: '
   + '`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`); the captured forms are '
   + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"D MMM YYYY hh:mm[:ss] ±hhmm"`, `"D MMM YYYY hh:mm[:ss] GMT±h"`, '
-  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"` and `"YYYY-MM-DDThh:mm[:ss]±hh:mm"`'
+  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"`, `"YYYY-MM-DDThh:mm[:ss]±hh:mm"`, `"MMM D YYYY[ hh:mm[:ss]]"` and those of `hist-check-64`'
 /** Why an ISO default with a `Z` suffix is refused: TradingView does not compile it. */
 export const TIME_ISO_Z_SKIP = 'its default ends in `Z`, which TradingView does not compile ("timestamp(s): unrecognized '
   + 'datetime format"; RULING-0927 r3 follow-up, the spellings capture: `docs/pine/evidence/2026-12-10-ruling-0927-spellings/batch-results/'
@@ -685,6 +660,19 @@ export function foldConstantVarsIntoInputs(node, consts) {
   return node
 }
 
+/** ⭐⭐ (engine 147) A SOURCE SETTING, in each of Pine's spellings: `input.source(…)`, v4's `input(…, type = input.source)`, and
+ *  the plain `input(close)`, whose type Pine takes from its default (User Manual, Inputs: a built-in series such as `close`
+ *  makes it a source). The one answer the settings, the member's choice and a request's value all read. */
+export function isSourceInputCall(node) {
+  if (!node || node.type !== 'call') return false
+  if (node.name === 'input.source') return true
+  if (node.name !== 'input') return false
+  const type = argOf(node, 'type', 2)
+  if (type && type.type === 'name') return type.name === 'input.source' || type.name === 'source'   // (v2, v3 write `source`)
+  const def = argOf(node, 'defval', 0)
+  return !!def && def.type === 'name' && RUNTIME_SOURCES.has(def.name)
+}
+
 function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   const call = node.name
   const legacyType = call === 'input' ? argOf(node, 'type', 2) : undefined
@@ -738,7 +726,7 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
     }
     return { spec: { key: name, type: 'session', default: def.value, label: titleOf() } }
   }
-  if (call === 'input.color' || legacy === 'input.color' || call === 'input.source' || legacy === 'input.source') {
+  if (call === 'input.color' || legacy === 'input.color' || isSourceInputCall(node)) {
     const titleArg = argOf(node, 'title', 1)
     const label = titleArg && titleArg.type === 'string' && titleArg.value ? titleArg.value : name
     if (call === 'input.color' || legacy === 'input.color') {

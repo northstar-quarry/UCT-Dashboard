@@ -1,0 +1,113 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "PN1",
+   "mutant": "the order is the order the notes were saved in",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": ".sort((a, b) => a.g.tier - b.g.tier || a.i - b.i)",
+   "to": ".sort((a, b) => a.i - b.i)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "missing first"
+  },
+  {
+   "id": "PN2",
+   "mutant": "information is said before what is missing",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "a.g.tier - b.g.tier ||",
+   "to": "b.g.tier - a.g.tier ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "missing first"
+  },
+  {
+   "id": "PN3",
+   "mutant": "a note with no entry is dropped",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "    const plain = plainNoteOf({ name: row.name, code: row.code || null, text: raw })",
+   "to": "    const plain = plainNoteOf({ name: row.name, code: row.code || null, text: raw }); if (!plain) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "a note with no entry"
+  },
+  {
+   "id": "PN4",
+   "mutant": "a note with no entry sorts as information",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "plain ? plain.tier : TIER.MISSING",
+   "to": "plain ? plain.tier : TIER.INFO",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "a note with no entry"
+  },
+  {
+   "id": "PN5",
+   "mutant": "two notes with different full texts are merged when their plain lines read alike",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "\\u0000${text}`\n    const had",
+   "to": "\\u0000${(plainNoteOf({ name: row.name, code: row.code || null, text }) || {}).short || text}`\n    const had",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "naming them"
+  },
+  {
+   "id": "PN6",
+   "mutant": "a merged note keeps only the first full sentence",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "      if (!had.fulls.includes(row.full)) had.fulls.push(row.full)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "both full sentences"
+  },
+  {
+   "id": "PN7",
+   "mutant": "a loss filed as about loses its line",
+   "file": "app/src/components/chart/pane/chartNoteList.js",
+   "from": "if (tier === TIER.ABOUT && SAYS_LOSS.test(text)) tier = TIER.INFO",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "says a loss gets its own line"
+  },
+  {
+   "id": "PN8",
+   "mutant": "the full list hides what is past the third line",
+   "file": "app/src/components/chart/pane/ChartNoteStrip.jsx",
+   "from": "hidden={!all && !isOpen && (about || i >= shown)}",
+   "to": "hidden={!isOpen && (about || i >= shown)}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "NEVER DROPPED"
+  },
+  {
+   "id": "PN9",
+   "mutant": "the space follows the notes of the moment",
+   "file": "app/src/components/chart/pane/ChartNoteStrip.jsx",
+   "from": "Math.max(1, lines)",
+   "to": "Math.max(1, lines, notes.length)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "never changes the space"
+  },
+  {
+   "id": "PN10",
+   "mutant": "the strip draws again on every render of the pane",
+   "file": "app/src/components/chart/pane/ChartNoteStrip.jsx",
+   "from": "a.onRetry === b.onRetry && sameNotes(a.notes, b.notes)",
+   "to": "a.onRetry === b.onRetry && false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/chartNoteStrip.test.jsx",
+   "expectRed": "not on a tick"
+  },
+  {
+   "id": "PN11",
+   "mutant": "a drawing note made of two losses says one",
+   "file": "app/src/components/chart/pane/plainChartNotes.js",
+   "from": ": `${said}${MORE_LEFT_OUT}`",
+   "to": ": said",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/plainChartNotes.test.js",
+   "expectRed": "says there is more"
+  },
+  {
+   "id": "PN12",
+   "mutant": "a stop with an unlisted guard has no line",
+   "file": "app/src/components/chart/pane/plainChartNotes.js",
+   "from": "has: ['not drawn on this chart'], guarded: true",
+   "to": "has: ['not drawn on this chart'], code: 'x:y', guarded: true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/plainChartNotes.test.js",
+   "expectRed": "stop:other"
+  }
+ ]
+}

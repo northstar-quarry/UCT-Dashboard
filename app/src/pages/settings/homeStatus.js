@@ -5,7 +5,7 @@ import { APP_THEMES, isUctTheme, uctThemeId } from '../../styles/appThemes'
 import { ALERT_SOUNDS } from '../../utils/alertSound'
 import { planAccessState } from './PlanAccess'
 
-const BASE_THEME = { oled: 'OLED Black', dark: 'Classic Dark', light: 'Light' }
+const BASE_THEME = { oled: 'OLED Black', dark: 'Classic Dark', light: 'Light', auto: 'System' }
 const TF = { 5: '5 min', 30: '30 min', 60: '1 hr', D: 'Daily', W: 'Weekly' }
 const DIGEST = { off: 'Digest off', daily: 'Digest daily, 5 PM ET', weekly: 'Digest Fridays' }
 
@@ -45,7 +45,7 @@ function renewLine(sub) {
 }
 
 /** { [sectionId]: string[] } — two short lines per tile. */
-export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFactor, push }) {
+export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFactor, push, sells = true }) {
   const sound = prefs.alert_sound === 'off'
     ? 'Sound off'
     : `Sound: ${ALERT_SOUNDS.find((s) => s.key === prefs.alert_sound_type)?.label || 'Chime'}`
@@ -56,10 +56,11 @@ export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFac
       twoFactor === true ? 'Two-factor on' : twoFactor === false ? 'Two-factor off' : 'Profile, password, sign-in',
       user?.email_verified === false ? 'Email not verified' : 'Signed-in devices',
     ],
-    billing: [planLine({ user, plan, trial }), renewLine(subscription) || 'Invoices and referrals'],
+    // inside the phone apps there are no invoices or referral rewards to point at (lib/billingMode.js)
+    billing: [planLine({ user, plan, trial }), renewLine(subscription) || (sells ? 'Invoices and referrals' : 'AI allowance')],
     notifications: [sound, pushLine],
     privacy: ['Download your data', 'Backup and restore'],
-    appearance: [themeName(prefs.theme || 'oled'), `${APP_THEMES.length + 3} themes`],
+    appearance: [themeName(prefs.theme_choice || prefs.theme || 'oled'), `${APP_THEMES.length + 3} themes`],
     charts: [`Opens on ${TF[prefs.default_chart_tf] || 'Daily'}`, 'Colours, volume, speed'],
     alerts: ['Indicator alerts, filing watches', DIGEST[digestFrequency(prefs.watchlist_digest)] || 'Watchlist digest'],
     compass: ['Voice and speed', 'What it remembers'],

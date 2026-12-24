@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, rig run FV2: N288, N041, X015, X051) four false self-check findings that undid a right first build: rows dated before the run, a scaled setting, Pine wording to the JavaScript writer, a table's column looked for as a word.",
+ "mutants": [
+  {
+   "id": "FF-1",
+   "mutant": "a row dated before the run's first bar is counted as a blank again",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                        unseen += 1 if old else 0",
+   "to": "                        unseen += 0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "THE_CASE_rows_dated_before"
+  },
+  {
+   "id": "FF-2",
+   "mutant": "every dated row is set aside, inside the run or not",
+   "file": "api/services/door_false_findings.py",
+   "from": "                if (f\"{y}-{m}-{d}\" < first) if d else (f\"{y}-{m}\" < first[:7]):",
+   "to": "                if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "CONTROL_rows_dated_inside"
+  },
+  {
+   "id": "FF-3",
+   "mutant": "the scale of a setting is not applied to its default",
+   "file": "api/services/door_self_verify.py",
+   "from": "            level = level * scale",
+   "to": "            level = level * 1.0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "THE_CASE_a_setting_in_millions"
+  },
+  {
+   "id": "FF-4",
+   "mutant": "a comparison that goes on past the scale is read as scaled",
+   "file": "api/services/door_false_findings.py",
+   "from": "            if _joined(source[:m.start()][::-1]) or _joined(source[m.end():], (\"(\", \"[\")):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "which_comparisons_are_read_as_scaled"
+  },
+  {
+   "id": "FF-5",
+   "mutant": "the JavaScript writer is sent the Pine calls again",
+   "file": "api/services/door_false_findings.py",
+   "from": "    return JS_DRAWINGS_REPAIR_HINT if lane == \"js\" and on() else pine",
+   "to": "    return pine",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "THE_CASE_a_javascript_writer"
+  },
+  {
+   "id": "FF-6",
+   "mutant": "every lane is sent the JavaScript wording",
+   "file": "api/services/door_false_findings.py",
+   "from": "if lane == \"js\" and on() else pine",
+   "to": "if on() else pine",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "CONTROL_the_pine_writer"
+  },
+  {
+   "id": "FF-7",
+   "mutant": "a table's layout words are looked for in the program again",
+   "file": "api/services/door_false_findings.py",
+   "from": "        return kept or (None if own else [])",
+   "to": "        return list(own)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "THE_CASE_a_tables_columns"
+  },
+  {
+   "id": "FF-8",
+   "mutant": "a layout word is dropped with no table drawn",
+   "file": "api/services/door_false_findings.py",
+   "from": "        if (not on() or not isinstance(code, str) or not _DRAWS_TABLE.search(code)\n",
+   "to": "        if (not on() or not isinstance(code, str)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "CONTROL_with_no_table_drawn"
+  },
+  {
+   "id": "FF-9",
+   "mutant": "the kill switch no longer restores the old behaviour",
+   "file": "api/services/door_false_findings.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "kill_switch"
+  },
+  {
+   "id": "FF-10",
+   "mutant": "a layout word is dropped though no table was asked for",
+   "file": "api/services/door_false_findings.py",
+   "from": "                or not _ASKS_TABLE.search(message if isinstance(message, str) else \"\")):",
+   "to": "                or False):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_false_findings.py",
+   "expectRed": "CONTROL_columns_that_are_not_a_tables"
+  }
+ ]
+}

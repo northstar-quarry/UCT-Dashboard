@@ -29,10 +29,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-VERSION = "2026-12-21.2"
+VERSION = "2026-12-23.1"
 KEY_ENV = "SOCIALDATA_API_KEY"
 OFF_ENV = "SOCIALDATA_OFF"                    # "1" switches this service's tweets off without a deploy
 BASE_ENV = "SOCIALDATA_BASE_URL"
@@ -42,7 +42,10 @@ USD_PER_ITEM = 0.0002
 FREE_EMPTY_PER_MIN = 3
 BACKGROUND_SHARE = 0.7
 IDS_PER_CALL = 100
-_ET = ZoneInfo("America/New_York")
+try:
+    _ET = ZoneInfo("America/New_York")
+except Exception:                      # Windows Python without tzdata: the spend day may turn over an hour off
+    _ET = timezone(timedelta(hours=-5))
 
 
 def key() -> str:
@@ -275,6 +278,20 @@ def get(path: str, params: dict | None = None, *, timeout: float | None = None, 
         return _search(query + (f" since_id:{since}" if since else ""), "Latest", params.get("cursor"), timeout)
     if path == "/twitter/tweets":
         return _by_ids([i.strip() for i in str(params.get("tweet_ids") or "").split(",") if i.strip()], timeout)
+    if path == "/twitter/user/timeline":                   # ours, not TwitterAPI.io's: the account's own page, by user id
+        uid = str(params.get("userId") or "")
+        if not uid.isdigit():
+            return Response(422, None, "a numeric userId")
+        r = _call("GET", f"/twitter/user/{uid}/tweets", None, None, timeout)
+        if r.status_code != 200:
+            return r
+        body = r.json()
+        raw = body.get("tweets") if isinstance(body, dict) else None
+        if not isinstance(raw, list):
+            return Response(502, None, "socialdata timeline answered without a tweets list")
+        raw = [t for t in raw if isinstance(t, dict) and tweet_id(t)]
+        BUDGET.note(len(raw))
+        return Response(200, {"tweets": [tweet(t) for t in raw], "status": "success"})
     if path == "/twitter/user/info":
         r = _call("GET", "/twitter/user/" + urllib.parse.quote(_name(params), safe=""), None, None, timeout)
         if r.status_code != 200:

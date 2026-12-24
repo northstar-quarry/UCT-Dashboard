@@ -80,7 +80,9 @@ function AgentSays({ children, testId, at, cont, wide }) {
 
 function Welcome({ host, quiet, empty, onPick, full, animate, firstName, onShown, onTyping, surface = 'charts' }) {
   const [at] = useState(() => new Date())
-  const [replies, setReplies] = useState(() => quickReplies(readCharts(host), surface))
+  const [chartReplies, setReplies] = useState(() => quickReplies(readCharts(host), surface))
+  // (the Screener hands its boards in a moment after the panel opens: read again as the greeting ends)
+  const replies = host?.screenerBoard ? quickReplies([], surface, { boards: true }) : chartReplies
   // Charts register a moment after the panel mounts: re-read until the board has one (≤ 5 s).
   useEffect(() => {
     if (surface !== 'charts' || readCharts(host).length) { setReplies(quickReplies(readCharts(host), surface)); return undefined }

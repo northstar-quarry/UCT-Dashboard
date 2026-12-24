@@ -15,7 +15,7 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from api.services import door_speed
+from api.services import door_cache, door_speed
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,10 @@ def timed(call: Callable[..., Any]) -> Callable[..., Any]:
                                  "end": _why(failed) if failed is not None else str(getattr(msg, "stop_reason", None) or "?")[:24],
                                  # (2026-12-12) the speed the API reports it ran at (`usage.speed`), None when it says none
                                  "speed": door_speed.used(msg)})
+                    # (2026-12-22) the tokens written for the 1-hour lifetime, on a row only when there were some
+                    hour = door_cache.written_1h(usage)
+                    if hour:
+                        rows[-1]["cache_1h"] = hour
             except Exception:                          # noqa: BLE001 -- a measurement never breaks a turn
                 logger.debug("[door-call-times] failed", exc_info=True)
     return send

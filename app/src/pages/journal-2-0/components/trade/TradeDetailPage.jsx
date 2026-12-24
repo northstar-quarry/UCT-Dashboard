@@ -29,12 +29,14 @@ import { filtersFromSearchParams } from '../../hooks/useJ2Filters'
 import { money, moneySigned, percent, dateShort, withResearchReturnParam } from '../../../../lib/journal-2-0'
 import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderTradeCardPng } from '../../lib/tradeCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
-import TradeReplay from './TradeReplay'
 import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
@@ -78,6 +80,8 @@ const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/Char
 // Wave 13 lane 13A: the plan-grade card is loaded only while its gate is latched on, so the
 // trade page's own graph is unchanged with the feature dark.
 const PlanGradeCard = lazyChunk(() => import('./PlanGradeCard'))
+// Loaded when Replay is pressed: it carries the main chart's settings reader.
+const TradeReplay = lazyChunk(() => import('./TradeReplay'))
 // Wave 13 lane 13I-2: before and after (dark behind notebook_visual_playbook_enabled).
 const TradeBeforeAfter = lazyChunk(() => import('./TradeBeforeAfter'))
 
@@ -152,12 +156,11 @@ function ReplayButton({ trade }) {
     <>
       <button
         type="button"
-        className={styles.replayBtn}
         onClick={() => setOpen(true)}
       >
-        ▶ Replay
+        <UIcon name="play" size={12} gold={false} style={{ marginRight: 6 }} />Replay
       </button>
-      {open && <TradeReplay trade={trade} onClose={() => setOpen(false)} />}
+      {open && <Suspense fallback={null}><TradeReplay trade={trade} onClose={() => setOpen(false)} /></Suspense>}
     </>
   )
 }
@@ -212,20 +215,20 @@ function TradeResearchMenu({ symbol, tradeId }) {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <UIcon name="book" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="book" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
         Research
       </button>
       {open && (
         <div className={styles.researchMenu} role="menu">
           <button type="button" className={styles.researchMenuItem} onClick={goToResearch}>
-            <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
+            <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
           </button>
           <button type="button" className={styles.researchMenuItem} onClick={goToAskAi}>
-            <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
+            <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
           </button>
           {!showCompare ? (
             <button type="button" className={styles.researchMenuItem} onClick={() => setShowCompare(true)}>
-              <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {symbol} with...
+              <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {symbol} with...
             </button>
           ) : (
             <div className={styles.researchMenuCompare}>
@@ -255,7 +258,7 @@ function SaveToNotebookButton({ trade, tf }) {
           capture: { symbol: trade.symbol, tf: tf || 'D', ...tradeChartWindow(trade) },
         })}
       >
-        <UIcon name="journal" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="journal" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
         Save to Notebook
       </button>
       <JournalToast msg={journalMsg} />
@@ -283,10 +286,12 @@ function SaveToNotebookButton({ trade, tf }) {
 
 function TradeCardActions({ trade }) {
   const flagOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   if (!flagOn) return null
+  if (privacy) return <PrivacyShareNote />
 
   const onSave = async () => {
     setError(null)
@@ -324,7 +329,7 @@ function TradeCardActions({ trade }) {
           onClick={onSave}
           disabled={busy}
         >
-          <UIcon name="download" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          <UIcon name="download" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
           Save image
         </button>
         <button
@@ -333,7 +338,7 @@ function TradeCardActions({ trade }) {
           onClick={onCopy}
           disabled={busy}
         >
-          <UIcon name="copy" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          <UIcon name="copy" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
           Copy image
         </button>
       </div>
@@ -343,6 +348,7 @@ function TradeCardActions({ trade }) {
 }
 
 export default function TradeDetailPage() {
+  const onPhone = useIsPhone()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -553,7 +559,6 @@ export default function TradeDetailPage() {
   // null when the nightly job hasn't computed it yet.
   const excursion = data?.excursion || null
   const out = outcomeModel(trade, excursion)
-  const isLong = trade.side === 'Long'
   const isDateOnly = !String(trade.entryDate || '').includes('T')
   const chart = buildTradeMarkers(trade, tf, excursion)
   const isBroker = trade.source === 'broker'
@@ -642,7 +647,7 @@ export default function TradeDetailPage() {
       <div className={styles.outcomeGrid} data-testid="trade-outcome-grid">
         <div className={styles.outcomeCell}>
           <div className={styles.outcomeLabel}>Net P&amp;L</div>
-          <div className={`${styles.outcomeValueBig} ${signClass(out.netPnl)}`}>
+          <div data-private className={`${styles.outcomeValueBig} ${signClass(out.netPnl)}`}>
             {moneySigned(out.netPnl)}
           </div>
         </div>
@@ -684,7 +689,7 @@ export default function TradeDetailPage() {
               )}
             </div>
           ) : (
-            <div className={`${styles.outcomeValue} ${signClass(out.r)}`}>{out.rLabel}</div>
+            <div className={`${styles.outcomeValue} ${signClass(out.r)}`}>{out.rLabel.replace(/^R: /, '')}</div>
           )}
         </div>
         <div className={styles.outcomeCell}>
@@ -773,6 +778,8 @@ export default function TradeDetailPage() {
                 liveUpdates: false,
                 showDrawingTools: false,
                 hideJournalOverlay: true,
+                // The page names the symbol just above; on a phone the big faded name covered the candles.
+                hideWatermark: onPhone,
               }}
             />
           </Suspense>
@@ -912,7 +919,7 @@ export default function TradeDetailPage() {
                   <tr key={a.id}>
                     <td>{a.activityType || '—'}</td>
                     <td>{a.units != null ? a.units : '—'}</td>
-                    <td>{a.price != null ? money(a.price) : '—'}</td>
+                    <td>{a.price != null ? /* privacy: price */ money(a.price) : '—'}</td>
                     <td>{dateShort(a.occurredAt)}</td>
                   </tr>
                 ))}
@@ -931,13 +938,13 @@ export default function TradeDetailPage() {
               <tr>
                 <td>Entry</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
-                <td>{money(trade.entryPrice)}</td>
+                <td>{/* privacy: price */ money(trade.entryPrice)}</td>
                 <td>{dateShort(trade.entryDate)}</td>
               </tr>
               <tr>
                 <td>Exit</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
-                <td>{money(trade.exitPrice)}</td>
+                <td>{/* privacy: price */ money(trade.exitPrice)}</td>
                 <td>{dateShort(trade.exitDate)}</td>
               </tr>
             </tbody>
@@ -965,7 +972,7 @@ export default function TradeDetailPage() {
             onClick={() => trade.id && generateReview(trade.id)}
             disabled={!trade.id}
           >
-            <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+            <UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
             Tell me about this trade
           </button>
         )}
@@ -981,7 +988,7 @@ export default function TradeDetailPage() {
         <div className={styles.navBtns}>
           {pageLayoutsEnabled() && (
             <button type="button" ref={customizeRef} className={styles.customizeBtn} onClick={() => setCustomizing(true)}>
-              <UIcon name="gear" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+              <UIcon name="gear" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />
               Customize
             </button>
           )}
@@ -1008,8 +1015,8 @@ export default function TradeDetailPage() {
             (lib/routeFocus.jsx). The page's actions are the next stops; the back link and
             Previous / Next are behind it. Focusable by script only. */}
         <h1 className={styles.sym} tabIndex={-1} data-route-landing="">{trade.symbol}</h1>
-        <span className={`${styles.sideBadge} ${isLong ? styles.long : styles.short}`}>
-          {(trade.side || '').toUpperCase()}
+        <span className={styles.sideBadge}>
+          {trade.side || ''}
         </span>
         {trade.result && (
           <span className={`${styles.resultBadge} ${
@@ -1024,7 +1031,7 @@ export default function TradeDetailPage() {
           <ReplayButton trade={trade} />
           <SaveToNotebookButton trade={trade} tf={tf} />
           <TradeCardActions trade={trade} />
-          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" />
+          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" quiet />
           <TradeResearchMenu symbol={trade.symbol} tradeId={trade.id} />
         </span>
       </header>

@@ -65,6 +65,18 @@
       "files": []
     },
     {
+      "key": "app_onboarding",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished or skipped",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
+      ]
+    },
+    {
       "key": "breadth_charts_state",
       "store": "server-preference",
       "scope": "cross-device",
@@ -231,6 +243,18 @@
       "surface": "Charts",
       "kind": "setting",
       "label": "Active workspace template",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
+      "key": "charts_default_chart_widget",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Main chart",
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/charts/ChartsWorkspace.jsx"
@@ -421,6 +445,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
+      "key": "journal_chart_widgets",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Charts on Journal boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/JournalChart.jsx"
       ]
     },
     {
@@ -636,6 +672,19 @@
       "files": []
     },
     {
+      "key": "privacy_mode",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Privacy mode (hide my amounts)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/a11y/PrivacyToggle.jsx",
+        "app/src/pages/settings/DisplayCard.jsx"
+      ]
+    },
+    {
       "key": "profile_widget_settings",
       "store": "server-preference",
       "scope": "cross-device",
@@ -739,6 +788,54 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/screener/focus/board/useScanBoard.js"
+      ]
+    },
+    {
+      "key": "screener_workspace",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "screener_workspace_phone",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a phone",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "screener_workspace_tablet",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a tablet",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "search_recents",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Search",
+      "kind": "state",
+      "label": "Recent searches (follow your account)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -882,6 +979,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/components/chart/useTracingsSync.js"
+      ]
+    },
+    {
+      "key": "updown_colors",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Up and down colours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/settings/DisplayCard.jsx"
       ]
     },
     {
@@ -1100,6 +1209,7 @@
       "label": "Which scan-deck names you have already reviewed",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/drill/scan/scanDeckModel.js"
       ]
     },
@@ -1168,6 +1278,7 @@
       "files": [
         "app/src/components/mobile/TickerHubSheet.jsx",
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/AiSearchPage.jsx"
       ]
     },
@@ -1271,6 +1382,7 @@
       "label": "Where you left off in each video",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/desk/videoProgress.js"
       ]
     },
@@ -1394,7 +1506,8 @@
       "pattern": true,
       "files": [
         "app/src/components/voice/AudioPlayerBar.jsx",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1417,7 +1530,8 @@
       "label": "Study progress on this device (kept with the account it belongs to)",
       "pattern": true,
       "files": [
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1643,7 +1757,8 @@
       "label": "IPO dates",
       "pattern": true,
       "files": [
-        "app/src/hooks/useTickerIpo.js"
+        "app/src/hooks/useTickerIpo.js",
+        "app/src/lib/persistence/tickerCaches.js"
       ]
     },
     {
@@ -1655,7 +1770,8 @@
       "label": "Company names and sectors",
       "pattern": true,
       "files": [
-        "app/src/hooks/useTickerMeta.js"
+        "app/src/hooks/useTickerMeta.js",
+        "app/src/lib/persistence/tickerCaches.js"
       ]
     },
     {
@@ -1667,7 +1783,8 @@
       "label": "Local copy of your flagged list (the list is saved to your account)",
       "files": [
         "app/src/hooks/flaggedStore.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1679,7 +1796,8 @@
       "label": "Which account the local flagged copy belongs to",
       "files": [
         "app/src/hooks/flaggedStore.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1691,7 +1809,8 @@
       "label": "Flag changes made on this device that have not reached your account yet",
       "files": [
         "app/src/hooks/flaggedStore.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1736,6 +1855,7 @@
       "label": "Leaders list",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/OptionsFlow.jsx",
         "app/src/pages/OptionsFlow_admin.jsx"
       ]
@@ -1770,6 +1890,7 @@
       "kind": "setting",
       "label": "Column sort",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1781,6 +1902,7 @@
       "kind": "setting",
       "label": "Curated view",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1803,6 +1925,7 @@
       "kind": "setting",
       "label": "Hide algorithmic prints",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1814,6 +1937,7 @@
       "kind": "setting",
       "label": "Hide prints with no side",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1825,6 +1949,7 @@
       "kind": "setting",
       "label": "Minimum grade",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1836,6 +1961,7 @@
       "kind": "setting",
       "label": "Row limit",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1847,6 +1973,7 @@
       "kind": "setting",
       "label": "Sort order",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1858,6 +1985,7 @@
       "kind": "setting",
       "label": "Stocks or ETFs",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1869,6 +1997,7 @@
       "kind": "setting",
       "label": "View mode",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/LiveFlowMassive.jsx"
       ]
     },
@@ -1938,7 +2067,8 @@
       "files": [
         "app/src/components/chart/drawingsPeek.js",
         "app/src/components/chart/drawingsStore.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1951,7 +2081,8 @@
       "files": [
         "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
         "app/src/components/chart/drawingsStore.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1986,7 +2117,8 @@
       "label": "Tracing sync bookkeeping",
       "files": [
         "app/src/components/chart/useTracingsSync.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -1998,7 +2130,8 @@
       "label": "Tracing sync bookkeeping",
       "files": [
         "app/src/components/chart/useTracingsSync.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -2010,6 +2143,7 @@
       "label": "Last symbol in the Discord activity",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/DiscordActivity.jsx"
       ]
     },
@@ -2022,7 +2156,8 @@
       "label": "Which UCT Agent chat is open in this browser (the chats themselves follow your account)",
       "files": [
         "app/src/agent/agentFlag.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -2114,7 +2249,8 @@
       "label": "Layouts the UCT Agent may not change",
       "files": [
         "app/src/agent/protectedLayouts.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -2217,6 +2353,7 @@
       "label": "Question carried over into AI Search",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/AiSearchPage.jsx",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
@@ -2241,7 +2378,20 @@
       "label": "Saved searches (this device's copy; the list follows your account)",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
+      ]
+    },
+    {
+      "key": "uct.appOnboarding.done.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished on this device",
+      "pattern": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
       ]
     },
     {
@@ -2296,7 +2446,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/utils/barsHistorySplit.js"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -2307,6 +2457,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
+        "app/src/lib/persistence/rolloutBucket.js",
         "app/src/utils/barsHistorySplit.js"
       ]
     },
@@ -2384,7 +2535,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -2395,7 +2546,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -2484,6 +2636,7 @@
       "kind": "cache",
       "label": "Monitor timeline index",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2495,6 +2648,7 @@
       "kind": "cache",
       "label": "Breadth monitor date index (Nasdaq)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2506,6 +2660,7 @@
       "kind": "cache",
       "label": "Breadth monitor date index (NYSE)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2517,6 +2672,7 @@
       "kind": "cache",
       "label": "Breadth monitor date index (US)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2528,6 +2684,7 @@
       "kind": "cache",
       "label": "Most recent monitor rows",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2539,6 +2696,7 @@
       "kind": "cache",
       "label": "Recent breadth monitor rows (Nasdaq)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2550,6 +2708,7 @@
       "kind": "cache",
       "label": "Recent breadth monitor rows (NYSE)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2561,6 +2720,7 @@
       "kind": "cache",
       "label": "Recent breadth monitor rows (US)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
@@ -2584,6 +2744,7 @@
       "label": "Today: saved chart layouts",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/breadth/today/todayLayouts.js"
       ]
     },
@@ -2783,7 +2944,8 @@
       "label": "Chart IQ plan: risk percent",
       "files": [
         "app/src/components/chart/chartIq/chartIqPlan.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -2828,7 +2990,22 @@
       "label": "Recent symbols on the phone chart",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js",
         "app/src/pages/charts/mobile/mobileRecents.js"
+      ]
+    },
+    {
+      "key": "uct.charts.mobileRecents.base",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Search",
+      "kind": "internal",
+      "label": "Recent searches last synced with your account",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -2898,6 +3075,7 @@
       "label": "Last list opened in the chart watchlist widget",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/watchlistLibrary.js"
       ]
     },
@@ -3023,6 +3201,7 @@
       "kind": "cache",
       "label": "Chart header: the day change's remembered width (no layout jump when a quote lands)",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/fixedFiguresShape.js"
       ]
     },
@@ -3034,7 +3213,8 @@
       "kind": "internal",
       "label": "Debug only: log layout shifts to the console (off unless set by hand)",
       "files": [
-        "app/src/lib/clsDebug.js"
+        "app/src/lib/clsDebug.js",
+        "app/src/main.jsx"
       ]
     },
     {
@@ -3079,6 +3259,7 @@
       "label": "Article reading progress",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/desk/articleProgress.js"
       ]
     },
@@ -3417,7 +3598,8 @@
       "kind": "cache",
       "label": "Chart header: the ETF list remembered (the symbol menu knows a fund at first render)",
       "files": [
-        "app/src/hooks/useEtfSymbols.js"
+        "app/src/hooks/useEtfSymbols.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -3484,6 +3666,7 @@
       "kind": "state",
       "label": "Last channel",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/community/CommunityPage.jsx"
       ]
     },
@@ -3518,6 +3701,7 @@
       "label": "Recent symbol groups",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/grid/groupRecents.js"
       ]
     },
@@ -3574,7 +3758,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/utils/marketSession.js"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3585,6 +3769,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
+        "app/src/lib/persistence/rolloutBucket.js",
         "app/src/utils/marketSession.js"
       ]
     },
@@ -3608,7 +3793,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3619,7 +3804,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3630,7 +3816,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3641,7 +3827,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3652,7 +3839,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3663,7 +3850,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3710,6 +3898,7 @@
       "label": "First report seen",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/journal-2-0/hooks/useFirstReport.js"
       ]
     },
@@ -3767,6 +3956,7 @@
       "pattern": true,
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/lib/serverDrafts.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx"
       ]
@@ -3838,6 +4028,7 @@
       "label": "Dismissed revenge-trading warning",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/journal-2-0/components/insights/PsychologySection.jsx"
       ]
     },
@@ -3849,8 +4040,8 @@
       "kind": "setting",
       "label": "Selected account",
       "files": [
-        "app/src/hooks/useRealtimeSession.js",
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/journal-2-0/hooks/useJ2SelectedAccount.js",
         "app/src/pages/terminal/panels/MyHistoryPanel.jsx",
         "app/src/pages/terminal/panels/PerformancePanel.jsx"
@@ -3864,6 +4055,7 @@
       "kind": "internal",
       "label": "Journal layout switch",
       "files": [
+        "app/src/lib/persistence/rolloutBucket.js",
         "app/src/pages/journal-2-0/shellFlag.js"
       ]
     },
@@ -3875,7 +4067,7 @@
       "kind": "internal",
       "label": "Journal layout rollout bucket",
       "files": [
-        "app/src/pages/journal-2-0/shellFlag.js"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -3898,6 +4090,7 @@
       "label": "Last note used for quick capture",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx",
         "app/src/pages/journal-2-0/lib/captureFinancialFact.js",
         "app/src/pages/journal-2-0/lib/captureTargets.js"
@@ -4025,6 +4218,7 @@
         "app/src/components/chart/useTracingsSync.js",
         "app/src/lib/persistence/memberOwner.js",
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
     },
@@ -4037,7 +4231,8 @@
       "label": "A signed-out account's data on this device, kept for it and shown to no other account",
       "pattern": true,
       "files": [
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -4118,6 +4313,7 @@
       "pattern": true,
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/journal-2-0/components/notebook/TickerSuggestion.jsx"
       ]
     },
@@ -4275,6 +4471,17 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/engine/plotWindow.js"
+      ]
+    },
+    {
+      "key": "uct.privacyMode.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Preferences",
+      "kind": "cache",
+      "label": "Privacy mode, for hiding amounts before your account loads",
+      "files": [
+        "app/src/lib/privacyMode.js"
       ]
     },
     {
@@ -4500,6 +4707,7 @@
       "label": "Pinned screens",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
       ]
     },
@@ -4535,6 +4743,7 @@
       "label": "Watchlist the Watch button adds to",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/screener/focus/useWatchlistTarget.js"
       ]
     },
@@ -4557,7 +4766,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4568,7 +4777,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4649,7 +4859,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4660,7 +4870,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4671,7 +4882,7 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4682,7 +4893,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/lib/persistence/rolloutBucket.js"
       ]
     },
     {
@@ -4716,6 +4928,7 @@
       "label": "Terminal command history",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/terminal/commandHistory.js"
       ]
     },
@@ -4728,6 +4941,7 @@
       "label": "Terminal functions you used recently",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/terminal/recents.js"
       ]
     },
@@ -4740,6 +4954,7 @@
       "label": "Terminal sizing: account size and risk %",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/terminal/panels/SizePanel.jsx"
       ]
     },
@@ -4752,7 +4967,8 @@
       "label": "Timeframes you use most",
       "files": [
         "app/src/components/chart/tfHabit.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js"
       ]
     },
     {
@@ -4763,6 +4979,7 @@
       "kind": "cache",
       "label": "Theme performance",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/ThemeTrackerPage.jsx"
       ]
     },
@@ -4774,6 +4991,7 @@
       "kind": "cache",
       "label": "Ticker list for search",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/lib/tickerUniverse.js"
       ]
     },
@@ -4785,6 +5003,7 @@
       "kind": "cache",
       "label": "Common tickers for search",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/lib/tickerUniverse.js"
       ]
     },
@@ -4796,6 +5015,7 @@
       "kind": "cache",
       "label": "ETF list for search",
       "files": [
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/lib/tickerUniverse.js"
       ]
     },
@@ -4808,6 +5028,7 @@
       "label": "Tickers you typed recently",
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/lib/typedHistory.js"
       ]
     },
@@ -5328,6 +5549,18 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tvRunStart.*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First bar a script was calculated from (this tab, today)",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/engine/tvRunStartStamp.js"
       ]
     }
   ]

@@ -100,7 +100,16 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 32  # +3 2026-11-28: GET /api/screener/community-screens, GET /api/screener/asof/info,
+EXPECTED_SCREENER_ROUTES = 37  # +1 2026-12-23: POST /api/screener/days (a screen's matches on each past
+#                              # session), PAID like /asof.
+#                              # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
+#                              # spread, two lists compared). PAID like /scan, user id from the dependency.
+#                              # +2 2026-12-23: GET /api/screener/history and /api/screener/history/{column}
+#                              # (one Screener metric over time, the Terminal's METR), both paid.
+#                              # +1 2026-12-22: POST /api/screener/scan/batch (a Screener board of several
+#                              # screens in one request). PAID like /scan: each spec runs through the same run_scan
+#                              # with the same dependency-sourced user id.
+#                              # +3 2026-11-28: GET /api/screener/community-screens, GET /api/screener/asof/info,
 #                              # POST /api/screener/asof (Scanner widget library + "As of"), all paid.
 #                              # +1 2026-11-14: GET /api/screener/rows (RS screens unit U12, the
 #   "N dropped" popover's reasons: the single-row read below, batched, at most 25 names).
@@ -174,10 +183,12 @@ PATH_PARAM_SAMPLES = {"sid": "1", "share_token": SHARE_TOKEN,
                       # it safe to probe on every plan in this file.
                       "def_hash": "no_such_hash",
                       # GET /api/screener/row/{ticker} (RS screens unit U8)
-                      "ticker": "NVDA"}
+                      "ticker": "NVDA",
+                      # GET /api/screener/history/{column} (one metric over time)
+                      "column": "rs_rank"}
 
 #: Sample values for every REQUIRED query parameter. Same self-policing rule.
-QUERY_PARAM_SAMPLES = {"start": 20260601, "end": 20260701, "group": "sector"}
+QUERY_PARAM_SAMPLES = {"start": 20260601, "end": 20260701, "group": "sector", "symbols": "NVDA"}
 
 #: Bodies for the paid 200 pass only. The refusal passes deliberately send NO
 #: body: dependencies are solved BEFORE `request_params_to_args`, so a gated
@@ -190,6 +201,9 @@ BODY_SAMPLES = {
     # so a body shape of its own would be a second grammar for one request.
     ("POST", "/api/screener/count"): {"filters": [], "view": "overview"},
     ("POST", "/api/screener/count/batch"): {"specs": [{"filters": [], "view": "overview"}]},
+    ("POST", "/api/screener/scan/batch"): {"specs": [{"filters": [], "view": "overview"}]},
+    ("POST", "/api/screener/analyze"): {"asks": [{"kind": "number"}]},
+    ("POST", "/api/screener/days"): {"spec": {"filters": []}, "days": 21},
     ("POST", "/api/screener/alerts"): {"def_hash": "h", "def_id": "d",
                                        "name": "S", "mode": "both"},
     ("POST", "/api/screener/saved-screens"): {"name": "n", "spec": {"filters": []}},
@@ -364,6 +378,10 @@ def stub_services(monkeypatch):
     monkeypatch.setattr(scan_period, "get_period_change",
                         lambda start_ymd, end_ymd: dict(sentinel))
 
+    from api.services import metric_history
+    monkeypatch.setattr(metric_history, "catalog", lambda: dict(sentinel))
+    monkeypatch.setattr(metric_history, "history", lambda *a, **k: dict(sentinel))
+
     monkeypatch.setattr(scr_router, "get_screener", lambda: dict(sentinel))
     # `candidates` walks `result["candidates"].values()` and warms bars for every
     # symbol it finds — an empty mapping keeps the stub from reaching the bars
@@ -394,6 +412,9 @@ def stub_services(monkeypatch):
                         lambda tickers, columns, user=None:
                         {t: {"row": {"ticker": t}, "stale": False} for t in tickers})
     monkeypatch.setattr(scr_db, "status", lambda: dict(sentinel))
+    # A past day is read from the history files, which a test machine does not have.
+    from api.services.screener import match_days
+    monkeypatch.setattr(match_days, "answer", lambda spec, days: dict(sentinel))
     monkeypatch.setattr(snapshot_builder, "run_build", lambda max_tickers=800: None)
     # rebuild-universe (#173) calls a whole-reference Massive build; stubbed with the
     # route's own keyword arguments so a route that stops passing them goes red here.

@@ -158,8 +158,8 @@ describe('⭐⭐ the seed rule, in one place', () => {
     expect(offBars(column, tv.U3_adx_17_14)).toEqual([])
   })
   it('a length longer than the series never seeds, and the column driver does not size its store past the bars', () => {
-    expect(carriedCellsOf(CARRIED.rma, 1e9, 50)).toBe(3 + 50)
-    expect(carriedCellsOf(CARRIED.rma, 2.5)).toBe(3)
+    expect(carriedCellsOf(CARRIED.rma, 1e9, 50)).toBe(4 + 50)
+    expect(carriedCellsOf(CARRIED.rma, 2.5)).toBe(4)
     expect(Array.from(FN.rma(Float64Array.from([1, 2, 3]), 1e9)).every(Number.isNaN)).toBe(true)
   })
   it('Pine\'s `ta.rsi` seeds its two averages with it on both lanes; the native RSI keeps its running sum', () => {

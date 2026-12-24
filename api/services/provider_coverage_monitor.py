@@ -114,6 +114,10 @@ _ANALYST_ACTIONS_SUBSAMPLE = int(os.environ.get("PROVIDER_COVERAGE_ANALYST_SUBSA
 # not (see module docstring).
 _DROP_ABS_PP = 0.30
 _DROP_REL_FACTOR = 0.5
+# Expected-move coverage is judged on at least this many reporters. The newest upcoming date often has one or two
+# (its other reporters are not announced yet), and one unpriced name of two read "50% (drop)": of 949 readings to
+# 2026-12-23, 671 were of 1-2 names, and they held every one of the 305 zeros.
+_EM_MIN_SAMPLE = 8
 _BASELINE_WINDOW = 20        # trailing non-null readings used for the median
 _HISTORY_RETENTION_DAYS = 30
 
@@ -224,7 +228,7 @@ _FIELD_SPECS: dict[str, dict] = {
     # back. Not Finnhub-touching for attribution purposes: a throttled Finnhub
     # still leaves FMP and Finviz, so a 0% here is a WIRE fault, not a budget one.
     "calendar_forward_multisource": {"floor": 1.0, "finnhub_touching": False, "heal": None},
-    "enrichment_with_em":    {"floor": None, "finnhub_touching": True,  "heal": None},
+    "enrichment_with_em":    {"floor": None, "finnhub_touching": True,  "heal": None, "min_sample": _EM_MIN_SAMPLE},
     "implied_fiscal_year":   {"floor": 0.90, "finnhub_touching": False, "heal": None},
     "market_cap":            {"floor": 0.70, "finnhub_touching": False, "heal": None},
     "avg_vol":               {"floor": 0.70, "finnhub_touching": False, "heal": None},
@@ -356,6 +360,8 @@ def _evaluate_field(field: str, observed: float | None, sample: int,
     if observed is None or sample <= 0:
         return None
     spec = _FIELD_SPECS[field]
+    if sample < spec.get("min_sample", 1):
+        return None                                     # too few to judge: neither a blank nor a drop
 
     # the floor's reading: pooled where the caller has one, the single reading otherwise (see _FLOOR_POOL)
     floor_rate = observed
@@ -441,6 +447,11 @@ def _sample_tickers(n: int) -> list[str]:
         warm = []
         prefix = "earnings_intel_"
         for k in cache.keys_with_prefix(prefix):
+            # ⛔ `earnings_intel_v18::AMD` is ANOTHER family (earnings_intel._KIND) under the same prefix. Read as a
+            # ticker it was "V18::AMD", which no vendor knows, so every such pick counted as a missing name, industry
+            # and target: the standing "ticker_name 93%" breach of 2026-12-22 was this sampler.
+            if "::" in k:
+                continue
             t = k[len(prefix):].upper()
             if t and t not in have:
                 warm.append(t)
@@ -642,8 +653,9 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
 
 def _enrichment_with_em_rate() -> dict:
     """Reads the already-published `_ENRICH_STATS` telemetry (via the public
-    `calendar_enrichment_status`) for the most recent date with `total > 0` —
-    never triggers a fresh enrichment build.
+    `calendar_enrichment_status`): the newest upcoming date, joined by the next
+    ones until `_EM_MIN_SAMPLE` reporters were asked about — never triggers a
+    fresh enrichment build.
 
     REFUSALS LEAVE THE DENOMINATOR. `implied_move`'s vocabulary separates
     `refused` ("we could not price this" — no ATM strike, no quoted straddle,
@@ -673,6 +685,7 @@ def _enrichment_with_em_rate() -> dict:
     except Exception:
         return {"observed": None, "sample": 0}
     dates = status.get("dates") or {}
+    priced = asked = 0                                  # newest date first, until enough names were asked about
     for ds in sorted(dates, reverse=True):
         d = dates[ds] or {}
         # ⭐ Expected move is FORWARD-ONLY — it is the implied move BEFORE a
@@ -695,10 +708,11 @@ def _enrichment_with_em_rate() -> dict:
             # which would silently switch the field off.
             refused = int(d.get("em_refused") or 0)
             attempted = max(0, total - refused)
-            if attempted <= 0:
-                return {"observed": None, "sample": 0}
-            return {"observed": with_em / attempted, "sample": attempted}
-    return {"observed": None, "sample": 0}
+            priced += min(with_em, attempted)
+            asked += attempted
+            if asked >= _EM_MIN_SAMPLE:
+                break
+    return {"observed": (priced / asked) if asked else None, "sample": asked}
 
 
 def _implied_fiscal_rate(window_days: int = 21) -> dict:
@@ -769,6 +783,7 @@ def _alert(defects: list[dict]) -> None:
             "provider_coverage_regression", "critical",
             f"Provider coverage monitor: {len(defects)} field(s) newly breached — {summary}",
             {"defects": defects[:15]},
+            discord=False,   # the embed below is this alert's one Discord post (it went out twice until 2026-12-22)
         )
     except Exception:  # pragma: no cover
         pass

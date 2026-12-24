@@ -27,7 +27,7 @@
   border: 0.5px solid var(--border, rgba(255, 255, 255, 0.12));
   color: var(--text-muted, #a9a59b);
 }
-.session[data-session='LIVE'] { color: var(--m-up, var(--gain)); border-color: currentColor; }
+.session[data-session='LIVE'] { color: var(--m-up-ink, var(--success-ink)); border-color: currentColor; }
 .hello {
   margin: 4px 0 0;
   font-size: 26px;
@@ -111,6 +111,15 @@
 .cardBody :global(.tile-card),
 .cardBody > div > section { background: transparent; border: 0; box-shadow: none; }
 .kicker { font-size: 12px; color: var(--text-muted, #a9a59b); margin-bottom: 6px; }
+/* Lane AL (round 3, #10): the watchlist card's first line, a name or the list switcher, one fixed height either way. */
+.wlHead { display: flex; align-items: center; height: 24px; }
+.wlPick {
+  height: 24px; max-width: 100%; padding: 0 22px 0 0; border: 0; border-radius: 0;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9a59b' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 4px center;
+  -webkit-appearance: none; appearance: none;
+  color: var(--text, #ededed); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.wlPick:focus-visible { outline: 2px solid var(--m-accent, var(--ut-gold)); outline-offset: 2px; }
 .lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text, #ededed); }
 .muted { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-muted, #a9a59b); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -151,8 +160,10 @@
 .sym { font-weight: 650; font-size: 15px; flex: 1; color: var(--text, #ededed); }
 .px { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text, #ededed); }
 .chg { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 72px; text-align: right; color: var(--text-muted, #a9a59b); }
-.up { color: var(--m-up, var(--gain)); }
-.down { color: var(--m-down, var(--loss)); }
+/* TEXT inks, never the candle hues (top-tier audit round 2 §3): raw --loss read 4.18:1 on this card in dark, under
+   WCAG AA's 4.5:1 for small text; --m-down-ink reads 6.05:1. Rail: styles/touchQuoteInk.test.js. */
+.up { color: var(--m-up-ink, var(--success-ink)); }
+.down { color: var(--m-down-ink, var(--danger-ink)); }
 /* A quote the stream reports stale is dimmed (top-tier audit #5): no flash, it simply reads as old until it ticks. */
 .row[data-stale] .px, .row[data-stale] .chg { opacity: 0.45; }
 .skeleton { height: 64px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
@@ -160,6 +171,16 @@
    alerts card's heading and three rows. A shorter or longer answer still moves the page a little, never a card's height. */
 .skeletonWire { height: 188px; }
 .skeletonAlerts { height: 132px; }
+/* Market news (Lane AL, round 3 #10): five rows, a headline of up to two lines over its source and time. */
+.skeletonNews { height: 300px; }
+.newsRow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; }
+.newsLink { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; color: inherit; text-decoration: none; }
+.newsHead {
+  font-size: 14px; line-height: 1.35; color: var(--text, #ededed);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.newsLink:hover .newsHead, .newsLink:focus-visible .newsHead { text-decoration: underline; }
+.newsSyms { display: flex; flex-direction: column; gap: 4px; flex: none; }
 .linkBtn { background: none; border: 0; padding: 0; color: var(--m-accent, var(--ut-gold)); font: inherit; cursor: pointer; }
 
 .sheetHint { margin: 0 0 8px; font-size: 14px; color: var(--text-muted, #a9a59b); }

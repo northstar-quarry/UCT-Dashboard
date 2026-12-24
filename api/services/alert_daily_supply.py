@@ -15,7 +15,8 @@ over the store) to the chart's own depth, and the proof the newest of them is fi
   the alert's OWN regular-session bars of the day up to and including that bar (13:00 on an NYSE early close). One row for
   the day, from every bar handed in, was look-ahead: the forming bar after the judged one moved the judged value and its
   ``prev``. Another symbol's day as it forms is not in hand (the alert holds only its own bars): refused by name. A read of
-  the last finished day never sees it. The raw daily walk (one array for every bar) is never handed it.
+  the last finished day never sees it. (2026-12-22) The raw daily walk ends at each bar's own row too
+  (``script_server_lane.daily_raw_walk``).
 * ⛔ A STORED DAY IS FINISHED ONLY WHEN THE PROVIDER WAS ASKED ON A LATER DAY. The store keeps a day as it was last read: one
   read at 11:00 is keyed as the whole day, and the next morning its high would be taken for the prior day's. The answer's
   instant is the series' ``verified_through``; ``alert_bars_freshness`` asks once each new day for the series armed alerts
@@ -23,8 +24,10 @@ over the store) to the chart's own depth, and the proof the newest of them is fi
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as _dt
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -51,12 +54,17 @@ def day_of(t: Any) -> Optional[str]:
     return _et_date_of(t)
 
 
+def _depth_of(days: float) -> int:
+    """The daily rows the chart loads beside bars that span ``days`` calendar days."""
+    need = days * 5 / 7 + FRAME_WARMUP
+    return next((d for d in FRAME_DEPTHS if d >= need), FRAME_DEPTHS[-1])
+
+
 def depth_for(bars: Sequence[Mapping[str, Any]]) -> int:
     """``useCalcFrames.js::frameDepthFor('D', bars)``."""
     ends = [_seconds(b.get("t")) for b in (bars[0], bars[-1])] if bars else []
     days = (ends[1] - ends[0]) / 86400.0 if len(ends) == 2 and None not in ends and ends[1] > ends[0] else 0.0
-    need = days * 5 / 7 + FRAME_WARMUP
-    return next((d for d in FRAME_DEPTHS if d >= need), FRAME_DEPTHS[-1])
+    return _depth_of(days)
 
 
 def daily_rows(ticker: str, depth: int) -> List[Dict[str, Any]]:
@@ -85,6 +93,25 @@ def arming():
         yield
     finally:
         _ARMING.on = before
+
+
+def is_arming() -> bool:
+    return bool(getattr(_ARMING, "on", False))
+
+
+#: the first of the alert's bars whose value is read this evaluation (`judging`); None: every bar's
+_JUDGED: "contextvars.ContextVar[Optional[int]]" = contextvars.ContextVar("alert_judged_from", default=None)
+
+
+@contextmanager
+def judging(first: Optional[int]):
+    """Inside: only the values of bars ``first`` and later are read, so a read of the day a bar is inside may be left
+    uncomputed on the bars before them (``ast_interpret._interpret_daily_reads``)."""
+    token = _JUDGED.set(first)
+    try:
+        yield
+    finally:
+        _JUDGED.reset(token)
 
 
 def finished(ticker: str, day: str, depth: int) -> Tuple[List[Dict[str, Any]], Optional[Tuple[str, str]]]:
@@ -167,6 +194,54 @@ def forming_row(bars: Sequence[Mapping[str, Any]], day: str) -> Optional[Dict[st
     return next((r for r in reversed(running_rows(bars, day)) if r is not None), None)
 
 
+def other_day_so_far(bars: Sequence[Mapping[str, Any]], held: Dict[str, Any], finished_rows: Sequence[Mapping[str, Any]],
+                     official_newest, newest_day: str, tf: str) -> List[Optional[Dict[str, Any]]]:
+    """⭐⭐ (2026-12-22) ANOTHER SYMBOL'S DAY SO FAR, one row per bar of the alert: ``running_rows`` over that symbol's OWN bars
+    (``held``, ``alert_other_symbols.series``), cut at each alert bar: its last regular-session row of that day at or before the
+    bar's time, never a later one. A bar it did not trade in keeps its last row of the day; before its first trade of the day,
+    or before the open, None. The two exceptions of ``_day_so_far`` hold: after the close the stored row of the day once it is
+    finished, and a day not held from its open has none (but its bar that ends at the close reads the finished row)."""
+    from zoneinfo import ZoneInfo
+    from api.services.indicator_alert_evaluator import bar_close_epoch
+    ny = ZoneInfo("America/New_York")
+    stored = {day_of(r.get("t")): r for r in finished_rows or []}
+    if "rows" not in held:
+        held["rows"] = running_rows(held["bars"])          # kept until the next answer: every alert on it reads the same
+    theirs, rows = held["bars"], held["rows"]
+    out: List[Optional[Dict[str, Any]]] = []
+    j, row, official = 0, None, {}
+    for b in bars:
+        sec, d = _seconds(b.get("t")), day_of(b.get("t"))
+        while j < len(theirs) and theirs[j]["t"] <= sec:
+            row = rows[j]
+            j += 1
+        at = _dt.datetime.fromtimestamp(sec, ny)
+        minute, close = at.hour * 60 + at.minute, _session_close(d)
+        if minute < _OPEN:
+            out.append(None)
+            continue
+        opened = at.replace(hour=_OPEN // 60, minute=_OPEN % 60, second=0, microsecond=0).timestamp()
+        whole = held["since"] is not None and held["since"] <= opened
+        mine = row if whole and row is not None and row["t"] == d else None
+        if minute >= close or (not whole and (bar_close_epoch(b.get("t"), tf) or 0) >= opened + (close - _OPEN) * 60):
+            if d not in official:
+                official[d] = official_newest() if d == newest_day else stored.get(d)
+            if official[d] is not None:
+                mine = dict(official[d], t=d)
+        out.append(mine)
+    return out
+
+
+def _day_start(t: Any) -> Optional[int]:
+    """Unix seconds of midnight in New York on the day of ``t``."""
+    from zoneinfo import ZoneInfo
+    sec = _seconds(t)
+    if sec is None:
+        return None
+    return int(_dt.datetime.fromtimestamp(sec, ZoneInfo("America/New_York")).replace(hour=0, minute=0, second=0,
+                                                                                     microsecond=0).timestamp())
+
+
 def _official_today(ticker: str, day: str, depth: int) -> Optional[Dict[str, Any]]:
     """The stored row of ``day`` once it is proven finished (the provider was asked on a later day), else None."""
     asked = asked_on(ticker)
@@ -229,29 +304,40 @@ def _day_so_far(bars: Sequence[Mapping[str, Any]], finished_rows: Sequence[Mappi
 
 
 def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]],
-              forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = ()):
+              forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = (),
+              tf: Optional[str] = None):
     """``({"bars", "symbols", "newestFinal"[, "today"]}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
     ``(None, (code, sentence))``. ``others``: the other symbols its daily reads name; ``data_reads``: the UCT data reads
     among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed.
     ``bars`` is always the FINISHED days. ``forming``: a read of the day the bar is inside is among them, so ``today``
     is handed beside them: ``{"day", "rows": running_rows(...) (one per alert bar), "own": names}``, each of today's bars
     read on the finished days plus ITS OWN row (``ast_interpret.today_values``). After the close, the stored row once it
-    is proven finished stands for the whole session. ``forming_others``: another symbol read that way, refused by name.
+    is proven finished stands for the whole session. ``forming_others``: another symbol read that way, refused by name; with
+    ``ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED`` on, its own bars at the alert's timeframe ``tf`` (``alert_other_symbols``) are
+    its ``today["others"]``, and a bar its feed is not proven through has no row at all.
     ``own_names``: the names the alert's own symbol is read under (a read naming it reads today too)."""
-    from api.services import ast_data_supply
+    from api.services import alert_other_symbols, ast_data_supply
     from api.services.alert_user_series import store_ticker
+    supplied = bool(tf) and alert_other_symbols.enabled()
     day = day_of(bars[-1].get("t")) if bars else None
     if day is None:
         return None, (NO_BARS, "the alert's own bars carry no readable time")
     depth = depth_for(bars)
+    for t in forming_others if supplied else ():
+        # from the start of its first bar's day: that day so far is held from its open, wherever the alert's own bars begin
+        alert_other_symbols.want(store_ticker(t), tf, _day_start(bars[0].get("t")))
     own, why = finished(store_ticker(sym), day, depth)
     if why:
         return None, why
-    if forming_others:
+    if supplied:
+        why = next((w for w in (alert_other_symbols.refusal(store_ticker(t)) for t in forming_others) if w), None)
+        if why:
+            return None, why
+    elif forming_others:
         return None, (NOT_FINISHED, "this indicator reads %s's day as it forms, built from that symbol's own bars of the day, "
                                     "and this alert holds only %s's" % (", ".join(sorted(forming_others)), sym))
     today: Optional[Dict[str, Any]] = None
-    if forming:
+    if forming or forming_others:
         rows = _day_so_far(bars, own, lambda: _official_today(store_ticker(sym), day, depth), day)
         today = {"day": day, "rows": rows, "own": [str(n).upper() for n in own_names if n]}
     symbols: Dict[str, list] = {}
@@ -259,6 +345,14 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
         symbols[t], why = finished(store_ticker(t), day, depth)
         if why:
             return None, why
+    if today is not None and supplied:
+        today["judged"], today["lean"] = _JUDGED.get(), True
+        keys = {t: store_ticker(t) for t in forming_others}
+        today["others"] = {t: other_day_so_far(bars, alert_other_symbols.series(k, tf), symbols.get(t) or [],
+                                               lambda k=k: _official_today(k, day, depth), day, str(tf)) for t, k in keys.items()}
+        cut = alert_other_symbols.unready_from(bars, tf, list(keys.values()))
+        for col in (today["rows"], *today["others"].values()):
+            col[cut:] = [None] * (len(bars) - cut)
     if data_reads:
         got, refused = ast_data_supply.supply(data_reads, own, tf="D", symbol=sym)
         if refused:
@@ -270,15 +364,55 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
     return frame, None
 
 
+def _today() -> str:
+    """The New York day it is now, ISO."""
+    return day_of(time.time())
+
+
+def days_inside(ticker: str, bars: Sequence[Mapping[str, Any]], tf: str) -> Tuple[List[Dict[str, Any]], Optional[Tuple[str, str]]]:
+    """⭐⭐ (2026-12-22, set x X051) THE DAYS INSIDE EACH BAR OF A WEEKLY OR MONTHLY ALERT, ``(rows, None)`` or ``([], (code,
+    sentence))``: the chart's own daily rows, to the chart's depth, today's cut (an alert is judged on a finished week).
+    ⛔ The newest finished week or month is never read short: its last session is in hand, or the provider was asked after it
+    and had none (a halt). Until then the value is unknown, by name."""
+    from api.services import ast_interpret as _lane
+    from api.services.alert_user_series import store_ticker
+    dated = [d for d in (_lane._iso_day(b.get("t")) for b in bars) if d]
+    if not dated:
+        return [], (NO_BARS, "the alert's own bars carry no readable date")
+    today, key = _today(), store_ticker(ticker)
+    span = (_dt.date.fromisoformat(dated[-1]) - _dt.date.fromisoformat(dated[0])).days
+    rows, why = finished(key, today, _depth_of(span))
+    if why or is_arming():
+        return rows, why
+
+    def after(iso: str) -> str:
+        """The first day after the week or month ``iso`` is in."""
+        d = _dt.date.fromisoformat(iso)
+        return ((d.replace(day=1) + _dt.timedelta(days=32)).replace(day=1) if tf == "M"
+                else d + _dt.timedelta(days=7 - d.weekday())).isoformat()
+    # a week is over once its last session is (Saturday, or a holiday Friday), not only when the next one starts
+    last = next((s for s in (last_session(after(d)) for d in reversed(dated)) if s < today), None)
+    if last and day_of(rows[-1]["t"]) < last and (asked_on(key) or "") <= last:
+        return [], (NOT_FINISHED, "UCT has not yet confirmed %s's daily bars through %s" % (key, last))
+    return rows, None
+
+
 def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
     """The tickers whose daily series an armed alert reads and whose last finished day the provider has not been asked
     about since it ended: what ``alert_bars_freshness`` asks for, once each new day."""
     from api.services import alert_user_series as aus
     from api.services import bars_fetch, bars_sqlite
+    from api.services.ast_interpret import is_below_a_day
     wanted = set()
     for a in alerts or []:
         fn = aus.USER_FUNCS.get(aus.scoped_key(a.get("user_id"), str(a.get("indicator") or "")))
         reads = getattr(fn, "reads_daily", None)
+        # (2026-12-22) a monthly read on a weekly alert is computed on the days too (`days_inside`)
+        if reads is None and str(a.get("tf") or "").strip().upper() == "W":
+            reads = getattr(fn, "reads_months", None)
+        # and a week or month below a day (`alert_user_series._finished_periods_frame`)
+        if reads is None and getattr(fn, "reads_periods", False) and is_below_a_day(a.get("tf")):
+            reads = ()
         if reads is not None:
             wanted.update(aus.store_ticker(str(t or a.get("sym") or "").strip().upper()) for t in ("",) + tuple(reads))
     last = last_session(day_of(float(now)))

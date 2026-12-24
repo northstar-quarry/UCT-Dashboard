@@ -985,10 +985,11 @@ def _ctx_insider(sym: str) -> str:
     buys = [r for r in rows if (r.get("type") or "").lower() == "buy"][:2]
     sells = [r for r in rows if (r.get("type") or "").lower() == "sell"][:1]
     seg = []
+    usd = lambda r: f"${round(r['amount'] / 1e6, 2)}M" if r.get("amount") else "(value not known)"  # noqa: E731
     for r in buys:
-        seg.append(f"BUY {r.get('name', '?')} ${round((r.get('amount') or 0) / 1e6, 2)}M ({r.get('date', '')})")
+        seg.append(f"BUY {r.get('name', '?')} {usd(r)} ({r.get('date', '')})")
     for r in sells:
-        seg.append(f"SELL {r.get('name', '?')} ${round((r.get('amount') or 0) / 1e6, 2)}M")
+        seg.append(f"SELL {r.get('name', '?')} {usd(r)}")
     return f"{sym} insider activity (UCT data, last ~90d): " + "; ".join(seg) if seg else ""
 
 

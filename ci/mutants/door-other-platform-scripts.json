@@ -1,0 +1,121 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A script written for another charting platform (thinkorswim, TradeStation, AmiBroker, MetaTrader, NinjaTrader, ProRealTime) is pasted code (2026-12-22, challenge set X): read by two or more signatures, never a Pine or JavaScript paste, ported by the JavaScript writer with its language's meanings and the member's words as the request. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "OPS-1",
+      "mutant": "a script of another platform is chat again (the shipped defect)",
+      "file": "api/services/code_paste.py",
+      "from": "    return FOREIGN if _foreign_entry(message) is not None else _own_kind_of(message)\n",
+      "to": "    return _own_kind_of(message)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-2",
+      "mutant": "one signature is enough: a plain ask that quotes one line of such code is a paste",
+      "file": "api/services/code_paste.py",
+      "from": "MIN_FOREIGN_SIGNATURES = 2\n",
+      "to": "MIN_FOREIGN_SIGNATURES = 1\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-3",
+      "mutant": "a Pine script that carries another language's marks is read as that language",
+      "file": "api/services/code_paste.py",
+      "from": "    if _own_kind_of(message) is not None:\n        return None\n    best, most",
+      "to": "    best, most",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-4",
+      "mutant": "the switch is ignored",
+      "file": "api/services/code_paste.py",
+      "from": "not in _FOREIGN_OFF",
+      "to": "not in frozenset()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-5",
+      "mutant": "two lines that quote such code are a paste",
+      "file": "api/services/code_paste.py",
+      "from": "MIN_FOREIGN_LINES = 3\n",
+      "to": "MIN_FOREIGN_LINES = 1\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-6",
+      "mutant": "every language's meanings ride with the task, not the detected one's",
+      "file": "api/services/code_paste.py",
+      "from": "+ \" \" + FOREIGN_MEANINGS[row[0]]",
+      "to": "+ \" \" + \" \".join(FOREIGN_MEANINGS.values())",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-7",
+      "mutant": "a line that merely reads as code starts the script: the member's words before it are carried as data",
+      "file": "api/services/code_paste.py",
+      "from": "    start = message.rfind(\"\\n\", 0, first) + 1\n",
+      "to": "    start = 0\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-8",
+      "mutant": "the writer is not told it is porting a script",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if code_paste.kind_of(message) == code_paste.FOREIGN:",
+      "to": "    if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-9",
+      "mutant": "the member's words beside the script are dropped",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        said = f\"<member_request>{dc.escape_json(asked)}</member_request>\" if asked else \"\"\n        src = code_paste.foreign_source(message) if asked else message",
+      "to": "        said = \"\"\n        src = code_paste.foreign_source(message) if asked else message",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-10",
+      "mutant": "the door does not say which platform the port came from",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    said = sc.said_with_line(ported[\"reply\"], code_paste.foreign_line(words), sjs.REPLY_MAX_CHARS)",
+      "to": "                    said = ported[\"reply\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-11",
+      "mutant": "the door routes it as any other paste, with no trace of what it was",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if pasted == code_paste.FOREIGN:",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_other_platform_scripts_are_code.py"
+    },
+    {
+      "id": "OPS-12",
+      "mutant": "the browser reads one signature as a paste",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "const MIN_FOREIGN_SIGNATURES = 2",
+      "to": "const MIN_FOREIGN_SIGNATURES = 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OPS-13",
+      "mutant": "the browser reads a Pine script that carries another language's marks as that language",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "  if (ownKindOf(message) !== null) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OPS-14",
+      "mutant": "the browser calls such a script chat: counted against the chat limit",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "  return foreignLanguageOf(message) !== null ? FOREIGN : ownKindOf(message)",
+      "to": "  return ownKindOf(message)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js",
+      "expectRed": "failed"
+    }
+  ]
+}

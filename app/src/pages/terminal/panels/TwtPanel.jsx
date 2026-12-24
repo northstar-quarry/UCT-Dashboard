@@ -5,6 +5,10 @@
 // over the route's full 7-day window. That hook is not reused because its fetcher turns a failed
 // read into `[]`, and a terminal panel must not draw an outage as "no posts".
 //
+// Below them, "Popular on X": GET /api/tweets/popular/{sym}, the day's popular posts from ALL of X about
+// this stock. It is a paid search (cached and capped on the server), so it is read once per open and never
+// polled, and its `state` says whether an empty list means "nobody posted".
+//
 // ⛔ THE KILL SWITCH IS THE APP'S OWN. `VITE_TWITTER_UI_ENABLED="0"` hides every tweet surface
 // (MoversSidebar, TapeFeed, MorningWire read it the same way); with it off this panel says so and
 // reads nothing.
@@ -20,6 +24,8 @@ export const TWT_HOURS = 168
 /** Posts drawn; the rest are counted, never silently dropped. */
 export const TWT_SHOWN = 50
 export const tweetsUrl = (sym) => `/api/tweets/ticker/${encodeURIComponent(sym)}?hours=${TWT_HOURS}`
+
+export const popularUrl = (sym) => `/api/tweets/popular/${encodeURIComponent(sym)}`
 
 /** Same rule as MoversSidebar / TapeFeed / MorningWire: default ON, "0" hides tweet surfaces. */
 export function twitterUiEnabled() {
@@ -49,6 +55,58 @@ export function countText(value, noun) {
   return `${formatNumber(n, { decimals: 0 })} ${noun}${n === 1 ? '' : 's'}`
 }
 
+function Post({ t, testId }) {
+  return (
+    <li data-testid={testId} style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-xs)' }}>
+      <div className={styles.head}>
+        <strong>@{t.author_handle}</strong>
+        {t.author_name ? <span className={styles.lede}>{t.author_name}</span> : null}
+        <span className={styles.lede}>{formatDateTimeEt(Number(t.created_at), { absent: '' })}</span>
+      </div>
+      <p style={{ margin: 'var(--space-xs) 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.text}</p>
+      <div className={styles.head}>
+        <span className={styles.lede}>
+          {countText(t.like_count, 'like')}, {countText(t.retweet_count, 'repost')}
+        </span>
+        {t.url ? (
+          <a className={styles.linkBtn} href={t.url} target="_blank" rel="noopener noreferrer"
+            aria-label={`Open on X: post by @${t.author_handle}, opens in a new tab`}>Open on X</a>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+const NONE = new Set()
+
+const POPULAR_NOTE = {
+  limit: 'Popular posts have reached their limit for today. They are back tomorrow.',
+  failed: 'Popular posts could not be read just now. That is not the same as no posts.',
+}
+
+/** The day's popular posts from all of X. Renders nothing while loading or when the server has it off. */
+export function PopularOnX({ sym, shownIds }) {
+  const { data, error } = useSWR(popularUrl(sym), jsonFetcher, { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false })
+  const state = error ? (error.status ? 'off' : 'failed') : data?.state
+  if (!state || state === 'off') return null
+  const rows = tweetRows(data?.posts).filter((t) => !shownIds.has(t.id))
+  return (
+    <section aria-label={`Popular posts on X about ${sym}`} className={styles.wrap} data-testid="terminal-twt-popular">
+      <p className={styles.lede}><strong>Popular on X, last 24 hours</strong></p>
+      {POPULAR_NOTE[state] ? <p className={styles.muted}>{POPULAR_NOTE[state]}</p> : null}
+      {state === 'ok' && !rows.length ? <p className={styles.muted}>No widely shared posts about ${sym} in the last 24 hours.</p> : null}
+      {rows.length ? (
+        <>
+          <ol className={styles.wrap} style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={`Popular posts about ${sym}`}>
+            {rows.map((t) => <Post key={t.id} t={t} testId={`terminal-twt-popular-${t.id}`} />)}
+          </ol>
+          <p className={styles.muted}>Written by the public, not by UCT or the accounts we follow. Check any claim before you act on it.</p>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
 export default function TwtPanel({ sym }) {
   const s = String(sym || '').trim().toUpperCase()
   const enabled = twitterUiEnabled()
@@ -56,7 +114,7 @@ export default function TwtPanel({ sym }) {
   const q = useSWR(enabled && s ? tweetsUrl(s) : null, stamped, { revalidateOnFocus: false, refreshInterval: 5 * 60 * 1000 })
   const rows = useMemo(() => tweetRows(q.data?.body), [q.data])
   const asOf = q.data?.receivedAt || null
-  usePanelFreshness(asOf ? panelAsOf('Curated X accounts (TwitterAPI.io)', asOf) : null)
+  usePanelFreshness(asOf ? panelAsOf('Curated X accounts', asOf) : null)
 
   if (!enabled) {
     return (
@@ -89,9 +147,12 @@ export default function TwtPanel({ sym }) {
   }
   if (!rows.length) {
     return (
-      <PanelState kind="empty" role="status" testId="terminal-twt-empty" title={`No posts about ${s} were found in the last 7 days.`}>
-        This feed follows a short list of news accounts, so a quiet name is normal.
-      </PanelState>
+      <div className={styles.wrap}>
+        <PanelState kind="empty" role="status" testId="terminal-twt-empty" title={`No posts about ${s} were found in the last 7 days.`}>
+          This feed follows a short list of news accounts, so a quiet name is normal.
+        </PanelState>
+        <PopularOnX sym={s} shownIds={NONE} />
+      </div>
     )
   }
 
@@ -103,23 +164,7 @@ export default function TwtPanel({ sym }) {
       </p>
       <ol className={styles.wrap} style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="terminal-twt-list" aria-label={`Posts about ${s}`}>
         {shown.map((t) => (
-          <li key={t.id} data-testid={`terminal-twt-post-${t.id}`} style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-xs)' }}>
-            <div className={styles.head}>
-              <strong>@{t.author_handle}</strong>
-              {t.author_name ? <span className={styles.lede}>{t.author_name}</span> : null}
-              <span className={styles.lede}>{formatDateTimeEt(Number(t.created_at), { absent: '' })}</span>
-            </div>
-            <p style={{ margin: 'var(--space-xs) 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.text}</p>
-            <div className={styles.head}>
-              <span className={styles.lede}>
-                {countText(t.like_count, 'like')}, {countText(t.retweet_count, 'repost')}
-              </span>
-              {t.url ? (
-                <a className={styles.linkBtn} href={t.url} target="_blank" rel="noopener noreferrer"
-                  aria-label={`Open on X: post by @${t.author_handle}, opens in a new tab`}>Open on X</a>
-              ) : null}
-            </div>
-          </li>
+          <Post key={t.id} t={t} testId={`terminal-twt-post-${t.id}`} />
         ))}
       </ol>
       {rows.length > TWT_SHOWN ? (
@@ -128,6 +173,7 @@ export default function TwtPanel({ sym }) {
       <p className={styles.muted} data-testid="terminal-twt-method">
         Posts from the curated news accounts the app follows, not all of X. Read at {formatTimeEt(asOf, { zoneSuffix: 'ET', absent: '' })}.
       </p>
+      <PopularOnX sym={s} shownIds={new Set(shown.map((t) => t.id))} />
     </div>
   )
 }

@@ -114,6 +114,16 @@ function statementStart(tokens, indents, at, lines) {
   return start
 }
 
+/** Is the name at token `at` being defined here: `name(…) =>`? */
+function definesHere(tokens, at) {
+  let depth = 0
+  for (let i = at + 1; i < tokens.length; i += 1) {
+    if (isPunct(tokens[i], '(')) depth += 1
+    else if (isPunct(tokens[i], ')') && (depth -= 1) === 0) return isPunct(tokens[i + 1], '=>')
+  }
+  return false
+}
+
 /** The lexed record with the called built-ins' functions spliced in, each before the top-level statement that first calls
  *  it, or the input unchanged. Their lines come after the script's own, as a linked library's do (`pineLibraries.js`). */
 export function linkBuiltinSources(lexed, { lexPine }) {
@@ -124,6 +134,8 @@ export function linkBuiltinSources(lexed, { lexPine }) {
   const base0 = Math.max((lexed.lines || []).length, indents.length)
   const at0 = tokens.flatMap((t, i) => (t.kind === 'ident' && !t.lib && !t.member && Object.hasOwn(held, String(t.value))
     && isPunct(tokens[i + 1], '(') ? [i] : []))
+  // (a script's own `sar(a, b, c) => …` is the function its calls name: it is left alone)
+  if (at0.some((i) => definesHere(tokens, i))) return lexed
   // ⛔ ONE CALL THAT MAY NOT RUN ON EVERY BAR LEAVES THEM ALL, and the script refuses by name at `ta.sar`, as before
   if (!at0.length || !at0.every((i) => runsEveryBar(tokens, indents, statementStart(tokens, indents, i, base0), i, version))) return lexed
   const calls = at0.map((i) => tokens[i])

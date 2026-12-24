@@ -138,6 +138,23 @@ describe('EstimateHistoryTab (COV-07)', () => {
     expect(screen.getByTestId('esthist-source').textContent).toBe('Source: FMP, snapshotted daily by UCT.') // no endpoint path
   })
 
+  it('leads with the next quarter, newest day first, and lists only the days an estimate moved', async () => {
+    const days = [pt('2026-10-05', 5.91, 5.11e10), pt('2026-10-06', 5.91, 5.11e10), pt('2026-10-07', 5.93, 5.11e10), pt('2026-10-08', 5.93, 5.11e10), pt('2026-12-22', 5.93, 5.22e10)]
+    const period = (period_end) => ({ period_end, n: 5, first_snapshot: '2026-10-05', state: 'revisions', eps_change: { pct: 0.34 }, rev_change: { pct: 2.15 }, points: days })
+    routes['/api/research/estimate-history/JPM'] = { ticker: 'JPM', source: SRC, state: 'ok', covers_from: '2026-10-05', last_snapshot: '2026-12-22', snapshot_days: 5, failed_days: [],
+      periods: [period('2026-09-30'), period('2026-12-31'), period('2027-03-31')] }
+    wrap(<EstimateHistoryTab sym="JPM" />)
+    await screen.findByTestId('period-2026-12-31')
+    expect(screen.getAllByTestId(/^period-/).map((x) => x.dataset.testid)).toEqual(['period-2026-12-31', 'period-2027-03-31', 'period-2026-09-30'])
+    expect(screen.getByTestId('period-2026-09-30').textContent).toContain('(already over)')
+    const next = screen.getByTestId('period-2026-12-31')
+    expect(next.textContent).toContain('5 days read. The rows are the 2 days an estimate moved, newest first, down to the first day held.')
+    expect([...next.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+      ['2026-12-22', '5.93 (5.83–6.03)', '', '30', '52.20B', '+2.15%', '28'],
+      ['2026-10-07', '5.93 (5.83–6.03)', '+0.34%', '30', '51.10B', '', '28'],
+      ['2026-10-05', '5.91 (5.81–6.01)', '', '30', '51.10B', '', '28']])
+  })
+
   it('no snapshot yet says why, never an empty table', async () => {
     routes['/api/research/estimate-history/AAPL'] = {
       ticker: 'AAPL', source: SRC, state: 'collecting', covers_from: null, snapshot_days: 0, periods: [], failed_days: [],

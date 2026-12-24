@@ -107,15 +107,32 @@ def _fetch_finviz_universe() -> list[dict]:
     if not token:
         logger.warning("[industry_map] FINVIZ_API_KEY not set — bulk refresh skipped")
         return []
-    url = f"https://elite.finviz.com/export.ashx?v=152&c=1,2,3,4&auth={token}"
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "text/csv"}
-    try:
-        r = httpx.get(url, headers=headers, timeout=90.0, follow_redirects=True)
-        r.raise_for_status()
-        return list(csv.DictReader(io.StringIO(r.text)))
-    except Exception as e:
-        logger.warning("[industry_map] Finviz universe fetch failed: %s", e)
-        return []
+    def export(only: str = "") -> list[dict]:
+        url = f"https://elite.finviz.com/export.ashx?v=152&c=1,2,3,4{'&f=' + only if only else ''}&auth={token}"
+        try:
+            r = httpx.get(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "text/csv"}, timeout=90.0, follow_redirects=True)
+            r.raise_for_status()
+            return list(csv.DictReader(io.StringIO(r.text)))
+        except Exception as e:  # the type only: an HTTP error's text carries the address, and the address the token
+            logger.warning("[industry_map] Finviz universe fetch failed: %s", type(e).__name__)
+            return []
+
+    return with_etfs(export(), export)
+
+
+#: Finviz's export holds only stocks unless ETFs are asked for (since 2026-12-07; before, one call held both).
+_ETF_FILTER = "ind_exchangetradedfund"
+_ETF_ROW = {"Sector": "Financial", "Industry": "Exchange Traded Fund"}
+
+
+def with_etfs(rows: list[dict], fetch) -> list[dict]:
+    """`rows` plus the ETFs, when the export left them out. `fetch(filter)` makes the second call. The ETF export names a
+    "Security Type" in place of sector and industry; each row gets the two words the one export used to carry."""
+    if not rows or any((r.get("Industry") or "").strip() == _ETF_ROW["Industry"] for r in rows):
+        return rows
+    have = {(r.get("Ticker") or "").strip().upper() for r in rows}
+    return rows + [{**{k: v for k, v in r.items() if k != "Security Type"}, **_ETF_ROW} for r in fetch(_ETF_FILTER)
+                   if (r.get("Ticker") or "").strip().upper() not in have]
 
 
 def _upsert_many(rows: list[tuple]) -> None:

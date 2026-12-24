@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 33", max_labels_count = 50)
+f(a) =>
+    h = 0.0
+    h := nz(h[1]) + a
+    h
+g(a) =>
+    float z = close > open ? nz(f(a)[1]) : 0.0
+    z
+up = close > open
+plot(up ? nz(f(close)[1]) : 0.0, "armroot")
+plot(g(close), "armfn")
+float bl = na
+if up
+    bl := nz(f(close)[1])
+plot(bl, "block")
+plot(up ? f(close) : 0.0, "armplain")
+plot(up and f(close)[1] > 1000 ? 1 : 0, "andarm")
+plot(nz(f(close)[1]), "root")
+if barstate.islast
+    label.new(bar_index, 1, str.tostring(array.from(true, false)))
+    label.new(bar_index, 2, str.tostring(array.from("a", "b c")))
+    label.new(bar_index, 3, str.tostring(array.from(1.0, na, 3.5)))
+    label.new(bar_index, 4, str.tostring(array.new<float>(0)))
+    label.new(bar_index, 5, str.tostring(array.from(1.2345, 2.0), "#.#"))
+    label.new(bar_index, 6, str.tostring(matrix.new<float>(2, 2, 1.5)))
+    label.new(bar_index, 7, str.tostring(array.from(1, 2, 3)))

@@ -77,9 +77,15 @@ describe('the probe can say yes, and can say no', () => {
     expect(probeFix({ probe: probeScript('request.earnings()') }, translatePine).status).toBe('fixed')
   })
   it('⭐⭐ (train e95) a probe the member\'s paste path refuses is not the name\'s call: the next one is', () => {
-    expect(probeName('ta.highestbars', translatePine).probe).toBe('ta.highestbars(close)')
-    expect(serves(probeScript('ta.highestbars(close)')).ok).toBe(false)
+    const first = probeName('ta.change', translatePine).probe
+    expect(serves(probeScript(first)).ok).toBe(true)
+    const refusing = (source) => (source === probeScript(first) ? { ok: false, guard: 'pine:install' } : serves(source))
+    const next = probeName('ta.change', translatePine, refusing)
+    expect(next.status).toBe('reachable')
+    expect(next.probe).not.toBe(first)
+    // …and a price is never handed on as a length
     expect(probeName('ta.highestbars', translatePine, serves).probe).toBe('ta.highestbars(close, 14)')
+    expect(probeName('ta.pivothigh', translatePine, serves).probe).toBe('ta.pivothigh(close, 14, 2)')
     // CONTROL: a paste path that serves nothing leaves the name known to the door and not reachable
     const none = probeName('ta.sma', translatePine, () => ({ ok: false, guard: 'pine:install' }))
     expect([none.status, none.probe]).toEqual(['call-unmapped', null])

@@ -60,19 +60,19 @@ describe('C45 — bindTimeConstantTree: decided before bar 0, per binding', () =
 describe('C45 — armHistoryCallOf: a call WRITTEN in the arm, read off the source', () => {
   it('⭐ a `ta.*` call anywhere in the arm\'s own expression', () => {
     const sma = { type: 'call', name: 'ta.sma', args: [{ name: null, value: { type: 'name', name: 'close' } }, { name: null, value: { type: 'number', value: 5 } }] }
-    expect(armHistoryCallOf(sma, null)).toEqual({ name: 'ta.sma', udf: false })
-    expect(armHistoryCallOf({ type: 'binary', op: '+', left: { type: 'name', name: 'close' }, right: sma }, null)).toEqual({ name: 'ta.sma', udf: false })
-    expect(armHistoryCallOf({ type: 'offset', arg: sma, n: 1 }, null)).toEqual({ name: 'ta.sma', udf: false })
-    expect(armHistoryCallOf({ type: 'call', name: 'math.max', args: [{ name: null, value: sma }] }, null)).toEqual({ name: 'ta.sma', udf: false })
+    expect(armHistoryCallOf(sma, null)).toEqual({ name: 'ta.sma', udf: false, written: true })
+    expect(armHistoryCallOf({ type: 'binary', op: '+', left: { type: 'name', name: 'close' }, right: sma }, null)).toEqual({ name: 'ta.sma', udf: false, written: true })
+    expect(armHistoryCallOf({ type: 'offset', arg: sma, n: 1 }, null)).toEqual({ name: 'ta.sma', udf: false, written: true })
+    expect(armHistoryCallOf({ type: 'call', name: 'math.max', args: [{ name: null, value: sma }] }, null)).toEqual({ name: 'ta.sma', udf: false, written: true })
     expect(armHistoryCallOf({ type: 'ternary', test: sma, yes: { type: 'number', value: 1 }, no: { type: 'number', value: 0 } }, null))
-      .toEqual({ name: 'ta.sma', udf: false })
+      .toEqual({ name: 'ta.sma', udf: false, written: true })
   })
 
   it('⭐ a call to a script function that reads its own history — and its method form', () => {
     const fns = new Set(['f'])
-    expect(armHistoryCallOf({ type: 'call', name: 'f', args: [] }, fns)).toEqual({ name: 'f', udf: true })
-    expect(armHistoryCallOf({ type: 'call', name: 'src.f', args: [] }, fns)).toEqual({ name: 'src.f', udf: true })
-    expect(armHistoryCallOf({ type: 'method', recv: { type: 'number', value: 1 }, name: 'f', args: [] }, fns)).toEqual({ name: 'f', udf: true })
+    expect(armHistoryCallOf({ type: 'call', name: 'f', args: [] }, fns)).toEqual({ name: 'f', udf: true, written: true })
+    expect(armHistoryCallOf({ type: 'call', name: 'src.f', args: [] }, fns)).toEqual({ name: 'src.f', udf: true, written: true })
+    expect(armHistoryCallOf({ type: 'method', recv: { type: 'number', value: 1 }, name: 'f', args: [] }, fns)).toEqual({ name: 'f', udf: true, written: true })
     // under one of Pine's own namespaces it is Pine's, never the script's
     expect(armHistoryCallOf({ type: 'call', name: 'math.f', args: [] }, fns)).toBeNull()
     expect(armHistoryCallOf({ type: 'call', name: 'g', args: [] }, fns)).toBeNull()
@@ -90,13 +90,13 @@ describe('C45 — armHistoryCallOf: a call WRITTEN in the arm, read off the sour
   it('⭐ H2 — the branch of an `if` EXPRESSION (`ifArm`) is opened: its value is written right there', () => {
     const sma = { type: 'call', name: 'ta.sma', args: [] }
     const branch = (binding) => Object.defineProperty({ type: 'bound', binding, name: null }, 'ifArm', { value: true })
-    expect(armHistoryCallOf(branch({ kind: 'expr', node: sma }), null)).toEqual({ name: 'ta.sma', udf: false })
+    expect(armHistoryCallOf(branch({ kind: 'expr', node: sma }), null)).toEqual({ name: 'ta.sma', udf: false, written: true })
     // …and only its value: a name in it is still bound elsewhere, and a non-`expr` binding is not read
     expect(armHistoryCallOf(branch({ kind: 'expr', node: { type: 'name', name: 's' } }), null)).toBeNull()
     expect(armHistoryCallOf(branch({ kind: 'tuple', parts: [] }), null)).toBeNull()
     // a ternary whose `yes` is a branch reaches that branch's value too (the next `else if` of a chain)
     const chain = { type: 'ternary', test: { type: 'name', name: 'b' }, yes: branch({ kind: 'expr', node: sma }), no: { type: 'name', name: 'c' } }
-    expect(armHistoryCallOf(chain, null)).toEqual({ name: 'ta.sma', udf: false })
+    expect(armHistoryCallOf(chain, null)).toEqual({ name: 'ta.sma', udf: false, written: true })
   })
 })
 

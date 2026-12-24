@@ -26,6 +26,8 @@ import * as registry from '../../engine/nativeRegistry'
 import { computeRuntimeColumns } from '../../engine/runtime/runtimeColumns'
 import { runtimeStrategyOf, withStrategyRecord } from '../../engine/runtime/strategyRecord'
 import { tradeMarkersFor, resetTradeMarkers, onTradeMarkersChange } from '../../engine/runtime/tradeMarkers'
+import { markerTieSentence } from '../../engine/runtime/tradeMarkers'
+import { attachedTradeMarkerNotes } from '../../pane/AttachedPineDisclosures'
 import { createBinder } from '../../engine/binder'
 import { createFakeChart } from '../../engine/__tests__/fakeChart'
 import { RUNTIME_WARMUP_KEY, withRuntimeObjects } from '../../engine/runtime/runtimeObjects'
@@ -141,6 +143,35 @@ describe('W9-T12 the markers at the member door', () => {
     expect(out.status).toBe('ok')
     expect(m.layers.filter(Boolean).pop().tradeMarkers.map((k) => k.label)).toEqual(['L', 'Close entry(s) order L'])
     m.binder.teardown()
+  })
+
+  it('⭐⛔ (2026-12-22) a close of everything and an entry filled together: that bar has no arrows, the others keep theirs, and the strip says why', () => {
+    globalThis.__w9t12LookPinned = true
+    const both = SRC.replace('    strategy.close("L", comment = "out")', ['    strategy.close_all(comment = "out")', '    strategy.entry("S", strategy.short)',
+      'if bar_index == 12', '    strategy.close("S", comment = "cover")'].join(NL))
+    const def = build(both)
+    const cols = computeRuntimeColumns(def, BARS, CTX)
+    const m = bind(def, cols, 'pane:a')
+    const out = tradeMarkersFor(m.instanceId, 'pane:a')
+    expect([out.status, out.tied.bars, out.tied.markers.map((k) => k.label)]).toEqual(['partial', 1, ['out', 'S']])
+    const st = m.layers.filter(Boolean).pop()
+    expect(st.tradeMarkers.filter((k) => !k.blank).map((k) => k.label)).toEqual(['L', 'cover'])
+    expect(st.tradeMarkers.filter((k) => k.blank).length).toBe(2)
+    const settings = { indicatorInstances: [{ instanceId: m.instanceId, defId: def.id }] }
+    const reg = { getDefinition: () => ({ meta: { name: 'My strategy' } }) }
+    const note = { name: 'Trade markers', note: `My strategy — ${markerTieSentence(1)}` }
+    expect(attachedTradeMarkerNotes(settings, reg, 'pane:a')).toEqual([note])
+    // another pane's binder drew nothing of this: its strip says nothing. Nor does a hidden copy
+    expect(attachedTradeMarkerNotes(settings, reg, 'pane:b')).toEqual([])
+    expect(attachedTradeMarkerNotes({ indicatorInstances: [{ ...settings.indicatorInstances[0], hidden: true }] }, reg, 'pane:a')).toEqual([])
+    m.binder.teardown()
+    expect(attachedTradeMarkerNotes(settings, reg, 'pane:a')).toEqual([])
+    // CONTROL: every marker drawn, nothing to say
+    const plain = build(SRC)
+    const p = bind(plain, computeRuntimeColumns(plain, BARS, CTX), 'pane:a')
+    expect(tradeMarkersFor(p.instanceId, 'pane:a').status).toBe('ok')
+    expect(attachedTradeMarkerNotes(settings, reg, 'pane:a')).toEqual([])
+    p.binder.teardown()
   })
 })
 

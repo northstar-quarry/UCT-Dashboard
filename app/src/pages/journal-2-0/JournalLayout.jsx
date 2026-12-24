@@ -22,7 +22,7 @@
  * once").
  */
 
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useHotkeys } from 'react-hotkeys-hook'
 import UIcon from '../../components/ui/UIcon'
@@ -36,6 +36,7 @@ import {
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { useIsDesktop } from '../../hooks/useBreakpoint'
 import RouteFocusTarget from './lib/routeFocus'
+import { useOnePage } from '../../lib/routePageKey'
 import { useIsPaid } from '../../context/AuthContext'
 import useJ2Settings from './hooks/useJ2Settings'
 import useBrokerSync from './hooks/useBrokerSync'
@@ -45,10 +46,10 @@ import { useFeatureFlag } from './featureFlags'
 import { mapJ2TabToRoute } from './j2tabRedirect'
 import { isCompactHeaderRoute } from './lib/compactHeaderRoute'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
-import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
+import { useJournalWorkspace } from './board/workspaceFlag'
+import { loadWorkspace } from './board/loadWorkspace'
 import J2PriceProvider from './J2PriceProvider'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
-import AccountSelector from './components/accounts/AccountSelector'
 import lazyChunk from './lib/lazyChunk'
 // ⭐ I-A bytes: the cheat sheet loads on its first open (`?` or the header button), through its
 // chunk door, never with the page. ⛔ Never a static import of ShortcutCheatSheet
@@ -59,10 +60,11 @@ import LogTradeButton from './LogTradeButton'
 import JournalMobileNav from './JournalMobileNav'
 import JournalLogFab from './JournalLogFab'
 import TrialBanner from './components/TrialBanner'
+import LoadFailed from './components/LoadFailed'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
-import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
+import { canSellOnWeb } from '../../lib/billingMode'
 
 // Wave 14 perf lane (docs/notebook/wave14-perf.md): the header's three on-demand dialogs load
 // when first opened, not with the shell. Each is mounted only while its flag below is true, so
@@ -71,6 +73,11 @@ import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
 // off `bytes.notebook_first_open`, most of it PortfolioSettingsModal.
 const PortfolioSettingsModal = lazyChunk(() => import('./components/PortfolioSettingsModal'))
 const NewAccountModal = lazyChunk(() => import('./components/accounts/NewAccountModal'))
+// The Journal as one section of boards (board/JournalWorkspace.jsx), while its flag is on.
+const JournalWorkspace = lazyChunk(loadWorkspace)
+// The old header's account picker (the boards' bar has its own): it brings a popover, the delete dialog and the balances,
+// which the Notebook's first open need not wait for. It keeps its place while it comes.
+const AccountSelector = lazyChunk(() => import('./components/accounts/AccountSelector'))
 const GenerateReportModal = lazyChunk(() => import('./components/GenerateReportModal'))
 
 // The 6 primary surfaces. Compass is `paidOnly` — shown always (never hidden;
@@ -135,7 +142,7 @@ export default function JournalLayout() {
   // trade placed a minute ago is already here (budget-shared with the
   // background sweep; market hours only).
   useInstantFills({ enabled: isPaid })
-  const { settings, isLoading, error, save, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
+  const { settings, isLoading, error, save, refresh: refreshSettings, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -173,6 +180,7 @@ export default function JournalLayout() {
   // folded phone header takes no row (lib/journalToolsDoor.js); that row opens the tools here, focus on the toggle.
   const toolsDoor = useSyncExternalStore(subscribeJournalToolsDoor, journalToolsDoorMounted, () => false)
   const toolsToggleRef = useRef(null)
+  const helpBtnRef = useRef(null)
   // ...and from the FIRST paint on the list's own address, before the list has mounted (no fold after a paint).
   // Notebook simplify, Task 5: the bare address IS the list (the Notebook opens on it), so it folds from the first
   // paint there too; only the Daily brief (`?view=today`) and an open note are not the list.
@@ -194,7 +202,8 @@ export default function JournalLayout() {
   useEffect(() => {
     const onOpen = () => {
       setToolsOpen(true)
-      requestAnimationFrame(() => toolsToggleRef.current?.focus())
+      // on the boards the Notebook's "Trade journal tools" row opens the bar's More menu
+      requestAnimationFrame(() => { if (toolsToggleRef.current) toolsToggleRef.current.focus(); else helpBtnRef.current?.click() })
     }
     window.addEventListener(OPEN_JOURNAL_TOOLS_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_JOURNAL_TOOLS_EVENT, onOpen)
@@ -202,13 +211,27 @@ export default function JournalLayout() {
 
   // S14: the header's Help button is THE Help button on Journal pages, and this page's shortcut sheet is what the
   // menu's "Keyboard shortcuts" row opens.
-  const helpBtnRef = useRef(null)
   useEffect(() => registerHelpHost(), [])
   useEffect(() => registerShortcutsHost(() => setShowShortcuts(true)), [])
+  // On the boards everything the old header held is in the bar's one More menu.
+  const boardsMenu = useMemo(() => ({
+    newAccount: () => setShowNewAccount(true),
+    items: [
+      { label: 'All insights', icon: 'chart', run: () => navigate('/journal/insights') },
+      { label: 'Accounts', icon: 'user', run: () => navigate('/journal/accounts') },
+      { label: 'Community', icon: 'community', run: () => navigate('/journal/community') },
+      { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },
+      { label: 'Account settings', icon: 'gear', run: () => setShowSettings(true) },
+      { label: 'Keyboard shortcuts', icon: 'info', run: () => setShowShortcuts(true), line: true },
+      { label: 'Help', icon: 'book', run: () => openHelpRef.current?.() },
+    ],
+  }), [navigate])
+  const openHelpRef = useRef(null)
   const openHelp = useCallback(() => {
     if (feedbackMenuMounted()) openFeedback('menu', helpBtnRef.current, { toggle: true })
     else navigate(SUPPORT_PATH)
   }, [navigate])
+  useEffect(() => { openHelpRef.current = openHelp }, [openHelp])
   const closeSettings = useCallback(() => setShowSettings(false), [])
 
   // Wave 13 (13Q-4): the 6-item primary nav (Today/Trades/Calendar/Notebook/
@@ -220,7 +243,9 @@ export default function JournalLayout() {
   // No role, label, route or visible order changes: `renderItem`'s existing
   // <NavLink>/<button disabled> elements only gain tabIndex/data-roving-item/
   // onFocus from `itemProps`.
-  const primaryNav = withBoards(PRIMARY_NAV, useJournalWorkspace())
+  const primaryNav = PRIMARY_NAV
+  const onBoards = useJournalWorkspace()
+  useOnePage('/journal', onBoards)      // the boards are one page: opening another never rebuilds it
   const { containerProps: primaryNavRovingProps, itemProps: primaryNavItemProps } =
     useRovingTabIndex({ orientation: 'horizontal' })
 
@@ -287,6 +312,59 @@ export default function JournalLayout() {
     if (target) return <Navigate to={`${target.path}${target.search}`} replace />
   }
 
+  const dialogs = (
+    <>
+      {showSettings && settings && (
+        <Suspense fallback={null}>
+          <PortfolioSettingsModal
+            settings={settings}
+            onSave={save}
+            onClose={closeSettings}
+            accountName={accountName}
+            noSpecificAccount={noSpecificAccount}
+            noAccountReason={noAccountReason}
+          />
+        </Suspense>
+      )}
+
+      {showNewAccount && (
+        <Suspense fallback={null}>
+          <NewAccountModal onClose={() => setShowNewAccount(false)} />
+        </Suspense>
+      )}
+
+      {showReport && (
+        <Suspense fallback={null}>
+          <GenerateReportModal onClose={() => setShowReport(false)} />
+        </Suspense>
+      )}
+
+      <ShortcutCheatSheet open={showShortcuts} onClose={() => setShowShortcuts(false)}
+        page={pageSection(pathname, location.search)} />
+    </>
+  )
+
+  if (onBoards) {
+    return (
+      <div className={styles.root} data-boards="">
+        <h1 className="sr-only">{compactHeader ? 'Notebook' : 'Trade Journal'}</h1>
+        {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
+        <TrialBanner />
+        <J2PriceProvider>
+          <div className={styles.content}>
+            {/* a trade's or a day's own page (/journal-2-0/...) brings its own */}
+            {pathname.startsWith('/journal/') || pathname === '/journal' ? <RouteFocusTarget /> : null}
+            <Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}>
+              <JournalWorkspace settings={settings} menu={boardsMenu} moreRef={helpBtnRef}
+                page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={{ settings }} /></Fragment></Suspense>} />
+            </Suspense>
+          </div>
+        </J2PriceProvider>
+        {dialogs}
+      </div>
+    )
+  }
+
   return (
     <div
       className={styles.root}
@@ -304,6 +382,8 @@ export default function JournalLayout() {
         >
           {primaryNav.map((item) => {
             const locked = item.paidOnly && !isPaid
+            // in the phone apps a locked surface is left out (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+            if (locked && !canSellOnWeb()) return null
             if (locked) {
               return (
                 <button
@@ -312,7 +392,7 @@ export default function JournalLayout() {
                   disabled
                   className={`${styles.navItem} ${styles.navItemLocked}`}
                   data-locked="true"
-                  title={canSellOnWeb() ? 'Compass — upgrade to unlock AI coaching' : `Compass — ${NOT_IN_PLAN}`}
+                  title="Compass — upgrade to unlock AI coaching"
                   {...primaryNavItemProps(item.to, { disabled: true })}
                 >
                   <UIcon name={item.icon} size={16} />
@@ -393,7 +473,7 @@ export default function JournalLayout() {
           >
             <kbd className={styles.headerKbd}>?</kbd>
           </button>
-          {!quietHeader && <AccountSelector onNewAccount={() => setShowNewAccount(true)} />}
+          {!quietHeader && <Suspense fallback={<span className={styles.accountHold} aria-hidden="true" />}><AccountSelector onNewAccount={() => setShowNewAccount(true)} /></Suspense>}
           {!quietHeader && <button
             type="button"
             className={styles.shortcutsBtn}
@@ -460,11 +540,8 @@ export default function JournalLayout() {
         </div>
       </div>
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Failed to load Journal 2.0 settings: {String(error.message || error)}
-        </div>
-      )}
+      {/* A failed settings read says so in member words with Try again (it printed the raw error text). */}
+      {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
 
       {/* trial notice — renders only for users inside their trial window
           (null for free/paid/admin). A single slim chip, not a new control band. */}
@@ -495,33 +572,7 @@ export default function JournalLayout() {
         </div>
       </J2PriceProvider>
 
-      {showSettings && settings && (
-        <Suspense fallback={null}>
-          <PortfolioSettingsModal
-            settings={settings}
-            onSave={save}
-            onClose={closeSettings}
-            accountName={accountName}
-            noSpecificAccount={noSpecificAccount}
-            noAccountReason={noAccountReason}
-          />
-        </Suspense>
-      )}
-
-      {showNewAccount && (
-        <Suspense fallback={null}>
-          <NewAccountModal onClose={() => setShowNewAccount(false)} />
-        </Suspense>
-      )}
-
-      {showReport && (
-        <Suspense fallback={null}>
-          <GenerateReportModal onClose={() => setShowReport(false)} />
-        </Suspense>
-      )}
-
-      <ShortcutCheatSheet open={showShortcuts} onClose={() => setShowShortcuts(false)}
-        page={pageSection(pathname, location.search)} />
+      {dialogs}
 
       {/* Mobile quick-log FAB (Task B5): a phone-only fixed "+ Log" button that
           opens the same add flow as the header LogTradeButton. Placed clear of

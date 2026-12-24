@@ -607,7 +607,8 @@ def system_blocks() -> List[Dict[str, Any]]:
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + door_build_rules.text()                  # ⭐⭐ (2026-12-04) the build rules every lane reads
             + "\n\n" + capability_registry.prompt_text("pine"))   # ⭐⭐ (2026-12-10) what each lane draws, generated
-    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": text, "cache_control": door_cache.mark()}]
 
 
 #: (2026-12-05, capability 14) a request about the stock's SECTOR is told which SPDR ETF that is, from UCT's industry map
@@ -1337,10 +1338,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if not (in_tokens or out_tokens or cache_read or cache_write):
             spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
         else:
-            from api.services import door_call_shape
+            from api.services import door_cache, door_call_shape
             spent = cost_guard.record(market_date, f"concierge:{user_id}",
                                       door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
-                                      cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                      cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                      **door_cache.hour_priced(usage))
             dc._record_spend(user_id, market_date, spent)
         cost_usd += spent
         calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
@@ -1458,7 +1460,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if declined:
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
-            # map in Pine ..." were declined here (this engine's Pine has no matrix or map) and answered in JavaScript.
+            # map in Pine ..." were declined here (the assistant's Pine document lists no matrix or map: matrices run for a member's own
+            # pasted script since engine 133, `pine_authoring.NOT_FOR_THE_ASSISTANT`, maps not yet) and answered in JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue

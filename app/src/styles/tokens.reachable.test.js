@@ -33,7 +33,7 @@ const ALIASES = {
   '--text-dim': '--text-muted',
   '--text-faint': '--text-muted',
   '--color-text': '--text',
-  '--color-danger': '--loss',
+  '--color-danger': '--error',   // split from --loss so an up/down palette never repaints an error
   '--color-warning': '--warn',
   '--color-success': '--gain',
   '--bg-base': '--bg',

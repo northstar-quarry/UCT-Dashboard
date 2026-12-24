@@ -72,7 +72,7 @@ def segments(days: list[date], gap_days: int = GAP_DAYS) -> list[tuple[date, dat
 MASSIVE_EVENTS_START = date(2003, 10, 10)   # Massive's ticker history starts 2003-09-10: an event then is the INITIAL symbol
 
 
-def foreign_ticker_end(ticker: str, days: list[date], events: list) -> date | None:
+def foreign_ticker_end(ticker: str, days: list[date], events: list, listed: date | None = None) -> date | None:
     """The end of the last span in which the issuer traded under ANOTHER symbol while bars of `ticker` exist.
 
     `events`: [(date, "ticker_change", new_symbol)]. From each event on, the issuer's symbol is that event's. Before the
@@ -84,6 +84,10 @@ def foreign_ticker_end(ticker: str, days: list[date], events: list) -> date | No
     T = norm(ticker)
     ev = sorted((d, norm(x)) for d, typ, x in events if d and typ == "ticker_change" and x)
     if not ev:
+        return None
+    # every event names THIS symbol and the record's own list_date is the first stored row: the events are re-listings of
+    # one security (EFTY 2026-10-19, OLOX on its 2026-05-08 split), not a change from another symbol
+    if listed and abs((days[0] - listed).days) <= 10 and all(x == T for _d, x in ev):
         return None
     spans = []
     d0, x0 = ev[0]
@@ -140,7 +144,7 @@ def decide(ticker: str, cik: int, days: list[date], ref: Ref | None, cik_first_f
     # this ticker while the issuer traded under ANOTHER symbol are another issuer's (Cencora: ABC until 2023-08-30 --
     # "COR" before it was CoreSite and others; Waste Management: WMI until 2009-08-06 -- "WM" before it was Washington
     # Mutual; 3D Systems: TDSC until 2011-05-27). Everything up to the last such span that holds bars is withheld.
-    reuse_end = foreign_ticker_end(ticker, days, ref.events) if ref_ok and ref.events else None
+    reuse_end = foreign_ticker_end(ticker, days, ref.events, ref.list_date) if ref_ok and ref.events else None
     if reuse_end is not None and reuse_end > start:
         nxt = next((d for d in days if d >= reuse_end), None)
         if nxt is None:

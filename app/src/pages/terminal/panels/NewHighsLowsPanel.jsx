@@ -10,13 +10,12 @@
 // ⛔ A MISSING SAMPLE IS A GAP, NEVER 0; lows missing from the answer are said.
 //
 // WIDTH. Three short figures that wrap, a line as wide as the panel. No table.
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
-import { useMarketRead } from './marketRead'
+import { useEtDay, useMarketRead } from './marketRead'
 import {
   NHNL_CODE, NHNL_POLL_MS, NHNL_SOURCE, candidateDays, etClock, hasCounts, nhnlFailure, nhnlRead, nhnlUrl, walkDays,
 } from './nhnlModel'
-import { etDay } from './seriesLineModel'
 import SeriesLineFigure from './SeriesLineFigure'
 import styles from './marketPanels.module.css'
 import own from './seriesLine.module.css'
@@ -46,7 +45,7 @@ function Figure({ label, value, sub, testId }) {
 export default function NewHighsLowsPanel() {
   const inPanel = useInTerminalPanel()
   const code = inPanel?.code || NHNL_CODE
-  const [today] = useState(() => etDay(Date.now()))
+  const today = useEtDay()
   const days = useMemo(() => candidateDays(today), [today])
   const reads = useDayWalk(days)
   const walk = walkDays(reads)

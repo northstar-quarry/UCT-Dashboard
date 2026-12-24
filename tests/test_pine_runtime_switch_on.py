@@ -109,6 +109,8 @@ def test_D1_the_default_is_pinned_in_SOURCE_not_only_in_behaviour():
         "PINE_RUNTIME_CAPABILITY_ADMISSION": ("off", ("off", "on")),
         # U5 (2026-11-14): the detector in its own process; its rails are tests/test_pine_capability_detector_worker.py
         "PINE_CAPABILITY_DETECTOR_WORKER": ("off", ("off", "on")),
+        # 2026-12-22: a script from TradingView's first bar on an intraday chart; its rails are tests/test_pine_tv_start.py
+        "PINE_TV_START": ("off", ("off", "admins", "all")),
     }
     src = (ROOT / "api" / "services" / "runtime_definitions.py").read_text(encoding="utf-8")
     assert "os.environ.get(STAGE_ENV, STAGE_OFF)" in src
@@ -216,6 +218,12 @@ RS_RATING_HASH = "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5a
 #: (2026-12-18, engine 118) trend-lines-supports-and-resistances: its drawings are the RUN's (a run half), admitted on
 #: two captures with the x table, each MATCH with objects v2 MATCH (docs/pine/evidence/2026-12-18-trend-lines)
 TREND_LINES_HASH = "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"
+#: (2026-12-23, engine 147) dual-view-htf-candlestick-patterns-theultimator5, the same way: two captures from the listing
+DUAL_VIEW_HASH = "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3"
+#: (2026-12-23, engine 148) average-day-range-adr-pivots, the same way: RDDT and SPY of 2026-11-15
+DAY_RANGE_HASH = "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0"
+SERVED = ["adx-and-di-for-v4", "rs-rating-fred6724", "trend-lines-supports-and-resistances",
+          "dual-view-htf-candlestick-patterns-theultimator5", "average-day-range-adr-pivots"]
 #: its captures: the three at the defaults (Q-RS8 re-takes), then each settings set (A, B, C: the colours, D: the
 #: comparison symbol, E2: the see-through dot colours) on RDDT and ALAB
 RS_CAPTURES = ([f"rs-rating-fred6724-{s}-1d-2026-11-16" for s in ("rddt", "alab", "crwv")]
@@ -225,11 +233,11 @@ RS_CAPTURES = ([f"rs-rating-fred6724-{s}-1d-2026-11-16" for s in ("rddt", "alab"
 def test_D6_the_committed_allowlist_holds_ONLY_adx_and_di_for_v4():
     """The name is the history: it held one script until RS Rating was graded and admitted."""
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert [s["slug"] for s in doc["scripts"]] == ["adx-and-di-for-v4", "rs-rating-fred6724", "trend-lines-supports-and-resistances"]
-    assert rt.allow_list() == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH]
-    # the third record is on the plain path (no substitution): two captures, each MATCH with objects v2 MATCH
-    tl = doc["scripts"][2]
-    assert "admission" not in tl and [(c["verdict"], c["runtimePane"], c["objectsV2"]) for c in tl["captures"]] == [("MATCH", "on", "MATCH")] * 2
+    assert [s["slug"] for s in doc["scripts"]] == SERVED
+    assert rt.allow_list() == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH, DUAL_VIEW_HASH, DAY_RANGE_HASH]
+    # the records after the second are on the plain path (no substitution): two captures, each MATCH with objects v2 MATCH
+    for tl in doc["scripts"][2:]:
+        assert "admission" not in tl and [(c["verdict"], c["runtimePane"], c["objectsV2"]) for c in tl["captures"]] == [("MATCH", "on", "MATCH")] * 2
     # the second record is on the substituted path and says what it substitutes
     rs = doc["scripts"][1]
     assert rs["admission"] == "substituted" and rs["substituted"] == ["syminfo.industry"]
@@ -302,10 +310,10 @@ def test_D6_a_stored_ungraded_row_is_SERVED_stamped_and_never_rewritten(store, m
 
 def test_D6_the_preview_read_carries_the_allowlist(store, monkeypatch):
     got = _client("member").get("/api/user-definitions/runtime-kill").json()
-    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH]
+    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH, DUAL_VIEW_HASH, DAY_RANGE_HASH]
     monkeypatch.setenv(rt.ALLOW_ENV, "B" * 12)
     got = _client("member").get("/api/user-definitions/runtime-kill").json()
-    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH, "b" * 12]
+    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH, DUAL_VIEW_HASH, DAY_RANGE_HASH, "b" * 12]
 
 
 # ═══ D2 — the cap, split by kind ═════════════════════════════════════════════
@@ -608,7 +616,7 @@ def test_WSI_R1_every_COMMITTED_script_passes_R1_and_its_evidence_is_real():
     script is a script somebody believed was served."""
     rep = rt.allow_report()
     assert rep["withheld"] == [], rep["withheld"]
-    assert [r["slug"] for r in rep["served"]] == ["adx-and-di-for-v4", "rs-rating-fred6724", "trend-lines-supports-and-resistances"]
+    assert [r["slug"] for r in rep["served"]] == SERVED
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
     for s in doc["scripts"]:
         for c in s["captures"]:

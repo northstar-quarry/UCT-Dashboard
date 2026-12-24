@@ -50,6 +50,11 @@ Spike repairs (``--spike-repairs DIR``, 2026-12-18; spike_repairs.py): each day'
 bars take bars-api's own repaired high / low (its published repair objects, mirrored into DIR)
 before they are written, and the ledger records the day's object digest (``spike``). A held day
 whose digest differs from the folder's is folded again (as a changed file size is).
+
+Day digests (``--digests``, 2026-12-22; day_digest.py): every day folded also writes
+``<out>/digests/<day>.json.gz``, the arbiter's digest of the day (intraday_truth.py, rules R1-R6),
+computed from the day's EXACT resample before any spike repair is laid over it. Never served; the
+runner keeps it in R2 under ``state/digests/`` for bars-api's parity pass.
 """
 from __future__ import annotations
 
@@ -70,13 +75,14 @@ import numpy as np
 if __package__ in (None, ""):  # script mode: python tools/history_lake/build.py
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import bucketing  # type: ignore[no-redef]
+    import day_digest  # type: ignore[no-redef]
     import encode_job  # type: ignore[no-redef]
     import pack  # type: ignore[no-redef]
     import piece  # type: ignore[no-redef]
     import server_volume  # type: ignore[no-redef]
     import spike_repairs  # type: ignore[no-redef]
 else:
-    from . import bucketing, encode_job, pack, piece, server_volume, spike_repairs
+    from . import bucketing, day_digest, encode_job, pack, piece, server_volume, spike_repairs
 
 SERIES = piece.SERIES_IDS
 RECORD = np.dtype([(k, "<i8") for k in piece.COLUMNS])
@@ -380,7 +386,7 @@ class Builder:
                  rebuild: bool = False, quality: int = piece.DEFAULT_QUALITY,
                  foreign_rows: str = "error", chunk_rows: int = 1_000_000, jobs: int = 1,
                  packs: bool = False, spill_dir: Optional[Path] = None, min_spill_free_gb: float = 15.0,
-                 spike_dir: Optional[Path] = None, log=_log):
+                 spike_dir: Optional[Path] = None, digests: bool = False, log=_log):
         self.raw, self.out = Path(raw), Path(out)
         self.symbols = frozenset(symbols) if symbols else None
         self.rebuild, self.quality = rebuild, int(quality)
@@ -410,6 +416,8 @@ class Builder:
             self.spike = spike_repairs.Repairs(spike_dir) if spike_dir is not None else None
         except spike_repairs.SpikeError as exc:
             raise BuildError(f"--spike-repairs: {exc}") from exc
+        # --digests: the arbiter's day digest of every day folded (day_digest.py), under <out>/digests/
+        self.digest_dir = (self.out / day_digest.DIGEST_DIR) if digests else None
         self.lock_path = self.out / "build.lock"
         self.ledger_path = self.out / "ledger.json"
         self.open_periods: Dict[Tuple[str, str], List[_Block]] = {}
@@ -429,6 +437,8 @@ class Builder:
             # bars-api's spike repairs laid over the days' bars (spike_repairs.py): bars changed per series, and
             # rows left as they are (`unchanged`, another `basis`, `missing` from the lake)
             "spike": spike_repairs.new_stats(),
+            # --digests: days folded whose day digest failed (folded and published without it)
+            "digest_skipped": [],
         }
 
     # ---- ledger ---------------------------------------------------------
@@ -527,9 +537,22 @@ class Builder:
         pos = {nm: i for i, nm in enumerate(dd.names)} if rep else {}
         held: Dict[str, tuple] = {}                  # series -> (rec, offs, changed) a roll-up reads
         vol_base = None                              # the day's 15m (rec, offs): the 30 / 60 / 60e volume's base
+        digest = None
+        if self.digest_dir is not None:
+            try:
+                digest = day_digest.new_doc(day, sorted(self.symbols) if self.symbols else None)
+            except Exception as exc:  # noqa: BLE001 - a digest never fails a fold (_digest_skipped)
+                digest = self._digest_skipped(day, exc)
         if dd.stats["rows"]:
             for series in SERIES:
                 rec, offs = aggregate(dd, series)
+                if digest is not None and series in day_digest.SERIES:
+                    # the arbiter's digest reads the EXACT resample: before a repair or a volume rule touches it
+                    # (30 / 60 / 60e take bars-api's volume from the day's exact 15m: R6, day_digest.series_cells)
+                    try:
+                        day_digest.add_series(digest, series, dd.names, rec, offs, vol_base)
+                    except Exception as exc:  # noqa: BLE001 - a digest never fails a fold
+                        digest = self._digest_skipped(day, exc)
                 if rep and series in spike_repairs.SERVER_SERIES:
                     changed = spike_repairs.overlay(series, rec, offs, pos, rep, self.summary["spike"])
                     if series in spike_repairs.ROLLUP_SERIES.values():
@@ -560,6 +583,11 @@ class Builder:
                 del rec
             held.clear()
             vol_base = None
+        if digest is not None:
+            try:
+                day_digest.write(self.digest_dir, digest)
+            except Exception as exc:  # noqa: BLE001 - a digest never fails a fold
+                self._digest_skipped(day, exc)
         t2 = time.perf_counter()
         st = dd.stats
         self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE,
@@ -581,6 +609,13 @@ class Builder:
                  + (f"  anomalies {s['days'][-1]['anomalies']}" if s['days'][-1]['anomalies'] else ""))
         if not keys:
             self._settle_days()
+
+    def _digest_skipped(self, day: str, exc: BaseException) -> None:
+        """--digests: a day whose digest failed (a bucketing edge, memory, a full disk) is folded and published WITHOUT
+        its digest: bars-api's parity pass skips a day it has no digest for. Counted and logged (no price, no hash)."""
+        self.summary["digest_skipped"].append(day)
+        self.log(f"{day}: day digest skipped ({type(exc).__name__}); the fold goes on")
+        return None
 
     def _check_spill_room(self) -> None:
         if not self.min_spill_free:
@@ -854,6 +889,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--spike-repairs", type=Path, default=None,
                     help="folder of bars-api's spike-repair objects (spike_repairs.fetch): lay their high / low "
                          "over the days' bars, and fold again a held day whose repairs changed")
+    ap.add_argument("--digests", action="store_true",
+                    help="write the arbiter's digest of every day folded to <out>/digests/<day>.json.gz "
+                         "(day_digest.py)")
     args = ap.parse_args(argv)
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
     try:
@@ -861,7 +899,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                           quality=args.quality, foreign_rows=args.foreign_rows,
                           chunk_rows=args.chunk_rows, jobs=args.jobs, packs=args.packs,
                           spill_dir=args.spill_dir, min_spill_free_gb=args.min_spill_free_gb,
-                          spike_dir=args.spike_repairs).run(args.days)
+                          spike_dir=args.spike_repairs, digests=args.digests).run(args.days)
     except BuildError as exc:
         print(f"BUILD FAILED: {exc}", file=sys.stderr)
         return 2

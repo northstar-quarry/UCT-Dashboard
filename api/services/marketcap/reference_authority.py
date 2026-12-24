@@ -333,6 +333,11 @@ def boundary_session(m: dict) -> str | None:
     return (_d.fromisoformat(m["as_of"]) + _td(days=1)).isoformat()
 
 
+def root_taken(m: dict) -> str:
+    """The last session whose public counts a ROOT's current-state fields could reflect (same late-never-early rule)."""
+    return boundary_session({**m, "kind": "APPEND"})
+
+
 def lineage(store: Store, vid: str) -> list[str]:
     out = []
     while vid:
@@ -342,15 +347,17 @@ def lineage(store: Store, vid: str) -> list[str]:
 
 
 def current_history(store: Store, vid: str) -> dict:
-    """{ticker: [[from_session | None, share_class_shares, weighted_shares], ...]} for every ticker whose CURRENT share
-    fields changed along the sealed lineage ROOT -> ... -> vid (M3.1: current-state evidence is not historical
+    """{ticker: [[from_session | None, share_class_shares, weighted_shares], ...]} for every ticker, one entry per
+    value its CURRENT share fields took along the sealed lineage ROOT -> ... -> vid (M3.1: current-state evidence is not historical
     authority; each value speaks from the boundary of the version that first carried it). A correction carries its
     parent's boundaries (its records' share fields are not a new observation of the present)."""
     hist: dict = {}
+    appended = False
     for v in lineage(store, vid):
         m = store.manifest(v)
         if m["kind"] == "REFERENCE_HISTORICAL_CORRECTION":
             continue
+        appended = appended or m["kind"] != "ROOT"
         b = boundary_session(m)
         for t, r in load(store.path(v, "ref.jsonl")).items():
             if not _has(r):
@@ -358,10 +365,14 @@ def current_history(store: Store, vid: str) -> dict:
             val = [(r[1] or {}).get(k) for k in SHARE_FIELDS]
             h = hist.setdefault(t, [])
             if not h:
-                h.append([b if m["kind"] != "ROOT" else None] + val)
-            elif h[-1][1:] != val:
+                # M3.2: the ROOT's fields speak for all history (None), and say when they were taken (4th item)
+                h.append([b] + val if m["kind"] != "ROOT" else [None] + val + [root_taken(m)])
+            elif h[-1][1:3] != val:
                 h.append([b] + val)
-    return {t: h for t, h in sorted(hist.items()) if len(h) > 1}
+    # M3.4: a ticker whose fields never changed is listed too, so its one value is judged by the counts public when it
+    # was taken. Without it BIRK (unchanged since the ROOT) was judged by a count filed after, and lost its history.
+    # A ROOT alone still answers nothing: the accepted M3 build has no such file.
+    return dict(sorted(hist.items())) if appended else {}
 
 
 def materialize(store: Store, vid: str, out: str, *, allow_candidate: bool = False) -> dict:

@@ -290,7 +290,13 @@ def test_the_reminder_job_registers_once_hourly():
     assert ugc_reports.register_jobs(sch) is True
     job = sch.jobs[0]
     assert job["id"] == "ugc_report_sla_tick" and job["max_instances"] == 1
-    assert job["trigger"].interval.total_seconds() == 3600
+    # On the clock: the same minute of every hour, whenever the process started (an interval counts from boot, so on a day
+    # with a site update every hour it never fired).
+    import datetime as dt
+    boot = dt.datetime(2026, 12, 23, 14, 5, tzinfo=dt.timezone.utc)
+    first = job["trigger"].get_next_fire_time(None, boot)
+    assert first == job["trigger"].get_next_fire_time(None, boot + dt.timedelta(minutes=30))
+    assert job["trigger"].get_next_fire_time(first, first + dt.timedelta(seconds=1)) - first == dt.timedelta(hours=1)
 
 
 # ── community standards version ──────────────────────────────────────────────────────

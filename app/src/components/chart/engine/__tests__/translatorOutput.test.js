@@ -26,6 +26,8 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/request-through-parameter': '//@version=5\nindicator("t")\ns1 = input.symbol("SPY")\nchg(sym) => request.security(sym, timeframe.period, close / close[1] - 1)\nplot(chg(s1))\nplot(chg("QQQ"))\n',
+  'probe/map-walk-mode-correlation': '//@version=5\nindicator("t")\np = map.new<string, float>()\np.put("a", close)\np.put("b", open)\nfloat b = 0\nfor [k, v] in p\n    b := b + v\na = array.from(open, close, close)\nplot(array.mode(a) + b)\nplot(ta.correlation(b, close, 20))\n',
   'probe/call-run-comma-line': '//@version=4\nstudy("t")\na = 2, plot(close * a)\nhline(70), hline(30), \nplot(sma(close, 5)), plot(open)\n',
   'probe/pivot-in-own-function-in-block': '//@version=6\nindicator("t")\nown(x) => ta.pivothigh(x, 2, 2)\nfloat b = na\nif close > open\n    b := own(high)\nplot(b)\n',
   'probe/top-level-call-in-block': '//@version=6\nindicator("t")\nn = ta.barssince(close > close[5])\nfloat v = na\nif close > open\n    v := n\nplot(v)\n',
@@ -36,6 +38,8 @@ const PROBES = {
   'probe/force-overlay': '//@version=6\nindicator("t")\nr = ta.rsi(close, 14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L", force_overlay = true)\n    line.new(bar_index, r, bar_index + 1, r)\n    box.new(bar_index, high, bar_index + 1, low, force_overlay = true)\n',
   'probe/constant-only': '//@version=6\nindicator("t")\nplot(1, "Heat", color = close > open ? color.green : color.red, style = plot.style_columns)\nplot(50, "Mid", show_last = 5)\n',
   'probe/window-held-colour': '//@version=6\nindicator("t")\ntone(len) =>\n    hh = ta.highest(high, len)\n    close > hh[1] ? color.green : color.red\nplot(close, "Row", color = tone(3))\n',
+  'probe/bands-sharing-a-plot': '//@version=5\nindicator("t")\nm = plot(close)\nu = plot(close + 5)\nd = plot(close - 7)\nfill(m, u, color.new(color.red, 80))\nfill(m, d, color.new(color.lime, 80))\n',
+  'probe/run-band-and-switched-bar-colour': '//@version=4\nstudy("t")\non = input(false)\nvar float s = 0.0\ns := s + close\nm = plot(s)\nu = plot(s + 5)\nfill(m, u, close > open ? color.red : color.lime)\nbarcolor(on ? color.red : na)\nplotshape(s > 0, color = close > open ? color.red : color.lime)\n',
   'probe/panel-text-run': '//@version=5\nindicator("t", overlay=true)\npanel(_line, _text) =>\n    _acc = ""\n    for _l = 0 to _line\n        _acc := _acc + "\\n"\n    _acc := _acc + _text\n    var label _la = na\n    label.delete(_la)\n    _la := label.new(bar_index, high, text = _acc)\npanel(2, "Top")\n',
 }
 const BARS = Array.from({ length: 300 }, (_, i) => { const c = 100 + 10 * Math.sin(i / 9) + i / 20; return { t: 1700000000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1.5, c, v: 1e6 + i * 1000 } })

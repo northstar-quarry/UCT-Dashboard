@@ -146,12 +146,17 @@ def test_ticker_ipo_final_without_the_history_fact_is_not_kept_and_is_the_leader
     from api.services import route_lanes
     old = {"symbol": "FHB", "list_date": "2016-08-04", "first_trade_date": "2016-08-04", "first_trade_final": True}
     new = dict(old, history_from_first_trade=True)
-    monkeypatch.setattr(meta_router, "get_ipo_date", lambda t: old)
-    r = Response()
-    meta_router.ticker_ipo("fhb", response=r)
-    assert "max-age" not in (r.headers.get("cache-control") or "")
-    monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: old)
-    assert meta_router.ticker_ipo_follower("FHB", response=Response()) is route_lanes.HAND_OFF
+    # (2026-12-22) ...and one an older rule decided, which today's could decide differently
+    for kept in (old, dict(old, history_from_first_trade=False), dict(old, history_from_first_trade=False, first_trade_rule=1)):
+        monkeypatch.setattr(meta_router, "get_ipo_date", lambda t: kept)
+        r = Response()
+        meta_router.ticker_ipo("fhb", response=r)
+        assert "max-age" not in (r.headers.get("cache-control") or "")
+        monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: kept)
+        assert meta_router.ticker_ipo_follower("FHB", response=Response()) is route_lanes.HAND_OFF
+    today = dict(old, history_from_first_trade=False, first_trade_rule=meta_router._ticker_ipo.FIRST_TRADE_RULE)
+    monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: today)
+    assert meta_router.ticker_ipo_follower("FHB", response=Response()) == today
     monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: new)
     r = Response()
     assert meta_router.ticker_ipo_follower("FHB", response=r) == new

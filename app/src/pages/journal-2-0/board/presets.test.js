@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { PRESETS } from './presets'
+import { PRESETS, SCREEN_ROWS } from './presets'
 import { TYPES, WIDGETS } from './widgetRegistry'
-import { COLS, boardFromPreset, overlaps, sanitize, settle } from './boardModel'
+import { COLS, boardFromPreset, isDocked, overlaps, rowsOf, sanitize, settle } from './boardModel'
 
 describe('the preset boards', () => {
   it('has starters, and every id is one of a kind', () => {
@@ -19,15 +19,26 @@ describe('the preset boards', () => {
     }
   })
   it.each(PRESETS.map(p => [p.id, p]))('%s is drawn exactly as it was laid: nothing overlaps and nothing has to move', (_id, p) => {
-    p.widgets.forEach((a, i) => p.widgets.forEach((b, j) => { if (i < j) expect(overlaps(a, b), `${a.type} over ${b.type}`).toBe(false) }))
+    const slots = p.widgets.filter(w => w.tabOf === undefined)
+    slots.forEach((a, i) => slots.forEach((b, j) => { if (i < j) expect(overlaps(a, b), `${a.type} over ${b.type}`).toBe(false) }))
     const board = boardFromPreset(p, 'b-x', TYPES)
     expect(board.widgets).toHaveLength(p.widgets.length)
-    const laid = p.widgets.map((w, i) => ({ ...w, id: `w-x-${i + 1}` }))
+    const laid = p.widgets.map((w, i) => ({ ...w, id: `w-x-${i + 1}` })).filter(w => w.tabOf === undefined)
     for (const w of settle(laid)) {
       const got = board.widgets.find(o => o.id === w.id)
       const src = laid.find(o => o.id === w.id)
       expect([got.x, got.y, got.w, got.h], src.type).toEqual([src.x, src.y, src.w, src.h])
     }
+  })
+  it.each(PRESETS.map(p => [p.id, p]))('%s is one screen, every column used from top to bottom', (_id, p) => {
+    const board = boardFromPreset(p, 'b-x', TYPES)
+    expect(rowsOf(board.widgets)).toBe(SCREEN_ROWS)
+    const slots = board.widgets.filter(w => !isDocked(w))
+    expect(slots.reduce((n, w) => n + w.w * w.h, 0)).toBe(COLS * SCREEN_ROWS)
+  })
+  it.each(PRESETS.map(p => [p.id, p]))('%s puts each of its tabs in the slot it names', (_id, p) => {
+    const board = boardFromPreset(p, 'b-x', TYPES)
+    p.widgets.forEach((w, i) => expect(board.widgets.find(o => o.id === `w-x-${i + 1}`).opts?.dock).toBe(w.tabOf === undefined ? undefined : `w-x-${w.tabOf + 1}`))
   })
   it('opens a new member on the starters', () => {
     const s = sanitize(null, { presets: PRESETS, types: TYPES })

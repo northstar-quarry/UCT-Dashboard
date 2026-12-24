@@ -3,7 +3,7 @@
  * intensity-mode toggle.
  */
 
-import { monthLabel, monthOffset, fmtSignedDollar, fmtSignedR } from '../../lib/calendar'
+import { monthLabel, monthOffset, fmtSignedDollar, fmtSignedR, weekLabel, weeksIn } from '../../lib/calendar'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import styles from './CalendarHeader.module.css'
 
@@ -38,11 +38,12 @@ export default function CalendarHeader({
   basis,
   showBasisToggle = false,
   onBasisChange,
+  tools = null,
 }) {
   const periodLabel =
     view === 'year' ? String(year) :
     view === 'month' ? monthLabel(year, month) :
-    `Week ${week}, ${year}`
+    weekLabel(year, week || 1)
 
   const onPrev = () => {
     if (view === 'month') {
@@ -52,7 +53,7 @@ export default function CalendarHeader({
       onPeriodChange({ year: year - 1 })
     } else {
       const w = (week || 1) - 1
-      if (w < 1) onPeriodChange({ year: year - 1, week: 52 })
+      if (w < 1) onPeriodChange({ year: year - 1, week: weeksIn(year - 1) })
       else onPeriodChange({ year, week: w })
     }
   }
@@ -64,7 +65,7 @@ export default function CalendarHeader({
       onPeriodChange({ year: year + 1 })
     } else {
       const w = (week || 1) + 1
-      if (w > 52) onPeriodChange({ year: year + 1, week: 1 })
+      if (w > weeksIn(year)) onPeriodChange({ year: year + 1, week: 1 })
       else onPeriodChange({ year, week: w })
     }
   }
@@ -96,10 +97,11 @@ export default function CalendarHeader({
           <span className={styles.modeLabel}>Color by</span>
           <ChoiceMenu ariaLabel="Color by" value={mode} options={MODES} onChange={onModeChange} />
         </div>
+        {tools}
       </div>
 
       <div className={styles.totalsRow}>
-        <Stat label="Net P&L" value={fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} />
+        <Stat label="Net P&L" value={fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} money />
         <Stat label="Trades" value={totals?.tradeCount ?? 0} />
         <Stat label="Winners" value={totals?.winners ?? 0} />
         <Stat label="Losers" value={totals?.losers ?? 0} />
@@ -110,12 +112,13 @@ export default function CalendarHeader({
   )
 }
 
-function Stat({ label, value, positive, negative }) {
+function Stat({ label, value, positive, negative, money = false }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
       <span
         className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}
+        data-private={money || undefined}
       >
         {value}
       </span>

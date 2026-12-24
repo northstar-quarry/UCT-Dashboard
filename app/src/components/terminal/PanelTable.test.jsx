@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { useEffect, useMemo, useState } from 'react'
 import { PanelViewContext } from './terminalPanel'
 import usePanelView, { readSortSlot, sortSlotKey, usePanelSort, usePanelSortSlot } from './usePanelView'
-import { MENU_GAP, PanelColumns, PanelTableHead, applySort, cycleSort, placeMenu, usePanelTable } from './PanelTable'
+import { MENU_GAP, PanelColumns, PanelTableHead, SortedTable, applySort, cycleSort, placeMenu, usePanelTable } from './PanelTable'
 import { expectNoAxeViolations } from '../../pages/journal-2-0/a11y/axeHarness'
 
 afterEach(() => cleanup())
@@ -351,5 +351,24 @@ describe('usePanelSortSlot: several sorts in one panel', () => {
     expect(readSortSlot('pct|asc')).toEqual({ key: 'pct', dir: 'asc' })
     expect(readSortSlot('pct|up')).toBeNull()
     expect(readSortSlot('')).toBeNull()
+  })
+})
+
+describe('SortedTable', () => {
+  it('orders the whole list on a header click, then cuts it, and a third click puts the list back', () => {
+    const rows = [{ id: 'B', v: 2 }, { id: 'A', v: 1 }, { id: 'C', v: 3 }]
+    render(
+      <SortedTable columns={[{ key: 'id', label: 'Name', type: 'text', sort: (r) => r.id }, { key: 'v', label: 'Value', sort: (r) => r.v }]}
+        rows={rows} limit={2} data-testid="sorted" aria-label="Names">
+        {(r, i) => <tr key={r.id}><td>{i + 1} {r.id}</td><td>{r.v}</td></tr>}
+      </SortedTable>)
+    const names = () => [...screen.getByTestId('sorted').querySelectorAll('tbody tr td:first-child')].map((td) => td.textContent)
+    expect(names()).toEqual(['1 B', '2 A'])
+    fireEvent.click(screen.getByRole('button', { name: /Value/ }))
+    expect(names()).toEqual(['1 C', '2 B'])                          // C was below the cut
+    expect(screen.getByRole('columnheader', { name: /Value/ })).toHaveAttribute('aria-sort', 'descending')
+    fireEvent.click(screen.getByRole('button', { name: /Value/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Value/ }))
+    expect(names()).toEqual(['1 B', '2 A'])
   })
 })

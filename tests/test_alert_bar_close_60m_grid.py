@@ -296,7 +296,8 @@ def test_the_uniform_intraday_grids_are_untouched(name, tf, step):
 
 
 def test_the_calendar_timeframes_are_untouched():
-    """D is the next ET MIDNIGHT (not 16:00), W is +7 days, M is a CALENDAR step.
+    """D is the next ET MIDNIGHT (not 16:00); W and M close with their last session
+    (`test_alert_closed_bar.py` holds that rule).
 
     Restated here because this change is in the same function: extended hours
     still update the stored daily row, so a 16:00 daily boundary would be exactly
@@ -304,8 +305,8 @@ def test_the_calendar_timeframes_are_untouched():
     """
     assert ev.bar_close_epoch(20260805, "D") == _unix(2026, 8, 6)
     assert ev.bar_close_epoch("2026-08-05", "D") == _unix(2026, 8, 6)
-    assert ev.bar_close_epoch(20260401, "W") == _unix(2026, 4, 8)
-    assert ev.bar_close_epoch(20260201, "M") == _unix(2026, 3, 1)
+    assert ev.bar_close_epoch(20260807, "W") == _unix(2026, 8, 8)
+    assert ev.bar_close_epoch(20260201, "M") == _unix(2026, 2, 28)
     assert ev.bar_close_epoch(20261201, "M") == _unix(2027, 1, 1)
     # the DST-crossing daily bar is 25 hours, resolved per instant
     assert ev.bar_close_epoch(20261101, "D") - _unix(2026, 11, 1) == 25 * 3600

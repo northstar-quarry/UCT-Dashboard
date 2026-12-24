@@ -2,6 +2,13 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-22 (PR #6038, the bars store write lock in slices): bars_api_roles, bars_sqlite,
+bars_fetch, bars_live_store and rth_write_budget change modules this worker reaches but does not watch. A long
+bars store write now commits in bounded slices at every hour, and the lock goes to a waiting writer between
+two slices. The rows are unchanged, and so are the schema and every stored field. This worker writes the bars
+store rarely, if at all; the change matters on bars-api. `tests/test_flow_worker_watch_coverage.py` named it;
+this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-12-13c (sector card header, breadth and driver-chain pass): darkpool_db and
 darkpool_sectors change modules this worker reaches but does not watch. ADDITIVE / PRESENTATION ONLY --
 `driverIndustry` now names the industry the driver ticker itself sits in (it named the biggest-moving
@@ -1118,6 +1125,17 @@ def _start_recent_cache_warmer():
             return entry is None or (time.time() - entry[0]) > stale_floor
         def _curated_stale(entry):
             return entry is None or (time.time() - entry[0]) > curated_floor
+        def _keep_curated(today, new_day=False):
+            """Re-warm the curated tape if it is past its floor. Asked at the top of the cycle AND before each heavy
+            step below: they run in this one thread, and on a busy afternoon the whole cycle outlasts the feed (served
+            339-368 s old, five times on 2026-12-21 and once on 12-22, each one a WEDGED alert)."""
+            ck_entry = lmr._recent_cache.get((today, 10000, "D", "recent", None, True))
+            viewer_active = (time.time() - lmr.last_recent_view_ts()) < viewer_window
+            if new_day or (_curated_stale(ck_entry) if viewer_active else _stale(ck_entry)):
+                try:
+                    lmr.warm_recent(**KEYS[0], bounded=False)
+                except Exception:
+                    log.exception("[recent-warmer] curated warm failed")
         while True:
             try:
                 today = lmr._today_mdyyyy()
@@ -1132,17 +1150,8 @@ def _start_recent_cache_warmer():
                 # a quiet session doesn't scan flow.db forever and fight the writer.
                 ck = (today, 10000, "D", "recent", None, True)   # the costly curated key
                 nc = (today, 10000, "D", "recent", None, False)  # ALL FLOW (SSE keeps it live)
-                viewer_active = (time.time() - lmr.last_recent_view_ts()) < viewer_window
-                ck_entry = lmr._recent_cache.get(ck)
-                # While viewed, re-warm on the SHORT curated floor (idle between the
-                # ~70s scans); no viewer, fall back to the 120s stale floor.
-                warm_curated = new_day or (_curated_stale(ck_entry) if viewer_active
-                                           else _stale(ck_entry))
-                if warm_curated:
-                    try:
-                        lmr.warm_recent(**KEYS[0], bounded=False)
-                    except Exception:
-                        log.exception("[recent-warmer] curated warm failed")
+                # While viewed, on the SHORT curated floor (idle between the ~70s scans); no viewer, the 120s one.
+                _keep_curated(today, new_day)
                 if new_day or _stale(lmr._recent_cache.get(nc)):
                     try:
                         lmr.warm_recent(**KEYS[1], bounded=False)
@@ -1158,6 +1167,7 @@ def _start_recent_cache_warmer():
                 # (2) /day-stats default key — the Market Read hero, also every page
                 # view. Same cold-scan class as /recent (~14s cold). No auto-push,
                 # so calling the route directly just fills its 30s cache.
+                _keep_curated(today)
                 ds_key = (today, False, "all")
                 if new_day or _stale(lmr._day_stats_cache.get(ds_key)):
                     try:
@@ -1169,6 +1179,7 @@ def _start_recent_cache_warmer():
                 # accumulation auto-push stays intact — it's dedup-safe (POSTED
                 # marks persist in the pushed DB), so warmer-triggered scans never
                 # double-fire; they just keep the cache hot + pushes timely.
+                _keep_curated(today)
                 bc_key = (today, "all", 3, True, 1)
                 if new_day or _stale(lmr._by_contract_cache.get(bc_key)):
                     try:
@@ -1200,6 +1211,7 @@ def _start_recent_cache_warmer():
                     try:
                         from api import flow_router as _fr
                         for _d in (1, 5, 20):
+                            _keep_curated(today)
                             try:
                                 _fr._get_cached_or_build("stocks", _d)
                             except Exception:

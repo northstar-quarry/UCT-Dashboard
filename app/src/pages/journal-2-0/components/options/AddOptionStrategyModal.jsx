@@ -28,8 +28,7 @@ import { money, moneySigned } from '../../../../lib/journal-2-0'
 import styles from './AddOptionStrategyModal.module.css'
 import Input from '../../../../components/ui/Input'
 import Select from '../../../../components/ui/Select'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../../lib/calendar'
 
 export default function AddOptionStrategyModal({
   defaultFeePerContract = 0,
@@ -45,7 +44,7 @@ export default function AddOptionStrategyModal({
   // Common fields
   const [underlying, setUnderlying] = useState('')
   const [direction, setDirection] = useState('bullish')
-  const [entryDate, setEntryDate] = useState(TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(todayET())
   const [setup, setSetup] = useState('')
   const [notes, setNotes] = useState('')
   const [fees, setFees] = useState('')
@@ -121,7 +120,7 @@ export default function AddOptionStrategyModal({
     if (!entryDate) return 'Entry date is required.'
     if (legs.length === 0) return 'At least one leg is required.'
     if (legs.length > 8) return 'Max 8 legs.'
-    const today = TODAY_ISO()
+    const today = todayET()
     for (let i = 0; i < legs.length; i++) {
       const l = legs[i]
       if (!l.strike || Number(l.strike) <= 0) return `Leg ${i + 1}: strike must be > 0.`
@@ -178,7 +177,7 @@ export default function AddOptionStrategyModal({
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey)}`}
+            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey).replace(/^./, c => c.toLowerCase())}`}
           </h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
@@ -245,7 +244,7 @@ export default function AddOptionStrategyModal({
                     type="date"
                     value={entryDate}
                     onChange={(e) => setEntryDate(e.target.value)}
-                    max={TODAY_ISO()}
+                    max={todayET()}
                     className={styles.textInput}
                   />
                 </label>
@@ -398,7 +397,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
         <span className={styles.legsTitle}>Legs</span>
         {strategyType !== 'custom' && strategyType !== 'calendar' && strategyType !== 'diagonal' && (
           <span className={styles.legsHint}>
-            Template-seeded — fill strike, exp, qty, price.
+            Filled in from the template. Add each strike, expiration and price.
           </span>
         )}
         <button
@@ -463,7 +462,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
                   type="date"
                   value={l.expiration}
                   onChange={(e) => onChange(i, { expiration: e.target.value })}
-                  min={TODAY_ISO()}
+                  min={todayET()}
                   className={styles.legInput}
                 />
               </td>
@@ -496,7 +495,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
                   disabled={legs.length <= 1}
                   aria-label={`Remove leg ${i + 1}`}
                 >
-                  <UIcon name="x" size={13} />
+                  <UIcon name="x" size={13} gold={false} />
                 </button>
               </td>
             </tr>
@@ -514,15 +513,15 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   // No sign prefix — the label tells direction. Tone reserved for P&L.
   return (
     <div className={styles.liveCalc}>
-      <Cell
+      <Cell isPrivate
         label={entryLabel}
         value={money(Math.abs(netEntry))}
       />
-      <Cell
+      <Cell isPrivate
         label="Fees"
         value={money(fees || 0)}
       />
-      <Cell
+      <Cell isPrivate
         label="Max Risk"
         value={maxRisk == null ? '—' : money(maxRisk)}
         warn={maxRisk == null}
@@ -537,11 +536,12 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   )
 }
 
-function Cell({ label, value, tone, warn, warnTitle }) {
+function Cell({ label, value, tone, warn, warnTitle, isPrivate }) {
   return (
     <div className={styles.calcCell} title={warnTitle}>
       <div className={styles.calcLabel}>{label}</div>
       <div
+        data-private={isPrivate || undefined}
         className={[
           styles.calcValue,
           tone === 'pos' ? styles.pos : '',

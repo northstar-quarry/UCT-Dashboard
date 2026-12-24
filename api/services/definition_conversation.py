@@ -88,6 +88,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_refused_formula                    # ⭐⭐ (2026-12-22) a formula the chart refuses twice
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -2748,7 +2749,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     breakpoint on the last message would be written anew every turn and never read.
     Priced by ``cost_guard.record`` (``cache_read_tokens`` / ``cache_creation_tokens``),
     the same as AI Search and the UCT Agent. ⛔ Still a constant: no request data."""
-    return [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": system_prompt(), "cache_control": door_cache.mark()}]
 
 
 #: ⭐ P2X: ONE escaping rule for both AI text doors -- the concierge's
@@ -6766,7 +6768,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
-                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       # (2026-12-22 rework, set m M009) the series cap's repair is told what is counted and what passed
+                       door_refused_formula.series_repair_note(
+                           door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                           verdict.findings, door_self_verify.BUDGET_REPAIR_HINT),
                        soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
     if _soft_refusal(refused):
         return
@@ -15823,10 +15828,11 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        from api.services import door_call_shape
+        from api.services import door_cache, door_call_shape
         spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                  **door_cache.hour_priced(usage))
         dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
                   "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
@@ -16552,7 +16558,7 @@ def reset_conversation_usage() -> None:
 #: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
 ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
                "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
-               "handed_off")
+               "handed_off", "carried_new", "unplaced_kept_edit")
 
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
@@ -16561,7 +16567,29 @@ JS_STEP_FLAGS = (
     "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
+    "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
+    "in_view_repaired", "in_view_said",
+    "alpha_mended",
+    "title_kept",
 )
+
+
+#: the self-check tags `routes_of` writes (closed; one per lane whose check did not finish, so it can repeat in a turn)
+ROUTE_CHECKS = ("check:unfinished",)
+
+#: ⭐⭐ (2026-12-22) every kind of turn a door answer names in its ``turn`` field: what a turn's telemetry row stores as its
+#: ``outcome`` (`_record_turn`). Closed: "js" and "script" were answered for weeks and never stored, because the store
+#: knew only three of these. `tests/test_door_turn_telemetry_stored.py` reads every ``"turn": "<kind>"`` in the code.
+TURN_KINDS = ("patch", "question", "noop", "js", "script", "offer", "saved_value")
+
+
+def route_names() -> frozenset:
+    """Every name `routes_of` may write, from the same tuples it reads: what the telemetry store accepts as ``routes``
+    (`indicator_telemetry._route_ids`). A tag added to one of the tuples is storable the same day."""
+    from api.services import capability_registry
+    return frozenset({*ROUTE_FLAGS, *ROUTE_CHECKS, "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs()),
+                      *(f"js:{k}" for k in JS_STEP_FLAGS)})
 
 
 def routes_of(trace: Any) -> Optional[str]:
@@ -16913,6 +16941,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
         if calls:
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
+            from api.services import door_reply_facts                  # noqa: PLC0415 -- (2026-12-22) nor a false reason
+            result = door_reply_facts.with_reason_true(result, chart)  # beside UCT's own "UCT holds it" line
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
@@ -17158,7 +17188,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
-            routes=usage.get("routes"),
+            routes=indicator_telemetry.route_tags(usage.get("routes")),   # (2026-12-22) each name once, bounded
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
@@ -18117,8 +18147,72 @@ def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_
         return False
 
 
+#: ⭐⭐ (2026-12-23) kill switch of `unplaced_goes_on`: ``DOOR_UNPLACED_IS_EDIT=off`` reads the fallback as NEW again
+UNPLACED_IS_EDIT_ENV = "DOOR_UNPLACED_IS_EDIT"
+#: an opening that carries on from the last answer ("actually ...", "fine, ...", "hmm ...", "never mind ...")
+_CARRIES_ON = re.compile(r"^\W*(?:actually|fine|alright|all\s+right|hmm+|wait|oh|well|honestly|never\s*mind|scratch\s+that|"
+                         r"on\s+second\s+thoughts?|sorry|no\s+wait)\b", re.I)
+#: words that bring back what the script had: "put the filter back", "like before", "the way it was"
+_BRINGS_BACK = re.compile(r"\b(?:put|bring|add|turn|switch|set|change|go)\b[^.?!]{0,40}?\bback\b|\b(?:as|like|from)\s+before\b|"
+                          r"\bthe\s+way\s+it\s+was\b|\boriginally\b|\b(?:earlier|previous)\s+(?:one|version|step|look|change)\b",
+                          re.I)
+#: an opening that changes a rule the script runs: "cancel the setup if ...", "void the signal when ..."
+_RULE_OPEN = re.compile(r"^\W*(?:please\s+)?(?:cancel|abort|void|invalidate|disarm|re-?arm)\b", re.I)
+#: a pointer at a word of the member's own earlier asks: "that Monday", "those labels". Its left side is the start, a
+#: comma or a word that a pointer follows ("if that Monday", "use those"), never a noun ("a pane that measures")
+_POINTS_BACK = re.compile(r"(?:^|[,;:]\s*|\b(?:if|when|whenever|on|in|at|for|from|of|to|with|use|keep|make|move|put|change|"
+                          r"set|by|after|before|and|but|is|was|are|were)\s+)(?:that|those|these)\s+"
+                          r"((?:[\w'-]+\s+)?[A-Za-z][\w'-]*)", re.I)
+#: the member speaks to the writer about what it did ("what did you change ...?")
+_TO_THE_WRITER = re.compile(r"\b(?:you|your)\b", re.I)
+
+
+def unplaced_goes_on(words: str, prior: Mapping[str, Any], earlier: Any = None) -> Optional[str]:
+    """⭐⭐ (2026-12-23, every saved rig follow-up replayed: a follow-up read as NEW by `_whole_request` ALONE drops the
+    carried script, so the writer rebuilds from the last six conversation rows and loses what the member asked before
+    them, and no after-edit check runs.) The rule by which a follow-up that only the whole-request fallback reads as new
+    goes on from this conversation, so the carried script stays and the turn is its EDIT; None keeps the fallback's NEW.
+    ⛔ The fallback is also what reads a FIRST ASK typed with another script open ("a 30 week line that turns green
+    while it rises"): "no sign of a new indicator" is no sign of an edit (30 written first asks, each against 30 open
+    builds: 298 of the 840 pairs judged new would have turned into edits). So only a POSITIVE sign of going on counts:
+      * ``"question"``: a question to the writer about the build (`script_js_conversation.question_about_build`,
+        shaped as one by `conversation_preflight.shape`, so "can you build me ...?" is an ask, and saying "you");
+      * ``"carries_on"``: an opening that answers the last turn (`_CARRIES_ON`: "actually", "fine", "hmm");
+      * ``"brings_back"``: words that bring back what was there (`_BRINGS_BACK`: "put the filter back", "like before";
+        never a bare "previous", which is a market word: "the previous day's high");
+      * ``"changes_its_rule"``: an opening that changes a rule the script runs (`_RULE_OPEN`: "cancel the setup if ...");
+      * ``"points_back"``: "that / those / these" before a word of the member's own earlier asks that is not a generic
+        market word (`_POINTS_BACK`, `followup_edits.earlier_words`: "that Monday"). ⛔ Never "the / each / its":
+        every trading script shares "the EMA", "each signal" (saved first asks typed against other drives' scripts
+        and their earlier words: 52 of 2,173 turned).
+    A paste, a named indicator the script does not hold, a whole table it draws none of are never read here (they are
+    NEW). Never raises (None)."""
+    try:
+        if (os.environ.get(UNPLACED_IS_EDIT_ENV) or "on").strip().lower() in ("0", "off", "false", "no"):
+            return None
+        if code_paste.kind_of(words) or _asks_for_its_own(words, prior):
+            return None
+        from api.services import script_js_conversation as _sjc   # noqa: PLC0415 -- the door's question reader
+        if (_sjc.question_about_build(words, prior) and conversation_preflight.shape(words) == "question"
+                and _TO_THE_WRITER.search(words)):
+            return "question"
+        if _CARRIES_ON.match(words):
+            return "carries_on"
+        if _BRINGS_BACK.search(words):
+            return "brings_back"
+        if _RULE_OPEN.match(words):
+            return "changes_its_rule"
+        said_before = followup_edits.earlier_words(earlier)
+        for m in _POINTS_BACK.finditer(words):
+            if any(followup_edits._held(w, said_before) for w in re.findall(r"[A-Za-z][\w'-]*", m.group(1))):
+                return "points_back"
+        return None
+    except Exception:                              # noqa: BLE001 -- the fallback's NEW, as before
+        return None
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
-                   can_add: Any = frozenset(), earlier: Any = None) -> str:
+                   can_add: Any = frozenset(), earlier: Any = None, unplaced: Optional[Dict[str, Any]] = None) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
     it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
@@ -18127,7 +18221,10 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
     (`_names_another_indicator`) or nothing recognises, or a whole request of its own (`_whole_request`).
     ⭐⭐ (2026-12-12, coordinator ruling; 300 round session_seasonal-010 "change to 15 years", stats_table-018 "show 10") ANYTHING
     ELSE IS A CHANGE OF THE ONE SCRIPT ON SCREEN. 27 saved follow-ups were met with "a change, or a new indicator?" and every
-    one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell)."""
+    one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell).
+    ⭐⭐ (2026-12-23) ``unplaced``: a dict from the caller that keeps the script on the fallback's reading when the words
+    go on from the conversation (`unplaced_goes_on`); ``unplaced["unplaced"]`` names the rule. Without one (the picture
+    check), the fallback is NEW as before."""
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
@@ -18153,6 +18250,11 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if plain_edit:
             return CARRIED_EDIT                    # (2026-12-21) read before the whole-request rule: `followup_edits`
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
+            goes_on = (unplaced_goes_on(words, prior, earlier) if isinstance(unplaced, dict)
+                       and not (_AN_INDICATOR.search(words) and not _EDIT_REF.search(words)) else None)
+            if goes_on:
+                unplaced["unplaced"] = goes_on     # (2026-12-23) only the fallback read it as new: the script stays
+                return CARRIED_EDIT
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
             return CARRIED_NEW
@@ -18301,8 +18403,13 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 
 
 #: (2026-12-04, Set H HD022) said when the JavaScript lane wrote a formula on the bench again WITH the member's edit.
-BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
-                        "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
+#: ⭐⭐ (2026-12-22, rig idea M009: 5 of 8 runs graded "the old stop still draws" / "added as a second indicator") THE LINE
+#: SAYS WHAT THE WINDOW NOW DOES WITH IT. It used to say "an indicator of its own ... the indicator you are editing is
+#: unchanged", and the window drew both. The script now takes the formula's place in the window (the formula is one Undo
+#: away: `authoringState.scriptTakesBench`, `IndicatorStudio`), and when added it takes its place on that chart.
+BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so I wrote your indicator again as a JavaScript indicator "
+                        "with the change in it. It takes your indicator's place on this chart, and Undo brings the "
+                        "original back.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
 #: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L) every refusal an EMPTY bench hands to the script lanes (`SCRIPT_LANE_GATES`,
 #: `beyond_a_formula`) is a script's on the bench too: one door, whatever was built before.
@@ -18392,7 +18499,8 @@ _ANOTHER_PANE = re.compile(
 
 def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
     """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
-    script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
+    script marked `replaces_bench`, so the browser puts it in the formula's place once it runs there (the formula is
+    one Undo away) and every later follow-up changes the script."""
     from api.services import script_conversation as sc
     return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE),
             "script": {**written["script"], "replaces_bench": True}}
@@ -18423,8 +18531,9 @@ def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
+    # (2026-12-22 rework) with each setting's value and each line's look as they are now (`door_refused_formula.bench_as_drawn`)
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
-           + ". Write that whole indicator with this change in it.")
+           + ". Write that whole indicator with this change in it." + door_refused_formula.bench_as_drawn(view))
     return js_with_words(writer, ask)
 
 
@@ -18930,8 +19039,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
-        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None
-                  else CARRIED_EDIT)
+        unplaced: Dict[str, Any] = {}
+        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets, unplaced=unplaced)
+                  if stand_in is not None else CARRIED_EDIT)
+        if unplaced.get("unplaced"):
+            trace["unplaced_kept_edit"] = True     # (2026-12-23) kept as an edit of the carried script
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
@@ -19118,6 +19230,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if in_pine is not None:
                 return in_pine
         on_bench_result = formula_turn()
+        if (door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine
+                and second_indicator_ask(on_bench_result) is None and not (cancelled is not None and cancelled.is_set())):
+            # ⭐⭐ (2026-12-22, set m M009) A CHANGE THE CHART REFUSES AFTER ITS REPAIR IS NEVER SHIPPED: the JavaScript lane
+            # writes the bench again with the change while a call fits, else the bench stays and the reply says so
+            return door_refused_formula.settle(
+                on_bench_result, lambda: js_rewrite_of_bench(js, words, bounded_view), fits=another_call_fits(),
+                bench=True, revision=revision, contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+                built=lambda w: (_bench_rewrite_answer(w) if isinstance(w.get("script"), Mapping)
+                                 and not says_formula_only(w) else None))
         if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
                 and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -19217,6 +19338,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
             # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
+            if pasted == code_paste.FOREIGN:
+                # ⭐⭐ (2026-12-22, challenge set X) a script of another charting platform runs in no lane: the JavaScript
+                # writer PORTS it (`code_paste.foreign_task`), and the door says which platform it came from
+                trace["foreign_paste"] = code_paste.foreign_language(words)
+                ported = js(prior=None)
+                if ported.get("ok") and isinstance(ported.get("script"), Mapping) and isinstance(ported.get("reply"), str):
+                    said = sc.said_with_line(ported["reply"], code_paste.foreign_line(words), sjs.REPLY_MAX_CHARS)
+                    env = ported.get("envelope")
+                    ported = {**ported, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+                return ported
             # ⭐⭐⭐ (2026-12-19) a bare pasted DEEPVUE program runs as written through the Deepvue layer, no model call.
             # With an instruction, or where the layer cannot run it, the writer ports it (`code_paste.DEEPVUE_JS_TASK`)
             if pasted == code_paste.DEEPVUE and not sjs.deepvue_instructed(words):
@@ -19535,6 +19666,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
+    if (door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)
+            and not asks_for_formula(words)):
+        # ⭐⭐ (2026-12-22, set m M009) the same for a NEW indicator: the script lane writes the request, the refused
+        # formula is never shipped (after a browser refusal the script keeps what that patch measured, as below)
+        keep_refused = kept if kept and trace.get("repair_gate") == BROWSER_REFUSAL_GATE else None
+        return door_refused_formula.settle(
+            result, lambda: js(keep=keep_refused), fits=another_call_fits(), bench=False, revision=revision,
+            contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+            built=lambda w: None if says_formula_only(w) else dict(w))
     # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
     # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
@@ -19942,9 +20082,68 @@ OWN_DATA_REQUEST_RULE = (
     "once filled, and say in `reply` that UCT cannot read their broker's average cost")
 
 
+#: ⭐⭐ (2026-12-22) "MY TRADE" IN A RULE THE MEMBER DESCRIBES IS NOT THEIR JOURNAL (`DOOR_OWN_DATA_NARROW`). Under the one
+#: JavaScript lane an own-data ask is the only new build that still starts on the formula lane, and the words above also
+#: fit a strategy's own trades (a fixed risk on every trade, the stop moved up to "my entry"), a state machine that
+#: follows "my trade" from flat to stopped, a sizing calculator ("my position" worked out from equity and a risk percent)
+#: and an entry date the member asks to type in themselves. None reads a journal series: each spent a formula call that
+#: could not hold it before the script lane got a shortened turn. A request the words above fit is still the journal's
+#: when it NAMES the journal (`_OWN_DATA_NAMED`), or when nothing in it describes a simulated or sized trade
+#: (`_OWN_DATA_DESCRIBED`): "show my position on the chart" and "mark my entries and exits" stay formula-first.
+#: `DOOR_OWN_DATA_NARROW=off` (or 0 / false / no) is the rollback with no deploy: the words above alone decide, as before.
+OWN_DATA_NARROW_ENV = "DOOR_OWN_DATA_NARROW"
+OWN_DATA_NARROW_OFF = frozenset({"off", "0", "false", "no"})
+#: the journal by name: one of its series, the journal, trades or fills in the plural, a statistic only a journal holds,
+#: a trade the member says they made ("I bought", "I took a trade": theirs, never a rule's)
+_OWN_DATA_NAMED = re.compile(
+    r"\bMY:OWN_[A-Z0-9_]+"
+    r"|\b(?:my|our)\s+(?:own\s+)?(?:trade\s+|trading\s+)?(?:journal|history|log|record)\b"
+    r"|\bmy\s+(?:own\s+)?(?:actual\s+|real\s+|recorded\s+|logged\s+|closed\s+|past\s+|last\s+(?:\d+\s+)?)?"
+    r"(?:trades|fills|executions|holdings|r[- ]multiples)\b"
+    r"|\bmy\s+(?:own\s+)?(?:average\s+r|avg\.?\s+r|win[- ]?rate|cost[- ]basis|average\s+cost|avg\.?\s+cost|"
+    r"p\s*&\s*l|pnl|shares\s+held)\b"
+    r"|\b(?:trades?|positions?)\s+(?:that\s+)?I(?:\s+have|'ve|’ve)?\s+(?:took|taken|made|logged|recorded|closed|opened)\b"
+    r"|\bI\s+(?:bought|sold|shorted|traded|took\s+(?:a\s+)?(?:trade|position))\b", re.I)
+#: a trade the request itself describes: a strategy or a backtest, a state machine, a sizing sum, a plan drawn from a
+#: pattern, or an entry the member asks to type in. ⛔ Never a bare rule verb ("sell when ..."): a member's real entry
+#: with a rule beside it is still theirs, and the unsure side stays formula-first
+_OWN_DATA_DESCRIBED = re.compile(
+    r"\b(?:back[- ]?tests?|back[- ]?testing|strateg(?:y|ies)|simulat\w+|hypothetical|paper[- ]trad\w+)\b"
+    r"|\b(?:per|each|every)\s+trade\b"
+    r"|\brisk(?:ing|s)?\s+\$?\d|\brisk\s+(?:percent|percentage|budget|amount|per)\b|\bmy\s+(?:account\s+)?equity\b"
+    r"|\bposition\s+siz\w+|\bsiz(?:e|es|ed|ing)\s+(?:my|the|a|each)\s+(?:position|trade)s?\b"
+    r"|\baccount\s+(?:impact|risk|size|balance|equity)\b|\b\d[\d,.]*k?\s+account\b"
+    r"|\bstate\s+machine\b|\b(?:two|three|four|five|six|\d+)\s+states\b|\btrade\s+plans?\b"
+    r"|\b(?:go(?:es)?|going)\s+(?:long|short|flat)\b"
+    r"|\blet\s+me\s+(?:type|enter|set|input|key\s+in|fill\s+in|pick|choose)\b"
+    r"|\bI(?:'ll|’ll|\s+will|\s+can)?\s+(?:type|input|key\s+in|fill\s+in)\b", re.I)
+
+
+def own_data_narrow() -> bool:
+    """Is the narrowed own-data reading on? On unless `DOOR_OWN_DATA_NARROW` is off / 0 / false / no. Read per turn.
+    Never raises (on)."""
+    try:
+        return (os.environ.get(OWN_DATA_NARROW_ENV) or "").strip().lower() not in OWN_DATA_NARROW_OFF
+    except Exception:                              # noqa: BLE001
+        return True
+
+
+def describes_its_own_trade(message: Any) -> bool:
+    """Do the words describe the trade themselves (a strategy, a state machine, a sizing sum, a typed entry) without
+    naming the member's journal? Never raises (False: the journal's)."""
+    try:
+        return (isinstance(message, str) and not _OWN_DATA_NAMED.search(message)
+                and bool(_OWN_DATA_DESCRIBED.search(message)))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def own_data_ask(message: Any) -> bool:
-    """Does the request ask about the member's own journal, positions or trades (``MY:OWN_*``)?"""
-    return isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))
+    """Does the request ask about the member's own journal, positions or trades (``MY:OWN_*``)? Never a trade the
+    request describes itself (`describes_its_own_trade`), unless `DOOR_OWN_DATA_NARROW` is off."""
+    if not (isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))):
+        return False
+    return not (own_data_narrow() and describes_its_own_trade(message))
 
 
 def says_formula_only(result: Any) -> bool:

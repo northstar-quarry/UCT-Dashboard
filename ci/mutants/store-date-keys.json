@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23) the store's own date key is a date, and every server lane says which timeframe its bars are.",
+ "mutants": [
+  {
+   "id": "SD-1",
+   "mutant": "the store's date number is no date (server)",
+   "file": "api/services/indicator_compute.py",
+   "from": "if isinstance(t, int) and 19000101 <= t <= 99991231:",
+   "to": "if False:",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_daily_bar_date.py",
+   "expectRed": "test_the_stores_own_key_is_the_date_it_spells"
+  },
+  {
+   "id": "SD-2",
+   "mutant": "the store's date number is no date (browser)",
+   "file": "app/src/components/chart/engine/barDateKey.js",
+   "from": "if (t >= 19000101 && t <= 99991231) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/dailyBarDate.test.js",
+   "expectRed": "every day of a century"
+  },
+  {
+   "id": "SD-3",
+   "mutant": "a number that spells no day is one (browser)",
+   "file": "app/src/components/chart/engine/barDateKey.js",
+   "from": "    if (Number(day.replaceAll('-', '')) === t) return day",
+   "to": "    return day",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/dailyBarDate.test.js",
+   "expectRed": "a number that spells no day is not one"
+  },
+  {
+   "id": "SD-4",
+   "mutant": "a series of store dates keeps midnight instants",
+   "file": "api/services/indicator_compute.py",
+   "from": " or float(t) % 86400 != 0:\n            return False",
+   "to": ":\n            return False",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_daily_bar_date.py",
+   "expectRed": "test_the_stores_own_key_is_the_date_it_spells"
+  },
+  {
+   "id": "SD-5",
+   "mutant": "an alert is not told its timeframe",
+   "file": "api/services/alert_user_series.py",
+   "from": "    if getattr(f, \"reads_clock\", False):\n        return f(bars, params, tf=tf)\n",
+   "to": "",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_a_daily_alert_answers_what_the_daily_chart_does"
+  },
+  {
+   "id": "SD-6",
+   "mutant": "the plot is told and does not pass it on",
+   "file": "api/services/alert_user_series.py",
+   "from": "base = dict(lane_opts, **_lane.timeframe_opts_for(tree, tf))",
+   "to": "base = dict(lane_opts)",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_a_daily_alert_answers_what_the_daily_chart_does"
+  },
+  {
+   "id": "SD-7",
+   "mutant": "a clock that answers on no bar is not said",
+   "file": "api/services/alert_user_series.py",
+   "from": "return why or clock_why(bars, params, tf, sym)",
+   "to": "return why",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_bars_that_hold_no_time_are_refused_by_name_before_the_alert_is_saved"
+  },
+  {
+   "id": "SD-8",
+   "mutant": "the arm-time proof is taken without the timeframe",
+   "file": "api/services/alert_user_series.py",
+   "from": "opts = dict(_lane.semantics_opts_for(definition), **_lane.timeframe_opts_for(compute.get(\"ast\"), tf))",
+   "to": "opts = dict(_lane.semantics_opts_for(definition))",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_both_lanes_are_proven_equal_on_the_stores_dates_and_timeframe"
+  },
+  {
+   "id": "SD-9",
+   "mutant": "today's session is not counted as a timeframe read",
+   "file": "api/services/ast_interpret.py",
+   "from": "SESSION_READERS = (\"sessionOpen\", \"sessionHigh\", \"sessionLow\")",
+   "to": "SESSION_READERS = ()",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_todays_session_high_is_read_on_a_daily_alert"
+  },
+  {
+   "id": "SD-10",
+   "mutant": "the screen backtest is not told its timeframe",
+   "file": "api/routers/screener_backtest.py",
+   "from": "    opts = dict(opts or {}, **ast_interpret.timeframe_opts_for(tree, tf)) or None\n",
+   "to": "",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_a_screen_backtest_reads_the_day_of_the_week"
+  },
+  {
+   "id": "SD-11",
+   "mutant": "the rule record is not told its timeframe",
+   "file": "api/services/definition_record.py",
+   "from": "    cmp_opts = dict(cmp_opts or {}, **ast_interpret.timeframe_opts_for(ast, _service_tf(tf_label))) or None\n",
+   "to": "",
+   "rail": "py -3.12 -m pytest -q -p no:cacheprovider tests/test_alert_clock_reads.py",
+   "expectRed": "test_the_rule_record_reads_the_month"
+  }
+ ]
+}

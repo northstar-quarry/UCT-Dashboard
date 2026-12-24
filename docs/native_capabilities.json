@@ -213,7 +213,18 @@
         "desktop"
       ],
       "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
-      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). Not on desktop yet: the last viewed symbols in the Jump List (the phone method quickActions.setRecent has no desktop counterpart)"
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). The last viewed symbols in the Jump List are the desktop capability `recent-symbols` (0.1.25)."
+    },
+    "recent-symbols": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "The phones carry this feed inside `quick-actions` (bridge v4 quickActions.setRecent, the long-press menu's symbols): lib/nativeBridge.js setQuickActionSymbols sends the same list to whichever shell the page runs in, so no second capability is needed there.",
+        "android": "As ios: the feed is part of `quick-actions` (quickActions.setRecent, UCTQuickActions.java)."
+      },
+      "web_fallback": "No Jump List in a browser: recent symbols are in the search palette and the chart's symbol box.",
+      "added": "2026-12-23 (uct-desktop 0.1.25, Lane DK, contract method setRecentSymbols): the Windows Jump List's \"Recent tickers\", the last six tickers viewed on the Charts board (lib/desktopRecents.js: a ticker counts after 1.5 s on screen, fed from pages/charts/ChartsTitleSync.jsx), each opening its chart; setQuickActionSymbols([]) at sign-out (forgetAppMember) removes them. The shell checks every entry as a ticker (uct-desktop shared/deep-links.ts, the phones' cleanSymbol rule) in its preload and main process."
     },
     "widgets": {
       "platforms": [
@@ -256,6 +267,88 @@
       },
       "web_fallback": "No control is drawn: a browser cannot put a live price on a phone's Lock Screen. The member watches the chart or the watchlist, and the price alert itself still arrives (Web Push, the bell).",
       "added": "2026-12-21 (ios + android bridge v7: liveActivity.isAvailable / start / update / end / getState / onChange; uct-ios lane L, roadmap X14: 'Watch a ticker' on the Lock Screen. iPhone: a Live Activity (Lock Screen + Dynamic Island, iOS 16.2+; the app answers 'os' below it and the site draws no control). Android: one silent ongoing notification on its own channel, no foreground service. The page starts it from the phone chart's Tools sheet and feeds it the prices it already shows (app/src/lib/lockScreenWatch.js); the server keeps it current with the app closed once push is armed (api/services/app_live_activity.py, APP_LIVE_ACTIVITY_ENABLED, dark). iPad: the app has the capability, but the control lives on the phone chart only in version 1.)"
+    },
+    "store-review": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "The desktop app is distributed outside any app store (a direct download), so there is no store rating sheet to ask for. Feedback on the desktop goes through Help & feedback like everywhere else."
+      },
+      "web_fallback": "Nothing is asked: a browser has no store rating sheet. The page never shows its own 'rate us' prompt either.",
+      "added": "2026-12-22 (ios + android bridge v8: review.request; uct-ios lane A1, 'native feel'. The site picks the moment (app/src/lib/reviewPrompt.js): a success (an alert created, a symbol added to a watchlist) for a member with 4+ active days over a week, no error in the page or a crash screen in 3 days, at most once per 120 days, and only when /api/auth/me says store_review_ok (never the App Review demo account or a synthetic one). The shell is the cap: one ask per 120 days, 3 a year, never in the background or over the lock / update screens. iOS: AppStore.requestReview(in:); Android: Play In-App Review.)"
+    },
+    "text-size": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A desktop member already scales the whole page with Ctrl +/- (page zoom), which grows text and layout together and is remembered per window; Windows' text-size setting does not reach a Chromium page as a single number, and following it on top of page zoom would scale text twice."
+      },
+      "web_fallback": "The browser's own zoom and font-size settings, as on any website. No attribute is set, so the type tokens keep their base sizes.",
+      "added": "2026-12-22 (ios + android bridge v8: textSize.get / textSize.onChange; uct-ios lane A1. The phone's text size as one scale (iOS Dynamic Type category, Android fontScale; Android pins the WebView's own textZoom to 100 so it applies once). The page clamps it to 0.9-1.25 and scales the type tokens only (app/src/lib/systemTextSize.js, the 'System text size' block of styles/tokens.css): dense tables keep their literal px and canvas charts never change.)"
+    },
+    "status-bar-tap": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no tap-the-status-bar gesture: a tap there belongs to the system and opens the notification shade (uct-ios contract `unsupported`). The tab bar's tap-the-active-tab already scrolls to the top.",
+        "desktop": "No status bar: a desktop window has a title bar, and Home / Ctrl+Home and the scrollbar go to the top."
+      },
+      "web_fallback": "None needed: in mobile Safari the page scrolls the document only where the document scrolls; the site's tab bar (tap the active tab) is the in-page way to the top.",
+      "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (an open sheet's `[data-sheet-body]`, else .main) to the top, smooth unless reduced motion, and a pending scroll restore stops (app/src/lib/statusBarTap.js, wired in Layout.jsx). Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
+    },
+    "key-commands": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no hold-Command overlay a page can add to: its Meta+/ helper lists only an activity's own menu shortcuts (uct-ios contract `unsupported`). The page's own keys (Ctrl+K, Ctrl+1..5, /) reach the WebView from a hardware keyboard as ordinary keydowns.",
+        "desktop": "The desktop app has its own window menu and the page's Ctrl/Cmd+K and / work there as keys; Cmd/Ctrl+1..5 belong to the browser and the desktop shell (tab and window switching), so the tab-bar keys are a touch-tier binding only."
+      },
+      "web_fallback": "The page answers the same keys itself in every browser and app (shortcut registry: `palette.toggle` Ctrl/Cmd+K, `app.search` /, `app.tab` Cmd/Ctrl+1..5 on the touch tier); only the hold-Command list is missing.",
+      "added": "2026-12-22 (ios bridge v10: keyCommands.set, keyCommands.onCommand; uct-ios lane R2, top-tier audit 'iPad keyboard-shortcut menu'). The tab bar (components/mobile/AppTabBar.jsx) sends Search plus its visible tabs; UCTBridgeViewController returns them as UIKeyCommands (UIKit matches them before the web view sees the key, so a press is answered once) and hands the id back."
+    },
+    "orientation": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A desktop window has no orientation: the chart's full screen is the window's own full screen."
+      },
+      "web_fallback": "The chart's CSS full screen; in a browser that can (Android Chrome) the Fullscreen API with screen.orientation.lock('landscape'). Rotating the phone gives the CSS landscape layout.",
+      "added": "2026-12-22 (ios + android bridge v11: orientation.lockLandscape / orientation.unlock; uct-ios lane R3, docs/offline-and-orientation.md). The phone chart's full-screen door (MobileChartsApp.jsx) asks the app to turn the phone sideways: iPhone via Capacitor's supportedOrientations + requestGeometryUpdate (iPad never locks: multitasking), Android via the activity with the system bars hidden. Inside the apps it replaces the Fullscreen API (WKWebView has none on iPhone; Android's Capacitor chrome client closes its view at once). Unlocked when the full screen ends, the chart unmounts or the page goes hidden; native also lets go on background and on every new document."
+    },
+    "offline-snapshot": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "The desktop app keeps its own offline path (DesktopStaleBanner and the bars lake on disk); an offline cold start of the desktop app is the desktop lane's own call, not this snapshot."
+      },
+      "web_fallback": "None: a browser offline shows its own error page. The site has no caching service worker by charter (a cache-first worker serves a stale bundle through a revert), so there is no offline open on the web.",
+      "added": "2026-12-22 (ios + android bridge v11: offline.save / offline.clear; uct-ios lane R3, docs/offline-and-orientation.md). While online the page hands the app small display-only pages (Today, the member's lists, the last chart: app/src/lib/offlineSnapshot.js via components/mobile/OfflineSnapshotWriter.jsx); a cold start without a network shows them read-only in the bundled shell, 'Offline. Showing data from 9:41 AM.', until the live site loads. One account at a time; cleared at sign-out and account deletion (the page and native), refused by native without a live session cookie, never in a backup."
+    },
+    "widget-config": {
+      "platforms": ["ios", "android"],
+      "not_applicable": {
+        "desktop": "The desktop app has no Home Screen or Lock Screen widgets; its multi-window desk is the always-visible watchlist."
+      },
+      "web_fallback": "None needed: a browser has no widget. A page that offers 'Show this list on my widget' does so only when hasNativeCapability('widget-config'); without it nothing is shown.",
+      "added": "2026-12-23 (ios + android bridge v12: widgets.getConfig / widgets.setDefaultList; uct-ios lane WG, docs/widgets-and-share.md). The watchlist widget (iOS small 1 / medium 4 / large 8 rows + Lock Screen; Android resizable 1-8 rows) shows ONE of the member's lists from GET /api/app/widget/quotes, read natively with the X11 scoped, session-bound, read-only token (never the cookie, never page JS: no credential crosses the bridge). Each widget may pick its own list (iOS 17 App Intents, Android configuration screen); one without follows the page's setDefaultList({id, name}), else the server's default (Flagged when it holds symbols)."
+    },
+    "system-search": {
+      "platforms": ["ios", "android"],
+      "not_applicable": {
+        "desktop": "Windows Search does not index app content (the old Windows Search protocol handlers and Cortana app search are gone); the desktop app's own Jump List already holds its doors, and its command palette (Ctrl+K) searches every ticker."
+      },
+      "web_fallback": "None needed: a browser has no system search to join. The page's lazy indexer (components/mobile/SystemSearchIndexer.jsx) mounts only when hasNativeCapability('system-search'); everywhere else nothing runs and the site's own search (the command palette) is the door.",
+      "added": "2026-12-23 (ios + android bridge v13: systemSearch.viewed / setWatchlist / clear; uct-ios lane SH, docs/system-search.md). iOS: Spotlight (CoreSpotlight) finds the member's recently opened tickers (12) and their list symbols (150), a result opens /today?hub=SYM; Siri and the Shortcuts app suggest the same symbols for 'Open NVDA in UCT', and gain Show my watchlist (/watchlists) and Set a price alert (/today?hub=SYM&alert=<side>[:<price>], the hub's alert form prefilled, never created without Set). Android: the last 4 tickers as launcher shortcuts (pushDynamicShortcut); setWatchlist keeps nothing there. Symbols and display names only; native refuses updates while signed out and wipes on sign-out, the page clears at sign-out and account deletion."
     }
   }
 }

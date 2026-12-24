@@ -333,7 +333,10 @@ def _finality(c: float, v, oc, prev_close, conv: float = 1.0, prev_target=None, 
       NO_TRADE_CARRY       no trade (absent from the aggregate, volume 0, bars.db carried its previous close): the
                            previous target-basis value carries -- the root's own no-trade representation"""
     if oc is not None and oc > 0:
-        if _close_eq(c, oc / conv):
+        # `pre`: a row before a split executed inside this version is stored upstream as its own 4-decimal close x the
+        # factor, so it carries `pre` x the rounding (JOB 2026-10-09, 1-for-30 on 11-10: 0.215 x 30 = 6.45
+        # against the official 6.4485). Without it one such row ended the ticker's series for good.
+        if _close_eq(c, oc / conv, scale=pre):
             return "OFFICIAL", c
         if conv != 1.0 and _close_eq(c, oc):
             return "OFFICIAL_SPLIT_BASIS", c / conv
@@ -419,9 +422,18 @@ def append(store: Store, parent: str, source: str, *, official: dict, splits: di
     # bars.db may not have re-based yet (KUST 2026-10-01: history still pre-split, new rows post-split).
     carried = {t for (t,) in P.execute("SELECT DISTINCT ticker FROM bar")} | set(tick)
     events: list[tuple] = []
+    two_on_a_day: dict[str, str] = {}
     for t in sorted(carried):
+        by_day: dict[str, set] = {}
         for ex, f in _split_factor(splits.get(t) or [], last, upto):
-            events.append((t, ex, f))
+            by_day.setdefault(ex, set()).add(f)
+        # the reference sometimes lists one split twice (one event), or two different ones on a day (it cannot be said
+        # which is right: that TICKER is held; run-20261106 stopped the whole refresh on it)
+        for ex, fs in sorted(by_day.items()):
+            if len(fs) > 1:
+                two_on_a_day[t] = f"the reference lists {len(fs)} different splits on {ex}"
+        if t not in two_on_a_day:
+            events += [(t, ex, fs.pop()) for ex, fs in sorted(by_day.items())]
     ev_of: dict[str, list] = {}
     for t, ex, f in events:
         ev_of.setdefault(t, []).append((int(ex.replace("-", "")), f))
@@ -433,6 +445,7 @@ def append(store: Store, parent: str, source: str, *, official: dict, splits: di
     P.close()
     up_anchor = _src_points(source, {(t, d) for t, a in anchors.items() for d, _c in a})
     holds, keep, ev_rows = [], [], []
+    holds += [(t, accepted_sessions[0], "PRICE_BASIS_DIVERGENCE", why) for t, why in sorted(two_on_a_day.items())]
     basis_of: dict[str, str] = {}
     for t, ex, f in events:
         a = anchors.get(t) or []
@@ -442,6 +455,9 @@ def append(store: Store, parent: str, source: str, *, official: dict, splits: di
                 "NO_UPSTREAM_ANCHOR" if not rs else "UPSTREAM_OTHER")
         ev_rows.append((t, ex, f, rs[0] if rs else None, corr))
     for t in tick:
+        if t in two_on_a_day:
+            basis_of[t] = "HOLD"
+            continue
         a = anchors.get(t)
         if not a:
             basis_of[t] = "NEW_LISTING"
@@ -585,6 +601,10 @@ def _materialize_chain(store: Store, chain: list[dict], out: str, vid_hint: str 
             db.execute("DETACH DATABASE dl")
         for t, eff, f in events:                                  # the materialized basis = today's split basis
             db.execute("UPDATE bar SET c = c * ? WHERE ticker=? AND d < ?", (f, t, int(eff.replace("-", ""))))
+        # what each ticker's rows were re-based for: the builder must bring the SHARES to the same basis even when the
+        # ticker's own rows stop before the split (build.py `rebased_for`). Not part of `content_sha` (rows only).
+        db.execute("CREATE TABLE basis_applied(ticker TEXT, effective TEXT, factor REAL, PRIMARY KEY(ticker, effective)) WITHOUT ROWID")
+        db.executemany("INSERT INTO basis_applied VALUES(?,?,?)", sorted(events))
         db.commit()
     finally:
         db.close()

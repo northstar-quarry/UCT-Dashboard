@@ -193,14 +193,13 @@ describe('⭐ the strip — the sentence, as RENDERED TEXT, on the member\'s own
     m.binder.teardown()
   })
 
-  it('`time(timeframe.period)` on a chart no capture measured: its own sentence', () => {
+  it('engine 139: `time(timeframe.period)` is the bar\'s own time on every chart, so nothing is said', () => {
     const m = mount(pine(['plot(time(timeframe.period), "own")']))
     render(<AttachedPineDisclosures settings={m.cs} barsLoaded={300} />)
-    act(() => { m.sync(H60, '30') })
-    expect(screen.getByTestId('pine-attached-disclosures').textContent)
-      .toContain('`time(timeframe.period)` and `time("60")` are read on 5-minute, 15-minute, 60-minute, 1D, 1W and 1M charts')
-    act(() => { m.sync(H60, '60') })
-    expect(screen.queryByTestId('pine-attached-disclosures')).toBeNull()
+    for (const tf of ['30', '60']) {
+      act(() => { m.sync(H60, tf) })
+      expect(screen.queryByTestId('pine-attached-disclosures'), tf).toBeNull()
+    }
     m.binder.teardown()
   })
 

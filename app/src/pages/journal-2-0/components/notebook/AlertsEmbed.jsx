@@ -3,6 +3,7 @@ import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import AlertsWidget from '../../../charts/widgets/AlertsWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
  * The alerts journal renderer: the REAL AlertsWidget under the frozen
@@ -15,12 +16,13 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  */
 export default function AlertsEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useBoardWidgetLook('alerts')
   const value = useMemo(() => frozenWorkspaceValue(), [])
   const alerts = useMemo(
     () => (Array.isArray(params.alerts) ? params.alerts : []),
     [params.alerts],
   )
-  const opts = useMemo(() => ({ settings: params.settings || null }), [params.settings])
+  const opts = useMemo(() => ({ settings: look }), [look])
   return (
     // Wave 8 (8A): a figure named by the embed's own caption -- the same
     // words its archived image uses for alt (embedAutoCaption).

@@ -132,6 +132,18 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.earnings_pack:start_in_jobs",
         "every company's earnings record for the browser to hold: records into fundamentals_tables.db (SQLite, WAL), "
         "the pack into R2, which the request path reads (earningspack_router)"),
+    # 2026-12-23: the 05:00 ET scan sweep + its boot catch-up. On the leader it froze the event loop 1-2 s every 6-10 s
+    # from 05:00 to 09:00 ET, and every deploy started it over.
+    "scan_sweep": (
+        "api.services.screener.scan_sweep_jobs:start_in_jobs",
+        "the nightly member-scan sweep and its boot catch-up, in a child process of the jobs process: it reads the "
+        "definitions, the bars store and the screener snapshot and writes scan_hits / scan_coverage / scan_refused "
+        "(SQLite), which every reader reads on every call; the leader's jobs step aside at run time"),
+    # 2026-12-23: moved off the leader the day after it was added there.
+    "tweet_own_pages": (
+        "api.services.tweet_poller:start_own_pages_in_jobs",
+        "our own X accounts' pages, six times a day: it writes only the tweet store (SQLite, WAL), which every reader "
+        "reads on every call; what it spends is added to the leader's under one lock (twitterapi_io.SharedBudget)"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -139,7 +151,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
-                                      "earnings_pack")
+                                      "earnings_pack", "scan_sweep", "tweet_own_pages")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

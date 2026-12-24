@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-21, P5580 rework after a 4/18 against 3/18 rig drive) bar.ta.marketCycle: every state of the follow-through-day cycle has an exit (the first cut sat in a rally attempt for five years), one decline is one correction, the distribution list starts empty at each uptrend and expires, the machine runs on a named index symbol, and the steer says whose bars to read and keeps every asked part.",
+ "about": "(2026-12-21, P5580 rework after a 4/18 against 3/18 rig drive) bar.ta.marketCycle: every state of the follow-through-day cycle has an exit (the first cut sat in a rally attempt for five years), one decline is one correction, the distribution list starts empty at each uptrend and expires, the machine runs on a named index symbol, and the steer says whose bars to read and keeps every asked part. (2026-12-22) exit 'rallyLow' holds the signal over a count that goes on underneath: it ends on its own low or on the next follow-through day, and signalLow is its low. 'on' and 'off' say in plain fields whether a signal is held and the bar it ends, the same with either exit.",
  "mutants": [
   {
    "id": "MC-1",
@@ -24,8 +24,8 @@
    "id": "MC-3",
    "mutant": "an uptrend no longer ends on a new decline from its own high: its only exit is the old rally low, and it sticks for years",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) {",
-   "to": "if (under || (!lowOnly && was === \"x\" && s.top !== null && l <= s.top * (1 - pct / 100))) {",
+   "from": "if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) {",
+   "to": "if (under || (was === \"x\" && s.top !== null && l <= s.top * (1 - pct / 100))) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
    "expectRed": "uptrend -> correction on a new 8% decline"
   },
@@ -195,8 +195,8 @@
    "id": "MC-22",
    "mutant": "exit 'rallyLow' is taken and ignored: the uptrend still ends on a new decline from its own high",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "var lowOnly = exit === \"rallyLow\" && s.ftdAt !== null;",
-   "to": "var lowOnly = false;",
+   "from": "var r = exit === \"any\" ? cycle : held;",
+   "to": "var r = cycle;",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
    "expectRed": "outlasts a new 8% decline and ends where its rally low is undercut"
   },
@@ -204,8 +204,8 @@
    "id": "MC-23",
    "mutant": "exit 'rallyLow' also holds an uptrend no follow-through day began, which then has no exit at all",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "var lowOnly = exit === \"rallyLow\" && s.ftdAt !== null;",
-   "to": "var lowOnly = exit === \"rallyLow\";",
+   "from": "if (m.ev.ftd) h.sig =",
+   "to": "if (m.ev.ftd || m.ev.recovered) h.sig =",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
    "expectRed": "an uptrend no follow-through day began still corrects on the decline"
   },
@@ -217,6 +217,123 @@
    "to": "), each number a setting.",
    "rail": "python -m pytest tests/test_js_market_cycle_gate.py -q -p no:cacheprovider",
    "expectRed": "test_the_members_own_exit_is_an_option_and_the_steer_hands_it_over"
+  },
+  {
+   "id": "MC-25",
+   "mutant": "a signal on its own exit never gives way to the next follow-through day: it stays on for years",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.ev.ftd) h.sig =",
+   "to": "if (m.ev.ftd && !h.sig) h.sig =",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "its follow-through day takes the signal over"
+  },
+  {
+   "id": "MC-26",
+   "mutant": "the held signal is not ended by a low under its rally low",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "off = !!sig && l < sig.low;",
+   "to": "off = !!sig && l < sig.low * 0;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "it ends where the NEW low is undercut"
+  },
+  {
+   "id": "MC-27",
+   "mutant": "the new count under a signal is not told",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.state === \"correction\" || m.state === \"rally\") o.count =",
+   "to": "if (m.state === \"rally\") o.count =",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "a later decline of the stated depth starts a new count"
+  },
+  {
+   "id": "MC-28",
+   "mutant": "a count failing under a signal reads as the signal's own end",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "ev.correction = ev.failed = ev.lapsed = ev.recovered = false;",
+   "to": "ev.correction = ev.lapsed = ev.recovered = false;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "a new count with no follow-through day leaves the first signal on"
+  },
+  {
+   "id": "MC-29",
+   "mutant": "the signal forgets its distribution days when a count under it ends",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.ev.distDay) sig.dist.push([t, c]);",
+   "to": "if (m.ev.distDay) sig.dist.push([t, c]); if (m.ev.recovered) sig.dist = [];",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "a distribution day of the signal is not forgotten"
+  },
+  {
+   "id": "MC-30",
+   "mutant": "signalLow is given in an uptrend no follow-through day began",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "signal = !!r && r.ftdAt !== null;",
+   "to": "signal = !!r && r.low !== null;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "signalLow is given exactly while a signal is on"
+  },
+  {
+   "id": "MC-ON-1",
+   "mutant": "'on' follows the state: with exit 'any' a later correction turns it off with its low untouched",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "on: !!held && held.on,",
+   "to": "on: signal,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "a later correction that has not undercut it leaves it on"
+  },
+  {
+   "id": "MC-ON-2",
+   "mutant": "'off' is 'failed': it fires where an attempt fails with no signal on",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "off: !!held && held.off }",
+   "to": "off: !!e.failed }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "CONTROL: a rally attempt that fails"
+  },
+  {
+   "id": "MC-ON-3",
+   "mutant": "a later follow-through day does not take the signal over: the old low still holds it on",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.ev.ftd) h.sig = {",
+   "to": "if (m.ev.ftd && !h.sig) h.sig = {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "takes it over: the new low ends it"
+  },
+  {
+   "id": "MC-ON-4",
+   "mutant": "a signal that ended is never on again",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.ev.ftd) h.sig = {",
+   "to": "if (m.ev.ftd && (sig || !h.had) && (h.had = true)) h.sig = {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "and on again at the next one"
+  },
+  {
+   "id": "MC-ON-5",
+   "mutant": "a low at the rally low counts as under it",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "off = !!sig && l < sig.low;",
+   "to": "off = !!sig && l <= sig.low;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "a low AT the rally low is not under it"
+  },
+  {
+   "id": "MC-ON-6",
+   "mutant": "a bar the symbol has no bar for ends the signal",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "m.ev, false) : MC_ON;",
+   "to": "m.ev, false) : MC_OFF;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "never repeats an off"
+  },
+  {
+   "id": "MC-ON-7",
+   "mutant": "the same with exit 'rallyLow'",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return full ? heldSnap(h, m, m.ev, false)",
+   "to": "return full ? heldSnap(h, m, m.ev, !h.sig)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "never repeats an off"
   }
  ]
 }

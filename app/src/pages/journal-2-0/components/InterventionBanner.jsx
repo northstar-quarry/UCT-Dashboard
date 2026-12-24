@@ -7,6 +7,7 @@
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import PrivateDollars from '../../../components/a11y/PrivateDollars'
 
 const STYLES = {
   info: { bg: 'rgba(59,130,246,0.10)', border: 'rgba(59,130,246,0.5)', icon: 'sparkle' },
@@ -29,7 +30,7 @@ export default function InterventionBanner({ interventions = [], onDismiss }) {
             <span style={{ fontSize: 16, lineHeight: 1.2 }}><UIcon name={s.icon} size={16} /></span>
             <div style={{ flex: 1, fontSize: 12, lineHeight: 1.5, color: 'var(--text-bright)' }}>
               <strong style={{ color: 'var(--ut-gold, #c9a84c)', fontSize: 10 }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />Compass heads-up</strong>
-              <div>{i.message}</div>
+              <div><PrivateDollars text={i.message} /></div>
             </div>
             {onDismiss && (
               <button

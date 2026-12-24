@@ -176,3 +176,140 @@ def test_a_proven_same_basis_is_a_join_of_one_and_replaces():
     assert not any(isinstance(b, S.AddOnlyBar) for b in out), "a proven same basis is a replacing write"
     assert F._yf_join_factor(*_wandering()) is None
     assert F._yf_join_factor(_bars(OLD, [60.0] * 60) + _bars(SHARED[:5], PRICES[:5]), _bars(SHARED, PRICES)) is None
+
+
+# ── 2026-12-22: a hole INSIDE Massive's answer is filled from yfinance when both sides prove one security (QQQ) ──
+# QQQ traded as QQQQ 2004-12-01 .. 2011-03-22; Massive's per-ticker answer holds none of those days, so the served chart
+# started after the hole. yfinance holds the whole series.
+
+LONG = _days("2004-01-05", 300)
+WAVE = [40.0 + (i % 9) * 0.3 for i in range(300)]
+HOLE = slice(100, 220)
+
+
+def _holed(closes=WAVE):
+    b = _bars(LONG, closes)
+    return b[:HOLE.start] + b[HOLE.stop:]
+
+
+def test_a_hole_is_filled_when_both_sides_hold_one_ratio():
+    yf, massive = _bars(LONG, WAVE, v=7), _holed()
+    out = F._merge_daily_bars(yf, massive)
+    assert [b["t"] for b in out] == LONG
+    assert [b["c"] for b in out[HOLE]] == WAVE[HOLE] and {b["v"] for b in out[HOLE]} == {7}
+    assert out[:HOLE.start] == massive[:HOLE.start] and out[HOLE.stop:] == massive[HOLE.start:], "Massive's own bars stay"
+    assert not any(isinstance(b, S.AddOnlyBar) for b in out)
+
+
+def test_a_filled_hole_is_on_the_vendors_basis():
+    out = F._merge_daily_bars(_bars(LONG, [c * 4 for c in WAVE], v=10), _holed())
+    assert [b["t"] for b in out] == LONG
+    assert all(abs(b["c"] - w) < 1e-3 for b, w in zip(out[HOLE], WAVE[HOLE])) and out[HOLE.start]["v"] == 40
+
+
+def test_a_symbol_another_company_held_before_the_hole_is_not_filled():
+    """The reused ticker: before the hole Massive's rows are another company's, so the ratio there wanders, is another
+    ratio, or yfinance (the current company only) holds nothing."""
+    other = [7.0 + ((i * 7) % 11) * 0.4 for i in range(100)] + WAVE[100:]
+    steady_other = [c * 3 for c in WAVE[:100]] + WAVE[100:]
+    for closes in (other, steady_other):
+        massive = _holed(closes)
+        assert F._fill_vendor_holes(_bars(LONG, WAVE), massive) is massive
+    massive = _holed(other)
+    assert F._fill_vendor_holes(_bars(LONG, WAVE)[110:], massive) is massive
+
+
+def test_a_hole_whose_far_side_is_not_proven_is_not_filled():
+    late = WAVE[:220] + [90.0 - (i % 7) * 2 for i in range(80)]
+    massive = _holed(late)
+    assert F._fill_vendor_holes(_bars(LONG, WAVE), massive) is massive
+    few = _holed()[:100 + F._MERGE_JOIN_SESSIONS - 1]
+    assert F._fill_vendor_holes(_bars(LONG, WAVE), few) is few, "too few shared sessions after it"
+
+
+def test_a_short_gap_and_a_halt_are_left_as_they_are():
+    b = _bars(LONG, WAVE)
+    n = F._HOLE_MIN_SESSIONS
+    short, enough = b[:100] + b[100 + n - 1:], b[:100] + b[100 + n:]
+    assert F._fill_vendor_holes(b, short) is short
+    assert [x["t"] for x in F._fill_vendor_holes(b, enough)] == LONG
+    halted = [dict(x, v=0) if 100 <= i < 220 else x for i, x in enumerate(b)]
+    massive = _holed()
+    assert F._fill_vendor_holes(halted, massive) is massive, "no volume: nothing traded"
+
+
+def test_two_holes_are_judged_each_on_its_own():
+    b = _bars(LONG, WAVE)
+    massive = b[:60] + b[90:200] + b[240:]
+    assert [x["t"] for x in F._fill_vendor_holes(b, massive)] == LONG
+    first_other = [dict(x, c=x["c"] * (2 + i % 3)) for i, x in enumerate(b[:60])]
+    out = F._fill_vendor_holes(b, first_other + b[90:200] + b[240:])
+    assert [x["t"] for x in out] == LONG[:60] + LONG[90:], "only the second hole is filled"
+
+
+def test_the_served_chart_starts_at_the_first_bar_once_the_hole_is_filled():
+    from api.services import bars_sanitize
+    days = _days("2003-01-06", 900)
+    closes = [40.0 + (i % 9) * 0.3 for i in range(900)]
+    b = _bars(days, closes)
+    massive = b[:200] + b[620:]
+    assert bars_sanitize._apply_listing_cutoff(massive, None)[0]["t"] == days[620], "the hole starts the chart late"
+    assert bars_sanitize._apply_listing_cutoff(F._merge_daily_bars(b, massive), None)[0]["t"] == days[0]
+
+
+# ── 2026-12-23: a second source that misses a split on its oldest days alone (BTLN) ──
+BTLN = [("2025-12-30", 0.848), ("2025-12-31", 0.926), ("2026-01-02", 7.6), ("2026-01-05", 7.216)]
+
+
+def _missed(days, splits):
+    b = _bars(*zip(*days))
+    return F._miss_a_split(b[:-1], b[-1], splits)
+
+
+@pytest.mark.parametrize("splits, n", [
+    ([("2026-09-28", 0.125)], 2),                 # its 1-for-8, missing on the two oldest days
+    ([("2025-06-01", 0.125)], 0),                 # a split made before the step: it is not that one
+    ([("2026-01-02", 0.125)], 0),                 # made that very day: the step is its own move
+    ([("2026-09-28", 0.25)], 0),                  # x8 is no 1-for-4: a violent day
+    ([("2026-09-28", 8.0)], 0),                   # nor an 8-for-1, which would step down
+    ([], 0),
+])
+def test_a_step_of_a_later_splits_whole_factor_is_that_split_missing(splits, n):
+    assert _missed(BTLN, splits) == n
+
+
+def test_the_step_may_be_at_the_vendors_first_day():
+    assert _missed(BTLN[:3], [("2026-09-28", 0.125)]) == 2
+
+
+def test_a_day_that_tripled_is_no_missed_split():
+    """SMX, 2025-11-26: a 1-for-2.8 came a year later. At 1-for-4 it is one."""
+    days = [("2025-11-24", 3186.5), ("2025-11-25", 3692.6), ("2025-11-26", 10871.6), ("2025-11-28", 38138.1)]
+    assert _missed(days, [("2026-11-09", 0.35)]) == 0
+    assert _missed([*days[:2], ("2025-11-26", 14770.0), days[3]], [("2026-11-09", 0.25)]) == 2
+
+
+def test_a_deep_fetch_never_puts_those_days_back_over_the_repaired_ones(store, monkeypatch):
+    """BTLN, 2026-12-24 01:59Z: opening the chart wrote 0.926 over the 7.408 the split check had written."""
+    from api.services import massive, split_known
+    S.put_bars("BTLN", "D", _bars(OLD[:50], [16.0] * 50), date_tf=True)     # (the ten newest are not held yet)
+    yf = _bars(OLD[:50], [2.0] * 50) + _bars(OLD[50:], [16.0] * 10) + _bars(SHARED, PRICES)
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda t: yf)
+    monkeypatch.setattr(massive, "get_agg_bars", lambda *a, **k: [])
+    monkeypatch.setattr(F, "_massive_raw_to_iso", lambda raw, t: _bars(SHARED, PRICES))
+    asked = {"BTLN": [(SHARED[30], 0.125)], "NONE": []}
+    monkeypatch.setattr(split_known, "known", lambda t: {"listed": [], "meta": {"splits": asked[t]}, "at": None})
+    out = F._fetch_daily("BTLN", 5000, deep=True)
+    assert [isinstance(b, S.AddOnlyBar) for b in out] == [True] * 50 + [False] * 50
+    S.put_bars("BTLN", "D", out, date_tf=True)
+    got = [r[4] for r in S.get_bars("BTLN", "D", 500)]                     # (the store refuses non-session dates)
+    assert len(got) > 90 and all(c == 16.0 for c in got[:-40]) and got[-1] == PRICES[-1]
+    assert not any(isinstance(b, S.AddOnlyBar) for b in F._fetch_daily("NONE", 5000, deep=True))
+
+
+def test_without_its_split_list_the_join_is_what_it_was(monkeypatch):
+    from api.services import split_known
+    monkeypatch.setattr(split_known, "known", lambda t: (_ for _ in ()).throw(RuntimeError("no file")))
+    m = _bars(SHARED, PRICES)
+    merged = _bars(OLD, [2.0] * 60) + m
+    assert F._add_only_past_missed_split("BTLN", merged, m) is merged

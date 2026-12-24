@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
+import { scriptTakesBench, steppedAside } from '../authoring/authoringState'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
 import { companionBesideBench, currentScriptOf, scriptOfEntry, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
@@ -408,10 +409,17 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const act = turnStepAction(transcriptRef.current, index, stateRef.current)
     if (!act) return false
     if (act.kind === 'formula') return goBackTo(act.historyIndex)
+    // (2026-12-22) a script that took the formula's place, gone back to after an Undo: it takes that place again, as one
+    // step (`authoringState.scriptTakesBench`), so the chart never draws the formula beside the script written to replace it
+    const js = act.entry && act.entry.kind === 'script-js' ? act.entry.jsScript : null
+    if (js && js.replacesBench === true && js.runs && js.definition && stateRef.current.working) {
+      commit(scriptTakesBench(stateRef.current))
+      setAcked(false)
+    }
     say(act.entry)
     setChangeSeq((n) => n + 1)
     return true
-  }, [busy, saving, goBackTo, say])
+  }, [busy, saving, goBackTo, say, commit])
   /** ⭐⭐ (2026-12-12) "MAKE THIS A SEPARATE INDICATOR INSTEAD": the door took the member's words as a change of their script, and
    *  they could have meant a new one (`entry.couldBeNew`). The script from before the change is the working one again, and the
    *  same words go back with nothing carried: what comes is a companion, drawn and added beside it. The old script is put back
@@ -500,6 +508,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
+    // (2026-12-22) the formula a script took the place of, one Undo away (`authoringState.steppedAside`), else null
+    originalAside: steppedAside(state),
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion, labelVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),

@@ -548,11 +548,70 @@ class TestRoutes:
         assert r.status_code == 200, r.text
         got = client.get("/api/app/push/prefs").json()
         assert got["categories"]["community"] is True and got["quiet_hours"]["start"] == "23:00"
-        assert {c["id"] for c in got["available"]} == set(ap.CATEGORIES)
+        assert {c["id"] for c in got["available"]} == set(ap.offered_categories())
         assert client.put("/api/app/push/prefs", json={"categories": {"nope": True}}).status_code == 400
+
+    # Top-tier audit round 2, R-6 (App Store 2.3.1): a switch for a notification nothing sends is not offered. Lane P
+    # wired the three that had no sender (api/services/push_senders.py), so every switch is offered now, and a sender's
+    # kill switch takes its switch out again: the switch and the sender answer to one authority.
+    LANE_P = {"morning_wire", "uct20", "community"}
+    # Round 3, T-4: nothing sends these two yet, so their switches are hidden. Pinned by name: a new category without a
+    # sender, or a sender shipping without deleting its flag here, fails `test_the_unsent_kinds_are_exactly_these`.
+    NO_SENDER = {"account_security", "market_regime"}
+
+    def _offered(self, client):
+        return {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
+
+    def test_every_switch_has_a_sender_now(self, client, monkeypatch):
+        _arm(monkeypatch)
+        for k in ("MORNING_WIRE_PUSH_ENABLED", "UCT20_PUSH_ENABLED", "COMMUNITY_PUSH_ENABLED"):
+            monkeypatch.delenv(k, raising=False)
+        assert self._offered(client) == set(ap.CATEGORIES) - self.NO_SENDER
+        assert {c["id"] for c in client.get("/api/app/push/config").json()["categories"]} >= self.LANE_P
+
+    def test_a_senders_kill_switch_takes_its_switch_out_of_settings(self, client, monkeypatch):
+        _arm(monkeypatch)
+        monkeypatch.setenv("UCT20_PUSH_ENABLED", "0")
+        offered = self._offered(client)
+        assert "uct20" not in offered and {"morning_wire", "community"} <= offered
+        assert "uct20" not in {c["id"] for c in client.get("/api/app/push/config").json()["categories"]}
+        put = client.put("/api/app/push/prefs", json={"categories": {"catalysts": False}}).json()
+        assert "uct20" not in {c["id"] for c in put["available"]}
+
+    def test_a_category_flagged_without_a_sender_is_not_offered(self, client, monkeypatch):
+        _arm(monkeypatch)
+        monkeypatch.setitem(ap.CATEGORIES, "catalysts", {**ap.CATEGORIES["catalysts"], "has_sender": False})
+        offered = self._offered(client)
+        assert "catalysts" not in offered and "price_alerts" in offered
+
+    def test_has_sender_reads_absent_as_true_and_unknown_as_false(self, monkeypatch):
+        monkeypatch.delenv("MORNING_WIRE_PUSH_ENABLED", raising=False)
+        assert ap.has_sender("price_alerts") is True
+        assert ap.has_sender("morning_wire") is True
+        assert ap.has_sender("nope") is False
+        monkeypatch.setenv("MORNING_WIRE_PUSH_ENABLED", "off")
+        assert ap.has_sender("morning_wire") is False
 
     def test_test_route_queues(self, client, monkeypatch):
         _arm(monkeypatch)
         ex = _Ex()
         monkeypatch.setattr(ap, "_get_executor", lambda: ex)
         assert client.post("/api/app/push/test").json() == {"queued": True}
+
+    def test_the_unsent_kinds_are_exactly_these(self):
+        assert {c for c, m in ap.CATEGORIES.items() if m.get("has_sender", True) is False} == self.NO_SENDER
+        assert not any(ap.has_sender(c) for c in self.NO_SENDER)
+
+    def test_the_unsent_kinds_are_hidden_on_every_list(self, client, monkeypatch):
+        _arm(monkeypatch)
+        assert not (self._offered(client) & self.NO_SENDER)
+        assert not ({c["id"] for c in client.get("/api/app/push/config").json()["categories"]} & self.NO_SENDER)
+
+    def test_a_choice_stored_before_the_switch_was_hidden_holds_nothing_back(self):
+        # A member who turned "Account and security" off before T-4 can no longer see its switch, so their "Send a
+        # test" (category account_security) must still arrive: a hidden kind reads as its default. Control: a kind
+        # that IS offered keeps the member's off.
+        ap.set_prefs("u_hidden", categories={"account_security": False, "market_regime": False, "catalysts": False})
+        cats = ap.get_prefs("u_hidden")["categories"]
+        assert cats["account_security"] is True and cats["market_regime"] is True
+        assert cats["catalysts"] is False

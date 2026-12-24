@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 253")
+// sessions asked in zones that keep daylight saving: how far the answer is from the bar's own time, in minutes; -999999 where it is na
+d(t) => na(t) ? -999999 : (t - time) / 60000
+plot(d(time(timeframe.period, "0800-1700", "Europe/London")), "a1")
+plot(d(time(timeframe.period, "0830-1500", "America/Chicago")), "a2")
+plot(d(time(timeframe.period, "1000-1600", "Australia/Sydney")), "a3")
+plot(d(time(timeframe.period, "2200-0600", "Europe/London")), "a4")
+plot(d(time(timeframe.period, "0800-1700:23456", "Europe/London")), "a5")
+plot(d(time(timeframe.period, "0800-1700:3", "Europe/London")), "a6")
+plot(d(time("60", "1500-1800", "Europe/London")), "a7")
+plot(d(time(timeframe.period, "0000-0000", "Europe/London")), "a8")
+plot(d(time_close(timeframe.period, "0800-1700", "Europe/London")), "b1")
+plot(hour(time, "Europe/London") * 100 + minute(time, "Europe/London"), "b2")
+plot(dayofweek(time, "Australia/Sydney"), "b3")
+plot(d(time("D", "0800-1700", "Europe/London")), "b4")
+plot(d(time("D", "Europe/London")), "b5")
+plot(d(timestamp("Europe/London", year, month, dayofmonth, 8, 0)), "b6")
+plot(d(timestamp("Europe/London", year(time, "Europe/London"), month(time, "Europe/London"), dayofmonth(time, "Europe/London"), 8, 0)), "b7")

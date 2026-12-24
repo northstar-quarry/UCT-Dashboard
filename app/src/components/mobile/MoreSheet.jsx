@@ -11,7 +11,7 @@ import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
-import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../../lib/billingMode'
+import { PurchaseSurface, useBillingMode } from '../../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -25,6 +25,8 @@ export const NAV_SECTIONS = [
       // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
       // ⭐ Today (2026-12-19): the member's own dashboard, the phone and tablet home (pages/today/Today.jsx).
       { to: '/today', label: 'Today', icon: 'dashboard' },
+      // Lane AL (top-tier audit round 3, #3): the alert center, one tap from the menu (the bell was its only door).
+      { to: '/alerts', label: 'Alerts', icon: 'bell' },
       { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
       { to: '/uct-20', label: 'UCT 20', icon: 'star' },
     ],
@@ -98,9 +100,10 @@ export default function MoreSheet({ open, onClose }) {
   useEffect(() => () => clearTimeout(armTimer.current), [])
   const isAdmin = user?.role === 'admin'
   const showAll = isPaid  // admin + pro/premium/lifetime (AuthContext single source)
-  // Where the client may not sell (the phone apps) a locked row says so plainly and goes nowhere (QA pass 2).
+  // Where the client may not sell (the phone apps) a locked row is LEFT OUT: no row, no lock, no plan name (App Store
+  // 3.1.1 / 3.1.3(b); owner decision 2026-12-22, superseding QA pass 2's "Not included" row). The web keeps its locks.
   const sells = useBillingMode() === 'web'
-  const lockNote = sells ? 'unlock with Pro' : NOT_IN_PLAN
+  const lockNote = 'unlock with Pro'
 
   const { data: pending } = useSWR(
     open && user ? '/api/voice/insights/pending' : null,
@@ -139,7 +142,9 @@ export default function MoreSheet({ open, onClose }) {
   }
   const isActive = (to) => pathname === to || pathname.startsWith(`${to}/`)
 
+  // In the phone apps no plan is named (an admin still reads "Admin": a role, not something sold).
   const planLabel = isAdmin ? 'Admin'
+    : !sells ? null
     : isPaid ? (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : 'Pro')
     : 'Free'
 
@@ -160,21 +165,23 @@ export default function MoreSheet({ open, onClose }) {
           <span className={styles.profileName}>{user?.display_name || user?.email || 'Guest'}</span>
           <span className={styles.profilePlan}>
             <img className={styles.profileBrand} src={uctLogo} alt="" aria-hidden="true" />
-            UCT Intelligence · {planLabel}
+            {planLabel ? `UCT Intelligence · ${planLabel}` : 'UCT Intelligence'}
           </span>
         </div>
       </div>
 
       <div className={styles.list}>
         {NAV_SECTIONS.map((section) => {
-          // Show every tool. Paid ones a free user can't open are dimmed + locked
-          // and route to the upgrade page instead of being hidden.
+          // On the web, show every tool: paid ones a free user can't open are dimmed + locked and route to the upgrade
+          // page instead of being hidden. In the phone apps a locked tool is left out, and a section with none left too.
+          const items = section.items
+            .filter((l) => l.to !== '/community' || communityStatus?.enabled)
+            .filter((l) => sells || showAll || FREE_PAGES.includes(l.to))
+          if (!items.length) return null
           return (
             <div key={section.label} className={styles.section}>
               <div className={styles.sectionLabel}>{section.label}</div>
-              {section.items
-                .filter((l) => l.to !== '/community' || communityStatus?.enabled)
-                .map((l) => {
+              {items.map((l) => {
                 const locked = !showAll && !FREE_PAGES.includes(l.to)
                 return (
                   <button
@@ -183,8 +190,8 @@ export default function MoreSheet({ open, onClose }) {
                     className={`${styles.item} ${isActive(l.to) ? styles.active : ''} ${locked ? styles.locked : ''}`}
                     aria-current={isActive(l.to) ? 'page' : undefined}
                     aria-label={locked ? `${l.label} — ${lockNote}` : undefined}
-                    aria-disabled={locked && !sells ? 'true' : undefined}
-                    onClick={() => (locked && !sells) || go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
+                    data-prefetch-route={locked ? undefined : l.to /* the press warms the page's code (routePrefetch.js) */}
+                    onClick={() => go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
                   >
                     {lead(l.icon)}
                     <span className={styles.itemLabel}>{l.label}</span>
@@ -234,17 +241,18 @@ export default function MoreSheet({ open, onClose }) {
               {trail()}
             </button>
           )}
-          <button
-            type="button"
-            className={`${styles.item} ${isActive('/settings') ? styles.active : ''} ${!showAll ? styles.locked : ''}`}
-            aria-label={!showAll ? `Settings — ${lockNote}` : undefined}
-            aria-disabled={!showAll && !sells ? 'true' : undefined}
-            onClick={() => (!showAll && !sells) || go(showAll ? '/settings' : '/subscribe')}
-          >
-            {lead("gear")}
-            <span className={styles.itemLabel}>Settings</span>
-            {trail(showAll ? 'chevronRight' : 'lock')}
-          </button>
+          {(showAll || sells) && (
+            <button
+              type="button"
+              className={`${styles.item} ${isActive('/settings') ? styles.active : ''} ${!showAll ? styles.locked : ''}`}
+              aria-label={!showAll ? `Settings — ${lockNote}` : undefined}
+              onClick={() => go(showAll ? '/settings' : '/subscribe')}
+            >
+              {lead("gear")}
+              <span className={styles.itemLabel}>Settings</span>
+              {trail(showAll ? 'chevronRight' : 'lock')}
+            </button>
+          )}
           {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
           <PurchaseSurface>
             <a

@@ -38,6 +38,7 @@ import {
   scopeActiveCount,
 } from '../../../lib/journal-2-0/scope'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
+import { useBoardScope } from '../lib/boardScope'
 
 /** Every canonical scope URL key — the ONLY keys a scope write may touch. */
 const SC_KEYS = [
@@ -73,6 +74,8 @@ function writeScope(prev, nextScope) {
 export default function useScope() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { accountId, setAccount } = useJ2SelectedAccount()
+  // On a journal board the board's one filter bar is the scope, not this page's address (lib/boardScope.js).
+  const board = useBoardScope()
 
   // The live account is the source of truth for `acct` (URL `sc_acct` is only
   // for sharing). null == all accounts.
@@ -142,5 +145,6 @@ export default function useScope() {
   const isActive = useMemo(() => scopeIsActive(scope), [scope])
   const activeCount = useMemo(() => scopeActiveCount(scope), [scope])
 
+  if (board) return board
   return { scope, setFacet, toggleMember, clearScope, isActive, activeCount, apiParams }
 }

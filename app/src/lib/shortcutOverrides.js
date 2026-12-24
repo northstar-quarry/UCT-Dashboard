@@ -37,11 +37,8 @@ export function remappable() {
   return SHORTCUTS.filter((s) => parseChord(s.keys))
 }
 
-export function readOverrides(raw) {
-  let v = raw
-  if (typeof raw === 'string') { try { v = JSON.parse(raw) } catch { return {} } }
-  return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-}
+// The one reader of the stored preference lives in a leaf module (Settings' home reads it without the chart table).
+export { readOverrides } from './readShortcutOverrides'
 
 /** null when the chord may be given to `command`; otherwise the sentence to show. */
 export function validateOverride(command, chord, overrides) {

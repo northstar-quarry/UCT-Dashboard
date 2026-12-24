@@ -97,7 +97,7 @@ describe('/vs', () => {
   })
 
   it('SPY inserts a half-width pair frozen at the SAME `to`, with no fetch', async () => {
-    const { box, p } = runItem(widgetItems('vs AMD SPY')[0], { uctJournalWidgets: { chartSettings: { k: 1 } } })
+    const { box, p } = runItem(widgetItems('vs AMD SPY')[0])
     await p
     expect(global.fetch).not.toHaveBeenCalled()
     expect(box.inserted).toHaveLength(2)
@@ -106,7 +106,7 @@ describe('/vs', () => {
     expect(a.attrs.params.to).toBe(b.attrs.params.to)
     expect(Number.isFinite(Number(a.attrs.params.to))).toBe(true)
     expect([a.attrs.layout.width, b.attrs.layout.width]).toEqual(['half', 'half'])
-    expect(a.attrs.params.settings).toEqual({ k: 1 })
+    expect(a.attrs.params.settings).toBeUndefined()
     expect(b.attrs.caption).toBe('vs SPY')
   })
 

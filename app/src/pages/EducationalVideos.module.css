@@ -262,7 +262,7 @@
   font-family: var(--font-sans);
 }
 .adminLink { color: var(--ut-gold); }
-.adminLinkDanger { color: var(--loss); }
+.adminLinkDanger { color: var(--error); }
 /* Touch: the text-link Edit/Delete admin affordances are far under the 44px
    tap minimum (22×15) — give them a real hit area on coarse-pointer widths.
    Admin-only, so the visual cost is nil for members. */
@@ -580,7 +580,7 @@
 }
 .input:focus, .textarea:focus { outline: none; border-color: var(--ut-gold-glow); }
 .textarea { resize: vertical; }
-.formErr { color: var(--loss); font-size: var(--text-sm); }
+.formErr { color: var(--error); font-size: var(--text-sm); }
 .formActions {
   display: flex;
   justify-content: flex-end;

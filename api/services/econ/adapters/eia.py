@@ -13,6 +13,11 @@ KEYED (``EIA_API_KEY`` set): EIA API v2, key in the query string (``api_key``;
     (one call; ``response.total`` greater than the rows returned is refused as
     PARTIAL rather than stored).
 
+  Keyed calls carry the HTTP library's OWN User-Agent, not ``DEFAULT_USER_AGENT``: the
+  EIA's edge answers 403 "Access Denied" (HTML) to any custom name, a neutral
+  "test-client/1.0" included, and 200 to the common libraries' real names (live
+  2026-12-23). Never a borrowed name: the key is what says who is asking.
+
   403 ``API_KEY_MISSING``/``API_KEY_INVALID`` -> ``SourceUnavailable("key ...")``.
 
 KEYLESS (no key; the path Phase 0 proved and this adapter verifies live):
@@ -72,6 +77,9 @@ _WEEKDAY = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6
 _FREQ = {"W": "weekly", "M": "monthly", "A": "annual", "D": "daily"}
 _MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 _SID = re.compile(r"^([A-Z]+)\.([A-Z0-9_]+)\.([WDMA])$")
+
+
+_LIBRARY_NAME = {"User-Agent": None}   # no name of ours on a keyed call (module docstring)
 
 
 def _utcnow() -> datetime:          # monkeypatched in tests
@@ -340,7 +348,7 @@ class EiaAdapter(BaseAdapter):
                               ("facets[series][]", code), ("sort[0][column]", "period"),
                               ("sort[0][direction]", "desc"), ("offset", str(offset)),
                               ("length", str(want or V2_PAGE))]
-                resp = http.get(url, params=q)
+                resp = http.get(url, params=q, headers=_LIBRARY_NAME)
                 status = resp.status
                 data, total = _v2_doc(resp, spec.symbol)
                 rows += data
@@ -354,7 +362,7 @@ class EiaAdapter(BaseAdapter):
                 raise MalformedPayload(f"eia {spec.symbol}: partial ({len(rows)} of {total})")
             rk_route = route
         else:
-            resp = http.get(f"{V2_BASE}seriesid/{n}.{code}.{f}", params=base_q)
+            resp = http.get(f"{V2_BASE}seriesid/{n}.{code}.{f}", params=base_q, headers=_LIBRARY_NAME)
             status = resp.status
             rows, total = _v2_doc(resp, spec.symbol)
             raws.append(resp.content or b"")

@@ -146,6 +146,17 @@ async ([quiet, maxWait]) => {
 """
 
 
+def leave_page(page) -> None:
+    """Unload the page just measured before the next one's errors are counted. Leaving a page cancels what it was still
+    loading, and those errors land after the next `goto` has begun: on 2026-12-24 `/calendar` failed four times for
+    style files of the Journal ("Unable to preload CSS for /assets/coachLock-...") that `/breadth`, the page before it,
+    was warming. In runs that measured another page between the two it never failed. The first page of a run is blank."""
+    try:
+        page.goto("about:blank", wait_until="load", timeout=10000)
+    except Exception:  # noqa: BLE001 -- the measurement below stands on its own
+        pass
+
+
 def is_aborted_same_origin_load(message: str, base: str) -> bool:
     """WebKit reports a same-origin fetch the browser CANCELLED (the page navigated away while it was in
     flight) as "... <url> due to access control checks." A same-origin request cannot fail an access
@@ -798,6 +809,7 @@ def main():
             for route in routes:
                 url = f"{base}{route}"
                 entry = {"viewport": vp_name, "route": route}
+                leave_page(page)
                 errors.clear()
                 try:
                     # Streaming pages (charts, options-flow) never reach

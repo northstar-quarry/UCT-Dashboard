@@ -20,13 +20,14 @@
  * No emoji — the "+" is a `UIcon` glyph (feedback_no_generic_emoji).
  */
 
-import { Suspense, useCallback, useState } from 'react'
+import { Suspense, useCallback, useImperativeHandle, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import UIcon from '../../components/ui/UIcon'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import lazyChunk from './lib/lazyChunk'
+import { invalidateJournal } from './lib/invalidateJournal'
 import Toast from './components/Toast'
 import styles from './JournalLayout.module.css'
 
@@ -58,7 +59,9 @@ async function jsonPost(url, payload) {
   return res.json()
 }
 
-export default function LogTradeButton() {
+// `buttonClass`: the look of the bar it sits in (the Journal's boards); its own pill otherwise. `stay`: the board the
+// member is on already shows the trade, so logging one does not take them to another. `openRef`: given the function that opens the closed-trade form.
+export default function LogTradeButton({ buttonClass = null, stay = false, openRef = null }) {
   const navigate = useNavigate()
   const { mutate } = useSWRConfig()
   const { settings } = useJ2Settings()
@@ -73,6 +76,7 @@ export default function LogTradeButton() {
   const openPosition = useCallback(() => { setMenuOpen(false); setModal('position') }, [])
   const openTrade = useCallback(() => { setMenuOpen(false); setModal('trade') }, [])
   const closeModal = useCallback(() => setModal(null), [])
+  useImperativeHandle(openRef, () => openTrade, [openTrade])
 
   // No global `a`/`t` keyboard aliases here: the Trades surface's own tabs
   // (OpenPositionsTab binds `a`, TradeJournalTab binds `t`) already own those
@@ -91,40 +95,38 @@ export default function LogTradeButton() {
   const handleCreatePosition = useCallback(async (payload) => {
     const acctId = resolveAccountId(payload)
     const created = await jsonPost('/api/j2/positions', { ...payload, accountId: acctId })
-    await mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/positions'))
+    await invalidateJournal(mutate)
     setToast({ message: `Logged ${payload.symbol} ${payload.side.toLowerCase()} position`, tone: 'success' })
-    navigate('/journal/trades?seg=open')
+    if (!stay) navigate('/journal/trades?seg=open')
     // Wave 3 (Thesis-Trade Link) / P0-18 fix: AddPositionModal's post-create
     // linking step needs the real persisted position id, which only exists
     // after this resolves — see AddPositionModal.jsx's handleSave. This
     // handler used to discard the response, so a thesis note selected here
     // never got linked and the member saw a clean success toast anyway.
     return created
-  }, [resolveAccountId, mutate, navigate])
+  }, [resolveAccountId, mutate, navigate, stay])
 
   const handleCreateTrade = useCallback(async (payload) => {
     const acctId = resolveAccountId(payload)
     const res = await jsonPost('/api/j2/trades', { ...payload, accountId: acctId })
-    await mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/trades'))
-    // Closed-trade attribution feeds Analytics — let it recompute.
-    mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
+    await invalidateJournal(mutate)
     setToast({ message: `Logged ${res.symbol} closed trade`, tone: 'success' })
-    navigate('/journal/trades?seg=closed')
+    if (!stay) navigate('/journal/trades?seg=closed')
     // Notebook P2a (IR-S7): AddTradeModal saves the pre-entry checklist under this row's id.
     return res
-  }, [resolveAccountId, mutate, navigate])
+  }, [resolveAccountId, mutate, navigate, stay])
 
   return (
     <div className={styles.logTradeWrap}>
       <button
         type="button"
-        className={styles.logTradeBtn}
+        className={buttonClass || styles.logTradeBtn}
         onClick={() => setMenuOpen((x) => !x)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         title="Log a trade"
       >
-        <UIcon name="plus" size={15} aria-hidden="true" />
+        <UIcon name="plus" size={15} gold={!buttonClass} aria-hidden="true" />
         <span>Log Trade</span>
       </button>
 
@@ -142,7 +144,7 @@ export default function LogTradeButton() {
               className={styles.menuItem}
               onClick={openPosition}
             >
-              <UIcon name="equity" size={14} aria-hidden="true" />
+              <UIcon name="equity" size={14} gold={!buttonClass} aria-hidden="true" />
               Log open position
             </button>
             <button
@@ -151,7 +153,7 @@ export default function LogTradeButton() {
               className={styles.menuItem}
               onClick={openTrade}
             >
-              <UIcon name="journal" size={14} aria-hidden="true" />
+              <UIcon name="journal" size={14} gold={!buttonClass} aria-hidden="true" />
               Log closed trade
             </button>
           </div>
