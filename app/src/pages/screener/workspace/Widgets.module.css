@@ -68,9 +68,11 @@
 /* A short one gives its height to the stocks: the controls stay on one line and slide sideways, with Save and the
    rest always in view, and the market sentence takes one line; at the shortest it waits for a taller widget. */
 @container screener-results (max-height: 340px) {
-  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 4px; }
   .bar::-webkit-scrollbar { display: none; }
-  .ends { position: sticky; right: 0; background: var(--scr-pane); }
+  /* over the row's own padding too, or the words sliding under it show again at its right */
+  .ends { position: sticky; right: -4px; padding-right: 4px; margin-right: -4px; background: var(--scr-pane); }
+  .ends::before { content: ''; position: absolute; right: 100%; top: 0; bottom: 0; width: 22px; background: linear-gradient(to left, var(--scr-pane), transparent); pointer-events: none; }
   .note { padding: 2px 12px; }
   .note > :global([role='note']) > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

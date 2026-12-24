@@ -4,7 +4,8 @@
 //   R1 (red first) a press to a row already in view does not scroll
 //   R2 (red first) the edge press (the row just past the bottom or top) scrolls the least: `align: 'auto'`, one row
 //   R3 a selection landing far off-screen (a typed ticker, a jump) is centred, once
-//   R4 nothing measured yet (a list opening on a symbol) centres, as before
+//   R4 a list opening on a symbol waits for its own height, then follows the same rules (2026-12-24: centred in a view
+//      of no height, it opened with its first rows under the header)
 //   R5 a row in view in part scrolls the least; R6 a click selection never moves the list
 // The virtualizer is a stand-in here (jsdom does no layout): its window is set per case, and every `scrollToIndex` it
 // is asked for is recorded. That the browser then scrolls by one row is the library's `align: 'auto'` contract.
@@ -139,10 +140,17 @@ describe('ScanRows: the selected row kept in view with the least scroll', () => 
     expect(V.calls).toEqual([{ index: 70, align: 'center' }])
   })
 
-  it('R4 nothing measured yet (a list opening on a symbol) centres, as before', () => {
+  it('R4 (red first) a list opening on a symbol moves nothing until it knows its height: then a row in view stays, a far one is centred', () => {
     V.height = null
-    render(<List sym="S5" />)
-    expect(V.calls).toEqual([{ index: 5, align: 'center' }])
+    const near = render(<List sym="S1" />), far = render(<List sym="S50" />)
+    expect(V.calls).toEqual([])
+    V.height = 300
+    near.rerender(<List sym="S1" />)
+    expect(V.calls).toEqual([])
+    far.rerender(<List sym="S50" />)
+    expect(V.calls).toEqual([{ index: 50, align: 'center' }])
+    far.rerender(<List sym="S50" />)
+    expect(V.calls).toHaveLength(1) // once: after that the member scrolls freely
   })
 
   it('R5 a row in view in part (cut by the bottom edge) scrolls the least', () => {

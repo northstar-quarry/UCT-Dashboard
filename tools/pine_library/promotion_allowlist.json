@@ -4456,6 +4456,24 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "loxx/loxxexpandedsourcetypes/4",
+   "sha256": "b3ffddf3442cc534a7a1904247b46ff623f690d89456073c22cb5c5959c3ba90",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [],
+   "constructs": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "reassign",
+    "ternary"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "loxx/loxxjuriktools/1",
    "sha256": "4e7a55b223bd5869867accf5e361c4e0fcf02620da8b8774571e74208c1e021d",
    "licence": "MPL-2.0",
@@ -5269,33 +5287,6 @@
     },
     "runtimeOn": {
      "atr-trend-bands-misu-rddt-1d-2026-11-15": "DIVERGE"
-    }
-   }
-  },
-  {
-   "path": "loxx/loxxexpandedsourcetypes/4",
-   "sha256": "b3ffddf3442cc534a7a1904247b46ff623f690d89456073c22cb5c5959c3ba90",
-   "imports": [],
-   "reason": "imported by Black-Scholes Option Pricing Model w/ Greeks [Loxx] (DIVERGE on 4 captures) Re-graded on engine 61 (2026-11-16) the same way: Black-Scholes DIVERGEs on all four captures in both states (table cells 22 vs 8); Deviation-Scaled MA (pine:state) and STD-Filtered Hull MA (pine:block) are refused by name. Stays denied.",
-   "denied": "on the deny list (app/src/components/chart/engine/ast/pineLibraryDeny.json): never served, whatever a store holds, until a re-grade to MATCH",
-   "hostOnly": {
-    "black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15": "refused by name (pine:library-denied), so no picture is drawn",
-    "black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15": "refused by name (pine:library-denied), so no picture is drawn",
-    "black-scholes-option-pricing-model-w-greeks-loxx-jpm-1d-2026-11-15": "refused by name (pine:library-denied), so no picture is drawn",
-    "black-scholes-option-pricing-model-w-greeks-loxx-spy-1d-2026-10-03": "refused by name (pine:library-denied), so no picture is drawn"
-   },
-   "engine61Undenied": {
-    "hostOnly": {
-     "black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-jpm-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-spy-1d-2026-10-03": "DIVERGE"
-    },
-    "runtimeOn": {
-     "black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-jpm-1d-2026-11-15": "DIVERGE",
-     "black-scholes-option-pricing-model-w-greeks-loxx-spy-1d-2026-10-03": "DIVERGE"
     }
    }
   },

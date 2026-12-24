@@ -15,7 +15,12 @@
 }
 
 .dot {
+  color: var(--text-muted);
   font-size: 14px;
+}
+:global([data-jboard-part]) .section {
+  border: 0;
+  background: var(--bg-elevated);
 }
 
 .title {

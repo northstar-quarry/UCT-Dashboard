@@ -131,7 +131,7 @@ def test_the_archive_never_changes_a_verdict(wisdom_db, on, downtrend):
     assert real["basis"].startswith(without["basis"])
     tail = real["basis"][len(without["basis"]):]
     assert "Team archive (measured after the fact, separate from the verdict)" in tail
-    assert "140 scored team calls" in tail and "ZZTA: 1 team calls on record" in tail
+    assert "140 scored team calls" in tail and "ZZTA: 1 team call on record" in tail
     assert any("team archive" in s for s in real["sources"])
     assert not {"entry", "stop", "target"} & set(_keys(ta))
 
@@ -149,7 +149,7 @@ def test_the_no_setup_skip_still_tells_the_tickers_team_record(wisdom_db, on, do
     out = gt.grade_ticker("ZZTA", **_fakes(patterns_fn=lambda s: []))
     assert out["verdict"] == "SKIP" and out["hard_flags"] == ["no_setup"]
     assert out["entry"] is None and out["size_pct"] is None
-    assert "ZZTA: 1 team calls on record" in out["basis"]
+    assert "ZZTA: 1 team call on record, the latest by " in out["basis"]
     assert out["team_archive"]["setup"] is None and out["team_archive"]["ticker"]["n_calls"] == 1
 
 

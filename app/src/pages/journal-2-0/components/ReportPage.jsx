@@ -79,7 +79,7 @@ export default function ReportPage() {
       <div className={styles.noPrint}>
         <WrappedDoor accountId={accountId} />
         <button type="button" className={styles.printBtn} onClick={() => window.print()}>
-          <UIcon name="document" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Print / Save as PDF
+          <UIcon name="document" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Print / Save as PDF
         </button>
         <button type="button" className={styles.closeBtn} onClick={() => window.close()}>
           Close
@@ -137,7 +137,7 @@ function SummarySection({ analytics }) {
         <Stat label="Win Rate" value={`${(winRate * 100).toFixed(1)}%`} />
         <Stat isPrivate label="Peak P&L" value={fmtSignedDollar(analytics.equity.kpis.peakPnl)} positive />
         <Stat isPrivate label="Max Drawdown" value={fmtSignedDollar(analytics.equity.kpis.maxDrawdown)} negative />
-        <Stat label="Max DD %" value={fmtSignedPct(analytics.equity.kpis.maxDrawdownPct, 2)} negative />
+        <Stat label="Max drawdown %" value={fmtSignedPct(analytics.equity.kpis.maxDrawdownPct, 2)} negative />
       </div>
       {analytics.edgeScore?.score != null && (
         <p className={styles.edge}>

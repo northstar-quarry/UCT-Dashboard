@@ -83,8 +83,10 @@
   .wFoot { gap: 8px; padding: 2px 10px; white-space: nowrap; }
 }
 @container screener-results (max-width: 340px) { .wFoot > :global(span:first-child) { display: none; } }
-@container screener-results (max-width: 270px) { .rLine .cRs, .rLine .cPlace { display: none; } .wFoot { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } }
-@container screener-results (max-width: 225px) { .rLine .cPrice, .rCompact .cPrice { display: none; } }
+/* the row's number goes before a symbol is cut (five letters beside Windows' own scrollbar) */
+@container screener-results (max-width: 310px) { .rLine .cPlace { display: none; } }
+@container screener-results (max-width: 270px) { .rLine .cRs { display: none; } .wFoot { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } }
+@container screener-results (max-width: 230px) { .rLine .cPrice, .rCompact .cPrice { display: none; } }
 /* on a phone its end stands clear of the voice button's corner */
 @media (max-width: 640px) { .wFoot { padding-right: 76px; } }
 /* cards */

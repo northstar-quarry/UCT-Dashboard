@@ -54,6 +54,10 @@ describe('AnalystRatingsTab', () => {
     const { default: FreshTab } = await import('./AnalystRatingsTab')
     render(<FreshTab sym="AAPL" />)
 
+    // one stray target moves an average, so the middle one is named beside it
+    const target = screen.getByTestId('pt-title').closest('section')
+    expect(target).toHaveTextContent(/Average\$250/)
+    expect(target).toHaveTextContent(/Middle target\$325/)
     const consensusSection = screen.getByText('Analyst consensus').closest('section')
     expect(within(consensusSection).getByText('111 analysts')).toBeInTheDocument()
     // the headline consensus label (distinct from the per-bucket "69 Buy" breakdown)

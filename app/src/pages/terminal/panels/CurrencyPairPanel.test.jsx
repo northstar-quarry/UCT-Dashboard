@@ -1,6 +1,5 @@
 // A currency pair (BTCUSD) in a terminal panel: CurrencyPairPanel.jsx + currencyPairModel.js. Rails:
-//   * GP is GP's own chart told to take no live ticks, on daily, weekly or monthly bars only; an
-//     intraday timeframe draws the daily chart and says so; the header gets the newest bar's day;
+//   * GP is GP's own chart (ChartPanel.jsx, its own tests): here, the header's source and newest bar's day;
 //   * DES is the price: loading, a switched-off route (no Retry), a failed read (Retry), the
 //     server still reading, and "FMP sent no price" are five different states, none of them 0;
 //   * a field FMP did not send is left out; a held price after a failed read is marked;
@@ -19,9 +18,9 @@ import { fileURLToPath } from 'node:url'
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
-import CurrencyPairPanel from './CurrencyPairPanel'
+import CurrencyPairPanel, { PairAsOf } from './CurrencyPairPanel'
 import {
-  COMPANY_ONLY, OPTIONS_PANELS, PAIR_TF_NOTE, PAIR_VIEWS, newestBarDay, pairChartTf, pairDayNote, pairNewestBarUrl,
+  COMPANY_ONLY, OPTIONS_PANELS, PAIR_VIEWS, newestBarDay, pairChartTf, pairDayNote, pairNewestBarUrl,
   pairSentence, pairViewOf, quoteFacts,
 } from './currencyPairModel'
 import { _url as chartBarsUrl } from '../../../utils/prefetchBars'
@@ -51,17 +50,13 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([url]) => url))]
 
-/** GP's own panel, as panels.jsx hands it in: records what it was told. */
-const chartSpy = vi.fn()
-const OwnChart = (props) => { chartSpy(props); return <div data-testid="own-chart" /> }
-
-function renderPanel(props, { open = vi.fn(), setFreshness = vi.fn(), code = 'DES' } = {}) {
+function renderPanel(props, { open = vi.fn(), setFreshness = vi.fn(), code = 'DES', body = null } = {}) {
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open, run: vi.fn(), rerun: vi.fn(), publish: vi.fn(), publishRows: vi.fn() }}>
           <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}>
-            <CurrencyPairPanel pair={PAIR} {...props} />
+            {body || <CurrencyPairPanel pair={PAIR} {...props} />}
           </TerminalPanelContext.Provider>
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
@@ -75,7 +70,7 @@ const NOT_LIVE = /\blive\b|real.?time|streaming/i
 /** The one-security panels the catalogue can open with a ticker. */
 const TICKER_PANELS = [...new Set(FUNCTIONS.map((f) => f.ticker?.panel).filter(Boolean))]
 
-beforeEach(() => { jsonFetcher.mockReset(); chartSpy.mockReset() })
+beforeEach(() => { jsonFetcher.mockReset() })
 afterEach(cleanup)
 
 describe('which panel draws what for a pair', () => {
@@ -123,38 +118,13 @@ describe('which panel draws what for a pair', () => {
 })
 
 describe('BTCUSD GP: the chart', () => {
-  it('a pair is charted on every native timeframe (intraday too, since 2026-12-04); anything else is the daily chart, and says which was refused', () => {
+  it('a pair is charted on every native timeframe (intraday too, since 2026-12-04); anything else is the daily chart', () => {
     expect(pairChartTf('D')).toEqual({ tf: 'D', refused: null })
     expect(pairChartTf('w')).toEqual({ tf: 'W', refused: null })
     expect(pairChartTf('M')).toEqual({ tf: 'M', refused: null })
     expect(pairChartTf(undefined)).toEqual({ tf: 'D', refused: null })
     for (const tf of ['1', '5', '15', '30', '60']) expect(pairChartTf(tf), tf).toEqual({ tf, refused: null })
     for (const tf of ['2D', 'Q']) expect(pairChartTf(tf), tf).toEqual({ tf: 'D', refused: tf })
-  })
-
-  it('draws GP\'s own chart with live ticks off and the daily-only warm-up', async () => {
-    serve({ [BARS_URL]: BARS })
-    renderPanel({ panel: 'Chart', Panel: OwnChart, tf: 'W' }, { code: 'GP' })
-    expect(screen.getByTestId('own-chart')).toBeTruthy()
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'BTCUSD', tf: 'W', liveUpdates: false, chartProps: { breadthSeries: true, forceExtendedHours: true, roundTheClock: true, watermarkName: 'Bitcoin' } })
-    expect(screen.getByTestId('terminal-pair-chart').getAttribute('data-tf')).toBe('W')
-    expect(screen.queryByTestId('terminal-pair-tf-note')).toBeNull()
-    await waitFor(() => expect(asked()).toEqual([BARS_URL]))
-  })
-
-  it('an intraday timeframe draws the intraday chart, with no note', () => {
-    serve({ [BARS_URL]: BARS })
-    renderPanel({ panel: 'Chart', Panel: OwnChart, tf: '5' }, { code: 'GP' })
-    expect(chartSpy.mock.calls.at(-1)[0].tf).toBe('5')
-    expect(screen.queryByTestId('terminal-pair-tf-note')).toBeNull()
-  })
-
-  it('a timeframe the server does not serve draws the daily chart and says so in one line', () => {
-    serve({ [BARS_URL]: BARS })
-    renderPanel({ panel: 'Chart', Panel: OwnChart, tf: '2D' }, { code: 'GP' })
-    expect(chartSpy.mock.calls.at(-1)[0].tf).toBe('D')
-    expect(screen.getByTestId('terminal-pair-tf-note').textContent).toBe(PAIR_TF_NOTE)
-    expect(PAIR_TF_NOTE).toBe('A currency pair is not charted on this timeframe, so this is the daily chart.')
   })
 
   it('the header gets the source and the newest bar\'s own day, and no day when there is no bar', async () => {
@@ -167,12 +137,12 @@ describe('BTCUSD GP: the chart', () => {
       expect(newestBarDay(none), JSON.stringify(none)).toBe(null)
     }
     serve({ [BARS_URL]: BARS })
-    const a = renderPanel({ panel: 'Chart', Panel: OwnChart }, { code: 'GP' })
+    const a = renderPanel({}, { code: 'GP', body: <PairAsOf sym="BTCUSD" source="FMP" /> })
     await waitFor(() => expect(lastReport(a.setFreshness)?.age).toEqual({ asOfDate: '2026-11-14' }))
     expect(lastReport(a.setFreshness).source).toBe('FMP daily bars')
     cleanup()
     serve({ [BARS_URL]: { ticker: 'BTCUSD', tf: 'D', bars: [], no_data: true } })
-    const b = renderPanel({ panel: 'Chart', Panel: OwnChart }, { code: 'GP' })
+    const b = renderPanel({}, { code: 'GP', body: <PairAsOf sym="BTCUSD" source="FMP" /> })
     await waitFor(() => expect(asked()).toContain(BARS_URL))
     await new Promise((r) => setTimeout(r, 20))
     expect(lastReport(b.setFreshness)).toEqual({ source: 'FMP daily bars' })
@@ -285,12 +255,11 @@ describe('BTCUSD DES: the price', () => {
 describe('a panel that has nothing for a pair', () => {
   it.each(['Financials', 'Estimates', 'OptionsChain', 'Ownership', 'News', 'Dilution'])('%s says its one sentence, reads nothing, and offers the two that work', (panel) => {
     serve({})
-    const { open, setFreshness } = renderPanel({ panel, Panel: OwnChart }, { code: 'FA' })
+    const { open, setFreshness } = renderPanel({ panel }, { code: 'FA' })
     const box = screen.getByTestId('terminal-pair-unavailable')
     expect(box.getAttribute('data-kind')).toBe('empty')
     expect(box.textContent).toContain(pairSentence(panel, PAIR))
     expect(jsonFetcher).not.toHaveBeenCalled()
-    expect(chartSpy).not.toHaveBeenCalled()                 // the panel's own component is never drawn
     expect(setFreshness.mock.calls.every(([r]) => r == null)).toBe(true)
     fireEvent.click(screen.getByTestId('panel-command-BTCUSD-GP'))
     fireEvent.click(screen.getByTestId('panel-command-BTCUSD-DES'))
@@ -344,7 +313,7 @@ describe('pair panel accessibility', () => {
     await expectNoAxeViolations(document.body.firstElementChild)
     cleanup()
     serve({ [BARS_URL]: BARS })
-    renderPanel({ panel: 'Chart', Panel: OwnChart, tf: '5' }, { code: 'GP' })
+    renderPanel({}, { code: 'GP', body: <PairAsOf sym="BTCUSD" /> })
     await expectNoAxeViolations(document.body.firstElementChild)
   })
 })

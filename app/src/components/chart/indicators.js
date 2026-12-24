@@ -1682,6 +1682,9 @@ export const CLOCK_COLUMNS = Object.freeze([
  *                      which reduces them to this one value. A date set in this
  *                      lane would be a second calendar authority in a second
  *                      language.
+ * @param {object} [opts] `unconfirmed: true` — the newest bar has closed but its evening confirmation has not come
+ *                      (D / W / M; `newestBarIsForming === false` only, ignored otherwise). Absent: as before.
+ *                      Screens, alerts, scans and backtests never send it: they evaluate closed bars.
  * @returns {object} `{<name>: Float64Array}` — one entry per `CLOCK_COLUMNS`
  */
 /** The two ways the six barstate columns can be derived from one fetch.
@@ -2081,21 +2084,26 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     }
   } else if (newestBarIsForming === true || newestBarIsForming === false) {
     const forming = newestBarIsForming === true
+    // ⭐ THE EVENING OF A CLOSED DAILY BAR (`barstate-evening-2026-12-23.json`): from the 16:00 ET close until the
+    // evening confirmation TradingView's newest D / W / M bar is closed but NOT confirmed, and the last confirmed
+    // history bar is the one before it. Told by the server (`newest_bar_unconfirmed`), never worked out here.
+    const unconfirmed = !forming && !!opts && opts.unconfirmed === true
     const lastI = length - 1
     for (let i = 0; i < length; i++) {
       const rt = forming && i === lastI
       cols.isrealtime[i] = rt ? 1 : 0
-      cols.isconfirmed[i] = rt ? 0 : 1
-      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE AND IS NOT ONE IN PINE.
+      cols.isconfirmed[i] = rt || (unconfirmed && i === lastI) ? 0 : 1
+      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE (but for the evening above) AND IS NOT ONE IN PINE.
       // TradingView distinguishes a bar the chart loaded as history from one it
       // watched form; this engine evaluates a STATIC FETCH, where every closed
       // bar arrived the same way, so the distinction has no referent. Recorded
       // rather than hidden — `divergences.json` and `closedTable.json::_barstate`.
-      cols.ishistory[i] = cols.isconfirmed[i]
+      cols.ishistory[i] = rt ? 0 : 1
     }
     // The newest bar that is not still forming: the last bar normally, the one
     // before it while the last is forming, and NO bar when a 1-bar series forms.
-    const lch = forming ? lastI - 1 : lastI
+    // An unconfirmed newest bar is passed over the same way.
+    const lch = forming || unconfirmed ? lastI - 1 : lastI
     for (let i = 0; i < length; i++) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
       // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and that run is

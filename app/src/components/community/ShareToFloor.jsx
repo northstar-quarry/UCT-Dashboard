@@ -18,7 +18,7 @@ function noteDoc(text) {
   return JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })
 }
 
-export default function ShareToFloor({ card, label = 'Share to Floor', compact = false, direct = false, onShared = null }) {
+export default function ShareToFloor({ card, label = 'Share to Floor', compact = false, direct = false, onShared = null, quiet = false }) {
   const { data: status } = useSWR('/api/community/status', fetcher)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -52,7 +52,7 @@ export default function ShareToFloor({ card, label = 'Share to Floor', compact =
         onClick={share} disabled={state === 'sending' || state === 'done'}
         title={err || 'Share to The Floor'}
         aria-label={compact ? (err || 'Share to The Floor') : undefined}>
-        <UIcon name="community" size={compact ? 13 : 14} />
+        <UIcon name="community" size={compact ? 13 : 14} gold={!quiet} />
         {!compact && <span>{state === 'done' ? 'Shared' : state === 'sending' ? 'Sharing…' : label}</span>}
       </button>
     )
@@ -63,7 +63,7 @@ export default function ShareToFloor({ card, label = 'Share to Floor', compact =
       <button className={compact ? styles.btnCompact : styles.btn} onClick={() => setOpen((o) => !o)}
         title="Share to The Floor"
         aria-label={compact ? 'Share to The Floor' : undefined}>
-        <UIcon name="community" size={compact ? 13 : 14} />
+        <UIcon name="community" size={compact ? 13 : 14} gold={!quiet} />
         {!compact && <span>{label}</span>}
       </button>
       {open && (

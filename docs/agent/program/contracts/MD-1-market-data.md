@@ -2748,7 +2748,7 @@ one that fails, read every kind held and not held, and show each member path doi
   analyst count, and each move over 7, 30 and 90 days by `estimate_revisions.classify`, EEHSC's own rule (raised, cut,
   held, or too new / a gap / not comparable with the service's reason; a move never 0). The tracked-population rule is
   said: a stock outside the population with no snapshot is `unavailable` with that reason, never "no estimates"; the
-  fiscal year's consensus is not held. Tracked origins: `sp500`: the S&P 500 list UCT's daily job seeds; `viewed`: a member opened EEH for it.
+  fiscal year's consensus is not held. Tracked origins: `sp500`: the S&P 500 list UCT's daily job seeds; `viewed`: a member opened EEH for it; `traded`: one of the most-traded companies, which the daily job follows.
 - `analyst.ratings`: the counts by rating with the consensus word, the price target (high, low, median, consensus, the
   recent averages; a window with no target has no average), the upside to the consensus target (the median when none:
   the ANR panel's rule) from the newest completed close in UCT's bar store (not the panel's last trade; no close, no
@@ -2780,7 +2780,7 @@ one that fails, read every kind held and not held, and show each member path doi
 - `NOTE_BEHIND`: `{symbol}'s newest snapshot ({last}) is older than the store's newest ({store}): the daily read has not answered for it since`
 - `NOTE_NO_PERIODS`: `{reason}: no upcoming quarter is held, so no estimate is stated. That is not the same as no estimates`
 - `NOTE_LEFT_OUT`: `every snapshot point of each quarter is not in this read, only the newest: the EEH panel shows them`
-- `NOTE_NOT_TRACKED`: `{symbol} is not in the population UCT snapshots (the S&P 500 list and the stocks members opened EEH for, at most {cap}), so no estimate history is held for it. That is not the same as no estimates. Opening EEH for {symbol} in UCT adds it when there is room; its history begins with the next snapshot`
+- `NOTE_NOT_TRACKED`: `{symbol} is not in the population UCT snapshots (the S&P 500 list, the most-traded companies and the stocks members opened EEH for, at most {cap}), so no estimate history is held for it. That is not the same as no estimates. Opening EEH for {symbol} in UCT adds it when there is room; its history begins with the next snapshot`
 - `NOTE_COLLECTING`: `{symbol} is tracked but has no snapshot yet: the daily job adds one each weekday evening and its history begins with the first. That is not the same as no estimates`
 - `NOTE_SWITCHED_OFF`: `the estimate history is switched off on this server (its route answers nothing), so it is not read. That is not the same as no estimates`
 - `NOTE_NOT_HELD`: `no estimate history is held on this server yet, and this read never adds one. That is not the same as no estimates. Open EEH in UCT, then ask again`

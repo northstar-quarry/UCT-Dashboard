@@ -7382,6 +7382,13 @@ async def lifespan(app: FastAPI):
 
         def _s3_pull_loop():
             import time as _t
+            # The newest delta soon after a deploy: a pod replaced every ~20 min never reached its first cycle.
+            _t.sleep(data_sync.FIRST_DELTA_S)
+            try:
+                if data_sync.DELTA_ENABLED and (ts := data_sync.apply_newest_delta()):
+                    print(f"[data_sync] newest delta after boot: {ts}")
+            except Exception as e:
+                print(f"[data_sync] first delta error (non-fatal): {e}")
             while True:
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
@@ -12435,7 +12442,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
-        trade_exchange_news_router.stop_background()
+        await trade_exchange_news_router.stop_background()
     except Exception as e:
         print(f"[shutdown] trade-exchange-news stop failed (non-fatal): {type(e).__name__}")
     # -- Massive WS graceful stop (deploy-survival P1) ---------------------

@@ -86,5 +86,5 @@ export function DayRecap({ accountId }) {
 // What the coach has learnt about the member, which it reads before every answer.
 export function TraderProfile({ accountId }) {
   const { profile, save } = useJ2TraderProfile(accountId)
-  return <TraderProfileEditor profile={profile} onSave={save} onClear={() => save('')} />
+  return <TraderProfileEditor profile={profile} onSave={save} onClear={() => save('')} alone />
 }

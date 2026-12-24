@@ -353,10 +353,12 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(lastValues('var b = array.new_float()\nbumpf(array<float> a) =>\n    array.push(a, 1.0)\na = array.from(1.0, 2.0)\n'
       + 'for x in a\n    bumpf(b)\nplot(array.size(b))\n')).toEqual([2 * N])
   })
-  it('a loop whose value is read; `polyline.all`; a map by one name; a non-array', () => {
+  it('a map by one name; a non-array; the value of a walk over a map', () => {
     // ⚰️ IMP-1: "inside a function body" was the first case here; it is served now (above)
-    expect(refusal('if barstate.islast\n    for p in polyline.all\n        polyline.delete(p)\nplot(close)\n').message).toMatch(/`polyline.all` is not yet captured \(W6-F1\)/)
-    expect(refusal('a = array.from(1.0, 2.0)\nr = if close > 0\n    for x in a\n        x\nplot(r)\n').message).toMatch(/value of a `for … in` loop/)
+    // ⚰️ engine 147: `polyline.all` stood here (`engine147.test.js`, by `hist-check-252`)
+    // engine 146: a walk's own value is what its last pass ends with (`hist-check-244` z17, `-246` m); a walk over a map keeps the refusal
+    expect(lastValues('a = array.from(1.0, 2.0)\nr = if close > 0\n    for x in a\n        x\nelse\n    0\nplot(r)\n')).toEqual([2])
+    expect(refusal('m = map.new<string, float>()\nr = if close > 0\n    for [k, x] in m\n        x\nplot(r)\n').message).toMatch(/value of a walk over a map/)
     // engine 132: a matrix is walked row by row (`matrixOperations.test.js`)
     // engine 130: `for [k, v] in` a map is served (`vendorHarness.forInMap.test.js`); one name over a map is not
     expect(refusal('m = map.new<string, float>()\nfor v in m\n    log.info("x")\nplot(close)\n').guard).toBe('runtime:loop')

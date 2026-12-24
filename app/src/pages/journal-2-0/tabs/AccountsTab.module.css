@@ -33,6 +33,7 @@
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   border-radius: var(--radius-lg);
   cursor: pointer;
 }
@@ -139,6 +140,39 @@
 
 .smallBtn:hover {
   border-color: var(--ut-gold);
+}
+
+/* The account in use: the Selected tone, not a button that does something. */
+.smallBtn[aria-pressed='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+/* Inside a Journal board widget (UCT Signature): one card of hairline rows, never a box inside a box. */
+:global([data-jboard-part]) .list {
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+:global([data-jboard-part]) .row {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:global([data-jboard-part]) .row + .row {
+  border-top: 1px solid var(--border);
+}
+:global([data-jboard-part]) .helpSection {
+  border: 0;
+  background: var(--bg-elevated);
+}
+:global([data-jboard-part]) .smallBtn {
+  border-color: transparent;
+}
+:global([data-jboard-part]) .smallBtn:hover {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
 }
 
 .danger:hover {
