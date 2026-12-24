@@ -373,9 +373,60 @@ def _apply_one(b: dict, es: list):
     return cur
 
 
+#: {SYM: [[first key, last key, factor, the stored close of the last]]}, oldest first: the stored daily stretches still on
+#: the scale of before a split (`split_read_scale`, the web pod only; empty everywhere else).
+_scales: dict = {}
+
+
+def set_scales(scales: dict) -> None:
+    global _scales
+    _scales = {str(s).upper(): tuple(tuple(x) for x in spans) for s, spans in scales.items() if spans}
+
+
+def _scaled(raw: list, rows: list, spans) -> list:
+    """`rows` with each stretch of `spans` that is still as it was proven put on today's scale. `raw` = the rows as stored.
+    A stretch is judged by its own last close; one whose last day is not among `raw` (a read that ends inside it) goes as
+    the stretch before it does. A rewritten day holds another close, so nothing is ever scaled twice."""
+    held = {r[0]: r[4] for r in raw}
+    first, last = raw[0][0], raw[-1][0]
+    todo, before = [], None
+    for a, b, f, c in spans:
+        if b < first or a > last:
+            continue
+        if b in held:
+            before = f if held[b] is not None and _eq(held[b], c) else None
+        if before == f:
+            todo.append((a, b, f))
+    if not todo:
+        return rows
+    out, i = [], 0
+    for r in rows:
+        while i < len(todo) and todo[i][1] < r[0]:
+            i += 1
+        if i < len(todo) and todo[i][0] <= r[0]:
+            f = todo[i][2]
+            r = (r[0], *(None if x is None else round(x / f, 4) for x in r[1:5]), round(r[5] * f) if r[5] else r[5]) + tuple(r[6:])
+        out.append(r)
+    return out
+
+
 def apply_rows(ticker: str, tf: str, rows: list, src: str = "store") -> list:
     """The store read door's form of `apply`: `rows` are (ts YYYYMMDD, o, h, l, c, v) tuples. Inside `raw_reads()`
     they come back untouched. Returns the SAME list when nothing applies; never raises."""
+    out = _ledger_rows(ticker, tf, rows, src)
+    if not _scales or tf != "D" or src != "store" or not rows or _raw.get():
+        return out
+    spans = _scales.get(str(ticker or "").upper())
+    if not spans:
+        return out
+    try:
+        return _scaled(rows, out, spans)
+    except Exception as e:  # noqa: BLE001 - the stored rows still read
+        _log.warning("[bars-corrections] the split scale failed for %s: %s", ticker, e)
+        return out
+
+
+def _ledger_rows(ticker: str, tf: str, rows: list, src: str) -> list:
     if not rows or _raw.get() or str(tf).upper() not in DATE_TFS:
         return rows
     try:

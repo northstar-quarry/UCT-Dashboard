@@ -7673,6 +7673,12 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
+    # This pod's stored days from before a split, read on today's scale (split_read_scale). BARS_SPLIT_READ=0 = off.
+    try:
+        from api.services import split_read_scale as _split_read_scale
+        _split_read_scale.start()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] split read scale start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
@@ -9498,6 +9504,11 @@ async def lifespan(app: FastAPI):
                       "(BARS_SPLIT_REPAIR_ENABLED=0)")
         except Exception as e:
             print(f"[scheduler] bars split-repair sweep registration error: {e}")
+        try:
+            from api.services import split_read_scale
+            split_read_scale.register(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] split read scale registration error: {e}")
 
         # -- Into-the-close index + ETF charts -> #TSDR (owner, 2026-08-27) --
         try:

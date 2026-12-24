@@ -4402,6 +4402,16 @@
       "default": "1",
       "note": "2026-12-01: the 'full history fetched' marker (bars_fetch._mark_history_complete) is also kept in bars.db (table histfull_marker: depth, when, the store's first row then), so a restart and every process of the pod see it. Before, each of bars-api's 14 processes re-ran the full deep vendor fetch of a series on its first deep ask after every deploy, and that fetch rewrote the whole stored range. Trusted for the same 6 h as the memory marker and only while the series still starts at the marked first row. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_histfull_marker.py."
     },
+    "BARS_SPLIT_READ": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/split_read_scale.py::enabled (web only: at boot, when the 01:00 ET job is registered, and per pass). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "owner": "terminal",
+      "where": [],
+      "note": "2026-12-24: the Screener, RS rating, scanners, themes and alerts read the web pod's own bars.db, which no split repair covers (split_auto runs on bars-api and the worker; BARS_SPLIT_REPAIR_ENABLED=0 on web). 122 of the 400 largest one-month moves on the live Screener were off by exactly a split's factor. Each night split_auto's proof names the factor of each stored day and the store's read door applies it, only while the day still holds the close it was proven on. bars.db is never written. Rails: tests/test_split_read_scale.py."
+    },
     "BARS_CORRECTIONS_SERVE": {
       "repo": "uct-dashboard",
       "read_at": "api/services/bars_corrections.py::enabled (read per serve, sync and epoch, on web, bars-api and worker -- the daily pack). `0`/false/no/off turns it off: nothing is synced or applied and every D/W/M answer is exactly what it was before the ledger. Anything else or unset leaves it on, and with no manifest on the volume it does nothing",
