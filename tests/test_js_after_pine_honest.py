@@ -25,6 +25,24 @@ def test_CONTROL_an_ordinary_js_request_carries_no_such_note():
     assert "UCT does write Pine" not in _content()
 
 
+#: a Pine name the note could give as an example of what UCT does not support, and the capability that serves it
+_EXAMPLE_NAMES = {"`varip`": "varip", "`map.": "collections:map", "`matrix.": "collections:matrix",
+                  "`polyline.": "obj:polyline", "`enum`": "enum", "`calc_bars_count`": "calc-bars"}
+
+
+def test_the_note_never_gives_an_admitted_pine_feature_as_unsupported():
+    """(2026-12-23, engine 145) `varip`, maps, polylines, enums and `calc_bars_count` run for a member's own script, so
+    the note's example of what UCT does not support is never one of them while the engine admits it."""
+    import json
+    from api.services import runtime_definitions
+    with open(runtime_definitions.ALLOWLIST_PATH, encoding="utf-8") as f:
+        caps = json.load(f)["capabilities"]
+    admitted = {k for k, v in caps.items() if isinstance(v, dict) and v.get("admitted") is True}
+    assert "varip" in admitted                    # CONTROL: the rail reads the engine's own list, which names it
+    for name, cap in _EXAMPLE_NAMES.items():
+        assert not (cap in admitted and name in sjs.AFTER_PINE_NOTE), name
+
+
 # ── end to end: the hand-off's JavaScript call carries the note; a JavaScript call that is not a hand-off does not ──
 from tests.test_door_pine_decline_to_js import (AAPL, ACCEPTS_JS, ASK, js_writes,  # noqa: E402
                                                 pine_declines)

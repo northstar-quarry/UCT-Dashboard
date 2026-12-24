@@ -2048,10 +2048,12 @@ def _request_text(message: str, chart: Any) -> str:
 #: ⭐⭐ (2026-12-09 frontier run, lane_specific-018) A JAVASCRIPT ANSWER AFTER THE PINE LANE DECLINED never says UCT has
 #: no Pine: "Pine: use varip to count intrabar ticks" was declined by the Pine lane and handed here, and the reply told
 #: the member "UCT's script lane has no Pine", which is false (UCT writes Pine every day).
+#: (2026-12-23, engine 145) the example is the tick-by-tick value, not `varip` by name: a member's own script with
+#: `varip` runs on finished bars since engine 145, so "UCT does not support varip" is no longer true.
 AFTER_PINE_NOTE = (
     "\n\nThe member asked for Pine. UCT does write Pine, and its Pine writer declined THIS request. In `reply`, name "
-    "the exact Pine feature or data the request needs that UCT does not support (for example `varip` or a realtime "
-    "tick stream), in one sentence, and never say or imply that UCT has no Pine. Then build the nearest real "
+    "the exact Pine feature or data the request needs that UCT does not support (for example a value that changes on "
+    "every tick inside the bar that is still forming, or a realtime tick stream), in one sentence, and never say or imply that UCT has no Pine. Then build the nearest real "
     "alternative here as a JavaScript indicator and say what it measures instead.")
 
 
