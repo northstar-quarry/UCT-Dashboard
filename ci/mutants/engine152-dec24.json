@@ -361,6 +361,258 @@
       "to": "const head = written",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
       "expectRed": "a list receiver written"
+    },
+    {
+      "id": "VL-1",
+      "mutant": "a loop's counter is asked of the call site, so the length is never read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (err && typeof err.frameName === 'string' && (atObjectDoor || frameParameter(err.frameName, scope))) throw err\n        return null\n      }\n    }\n    /** ⭐⭐⭐ ENGINE 152",
+      "to": "if (err && typeof err.frameName === 'string') throw err\n        return null\n      }\n    }\n    /** ⭐⭐⭐ ENGINE 152",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "in a loop, a counter for its length"
+    },
+    {
+      "id": "VL-2",
+      "mutant": "a second call on one bar is a value of its own",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "if (!(st[off + 1] > 0 && st[at(0)] === bar)) {",
+      "to": "if (true) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "in a loop, a counter for its length"
+    },
+    {
+      "id": "VL-3",
+      "mutant": "a missing value is one of a median's",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  if (!(SKIPS_MISSING.has(kind) && Number.isNaN(value))) {",
+      "to": "  if (true) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "ta.range(x, N) in a"
+    },
+    {
+      "id": "VL-4",
+      "mutant": "`ta.linreg` read by runs",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "return w ? fittedLine((q) => w[q], len, m[1]) : NaN",
+      "to": "return w ? fittedLine(run, len, m[1]) : NaN",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-455"
+    },
+    {
+      "id": "VL-5",
+      "mutant": "a missing value ends the steps in a row",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  if (Number.isFinite(value) && Number.isFinite(before)) st[off] = (m > 0 ? pineGt : pineLt)(value, before) ? st[off] + 1 : 0\n",
+      "to": "  st[off] = (m > 0 ? pineGt : pineLt)(value, before) ? st[off] + 1 : 0\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "a missing value holding the count"
+    },
+    {
+      "id": "VL-6",
+      "mutant": "the store turns over and the last bars are lost",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "    obs.copyWithin(0, span, 2 * span)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "twice over, still the last bars"
+    },
+    {
+      "id": "VL-7",
+      "mutant": "the bars an extreme stood on are left behind as the store turns",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "    if (obs.length > 2 * span + 1) obs.copyWithin(2 * span, 3 * span, 4 * span)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "twice over, still the last bars"
+    },
+    {
+      "id": "VL-8",
+      "mutant": "a later pass of the bar adds to the store",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {",
+      "to": "if (save.bar === committed) { winObsN[wi] = save.n } else {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "in a loop, a counter for its length"
+    },
+    {
+      "id": "VL-9",
+      "mutant": "an extreme's pass with no value forgets the pass before",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {",
+      "to": "if (winLoop[wi] !== null && winObs[wi]) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-453"
+    },
+    {
+      "id": "VL-10",
+      "mutant": "six moving lengths fill the state a run may keep",
+      "file": "app/src/components/chart/engine/runtime/limits.js",
+      "from": "  CARRIED_CELLS: 524288,",
+      "to": "  CARRIED_CELLS: 65536,",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-455"
+    },
+    {
+      "id": "GP-1",
+      "mutant": "a percentile blanks every window with a missing value",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (i >= n - 1) out[i] = read(list, n)\n",
+      "to": "    if (i >= n - 1 && !list.some(Number.isNaN)) out[i] = read(list, n)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "456 B1"
+    },
+    {
+      "id": "GP-2",
+      "mutant": "a missing value goes to the front of the list",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    let at = missing ? list.length : list",
+      "to": "    let at = missing ? 0 : list",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "456 B1"
+    },
+    {
+      "id": "GP-3",
+      "mutant": "off the listing a percentile does not wait for a full window",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (i >= n - 1 && run < n) edge[i] = 1\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "waits for one window"
+    },
+    {
+      "id": "GP-4",
+      "mutant": "a missing value takes a place in a pivot's window",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "      if (Number.isNaN(w)) continue\n      held += 1\n",
+      "to": "      held += 1\n      if (Number.isNaN(w)) continue\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "456 C7"
+    },
+    {
+      "id": "GP-5",
+      "mutant": "a bar with no value has no percent rank",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "some((v) => !Number.isNaN(v)) ? 0 : NaN\n",
+      "to": "some((v) => !Number.isNaN(v)) ? NaN : NaN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "457 A1"
+    },
+    {
+      "id": "GP-6",
+      "mutant": "a flat range off its level holds the answer before",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  else if (high === low && Number.isFinite(value) && value !== low) st[off] = Infinity\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "458 A6 to A9"
+    },
+    {
+      "id": "GP-7",
+      "mutant": "the run's percent rank of a missing value is missing",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  return held ? 100 * hits / n : NaN\n",
+      "to": "  return Number.isFinite(value) ? 100 * hits / n : NaN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-457"
+    },
+    {
+      "id": "GP-8",
+      "mutant": "a longer window is not filled from the bars",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "    const v = j < st[off + 1] ? st[off + 3 + 2 * ((st[off] - 1 - j + 2 * n) % n)] : NaN\n",
+      "to": "    const v = NaN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-456"
+    },
+    {
+      "id": "GP-9",
+      "mutant": "a shorter window keeps its oldest",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  while (st[head + 1] > len) dropOldest()\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-456"
+    },
+    {
+      "id": "GP-10",
+      "mutant": "an equal newer value beats a pivot no more",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "    if (x === c && j < at) return NaN\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+      "expectRed": "a pivot whose"
+    },
+    {
+      "id": "GP-11",
+      "mutant": "a pivot answers before its window can be full",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  if (at === count || bar < span - 1) return NaN\n",
+      "to": "  if (at === count) return NaN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+      "expectRed": "hist-check-456"
+    },
+    {
+      "id": "GP-12",
+      "mutant": "a mean over the last bars, not the last values",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "  const mean = runsTotal(st, off, value, n) / n\n  const dev = ",
+      "to": "  const mean = sumBarsBack(st, off, cur, bar, n, n, (v) => v) / n\n  const dev = ",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+      "expectRed": "every column"
+    },
+    {
+      "id": "GP-13",
+      "mutant": "a percentile blanks every window with a missing value (Python)",
+      "file": "api/services/ast_interpret.py",
+      "from": "        if i >= n - 1:\n            out[i] = read(kept, n)\n",
+      "to": "        if i >= n - 1 and not any(_isnan(x) for x in kept):\n            out[i] = read(kept, n)\n",
+      "rail": "python -m pytest -q tests/test_engine152_missing_values.py",
+      "expectRed": "456 B1"
+    },
+    {
+      "id": "GP-14",
+      "mutant": "off the listing a percentile does not wait (Python)",
+      "file": "api/services/ast_interpret.py",
+      "from": "        if i >= n - 1:\n            edge[i] = 1\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_engine152_missing_values.py",
+      "expectRed": "waits_for_a_window"
+    },
+    {
+      "id": "FO-1",
+      "mutant": "a growing window writes its running value out twice a slot",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "          const slot = [P('('), ...has(j), P('=='), N(1), P('?'), ...v(j), P(':'), ...none, P(')')]\n          body = step(body, slot)\n",
+      "to": "          body = [P('('), ...has(j), P('=='), N(1), P('?'), ...step(body, v(j)), P(':'), ...body, P(')')]\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/objectWindowReductions.test.js",
+      "expectRed": "a window of 12"
+    },
+    {
+      "id": "FO-2",
+      "mutant": "an empty slot adds the first one again to a sum",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "member === 'max' || member === 'min' ? v(0) : [N(0)]",
+      "to": "v(0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/objectWindowReductions.test.js",
+      "expectRed": "sum adds newest first"
+    },
+    {
+      "id": "FO-4",
+      "mutant": "a drawing past the size a formula may have stays with the formula lane",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  const oversize = !cost.over && !skips && drawingsPastNodeBudget(host.definition)\n",
+      "to": "  const oversize = false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+      "expectRed": "past the size"
+    },
+    {
+      "id": "FO-3",
+      "mutant": "what a shape did not rewrite is resolved again",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "alreadyResolved.get(given) || this",
+      "to": "this",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/objectWindowReductions.test.js",
+      "expectRed": "forty deep"
     }
   ]
 }

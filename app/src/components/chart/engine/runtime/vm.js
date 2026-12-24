@@ -813,7 +813,13 @@ export function execute(program, ctx, limits, opts) {
   // (capped at `w.span`). An `arg` member (`highestbars` / `lowestbars`, S17) counts its offset in
   // BARS, so its ring is twice as long: cells `[w.span, 2 * w.span)` hold each kept value's bar,
   // right-aligned beside it. One array, so resume / rollback / the state encoder carry both halves.
-  const winObs = winPlan.map((w) => (FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
+  // ⭐⭐ (engine 152) — A `dynamic` WINDOW'S STORE IS WRITTEN ONCE A VALUE. It holds Pine's 5,000 bars whatever this bar's length is, and
+  // moving them all along by one took five seconds of a run over 8,500 bars. So the values stand in twice that room, in the order they
+  // came, and the last 5,000 are put back at the front when it is full; the last cell says where the next one goes. An `arg` member's
+  // bars stand in the second half. One array, so resume / rollback / the state encoder carry it whole.
+  const heldRing = (w) => w.dynamic === true && FINITE_WINDOW[w.fn].na !== 'propagate'
+  const winObs = winPlan.map((w) => (heldRing(w) ? new Float64Array((FINITE_WINDOW[w.fn].arg === true ? 4 : 2) * w.span + 1)
+    : FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
     : FINITE_WINDOW[w.fn].na === 'finite' ? new Float64Array(FINITE_WINDOW[w.fn].arg === true ? 2 * w.span : w.span)
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
@@ -822,7 +828,8 @@ export function execute(program, ctx, limits, opts) {
   // site's state, every later pass starts from it again, so what the next bar sees is the last pass's. `loopBar` is the bar
   // the save belongs to; a run put back to an earlier bar forgets it (`forgetLoops`).
   const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
-  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  // (a held ring's pass is put back by where it stood: nothing is copied)
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] && !heldRing(winPlan[i]) ? winObs[i].length : 0))
   const carLoop = loopSites(carPlan, carCellsOf)
   const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
   const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
@@ -831,6 +838,11 @@ export function execute(program, ctx, limits, opts) {
     if (save.bar === bar) { state.set(cells, off); return }
     save.bar = bar
     for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
+  const makeRoom = (obs, span) => {
+    obs.copyWithin(0, span, 2 * span)
+    if (obs.length > 2 * span + 1) obs.copyWithin(2 * span, 3 * span, 4 * span)
+    obs[obs.length - 1] = span
   }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
@@ -1619,26 +1631,48 @@ export function execute(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
-          if (winLoop[wi] !== null && winObs[wi]) {
+          if (w.dynamic === true && policy !== 'propagate') {
+            const obs = winObs[wi]
+            const end = obs.length - 1
+            const missing = Number.isNaN(live)
+            const save = winLoop[wi]
+            if (save !== null && !(policy === 'finite' && save.bar === committed && missing)) {
+              if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {
+                if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+                save.bar = committed
+                save.at = obs[end]
+                save.n = winObsN[wi]
+              }
+            }
+            const there = Number.isFinite(live)
+            // `skip` and `finite` keep the finite values; `ffill` (`ta.wma`) every bar's, a missing one as the one before it
+            if (there || policy === 'ffill') {
+              if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+              const to = obs[end]
+              obs[to] = there ? live : to > 0 ? obs[to - 1] : NaN
+              if (winArg[wi]) obs[2 * w.span + to] = committed
+              obs[end] = to + 1
+              if (there && winObsN[wi] < w.span) winObsN[wi] += 1
+            }
+            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
+            const last = obs[end] - 1
+            if (policy !== 'finite') {
+              stack[sp++] = winObsN[wi] < span || (policy === 'ffill' && !there) ? NaN : winReduce[wi](obs, last - span + 1, last)
+              break
+            }
+            const have = Math.min(winObsN[wi], span)
+            if (committed < span - 1 || have === 0) { stack[sp++] = NaN; break }
+            const r = winReduce[wi](obs, last - have + 1, last)
+            stack[sp++] = !winArg[wi] ? r : Number.isFinite(r) ? committed - obs[2 * w.span + last - r] : NaN
+            break
+          }
+          // (engine 152: an extreme's pass with no value leaves what an earlier pass of the bar put in, a mean's does not:
+          // `hist-check-453` K, `ta.highest(src[i], 3)` on the first bars)
+          if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {
             const save = winLoop[wi]
             if (save.bar === committed) winObsN[wi] = save.n
             else save.n = winObsN[wi]
             passFrom(save, winObs[wi], 0, committed)
-          }
-
-          if (policy === 'skip' && w.dynamic === true) {
-            // ⭐ THE SAME MEASURED RULE (the last `span` FINITE observations, answering even ON the
-            // `na` bar), over a ring that keeps the LAST `w.span` finite values RIGHT-ALIGNED, so the
-            // window of this bar's length is its tail: `[w.span - span, w.span - 1]`.
-            const obs = winObs[wi]
-            if (Number.isFinite(live)) {
-              obs.copyWithin(0, 1)
-              obs[w.span - 1] = live
-              if (winObsN[wi] < w.span) winObsN[wi] += 1
-            }
-            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
-            stack[sp++] = winObsN[wi] < span ? NaN : winReduce[wi](obs, w.span - span, w.span - 1)
-            break
           }
 
           if (policy === 'skip') {

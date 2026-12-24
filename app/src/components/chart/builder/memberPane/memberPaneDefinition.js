@@ -65,6 +65,7 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { blockRunsGateReadsBars } from '../../engine/blockRuns'
 import { sameDrawnSurface } from './costRoute'
+import { objectReaderFor } from '../../engine/objectColumns'
 import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
@@ -2157,6 +2158,16 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
     runtimeDeclined: declined } }
 }
 
+/** Does a drawing of this host document read a formula past the size one may have? Asked of the drawings' own reader over two bars:
+ *  the size is the tree's, never the chart's. */
+function drawingsPastNodeBudget(def) {
+  if (!def || !def.objects) return false
+  try {
+    const bars = [1, 2].map((d) => ({ t: `2024-01-0${d}`, o: 1, h: 1, l: 1, c: 1, v: 1 }))
+    return objectReaderFor(def, bars, { tf: 'D', newestBarIsForming: false }).refusals.some((r) => r && r.guard === 'budget:nodes')
+  } catch { return false }
+}
+
 /** ⭐⭐ ROUTE BY COST (Engine 73 (#1711), docs/pine/evidence/2026-11-17-host-lane-cost/EVIDENCE.md) —
  *  THE HOST LANE'S ANSWER, OR THE SAME SCRIPT DRAWN BY THE RUNTIME LANE WHEN THE HOST ONE IS TOO DEAR.
  *
@@ -2178,15 +2189,20 @@ function routeByCost({ host, source, id, name, t, no }) {
   // such plot on every chart whose bars skip its block (`pine:block`), and the per-bar run counts the call as
   // TradingView does (docs/pine/evidence/2026-12-22-history-per-run). ⚰️ `hist-check-9` drew 10 of its 17 plots.
   const skips = blockRunsGateReadsBars(host.definition)
-  if (!cost.over && !skips) return host
+  // ⭐⭐ ENGINE 152 — …OR WHEN A DRAWING READS A FORMULA PAST THE SIZE ONE MAY HAVE HERE (`budget:nodes`): the formula lane withholds
+  // that drawing on every chart, and the run holds the list it came from (`w.max()` over a window of 20).
+  const oversize = !cost.over && !skips && drawingsPastNodeBudget(host.definition)
+  if (!cost.over && !skips && !oversize) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
     hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
-      : 'one of its calculations sits in code that runs on some bars only',
+      : skips ? 'one of its calculations sits in code that runs on some bars only'
+        : 'one of its drawings reads a formula longer than its formula lane computes',
     drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
-      : 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars',
+      : skips ? 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars'
+        : 'because one of its drawings reads a value too long to be drawn as one formula',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list

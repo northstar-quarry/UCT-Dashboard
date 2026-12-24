@@ -127,9 +127,9 @@ describe('what TradingView printed', () => {
 })
 
 describe('pivots', () => {
-  it('no bars on either side is refused by name', () => {
-    const r = paste(V5('plot(ta.pivothigh(high, 0, 0))'), { bars: BARS })
-    expect(r.ok).toBe(false)
+  it('no bars on either side: every bar is one (engine 152: `hist-check-456` C1, C2)', () => {
+    same(V5('plot(ta.pivothigh(high, 0, 0))'), V5('plot(high)'))
+    same(V5('var s = 0.0\ns := nz(s[1]) + close\nplot(ta.pivotlow(low, 0, 0))\nplot(s)'), V5('var s = 0.0\ns := nz(s[1]) + close\nplot(low)\nplot(s)'))
   })
   it('in a run bar by bar too', () => {
     same(V5('var s = 0.0\ns := nz(s[1]) + close\nplot(ta.pivothigh(high, 3, 0))\nplot(s)'), V5('var s = 0.0\ns := nz(s[1]) + close\nt = high >= ta.highest(high, 4) and bar_index >= 3 ? high : na\nplot(t)\nplot(s)'))

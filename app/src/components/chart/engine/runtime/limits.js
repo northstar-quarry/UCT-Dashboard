@@ -221,7 +221,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   // past any honest indicator. The ceiling exists so a generated program cannot
   // quietly allocate per-symbol state that a 5,000-symbol scan multiplies.
   CARRIED_INSTANCES: 4096,
-  CARRIED_CELLS: 65536,
+  // ⭐ (engine 152) 65,536 -> 524,288 (4 MB): a built-in whose length is read bar by bar keeps Pine's whole 5,000 bars of its source, so
+  // the seventh such call in a script stopped all of it. `MEMORY` still bounds the run.
+  CARRIED_CELLS: 524288,
   CARRIED_STEPS: 100000000,
   // ⭐ (engine 152) 16 -> 40, TradingView's own number of unique requests: a screener of thirty symbols is an ordinary script there.
   // A name read by many lines is one request (`pineRuntimeFrontend.js::sameRequest`).

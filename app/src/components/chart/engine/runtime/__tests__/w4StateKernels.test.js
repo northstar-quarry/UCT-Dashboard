@@ -165,12 +165,11 @@ describe('⭐⭐ W4 T10 — ta.pivothigh / ta.pivotlow over a value the run comp
     expect(same(lo, wantLo, 'pivotlow')).toBeGreaterThan(2)
   })
 
-  it('asymmetric windows equal the columnar pivot; and one with no bars on a side (engine 144, `hist-check-106`); none on either refuses', () => {
-    for (const [L, R] of [[5, 2], [2, 5], [1, 1], [3, 0], [0, 3]]) {
+  it('asymmetric windows equal the columnar pivot; and one with no bars on a side (engine 144, `hist-check-106`) or on either (engine 152, `hist-check-456`)', () => {
+    for (const [L, R] of [[5, 2], [2, 5], [1, 1], [3, 0], [0, 3], [0, 0]]) {
       const [hi] = run(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${L}, ${R}))\n`)
       expect(same(hi, PH(L, R), `pivothigh ${L},${R}`)).toBeGreaterThan(0)
     }
-    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, 0, 0))\n`).guard).toBe('runtime:builtin-args')
   })
 
   it('⛔ THE DELAY: a pivot appears `rightbars` bars AFTER its bar, never on it', () => {
@@ -197,13 +196,14 @@ plot(f(z))
     same(hi, PH(3, 3), 'pivothigh(3,3)')
   })
 
-  it('an na anywhere in the window makes the answer na (the columnar rule)', () => {
+  it('a missing value takes no place in the window (the columnar rule, engine 152)', () => {
     const X = '(bar_index == 30 ? na : high)'
     const [hi] = run(5, `${state('h', X)}plot(ta.pivothigh(h, 3, 3))\n`)
     const want = pureLane(5, `ta.pivothigh(${X}, 3, 3)`)
     same(hi, want, 'pivothigh na')
-    // non-vacuity: no pivot is reported within 3 bars either side of the hole
-    for (let t = 30; t <= 36; t += 1) expect(Number.isNaN(hi[t])).toBe(true)
+    // non-vacuity: a pivot within 3 bars of the hole, and none where the hole is the middle
+    expect(hi.slice(30, 37).some((v) => !Number.isNaN(v))).toBe(true)
+    expect(hi[33]).toBeNaN()
   })
 
   it('two call sites of one function keep two rings (the wall T7 recorded)', () => {

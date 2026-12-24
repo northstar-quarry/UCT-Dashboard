@@ -63,6 +63,7 @@ import { barConstantTree } from './barConstant.js'
 import { roundToMintickTree } from './tickRound.js'
 // ⭐ W4-T8 — GENERATED from TradingView's v6 reference (tools/pine_survey/emit_length_qualifiers.js).
 import LENGTH_QUALIFIERS from './windowLengthQualifiers.json'
+import { PIVOT_SIDES } from '../runtime/condHistory.js'
 import COND_CLAIMS from './condHistoryClaims.json'
 import { PER_RUN_PARAMS, hasPerRunRecipe, perRunRecipe, perRunTupleParts } from './perRunRecipes.js'
 // ⭐ W34-I6b: the type Pine's v6 reference declares each named constant of the drawing families with
@@ -71,7 +72,7 @@ import NAMED_CONSTANT_TYPES from './namedConstantTypes.json'
 import { splitCommaStatements } from './objectFnInline.js'
 import { compileMessagePattern, literalTostringText, LITERAL_TOSTRING_SENTENCE, LITERAL_TOSTRING_UNCAPTURED, tostringPatternOf, isPlainNumberPattern } from '../pineTextFormat.js'
 import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
-  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
+  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR, maxLookback } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable } from './bind.js'
 import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, lowerTfListPlace, lowerTfListRefusal } from '../lowerTf.js'
@@ -564,8 +565,9 @@ export const RUNTIME_REFUSALS = Object.freeze({
   // ⭐⭐ ENGINE 57 — bars of `ta.stoch` no capture pins (`interpret.js::builtinWitnessMask`):
   // the columnar lane withholds them by name, and this lane, which has no per-bar withholding,
   // declines by the same code rather than draw them.
-  [STOCH_FLAT_WINDOW]: 'a `ta.stoch` window that is flat after a value other than 0 or 100 (or with its source off the flat level), a case no TradingView capture has reached',
+  [STOCH_FLAT_WINDOW]: 'a `ta.stoch` whose range is flat while its source is off that level: an infinite value, which this engine does not carry',
   [STOCH_LEFT_EDGE]: 'off the listing, a `ta.stoch` whose every bar reads a window that reaches before the loaded bars',
+  [PERCENTILE_LEFT_EDGE]: 'off the listing, a percentile over a source that is missing a value in every window of its length',
   [RCI_LEFT_EDGE]: 'off the listing, a `ta.rci` whose every bar reads a window that reaches before the loaded bars',
   // ⭐⭐ e95 (unit 2) — `interpret.js::builtinWitnessMask`'s anchored-VWAP code, for a column it blanks on every bar
   [VWAP_BEFORE_FIRST_ANCHOR]: 'off the listing, an anchored `ta.vwap` whose anchor fires on no bar this lane can answer for, so every bar would carry a total from an anchor before the loaded bars',
@@ -579,7 +581,7 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'pine:fn-history-in-block': 'a script function reading a chart series at a bar offset, called inside a block, at a Pine version no capture has shown (v2/v3 repeat the last value of the copy; v4+ reads the chart)',
 })
 /** The engine-57 witness codes a column withheld on EVERY bar declines by (review N1). */
-const BUILTIN_WITNESS_REFUSALS = new Set([STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, VWAP_BEFORE_FIRST_ANCHOR])
+const BUILTIN_WITNESS_REFUSALS = new Set([STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, VWAP_BEFORE_FIRST_ANCHOR])
 
 /** ⭐ ENGINE 56 — the bar's own prices (the arg-extreme tie rule) and the operators that
  *  answer a `bool` (the v1-v5 `bool`-`na` rule), as this lane spells them. */
@@ -5382,7 +5384,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const PER_RUN_OTHERS = new Set(['ta.cum', 'ta.barssince', 'ta.valuewhen', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.dev', 'ta.cog',
     'ta.alma', 'ta.linreg', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank', 'ta.mode', 'ta.range', 'ta.max', 'ta.min',
-    'ta.pivothigh', 'ta.pivotlow', 'supertrendvalue', 'supertrenddirection', 'fixnan', 'ta.vwap'])
+    'ta.pivothigh', 'ta.pivotlow', 'ta.stoch', 'supertrendvalue', 'supertrenddirection', 'fixnan', 'ta.vwap'])
   const perRunName = (name) => Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)
     || Object.prototype.hasOwnProperty.call(PER_RUN_STEPS, name) || PER_RUN_OTHERS.has(name) || hasPerRunRecipe(name)
   /** The table's name for a call: Pine v4 writes them bare (`sma`, `sum`), and answers the same (`hist-check-7`). */
@@ -5425,18 +5427,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // (the columnar table holds the money flow of `hlc3` only)
       || (key === 'ta.mfi' && (node.args || []).length === 2 && !/^(hlc3)$/.test(String(((node.args[0] || {}).value || node.args[0] || {}).name)))
   }
-  /** ⭐⭐⭐ ENGINE 135 — a built-in whose LENGTH CHANGES FROM BAR TO BAR (`hist-check-41`; `condHistory.js::openWindow`), as the
-   *  kind of window it is. ⛔ Only where the code runs on every bar, and only where the version's own reference declares the
-   *  length `series int`. The windows proper (`ta.sma`, `ta.highest`, …) have their own road (`dynamic`). */
-  const OPEN_KINDS = Object.freeze({ 'ta.cci': 'cci', 'ta.percentrank': 'rank', 'ta.vwma': 'vwma', 'ta.linreg': 'linreg',
-    'ta.change': 'back', 'ta.mom': 'back', 'ta.roc': 'back', 'ta.correlation': 'correlation', 'ta.pivothigh': 'pivot', 'ta.pivotlow': 'pivot' })
+  /** ⭐⭐⭐ ENGINE 135 — a built-in whose LENGTH CHANGES FROM BAR TO BAR (`hist-check-41`, `-456`, `-457`), in code that runs on every bar:
+   *  a run IS a bar there, so it is the call per run's (`lengthOf`). ⛔ Only where the version's own reference declares the length
+   *  `series int`. The windows proper (`ta.sma`, `ta.highest`, …) have their own road (`dynamic`). */
+  const OPEN_LENGTH_AT = Object.freeze({ 'ta.correlation': 2, 'ta.stoch': 3, ...Object.fromEntries(['ta.cci', 'ta.percentrank', 'ta.vwma', 'ta.linreg',
+    'ta.change', 'ta.mom', 'ta.roc', 'ta.pivothigh', 'ta.pivotlow', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank',
+    'ta.dev', 'ta.cog', 'ta.mode', 'ta.range'].map((name) => [name, 1])) })
   const openLengthOf = (node, scope) => {
-    if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return null
+    if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return false
     const key = perRunKey(node)
-    const kind = Object.prototype.hasOwnProperty.call(OPEN_KINDS, key) ? OPEN_KINDS[key] : null
-    if (!kind || fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !(versionAt(node.tok, pineVersion) >= 4)) return null
+    if (!Object.prototype.hasOwnProperty.call(OPEN_LENGTH_AT, key)) return false
+    if (fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !(versionAt(node.tok, pineVersion) >= 4)) return false
     const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
-    if ((node.args || []).some((a) => !a || a.name)) return null
+    if ((node.args || []).some((a) => !a || a.name)) return false
     const open = (arg) => {
       const c = constValueOf(arg, scope)
       // (a name the body itself gives a value, `[position, x] = settings()`, is one no call can settle: it is read on each bar)
@@ -5446,31 +5449,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       return !c
     }
-    if (kind === 'pivot') {
-      if (given.length !== 2 && given.length !== 3) return null
-      const [left, right] = given.slice(-2)
-      return open(left) || open(right) ? { key, kind, src: given.length === 3 ? given[0] : null, left, len: right } : null
-    }
-    const at = kind === 'correlation' ? 2 : 1
-    const most = kind === 'linreg' ? 3 : at + 1
-    if (given.length < at + 1 || given.length > most || !seriesLengthFn(node.name, node) || !open(given[at])) return null
-    const shift = kind === 'linreg' && given.length === 3 ? constValueOf(given[2], scope) : { value: 0 }
-    if (!shift || !Number.isInteger(shift.value)) return null
-    return { key, kind, src: given[0], second: kind === 'correlation' ? given[1] : null, len: given[at], shift: shift.value }
-  }
-  const openLengthCall = (node, scope) => {
-    const o = openLengthOf(node, scope)
-    if (!o) return null
-    const val = (arg) => lowerExpr(arg, scope)
-    const chart = (series) => column(columnOf({ type: 'name', name: series, tok: node.tok }, locate(node.tok)))
-    const high = o.key === 'ta.pivothigh'
-    const src = () => (o.src ? val(o.src) : chart(high ? 'high' : 'low'))
-    const m = [o.kind, o.kind === 'pivot' ? (high ? 1 : -1) : o.shift]
-    const second = o.kind === 'pivot' ? val(o.left) : o.second ? val(o.second) : o.kind === 'vwma' ? chart('volume') : num(0)
-    const held = () => carried2Call(pushCarried2({ fn: 'openWindow', n: MAX_BARS_BACK_CEILING, name: `${o.key}(…, a length read per bar)`, m }), src(), second, val(o.len))
-    if (o.kind !== 'back') return held()
-    const moved = binary('-', src(), held())
-    return o.key === 'ta.roc' ? binary('/', binary('*', num(100), moved), held()) : moved
+    if (/pivot/.test(key)) return given.length > 1 && given.slice(-2).some(open)
+    const at = OPEN_LENGTH_AT[key]
+    return given.length > at && seriesLengthFn(node.name, node) && open(given[at])
   }
   /** ⭐⭐⭐ ENGINE 148 — the past of a name or of an expression in a loop is read here (`hist-check-257`; v4 and later) */
   const loopPastHere = (tok) => loopDepth > 0 && !atObjectDoor && !inRequestValue && versionAt(tok, pineVersion) >= 4
@@ -5492,7 +5473,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && (needsRuntime(node, scope) || readsARequest(node))))
   const perRunCall = (node, scope, inRegion = false) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
-      || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node))) return null
+      || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node) || openLengthOf(node, scope))) return null
     const name = perRunKey(node)
     inRegion = inRegion || inRequestValue
     if (inRegion && name === 'ta.tr') return null
@@ -5520,9 +5501,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           + 'so the state it needs cannot be sized before bar 0', scope, name)
         return Number.isInteger(n) && n >= least ? n : null
       } catch (err) {
-        if (err && typeof err.frameName === 'string') throw err
+        // (engine 152: only a PARAMETER is a call site's to fix; a loop's counter, or a name the body gives values, is read as it stands)
+        if (err && typeof err.frameName === 'string' && (atObjectDoor || frameParameter(err.frameName, scope))) throw err
         return null
       }
+    }
+    /** ⭐⭐⭐ ENGINE 152 — A LENGTH, fixed (`{n}`) or read on each run (`{n: null, node}`: `hist-check-453`, `-454`), or null where neither */
+    const lengthOf = (arg, least = 1) => {
+      const n = whole(arg, least)
+      if (n !== null) return { n }
+      const folded = constValueOf(arg, scope)
+      return inRegion || (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null : { n: null, node: arg }
     }
     /** any number fixed before bar 0 (`offset`, `sigma`, a percentage, `biased`), or null */
     const fixed = (arg) => {
@@ -5546,6 +5535,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (CROSSING_FNS.has(fn)) crossings.add(e)
       return e
     }
+    const winOf = (fn, len, src) => (len.n !== null ? win(fn, len.n, src)
+      : windowCall(local('windowLocals', windowsMain, { fn, historySlot: 0, span: MAX_BARS_BACK_CEILING, dynamic: true }), src, val(len.node)))
+    /** a built-in that reads its source's past: `fn` for a fixed length, `kind` (`condHistory.js::openRun`) for one read on each run */
+    const pastOf = (fn, kind, len, src, m) => (len.n !== null ? back(fn, len.n, src, m)
+      : carried2Call(pushCarried2({ fn: 'openRun', n: MAX_BARS_BACK_CEILING, name: site, m: [kind, m === undefined ? 0 : m] }), src, chart('bar_index'), val(len.node)))
     const back = (fn, n, src, m) => carried2Call(pushCarried2({ fn, n, name: site, ...inLoop, ...(m === undefined ? {} : { m }) }), chart('bar_index'), src)
     if (Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)) {
       const fn = PER_RUN_WINDOWS[name]
@@ -5562,15 +5556,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // shorter than n), a mean waits for n of them; `…bars` counts chart bars back to that run. 693 of 693 bars, all 25 columns.
       if (n === null) {
         const folded = constValueOf(lenNode, scope)
-        if (!(extreme || fn === 'sma') || inRegion || (folded && folded.value !== undefined)) return null
+        // ⭐⭐ ENGINE 152, `hist-check-453` / `-454`: and a deviation, a sum, a median, in a block and in a loop
+        if (inRegion || (folded && folded.value !== undefined)) return null
+        if (fn === 'median') return pastOf(null, 'median', { n: null, node: lenNode }, over())
         w = windowCall(local('windowLocals', windowsMain, { fn, historySlot: 0, span: MAX_BARS_BACK_CEILING, dynamic: true,
           ...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), over(), val(lenNode))
       } else w = win(fn, n, over())
       return fn.endsWith('bars') ? unary('u-', w) : w
     }
     if (Object.prototype.hasOwnProperty.call(PER_RUN_STEPS, name)) {
-      const n = given.length === 2 ? whole(given[1]) : null
-      return n === null ? null : step(PER_RUN_STEPS[name], n, val(given[0]))
+      const len = given.length === 2 ? lengthOf(given[1]) : null
+      if (len === null) return null
+      if (len.n !== null) return step(PER_RUN_STEPS[name], len.n, val(given[0]))
+      return name !== 'ta.rising' && name !== 'ta.falling' ? null
+        : carried2Call(pushCarried2({ fn: 'openSteps', n: MAX_BARS_BACK_CEILING, name: site, m: name === 'ta.rising' ? 1 : -1 }), val(given[0]), val(len.node))
     }
     const args = given.length
     switch (name) {
@@ -5601,29 +5600,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return n === null ? null : step('rma', n, val(trueRangeAst()))
       }
       case 'ta.vwma': {
-        const n = args === 2 ? whole(given[1]) : null
-        return n === null ? null : binary('/', win('sma', n, binary('*', val(given[0]), chart('volume'))), win('sma', n, chart('volume')))
+        const len = args === 2 ? lengthOf(given[1]) : null
+        return len === null ? null : binary('/', winOf('sma', len, binary('*', val(given[0]), chart('volume'))), winOf('sma', len, chart('volume')))
       }
       case 'ta.change': case 'ta.mom': case 'ta.roc': {
-        const n = args === 2 ? whole(given[1]) : args === 1 && name === 'ta.change' ? 1 : null
-        if (n === null) return null
-        const past = () => back('carryBack', n, val(given[0]))
+        const len = args === 2 ? lengthOf(given[1]) : args === 1 && name === 'ta.change' ? { n: 1 } : null
+        if (len === null) return null
+        const past = () => pastOf('carryBack', 'back', len, val(given[0]))
         const moved = binary('-', val(given[0]), past())
         return name === 'ta.roc' ? binary('/', binary('*', num(100), moved), past()) : moved
       }
+      case 'ta.stoch': {
+        const len = args === 4 ? lengthOf(given[3]) : null
+        if (len === null) return null
+        // (no `loop`: every pass keeps the answer of the pass before, `condHistory.js::stochOverStep`)
+        return carried2Call(pushCarried2({ fn: 'stochOver', n: 1, name: site }), val(given[0]), winOf('highest', len, val(given[1])), winOf('lowest', len, val(given[2])))
+      }
       case 'ta.swma': return args === 1 ? back('runSwma', 4, val(given[0])) : null
       case 'ta.wma': case 'ta.percentrank': case 'ta.cci': {
-        const n = args === 2 ? whole(given[1]) : null
-        return n === null ? null : back({ 'ta.wma': 'runWma', 'ta.percentrank': 'runPercentRank', 'ta.cci': 'runCci' }[name], n, val(given[0]))
+        const len = args === 2 ? lengthOf(given[1]) : null
+        const [fn, kind] = { 'ta.wma': ['runWma', 'wma'], 'ta.percentrank': ['runPercentRank', 'rank'], 'ta.cci': ['runCci', 'cci'] }[name]
+        return len === null ? null : pastOf(fn, kind, len, val(given[0]))
       }
       case 'ta.dev': case 'ta.cog': {
-        const n = args === 2 ? whole(given[1]) : null
-        return n === null ? null : back(name === 'ta.dev' ? 'runDev' : 'runCog', n, val(given[0]))
+        const len = args === 2 ? lengthOf(given[1]) : null
+        return len === null ? null : pastOf(name === 'ta.dev' ? 'runDev' : 'runCog', name.slice(3), len, val(given[0]))
       }
       case 'ta.linreg': {
-        const n = args === 2 || args === 3 ? whole(given[1]) : null
+        const len = args === 2 || args === 3 ? lengthOf(given[1]) : null
         const m = args === 3 ? whole(given[2], -5000) : 0
-        return n === null || m === null ? null : back('runLinreg', n, val(given[0]), m)
+        return len === null || m === null ? null : pastOf('runLinreg', 'linreg', len, val(given[0]), m)
       }
       case 'ta.alma': {
         const n = args === 4 ? whole(given[1]) : null
@@ -5632,10 +5638,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       case 'ta.percentile_linear_interpolation': case 'ta.percentile_nearest_rank': case 'ta.mode': case 'ta.range': {
         const ranked = name.startsWith('ta.percentile')
-        const n = args === (ranked ? 3 : 2) ? whole(given[1]) : null
-        const p = ranked && n !== null ? fixed(given[2]) : 0
-        if (n === null || p === null) return null
+        const len = args === (ranked ? 3 : 2) ? lengthOf(given[1]) : null
+        const p = ranked && len ? fixed(given[2]) : 0
+        if (len === null || p === null) return null
+        const n = len.n
         const kind = ranked ? (name.endsWith('rank') ? 'nearest' : 'linear') : name.slice(3)
+        if (n === null) {
+          return !ranked ? pastOf(null, kind, len, val(given[0]))
+            : carried2Call(pushCarried2({ fn: 'openOrder', n: MAX_BARS_BACK_CEILING, name: site, m: [kind, p] }), val(given[0]), chart('bar_index'), val(len.node))
+        }
         return carried2Call(pushCarried2({ fn: 'runOrder', n, name: site, ...inLoop, m: [kind, p] }), val(given[0]), num(0))
       }
       case 'ta.max': case 'ta.min':
@@ -5644,8 +5655,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (args !== 2 && args !== 3) return null
         const high = name === 'ta.pivothigh'
         const [left, right] = [whole(given[args - 2], 0), whole(given[args - 1], 0)]
-        if (left === null || right === null || left + right === 0 || left + right + 1 > MAX_PIVOT_SPAN) return null
-        return back('runPivot', left + right + 1, args === 3 ? val(given[0]) : chart(high ? 'high' : 'low'), [right, high ? 1 : -1])
+        const over = args === 3 ? val(given[0]) : chart(high ? 'high' : 'low')
+        if (left === null || right === null) {
+          if (inRegion) return null
+          const sides = binary('+', binary('*', val(given[args - 2]), num(PIVOT_SIDES)), val(given[args - 1]))
+          return carried2Call(pushCarried2({ fn: 'openRun', n: MAX_BARS_BACK_CEILING, name: site, m: ['pivot', high ? 1 : -1] }), over, chart('bar_index'), sides)
+        }
+        return left + right + 1 > MAX_PIVOT_SPAN ? null : back('runPivot', left + right + 1, over, [right, high ? 1 : -1])
       }
       case 'supertrendvalue': case 'supertrenddirection': {
         const n = args === 2 ? whole(given[1]) : null
@@ -5663,10 +5679,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           binary('*', num(2), back('runWma', Math.floor(n / 2), val(given[0]))), back('runWma', n, val(given[0]))))
       }
       case 'ta.mfi': {
-        const n = args === 2 ? whole(given[1]) : null
-        if (n === null) return null
+        const len = args === 2 ? lengthOf(given[1]) : null
+        if (len === null) return null
         const moved = () => binary('-', val(given[0]), back('carryBack', 1, val(given[0])))
-        const flow = (op) => win('sum', n, binary('*', chart('volume'), ternary(binary(op, moved(), num(0)), num(0), val(given[0]))))
+        const flow = (op) => winOf('sum', len, binary('*', chart('volume'), ternary(binary(op, moved(), num(0)), num(0), val(given[0]))))
         return binary('-', num(100), binary('/', num(100), binary('+', num(1), binary('/', flow('<='), flow('>=')))))
       }
       default: return null
@@ -14748,7 +14764,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const claimed = owner === null && loopDepth === 0 ? claimedCondCall(node, scope) : null
           if (claimed) return claimed
         }
-        { const held = openLengthCall(node, scope); if (held) return held }
+        { const held = openLengthOf(node, scope) ? perRunCall(node, scope) : null; if (held) return held }
         { const fn = zeroLengthName(node, scope); if (fn !== null) return textCall('length/zero', [str(fn)]) }
         // ⭐⭐ DRAW-1 — `box(na)` is `na` (the reference: "Casts na to box"); its type
         // reaches the slot through `initialiserTy` and the handle record (`noteHandle`).
@@ -15122,10 +15138,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // (`low`) and mentions no mutable value, so it is PURE wherever it sits —
             // the columnar lane answers it and it never reaches this lane.
             // ⭐ ONE COUNT MAY BE 0 (`hist-check-106`): `ta.pivothigh(high, 3, 0)` is the bar as high as its three before,
-            // known at once. ⚰️ Refused until engine 144. ⛔ Not both: no reading.
+            // known at once, and with none on either side every value is its own (`hist-check-456` C1 to C6).
             const srcIr = lowerExpr(given[0], scope)
             const left = foldWhole(given[1], 'left bar count', 0)
-            const right = foldWhole(given[2], 'right bar count', left === 0 ? 1 : 0)
+            const right = foldWhole(given[2], 'right bar count', 0)
             if (left + right + 1 > MAX_PIVOT_SPAN) {
               throw new RuntimeRefusal('runtime:builtin-args',
                 `\`${node.name}\` spans ${left + right + 1} bars, past this engine's ceiling of ${MAX_PIVOT_SPAN}`, at)

@@ -2484,33 +2484,21 @@ function pivotCol(series, left, right, beats) {
   // Python raises IndexError and the same mutation is KILLED there. Two lines
   // that look like twins, doing different work.
   const out = nan(series.length)
+  const span = left + right + 1
   for (let i = left; i < series.length - right; i++) {
     const v = series[i]
     if (Number.isNaN(v)) continue
+    // ⭐⭐⭐ ENGINE 152 — THE WINDOW IS THE LAST `left + right + 1` VALUES THERE WERE, up to the bar the pivot is known on
+    // (`hist-check-456` C7, C8, `-457` A6 to A8, C3, C4: a source missing on two bars in ten, 693 of 693 bars in seven columns).
+    // A missing value takes no place: with one on the right the window reaches one value further left, and a pivot that value
+    // beats is none. ⚰️ Engine 56 skipped a missing value on the left without reaching further, and one on the right was a hole.
     let ok = true
-    for (let j = i - left; j <= i + right; j++) {
-      if (j === i) continue
+    for (let j = i + right, held = 0; ok && j >= 0 && held < span; j--) {
       const w = series[j]
-      // ⭐ A HOLE ANYWHERE IN THE WINDOW MAKES THE ANSWER UNKNOWN — the same rule
-      // `windowExtreme` states out loud.
-      //
-      // ⚠️ AND THE `Number.isNaN` HALF IS REDUNDANT BY CONSTRUCTION TODAY,
-      // MEASURED: deleting it is an EQUIVALENT MUTANT (W2a.6 sweep, 0 differing
-      // bars on every fixture including a holed one). `v` is finite by the check
-      // above and `finite > NaN` is false, so `!beats(v, w)` already blanks the
-      // bar. ⛔ KEPT to state the rule at the site, and because it stops being
-      // redundant the moment `beats` is anything but a strict comparison — not
-      // because it guards anything today (`lesson_gate_that_cannot_fail`).
-      // a tie on the LEFT still pivots (the plateau's last bar); one on the RIGHT
-      // does not
-      // ⭐⭐ ENGINE 56 (S4-1) — AN `na` ON THE LEFT IS IGNORED, NOT A HOLE. TradingView's
-      // `pivothigh` / `pivotlow` skip a left-side `na`: `obv-macd-ao-pivdiv-3` (v4, NYSE:RDDT
-      // 1D from the listing, 2026-11-14) draws its first Bear Div L/M/S markers on bars
-      // 73, 58 and 54 over oscillators whose warm-up `na` sits inside the left span, and
-      // all six of its pivot columns recompute with 0 differences under this rule. A
-      // right-side `na` and a bar with fewer than `left` bars before it stay not computable.
-      if (j < i && Number.isNaN(w)) continue
-      if (Number.isNaN(w) || !(beats(v, w) || (j < i && v === w))) { ok = false; break }
+      if (Number.isNaN(w)) continue
+      held += 1
+      // a tie on the LEFT still pivots (the plateau's last bar); one on the RIGHT does not
+      ok = j === i || beats(v, w) || (j < i && v === w)
     }
     if (ok) out[i] = v
   }
@@ -2803,18 +2791,36 @@ function rollingMedian(series, n) {
   return out
 }
 
-/** The window's values for a percentile, lowest first, or null when one of them is `na`.
- *  ⛔ TradingView answers over some windows with a hole: `na`s from before the source's first value rank below every number
- *  and still count (`hist-check-124` h1, h2: numbers from bar 10 on, three `na`s in the window), and a later hole follows no
- *  rule the reading shows (`hist-check-122` c4). The first needs the listing's own first bar, which a chart that loads part
- *  of the history cannot know from here, so both stay `na`. */
-function percentileWindow(series, lo, hi) {
-  const vals = []
-  for (let i = lo; i <= hi; i++) {
-    if (Number.isNaN(series[i])) return null
-    vals.push(series[i])
+/** ⭐⭐⭐ ENGINE 152 — A PERCENTILE OVER A SOURCE WITH MISSING VALUES. TradingView keeps ONE sorted list of the last n: a value goes in
+ *  before the first one that is not less than it, or last, a missing one last; then the one that left the window is taken out.
+ *  So a missing value stays between the others where it was left (`hist-check-456` B1, B2: 693 of 693 bars; the run's own is
+ *  `condHistory.js::orderStep`). ⚰️ Every bar with one in its window was blank.
+ *  ⛔ What the list holds depends on every bar since the last window with nothing missing, so off the listing the bars before one
+ *  has passed are withheld (`percentile:left-edge`). `read(list, n)`, the list lowest first. Python twin: `_percentile_col`. */
+function percentileCol(series, n, read) {
+  const out = nan(series.length)
+  if (!(n >= 1)) return out
+  const list = Array(n).fill(NaN)
+  for (let i = 0; i < series.length; i++) {
+    const v = series[i]
+    const missing = Number.isNaN(v)
+    let at = missing ? list.length : list.findIndex((x) => x >= v)
+    if (at < 0) at = list.length
+    list.splice(at, 0, v)
+    const gone = i >= n ? series[i - n] : NaN
+    list.splice(list.findIndex((x) => x === gone || (Number.isNaN(gone) && Number.isNaN(x))), 1)
+    if (i >= n - 1) out[i] = read(list, n)
   }
-  return vals.sort((a, b) => a - b)
+  return out
+}
+/** Off the listing, 1 on the bars of `percentileCol` before the first window with nothing missing has passed. */
+export function percentileLeftEdge(series, n) {
+  const edge = new Float64Array(series.length)
+  for (let i = 0, run = 0; i < series.length && run < n; i++) {
+    run = Number.isNaN(series[i]) ? 0 : run + 1
+    if (i >= n - 1 && run < n) edge[i] = 1
+  }
+  return edge
 }
 
 /** `ta.percentile_linear_interpolation(source, length, percentage)`.
@@ -2824,10 +2830,7 @@ function percentileWindow(series, lo, hi) {
  *  percent over lengths 1, 7, 8, 10 and 20. ⚰️ It was `(length - 1) * percentage / 100`, the textbook's other definition: the
  *  same number at 50 percent, which is where it had been checked, and up to 3% away everywhere else.
  *  ⭐ AT 50 IT IS `windowMedian`: with an even length the rank lands halfway between the two middle values. */
-function windowPercentileLinear(series, lo, hi, percentage) {
-  const vals = percentileWindow(series, lo, hi)
-  if (!vals) return NaN
-  const n = vals.length
+const percentileLinear = (percentage) => (vals, n) => {
   const pos = (n * percentage) / 100 - 0.5
   if (!(pos > 0)) return Number.isNaN(pos) ? NaN : vals[0]
   if (pos >= n - 1) return vals[n - 1]
@@ -2842,12 +2845,9 @@ function windowPercentileLinear(series, lo, hi, percentage) {
  *  that the 100th percentile is the largest value. The ordinal rank is
  *  `ceil(percentage / 100 × n)`, clamped into `1..n` (so the 0th percentile is
  *  the smallest — the boundary the linear sibling measured for itself).
- *  `na`: `percentileWindow`. Python twin:
- *  `ast_interpret._window_percentile_nearest`. */
-function windowPercentileNearest(series, lo, hi, percentage) {
-  const vals = percentileWindow(series, lo, hi)
-  if (!vals) return NaN
-  const n = vals.length
+ *  `na`: `percentileCol`. Python twin:
+ *  `ast_interpret._percentile_nearest`. */
+const percentileNearest = (percentage) => (vals, n) => {
   const rank = Math.min(n, Math.max(1, Math.ceil((percentage / 100) * n)))
   return vals[rank - 1]
 }
@@ -2975,7 +2975,9 @@ function almaCol(series, n, offset, sigma) {
  *  `_functions_vendor_parity_resolutions.percentrank_resolution`. */
 function percentrankAt(series, i, length, le = (a, b) => a <= b) {
   const cur = series[i]
-  if (Number.isNaN(cur)) return NaN
+  // ⭐⭐ ENGINE 152 — PINE'S (`le` is given): a bar with no value has nothing at or below it, 0 (`hist-check-456` D1, `-457` A1, B7).
+  // ⛔ Only where the window holds a value: a source that has not started yet may have started before this chart does.
+  if (Number.isNaN(cur)) return le === pineLe && series.slice(i - length, i).some((v) => !Number.isNaN(v)) ? 0 : NaN
   let count = 0
   for (let k = 1; k <= length; k++) {
     const v = series[i - k]
@@ -3808,11 +3810,11 @@ const windowFn = (name) => (series, n) =>
  *  formula has no number TradingView keeps the previous one: on an `na` source bar (probe P2,
  *  bars 30, 80, … repeat bar 29's, 79's value), and on a flat window (P2's flat run holds the 0
  *  before it; the Stoch RSI's first bar, one observation, holds nothing and is `na`).
- *  ⛔ ONE CASE THE CAPTURES DO NOT PIN, WITHHELD BY NAME (`stoch:flat-window`): a flat window
- *  whose kept value is neither 0 nor 100, or whose source is off the window's level
- *  (`stochFlatPinned`). P2's flat run followed a 0; S10's `vw-cs2-stoch-flat-window` (RDDT, three
- *  lead-ins, 0 mismatches) followed a 100 and drew 100, so "keep" is the one rule that fits both
- *  ("a flat window is 0" misses S10, "a source at the high is 100" misses P2).
+ *  ⭐⭐ ENGINE 152 — ALL OF IT IS ONE DIVISION (`hist-check-457` A5, B3, C7, `-458` A1 to A4, A8, 693 of 693 bars): over a flat window a
+ *  source ON its level is 0 / 0, missing, so the answer before is kept whatever it was; a source OFF it is something / 0,
+ *  infinite: nothing is drawn, the infinite answer is what later bars keep, and an average over it is not the average over a
+ *  missing value (`-458` A5, B1). ⛔ So those bars, and the ones that keep them, are WITHHELD by name (`stoch:flat-window`).
+ *  ⚰️ Every flat window after an answer other than 0 or 100 was.
  *  Python twin: `ast_interpret._stoch_pine_scan`; runtime kernel: `CARRIED2.stochPine`. */
 export function stochPineScan(h, l, c, n, offListing = false) {
   const len = c.length
@@ -3825,34 +3827,27 @@ export function stochPineScan(h, l, c, n, offListing = false) {
   let prev = NaN
   let prevFlag = 0
   let prevEdge = 0
-  // the kept value's provenance: was it computed with the source AT the window's high or low
-  // (a 100 or a 0 by construction, whatever its last bit, review N2)
-  let prevAtExtreme = false
   for (let i = 0; i < len; i++) {
     if (Number.isFinite(h[i])) { hs.push(h[i]); if (hs.length > n) hs.shift() }
     if (Number.isFinite(l[i])) { ls.push(l[i]); if (ls.length > n) ls.shift() }
     if (i < n - 1) continue
     let v = NaN
-    let flat = false
-    let onLevel = false
-    let atExtreme = false
+    let infinite = false
     if (hs.length && ls.length && Number.isFinite(c[i])) {
       const hi = Math.max(...hs)
       const lo = Math.min(...ls)
-      if (hi - lo === 0) { flat = true; onLevel = c[i] === lo }
-      else { v = (100 * (c[i] - lo)) / (hi - lo); atExtreme = c[i] === hi || c[i] === lo }
+      if (hi - lo === 0) infinite = c[i] !== lo
+      else v = (100 * (c[i] - lo)) / (hi - lo)
     }
     if (Number.isFinite(v)) {
-      prevAtExtreme = atExtreme
       prevFlag = 0
       // ⛔ off the listing a window of fewer than `n` finite values reaches before the loaded
       // bars, where TradingView holds values this chart does not
       prevEdge = offListing && (hs.length < n || ls.length < n) ? 1 : 0
     } else {
-      // ⛔ A HELD value carries its flags: a hold of an unpinned value is unpinned too, and
+      // ⛔ A HELD value carries its flags: a hold of an infinite value is infinite too, and
       // off the listing a hold of nothing (or of an edge value) is a value from before the bars
-      prevFlag = (flat && Number.isFinite(prev) && !stochFlatPinned(prevAtExtreme, onLevel))
-        || (prevFlag === 1 && Number.isFinite(prev)) ? 1 : 0
+      if (infinite) prevFlag = 1
       prevEdge = offListing && (!Number.isFinite(prev) || prevEdge === 1) ? 1 : 0
       v = prev
     }
@@ -3862,19 +3857,6 @@ export function stochPineScan(h, l, c, n, offListing = false) {
     prev = v
   }
   return { out, flags, edge }
-}
-
-/** ⭐ THE FLAT WINDOWS THE CAPTURES PIN (`stoch:flat-window` is every other one): the source on the
- *  window's one level, and a kept value of 0 (probe P2's flat run after a 0) or 100 (S10's
- *  `vw-cs2-stoch-flat-window`, three lead-ins into one flat run, all after a 100). One rule fits
- *  every witness, "keep the previous value"; a flat window after any other value, or with the
- *  source off the level, is a case no capture has reached. Shared by the scan and the kernel.
- *  ⛔ PINNED BY PROVENANCE, NOT BY THE NUMBER (review N2): `atExtreme` says the kept value was
- *  computed with the source exactly at the window's high or low. `(100 · (hi − lo)) / (hi − lo)`
- *  is not always the double 100 (99.99999999999999 and 100.00000000000001 both occur), so a test
- *  of `prev === 100` withheld a real 100 about one time in twenty. */
-export function stochFlatPinned(atExtreme, onLevel) {
-  return onLevel === true && atExtreme === true
 }
 
 /** `ta.stoch` as a column (`stochPineScan`). */
@@ -4008,37 +3990,33 @@ function cumPineStep(st, off, v) {
  *  `right` bars later (`pine.js::pivotAtConfirmation` writes it as `[right]`). So
  *  the kernel holds the last `span = left + right + 1` values, and when the
  *  window is full judges the CENTRE, `right` slots from the newest. The rule is
- *  `pivotCol`'s verbatim (see its comment): the left side admits a tie, the right
- *  does not, and a hole anywhere in the window makes the answer unknown.
+ *  `pivotCol`'s verbatim (see its comment).
  *
  *  ⭐ `n` IS THE SPAN and `m` IS `right`: the table's one-length signature cannot
  *  carry two numbers, so the plan entry carries the second beside the first and
- *  `step` receives it as its sixth argument. Cells: the ring, a cursor, a count.
+ *  `step` receives it as its sixth argument.
+ *  Cells: the last `n` values there WERE and the bar of each (`pivotCol`), a cursor, how many, the bars seen.
  */
-const PIVOT_PINE_CELLS = (n) => n + 2
-function pivotPineInit(st, off, n) {
-  for (let i = 0; i < n; i += 1) st[off + i] = NaN
-  st[off + n] = 0         // write cursor
-  st[off + n + 1] = 0     // values seen, saturating at n
-}
+const PIVOT_PINE_CELLS = (n) => 2 * n + 3
+function pivotPineInit(st, off, n) { st.fill(NaN, off, off + 2 * n); st.fill(0, off + 2 * n, off + 2 * n + 3) }
 const pivotPineStep = (beats) => (st, off, v, n, _k, right) => {
-  const w = st[off + n]
-  st[off + w] = v
-  const next = (w + 1) % n
-  st[off + n] = next
-  const seen = st[off + n + 1]
-  if (seen < n) st[off + n + 1] = seen + 1
-  if (seen + 1 < n) return NaN
-  // The oldest value sits at the cursor; the centre is `n - 1 - right` after it.
-  const centreAt = n - 1 - right
-  const c = st[off + ((next + centreAt) % n)]
-  if (Number.isNaN(c)) return NaN
-  for (let j = 0; j < n; j += 1) {
-    if (j === centreAt) continue
-    const x = st[off + ((next + j) % n)]
-    // ⭐ ENGINE 56 (S4-1) — a left-side `na` is ignored, as `pivotCol` (one rule, two shapes)
-    if (j < centreAt && Number.isNaN(x)) continue
-    if (Number.isNaN(x) || !(beats(c, x) || (j < centreAt && c === x))) return NaN
+  const at = off + 2 * n
+  const bar = st[at + 2]
+  st[at + 2] = bar + 1
+  if (!Number.isNaN(v)) {
+    st[off + st[at]] = v
+    st[off + n + st[at]] = bar
+    st[at] = (st[at] + 1) % n
+    st[at + 1] = Math.min(n, st[at + 1] + 1)
+  }
+  if (bar < n - 1) return NaN
+  let centre = -1
+  for (let j = 0; j < st[at + 1]; j += 1) if (st[off + n + j] === bar - right) centre = j
+  if (centre < 0) return NaN
+  const c = st[off + centre]
+  for (let j = 0; j < st[at + 1]; j += 1) {
+    const x = st[off + j]
+    if (j !== centre && !(beats(c, x) || (x === c && st[off + n + j] < bar - right))) return NaN
   }
   return c
 }
@@ -4252,13 +4230,12 @@ function crossAnyStep(st, off, a, b, listed = 0) {   // (`listed`: `crossStep`)
  *  ⚰️ It used to restart its whole window on ANY non-finite input and gate on the run (the
  *  captured Stoch RSI %K starts on bar 15; this started on bar 27) and answered 50 on a flat
  *  window.
- *  ⛔ A flat window the captures do not pin (`stochFlatPinned`) is not a bar this lane can answer — the columnar
- *  lane withholds it by name (`stoch:flat-window`) — so the run STOPS by that name (it stops at the
- *  first such bar, so the holds after it, which the columnar lane withholds too, are never drawn).
+ *  ⛔ A flat window with the source off its level is infinite (`stochPineScan`): the columnar
+ *  lane withholds it by name (`stoch:flat-window`), so the run STOPS by that name.
  *  ⛔ Off the listing this kernel's first bars depend on where the run starts; the runtime lane's own
  *  off-listing curtain (`runtimeColumns.js::computeOffListing`, measured per run) withholds them,
  *  as it does for every carried value — the columnar lane names them `stoch:left-edge`. */
-const STOCH_PINE_CELLS = (n) => 2 * n + 7
+const STOCH_PINE_CELLS = (n) => 2 * n + 6
 function stochPineInit(st, off, n) {
   for (let i = 0; i < 2 * n; i += 1) st[off + i] = NaN
   const at = off + 2 * n
@@ -4268,7 +4245,6 @@ function stochPineInit(st, off, n) {
   st[at + 3] = 0      // lows held
   st[at + 4] = 0      // bars seen
   st[at + 5] = NaN    // the previous answer
-  st[at + 6] = 0      // 1 when that answer was computed with the source at the window's high or low
 }
 function stochPineStep(st, off, c, h, n, l) {
   const at = off + 2 * n
@@ -4286,9 +4262,6 @@ function stochPineStep(st, off, c, h, n, l) {
   if (st[at + 4] < n) return NaN
   const prev = st[at + 5]
   let v = NaN
-  let flat = false
-  let onLevel = false
-  let atExtreme = false
   const heldH = st[at + 1]
   const heldL = st[at + 3]
   if (heldH > 0 && heldL > 0 && Number.isFinite(c)) {
@@ -4298,19 +4271,15 @@ function stochPineStep(st, off, c, h, n, l) {
     for (let j = 0; j < heldH; j += 1) if (st[off + j] > highestHigh) highestHigh = st[off + j]
     for (let j = 0; j < heldL; j += 1) if (st[off + n + j] < lowestLow) lowestLow = st[off + n + j]
     const range = highestHigh - lowestLow
-    if (range === 0) { flat = true; onLevel = c === lowestLow }
-    else { v = (100 * (c - lowestLow)) / range; atExtreme = c === highestHigh || c === lowestLow }
+    if (range === 0) { if (c !== lowestLow) throw stochFlatWindowStop(n) }
+    else v = (100 * (c - lowestLow)) / range
   }
-  if (Number.isFinite(v)) st[at + 6] = atExtreme ? 1 : 0
-  else {
-    if (flat && Number.isFinite(prev) && !stochFlatPinned(st[at + 6] === 1, onLevel)) throw stochFlatWindowStop(n)
-    v = prev
-  }
+  if (!Number.isFinite(v)) v = prev
   st[at + 5] = v
   return v
 }
 function stochFlatWindowStop(n) {
-  const stop = new Error(`${STOCH_FLAT_WINDOW} — \`ta.stoch(…, ${n})\`: this bar's window is flat after a value other than 0 or 100 (or with the source off its level), a case no TradingView capture has reached`)
+  const stop = new Error(`${STOCH_FLAT_WINDOW} — \`ta.stoch(…, ${n})\`: this bar's range is flat and its source is off that level, an infinite value on TradingView, which this engine does not carry`)
   stop.guard = STOCH_FLAT_WINDOW
   return stop
 }
@@ -4540,11 +4509,11 @@ export const FN = Object.freeze({
   // `stoch`/`cci` a few lines below: a bespoke closure in this table rather
   // than a `FINITE_WINDOW` entry that does not fit.
   percentileLinearInterpolation: (series, n, percentage) =>
-    rolling(series, n, (s, lo, hi) => windowPercentileLinear(s, lo, hi, percentage), NA.PROPAGATE),
+    percentileCol(series, n, percentileLinear(percentage)),
   // ⭐ PHASE 1 (2026-10-30) — three window functions Pine names under `ta.`, each a
   // bespoke closure for the reason `percentileLinearInterpolation` states above.
   percentileNearestRank: (series, n, percentage) =>
-    rolling(series, n, (s, lo, hi) => windowPercentileNearest(s, lo, hi, percentage), NA.PROPAGATE),
+    percentileCol(series, n, percentileNearest(percentage)),
   // ⭐⭐ ENGINE 57 — the measured Pearson-of-average-ranks form, first value on bar `n` (`rciCol`).
   rci: (series, n) => rciCol(series, n),
   alma: (series, n, offset, sigma) => almaCol(series, n, offset, sigma),
@@ -7425,6 +7394,8 @@ const tfSpelled = (tf) => (typeof tf === 'string' && tf ? `\`${tf}\`` : 'not sta
 export const STOCH_FLAT_WINDOW = 'stoch:flat-window'
 export const STOCH_LEFT_EDGE = 'stoch:left-edge'
 export const RCI_LEFT_EDGE = 'rci:left-edge'
+/** ⭐ ENGINE 152 — off the listing, a percentile before the first window with nothing missing (`percentileCol`) */
+export const PERCENTILE_LEFT_EDGE = 'percentile:left-edge'
 /** ⭐⭐ e95 (unit 2, the built-in VWAP) — off the listing, the bars of an anchored VWAP (`ta.vwap(source, anchor)`,
  *  `vwapAnchor` / `vwapAnchorDev`) before the first anchor inside the loaded history (`builtinWitnessMask`), ONE
  *  spelling: the chart-clock channel names it, the per-bar channel carries its bars (`PER_BAR_CLOCK_CODES`), the
@@ -7697,13 +7668,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'it is withheld on those bars rather than drawn from a shorter window. On a chart whose bars start at the '
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   // ⭐⭐ ENGINE 57 — `ta.stoch` (`builtinWitnessMask`).
-  [STOCH_FLAT_WINDOW]: () => 'Where TradingView\'s `ta.stoch` has no number — an `na` source bar, or a window '
-    + 'whose high and low are equal — it keeps its previous value (measured on NYSE:RDDT 1D from the listing: '
-    + 'the builtin Stochastic RSI and probes with holes and flat runs), which is drawn. The flat runs measured '
-    + 'followed a value of 0 or 100, with the source on the flat level; a flat window after any other value, or '
-    + 'with the source off that level, is a case no capture has reached, so what this indicator draws from it '
-    + 'on those bars is withheld rather than guessed; every other bar is drawn. What would settle it: '
-    + '`ta.stoch` over a flat run that follows a value strictly between 0 and 100, captured on TradingView.',
+  [STOCH_FLAT_WINDOW]: () => 'A stochastic divides by how far price moved over its window. On some bars here that was nothing at '
+    + 'all while the value it measures stood somewhere else, so the answer is infinite. TradingView draws nothing there either, '
+    + 'and those bars, with the ones that build on them, are left blank; every other bar is drawn.',
   // ⭐⭐ ENGINE 57 (review F1) — off the listing, the first bars of `ta.stoch` / `ta.rci` over a
   // source that starts `na` on this chart.
   [STOCH_LEFT_EDGE]: () => 'TradingView\'s `ta.stoch` reads the last `length` values of its high and low that are '
@@ -7717,6 +7684,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + '`ta.ema`, starts on this chart there, as it does over any source). On a chart whose bars start at the '
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
+  [PERCENTILE_LEFT_EDGE]: () => 'A percentile over a value that is missing on some bars depends on every bar since the last stretch with '
+    + 'none missing, and on this chart that stretch may lie before the first loaded bar. Those bars are left blank; the bars after '
+    + 'the first full stretch are drawn. A chart that starts at the symbol\'s listing draws them all.',
   [RCI_LEFT_EDGE]: () => 'TradingView\'s `ta.rci` ranks an `na` of its source inside the window as the lowest '
     + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars are not known to start there, so where the '
     + 'window reaches the first bars of a source that is warming up on this chart, such as '
@@ -8149,7 +8119,7 @@ export function chartClockSentence(code, tf, opts) {
  *  ⛔ A new note of this kind joins here; `listingStatement.test.js` holds the list to the table's own sentences. */
 export const LISTING_LATER_NOTES = Object.freeze(['bar-index:window', 'bar-index:early-bars', 'running-total:window',
   'running-total:early-bars', 'bar-index:first-bar', 'var-origin:window', 'var-origin:bars', 'window-extreme:left-edge',
-  'request:htf-first-period-partial', STOCH_LEFT_EDGE, RCI_LEFT_EDGE])
+  'request:htf-first-period-partial', STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE])
 export const LISTING_UNVERIFIED_NOTE = (tf) => `This chart's bars start at the symbol's first trading ${
   tf === 'M' ? 'month' : tf === 'W' ? 'week' : 'period'}, but a value carried from the first bar has only been checked `
   + 'against TradingView from the listing on daily charts, not on this timeframe yet. What this indicator draws from it '
@@ -9033,6 +9003,8 @@ export function withheldReadMask(tree, bars, inputs, budget, scalars, opts, colu
  *  names. */
 const BUILTIN_WITNESS_CODES = Object.freeze({
   rci: [RCI_LEFT_EDGE],
+  percentileNearestRank: [PERCENTILE_LEFT_EDGE],
+  percentileLinearInterpolation: [PERCENTILE_LEFT_EDGE],
   stochPine: [STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE],
   // ⭐⭐ e95 (unit 2) — the anchored VWAP (`barIndexShift.js::ANCHOR_RESET_CALLS`)
   ...Object.fromEntries(ANCHOR_RESET_CALLS.map((name) => [name, [VWAP_BEFORE_FIRST_ANCHOR]])),
@@ -9069,7 +9041,7 @@ function sinceWaitSentence(day) {
  *  PINS, as a 0/1 column (1 = withheld), or null when no bar is.
  *
  *  Per call site, each bar is asked of the site's own argument columns:
- *    - `stoch:flat-window` (`stochPineScan`): a flat window whose kept value is not 0, and every
+ *    - `stoch:flat-window` (`stochPineScan`): a flat window with the source off its level, and every
  *      hold that keeps it (review F3: an `na` source right after such a run keeps the same value);
  *    - off the listing only (`opts.historyFromListing !== true`, review F1): `stoch:left-edge`, a
  *      window of fewer than `n` finite values or a hold of nothing / of such a value, and
@@ -9168,6 +9140,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
     if (isVwap && !offListing) continue
     if (nested && !isVwap) continue
     const isRci = node.name === 'rci'
+    const ranked = own(BUILTIN_WITNESS_CODES, node.name) && BUILTIN_WITNESS_CODES[node.name][0] === PERCENTILE_LEFT_EDGE
     let codeAt
     if (isVwap) {
       // ⛔⛔ THE ANCHOR AS THIS CHART CAN KNOW IT: every mask applied (`interpret`), so a bar whose anchor reads before
@@ -9193,13 +9166,16 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       // ⛔ never reached: a window over a recurrence's own value is refused by the interpreter
       // before any mask runs (`interpret:recurrence`, railed in `engine57Builtins.test.js`)
       if (readsRecurrenceBinding(node)) continue
-      if (isRci && !offListing) continue
-      const lenCol = colOf(args[isRci ? 1 : 3])
+      if ((isRci || ranked) && !offListing) continue
+      const lenCol = colOf(args[isRci || ranked ? 1 : 3])
       const w = lenCol.length ? lenCol[lenCol.length - 1] : NaN
       if (!(w >= 1) || !Number.isInteger(w)) continue
       if (isRci) {
         const e = rciLeftEdge(colOf(args[0]), w)
         codeAt = (i) => (e[i] === 1 ? RCI_LEFT_EDGE : null)
+      } else if (ranked) {
+        const e = percentileLeftEdge(colOf(args[0]), w)
+        codeAt = (i) => (e[i] === 1 ? PERCENTILE_LEFT_EDGE : null)
       } else {
         const { flags, edge } = stochPineScan(colOf(args[0]), colOf(args[1]), colOf(args[2]), w, offListing)
         codeAt = (i) => (flags[i] === 1 ? STOCH_FLAT_WINDOW : edge[i] === 1 ? STOCH_LEFT_EDGE : null)

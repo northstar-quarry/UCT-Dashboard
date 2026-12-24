@@ -2686,10 +2686,6 @@ function pivotAtConfirmation(name, args) {
       + 'engine has to know that number when it builds the formula — write it '
       + 'as a plain whole number' }
   }
-  // (no bar on either side: every bar would be a pivot, and no reading says so)
-  if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {
-    return { refusal: `\`${name}\` with no bar on either side is not one this engine has read on TradingView` }
-  }
   const call = cCall(name, [src, left, right])
   if (Number(right.value) === 0) return call
   const shifted = { type: 'offset', value: Number(right.value), args: [call] }
@@ -12801,8 +12797,8 @@ export class Resolver {
     } else {
       // a growing window: slots 0 … size−1 are filled, so a fold carries the
       // running value only through slots that exist (`has`).
-      // ⭐ door-deadline — THESE FOLDS ARE BUILT BY COPYING, AND THE UNSHIFT ONE DOUBLES EVERY SLOT (its running
-      // value appears in both arms), so it is the one walk of a translation no budget bounded: measured, most of a
+      // ⭐ door-deadline — THESE FOLDS ARE BUILT BY COPYING, AND THE UNSHIFT ONE DOUBLED EVERY SLOT until
+      // engine 152 (its running value stood in both arms), so it was the one walk of a translation no budget bounded: measured, most of a
       // member-door call that ran for minutes on a public script. Each step of the fold is charged to the door BEFORE
       // its copies are made, by the tokens it carries (`tickDoorOnly` in `step`, which both orders call once a slot: a
       // no-op with no door window, so the tokens and every answer are unchanged), and the copies themselves are the
@@ -12810,24 +12806,28 @@ export class Resolver {
       // ⚰️ MEASURED, BOTH WAYS IT WENT WRONG: a copy token by token, ticking each, ran one public script's call on to
       // the deadline where the spread had finished; a bulk `concat` made the worker exit at once, every time. Keep the
       // spreads.
-      const step = (acc, j) => {
+      const step = (acc, slot) => {
         tickDoorOnly(acc.length)
         return member === 'max' || member === 'min'
-          ? [I(`math.${member}`), P('('), ...acc, P(','), ...v(j), P(')')]
-          : [P('('), ...acc, P('+'), ...v(j), P(')')]
+          ? [I(`math.${member}`), P('('), ...acc, P(','), ...slot, P(')')]
+          : [P('('), ...acc, P('+'), ...slot, P(')')]
       }
       if (w.order === 'unshift') {
-        // index order j = 0, 1, …: acc_j = has(j) ? step(acc_{j-1}, j) : acc_{j-1}
+        // index order j = 0, 1, …: a slot that is not there adds nothing to a sum, and is the first slot again to an extreme
+        // (⚰️ engine 152: `has(j) ? step(acc, j) : acc` wrote the running value out twice a slot, 2^cap copies of it: a window of
+        // 20 held a member's door for five minutes and 5 GB before it was refused. The same numbers, one copy.)
         body = v(0)
         for (let j = 1; j < w.cap; j += 1) {
-          body = [P('('), ...has(j), P('=='), N(1), P('?'), ...step(body, j), P(':'), ...body, P(')')]
+          const none = member === 'max' || member === 'min' ? v(0) : [N(0)]
+          const slot = [P('('), ...has(j), P('=='), N(1), P('?'), ...v(j), P(':'), ...none, P(')')]
+          body = step(body, slot)
         }
       } else {
         // index order is oldest first — j = size−1 down to 0:
         // acc_j = has(j+1) ? step(acc_{j+1}, j) : v(j)
         body = v(w.cap - 1)
         for (let j = w.cap - 2; j >= 0; j -= 1) {
-          body = [P('('), ...has(j + 1), P('=='), N(1), P('?'), ...step(body, j), P(':'), ...v(j), P(')')]
+          body = [P('('), ...has(j + 1), P('=='), N(1), P('?'), ...step(body, v(j)), P(':'), ...v(j), P(')')]
         }
       }
       if (member === 'avg') body = [P('('), ...body, P(')'), P('/'), ...sizeToks()]
@@ -18676,6 +18676,9 @@ export class Resolver {
       throw new PineRefusal('pine:builtin', `\`${pineName}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, locate(tok))
     }
     const namespacedName = pineNamespacedName(pineName, barsVersion)
+    // ⭐⭐ ENGINE 152 — what this branch resolved for a shape it then does not rewrite, handed on to the table's own path below
+    // (⚰️ which resolved it again: twice a level, so 16 `math.max` one inside the other were 2^16 readings and `pine:timeout`)
+    const alreadyResolved = new Map()
     if (namespacedName) {
       // ⛔ NAMES REFUSE BEFORE ANYTHING IS RESOLVED — see `refuseUnmeasuredNamedArgs`.
       // `ta.pivothigh(source = high, rightbars = 3, leftbars = 7)` translated to
@@ -18685,6 +18688,7 @@ export class Resolver {
       // and this gate sits outside it. Same call, same order — spelled out rather
       // than reached for, so the two cannot quietly become different lists.
       const resolvedRaw = args.map((a) => this.resolve(a.value !== undefined ? a.value : a))
+      args.forEach((a, k) => alreadyResolved.set(a, resolvedRaw[k]))
       // ⭐ PHASE 1 (2026-10-30) — `ta.highestbars(high, length + 1)` (TradingView's
       // own Aroon) FOLDS ITS LENGTH HERE, the way the table path folds a window.
       // Unfolded, the `length + 1` tree translated and was then refused AT THE
@@ -19184,7 +19188,9 @@ export class Resolver {
         }
         resolved = cSeries(slot.series)
       } else {
-        resolved = this.resolve(args[slot.pine].value)
+        const given = args[slot.pine]
+        resolved = alreadyResolved.get(given) || this.resolve(given.value)
+        alreadyResolved.delete(given)
       }
       if (declaredArgs[i] === 'int') {
         // ⭐ FOLDED FIRST, THEN CHECKED BY THE RULE THAT WAS ALWAYS HERE. `len / 2`

@@ -1544,37 +1544,23 @@ def _pivot_col(series: Sequence[float], left: int, right: int,
     # anyway (the same mutation SURVIVED there, equivalently). Do not "simplify"
     # this one by analogy with the other.
     out = _nan_col(len(series))
+    span = left + right + 1
     for i in range(left, len(series) - right):
         v = series[i]
         if math.isnan(v):
             continue
+        # ⭐⭐⭐ ENGINE 152 -- the last ``left + right + 1`` values there WERE, up to the bar the pivot is known on: a
+        # missing one takes no place (``interpret.js::pivotCol``, hist-check-456 and -457, 693 of 693 bars).
         ok = True
-        for j in range(i - left, i + right + 1):
-            if j == i:
-                continue
+        held = 0
+        j = i + right
+        while ok and j >= 0 and held < span:
             w = series[j]
-            # ⭐ A HOLE ANYWHERE IN THE WINDOW MAKES THE ANSWER UNKNOWN -- the same
-            # rule `_window_extreme` states out loud.
-            #
-            # ⚠️ AND THE `isnan` HALF IS REDUNDANT BY CONSTRUCTION TODAY, WHICH IS
-            # MEASURED RATHER THAN GUESSED: deleting it is an EQUIVALENT MUTANT in
-            # both lanes (W2a.6 sweep, 0 differing bars on every fixture including
-            # a purpose-built holed one). `v` is finite by the check above and
-            # `finite > NaN` is False, so `not beats(v, w)` already blanks the bar.
-            # ⛔ IT IS KEPT, NOT DELETED, AND NOT BECAUSE IT GUARDS ANYTHING TODAY:
-            # it states the rule at the site, and it STOPS being redundant the
-            # moment `beats` is anything but a strict comparison. Labelled so
-            # nobody reads it as a live guard -- `lesson_gate_that_cannot_fail`.
-            # a tie on the LEFT still pivots (the plateau's last bar); one on the
-            # RIGHT does not
-            # ENGINE 56 (S4-1) -- an ``na`` on the LEFT is ignored, not a hole
-            # (``interpret.js::pivotCol`` carries the obv-macd-ao-pivdiv-3 witness); a
-            # right-side ``na`` still blanks the bar.
-            if j < i and math.isnan(w):
-                continue
-            if math.isnan(w) or not (beats(v, w) or (j < i and v == w)):
-                ok = False
-                break
+            if not math.isnan(w):
+                held += 1
+                # a tie on the LEFT still pivots; one on the RIGHT does not
+                ok = j == i or beats(v, w) or (j < i and v == w)
+            j -= 1
         if ok:
             out[i] = v
     return out
@@ -1672,52 +1658,65 @@ def _window_median(series: Sequence[float], lo: int, hi: int) -> float:
     return (a + b) / 2
 
 
-def _percentile_window(series: Sequence[float], lo: int, hi: int) -> Optional[List[float]]:
-    """The window's values for a percentile, lowest first, or None when one of them is ``na`` (what TradingView
-    answers there, and why it is not served: ``interpret.js::percentileWindow``)."""
-    vals = [series[i] for i in range(lo, hi + 1)]
-    if any(_isnan(v) for v in vals):
-        return None
-    return sorted(vals)
+def _percentile_col(series: Sequence[float], n: int, read: Callable[[List[float], int], float]) -> List[float]:
+    """⭐⭐⭐ ENGINE 152 -- a percentile over a source with missing values: ``interpret.js::percentileCol``, step for step.
+    TradingView keeps one sorted list of the last ``n`` (hist-check-456 B1, B2): a value goes in before the first one that
+    is not less than it, or last, a missing one last; then the one that left the window is taken out."""
+    out = _nan_col(len(series))
+    if not n >= 1:
+        return out
+    kept: List[float] = [NAN] * n
+    for i, v in enumerate(series):
+        missing = _isnan(v)
+        at = len(kept) if missing else next((k for k, x in enumerate(kept) if x >= v), len(kept))
+        kept.insert(at, v)
+        gone = series[i - n] if i >= n else NAN
+        kept.pop(next(k for k, x in enumerate(kept) if x == gone or (_isnan(gone) and _isnan(x))))
+        if i >= n - 1:
+            out[i] = read(kept, n)
+    return out
 
 
-def _window_percentile_linear(series: Sequence[float], lo: int, hi: int,
-                               percentage: float) -> float:
+def percentile_left_edge(series: Sequence[float], n: int) -> List[int]:
+    """``interpret.js::percentileLeftEdge`` -- off the listing, 1 on the bars before the first window with nothing missing."""
+    edge = [0] * len(series)
+    run = 0
+    for i, v in enumerate(series):
+        run = 0 if _isnan(v) else run + 1
+        if run >= n:
+            break
+        if i >= n - 1:
+            edge[i] = 1
+    return edge
+
+
+def _percentile_linear(percentage: float) -> Callable[[List[float], int], float]:
     """``ta.percentile_linear_interpolation(source, length, percentage)``.
 
     ⭐⭐⭐ (2026-12-23) The rank is ``length * percentage / 100 - 0.5``, held between the lowest and the highest
     value: measured in Pine v4, v5 and v6 (hist-check-121, -122, -123), every bar. It was the textbook's other
     definition, ``(length - 1) * percentage / 100``: the same at 50 percent and up to 3% away everywhere else.
-    At 50 it is ``_window_median``. JS twin: ``interpret.js::windowPercentileLinear``.
+    At 50 it is ``_window_median``. JS twin: ``interpret.js::percentileLinear``.
     """
-    vals = _percentile_window(series, lo, hi)
-    if vals is None:
-        return NAN
-    n = len(vals)
-    pos = n * percentage / 100 - 0.5
-    if _isnan(pos):
-        return NAN
-    if pos <= 0:
-        return vals[0]
-    if pos >= n - 1:
-        return vals[n - 1]
-    lower = math.floor(pos)
-    part = pos - lower
-    return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
+    def read(vals: List[float], n: int) -> float:
+        pos = n * percentage / 100 - 0.5
+        if _isnan(pos):
+            return NAN
+        if pos <= 0:
+            return vals[0]
+        if pos >= n - 1:
+            return vals[n - 1]
+        lower = math.floor(pos)
+        part = pos - lower
+        return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
+    return read
 
 
-def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
-                               percentage: float) -> float:
+def _percentile_nearest(percentage: float) -> Callable[[List[float], int], float]:
     """``ta.percentile_nearest_rank(source, length, percentage)`` (Phase 1,
     2026-10-30): the value at ordinal rank ``ceil(percentage / 100 * n)``,
-    clamped into ``1..n``. ``na``: ``_percentile_window``. JS twin:
-    ``interpret.js::windowPercentileNearest``."""
-    vals = _percentile_window(series, lo, hi)
-    if vals is None:
-        return NAN
-    n = len(vals)
-    rank = min(n, max(1, math.ceil((percentage / 100) * n)))
-    return vals[rank - 1]
+    clamped into ``1..n``. JS twin: ``interpret.js::percentileNearest``."""
+    return lambda vals, n: vals[min(n, max(1, math.ceil((percentage / 100) * n))) - 1]
 
 
 #: ``interpret.js::STOCH_FLAT_WINDOW`` / ``STOCH_LEFT_EDGE`` / ``RCI_LEFT_EDGE`` (engine 57) --
@@ -1726,6 +1725,7 @@ def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
 STOCH_FLAT_WINDOW = "stoch:flat-window"
 STOCH_LEFT_EDGE = "stoch:left-edge"
 RCI_LEFT_EDGE = "rci:left-edge"
+PERCENTILE_LEFT_EDGE = "percentile:left-edge"   # engine 152, ``percentile_left_edge``
 #: e95 (unit 2) -- ``interpret.js::VWAP_BEFORE_FIRST_ANCHOR``: off the listing, an anchored VWAP's bars before the
 #: first anchor inside the loaded history (``builtin_witness_mask``); the JS lane owns the sentence.
 VWAP_BEFORE_FIRST_ANCHOR = "vwap:before-first-anchor"
@@ -1839,7 +1839,9 @@ def _percentrank_at(series: Sequence[float], i: int, length: int,
     """
     cur = series[i]
     if _isnan(cur):
-        return NAN
+        # ENGINE 152 -- Pine's: a bar with no value has nothing at or below it, 0, where the window holds a value
+        # (``interpret.js::percentrankAt``, hist-check-457 A1)
+        return 0.0 if le is not None and any(not _isnan(series[i - k]) for k in range(1, length + 1)) else NAN
     count = 0
     for k in range(1, length + 1):
         v = series[i - k]
@@ -3077,21 +3079,13 @@ def _fn_stoch(h, l, c, n):  # noqa: E741
                          lambda bars: compute_stoch_raw(bars, n, 1)[0])
 
 
-def _stoch_flat_pinned(at_extreme, on_level):
-    """``interpret.js::stochFlatPinned`` -- the flat windows the captures pin: the source on the
-    window's level and a kept value of 0 (probe P2) or 100 (S10 ``vw-cs2-stoch-flat-window``), pinned
-    by PROVENANCE (computed with the source at the window's high or low), never by the number:
-    ``(100 * (hi - lo)) / (hi - lo)`` is not always the double 100 (review N2)."""
-    return bool(on_level) and bool(at_extreme)
-
-
 def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
     """Pine's ``ta.stoch(source, high, low, n)`` (engine 57, MEASURED) --
     ``interpret.js::stochPineScan``, step for step: ``na`` before bar ``n - 1``; ``hi`` / ``lo``
     over the last ``n`` FINITE highs / lows (fewer while fewer exist); ``100 * (c - lo) / (hi - lo)``;
     where that has no number (an ``na`` source, a 0 range, no observation) the previous answer
-    is held. Returns ``(out, flags, edge)``: ``flags[i]`` is 1 on a flat window the captures do not
-    pin (``_stoch_flat_pinned``) and on every hold that keeps it (``stoch:flat-window``); off the listing ``edge[i]`` is 1
+    is held. Returns ``(out, flags, edge)``: ``flags[i]`` is 1 on a flat window with the source off its
+    level, an infinite answer (engine 152), and on every hold that keeps it (``stoch:flat-window``); off the listing ``edge[i]`` is 1
     on a window of fewer than ``n`` finite values and on a hold of nothing or of such a value
     (``stoch:left-edge``). Both withheld by ``builtin_witness_mask``."""
     length = len(c)
@@ -3105,7 +3099,6 @@ def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
     prev = NAN
     prev_flag = 0
     prev_edge = 0
-    prev_at_extreme = False     # the kept value was computed with the source at the high / low (N2)
     for i in range(length):
         if _finite(h[i]):
             hs.append(h[i])
@@ -3118,25 +3111,20 @@ def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
         if i < n - 1:
             continue
         v = NAN
-        flat = False
-        on_level = False
-        at_extreme = False
+        infinite = False
         if hs and ls and _finite(c[i]):
             hi = max(hs)
             lo = min(ls)
             if hi - lo == 0:
-                flat = True
-                on_level = c[i] == lo
+                infinite = c[i] != lo
             else:
                 v = (100 * (c[i] - lo)) / (hi - lo)
-                at_extreme = c[i] == hi or c[i] == lo
         if math.isfinite(v):
-            prev_at_extreme = at_extreme
             prev_flag = 0
             prev_edge = 1 if off_listing and (len(hs) < n or len(ls) < n) else 0
         else:
-            prev_flag = 1 if ((flat and math.isfinite(prev) and not _stoch_flat_pinned(prev_at_extreme, on_level))
-                              or (prev_flag == 1 and math.isfinite(prev))) else 0
+            if infinite:
+                prev_flag = 1
             prev_edge = 1 if off_listing and (not math.isfinite(prev) or prev_edge == 1) else 0
             v = prev
         flags[i] = prev_flag
@@ -3329,12 +3317,12 @@ FN: Dict[str, Callable[..., List[float]]] = {
     # constant across the column, not itself a series. Same shape as `bbw`
     # below: a bespoke lambda in this table rather than a generic window
     # helper that has no slot for a third argument.
-    "percentileLinearInterpolation": lambda series, n, percentage: _rolling(
-        series, n, lambda s, lo, hi: _window_percentile_linear(s, lo, hi, percentage), NA_PROPAGATE),
+    "percentileLinearInterpolation": lambda series, n, percentage: _percentile_col(
+        series, n, _percentile_linear(percentage)),
     # ⭐ PHASE 1 (2026-10-30) -- three window functions Pine names under ``ta.``,
     # bespoke for the same reason as the entry above. JS twins in ``interpret.js``.
-    "percentileNearestRank": lambda series, n, percentage: _rolling(
-        series, n, lambda s, lo, hi: _window_percentile_nearest(s, lo, hi, percentage), NA_PROPAGATE),
+    "percentileNearestRank": lambda series, n, percentage: _percentile_col(
+        series, n, _percentile_nearest(percentage)),
     # ENGINE 57 -- the measured Pearson-of-average-ranks form, first value on bar ``n``.
     "rci": lambda series, n: _rci_col(series, n),
     "alma": lambda series, n, offset, sigma: _alma_col(series, n, offset, sigma),
@@ -7543,7 +7531,9 @@ from api.services.ast_bar_index_shift import (  # noqa: E402,F401
 
 #: ``interpret.js::BUILTIN_WITNESS_CODES`` (engine 57), and the anchored VWAP (e95, unit 2:
 #: ``ast_bar_index_shift.ANCHOR_RESET_CALLS``).
-_BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "stochPine": (STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE),
+_BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "percentileNearestRank": (PERCENTILE_LEFT_EDGE,),
+                          "percentileLinearInterpolation": (PERCENTILE_LEFT_EDGE,),
+                          "stochPine": (STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE),
                           **{name: (VWAP_BEFORE_FIRST_ANCHOR,) for name in _ANCHOR_RESET_CALLS}}
 
 
@@ -7644,6 +7634,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
         carried, outermost = forever, node
         name = node.get("name")
         is_rci = name == "rci"
+        ranked = _BUILTIN_WITNESS_CODES.get(node.get("name"), ("",))[0] == PERCENTILE_LEFT_EDGE
         # e95 (unit 2) -- an anchored VWAP, off the listing: unknown before the first bar its anchor fires on this
         # chart, exact from it on; fails closed (every bar) under another series' request or over a recurrence's
         # own value (``interpret.js::builtinWitnessMask``)
@@ -7674,10 +7665,10 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             code_at = [VWAP_BEFORE_FIRST_ANCHOR if i < first else None for i in range(n)]
         elif _reads_recurrence_binding(node):
             continue      # never reached: a window over ``self`` is refused by the interpreter first
-        elif is_rci and not off_listing:
+        elif (is_rci or ranked) and not off_listing:
             continue
         else:
-            length = col_of(args[1] if is_rci else args[3])
+            length = col_of(args[1] if is_rci or ranked else args[3])
             w = length[-1] if length else NAN
             if not (_finite(w) and w >= 1 and w == int(w)):
                 continue
@@ -7685,6 +7676,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             if is_rci:
                 e = rci_left_edge(col_of(args[0]), w)
                 code_at = [RCI_LEFT_EDGE if e[i] == 1 else None for i in range(n)]
+            elif ranked:
+                e = percentile_left_edge(col_of(args[0]), w)
+                code_at = [PERCENTILE_LEFT_EDGE if e[i] == 1 else None for i in range(n)]
             else:
                 _, flags, edge = _stoch_pine_scan(col_of(args[0]), col_of(args[1]), col_of(args[2]), w, off_listing)
                 code_at = [STOCH_FLAT_WINDOW if flags[i] == 1 else STOCH_LEFT_EDGE if edge[i] == 1 else None

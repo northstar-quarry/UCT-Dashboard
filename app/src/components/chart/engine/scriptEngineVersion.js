@@ -882,7 +882,26 @@
  *  forming stays withheld by name. Another symbol's merge is known where its newest bar is the chart's own newest day.
  *  Rails: ast/sessionAfterNewest.test.js and tests/test_pine_session_after_newest.py (one hand-written table), strategyGrading;
  *  faults: ci/mutants/calendar-newest-dec24.json. */
-export const SCRIPT_ENGINE_VERSION = 151
+/** 152 = REQUESTS ASKED THROUGH A SCRIPT'S OWN HELPERS, AND LENGTHS THAT MOVE (`Hist Check 443`-`458`, NYSE:RDDT 1D, 2026-12-24). Contains 151.
+ *  (A) A HELPER ROUND A REQUEST is the request written at the call, whatever it is handed (443); an identical request of one owner is asked once,
+ *  and a script may ask for 40 (⚰️ a symbol read in 17 places stopped the whole script). (B) INSIDE A REQUEST, `x[count]` with a count read per bar
+ *  reads the requested bars' past (444), so `close[barstate.isrealtime ? 1 : 0]` by week no longer draws blank. (C) HEIKIN-ASHI by week, month and
+ *  quarter and of another symbol: the periods first, then the candles from the first one (447), and every windowed built-in over them (445). RENKO in
+ *  version 4's order, the brick's high and low its two ends, `tickerid(...)` in the run (449); version 4's `input(..., type = input.symbol)` (446).
+ *  (D) A `method` BESIDE A FUNCTION OF ITS NAME: `x.f(...)` is the method, `f(...)` the one that takes that many arguments, or the first one's type;
+ *  a receiver written `P[]` (452). (E) A WINDOW LENGTH READ ON EACH RUN of a call in a block or a loop, for 20 built-ins (453, 455); a loop's pass
+ *  with no value leaves an extreme what an earlier pass put in. Such a window writes each value once (5,000 were moved a bar).
+ *  (F) A SOURCE WITH MISSING VALUES (456, 457; 693 of 693 bars on 65 lines but one early bar of one): a percentile keeps the missing one in its
+ *  list, its length moving or not (⚰️ every window holding one was blank); a pivot's window is the last values there were, either side may be 0;
+ *  `ta.percentrank` of a missing value is 0; the mean in `ta.cci` / `ta.dev` and the sum in `ta.cog` are of the last values there were; `ta.stoch`
+ *  holds its answer over a missing source or a flat range the source stands on, a run or a loop's pass at a time. Python the same.
+ *  (G) `sum`, `avg`, `max`, `min` of a list that grows to a cap are written once a slot, and a call inside a call is read once a level (⚰️ 2^n: a
+ *  public script held the member's door for five minutes and 5 GB, sixteen `math.max` one in the other were `pine:timeout`); a drawing whose
+ *  formula is past the size the formula lane computes is the run's.
+ *  Refused by name: renko of style "ATR" (its box is not worked out: 450, 451); `ta.stoch` over a flat range the source is off, an infinite value (458).
+ *  Rails: runtime/__tests__/{engine152,engine152.vendor}.test.js, ast/pine.requestResolution.test.js, tests of the Python twin;
+ *  faults: ci/mutants/engine152-dec24.json. */
+export const SCRIPT_ENGINE_VERSION = 152
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

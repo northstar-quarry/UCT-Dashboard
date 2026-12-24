@@ -166,13 +166,15 @@ export function executeTainted(program, ctx, limits, opts) {
     budget.peak('CARRIED_CELLS', carCells + car2Cells)
   }
   const winNa = winPlan.map((w) => FINITE_WINDOW[w.fn].na)
-  const winObs = winPlan.map((w) => (FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
+  const heldRing = (w) => w.dynamic === true && FINITE_WINDOW[w.fn].na !== 'propagate'
+  const winObs = winPlan.map((w) => (heldRing(w) ? new Float64Array((FINITE_WINDOW[w.fn].arg === true ? 4 : 2) * w.span + 1)
+    : FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
     : FINITE_WINDOW[w.fn].na === 'finite' ? new Float64Array(FINITE_WINDOW[w.fn].arg === true ? 2 * w.span : w.span)
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
   const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
-  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] && !heldRing(winPlan[i]) ? winObs[i].length : 0))
   const carLoop = loopSites(carPlan, carCellsOf)
   const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
   const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
@@ -181,6 +183,11 @@ export function executeTainted(program, ctx, limits, opts) {
     if (save.bar === bar) { state.set(cells, off); return }
     save.bar = bar
     for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
+  const makeRoom = (obs, span) => {
+    obs.copyWithin(0, span, 2 * span)
+    if (obs.length > 2 * span + 1) obs.copyWithin(2 * span, 3 * span, 4 * span)
+    obs[obs.length - 1] = span
   }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
@@ -737,23 +744,45 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
-          if (winLoop[wi] !== null && winObs[wi]) {
+          if (w.dynamic === true && policy !== 'propagate') {
+            const obs = winObs[wi]
+            const end = obs.length - 1
+            const missing = Number.isNaN(live)
+            const save = winLoop[wi]
+            if (save !== null && !(policy === 'finite' && save.bar === committed && missing)) {
+              if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {
+                if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+                save.bar = committed
+                save.at = obs[end]
+                save.n = winObsN[wi]
+              }
+            }
+            const there = Number.isFinite(live)
+            if (there || policy === 'ffill') {
+              if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+              const to = obs[end]
+              obs[to] = there ? live : to > 0 ? obs[to - 1] : NaN
+              if (winArg[wi]) obs[2 * w.span + to] = committed
+              obs[end] = to + 1
+              if (there && winObsN[wi] < w.span) winObsN[wi] += 1
+            }
+            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
+            const last = obs[end] - 1
+            if (policy !== 'finite') {
+              stack[sp++] = winObsN[wi] < span || (policy === 'ffill' && !there) ? NaN : winReduce[wi](obs, last - span + 1, last)
+              break
+            }
+            const have = Math.min(winObsN[wi], span)
+            if (committed < span - 1 || have === 0) { stack[sp++] = NaN; break }
+            const r = winReduce[wi](obs, last - have + 1, last)
+            stack[sp++] = !winArg[wi] ? r : Number.isFinite(r) ? committed - obs[2 * w.span + last - r] : NaN
+            break
+          }
+          if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {
             const save = winLoop[wi]
             if (save.bar === committed) winObsN[wi] = save.n
             else save.n = winObsN[wi]
             passFrom(save, winObs[wi], 0, committed)
-          }
-
-          if (policy === 'skip' && w.dynamic === true) {
-            const obs = winObs[wi]
-            if (Number.isFinite(live)) {
-              obs.copyWithin(0, 1)
-              obs[w.span - 1] = live
-              if (winObsN[wi] < w.span) winObsN[wi] += 1
-            }
-            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
-            stack[sp++] = winObsN[wi] < span ? NaN : winReduce[wi](obs, w.span - span, w.span - 1)
-            break
           }
 
           if (policy === 'skip') {

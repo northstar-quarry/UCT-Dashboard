@@ -170,8 +170,11 @@ describe('lengths, looks back and loops', () => {
     expect(avg).toEqual(avgOf)
     expect(top).toEqual(topOf)
   })
-  it('… but not where the call runs on some bars only', () => {
-    expect(why(`${PICK}h() =>\n    [n, x] = pick()\n    if close > open\n        ta.pivothigh(high, n, n)\n    else\n        0\nplot(h())`)).toMatch(/runtime:history-dynamic-offset/)
+  it('… and where the call runs on some bars only it is the pivot of the runs of that size (engine 152)', () => {
+    const f = (n) => `${PICK}h() =>\n    [n, x] = pick()\n    if close > open\n        ta.pivothigh(high, ${n})\n    else\n        0\nplot(h())`
+    const [moving] = cols(f('n, n'))
+    expect(moving).toEqual(cols(f('2, 2'))[0])
+    expect(moving.some((v) => v > 0)).toBe(true)
   })
   it('`bar_index[n]` in a loop of a function is what the call saw n bars back', () => {
     const f = 'f() =>\n    r = 0.0\n    if bar_index > 3\n        for i = 0 to 2\n            r := r * 100 + bar_index[i]\n    r\n'

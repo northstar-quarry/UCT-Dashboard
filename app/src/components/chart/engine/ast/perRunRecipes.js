@@ -39,8 +39,6 @@ const maker = (tok) => {
 
 /** name -> (given, make, fold) => tree, or null. `fold(node)` is a number fixed before bar 0, or null. */
 const RECIPES = Object.freeze({
-  'ta.stoch': (a, { c, b, n }) => (a.length !== 4 ? null
-    : b('/', b('*', n(100), b('-', a[0], c('ta.lowest', a[2], a[3]))), b('-', c('ta.highest', a[1], a[3]), c('ta.lowest', a[2], a[3])))),
   'ta.wpr': (a, { c, b, n, nm }) => (a.length !== 1 ? null
     : b('/', b('*', n(100), b('-', nm('close'), c('ta.highest', nm('high'), a[0]))),
       b('-', c('ta.highest', nm('high'), a[0]), c('ta.lowest', nm('low'), a[0])))),

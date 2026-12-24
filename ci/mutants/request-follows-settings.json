@@ -6,8 +6,8 @@
       "id": "Q1",
       "mutant": "the request reader is built without the member's settings",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs\n",
-      "to": "",
+      "from": "      if (inputs && typeof inputs === 'object') reader.inputValues = inputs\n      return reader\n",
+      "to": "      return reader\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
       "expectRed": "timeframe by a checkbox"
     },

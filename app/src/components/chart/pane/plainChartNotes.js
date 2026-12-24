@@ -57,7 +57,7 @@ const dataOf = (t) => { const s = symbolOf(t); return s ? `${s} data` : 'Some da
 const FROM_LISTING_UNCHECKED = 'only been checked against TradingView from the listing on daily charts'
 const LISTING_CODES = ['bar-index:window', 'bar-index:early-bars', 'running-total:window', 'running-total:early-bars',
   'bar-index:first-bar', 'var-origin:window', 'var-origin:bars', 'window-extreme:left-edge',
-  'request:htf-first-period-partial', 'stoch:left-edge', 'rci:left-edge']
+  'request:htf-first-period-partial', 'stoch:left-edge', 'rci:left-edge', 'percentile:left-edge']
 
 // ⛔ An id is this table's own name, never shaped like a refusal code (a guard namespace, a colon, a word):
 // tools/support_loop/refusal_codes.py would read it as one.
@@ -166,6 +166,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('extreme:early', LIMITED, { code: 'window-extreme:left-edge' }, 'Early highs and lows are left out: they need older bars than this chart has loaded.'),
   E('stoch:flat', LIMITED, { code: 'stoch:flat-window' }, 'The stochastic is left out on some bars where price was flat.'),
   E('stoch:early', LIMITED, { code: 'stoch:left-edge' }, 'The first stochastic values are left out: they need older bars than are loaded.'),
+  E('percentile:early', LIMITED, { code: 'percentile:left-edge' }, 'The first percentile values are left out: they need older bars than are loaded.'),
   E('rci:early', LIMITED, { code: 'rci:left-edge' }, 'The first RCI values are left out: they need older bars than are loaded.'),
   E('since:from', LIMITED, { code: 'vwap:before-first-anchor', has: ['On this chart that first happens on'] }, (t) => `Drawn from ${first(/first happens on ([A-Z][a-z]+ \d+, \d{4})/, t)}, when its event first happens on this chart.`),
   E('since:never', MISSING, { code: 'vwap:before-first-anchor', has: ["hasn't happened on the bars this chart has"] }, 'Nothing to draw: its event hasn\'t happened on these bars. Try a chart that goes back further.'),

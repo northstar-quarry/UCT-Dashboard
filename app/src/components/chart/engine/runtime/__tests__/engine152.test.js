@@ -195,3 +195,57 @@ describe('a method beside a plain function of its name (`hist-check-452`)', () =
     expect(refusal(`r(a, b) => b\nmethod r(P this, float d) => this.x * d\n${P}plot(r(p, 3))`)).toBe('runtime:udt-method')
   })
 })
+
+describe('a window length read on each run of the call (`hist-check-453`, `-455`)', () => {
+  const FNS = ['ta.sma(x, N)', 'ta.stdev(x, N)', 'math.sum(x, N)', 'ta.median(x, N)', 'ta.highest(x, N)', 'ta.lowestbars(x, N)', 'ta.wma(x, N)',
+    'ta.vwma(x, N)', 'ta.percentrank(x, N)', 'ta.linreg(x, N, 1)', 'ta.change(x, N)', 'ta.roc(x, N)', 'ta.dev(x, N)', 'ta.cog(x, N)', 'ta.range(x, N)',
+    'ta.cci(x, N + 1)', 'ta.mfi(x, N)']
+  const at = (fn, n) => fn.replace('N', n)
+  // (a source with a missing value now and then)
+  const X = 'x = bar_index % 11 == 5 ? na : close\n'
+  it.each(FNS)('%s in a loop, a counter for its length, is each length written out', (fn) => {
+    const loop = `f(x) =>\n    t = 0.0\n    for s = 2 to 4\n        t := t + nz(${at(fn, 's')}, 1000 * s)\n    t\n`
+    const each = [2, 3, 4].map((n) => `g${n} = 0.0\nfor i = 0 to 0\n    g${n} := nz(${at(fn, String(n))}, ${1000 * n})\n`).join('')
+    const want = drawn(`${X}${each}plot(g2 + g3 + g4)`)
+    expect(new Set(want).size).toBeGreaterThan(5)
+    expect(drawn(`${loop}${X}plot(f(x))`).map((v) => v === null ? v : Number(v.toFixed(7)) + 0)).toEqual(want.map((v) => v === null ? v : Number(v.toFixed(7)) + 0))
+  })
+  it.each(FNS)('%s in a block, a length that stays the same bar after bar, is that length', (fn) => {
+    const at3 = (n) => `${X}y = 0.0\nvar k = 0\nk := close > 0 ? 3 : 4\nif close > open\n    y := ${at(fn, n)}\nplot(y)`
+    const seen = (v) => v === null ? v : Number(v.toFixed(7)) + 0
+    // (`ta.linreg` of a FIXED length keeps its source in cells numbered by bar, `condHistory.js::linregStep`: another reading)
+    if (fn.startsWith('ta.linreg')) return expect(drawn(at3('k'))).not.toEqual(drawn(at3('3')))
+    return expect(drawn(at3('k')).map(seen)).toEqual(drawn(at3('3')).map(seen))
+  })
+  it('`ta.rising` counts the steps up in a row, a missing value holding the count', () => {
+    expect(drawn('y = 0.0\nk = 1 + bar_index % 3\nif close > 0\n    y := ta.rising(close, k) ? 1 : 0\nplot(y + bar_index * 0.001)'))
+      .toEqual(drawn('var c = 0\nc := close > close[1] ? c + 1 : 0\nplot((c >= 1 + bar_index % 3 ? 1 : 0) + bar_index * 0.001)'))
+    const gap = 'x = bar_index % 9 == 4 ? na : close\n'
+    expect(drawn(`${gap}y = 0.0\nk = 1 + bar_index % 3\nif close > 0\n    y := ta.rising(x, k) ? 1 : 0\nplot(y + bar_index * 0.001)`))
+      .toEqual(drawn(`${gap}var c = 0\nc := na(x) or na(x[1]) ? c : x > x[1] ? c + 1 : 0\nplot((c >= 1 + bar_index % 3 ? 1 : 0) + bar_index * 0.001)`))
+  })
+  it('⛔ a length that is missing, or below one, stops the run by name', () => {
+    for (const k of ['bar_index > 50 ? na : 3', 'bar_index > 50 ? 0 : 3']) {
+      for (const fn of ['ta.wma(close, k)', 'ta.stdev(close, k)', 'ta.rising(close, k) ? 1 : 0']) {
+        expect(() => drawn(`y = 0.0\nk = ${k}\nif close > 0\n    y := ${fn}\nplot(y)`), `${fn} ${k}`).toThrow(/length/)
+      }
+    }
+  })
+  it('over a history longer than Pine\'s 5,000 bars twice over, still the last bars', () => {
+    const N = 11000
+    const rows = Array.from({ length: N }, (_, i) => { const c = 100 + 20 * Math.sin(i * 1.3) + (i % 37) * 0.1; return { t: 1000000000 + i * 86400, o: c, h: c + 1, l: c - 1, c, v: 10 } })
+    const src = `${HEAD}k = 12 + bar_index % 9\nplot(ta.highest(close, k))\nplot(ta.highestbars(close, k))\nplot(ta.sma(close, k))\nplot(ta.wma(close, k))\n`
+    // (in a loop, so that each pass is put back over the turn as well)
+    const loop = 'a = 0.0\nfor i = 2 to 4\n    a := a + ta.lowest(close, i)\nplot(a)'
+    const out = computeRuntimeColumns({ id: 'long', meta: { runtimeHistory: 'listing' },
+      compute: { kind: 'runtime', fn: 'runtime:long', outputs: { a: 0, b: 1, c: 2, d: 3, e: 4 }, source: src + loop } }, rows, CTX)
+    for (let i = 20; i < N; i += 1) {
+      const k = 12 + (i % 9)
+      const w = Array.from({ length: k }, (_, j) => rows[i - j].c)
+      const top = Math.max(...w)
+      const want = [top, -w.indexOf(top), w.reduce((t, v) => t + v, 0) / k, w.reduce((t, v, j) => t + (k - j) * v, 0) / (k * (k + 1) / 2),
+        [2, 3, 4].reduce((t, n) => t + Math.min(...Array.from({ length: n }, (_, j) => rows[i - j].c)), 0)]
+      ;['a', 'b', 'c', 'd', 'e'].forEach((o, j) => { if (!(Math.abs(out[o][i] - want[j]) < 1e-7)) throw new Error(`${o} at ${i}: ${out[o][i]} for ${want[j]}`) })
+    }
+  })
+})
