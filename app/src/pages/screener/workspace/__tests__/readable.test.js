@@ -65,3 +65,14 @@ it('a five-letter symbol fits whole in a one-line list at every width, beside th
   expect(widths.filter(w => room(w) < 48)).toEqual([])
   expect(room(400)).toBeGreaterThan(room(311)) // it is measuring the sheet, not a constant
 })
+it('in a short list and on a phone, what slides under Save does not show again at its right', () => {
+  const css = read('workspace/Widgets.module.css')
+  const px = (rule, prop) => Number(new RegExp(`(?:^|[;{ ])${prop}: (-?\\d+)(?:px)?;`).exec(rule)?.[1])
+  const block = at => css.slice(css.indexOf(at), css.indexOf('\n}', css.indexOf(at)))
+  const short = block('@container screener-results (max-height: 340px) {\n  .bar'), phone = block('@media (max-width: 640px) {\n  .bar, .parts')
+  const ends = b => /^ {2}\.ends \{[^}]*\}/m.exec(b)[0]
+  // `sticky` stops at the row's padding: Save's own background has to reach over it
+  expect(px(ends(short), 'right')).toBe(-px(/^ {2}\.bar \{[^}]*\}/m.exec(short)[0], 'padding-right'))
+  for (const b of [short, phone]) expect([px(ends(b), 'padding-right'), px(ends(b), 'margin-right')]).toEqual([-px(ends(b), 'right'), px(ends(b), 'right')])
+  expect(px(ends(phone), 'right')).toBeLessThanOrEqual(-8)
+})
