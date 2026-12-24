@@ -23,13 +23,13 @@
 .title { font: 600 13.5px var(--font-sans); color: var(--menu-text-strong, var(--text-bright)); }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--menu-text-muted, var(--text-muted)); font-variant-numeric: tabular-nums; }
 .up { color: var(--ut-green-bright, #34d17c); }
-.dn { color: var(--loss); }
+.dn { color: var(--danger-ink); }
 .sep { height: 1px; margin: 5px 4px; background: var(--menu-divider, #2c2e33); }
 .section { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; color: var(--menu-text-muted, var(--text-muted)); }
 .note { padding: 4px 10px 6px; font-size: 12px; color: var(--menu-text-muted, var(--text-muted)); }
 .item {
   display: flex; align-items: center; width: 100%; min-height: 32px; padding: 7px 10px; border: none; border-radius: 6px;
-  background: transparent; cursor: pointer; text-align: left; font: 400 13px var(--font-sans); color: var(--menu-text, var(--text));
+  background: var(--menu-bg); cursor: pointer; text-align: left; font: 400 13px var(--font-sans); color: var(--menu-text, var(--text));
 }
 .item:hover, .item:focus-visible { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); color: var(--menu-text-strong, var(--text-bright)); outline: none; }
 .muted { color: var(--menu-text-muted, var(--text-muted)); }

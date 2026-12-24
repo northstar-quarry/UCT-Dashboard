@@ -36,7 +36,7 @@
   color: var(--menu-text-strong, var(--text-bright)); font: 500 12.5px var(--font-sans); outline: none;
 }
 .nameInput:focus { border-color: var(--ut-gold, #dcbb5e); }
-.err { position: absolute; top: 100%; left: 4px; margin-top: 4px; white-space: nowrap; font-size: 11.5px; color: var(--loss); z-index: 61; }
+.err { position: absolute; top: 100%; left: 4px; margin-top: 4px; white-space: nowrap; font-size: 11.5px; color: var(--error-ink); z-index: 61; }
 
 .menuWrap { position: relative; display: inline-flex; }
 .menu {
@@ -53,7 +53,7 @@
 .item > svg { flex: 0 0 auto; color: var(--menu-text-muted, var(--text-muted)); }
 .item:hover:not(:disabled), .item:focus-visible { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); color: var(--menu-text-strong, var(--text-bright)); outline: none; }
 .item:disabled { cursor: default; color: var(--menu-text-muted, var(--text-muted)); }
-.danger, .danger > svg { color: var(--loss); }
+.danger, .danger > svg { color: var(--error-ink); }
 .sep { height: 1px; margin: 5px 4px; background: var(--menu-border, #383b41); }
 .section { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--menu-text-muted, var(--text-muted)); }
 
