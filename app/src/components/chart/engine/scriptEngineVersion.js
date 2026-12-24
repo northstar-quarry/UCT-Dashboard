@@ -822,7 +822,8 @@
  *  on a test that moves from bar to bar (`hist-check-132`, 1 line and 32 labels), and one made on a pass of a loop (240 a17); a list of
  *  drawings changed as a method (238 a7); a function that ends in a price read off a drawing (244 f, h) or in a walk (246 m); a walk's or
  *  a loop's own value taken by a name (244 z17); a list out of an `if` or a `switch` used by its methods; a sized matrix of an enum starts missing (237 m1).
- *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank. Rails:
+ *  `line.all.size()` and its kin anywhere (242 a20, `hist-check-248`), stopped by name where which drawings are left is not known.
+ *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank, and a fixed number's past is served. Rails:
  *  runtime/__tests__/{engine146,engine145,a6ArmDrawFixedParam}.test.js; faults: ci/mutants/more-shapes.json. */
 export const SCRIPT_ENGINE_VERSION = 146
 
