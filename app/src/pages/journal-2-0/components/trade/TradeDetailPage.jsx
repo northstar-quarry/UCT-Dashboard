@@ -26,7 +26,7 @@ import useTradeReview from '../../hooks/useTradeReview'
 import TradeReviewCard from '../TradeReviewCard'
 import TagChipPicker from '../TagChipPicker'
 import { filtersFromSearchParams } from '../../hooks/useJ2Filters'
-import { money, moneySigned, percent, dateShort, withResearchReturnParam } from '../../../../lib/journal-2-0'
+import { money, moneySigned, percent, dateWord, withResearchReturnParam } from '../../../../lib/journal-2-0'
 import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
@@ -926,7 +926,7 @@ export default function TradeDetailPage() {
                     <td>{a.activityType || '—'}</td>
                     <td>{a.units != null ? a.units : '—'}</td>
                     <td>{a.price != null ? /* privacy: price */ money(a.price) : '—'}</td>
-                    <td>{dateShort(a.occurredAt)}</td>
+                    <td>{dateWord(a.occurredAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -945,13 +945,13 @@ export default function TradeDetailPage() {
                 <td>Entry</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
                 <td>{/* privacy: price */ money(trade.entryPrice)}</td>
-                <td>{dateShort(trade.entryDate)}</td>
+                <td>{dateWord(trade.entryDate)}</td>
               </tr>
               <tr>
                 <td>Exit</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
                 <td>{/* privacy: price */ money(trade.exitPrice)}</td>
-                <td>{dateShort(trade.exitDate)}</td>
+                <td>{dateWord(trade.exitDate)}</td>
               </tr>
             </tbody>
           </table>

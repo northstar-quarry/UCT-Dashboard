@@ -203,7 +203,7 @@ describe('SecuritySymbolInput -- keyboard navigation', () => {
 // The list lies over the field below it, so it leaves with the focus (2026-12-24: "Shares" stayed covered after Tab).
 describe('SecuritySymbolInput -- leaving the field', () => {
   const typed = async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [{ ticker: 'NVDA', name: 'NVIDIA Corp' }] }) }))
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [{ ticker: 'NVDA', name: 'NVIDIA Corp' }] }) }))
     render(<><Harness /><input aria-label="Shares" /></>)
     const input = screen.getByPlaceholderText('e.g. NVDA')
     act(() => input.focus())
