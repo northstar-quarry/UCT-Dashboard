@@ -1,7 +1,8 @@
-import { tableModelOf, SMALL_SAMPLE, boardModel, boardTable, sayOnce } from './builtModel'
+import { tableModelOf, SMALL_SAMPLE, boardModel, boardTable, sayOnce, signedValue } from './builtModel'
+import { Small, faintOf } from './Counts'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
-import { snapshotStyles as s } from '../SnapshotFrame'
+import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
 /**
  * Built widgets (wave 8, Task 8.13): "Show as table", the data-table alternative for every chart view (spec 5.11).
@@ -18,7 +19,7 @@ export default function TableAlt({ params, onDrill, look = null, board = false, 
       <table className={s.table}>
         <caption className={styles.altCaption}>{`${title}, as a table`}</caption>
         <thead>
-          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : board && rowName && c.key === 'label' ? rowName : c.label}</th>)}</tr>
+          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && rowName && c.key === 'label' ? rowName : c.label}</th>)}</tr>
         </thead>
         <tbody {...group.groupProps}>
           {model.rows.length === 0 ? (
@@ -30,10 +31,10 @@ export default function TableAlt({ params, onDrill, look = null, board = false, 
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i}>
+                  <td key={model.columns[i]?.key || i} className={!board ? undefined : `${c.hidden ? styles.valueDimText : toneOf(i > 0 ? signedValue(c) : null)} ${faintOf(c, signedValue(c))}`.trim() || undefined}>
                     {c.text}
                     {i === 0 && r.flagged ? ' (Flagged)' : ''}
-                    {c.small ? ` (${SMALL_SAMPLE})` : ''}
+                    {c.small ? (board ? <Small board /> : ` (${SMALL_SAMPLE})`) : ''}
                   </td>
                 ))}
               </tr>

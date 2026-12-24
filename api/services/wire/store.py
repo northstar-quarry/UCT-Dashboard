@@ -117,6 +117,19 @@ def get_prints(market_date: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def last_timing(sym: str, before: str) -> str | None:
+    """'bmo' / 'amc' of the newest report recorded for `sym` before the day `before`; None when none is held. Never raises."""
+    try:
+        _ensure_init()
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT timing FROM wire_prints WHERE sym = ? AND market_date < ? AND timing IN ('bmo', 'amc') "
+                "ORDER BY market_date DESC LIMIT 1", (str(sym or "").upper(), before)).fetchone()
+        return row[0] if row else None
+    except Exception:  # noqa: BLE001 - a header's extra word must never cost the header
+        return None
+
+
 def get_print(market_date: str, sym: str) -> dict | None:
     _ensure_init()
     with _connect() as conn:

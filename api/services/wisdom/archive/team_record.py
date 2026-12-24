@@ -220,12 +220,14 @@ def sentence(setup_rec: Optional[dict], ticker_rec: Optional[dict] = None) -> st
                      f"edge R {float(cut['mean_edgeR']):+.2f}")
         bits.append(part)
     if ticker_rec and ticker_rec.get("n_calls"):
-        part = f"{ticker_rec['ticker']}: {int(ticker_rec['n_calls'])} team calls on record"
+        part = f"{ticker_rec['ticker']}: {int(ticker_rec['n_calls'])} team call{'' if int(ticker_rec['n_calls']) == 1 else 's'} on record"
         last = (ticker_rec.get("calls") or [None])[0]
         if last:
             r20 = _pct(last.get("r20"))
-            part += (f", latest {last.get('setup') or 'call'} by {last.get('trader')} on "
-                     f"{str(last.get('posted') or '')[:10]}{f' (r20 {r20})' if r20 else ''}")
+            # "latest other by Manrav" (GRADE, production 2026-12-24): `other` is the archive's own word for no named setup
+            kind = last.get("setup") if str(last.get("setup") or "other").lower() != "other" else None
+            part += (f", the latest by {last.get('trader')} on {str(last.get('posted') or '')[:10]}"
+                     f"{f' ({kind})' if kind else ''}{f', {r20} after 20 sessions' if r20 else ''}")
         bits.append(part)
     if not bits:
         return ""

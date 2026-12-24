@@ -35,7 +35,7 @@ def owner_titles(conn) -> tuple[list[dict], int]:
         "SELECT source_id, stream, title FROM wisdom_sources WHERE title IS NOT NULL AND TRIM(title) <> '' "
         "AND (stream = 'sunday_scans' OR (host_author_id = 'tsdr' AND stream IN ('zoom_live', 'workshop', "
         "'interview', 'education'))) "
-        "AND NOT EXISTS (SELECT 1 FROM wisdom_sources newer WHERE newer.supersedes_source_id = wisdom_sources.source_id) "
+        "AND source_id NOT IN (SELECT supersedes_source_id FROM wisdom_sources WHERE supersedes_source_id IS NOT NULL) "
         "ORDER BY source_id").fetchall()
     keep = [dict(r) for r in rows if CREATIVE_SEPARATOR not in r["title"]]
     return keep, len(rows) - len(keep)
@@ -86,7 +86,7 @@ def daily(ctx) -> dict:
     flag_on = flags.voice_profile_enabled()
     with store.read() as conn:
         guide = title_style_guide(conn)
-        corpus_docs = len(voicefmt.corpus_documents(conn))
+        corpus_docs = voicefmt.count_documents(conn)
     out = {"flag_on": flag_on, "style_titles": guide["n_titles"], "corpus_documents": corpus_docs}
     if getattr(ctx, "dry_run", False):
         return {**out, "dry_run": True}

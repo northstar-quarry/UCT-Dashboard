@@ -226,6 +226,24 @@ def test_brainkb_stages_lessons_and_market_reads_with_a_marker(wisdom_db, archiv
     assert "In their words: synthetic words about patience" in refs["wisdom:archive:t9004"]["content"]
 
 
+def test_the_nightly_step_saves_the_archive_rows(wisdom_db, archive_on):
+    """2026-10-16 to 2026-12-23: the rows were built and never saved. Their kind broke the table's CHECK, so every night's
+    whole step failed. The real step on the real table, twice."""
+    _seed()
+    first = brainkb.daily(None)
+    assert first["rows"] == first["inserted"] == 2 and first["flag_on"] is False
+    with store.read() as conn:
+        saved = {r["source_ref"]: dict(r) for r in conn.execute("SELECT source_ref, kind, tags, state FROM wisdom_kb_rows")}
+    assert set(saved) == {"wisdom:archive:t9004", "wisdom:archive:t9005"}
+    assert all(r["state"] == "active" for r in saved.values())
+    assert "archive,lesson" in saved["wisdom:archive:t9004"]["tags"]
+    assert "archive,market_read" in saved["wisdom:archive:t9005"]["tags"]
+    again = brainkb.daily(None)
+    assert again["unchanged"] == 2 and again["inserted"] == again["updated"] == again["superseded"] == 0
+    out = brainkb.export_payload()
+    assert out["preview_count"] == 2 and out["rows"] == [], "publishing is off: a preview count and no rows"
+
+
 def test_brainkb_archive_rows_are_empty_with_the_archive_off(wisdom_db, monkeypatch):
     monkeypatch.setenv("WISDOM_ARCHIVE_ENABLED", "0")
     with store.read() as conn:

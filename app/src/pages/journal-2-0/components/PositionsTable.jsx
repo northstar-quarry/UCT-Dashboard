@@ -24,7 +24,7 @@ import {
   moneySigned,
   percent,
   shares as fmtShares,
-  dateShort,
+  dateWord,
   hasNoRealStop,
 } from '../../../lib/journal-2-0'
 import TickerPopup from '../../../components/TickerPopup'
@@ -73,7 +73,7 @@ function sideBadge(label, isLong) {
   const cls = long ? styles.badgeLong : styles.badgeShort
   return (
     <span className={`${styles.sideBadge} ${cls}`}>
-      {label.toUpperCase()}
+      {label}
     </span>
   )
 }
@@ -141,7 +141,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         case 'side':
           return sideBadge(position.side, position.sideKind === 'long')
         case 'date':
-          return position.entryDate ? dateShort(position.entryDate) : DASH()
+          return position.entryDate ? dateWord(position.entryDate) : DASH()
         case 'sharesCol':
           return `${position.shares}`  // contracts
         case 'entry':
@@ -214,7 +214,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       case 'date':
         return dateEstimated
           ? <span className={styles.dash} title="Entry date unknown — imported from broker holdings, no activity history yet">est.</span>
-          : dateShort(position.entryDate)
+          : dateWord(position.entryDate)
       case 'sharesCol':
         return fmtShares(position.shares, allowFractional)
       case 'entry':
@@ -231,7 +231,9 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         return accountPct == null ? <span className={styles.dash}>—</span> : percent(accountPct, { dp: 1 })
       case 'stopDist':
         if (noRealStop) return DASH('No stop set')
-        return stopDist == null ? <span className={styles.dash}>—</span> : percent(stopDist, { dp: 1 })
+        // Below zero the price is already through the stop: that is a warning, not a distance.
+        return stopDist == null ? <span className={styles.dash}>—</span>
+          : <span className={stopDist < 0 ? styles.neg : undefined} title={stopDist < 0 ? 'Price is through the stop' : undefined}>{percent(stopDist, { dp: 1 })}</span>
       case 'riskDollar':
         return noRealStop ? DASH('No stop set — risk undefined') : /* privacy: riskDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ money(riskD)
       case 'riskAcct':
@@ -413,7 +415,7 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
           </>
         )}
         {' · '}
-        {position.entryEstimated ? 'est.' : (position.entryDate ? dateShort(position.entryDate) : '—')}
+        {position.entryEstimated ? 'est.' : (position.entryDate ? dateWord(position.entryDate) : '—')}
       </div>
       <div className={styles.cardActions} ref={cardActionsRef}>
         <span ref={chartTriggerWrapRef}>

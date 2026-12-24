@@ -214,11 +214,10 @@ describe('⭐⭐ array.sort — "The sort order: order.ascending (default) or or
     expect(d0).toEqual(per((b) => Math.max(...ohlc(b))))
     expect(m0).toEqual(per((b) => Math.min(b.l, b.h, b.c)))
   })
-  it('⛔ an `na` element stops by name: where Pine places `na` is W6-A1', () => {
-    expect(() => runPine('a = array.from(close, na, open)\narray.sort(a)\nplot(a.get(0))')).toThrow(/array\.sort over an `na` element.*W6-A1/)
-  })
-  it('⛔ text stops by name: codepoint or locale order, and case, is W6-A1', () => {
-    expect(() => runPine('a = array.from("b", "A", "a")\narray.sort(a)\nplot(str.length(a.get(0)))')).toThrow(/array\.sort over text.*W6-A1/)
+  it('⭐ an `na` element is the largest, and text sorts by its character codes (engine 145, `hist-check-217` b, c)', () => {
+    expect(runPine('a = array.from(close, na, open)\narray.sort(a)\nplot(na(a.get(2)) ? 1 : 0)\na.sort(order.descending)\nplot(na(a.get(0)) ? 1 : 0)'))
+      .toEqual([per(() => 1), per(() => 1)])
+    expect(runPine('a = array.from("b", "A", "a")\narray.sort(a)\nplot(a.join("") == "Aab" ? 1 : 0)')).toEqual([per(() => 1)])
   })
 })
 
@@ -254,15 +253,16 @@ describe('⭐ v6 array.every / array.some — "zero values are considered false,
     expect(() => runPine('array<bool> e = array.new_bool()\nplot(array.every(e) ? 1 : 0)')).toThrow(/array\.every of an empty array.*W6-A1/)
     expect(() => runPine('array<bool> a = array.from(close > 0)\nplot(array.every(a) ? 1 : 0)', 5)).toThrow(/older than v6.*W6-A1/)
   })
-  it('⛔ the unmeasured fill of a sized bool array is never read — in any array argument', () => {
-    expect(() => runPine('array<bool> a = array.new_bool(3)\nplot(array.every(a) ? 1 : 0)')).toThrow(/array\.every reads an element/)
-    expect(() => runPine('a = array.from(close)\nb = array.new_bool(1)\nplot(array.covariance(a, b))')).toThrow(/array\.covariance reads an element/)
+  it('⛔ a sized bool array starts false (engine 145, `hist-check-217` a9); before v6 that fill is unmeasured and never read', () => {
+    expect(runPine('array<bool> a = array.new_bool(3)\nplot(array.every(a) ? 1 : 0)')).toEqual([per(() => 0)])
+    expect(() => runPine('a = array.from(close)\nb = array.new_bool(1)\nplot(array.covariance(a, b))', 5)).toThrow(/array\.covariance reads an element/)
   })
 })
 
-describe('⛔ `array.slice` stays a copy linked to its source: the new writers refuse through it', () => {
-  it.each(['array.fill(b, close)', 'array.reverse(b)', 'array.sort(b)', 'array.insert(b, 0, close)'])('%s', (stmt) => {
-    expect(() => runPine(`${OHLC}b = array.slice(a, 0, 2)\n${stmt}\nplot(a.get(0))`)).toThrow(/shares storage with an `array\.slice`/)
+describe('⭐ `array.slice` is a window: the new writers change the list through it (engine 145)', () => {
+  it.each([['array.fill(b, close)', (b) => b.c], ['array.reverse(b)', (b) => b.h], ['array.sort(b)', (b) => b.o],
+    ['array.insert(b, 0, close)', (b) => b.c]])('%s', (stmt, first) => {
+    expect(runPine(`${OHLC}b = array.slice(a, 0, 2)\n${stmt}\nplot(a.get(0))`)).toEqual([per(first)])
   })
 })
 

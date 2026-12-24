@@ -316,7 +316,7 @@ DENY_PATH = "Fontiramisu/fontilab/11"
 def test_the_deny_list_names_exactly_the_ruled_versions_with_reasons():
     doc = json.load(open(store.DENY_FILE, encoding="utf-8"))
     paths = [d["path"] for d in doc["deny"]]
-    assert sorted(paths) == ["Fontiramisu/fontilab/11", "TradingView/ValueAtTime/2", "loxx/loxxexpandedsourcetypes/4"]
+    assert sorted(paths) == ["Fontiramisu/fontilab/11", "TradingView/ValueAtTime/2"]
     assert all(d.get("reason") and d.get("evidence") for d in doc["deny"])
     # ruled OUT of the list: ta/11 (three scripts MATCH; Aroon's red is the engine's tie bug)
     # and VisibleChart/3 (INCONCLUSIVE is not wrong)
@@ -763,7 +763,7 @@ def test_a_library_opened_by_its_constructs_refuses_each_way_a_row_can_be_wrong(
     """⭐⭐ (2026-12-23) the rule of `tools/pine_library/construct_rows.py`"""
     good = _construct_row()
     assert promotion_problems(_construct_doc(good), set()) == []
-    for wrong, says in ((_construct_row(constructs=("core", "varip")), "not admitted"),
+    for wrong, says in ((_construct_row(constructs=("core", "request-breadth")), "not admitted"),
                         (_construct_row(constructs=("core", "no-such-thing")), "not a capability the detector names"),
                         (_construct_row(constructs=()), "records no constructs"),
                         (_construct_row(admittedBy="somebody"), "which is no rule"),
@@ -1009,10 +1009,10 @@ def test_the_promotion_check_defaults_to_this_servers_store(root, capsys):
 
 HELD_PATH = "PineCoders/ConditionalAverages/2"      # a `heldOut` row of the committed allowlist
 # on no list. It was `TradingView/ta/7` (production held it, served `ok`) until ta/7 was promoted on 2026-11-19;
-# `TradingView/ta/14` is another version production's store holds that no list names.
-UNLISTED_PATH = "TradingView/ta/14"
+# `TradingView/ta/14` until engine 145 promoted it. MLMatrixLib/1 cannot be promoted: this engine does not read its source.
+UNLISTED_PATH = "ArunaReborn/MLMatrixLib/1"
 STAND_IN = {HELD_PATH: "//@version=5\nlibrary(\"ConditionalAverages\")\nexport f() => 1\n",
-            UNLISTED_PATH: "//@version=5\nlibrary(\"ta\")\nexport f() => 1\n"}
+            UNLISTED_PATH: "//@version=5\nlibrary(\"MLMatrixLib\")\nexport f() => 1\n"}
 SENTENCE = "this library version is withheld until its drawing is verified against TradingView"
 
 
@@ -1141,7 +1141,7 @@ def test_the_owner_tools_still_see_what_the_store_holds(root, monkeypatch, capsy
     store.write_entry(entry(path=UNLISTED_PATH, source=STAND_IN[UNLISTED_PATH]))
     store.write_entry(entry(path=HELD_PATH, source=STAND_IN[HELD_PATH]))
     assert store.stored_entry(UNLISTED_PATH)["source"] == STAND_IN[UNLISTED_PATH]
-    assert [e["path"] for e in store.list_entries(served=False)] == [HELD_PATH, UNLISTED_PATH]
+    assert [e["path"] for e in store.list_entries(served=False)] == sorted([HELD_PATH, UNLISTED_PATH])
     assert store.list_entries() == []
     from tools.pine_library import fetch_library
 

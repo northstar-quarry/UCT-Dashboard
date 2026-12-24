@@ -29,11 +29,12 @@
 // makes the whole state unencodable (`null`): no probe is answered from a guess.
 
 import { matrixFromParts } from './matrices.js'
+import { VIEW, fresh, copyMarks } from './slices.js'
 
 const ARR = Object.freeze({ mark: 'array' })
 const REC = Object.freeze({ mark: 'record' })
 const REF = Object.freeze({ mark: 'ref' })
-const SLICED = Object.freeze({ mark: 'sliced' })
+const SLICE = Object.freeze({ mark: 'slice' })
 const PLAIN = Object.freeze({ mark: 'plain' })
 const SECTION = Object.freeze({ mark: 'section' })
 const MAT = Object.freeze({ mark: 'matrix' })
@@ -70,10 +71,10 @@ export function encodeState(parts, cap = STATE_CELL_CAP) {
     if (v[HANDLE_TAG] === true) { ok = false; return }
     seen.set(v, seen.size)
     if (Array.isArray(v)) {
-      // a slice's link (`collections.js`, C18) changes what a later write does
-      const sliced = Object.getOwnPropertySymbols(v).some((s) => s.description === 'uct.array.sliced' && v[s])
+      // a slice's window (`slices.js`) changes what a later write does
+      fresh(v)
       out.push(ARR, v.length)
-      if (sliced) out.push(SLICED)
+      if (v[VIEW]) { out.push(SLICE, v[VIEW].from, v[VIEW].len); put(v[VIEW].parent) }
       for (let i = 0; i < v.length && ok; i += 1) put(v[i])
       return
     }
@@ -138,7 +139,7 @@ export function cloneValues(parts) {
     if (Array.isArray(v)) {
       const out = new Array(v.length)
       seen.set(v, out)
-      for (const s of Object.getOwnPropertySymbols(v)) out[s] = v[s]
+      copyMarks(v, out, copy)
       for (let i = 0; i < v.length; i += 1) out[i] = copy(v[i])
       return out
     }

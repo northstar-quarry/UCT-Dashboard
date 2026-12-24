@@ -137,6 +137,15 @@ def test_LEFT_and_RIGHT_are_not_interchangeable():
     assert hits(run(PH(3, 1), ASYM)) == [], hits(run(PH(3, 1), ASYM))
 
 
+def test_NO_BARS_on_one_side_leaves_nothing_to_beat_there():
+    """TradingView, `hist-check-106` (a1 to a4, a9): 0 bars to the right is "at
+    least as high as the bars before", on the bar itself; 0 to the left is
+    "strictly above the bars after"."""
+    assert hits(run(PH(2, 0), PLATEAU)) == [(2, 12.0), (3, 20.0), (4, 20.0)]
+    assert hits(run(PH(0, 2), PLATEAU)) == [(4, 20.0), (5, 12.0)]
+    assert hits(run(PL(2, 0), [-v for v in PLATEAU])) == [(2, -12.0), (3, -20.0), (4, -20.0)]
+
+
 # ═══════════════════════════════════════════════════════════════════════════ #
 # 2. ⛔ THE TAIL — "not yet decidable" is NOT "decided false"
 # ═══════════════════════════════════════════════════════════════════════════ #

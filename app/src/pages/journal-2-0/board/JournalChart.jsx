@@ -96,7 +96,7 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
       <ChartHostOverlayContext.Provider value={overlay}>
         <div className={s.chartHost} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}>
           {phone
-            ? <Suspense fallback={null}><MobileChartsApp widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
+            ? <Suspense fallback={null}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
             : <WidgetHost widget={widget} onOptsChange={onOptsChange} onReplaceWidget={onReplaceWidget} onColorChange={noop} noTabs uctFrame integratedChartHeader hostChrome={chrome} />}
         </div>
       </ChartHostOverlayContext.Provider>

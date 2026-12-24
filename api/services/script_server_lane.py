@@ -33,6 +33,8 @@ import pathlib
 import re
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from api.services import door_in_view   # (2026-12-22) where a check's drawings stand, and what it drew along the way
+
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
 #: ⭐⭐ (gap #2) the drawing caps, the chart's own file (``jsSandbox.js::DRAWING_CAPS`` reads it too)
@@ -883,6 +885,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                 ctx.eval(_ROUND_READER % json.dumps(data))
             ctx.eval(prelude())
             ctx.eval(source)
+            door_in_view.record_in(ctx)                # (2026-12-22) what it draws along the way, kept by kind
             out = ctx.eval(f"__run({json.dumps(payload)})")
         except quickjs.JSException as exc:
             failure = exc
@@ -949,6 +952,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
                          **_placed(drawings, len(rows), parsed.get("dropped")),
+                         # (2026-12-22) where each stands, and what was drawn and taken off before the last bar
+                         # (its own key: `placed` is the picture compare's, another shape)
+                         "stand": door_in_view.placed(drawings), "drew": door_in_view.recorded(ctx),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

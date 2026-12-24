@@ -31,6 +31,7 @@ import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -1290,12 +1291,12 @@ export function execute(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: stack[sp - 1] = NOT(stack[sp - 1]); break
@@ -1542,6 +1543,7 @@ export function execute(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             // ⭐⭐ the version island: a v5 library's collection call inside a v6 program is judged under v5 for
@@ -1551,6 +1553,7 @@ export function execute(program, ctx, limits, opts) {
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.

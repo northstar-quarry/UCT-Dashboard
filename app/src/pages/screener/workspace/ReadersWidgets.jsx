@@ -69,11 +69,15 @@ function Why({ color }) {
 
 function Screens({ color }) {
   const v = useLead(color)
-  const { addResults } = useScreenerBoard()
+  const { bus, addResults, phone } = useScreenerBoard()
   const { saved, starters } = useSavedScreens()
   const { prefs } = usePreferences()
   const [pinned] = usePinnedScreens(prefs, starters)
-  // With no list on this colour the screen opens in a new one.
-  const open = (spec, item) => (v ? v.acts.chooseScreen(spec, item) : addResults(color, { spec, screen: { id: item.id, name: item.name, kind: item.kind, spec } }))
+  // With no list on this colour the screen opens in a new one. On a phone the list it opened in comes to the front.
+  const open = (spec, item) => {
+    if (!v) { addResults(color, { spec, screen: { id: item.id, name: item.name, kind: item.kind, spec } }); return }
+    v.acts.chooseScreen(spec, item)
+    phone?.show(bus.lead(color))
+  }
   return <ScreenSidebar framed={false} starters={starters} saved={saved} pinned={pinned} currentId={v?.screenId} onApply={open} />
 }

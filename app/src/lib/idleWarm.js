@@ -2,7 +2,7 @@
 // leaf (signed in only), because the entry is the Notebook's first-open byte budget.
 import { attachedPrefetcher, importerKeyFor } from '../routePrefetch'
 import { MQ } from '../styles/breakpoints'
-import { moreDoor, warmMore } from '../components/mobile/moreDoor'
+import { moreDoor, warmMore } from '../components/mobile/moreSheetDoor'
 
 // ─── Idle warm ───────────────────────────────────────────────────────────────
 // After the first paint, the pages a member is most likely to open next are warmed one at a time while the phone is

@@ -131,7 +131,7 @@ describe('the stylesheet — phone text chip, 168 px, 6 px dot, one row, no tap 
     expect(CSS).not.toMatch(/flex:\s*0 0 100%/)
   })
   it('B8 — on the phone chart shell a chip keeps its 44 px tap box but takes only the 18 px text line', () => {
-    const at = CSS.indexOf(':global(html[data-mobile-chart-shell]) .chip')
+    const at = CSS.indexOf(':global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .chip')
     expect(at, 'the shell rule').toBeGreaterThan(-1)
     const mq = CSS.lastIndexOf('@media', at)
     expect(CSS.slice(mq, at)).toMatch(/^@media \(max-width: 640px\)\s*\{\s*$/)
@@ -143,12 +143,12 @@ describe('the stylesheet — phone text chip, 168 px, 6 px dot, one row, no tap 
     expect(CSS).toMatch(/@media \(max-width: 640px\)\s*\{\s*\.chip\s*\{[^}]*\bheight:\s*var\(--tap-min\)/)
   })
   it('B8 — once the chips wrap, each line takes the full tap floor, so no two targets overlap (review, 2026-11-07)', () => {
-    const at = CSS.indexOf(':global(html[data-mobile-chart-shell] [data-chips-wrapped]) .chip')
+    const at = CSS.indexOf(':global(:is(html[data-mobile-chart-shell], [data-chart-embedded]) [data-chips-wrapped]) .chip')
     expect(at, 'the wrapped rule').toBeGreaterThan(-1)
     expect(CSS.slice(CSS.lastIndexOf('@media', at), at)).toMatch(/^@media \(max-width: 640px\)/)
     expect(/\{([^}]*)\}/.exec(CSS.slice(at))[1]).toMatch(/margin-block:\s*0/)
     // it comes AFTER the overhang rule, so it wins: same block, one more attribute
-    expect(at).toBeGreaterThan(CSS.indexOf(':global(html[data-mobile-chart-shell]) .chip'))
+    expect(at).toBeGreaterThan(CSS.indexOf(':global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .chip'))
     // and StockChart is what marks a wrapped legend, measured after each render
     const src = readFileSync(path.join(HERE, '..', '..', 'StockChart.jsx'), 'utf8')
     expect(src).toMatch(/setAttribute\('data-chips-wrapped', ''\)/)

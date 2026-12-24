@@ -9,7 +9,7 @@ import { useBillingMode } from '../../../lib/billingMode'
 import lazyChunk from '../lib/lazyChunk'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { BoardFiltersContext } from '../lib/boardScope'
-import { LOADING_SENTENCE } from './boardWords'
+import Waiting from './Waiting'
 import { JournalSettingsContext } from './settingsContext'
 import s from './Board.module.css'
 
@@ -95,8 +95,11 @@ const BOUND = {
 }
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
 const MARKET_PARTS = new Set(['market-breadth', 'market-context', 'market-indexes'])
-// These scroll inside themselves: they are given the card's height, not left to grow past it.
-const FILL_PARTS = new Set(['coach-chat', 'notebook-page', 'chart'])
+// These are given the card's height: they scroll inside themselves, or spread to fill it (the month, the week).
+const FILL_PARTS = new Set(['coach-chat', 'notebook-page', 'chart', 'month-calendar', 'week-strip'])
+
+// These may end as one sentence ("No open positions."): on a phone a taller wait would pull the cards under it up.
+const LINE_PARTS = new Set(['open-summary'])
 
 // `opts` / `onOptsChange`: the board widget's own saved options, for a market widget's choices (hidden tiles,
 // tile style). The Journal's own pieces keep theirs where they always did and ignore both.
@@ -112,7 +115,7 @@ export default function PartWidget({ part, id = null, opts = null, onOptsChange 
   const chart = part === 'chart'
   return (
     <div className={chart ? s.partBare : s.part} data-jboard-part={chart ? undefined : ''} data-testid="part-widget" data-part={part} data-market={MARKET_PARTS.has(part) ? '' : undefined} data-fill={FILL_PARTS.has(part) ? '' : undefined}>
-      <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
+      <Suspense fallback={<Waiting kind={chart ? 'chart' : LINE_PARTS.has(part) ? 'line' : 'part'} />}>
         <BoardPartContext.Provider value>
           <BoardFiltersContext.Provider value={filters}>
           <Draw settings={settings || undefined} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)}

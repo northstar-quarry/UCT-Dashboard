@@ -145,9 +145,22 @@ FOLLOWER_ROUTES: dict[str, str] = {
                         "sets them. A 400, a "
                         "breadth pseudo-ticker or any missing / stale row hands off: the leader fetches (one "
                         "_MASSIVE_SEM), publishes, and runs the price-alert check (alerts never run on a follower)",
+    # ── ⭐ (2026-12-23) COINS. Only a path shaped like a pair is tried here (COIN_ONLY); a stock's bars are the leader's
+    #    as before, without a pass through this process's app ──
+    "/api/bars/{ticker}": "HIT-ONLY, COINS ONLY: crypto_mirror.bars_ok (the leader's live prices, read from RAM, the "
+                          "coin's own files and the recorder's journal; asks no vendor, starts no job, names what is due "
+                          "to the leader); a feed that is not current, a copy with a hole, a scroll-back or any other "
+                          "symbol hands off. Rail: tests/test_crypto_mirror.py",
+    "/api/crypto/quote/{symbol}": "HIT-ONLY: crypto_mirror.quote_ok, the same stores: a quote the leader read within "
+                                  "4 minutes with the live price laid over it; else hands off",
+    "/api/crypto/pairs": "with symbol=: the pair list's file and the site's tickers, one lookup; the whole list (it "
+                         "ranks by a market read) hands off",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
                                        "_LOOKUP_CACHE (so no rebuild lag) and no self-heal; unreadable hands off",
 }
+
+#: Templates a follower tries only for a symbol shaped like a coin pair (the last part of the path).
+COIN_ONLY = frozenset({"/api/bars/{ticker}", "/api/crypto/quote/{symbol}"})
 
 #: Routes of the same burst that STAY on the leader, and why (the census rail keeps the two lists disjoint). Vetted
 #: 2026-11-29; a change to one of these handlers is what would move it, never a wish to spread more load.
@@ -301,8 +314,13 @@ def follower_serves(app, method: str, path: str) -> bool:
     published maintenance window (during one the leader answers everything, so its 503 reaches every member)."""
     if method not in READ_METHODS:
         return False
-    if _template_of(app, "GET", path) not in FOLLOWER_ROUTES:
+    template = _template_of(app, "GET", path)
+    if template not in FOLLOWER_ROUTES:
         return False
+    if template in COIN_ONLY:
+        from api.services import crypto_mirror
+        if not crypto_mirror.shaped(path.rsplit("/", 1)[-1]):
+            return False
     return not web_roles.maintenance_on()
 
 

@@ -132,7 +132,7 @@ function renderHub({ route = '/journal', data = analytics } = {}) {
   )
 }
 
-const NAV_LABELS = ['Playbook', 'Exit Quality', 'Edge', 'Psychology', 'Regime', 'Coach']
+const NAV_LABELS = ['Playbook', 'Exit quality', 'Edge', 'Psychology', 'Regime', 'Coach']
 
 beforeEach(() => {
   regimeFlagOn = true
@@ -164,7 +164,7 @@ describe('InsightsHub — sub-nav shell', () => {
 
   it('clicking Exit Quality mounts the reused RiskExitsSection', () => {
     renderHub()
-    fireEvent.click(screen.getByRole('button', { name: 'Exit Quality' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit quality' }))
     // RiskExitsSection's honest check-back state (eligible=0).
     expect(screen.getByText('No closed equity trades yet.')).toBeInTheDocument()
     // Playbook unmounted — only one section at a time.
@@ -223,9 +223,9 @@ describe('InsightsHub — sub-nav shell', () => {
   it('Edge section renders the score + its 4 components', () => {
     renderHub({ route: '/journal?ins=edge' })
     expect(screen.getByText('1.234')).toBeInTheDocument()
-    expect(screen.getByText('Win Rate')).toBeInTheDocument()
-    expect(screen.getByText('Profit Factor')).toBeInTheDocument()
-    expect(screen.getByText('R Consistency')).toBeInTheDocument()
+    expect(screen.getByText('Win rate')).toBeInTheDocument()
+    expect(screen.getByText('Profit factor')).toBeInTheDocument()
+    expect(screen.getByText('R consistency')).toBeInTheDocument()
     expect(screen.getByText('Trades')).toBeInTheDocument()
   })
 
@@ -246,7 +246,7 @@ describe('InsightsHub — sub-nav shell', () => {
 
   it('preserves scope (sc_*) params when writing ?ins=', () => {
     renderHub({ route: '/journal?j2tab=analytics&sc_setup=VCP&sc_v=1' })
-    fireEvent.click(screen.getByRole('button', { name: 'Exit Quality' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit quality' }))
     const search = screen.getByTestId('loc').textContent
     expect(search).toContain('ins=exit')
     expect(search).toContain('sc_setup=VCP')
@@ -256,7 +256,7 @@ describe('InsightsHub — sub-nav shell', () => {
 
   it('mounts exactly one section at a time (Edge → nothing else)', () => {
     renderHub({ route: '/journal?ins=edge' })
-    expect(screen.getByText('Win Rate')).toBeInTheDocument()
+    expect(screen.getByText('Win rate')).toBeInTheDocument()
     expect(screen.queryByText('Playbook mounted')).not.toBeInTheDocument()
     expect(screen.queryByText('No closed equity trades yet.')).not.toBeInTheDocument()
     expect(screen.queryByText(/Coming with the/i)).not.toBeInTheDocument()

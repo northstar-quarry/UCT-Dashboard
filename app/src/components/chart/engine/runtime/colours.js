@@ -300,7 +300,24 @@ function withTransparency(packed, transparency) {
  *  chart's answer, not this run's). ⛔ Its name has a space, so no Pine source can call it. */
 export const COLOUR_COMPARABLE = 'color comparable'
 
+/** ⭐⭐ engine 147 — the internal step a plot's, a band's or a paint's `transp =` takes when it is read from a setting
+ *  (`transp = input(40)`): the run fades the colour itself, so the member's setting is the one drawn (the page could
+ *  only store its default). It is a STYLE transparency: over an OPAQUE colour only (the front end asks for it nowhere
+ *  else), and a bar whose colour is `na` stays undrawn, where `color.new(na, t)` is black. ⛔ Whole and 0 to 100, as a
+ *  written one must be; anything else stops by name. */
+export const COLOUR_STYLE_FADE = 'style transparency'
+
 export const COLOUR_FNS = Object.freeze({
+  [COLOUR_STYLE_FADE]: {
+    args: ['number', 'number'], returns: 'colour', minArgs: 2, maxArgs: 2,
+    fn: (a) => {
+      const t = Number(a[1])
+      if (!Number.isInteger(t) || t < 0 || t > TRANSPARENCY_MAX) {
+        throw new ColourError('a `transp =` that is not a whole number from 0 to 100')
+      }
+      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)
+    },
+  },
   [COLOUR_COMPARABLE]: {
     args: ['number'], returns: 'colour', minArgs: 1, maxArgs: 1,
     fn: (a) => {
@@ -330,7 +347,12 @@ export const COLOUR_FNS = Object.freeze({
   'color.new': {
     args: ['number', 'number'], returns: 'colour', minArgs: 2, maxArgs: 2,
     fn: (a) => {
-      if (Number.isNaN(Number(a[0])) || Number.isNaN(Number(a[1]))) return NaN
+      // ⭐⭐ A COLOUR THAT IS `na` ON THIS BAR, given a transparency, is BLACK at that transparency, and is painted (`hist-check-102`,
+      // v6, and `-103`, v4: `cut = up ? c : na`, `color.new(cut, 50)`; background, bars, lines, a fill and a box). ⚰️ It was `na`
+      // here, and nothing was drawn. (A written `na` stays one: the front end answers that before the run.)
+      if (Number.isNaN(Number(a[0]))) return withTransparency(0, Number.isNaN(Number(a[1])) ? TRANSPARENCY_MAX : a[1])
+      // ⭐⭐ a transparency that is `na` is 100: still a colour, with its own channels, and nothing of it is seen (`hist-check-100` a6, a7)
+      if (Number.isNaN(Number(a[1])) && themeColourOfPacked(Number(a[0])) === null) return withTransparency(Number(a[0]), TRANSPARENCY_MAX)
       // ⭐⭐ CO-2 — `color.new(chart.fg_color, t)` SETS the reference's transparency (Pine's `color.new` replaces
       // it, never stacks: `objectTheme.themeColourWithTransparency`), at any whole t the bar computes, clamped as
       // every transparency is. ⛔ A t that is not a whole number stops by name: its paint is the exact
@@ -354,9 +376,12 @@ export const COLOUR_FNS = Object.freeze({
     returns: 'colour',
     minArgs: 3,
     maxArgs: 4,
-    fn: (a) => (a.some((x) => Number.isNaN(Number(x))) ? NaN : packColor({
-      r: a[0], g: a[1], b: a[2], transparencyByte: transparencyToByte(a.length > 3 ? a[3] : 0),
-    })),
+    // ⭐⭐ a channel that is `na` is 0 and a transparency that is `na` is 100 (`hist-check-102` b3, b4); the whole colour was `na` here
+    fn: (a) => {
+      const n = (x, na) => (Number.isNaN(Number(x)) ? na : x)
+      return packColor({ r: n(a[0], 0), g: n(a[1], 0), b: n(a[2], 0),
+        transparencyByte: transparencyToByte(a.length > 3 ? n(a[3], TRANSPARENCY_MAX) : 0) })
+    },
   },
   // ⭐⭐ C18 — `color.from_gradient(value, bottom, top, bottomColour, topColour)`
   // COMPILES, and its colour is NEVER invented. TradingView's interpolation curve
@@ -382,7 +407,9 @@ export const COLOUR_FNS = Object.freeze({
         throw new ColourError('`color.from_gradient` with the chart\'s theme colour as an endpoint: the theme '
           + 'colour is the chart\'s own, not known to the computation, so the blend is not computed')
       }
-      const c = fromGradient(a[0], a[1], a[2], a[3], a[4])
+      // ⭐ an end that is `na` is the colour nothing is seen of, and takes no part in the blend (`hist-check-102` b5)
+      const end = (c) => (Number.isNaN(Number(c)) ? GRADIENT_ZERO_COLOUR : c)
+      const c = fromGradient(a[0], a[1], a[2], end(a[3]), end(a[4]))
       if (c !== null) return c
       const u = budget && budget.unmeasured
       if (!u) {
@@ -395,7 +422,7 @@ export const COLOUR_FNS = Object.freeze({
   },
 })
 
-export const COLOUR_NAMES = Object.freeze(Object.keys(COLOUR_FNS).filter((n) => n !== COLOUR_COMPARABLE))
+export const COLOUR_NAMES = Object.freeze(Object.keys(COLOUR_FNS).filter((n) => n !== COLOUR_COMPARABLE && n !== COLOUR_STYLE_FADE))
 
 /** Does this builtin PRODUCE a colour? */
 export const producesColour = (name) => (

@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
+import { ROOM_KEY, forgetRooms, roomOf } from './keptRoom'
+import { isFirstRunStageHeld } from '../../../components/firstRun/firstRunStage'
 
 const sample = { on: false }
 const prefs = vi.hoisted(() => ({ value: {}, setPref: null, setPrefMerged: null, loading: false, readFailed: false }))
@@ -110,7 +112,7 @@ const removeFirst = () => {
 // The picker shows one kind of widget at a time.
 const section = name => fireEvent.click(within(screen.getByRole('tablist', { name: 'Kinds of widget' })).getByRole('tab', { name }))
 
-beforeEach(() => { prefs.value = onOverview(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
+beforeEach(() => { window.localStorage.removeItem(ROOM_KEY); forgetRooms(); prefs.value = onOverview(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 // The grid and the windows come on their own (their own chunks); these tests look at the page once both are in hand.
@@ -126,6 +128,19 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
   })
 
+  it('holds the "Meet Compass" card back while a board fills the screen, and gives the stage back when it leaves', async () => {
+    prefs.value = {}
+    const { unmount } = draw()
+    await screen.findByRole('tab', { name: 'Today' })
+    expect(isFirstRunStageHeld()).toBe(true)
+    // the Notebook has a first-run tour of its own, which must not wait behind this board
+    fireEvent.click(screen.getByRole('tab', { name: 'Notebook' }))
+    await waitFor(() => expect(isFirstRunStageHeld()).toBe(false))
+    fireEvent.click(screen.getByRole('tab', { name: 'Risk' }))
+    await waitFor(() => expect(isFirstRunStageHeld()).toBe(true))
+    unmount()
+    expect(isFirstRunStageHeld()).toBe(false)
+  })
   it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
     prefs.value = {}
     draw()
@@ -208,7 +223,7 @@ describe('the Journal workspace', () => {
     const offered = [...screen.getByTestId('boards-panel').querySelectorAll('[data-preset]')].map(e => e.dataset.preset)
     expect(offered).not.toContain('overview')
     expect(offered).toEqual(PRESETS.filter(p => p.id !== 'overview').map(p => p.id))
-    expect(screen.getByText('1 widget')).toBeTruthy()
+    expect(within(screen.getByTestId('boards-panel').querySelector('[data-preset="notebook"]')).getByText('1 widget')).toBeTruthy()
   })
 
   it('is always open to change on a desktop: no mode to turn on, and one way to remove a widget', async () => {
@@ -683,6 +698,18 @@ describe('the Journal workspace', () => {
     expect(JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts).toBeUndefined()
   })
 
+  it('a member who saw example numbers last time reads so from the first paint, and not once they have their own', async () => {
+    window.localStorage.setItem(ROOM_KEY, JSON.stringify({ 'example:b-1:acc-1': 1 })); forgetRooms()
+    draw()
+    expect(screen.getByText(EXAMPLE_NOTE), 'before any answer').toBeTruthy()
+    await waitFor(() => expect(screen.queryByText(EXAMPLE_NOTE)).toBeNull())      // the answer holds their own numbers
+    expect(roomOf('example:b-1:acc-1')).toBe(0)
+  })
+  it('what another board said last time is not said here: this one may have no example numbers at all', () => {
+    window.localStorage.setItem(ROOM_KEY, JSON.stringify({ 'example:b-2:acc-1': 1 })); forgetRooms()
+    draw()
+    expect(screen.queryByText(EXAMPLE_NOTE)).toBeNull()
+  })
   it('example numbers are said once, on the board\'s bar, never as a badge on every card', async () => {
     sample.on = true
     try {

@@ -6255,6 +6255,17 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
 
+    # ⭐ (2026-12-23) the same pairs' prices recorded all day (one ~50 ms FMP call every 4 s), so their first chart waits
+    # on no vendor. It starts at once: its record has a hole for as long as the restart took.
+    try:
+        from api.services import crypto_recorder as _crypto_recorder
+        if not _light_skip("crypto-recorder"):
+            from api.services import crypto_mirror as _crypto_mirror
+            _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
+            _crypto_recorder.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
+
     # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
     # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
     try:
@@ -7371,6 +7382,13 @@ async def lifespan(app: FastAPI):
 
         def _s3_pull_loop():
             import time as _t
+            # The newest delta soon after a deploy: a pod replaced every ~20 min never reached its first cycle.
+            _t.sleep(data_sync.FIRST_DELTA_S)
+            try:
+                if data_sync.DELTA_ENABLED and (ts := data_sync.apply_newest_delta()):
+                    print(f"[data_sync] newest delta after boot: {ts}")
+            except Exception as e:
+                print(f"[data_sync] first delta error (non-fatal): {e}")
             while True:
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
@@ -9707,7 +9725,7 @@ async def lifespan(app: FastAPI):
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
         _tw_poll_on = False
-        # TWITTERAPI_IO_ENABLED is the old vendor's switch: 0 still turns the poller off, but unset now means "on when
+        # TWITTERAPI_IO_ENABLED keeps the old vendor's name: 0 turns the poller off, and unset means "on when
         # SocialData has its key", so removing the dead vendor's variables cannot silently stop the tape.
         from api.services import twitterapi_io as _tw_io
         if _tw_io.polling_enabled():
@@ -11910,6 +11928,11 @@ async def lifespan(app: FastAPI):
             print(f"[startup] chart monitor dead-man registration failed (non-fatal): {e}")
 
         _boot_mark("S10265")
+        try:
+            from api.services.job_spread import spread as _job_spread
+            print(f"[startup] {_job_spread(_scheduler)} interval jobs spread over a minute (job_spread)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] job spread failed (non-fatal, they start together): {e}")
         if _light_skip("apscheduler-jobs"):
             _scheduler.start(paused=True)
             print(f"[local-light] APScheduler started PAUSED: {len(_scheduler.get_jobs())} "

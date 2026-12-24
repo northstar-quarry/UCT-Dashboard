@@ -1,0 +1,45 @@
+//@version=5
+indicator("Hist Check 106", overlay = false, max_lines_count = 50)
+// pivots with no bars to the right, a fitted line read at an offset that moves, the percentile of a list, a switch that matches nothing
+up = close > open
+stair = math.round(close / 5) * 5
+plot(ta.pivothigh(high, 3, 0), "a1", display = display.data_window)
+plot(ta.pivotlow(low, 3, 0), "a2", display = display.data_window)
+plot(ta.pivothigh(stair, 3, 0), "a3 ties", display = display.data_window)
+plot(ta.pivotlow(stair, 3, 0), "a4 ties", display = display.data_window)
+plot(ta.pivothigh(stair, 2, 2), "a5 ties", display = display.data_window)
+plot(ta.pivothigh(2, 0), "a6 no source", display = display.data_window)
+plot(ta.pivothigh(source = close, leftbars = 4, rightbars = 1), "a7 named", display = display.data_window)
+plot(ta.pivotlow(rightbars = 2, leftbars = 1, source = close), "a8 named", display = display.data_window)
+plot(ta.pivothigh(high, 0, 3), "a9 no left", display = display.data_window)
+move = bar_index % 4
+set = input.int(3, "set")
+plot(ta.linreg(close, 10, set), "b2 input", display = display.data_window)
+plot(ta.linreg(close, 10, -2), "b3 ahead", display = display.data_window)
+plot(ta.linreg(close, 10, 12), "b4 past", display = display.data_window)
+p(a, x) => array.percentile_linear_interpolation(a, x)
+five = array.from(10.0, 1.0, 4.0, 2.0, 3.0)
+plot(p(five, 0), "c1 0", display = display.data_window)
+plot(p(five, 10), "c2 10", display = display.data_window)
+plot(p(five, 33), "c3 33", display = display.data_window)
+plot(p(five, 50), "c4 50", display = display.data_window)
+plot(p(five, 90), "c5 90", display = display.data_window)
+plot(p(five, 100), "c6 100", display = display.data_window)
+plot(p(array.from(7.0), 40), "c7 one", display = display.data_window)
+plot(p(array.from(1.0, na, 4.0, 2.0), 50), "c8 with na", display = display.data_window)
+plot(p(array.new_float(0), 50), "c9 empty", display = display.data_window)
+plot(p(array.from(4.0, 1.0), 25), "c10 two", display = display.data_window)
+type box2
+    float v
+b = switch
+    up => close > high[1]
+plot(na(b) ? -1 : b ? 1 : 0, "d1 switch true/false", display = display.data_window)
+o = switch
+    up => box2.new(close)
+plot(na(o) ? -1 : o.v, "d2 switch object", display = display.data_window)
+c = if up
+    #112233
+plot(na(c) ? -1 : color.r(c), "d3 if colour", display = display.data_window)
+s = switch
+    up => "up"
+plot(na(s) ? -1 : str.length(s), "d4 switch text", display = display.data_window)

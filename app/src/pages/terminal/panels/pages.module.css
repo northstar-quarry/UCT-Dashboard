@@ -12,6 +12,7 @@
 .strip li { background: var(--set-card); padding: var(--space-md); display: flex; flex-direction: column; gap: 2px; }
 .strip small { color: var(--set-dim); font-size: var(--text-md); }
 .strip strong { color: var(--set-bright); font-size: var(--text-2xl); font-weight: 600; }
+.stripFoot { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-xs); }
 
 .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--space-md); margin-top: var(--space-md); }
 .card { grid-column: span 4; display: flex; flex-direction: column; background: var(--set-card); border-radius: var(--radius-lg); padding: var(--space-lg); }
@@ -51,6 +52,8 @@
 .say li.against { border-left-color: var(--set-bad); }
 .stock { display: inline-flex; align-items: baseline; gap: 6px; }
 .stockName { color: var(--set-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
+/* beside numbers a long name gives way first, so a half-width page keeps every column */
+:where([data-fit~='large'], [data-fit~='medium']) .table .stockName { max-width: 11rem; }
 .symBtn { font: inherit; font-weight: 600; color: var(--set-bright); background: none; border: 0; padding: 0; cursor: pointer; }
 .symBtn:hover { text-decoration: underline; }
 

@@ -186,7 +186,7 @@ def test_catalog_lists_only_servable_members_with_notices():
     syms = {r["symbol"] for r in cat["series"]}
     assert syms == {e["symbol"] for e in R.load_registry() if P.servable(e)[0]}
     assert "USCPI" in syms and "USRETAILXA" not in syms and "USUMCSENT" not in syms
-    assert len(syms) == 136          # 42 cohort + 94 launch series (readiness 2026-09-30)
+    assert len(syms) == 138          # 42 cohort + 96 launch series (readiness 2026-09-30)
     assert "bls" in cat["attributions"] and "cannot vouch" in cat["attributions"]["bls"]["text"]
     for r in cat["series"]:
         assert set(r) <= META_KEYS | {"max_age_days"}

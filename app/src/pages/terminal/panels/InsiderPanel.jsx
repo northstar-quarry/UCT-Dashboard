@@ -24,7 +24,7 @@ import Select from '../../../components/ui/Select'
 import { usePanelWriteBack } from './commandWriteBack'
 import form from './panelForm.module.css'
 import {
-  INSIDER_URL, INS_COMPUTING_POLL_MS, INS_SIDES, INS_SOURCE, INS_WINDOWS, insCommandArgs, insCutNotes, insWhat,
+  INSIDER_URL, INS_COMPUTING_POLL_MS, INS_PRICE_NOTES, INS_SIDES, INS_SOURCE, INS_WINDOWS, insCommandArgs, insCutNotes, insPriceSentence, insWhat,
   insiderRead, insiderUrl, newestFiling, normInsSide, normInsWindow, sideWord,
 } from './insiderMarketModel'
 import {
@@ -192,7 +192,7 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
                     <span className={styles.muted} data-testid={`terminal-insider-role-${r.sym}`}>{side === 'buys' ? r.role : `${sideWord(r.type)} \u00B7 ${r.role}`}</span>
                   </td>
                 )}
-                {cols.shows('amount') && <td>{formatCompactTerminal(r.amount, { money: true })}</td>}
+                {cols.shows('amount') && <td title={INS_PRICE_NOTES[r.priceNote]}>{r.priceNote === 'price_unusable' ? 'not known' : formatCompactTerminal(r.amount, { money: true })}</td>}
                 {cols.shows('shares') && <td className={styles.phoneHide}>{formatNumber(r.shares, { decimals: 0 })}</td>}
                 {cols.shows('price') && <td className={styles.phoneHide}>{formatCurrency(r.price)}</td>}
                 {cols.shows('date') && <td>{r.date || 'not given'}</td>}
@@ -205,6 +205,7 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
         {`Market-wide open-market ${side === 'buys' ? 'purchases' : side === 'sells' ? 'sales' : 'purchases and sales'} from Form 4 filings in the last ${window} days, largest first, up to 50, from the vendor's Form 4 feed (FMP).`}
         {' '}Click a symbol to open its DES; type a row number to load it into the linked panels.
         {asOf ? ` Newest filing ${asOf}.` : ''}
+        {insPriceSentence(rows) ? ` ${insPriceSentence(rows)}` : ''}
         {built ? ` Built ${built}${answer.meta.refreshing ? ', a newer build is running' : ''}.` : ''}
       </p>
     </div>

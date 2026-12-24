@@ -361,7 +361,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
       {(showShares || showOptions) && (
         (isLoading || optionsLoading) && mergedPositions.length === 0 ? (
-          <HoldingsListSkeleton />
+          <HoldingsListSkeleton rows={onBoard ? 3 : undefined} />
         ) : hidden ? (
           <p role="status">{hidden}</p>
         ) : view === 'list' ? (

@@ -125,6 +125,10 @@ export function withoutUnread(stmts, version) {
       if (found.has(st)) continue
       if (!st.sub || !st.sub.length) { out.push(st); continue }
       const sub = rebuilt(st.sub)
+      // ⛔ (engine 144) `c ? label.new(…) : na` in front of a dropped last line is not the block's last line: it runs only as that
+      // one (`hist-check-108` a1, a2, a5), so the dropped line keeps its place
+      const last = st.sub[st.sub.length - 1]
+      if (sub.length && found.has(last) && isBareChoice(sub[sub.length - 1])) sub.push(nothing(last))
       out.push(sub.length === st.sub.length && sub.every((s, i) => s === st.sub[i]) ? st
         : { ...st, sub: sub.length ? sub : [nothing(st.sub[0])] })
     }
@@ -132,6 +136,9 @@ export function withoutUnread(stmts, version) {
   }
   return rebuilt(stmts)
 }
+
+/** `c ? a : b` on a line of its own, its value given to nothing */
+const isBareChoice = (st) => (st.header || []).some((t) => isP(t, '?')) && !(st.header || []).some((t) => t.kind === 'punct' && (t.value === '=' || t.value === ':=' || t.value === '=>' || COMPOUND.has(t.value)))
 
 /** a line that does nothing, standing where `st` stood */
 const nothing = (st) => ({ ...st, header: [{ ...st.header[0], kind: 'ident', value: 'na' }], sub: [] })

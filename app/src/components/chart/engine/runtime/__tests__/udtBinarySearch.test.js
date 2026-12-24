@@ -183,9 +183,8 @@ describe('⛔⛔ READINGS — shapes TradingView does not compile are refused by
     const r = refusalOf('a = array.from(1.0, 2.0, 3.0)\nfloat s = 0.0\nfor x in a\n    x := x * 10\n    s += x\nplot(s)')
     expect(r.guard).toBe('runtime:loop')
     expect(r.message).toMatch(/assigns the loop variable `x`, and TradingView does not compile that/)
-    // a write THROUGH the element keeps its own (W6-F1) sentence: not this reading
-    const rec = refusalOf('type P\n    float v\nps = array.from(P.new(1))\nfor p in ps\n    p.v := 2\nplot(close)')
-    expect(rec.message).toMatch(/writes the loop variable `p` or through it, not yet captured \(W6-F1\)/)
+    // a write THROUGH the element is no write of the variable: the record in the list changes (engine 145)
+    expect(runPine('type P\n    float v\nps = array.from(P.new(1))\nfor p in ps\n    p.v := 2\nplot(ps.get(0).v)')[0]).toEqual(per(() => 2))
     // CONTROL: reading it is served
     expect(runPine('a = array.from(1.0, 2.0, 3.0)\nfloat s = 0.0\nfor x in a\n    s += x\nplot(s)')[0]).toEqual(per(() => 6))
   })

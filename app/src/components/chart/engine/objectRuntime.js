@@ -45,7 +45,7 @@ const BAR_COORDS = new Set(BAR_COORD_PROPS)
 // by nothing — parked on the reachability allowlist with an expiry that had
 // passed. This is the seam it was built for.
 import { POOL_LIMITS, resolveCapacity, collectsAbove } from './objectPool'
-import { writeCell, spanned, MERGED_HEAD_REWRITE, MERGED_HEAD_REWRITE_SENTENCE } from './objectCells.js'
+import { writeCell, spanned } from './objectCells.js'
 import { NOT_SHOWN, notShownSentence, partlyNotComputableSentence, stoppedRunSentence, STOPPED_KEY, RUNTIME_UNKNOWN_KEY } from './ast/objectLoss.js'
 // ⭐ A GUARD THAT READS OBJECT STATE (`{v:'bool'|'cmp'|'cross'|'get'|'size'}`, see
 // `LIVE_GUARD_KINDS`) is combined with `interpret`'s OWN operator table and its
@@ -347,9 +347,6 @@ export function beginObjects(program, ctx) {
   const live = new Map()
   /** table instanceId → Map<"col,row", props> — cells are addressed, not listed */
   const cells = new Map()
-  /** ⭐ DIV-3 r1 — the guards a cell write named (`objectCells.writeCell`); each
-   *  withholds the table family whole at the end, by name. */
-  const cellGuards = new Set()
   const regs = new Map((program.regs || []).map((r) => [r.id, null]))
   /** ⭐ C14 — scalars only getters write (`program.nums`), written in op order.
    *  ⛔ Where a getter can be answered exactly is the CONVERTER's ruling
@@ -1996,9 +1993,7 @@ export function beginObjects(program, ctx) {
         // too (reference: `table.cell` remarks[1], quoted there). ⚰️ This lane
         // merged both kinds and carried a merge's span; the runtime lane replaced
         // and dropped it: one script, two tables.
-        // ⛔ A `table.cell` on a MERGED HEAD is what the reference does not settle:
-        // the table family is withheld under `MERGED_HEAD_REWRITE` (`withheldBy`),
-        // never drawn with a guessed span. Railed in `tableCellReplace.test.js`.
+        // ⭐ ENGINE 145 — on a MERGED HEAD the merge stays (`hist-check-220`). Railed in `tableCellReplace.test.js`.
         //
         // ⚠️ A PATCH TO A CELL NEVER WRITTEN CREATES IT, and the reference does
         // not say whether TradingView agrees — `docs/pine/lwc5-capability-map.md:858`
@@ -2020,8 +2015,7 @@ export function beginObjects(program, ctx) {
           const wrote = writeCell(map.get(key), op.k, (base) => resolveProps(op.props, base))
           // ⭐ e95 — a `table.cell` replaces the whole cell: a write without text clears the mark too
           markFmt(`${inst.id}|${key}`, op.k === 'cell' && !lastTextWrite.written ? { written: true, fmt: null } : lastTextWrite)
-          if (wrote.withhold) cellGuards.add(wrote.withhold)
-          map.set(key, wrote.cell)
+          map.set(key, wrote)
           // ⭐ C17 — a cell written from a tainted value is unknown; a whole
           // `table.cell` written clean is known again (a patch is only part of it).
           const um = unmeasuredProps(op)
@@ -2380,8 +2374,6 @@ export function beginObjects(program, ctx) {
     }
   }
   for (const fam of offListingFams) withheldFams.add(fam)
-  // ⭐ DIV-3 r1 — a `table.cell` rewrote a merged head (`objectCells.js`).
-  if (cellGuards.size) withheldFams.add('table')
   if (withheldFams.has('line')) withheldFams.add('linefill')
   if (collectorWhole.has('line')) collectorWhole.add('linefill')
   const withheld = {}
@@ -2552,20 +2544,17 @@ export function beginObjects(program, ctx) {
     ...(fmtWhy ? { [FORMAT_WITHHELD_KEY]: fmtWhy } : {}),
     ...notShownWhy,
     ...(runtimeWhy ? { [RUNTIME_UNKNOWN_KEY]: runtimeWhy } : {}),
-    ...(cellGuards.has(MERGED_HEAD_REWRITE) && !stopped ? { table: MERGED_HEAD_REWRITE_SENTENCE } : {}),
   }
 
   return {
     status,
     reason,
     ...(withheldFams.size || taintHeld.size || collectorHeld.size ? { withheld } : {}),
-    ...(offListingFams.size || ((collectorPartOut.length || collectorWholeOut.length) && !stopped) || cellGuards.size || Object.keys(notShownBy).length ? { withheldBy: {
+    ...(offListingFams.size || ((collectorPartOut.length || collectorWholeOut.length) && !stopped) || Object.keys(notShownBy).length ? { withheldBy: {
       ...(offListingFams.size ? { 'objects:off-listing': [...offListingFams] } : {}),
       // ⛔ only a family that held something here: an empty one hides nothing
       ...(collectorPartOut.length && !stopped ? { 'objects:collector': collectorPartOut } : {}),
       ...(collectorWholeOut.length && !stopped ? { 'objects:collector-all': collectorWholeOut } : {}),
-      // ⭐ DIV-3 r1 — a `table.cell` rewrote a merged head (`objectCells.js`)
-      ...Object.fromEntries([...cellGuards].map((g) => [g, ['table']])),
       // ⭐ OZ — a family drawn as none for an engine-side cause (`notShown` above)
       ...notShownBy,
     } } : {}),

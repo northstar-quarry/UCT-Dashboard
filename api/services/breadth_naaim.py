@@ -5,7 +5,7 @@
 2026-08-08: the weekly number is posted by subscribers and member firms, and a
 conservative reader recovers it. This is uct-intelligence `scripts/naaim_chatter.py`
 (origin/master 2026-10-10) ported unchanged in its rules — the keys it needs
-(`TWITTERAPI_IO_API_KEY`, `PERPLEXITY_API_KEY`) are already on the web pod:
+(`SOCIALDATA_API_KEY`, `PERPLEXITY_API_KEY`) are already on the web pod:
 
   * a number counts only ANCHORED to a NAAIM / "exposure index" mention, with DECIMALS
     (people round, and a rounded integer outvotes the true value)
@@ -29,7 +29,7 @@ from typing import Callable, Optional
 
 _log = logging.getLogger("breadth_naaim")
 
-SEARCH = "https://api.twitterapi.io/twitter/tweet/advanced_search"
+SEARCH = "/twitter/tweet/advanced_search"
 MIN_ACCOUNTS = 2
 NAAIM_MIN, NAAIM_MAX = 0.0, 250.0
 TRUSTED = {"isabelnet_sa", "neilsethinew", "investescape7", "naaim_official"}
@@ -179,12 +179,11 @@ def fetch_week(survey_wed: str, pages: int = 5, get: Optional[Callable] = None) 
     """Every tweet mentioning NAAIM from the day after a survey Wednesday, capped at +7
     days (a wider window swept in the NEXT survey's posts and answered wrong)."""
     from api.services import twitterapi_io
-    key = os.environ.get("TWITTERAPI_IO_API_KEY") or ""
-    if not key and not twitterapi_io.piece_live("naaim"):
+    if not twitterapi_io.piece_live("naaim"):
         return []
     if get is None:
-        def get(url, headers, params, timeout):
-            return twitterapi_io.vendor_get("/twitter/tweet/advanced_search", params, "naaim", timeout)
+        def get(path, params, timeout):
+            return twitterapi_io.vendor_get(path, params, "naaim", timeout)
     wed = datetime.strptime(survey_wed, "%Y-%m-%d")
     since = (wed + timedelta(days=1)).strftime("%Y-%m-%d_00:00:00_UTC")
     until = (wed + timedelta(days=7)).strftime("%Y-%m-%d_00:00:00_UTC")
@@ -196,7 +195,7 @@ def fetch_week(survey_wed: str, pages: int = 5, get: Optional[Callable] = None) 
             if cursor:
                 params["cursor"] = cursor
             try:
-                r = get(SEARCH, headers={"x-api-key": key}, params=params, timeout=30)
+                r = get(SEARCH, params=params, timeout=30)
             except Exception:
                 break
             if getattr(r, "status_code", 0) != 200:

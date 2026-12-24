@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Statement, history and built-in shapes published scripts use (2026-12-23, `cloudShapes.test.js`): each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TX-1",
+   "mutant": "two texts are compared as the numbers they read as",
+   "file": "app/src/components/chart/engine/pineCompare.js",
+   "from": "  if (typeof a === 'string' || typeof b === 'string') return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'are equal only as they are written'",
+   "expectRed": "are equal only as they are written"
+  },
+  {
+   "id": "TX-2",
+   "mutant": "a format handed to a helper is not known to be a text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!argTy && (!pty || pty.kind === 'text')) textParams.add(ps)",
+   "to": "if (false) textParams.add(ps)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a format a helper is handed prints as the written one'",
+   "expectRed": "a format a helper is handed prints as the written one"
+  },
+  {
+   "id": "TX-3",
+   "mutant": "a list with a chosen format prints nothing",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "      if (v !== null && typeof v === 'object') throw new PineRuntimeError('`str.tostring` of a list",
+   "to": "      if (false) throw new PineRuntimeError('`str.tostring` of a list",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a parameter declared a number is no format'",
+   "expectRed": "a parameter declared a number is no format"
+  },
+  {
+   "id": "ST-1",
+   "mutant": "a comma after an arm runs on into the next one",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',')",
+   "to": "if (false && depth === 0 && ln === indent && isPunct(last, ',')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a comma that ends an arm'",
+   "expectRed": "a comma that ends an arm"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "a method on a bracketed value is no statement",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (objectsInRun && !atObjectDoor && isPunct(first, '(')) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'takes the last bar'",
+   "expectRed": "takes the last bar"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "the names take the last values, not the first",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "nameToks.push({ ...first, kind: 'ident', value: `value",
+   "to": "nameToks.unshift({ ...first, kind: 'ident', value: `value",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'fewer names than a function hands back'",
+   "expectRed": "fewer names than a function hands back"
+  },
+  {
+   "id": "ST-4",
+   "mutant": "a body that ends in alert is read for its value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": " || (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a helper that ends in .alert.'",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "ST-5",
+   "mutant": "a loop that ends an arm hands nothing on",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "endsInLoop(lines, atObjectDoor || statementOnlyFn(String(nameTok.value)) ? null : servedLoopLine)",
+   "to": "endsInLoop(lines, null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a loop that ends an arm of the last'",
+   "expectRed": "a loop that ends an arm of the last"
+  },
+  {
+   "id": "LN-1",
+   "mutant": "a length a body works out is taken for one a call could fix",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (!frameParameter(c.frameName, scope)) return true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a pivot and a window sized by what a helper'",
+   "expectRed": "a pivot and a window sized by what a helper"
+  },
+  {
+   "id": "LN-2",
+   "mutant": "a window sized so is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (len && typeof len.frameName === 'string' && (atObjectDoor || frameParameter(len.frameName, scope))) {",
+   "to": "if (len && typeof len.frameName === 'string') {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a pivot and a window sized by what a helper'",
+   "expectRed": "a pivot and a window sized by what a helper"
+  },
+  {
+   "id": "BI-1",
+   "mutant": "bar_index[n] in a loop reads the bar itself",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)\n",
+   "to": "    return lowerExpr({ ...node.arg, name: held }, scope)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'in a loop of a function is what the call saw'",
+   "expectRed": "in a loop of a function is what the call saw"
+  },
+  {
+   "id": "LP-1",
+   "mutant": "a helper in a loop is handed its arguments in the wrong places",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "inl.params.map((p, i) => [p, argNode(given[i])])",
+   "to": "inl.params.map((p, i) => [p, argNode(given[Math.max(0, i - 1)])])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a one-line helper with a built-in, in a loop'",
+   "expectRed": "a one-line helper with a built-in, in a loop"
+  },
+  {
+   "id": "LP-2",
+   "mutant": "a parameter read twice is worked out twice",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n === 1 || plain(args.get(p))) ? out : null",
+   "to": "n > 0) ? out : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a body of several lines, and a parameter read twice'",
+   "expectRed": "a body of several lines, and a parameter read twice"
+  },
+  {
+   "id": "DR-1",
+   "mutant": "the drawing is made on the bars its arm is not taken",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "{ header: [at('if'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] }",
+   "to": "{ header: [at('if'), at('not'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'at the end of an .if. is made on the bars'",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "DR-2",
+   "mutant": "a drawing a parameter chooses is made too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!inIf || c < q || (last.sub && last.sub.length) || h.slice(0, q).some((t) => t.kind === 'ident' && params.includes(String(t.value).split('.')[0]))) return lines",
+   "to": "if (!inIf || c < q || (last.sub && last.sub.length)) return lines",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'not one a parameter chooses'",
+   "expectRed": "not one a parameter chooses"
+  },
+  {
+   "id": "TM-1",
+   "mutant": "timenow is in seconds",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)])",
+   "to": "timenow: () => cSeries('lastbartime')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'is milliseconds, as .time. is'",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "TM-2",
+   "mutant": "the second number of time(tf, n) is not the bars back",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const at = second && second.type === 'number' ? 1 : named",
+   "to": "const at = named",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'are n bars back'",
+   "expectRed": "are n bars back"
+  },
+  {
+   "id": "TM-3",
+   "mutant": "a timeframe an if chose is not one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const param = arg.type === 'name' && untypedOrText(arg, scope)",
+   "to": "const param = arg.type === 'name' && c.frameName === arg.name && untypedOrText(arg, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'chose is that timeframe'",
+   "expectRed": "chose is that timeframe"
+  },
+  {
+   "id": "TM-4",
+   "mutant": "a missing timeframe is the chart's own",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const code = untyped ? textCall('timeframe/chosen', [lowerExpr(arg, scope)]) : lowerExpr(arg, scope)",
+   "to": "const code = lowerExpr(arg, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'one no line chose stops the run'",
+   "expectRed": "one no line chose stops the run"
+  },
+  {
+   "id": "TM-5",
+   "mutant": "the past of a clock value is its value now",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (hb === 0) return read(hoisted.slot)\n          slotHistoryGuard(hoisted.slot, offAt)\n          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)\n        }\n        const wordHistory",
+   "to": "          return read(hoisted.slot)\n        }\n        const wordHistory",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'the past of a clock value the run works out'",
+   "expectRed": "the past of a clock value the run works out"
+  },
+  {
+   "id": "TM-6",
+   "mutant": "a date written month first is not read",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  /^[A-Z][a-z]{2} \\d{2} \\d{4} \\d{2}:\\d{2}:\\d{2}$/,\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a date default written month first'",
+   "expectRed": "a date default written month first"
+  },
+  {
+   "id": "IN-1",
+   "mutant": "a plain source input is refused inside a request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (inRequestValue && isSourceInputCall(node)) {",
+   "to": "if (inRequestValue && node.name === 'input.source') {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'read inside a request is the source input it is'",
+   "expectRed": "read inside a request is the source input it is"
+  }
+ ]
+}

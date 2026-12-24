@@ -1,7 +1,7 @@
 # Capture queue: a fill without a colour, 2026-12-23
 
-ANSWERED the same day for every version of Pine; not served yet (the colour unit). 14 collected scripts write `fill(a, b)` and
-name no colour, and the bar-by-bar run refuses it by name (U19 in `pine-presentation-spec.md`). The answers are the study's own
+ANSWERED the same day for every version of Pine, and served in engine 144 (`ast/pineSpelling.js`, `FILL_COLOUR`). 14 collected scripts
+write `fill(a, b)` and name no colour. The answers are the study's own
 defaults (`study.filledAreaDefaults` in the captures), the same for two plots, two levels and a fill with a title.
 
 | version | colour | transparency | with `transp = 40` | evidence |
