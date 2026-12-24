@@ -277,6 +277,7 @@ def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, nights, mo
     second = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
     assert [c[0] for c in v.calls] == ["CVX", "DHR", "CVX"] and second["total"]["rows"] == 4
     assert second["tonight"]["late"] == 1, "DHR, answered, is not read again"
+    assert dp._load_state()["fails"] == {}, "an answer clears the ticker's failures"
 
 
 def test_a_pass_begun_again_begins_its_read_log_again(sq, nights, monkeypatch):
