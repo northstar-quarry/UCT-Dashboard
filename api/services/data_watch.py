@@ -208,12 +208,16 @@ def _econ():
     code, doc, _etag = serving.status()
     if code != 200:
         return {"bad": "its status cannot be read"}
-    # A refused payload (VALIDATION_FAILED) counts once the series is behind the period it should hold: the check itself may
-    # be what is wrong (the Fed's rise of 2026-12-10 was refused for two weeks and this look said nothing).
-    late = sorted(str(s.get("symbol")) for s in doc.get("series") or [] if s.get("state") in ("DELAYED", "SOURCE_UNAVAILABLE")
-                  or (s.get("state") == "VALIDATION_FAILED" and str(s.get("latest_period") or "") < str(s.get("expected_period") or "")))
-    if late:
-        return {"bad": f"{len(late)} {'series is' if len(late) == 1 else 'series are'} late: {', '.join(late[:6])}{' and more' if len(late) > 6 else ''}"}
+    series = [s for s in doc.get("series") or [] if isinstance(s, dict)]
+    late = sorted(str(s.get("symbol")) for s in series if s.get("state") in ("DELAYED", "SOURCE_UNAVAILABLE"))
+    # Refused by UCT's own checks AND behind its release (2026-12-24: the Fed's rates stood two weeks old in this state
+    # and nothing said so; a refusal while the newest period is held is the next poll's business).
+    refused = sorted(str(s.get("symbol")) for s in series if s.get("state") == "VALIDATION_FAILED"
+                     and str(s.get("latest_period") or "") < str(s.get("expected_period") or ""))
+    said = [f"{len(names)} {'series is' if len(names) == 1 else 'series are'} {what}: {', '.join(names[:8])}{' and more' if len(names) > 8 else ''}"
+            for names, what in ((refused, "refused by our own checks"), (late, "late")) if names]
+    if said:
+        return {"bad": "; ".join(said)}
     return {"refreshed": (doc.get("service") or {}).get("published_at")}
 
 

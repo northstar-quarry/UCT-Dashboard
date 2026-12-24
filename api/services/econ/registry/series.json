@@ -11648,12 +11648,6 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
-    "validation": {
-      "decided_step": {
-        "max": 1.0,
-        "evidence": "follows the Fed's target the same day: since 1990 its largest one-day moves are -1.00 (1991-12-23, 2020-03-16) and +0.75 (1994-11-15) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
-      }
-    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -11687,6 +11681,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "banks move it with the target range: 0.25 to 1.00 point since 1981. Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -11744,12 +11744,6 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
-    "validation": {
-      "decided_step": {
-        "max": 1.5,
-        "evidence": "set by the Federal Reserve: since 2003 its largest one-day moves are -1.50 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
-      }
-    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -11783,6 +11777,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15 (Board press release at decision)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the Board with the target range: 0.25 to 0.75 point, once 1.50 (2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15361,12 +15361,6 @@
       "backfill_class": "L",
       "catalog_note": "forward-only"
     },
-    "validation": {
-      "decided_step": {
-        "max": 1.0,
-        "evidence": "follows the Fed's target range: since 2016 its largest one-day moves are -0.85 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
-      }
-    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -15400,6 +15394,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~09:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range one for one: since 2016 its FOMC-day moves are 0.25 to 0.85 point (0.75 four times in 2022). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15457,12 +15457,6 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
-    "validation": {
-      "decided_step": {
-        "max": 1.0,
-        "evidence": "set by the FOMC: since 2008 its largest one-day moves are -1.00 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
-      }
-    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -15496,6 +15490,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days (Board statement)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15553,12 +15553,6 @@
       "backfill_class": "U",
       "catalog_note": "n/a-unrevised"
     },
-    "validation": {
-      "decided_step": {
-        "max": 1.0,
-        "evidence": "set by the FOMC: since 2008 its largest one-day moves are -1.00 (2020-03-16) and +0.75 (2022-06-16) (UCT's stored history of the series); reviewed 2026-12-24 after the Fed's rise of 2026-12-10"
-      }
-    },
     "derivation": null,
     "licensing": {
       "class": "GREEN",
@@ -15590,6 +15584,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15678,6 +15678,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~08:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range: 0.25 to 0.75 point on FOMC days (0.51 on 2024-09-19 would have been 36.7 sigma). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {

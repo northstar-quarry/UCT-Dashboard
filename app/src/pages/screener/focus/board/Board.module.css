@@ -154,7 +154,7 @@
 .dNews { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; }
 .dNews > * { flex: 1 1 auto; min-height: 0; }
 
-.wHead > :global(*), @container (max-width: 300px) { .wCount { display: none; } }
+@container (max-width: 300px) { .wCount { display: none; } }
 
 /* ── community layouts (CommunityLayouts.jsx): a Signature window of layout cards ── */
 .cmWindow { width: 860px; max-width: 100%; max-height: min(680px, calc(100vh - 32px)); display: flex; flex-direction: column; background: var(--scr-menu); border: 1px solid var(--scr-outline); border-radius: 12px; box-shadow: var(--scr-shadow-window); color: var(--scr-text); font-family: var(--font-sans); }
