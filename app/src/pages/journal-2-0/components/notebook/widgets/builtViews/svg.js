@@ -195,8 +195,10 @@ export function axisText(v, fmt, step = 0) {
       if (a >= 1e6) return `${sign}$${trim(a / 1e6, step < 1e5 ? 2 : 1)}m`
       if (a >= 1e3) return `${sign}$${trim(a / 1e3, step % 1e3 ? 1 : 0)}k`
       return `${sign}$${trim(a, a < 10 && step < 1 ? 2 : 0)}`
-    case 'pct': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
+    case 'pct': case 'pct_signed': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
     case 'r': return `${v > 0 ? '+' : ''}${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'r_plain': return `${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'points': case 'points_plain': return `${trim(v, step && step < 1 ? 1 : 0)}%`
     case 'private': return ''
     default: return trim(v, step && step < 0.1 ? 2 : step < 1 ? 1 : 0)
   }

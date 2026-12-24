@@ -194,6 +194,9 @@ describe('PositionDetailPage — cross-link actions (Full Research / Ask AI / Co
   })
 })
 
+/** The history's open entry (the Stats section has an "Open" of its own: the day's opening price). */
+const openChip = () => screen.getAllByText('Open').find(el => /histOpenChip/.test(el.className))
+
 describe('PositionDetailPage', () => {
   it('renders header, chart, and every RH section for the symbol', async () => {
     renderPage()
@@ -223,7 +226,7 @@ describe('PositionDetailPage', () => {
 
   it('History lists only this symbol: the open entry + the AAPL closed trade', () => {
     renderPage()
-    expect(screen.getByText('OPEN')).toBeInTheDocument()
+    expect(openChip()).toBeInTheDocument()
     expect(screen.getByText(/90\.00.*95\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/1\.00.*2\.00/)).toBeNull()           // MSFT trade filtered out
   })
@@ -249,7 +252,7 @@ describe('PositionDetailPage — History click-through (Journal / Trade Lifecycl
 
   it('the OPEN position row is not clickable (no navigation on click)', () => {
     renderPage()
-    fireEvent.click(screen.getByText('OPEN'))
+    fireEvent.click(openChip())
     expect(navigateMock).not.toHaveBeenCalled()
   })
 

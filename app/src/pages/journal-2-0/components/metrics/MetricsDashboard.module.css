@@ -108,6 +108,8 @@
 }
 
 .neg { color: var(--loss); }
+.card [data-tone='up'] { color: var(--gain); }
+.card [data-tone='down'] { color: var(--loss); }
 
 .gateNote {
   grid-column: 1 / -1;
@@ -147,6 +149,13 @@
 .miniTable td {
   padding: 4px 8px 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+/* Numbers line up on the right, their heads over them. */
+.miniTable :is(th, td):not(:first-child) {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpiRow {

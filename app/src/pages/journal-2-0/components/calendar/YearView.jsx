@@ -3,7 +3,7 @@
  * Click a cell → /journal-2-0/calendar/{date}.
  */
 
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cellBackground, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
@@ -56,6 +56,14 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
     return m
   }, [days])
   const today = todayET()
+  // In a card too narrow for twelve months it opens on today's month, not on January.
+  const wrapRef = useRef(null)
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    const at = el?.querySelector('[data-today]')
+    if (!at || el.scrollWidth <= el.clientWidth) return
+    el.scrollLeft += at.getBoundingClientRect().right + 40 - el.getBoundingClientRect().right
+  }, [year])
 
   // Compute month label positions (column index where each month starts).
   const monthLabels = useMemo(() => {
@@ -75,7 +83,7 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
   }, [cols])
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} ref={wrapRef}>
       <div className={styles.monthRow} style={{ gridTemplateColumns: `repeat(${cols.length}, 1fr)` }}>
         {Array.from({ length: cols.length }).map((_, ci) => {
           const label = monthLabels.find((l) => l.col === ci)
@@ -105,6 +113,7 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
               <button
                 key={cell.date}
                 type="button"
+                data-today={isToday ? '' : undefined}
                 className={`${styles.cell} ${isToday ? styles.today : ''} ${summary?.hasNotes ? styles.hasNotes : ''}`}
                 style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
                 onClick={() => navigate(`/journal-2-0/calendar/${cell.date}`)}
@@ -128,7 +137,7 @@ function Legend({ mode }) {
   const samples = [-1, -0.4, -0.05, 0, 0.05, 0.4, 1]
   return (
     <div className={styles.legend}>
-      <span className={styles.legendLabel}>Less</span>
+      <span className={styles.legendLabel}>Loss</span>
       {samples.map((s, i) => {
         const bg = cellBackground(
           mode === 'pct' ? s * 0.02 : mode === 'r' ? s * 2 : s * 1500,
@@ -143,7 +152,7 @@ function Legend({ mode }) {
           />
         )
       })}
-      <span className={styles.legendLabel}>More</span>
+      <span className={styles.legendLabel}>Gain</span>
     </div>
   )
 }

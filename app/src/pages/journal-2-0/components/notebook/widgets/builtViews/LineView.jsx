@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
-import { tableModelOf, measuresOf, fmtValue, cellSpeech, SMALL_SAMPLE, w10Of, runningSpeech, DRAWDOWN_LEGEND, periodText, spansYears } from './builtModel'
+import { tableModelOf, measuresOf, fmtValue, cellSpeech, SMALL_SAMPLE, w10Of, runningSpeech, DRAWDOWN_LEGEND, periodText, spansYears, unitWord } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import { useChartWidth, useHitFloor, scale, textW, clamp, svgId, DASHES, trackInputKind, lastInputWasKey, niceTicks, axisText, axisPicks } from './svg'
 import styles from './builtViews.module.css'
@@ -50,7 +50,12 @@ export function boardDomain(lo, hi, fromZero) {
   return [a - (a === 0 && fromZero ? 0 : span * 0.05), b + (b === 0 && fromZero ? 0 : span * 0.06)]
 }
 /** A figure whose sign means something: dollars or R. A win rate or a ratio is drawn in plain ink. */
-const SIGNED_FMT = new Set(['money', 'money_whole', 'r', 'signed_count'])
+const SIGNED_FMT = new Set(['money', 'money_whole', 'r', 'signed_count', 'pct_signed', 'ratio_signed', 'points'])
+/** A tick this near the tag of where the line stands now would touch it (the tag is 18 px tall). */
+const TAG_CLEAR = 20
+/** On a board a run of periods is named up to this many, then counted ("7 months with too few trades"). */
+const NAME_MOST = 3
+const PERIOD = { day: ['day', 'days'], week: ['week', 'weeks'], month: ['month', 'months'] }
 
 /** The index of the period nearest x (positions `xs`, ascending). */
 export function nearestIndex(xs, x) {
@@ -192,6 +197,13 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
     .filter(Boolean)
   const small = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.small ? `${shown(r)}${multi ? ` (${nameOf(m, k)})` : ''}` : null)))
     .filter(Boolean)
+  // The periods with nothing drawn, in one line on a board: named while they are few, counted when they are not.
+  const [one, many] = PERIOD[p.def?.split?.by] || ['period', 'periods']
+  const gone = !board ? [] : [
+    [rows.filter((r) => r.values.every((c) => typeof c?.value !== 'number') && r.values.some((c) => c?.hidden)), `too few ${unitWord(ms[0]?.unit)}`],
+    [rows.filter((r) => r.values.every((c) => typeof c?.value !== 'number' && !c?.hidden)), 'no data'],
+  ].filter(([list]) => list.length).map(([list, why]) => (list.length <= NAME_MOST ? `${list.map(shown).join(', ')}: ${why}.`
+    : `${list.length} ${list.length === 1 ? one : many} with ${why} ${list.length === 1 ? 'is' : 'are'} left out.`))
   // The pointer overlay: x (in the SVG, which is drawn at scale 1) to the nearest period.
   const xAt = (e) => {
     const box = e.currentTarget.ownerSVGElement?.getBoundingClientRect?.()
@@ -296,7 +308,7 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
             )
           })}
           {/* The scale, and where the line stands now tagged on it (a round value the tag would sit on gives way). */}
-          {marks.map((v) => (nowText && Math.abs(yOfs[0](v) - nowY) < 15 ? null : (
+          {marks.map((v) => (nowText && Math.abs(yOfs[0](v) - nowY) < TAG_CLEAR ? null : (
             <text key={`t${v}`} x={width - 2} y={yOfs[0](v)} className={styles.tick} textAnchor="end" dominantBaseline="middle" data-tick="">{axisText(v, ms[0].fmt, markStep)}</text>
           )))}
           {nowText && (
@@ -394,12 +406,13 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
           </li>
         </ul>
       )}
-      {missing.map((x) => (
+      {gone.length > 0 && <p className={styles.caption} data-testid="built-line-gone">{gone.join(' ')}</p>}
+      {!board && missing.map((x) => (
         <p key={`n${x.k}`} className={styles.caption}>
           {`No data for ${x.rows.map(shown).join(', ')}${multi ? ` (${nameOf(x.m, x.k)})` : ''}.`}
         </p>
       ))}
-      {hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}
+      {!board && hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}
       {small.length > 0 && !board && (
         <p className={styles.caption} data-testid="built-line-small">
           <span className={styles.badge}>{SMALL_SAMPLE}</span>{` ${small.join(', ')} (drawn hollow)`}
