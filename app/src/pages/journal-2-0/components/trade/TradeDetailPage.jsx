@@ -785,6 +785,9 @@ export default function TradeDetailPage() {
                 // On a phone the averages and the range buttons covered the arrows this chart is here to show.
                 hideLegend: onPhone,
                 hideScaleToggle: onPhone,
+                // Room over the highest candle for the price line and the averages: a sell arrow's words were drawn
+                // under them. The member's own top margin still wins.
+                ...(onPhone ? {} : { priceScaleTopMargin: 0.42 }),
                 ...(onPhone ? { showRangeSelector: false } : {}),
               }}
             />

@@ -20,7 +20,9 @@ const MAY_FILL = /mark\b|find-match|\.match$|\.(?:nudge|warning|banner|draftBann
 
 const rulesOf = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }))
-const goldHover = r => /:hover/.test(r.selector) && !CHOSEN.test(r.selector) && GOLD.test(r.body)
+// The chosen one of a group keeps its gold LINE under the pointer; its words never turn gold.
+const GOLD_WORDS = /(?:^|[;{\s])color:[^;]*(?:--ut-gold|--accent\b|--gold)/
+const goldHover = r => /:hover/.test(r.selector) && (CHOSEN.test(r.selector) ? GOLD_WORDS.test(r.body) : GOLD.test(r.body))
 const goldButton = r => BUTTON.test(r.selector) && !CHOSEN.test(r.selector) && !/:focus|\[aria-expanded/.test(r.selector)
   && [...r.body.matchAll(FILL)].some(m => GOLD.test(m[1]))
 
@@ -78,7 +80,8 @@ describe('gold in the Journal', () => {
   it('CONTROL: both are seen when they are there, and a chosen thing is left alone', () => {
     const one = css => rulesOf(css)[0]
     expect(goldHover(one('.row:hover { color: var(--accent); }'))).toBe(true)
-    expect(goldHover(one('.tabActive:hover { color: var(--ut-gold); }'))).toBe(false)
+    expect(goldHover(one('.tabActive:hover { color: var(--ut-gold); }'))).toBe(true)
+    expect(goldHover(one('.tabActive:hover { border-bottom-color: var(--ut-gold); }'))).toBe(false)
     expect(goldButton(one('.saveBtn { background: var(--ut-gold); }'))).toBe(true)
     expect(goldButton(one('.primary { border: 1px solid #dcbb5e; }'))).toBe(true)
     expect(goldText(one('.cardTitle { color: var(--accent); }'))).toBe(true)
