@@ -11836,6 +11836,100 @@ export class Resolver {
     try { return this.formatTextOf(fn.value.node, depth + 1) } finally { this.frames.pop(); this.env = callerEnv }
   }
 
+  /** ⭐⭐⭐ ENGINE 152 — WHAT A PLOT'S `linewidth`, `style`, `location` OR `size` SETTLES TO AT THE SCRIPT'S OWN SETTINGS: a `number` node, or the
+   *  built-in word itself as a `name` node (`plot.style_cross`), or null where it does not settle.
+   *  ⚰️ Only a literal was read, so `linewidth = lw` over `lw = input.int(3)` and `style = pick == "Columns" ? plot.style_columns : …` were each drawn
+   *  as a plain 1 px line, and nothing said so (99 and 50 real scripts). Pine takes no per-bar value in these places, so each is known before bar 0:
+   *  through a name, a setting at its default, a `? :`, a `switch`, and a one-expression function of the script's own. ⛔ It reads and mints nothing. */
+  settledLookOf(node, env = null) {
+    const kept = { env: this.env, mint: this.paramMint, sink: this.noteSink, knobs: this.knobReads, enums: this.enumInputs }
+    const sets = [this.usedInputs, this.windowBoundInputs, this.displacementBoundInputs]
+    const held = sets.map((x) => [...x])
+    this.paramMint = null
+    this.noteSink = () => {}
+    this.knobReads = new Set()
+    this.enumInputs = false
+    if (env) this.env = env
+    try { return this.lookArmOf(node, 0) } catch (err) { if (isStackOverflow(err)) throw err; return null } finally {
+      this.env = kept.env
+      this.paramMint = kept.mint
+      this.noteSink = kept.sink
+      this.knobReads = kept.knobs
+      this.enumInputs = kept.enums
+      sets.forEach((x, i) => { x.clear(); for (const v of held[i]) if (x instanceof Map) x.set(v[0], v[1]); else x.add(v) })
+    }
+  }
+
+  /** A number a settled expression comes to, its settings at their defaults, or null. */
+  lookNumberOf(node) {
+    let tree = null
+    try { tree = this.resolve(node) } catch (err) { if (isStackOverflow(err)) throw err; return null }
+    if (!tree) return null
+    const v = constantValueOf(tree) ?? knobTestValue(tree, knobDefaultsOf(tree))
+    return typeof v === 'boolean' ? Number(v) : Number.isFinite(v) ? v : null
+  }
+
+  lookArmOf(node, depth) {
+    if (!node || typeof node !== 'object' || depth > 64) return null
+    if (node.type === 'number' || node.type === 'string') return node
+    const through = (b) => {
+      if (!b) return null
+      if (b.kind === 'switch') return this.fixedSwitchArmOf(b, depth + 1)
+      return b.kind === 'expr' && b.node ? this.lookArmOf(b.node, depth + 1) : null
+    }
+    if (node.type === 'bound') return this.throughBinding(node.binding, through)
+    if (node.type === 'name' && !own(this.table.series, node.name)) {
+      const b = this.env.get(node.name)
+      if (!b) return node
+      if (b.colourSwitch && b.colourSwitch.node) {   // a `name = switch` with no subject: the chain its declaration hung
+        const prev = this.env
+        this.env = b.colourSwitch.env || prev
+        try { return this.lookArmOf(b.colourSwitch.node, depth + 1) } finally { this.env = prev }
+      }
+      const fixed = this.fixedVarBinding(b, node.name)
+      return fixed ? this.lookArmOf(fixed.node, depth + 1) : this.throughBinding(b, through)
+    }
+    if (node.type === 'ternary') {
+      const v = this.lookNumberOf(node.test)
+      return v === null ? null : this.lookArmOf(v ? node.yes : node.no, depth + 1)
+    }
+    const fn = node.type === 'call' && Array.isArray(node.args) ? this.env.get(node.name) : null
+    if (fn && fn.kind === 'fn' && fn.value && Array.isArray(fn.params)) {
+      if (node.args.some((a) => a.name) || node.args.length !== fn.params.length || this.frames.length >= MAX_CALL_DEPTH) return null
+      const callerEnv = this.env
+      this.frames.push(node.args.map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+      this.env = fn.value.env || callerEnv
+      try { return through(fn.value) } finally { this.frames.pop(); this.env = callerEnv }
+    }
+    const v = this.lookNumberOf(node)
+    if (v !== null) return { type: 'number', value: v, tok: node.tok }
+    const text = this.stringValueOf(node)
+    return typeof text === 'string' ? { type: 'string', value: text, tok: node.tok } : null
+  }
+
+  /** The arm a `switch` settles on before bar 0, as `lookArmOf` reads it: by its subject (a text or a number), or, with none, the first arm whose
+   *  own test holds; else its default. */
+  fixedSwitchArmOf(bound, depth) {
+    if (!Array.isArray(bound.arms)) return null
+    const prev = this.env
+    if (bound.env) this.env = bound.env
+    try {
+      const text = bound.subject ? this.stringValueOf(bound.subject) : null
+      const num = bound.subject && text === null ? this.lookNumberOf(bound.subject) : null
+      if (bound.subject && text === null && num === null) return null
+      let picked = bound.fallback
+      for (const arm of bound.arms) {
+        let label = null
+        try { label = parseWholeExpression(arm.match) } catch { return null }
+        const is = text !== null ? this.stringValueOf(label) : this.lookNumberOf(label)
+        if (is === null) return null
+        if (bound.subject ? is === (text !== null ? text : num) : is) { picked = arm.binding; break }
+      }
+      return picked ? this.throughBinding(picked, (b) => (b && b.kind === 'expr' && b.node ? this.lookArmOf(b.node, depth + 1)
+        : b && b.kind === 'switch' ? this.fixedSwitchArmOf(b, depth + 1) : null)) : null
+    } finally { this.env = prev }
+  }
+
   /** ⭐⭐ e95 — a `switch` binding as a format: the arm its fixed subject takes (a text this Resolver fixes, or
    *  a fixed whole number against numeric labels), else its default, folded by `formatTextOf`; null otherwise. */
   formatSwitchOf(bound, depth) {
@@ -13258,7 +13352,10 @@ export class Resolver {
         // returns null for the number and this falls through to the ordinary
         // refusal, which names the operand.
         if (node.op === '==' || node.op === '!=') {
-          const lt = this.textOperandOf(node.left)
+          // ⚰️ ENGINE 152 — `syminfo.mintick == 0.01` was refused as "a text question asked of a number": a comparison with a NUMBER
+          // field on either side is an ordinary one, and only `str.*` asks for its text (`textOperandOf`'s refusal stays there).
+          const numField = (n) => !!n && n.type === 'name' && own(BUILTIN_SYMBOL_NUMERIC, n.name)
+          const lt = numField(node.left) || numField(node.right) ? null : this.textOperandOf(node.left)
           const rt = lt ? this.textOperandOf(node.right) : null
           if (lt && rt && (lt.type === 'symtext' || rt.type === 'symtext')) {
             return { type: 'textop', name: node.op === '==' ? 'eq' : 'ne', args: [lt, rt] }
@@ -16020,6 +16117,8 @@ export class Resolver {
     }
     // ⭐⭐ (request unit PR 2) — a call to a script function the runtime lane handed over settled
     if (reach && reach.calls && node.type === 'call') {
+      // (engine 152: `str.tostring(timeframe.period)` is the text it was given)
+      if ((node.name === 'str.tostring' || node.name === 'tostring') && node.args.length === 1 && !node.args[0].name) return this.ownTimeframeOf(node.args[0].value, depth + 1, reach)
       return this.throughSettledCall(node, (n) => this.ownTimeframeOf(n, depth + 1, reach))
     }
     if (node.type === 'name') {
@@ -16287,7 +16386,7 @@ export class Resolver {
     if (kw === 'true') return 'on'
     if (kw === 'false') return 'off'
     // ⭐ REQ — the constant written through a plain binding (`igaps = barmerge.gaps_off`)
-    const through = this.builtinNameThrough(v)
+    const through = this.settledWordOf(v)
     if (through === 'barmerge.gaps_off') return 'off'
     if (through === 'barmerge.gaps_on') return 'on'
     // A name bound to a constant (`gaps = igaps`, an `input.bool`): ask the
@@ -16966,6 +17065,24 @@ export class Resolver {
    *  arguments that are Pine CONSTANTS and that scripts hoist into a name: a ticker call's `session`
    *  and `lookahead`. ⛔ It folds nothing and resolves nothing: a binding is followed only while it
    *  is a bare name. */
+  /** ⭐⭐ ENGINE 152 — the built-in word a request's `gaps` / `lookahead` settles to: through plain bindings (`builtinNameThrough`), a `? :`
+   *  whose test is settled, and a script function handed settled values (`f_barmergeGaps(setting)`: rotation-factor-buysell-pressure), as the
+   *  timeframe beside it is read. Null where any of it is only known on a bar. */
+  settledWordOf(node, depth = 0) {
+    if (!node || depth > 8) return null
+    if (node.type === 'ternary') {
+      const taken = this.settledBranchOf(node)
+      return taken ? this.settledWordOf(taken, depth + 1) : null
+    }
+    if (node.type === 'call') return this.throughSettledCall(node, (n) => this.settledWordOf(n, depth + 1))
+    if (node.type !== 'name') return null
+    const bound = this.env && this.env.get(node.name)
+    if (bound && bound.kind === 'param') return this.throughBinding(bound, (b) => this.settledWordOf(b.node, depth + 1))
+    if (bound && bound.kind === 'expr' && bound.node) return this.settledWordOf(bound.node, depth + 1)
+    const aliased = bound ? null : this.settledAliasOf(node.name)
+    return aliased ? this.settledWordOf(aliased, depth + 1) : bound ? null : node.name
+  }
+
   builtinNameThrough(node, depth = 0) {
     if (!node || node.type !== 'name' || depth > 4) return null
     const bound = this.env && this.env.get(node.name)
@@ -17937,7 +18054,7 @@ export class Resolver {
       // captures. ⭐⭐ GRADED (2026-12-23): `barmerge.gaps_on` there is look-ahead ON in v4. Its weekly and monthly plots
       // read the period the bar is inside (RDDT 1D 647 of 647 bars, SPY 1D 8,488); off misses 249 and 3,505 of the
       // weekly highs. `barmerge.gaps_off` there is in no capture, and v5 types the two apart: both still decline.
-      const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
+      const through = a.name === 'lookahead' ? this.settledWordOf(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
       if (through === 'barmerge.lookahead_off') { live = false; continue }
       if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }
@@ -35530,13 +35647,18 @@ const PINE_PLOT_STYLES = Object.freeze({
   'plot.style_area': 'area',
   'plot.style_areabr': 'area',
   'plot.style_circles': 'markers',
+  // ⭐⭐ ENGINE 152 (hist-check-461): drawn by their own layer, `pointInkPrimitive.js`
+  'plot.style_cross': 'markers',
+  'plot.style_steplinebr': 'stepline',
+  'plot.style_stepline_diamond': 'stepline',
 })
 
 /** The plot styles whose `na` bars are a BREAK, not a bridge (User Manual, `plot()`
- *  `style`): `linebr` and `areabr`. `plot.style_steplinebr` is not mapped at all
- *  (its na handling is stated nowhere beyond its name, presentation spec U8), so it
- *  stays `styleUncarried`. */
-const PINE_BREAKING_STYLES = Object.freeze(new Set(['plot.style_linebr', 'plot.style_areabr']))
+ *  `style`): `linebr` and `areabr`; and `steplinebr`, seen on TradingView's own chart (hist-check-461 D1; the diamond step
+ *  line beside it, D3, bridges as the plain one does). */
+const PINE_BREAKING_STYLES = Object.freeze(new Set(['plot.style_linebr', 'plot.style_areabr', 'plot.style_steplinebr']))
+/** ⭐⭐ ENGINE 152: the mark a style draws at each value beyond its shape. */
+const PINE_STYLE_DOTS = Object.freeze({ 'plot.style_cross': 'cross', 'plot.style_stepline_diamond': 'diamond' })
 
 // ⭐ BOTH SPELLINGS, ONE ANSWER. A bare `red` is only a colour when nothing in
 // the script has bound that name to something else — a member's own variable
@@ -37516,8 +37638,14 @@ function resolvePaint(p, ctx) {
     if (d.hidden === true) rec.hidden = true
     else if (d.when) rec.hiddenWhen = d.when
   }
-  for (const [k, code] of [['overlay', 'paint:overlay'], ['force_overlay', 'paint:overlay']]) {
-    if (named.has(k)) return withhold(code, `\`${k}\` on \`${p.kind}\` has no capture (${PAINT_PROBE})`)
+  if (named.has('overlay')) return withhold('paint:overlay', `\`overlay\` on \`${p.kind}\` has no capture (${PAINT_PROBE})`)
+  // ⭐⭐ ENGINE 152: `force_overlay = true` shades the price chart's bars from a script in its own pane (hist-check-463)
+  if (named.has('force_overlay')) {
+    const v = named.get('force_overlay')
+    const r = v && ctx && ctx.resolver ? ctx.resolver.settledLookOf(v, p.env || null) || v : v
+    const on = r && r.type === 'name' ? (r.name === 'true' ? true : r.name === 'false' ? false : null) : r && r.type === 'number' ? r.value !== 0 : null
+    if (on === null) return withhold('paint:overlay', `a \`force_overlay\` that is not \`true\` or \`false\` on \`${p.kind}\` (${PAINT_PROBE})`)
+    if (on) rec.forceOverlay = true
   }
   // ⭐⭐ F1 — `offset` AND `show_last` ARE RENDER-TIME ONLY (CAP round 4,
   // `vw-bgcolor-barcolor-spy-1d-2026-10-02`): every row's per-bar colour sits on the
@@ -37845,7 +37973,7 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     const unread = []
     const presArgs = ['color', 'linewidth'].filter((n) => byName.has(n)).map((n) => ({ ...byName.get(n), name: n }))
     let pres = {}
-    try { pres = outputPresentation(presArgs, { env: rec.env }) || {} } catch { pres = {} }
+    try { pres = outputPresentation(presArgs, { env: rec.env, looks: r }) || {} } catch { pres = {} }
     const colour = {}
     if (byName.has('color')) {
       if (typeof pres.color === 'string' && !pres.colorWithheld) {
@@ -37860,7 +37988,7 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     }
     let lineStyle
     if (byName.has('linestyle')) {
-      const sn = byName.get('linestyle').value
+      const sn = r.settledLookOf(byName.get('linestyle').value, rec.env || null) || byName.get('linestyle').value
       const nm = sn && sn.type === 'name' ? sn.name : null
       const legacyBare = !Number.isInteger(version) || version <= 3
       lineStyle = (nm && HLINE_STYLE_OF[nm]) || (nm && legacyBare && HLINE_BARE_STYLE_OF[nm]) || undefined
@@ -38313,11 +38441,15 @@ function resolveColourTree(resolver, cond, tree) {
  *  itself and is never presentation. */
 const POSITIONAL_PRESENTATION = Object.freeze({
   plot: Object.freeze([null, 'title', 'color', 'linewidth', 'style']),
-  plotshape: Object.freeze([null, 'title', 'style', 'location', 'color']),
-  plotchar: Object.freeze([null, 'title', 'char', 'location', 'color']),
+  // (engine 152) …and past the colour: a mark's words, their colour and its size by position
+  plotshape: Object.freeze([null, 'title', 'style', 'location', 'color', null, 'text', 'textcolor', null, 'size']),
+  plotchar: Object.freeze([null, 'title', 'char', 'location', 'color', null, 'text', 'textcolor', null, 'size']),
+  plotarrow: Object.freeze([null, 'title', 'colorup', 'colordown', null, 'minheight', 'maxheight']),
 })
 const POSITIONAL_PRESENTATION_LEGACY = Object.freeze(Object.fromEntries(
-  Object.entries(POSITIONAL_PRESENTATION).map(([k, sig]) => [k, Object.freeze([...sig, 'transp'])])))
+  Object.entries(POSITIONAL_PRESENTATION).map(([k, sig]) => [k, Object.freeze(k === 'plot' ? [...sig, 'transp']
+    : k === 'plotarrow' ? [null, 'title', 'colorup', 'colordown', 'transp', null, 'minheight', 'maxheight']
+    : [...sig.slice(0, 5), 'transp', null, 'text', 'textcolor', null, null, 'size'])])))
 
 /** The positional signature of a series output at a script's version. */
 function seriesPositionalSignature(kind, version) {
@@ -38402,6 +38534,14 @@ function displacedPresentation(pres, shift) {
   return pres
 }
 
+/** Does a look's expression read a setting (through a name, a `switch`, a function's argument)? */
+function lookReadsInput(node, env) {
+  if (alphaReadsInput(node, env)) return true
+  const b = node && node.type === 'name' && env && typeof env.get === 'function' ? env.get(node.name) : null
+  if (b && b.colourSwitch) return alphaReadsInput(b.colourSwitch.node, b.colourSwitch.env || env)
+  return !!(b && b.kind === 'switch' && alphaReadsInput(b.subject, b.env || env))
+}
+
 function outputPresentation(args, ctx) {
   const pres = {}
   const kind = ctx && ctx.kind
@@ -38422,6 +38562,17 @@ function outputPresentation(args, ctx) {
     if (named || !signature) return named
     const at = signature.indexOf(n)
     return at > 0 ? positional[at] : undefined
+  }
+  /** ⭐⭐⭐ ENGINE 152 — …and what it settles to at the script's own settings (`Resolver.settledLookOf`); as written where that is unknown. */
+  const look = (n) => {
+    const a = arg(n)
+    if (!a || !a.value || a.value.type === 'number' || a.value.type === 'string' || !(ctx && (ctx.looks || ctx.resolver))) return a
+    const settled = (ctx.looks || ctx.resolver).settledLookOf(a.value, ctx.env || null)
+    // …and the member is told of one this could not read, and of one a setting they can move would change (`lookNotesOf`)
+    const known = !!settled && (settled.type !== 'name' || settled.name !== a.value.name || settled.name.includes('.') || n === 'join' || n === 'force_overlay')
+    const list = !known ? 'looksUnread' : lookReadsInput(a.value, ctx.env) ? 'looksFixed' : null
+    if (list) pres[list] = [...(pres[list] || []), n]
+    return settled ? { ...a, value: settled } : a
   }
 
   // ⛔ NO COLOUR AT ALL STAYS ABSENT HERE. This function reports what the AUTHOR
@@ -38602,10 +38753,10 @@ function outputPresentation(args, ctx) {
     }
   }
 
-  const w = numberValue((arg('linewidth') || {}).value)
+  const w = numberValue((look('linewidth') || {}).value)
   if (w !== null) pres.width = w
   // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
-  const hb = numberValue((arg('histbase') || {}).value)
+  const hb = numberValue((look('histbase') || {}).value)
   if (hb !== null) pres.base = hb
   // `plot(..., format = format.percent)`: this one plot's number reads as a percent, whatever the declaration says; any
   // other format constant it names keeps it off the declaration's percent (`PLOT_FORMATS`). Absent stays absent.
@@ -38621,8 +38772,9 @@ function outputPresentation(args, ctx) {
   // recorded as `styleUncarried: 'shape.triangleup'` — the author's glyph filed
   // as an unsupported plot style. The translator's own header said as much
   // ("WHAT IS NOT CLAIMED: the GLYPH"); this is the wave that claims it.
+  if (kind === 'plotarrow') return arrowPresentation(pres, arg, look, ctx, seriesVersion)
   const isMarker = MARKER_CALLS.has(kind)
-  const st = arg('style')
+  const st = look('style')
   if (isMarker) {
     const m = {}
     if (st && st.value && st.value.type === 'name') {
@@ -38637,7 +38789,7 @@ function outputPresentation(args, ctx) {
         pres.styleUncarried = st.value.name
       }
     }
-    const loc = arg('location')
+    const loc = look('location')
     if (loc && loc.value && loc.value.type === 'name') {
       const hit = PINE_MARKER_LOCATIONS[loc.value.name]
       if (hit) {
@@ -38647,21 +38799,35 @@ function outputPresentation(args, ctx) {
         pres.locationUncarried = loc.value.name
       }
     }
-    const size = arg('size')
+    const size = look('size')
+    // ⭐⭐ ENGINE 152: drawn at TradingView's own size for the word (`pineMarks.js`), `size.auto` where there is none
+    m.pine = 'auto'
     if (size && size.value && size.value.type === 'name'
         && Object.hasOwn(PINE_MARKER_SIZES, size.value.name)) {
       m.size = PINE_MARKER_SIZES[size.value.name]
+      m.pine = size.value.name.slice('size.'.length)
     }
     // ⭐ `text=` ON `plotshape`, `char=` ON `plotchar` — the same field to a
     // reader, two spellings in Pine, one name here.
-    const txt = arg('text') || (kind === 'plotchar' ? arg('char') : null)
-    if (txt && txt.value && txt.value.type === 'string' && txt.value.value) {
-      m.text = String(txt.value.value).slice(0, 24)
+    // ⭐⭐ ENGINE 152: they are two things, and both are drawn: the character is the mark, the words stand beside it.
+    const said = (a) => (a && a.value && a.value.type === 'string' ? String(a.value.value) : null)
+    const words = said(look('text'))
+    if (words) m.text = words.slice(0, 24)
+    // `textcolor`: the words' colour, blue where the script names none; `na` hides them
+    const tc = arg('textcolor')
+    if (tc && tc.value) {
+      const env = ctx && ctx.env
+      const settled = ctx && ctx.resolver && env ? { ...ctx, foldSelectors: { n: 0 } } : null
+      const ink = staticColourOf(tc.value, env, 0, settled)
+      if (ink) {
+        const t = ink.length === 7 && settled ? colourHelperTransparency(tc.value, env, settled) : null
+        m.textColor = withTransparency(ink, t)
+      }
+      else if (isNaColourLeaf(tc.value)) delete m.text
+      else (pres.looksUnread = pres.looksUnread || []).push('textcolor')
     }
-    // ⚠️ A `plotchar` WITH NO `char=` STILL DRAWS SOMETHING IN PINE (its default
-    // is the star). Carrying that default here rather than leaving the marker
-    // textless keeps the member's chart recognisable.
-    if (kind === 'plotchar' && m.text === undefined) m.text = '★'
+    // ⚠️ A `plotchar` WITH NO `char=` STILL DRAWS SOMETHING IN PINE (its default is the star).
+    if (kind === 'plotchar') m.char = (said(look('char')) || '★').slice(0, 8)
     // ⭐ DEFAULTS ARE PINE'S OWN, stated rather than left to the renderer: both
     // calls default to `location.abovebar`, and `plotshape`'s default shape is
     // `shape.xcross`.
@@ -38690,8 +38856,17 @@ function outputPresentation(args, ctx) {
       // design" (`binder.js`: one render series per valued run, because
       // lightweight-charts 5.2 joins whitespace).
       if (PINE_BREAKING_STYLES.has(st.value.name)) pres.sparse = true
+      if (own(PINE_STYLE_DOTS, st.value.name)) pres.dot = PINE_STYLE_DOTS[st.value.name]
+      // Pine's step line changes level half way between two bars, not at the bar
+      if (pres.style === 'stepline') pres.stepAt = 'mid'
+      const join = pres.style === 'markers' ? (look('join') || {}).value : null
+      if (join && (join.type === 'name' ? join.name === 'true' : join.type === 'number' && join.value !== 0)) pres.join = true
     } else pres.styleUncarried = st.value.name
   }
+
+  // ⭐⭐⭐ ENGINE 152: this one output is drawn on the price chart, whatever pane its script draws in (`forcedPaneOf`)
+  const forced = Object.hasOwn(POSITIONAL_PRESENTATION, kind || '') ? (look('force_overlay') || {}).value : null
+  if (forced && (forced.type === 'name' ? forced.name === 'true' : forced.type === 'number' && forced.value !== 0)) pres.forceOverlay = true
 
   const trArg = arg('transp')
   let tr = numberValue((trArg || {}).value)
@@ -38735,6 +38910,40 @@ function outputPresentation(args, ctx) {
     legacyPlotDefault(pres)
   }
   return pres
+}
+
+/** ⭐⭐⭐ ENGINE 152 (hist-check-468 to 470): `plotarrow`: an arrow up under the bar where its value is above 0, down over the bar where it
+ *  is below, `minheight` to `maxheight` px long by the value's share of the largest one the script has. Lime and red where it names no colour,
+ *  and 35 see-through on v1 to v4 (a `transp` written there replaces it). ⚰️ It was not drawn at all, and said so.
+ *  A colour this cannot read leaves the row withheld by name (`memberPaneDefinition.plotarrowWithheld`). */
+function arrowPresentation(pres, arg, look, ctx, version) {
+  const env = ctx && ctx.env
+  const settled = ctx && ctx.resolver && env ? { ...ctx, foldSelectors: { n: 0 } } : null
+  const legacy = version === null || version <= 4
+  const written = legacy ? arg('transp') : null
+  const tr = written ? numberValue((look('transp') || {}).value) : legacy ? LEGACY_PLOT_DEFAULT_TRANSP : 0
+  const inkOf = (n, fallback) => {
+    const a = arg(n)
+    if (a && isNaColourLeaf(a.value)) return '#00000000'
+    const hex = a ? staticColourOf(a.value, env, 0, settled) : fallback
+    if (!hex || tr === null) return null
+    const t = (hex.length === 7 && a && settled ? colourHelperTransparency(a.value, env, settled) : null) ?? tr
+    return withTransparency(hex, t)
+  }
+  const up = inkOf('colorup', '#00FF00')
+  const down = inkOf('colordown', '#FF0000')
+  const px = (n, dflt) => { const v = arg(n) ? numberValue((look(n) || {}).value) : dflt; return v === null ? dflt : Math.min(400, Math.max(1, v)) }
+  const min = px('minheight', 5)
+  const max = Math.max(min, px('maxheight', 100))
+  const forced = (look('force_overlay') || {}).value
+  if (forced && (forced.type === 'name' ? forced.name === 'true' : forced.type === 'number' && forced.value !== 0)) pres.forceOverlay = true
+  if (!up || !down) return pres
+  return Object.assign(pres, { color: up, style: 'markers', marker: { shape: 'arrowUp', position: 'belowBar', arrow: { down, min, max } } })
+}
+/** An opaque `#RRGGBB` at this transparency (0 to 100); a colour with an alpha of its own keeps it. */
+function withTransparency(hex, t) {
+  return !t || hex.length !== 7 ? hex
+    : hex + Math.round(255 * (1 - Math.min(100, Math.max(0, t)) / 100)).toString(16).padStart(2, '0').toUpperCase()
 }
 
 /** ⭐⭐ ENGINE 58 — a plot colour that is `chart.fg_color` / `chart.bg_color`, or
@@ -39701,7 +39910,7 @@ function treeNodeCount(tree, stop = Infinity) {
   return n
 }
 
-const DISPLAY_PLACES = Object.freeze({
+export const DISPLAY_PLACES = Object.freeze({
   'display.none': Object.freeze([]),
   'display.all': Object.freeze(['pane', 'data_window', 'price_scale', 'status_line']),
   'display.pane': Object.freeze(['pane']),

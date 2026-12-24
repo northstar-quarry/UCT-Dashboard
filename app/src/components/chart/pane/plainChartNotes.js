@@ -260,7 +260,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('repaint:next', LIMITED, { has: ['can move until the next bar arrives'] }, 'A point can still move until the next bar arrives.'),
   E('repaint:closed', LIMITED, { has: ['can move after its bar has closed'] }, 'A point can still move after its bar has closed.'),
   E('part:read-back', MISSING, { name: 'Not drawn on this chart', has: ["read back from the script's drawings"] }, (t) => `${subjectOf(t)} is left out: it needs bars from the symbol's first day. Drawings are shown.`),
-  E('part:arrows', MISSING, { has: [' is not drawn:', 'TradingView draws a `plotarrow`'] }, (t) => `${subjectOf(t)} is left out: up and down arrows are not available yet.`),
+  E('part:arrows', MISSING, { has: [' is not drawn:', 'the colours of its up and down arrows'] }, (t) => `${subjectOf(t)} is left out: this chart could not work out the colours of its arrows.`),
   E('part:not-drawn', MISSING, { has: [' is not drawn:'] }, (t) => `${subjectOf(t)} is left out: this chart can't draw it yet.`),
 ])
 

@@ -101,6 +101,7 @@ import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
+import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -268,7 +269,7 @@ function pineRowPresentation(output) {
     return withheldColour(p, {
       code: output.kind === 'plotarrow' ? COLOUR_UNREAD : COLOUR_DEFAULT_UNWITNESSED,
       reason: output.kind === 'plotarrow'
-        ? 'the up and down colours of a `plotarrow` are not carried by this door yet'
+        ? PLOTARROW_NOT_DRAWN
         : `the colour TradingView gives a \`${output.kind}\` that names none is not captured`,
     })
   }
@@ -324,6 +325,26 @@ function lineStyleRowOf(o, style, notes) {
       ? `the line style its settings choose (\`linestyle\`) is not reproduced on an ${style} plot here`
       : `its \`linestyle\` (${o.lineStyle}) is not reproduced on an ${style} plot here`)
   }
+  return {}
+}
+
+/** ⭐⭐⭐ ENGINE 152: the pane an output's `force_overlay = true` puts it in: the PRICE CHART, from a script that draws in a pane of its own
+ *  (`paneParts.js` draws one indicator in both). ⚰️ Its arrows and lines were drawn in the script's own pane (53 real scripts: a price of
+ *  200 beside an oscillator of 0 to 100), and nothing said so. In an `overlay = true` script it asks for the pane it is in already. */
+const forcedPaneOf = (t, o) => (o && !(t && t.presentation && t.presentation.overlay === true)
+  && (o.forceOverlay === true || (o.presentation && o.presentation.forceOverlay === true)) ? 'price' : null)
+
+/** ⭐⭐ ENGINE 152: a row's looks this engine could not read (drawn at the default), and, where the script's own settings are the
+ *  controls (the run lane), the looks a setting names: carried at that setting's default, so the member is told where to change
+ *  them. ⚰️ `linewidth = lw` drew 1 px and `style = pick` a plain line, and nothing said so. */
+const LOOK_WORDS = Object.freeze({ force_overlay: 'pane', text: 'words', char: 'character', textcolor: 'colour of its words', linewidth: 'width', style: 'style', location: 'place', size: 'size', histbase: 'base', join: 'joining line' })
+function lookNotesOf(o, notes, { settingsShown = false } = {}) {
+  const p = (o && o.presentation) || {}
+  if (!o || o.offPane === true || (o.hidden === true && o.hiddenReason === 'author')) return {}
+  const name = o.title || 'Plot'
+  const said = (list) => list.map((n) => LOOK_WORDS[n] || n).join(' and ')
+  if (Array.isArray(p.looksUnread)) notes.push({ name, note: `\`${name}\` is drawn with this chart's default ${said(p.looksUnread)}: the script works it out in a way this engine could not read.` })
+  if (settingsShown && Array.isArray(p.looksFixed)) notes.push({ name, note: `The ${said(p.looksFixed)} of \`${name}\` ${p.looksFixed.length > 1 ? 'are the ones' : 'is the one'} the script's settings open with. Change ${p.looksFixed.length > 1 ? 'them' : 'it'} in this line's own style settings.` })
   return {}
 }
 
@@ -972,10 +993,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   const docPaints = []
   /** ⭐⭐ The `input.color` specs a band's hue reads, by key (see the fills loop). */
   const fillColourSpecs = new Map()
-  const conditionColumnFor = (cc) => {
+  // a column belongs to one pane (`paneParts.js`): a rule read in two is two columns
+  const conditionColumnFor = (cc, pane = null) => {
     if (!cc || typeof cc.formula !== 'string' || !cc.ast) return null
     const formula = cc.formula
-    let key = conditionKeyByFormula.get(formula)
+    const keyedBy = pane ? `${pane}|${formula}` : formula
+    let key = conditionKeyByFormula.get(keyedBy)
     if (!key) {
       key = keyAt(drawable.length + conditionRows.length)
       const ev = evaluateFormula(formula, lintScope)
@@ -1002,8 +1025,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // The marker that makes this row identifiable as DERIVED rather than
         // authored, for anything that counts outputs.
         conditionFor: formula,
+        ...(pane ? { pane } : {}),
       })
-      conditionKeyByFormula.set(formula, key)
+      conditionKeyByFormula.set(keyedBy, key)
     }
     // ⭐ H1 — see `colourGatesByFormula`: the gates go with the column, by formula
     if (colourGatesByFormula.has(formula)) colourBlockRunKeys.set(key, colourGatesByFormula.get(formula))
@@ -1015,19 +1039,20 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   const inputActiveNotes = []
   const rows = drawable.map((o, i) => {
     let p = pineRowPresentation(o)
+    const pane = forcedPaneOf(t, o)
     // A plot coloured by a condition between two static colours draws per point.
     const condKey = (typeof p.colorUp === 'string' && typeof p.colorDown === 'string')
-      ? conditionColumnFor(p.colorCondition) : null
+      ? conditionColumnFor(p.colorCondition, pane) : null
     // ⭐⭐ …and so does an N-way chain: a palette, and a column holding which
     // entry each bar uses (ATR Trailing Stoploss's green/red/black line).
     const paletteKey = (!condKey && Array.isArray(p.colorPalette) && p.colorPalette.length >= 2)
-      ? conditionColumnFor(p.colorIndex) : null
+      ? conditionColumnFor(p.colorIndex, pane) : null
     // ⭐⭐ C37 — …and a GRADIENT: the column holds the bar's POSITION between two
     // static colours (`pine.js::colourGradientRule`; RVOL's line, gold on 611
     // bars before this). Same hidden-column mint as the two rules above.
     const g = p.colorGradient
     const gradientKey = (!condKey && !paletteKey && g && typeof g.from === 'string' && typeof g.to === 'string')
-      ? conditionColumnFor(g) : null
+      ? conditionColumnFor(g, pane) : null
     // ⭐⭐ ENGINE 58 — a row left with NO colour of its own and no rule carried
     // (a rule whose column could not be minted) would draw the sheet's gold:
     // withheld by name instead. A carried rule draws nothing where it has no colour.
@@ -1065,6 +1090,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐⭐ Engine 75 (#1788, fix/fill-anchor-display) — the AUTHOR's statement only
       // (`paneHides`): an untitled fill anchor with no `display.none` is drawn.
       hidden: paneHides(o),
+      ...(pane ? { pane } : {}),
       // ⭐ e97 U6 — drawn or hidden as the member's settings decide (`pine.js::outputDisplayOf`), resolved per
       // instance at bind (`knobBind.js::plotHiddenAt`)
       ...(o && o.hiddenWhen && !paneHides(o) ? { hiddenWhen: o.hiddenWhen } : {}),
@@ -1091,8 +1117,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐ ROW 42 — `plot.style_linebr` / `style_areabr` break at `na` (`pine.js`
       // `PINE_BREAKING_STYLES`); every other style bridges, as TradingView draws it.
       ...(p.sparse === true ? { sparse: true } : {}),
+      ...pointInkFieldsOf(p, typeof p.style === 'string' ? p.style : 'line'),
       // ⭐⭐ e98 E1 — the plot's `linestyle` (`pine.js::outputLineStyleOf`), on a style that draws a line
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
+      ...lookNotesOf(o, lineStyleNotes),
       ...(condKey ? { colorMode: `column:${condKey}`, colorUp: p.colorUp, colorDown: p.colorDown } : {}),
       ...(paletteKey ? { colorMode: `column:${paletteKey}`, colorPalette: p.colorPalette.slice() } : {}),
       ...(gradientKey ? {
@@ -1163,7 +1191,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐ e97 U6 — drawn or hidden as the instance's settings decide (the close output's display, `outputDisplayOf`)
       if (o.hiddenWhen) row.hiddenWhen = o.hiddenWhen
       const ohlcColors = {}
-      for (const [part, tree] of Object.entries(rule.colours)) ohlcColors[part] = conditionColumnFor(tree)
+      for (const [part, tree] of Object.entries(rule.colours)) ohlcColors[part] = conditionColumnFor(tree, rule.pane || null)
       hostCandleOf.set(row.key, {
         ohlc: { open: rows[armIdx[0]].key, high: rows[armIdx[1]].key, low: rows[armIdx[2]].key },
         ohlcColors,
@@ -1242,7 +1270,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // against the document cap, and twenty chances for them to disagree. Keyed by
       // formula it mints one, and the second fill REUSES it.
       const fillKey = (typeof f.colorUp === 'string' && typeof f.colorDown === 'string')
-        ? conditionColumnFor(f.colorCondition) : null
+        ? conditionColumnFor(f.colorCondition, row.pane) : null
       if (fillKey) {
         row.fill.colorMode = `column:${fillKey}`
         row.fill.colorUp = f.colorUp
@@ -1263,7 +1291,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
           }
         }
       } else if (Array.isArray(f.colorPalette) && f.colorPalette.length >= 2) {
-        const palKey = conditionColumnFor(f.colorIndex)
+        const palKey = conditionColumnFor(f.colorIndex, row.pane)
         if (palKey) {
           row.fill.colorMode = `column:${palKey}`
           row.fill.colorPalette = f.colorPalette.slice()
@@ -1312,20 +1340,21 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ...(Number.isInteger(p.showLast) ? { showLast: p.showLast } : {}),
         // ⭐ e97 U7 — drawn as the member's settings decide (`pine.js::resolvePaint`, the ONE display reader)
         ...(p.hiddenWhen ? { hiddenWhen: p.hiddenWhen } : {}),
+        ...(forcedPaneOf(t, p) ? { pane: forcedPaneOf(t, p) } : {}),
       }
       if (typeof p.color === 'string') doc.color = p.color
       if (Number.isFinite(p.opacity)) doc.opacity = p.opacity
       if (typeof p.colorUp === 'string' && typeof p.colorDown === 'string') {
-        const k = conditionColumnFor(p.colorCondition)
+        const k = conditionColumnFor(p.colorCondition, doc.pane)
         if (!k) continue
         Object.assign(doc, { colorMode: `column:${k}`, colorUp: p.colorUp, colorDown: p.colorDown })
       } else if (Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) {
-        const k = conditionColumnFor(p.colorIndex)
+        const k = conditionColumnFor(p.colorIndex, doc.pane)
         if (!k) continue
         Object.assign(doc, { colorMode: `column:${k}`, colorPalette: p.colorPalette.slice() })
       } else if (p.colorGradient && typeof p.colorGradient.from === 'string') {
         const g = p.colorGradient
-        const k = conditionColumnFor(g)
+        const k = conditionColumnFor(g, doc.pane)
         if (!k) continue
         Object.assign(doc, {
           colorMode: `column:${k}`,
@@ -3391,8 +3420,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // W4-T13 - a candle's price columns are minted by the same function but are NOT colour outputs
   // (`colourInputsTheRunReads` is told which outputs are colours), so they keep a map of their own.
   const ohlcKeyByOutput = new Map()
-  const colourKeyOf = (outputIndex, tag = 'colourFor') => {
-    const keyed = tag === 'ohlcFor' ? ohlcKeyByOutput : colourKeyByOutput
+  // …and a colour read by a row on the price chart is a column of that pane (`paneParts.js`), its own beside this one's
+  const priceKeyByOutput = new Map()
+  const colourKeyOf = (outputIndex, tag = 'colourFor', pane = null) => {
+    const keyed = pane ? priceKeyByOutput : tag === 'ohlcFor' ? ohlcKeyByOutput : colourKeyByOutput
     if (keyed.has(outputIndex)) return keyed.get(outputIndex)
     // ⭐ F1 — a document with NO drawn row keeps `value` for the RT5 anchor row
     // (below), so its colour columns start one slot later. Reached once F1 carried a
@@ -3413,6 +3444,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       hidden: true,
       // `colourFor` (a colour column) or `ohlcFor` (a candle's price column): which output it holds.
       [tag]: outputIndex,
+      ...(pane ? { pane } : {}),
       // ⭐ (2026-12-12) and so it has no colour or width SETTING of its own ("out4 colour" named a key no member knows):
       // the row that draws with it keeps its settings. Written as themselves (`buildDefinition`), read back settingless
       // when the saved indicator is reopened (`paletteInputs.isSettinglessColumn`).
@@ -3442,12 +3474,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
           high: colourKeyOf(parts.high, 'ohlcFor'),
           low: colourKeyOf(parts.low, 'ohlcFor'),
         },
-        ohlcColors: Object.fromEntries(Object.entries(colours).map(([part, outIdx]) => [part, colourKeyOf(outIdx)])),
+        ohlcColors: Object.fromEntries(Object.entries(colours).map(([part, outIdx]) => [part, colourKeyOf(outIdx, 'colourFor', pane || null)])),
       })
       // a candle on the price chart takes its price and colour columns there with it (`paneParts.partDefinition`)
       if (pane) {
         const c = candleOf.get(key)
-        for (const k of [...Object.values(c.ohlc), ...Object.values(c.ohlcColors)]) {
+        for (const k of Object.values(c.ohlc)) {
           const col = colourRows.find((r) => r.key === k)
           if (col) col.pane = pane
         }
@@ -3467,9 +3499,11 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         output: index,
       }
     }
-    if (Number.isInteger(colourOutput)) packedOf.set(key, { colorMode: `column:${colourKeyOf(colourOutput)}`, colorPacked: p.colorPacked })
+    const forced = forcedPaneOf(t, o)
+    if (Number.isInteger(colourOutput)) packedOf.set(key, { colorMode: `column:${colourKeyOf(colourOutput, 'colourFor', forced)}`, colorPacked: p.colorPacked })
     return {
       key,
+      ...(forced ? { pane: forced } : {}),
       label: o.title || '',
       // ⛔ A PLACEHOLDER TREE, never a formula a reader could mistake for the
       // computation: `buildDefinition` shapes the document around one, and the
@@ -3493,8 +3527,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — a "with breaks" style breaks at `na`, as the host lane's rows say.
       ...(p && p.sparse === true ? { sparse: true } : {}),
+      ...pointInkFieldsOf(p, typeof p.style === 'string' ? p.style : 'line'),
       // ⭐⭐ e98 E1 — the plot's `linestyle`, read from the host row (`pine.js::outputLineStyleOf`), as the host lane's rows
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
+      ...lookNotesOf(o, lineStyleNotes, { settingsShown: true }),
       // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
       ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
       // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
@@ -3558,7 +3594,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
           kind,
           ...(Number.isInteger(p.line) ? { line: p.line } : {}),
           ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}),
-          colorMode: p.na ? null : `column:${colourKeyOf(rk[i])}`,
+          ...(forcedPaneOf(t, p) ? { pane: forcedPaneOf(t, p) } : {}),
+          colorMode: p.na ? null : `column:${colourKeyOf(rk[i], 'colourFor', forcedPaneOf(t, p))}`,
           colorPacked: c.colorPacked,
           ...(Number.isInteger(p.offset) && p.offset !== 0 ? { offset: p.offset } : {}),
           ...(Number.isInteger(p.showLast) ? { showLast: p.showLast } : {}),
@@ -3651,7 +3688,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const colourKeys = runtimeInputs.specs.filter((s) => s.type === 'color').map((s) => s.key)
     if (colourKeys.length) {
       const read = colourInputsTheRunReads(source, colourKeys,
-        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys()] })
+        { objectsInRun: ownObjects, outputs: [...new Set([...colourKeyByOutput.keys(), ...priceKeyByOutput.keys()])] })
       const dead = colourKeys.filter((k) => !read.has(k))
       if (dead.length) {
         runtimeInputs.specs = runtimeInputs.specs.filter((s) => !dead.includes(s.key))
@@ -3717,23 +3754,26 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // carries one band: `fill(mid, up)` and `fill(mid, dn)` ride on `mid` and on `dn`.
   const bandOf = new Map()
   const bandEdges = []
-  const mint = (out) => {
+  const mint = (out, pane = null) => {
     const key = keyAt(Math.max(drawnRows.length, 1) + colourRows.length)
     outputs[key] = out
     colourRows.push({ key, label: '', source: '0', ast: { type: 'num', value: 0 }, mode: repaint.mode, readback: '',
-      style: 'line', hidden: true, settingless: true, color: WITHHELD_COLOUR_INK, width: 1 })
+      style: 'line', hidden: true, settingless: true, color: WITHHELD_COLOUR_INK, width: 1, ...(pane ? { pane } : {}) })
     return key
   }
-  for (const { at, out } of latePaints) docPaints[at].colorMode = `column:${mint(out)}`
+  for (const { at, out } of latePaints) docPaints[at].colorMode = `column:${mint(out, docPaints[at].pane)}`
   if (fillPlan.fills.length) {
     const minted = new Map()
-    const edgeKey = (out) => {
-      if (rowAt.has(out)) return rowAt.get(out).key
-      if (!minted.has(out)) {
-        minted.set(out, mint(out))
-        if (hostIndexOf.has(out)) bandEdges.push({ output: hostIndexOf.get(out), key: minted.get(out) })
+    // a band and its two edges are drawn in one pane (`defSchema.validatePlotPanes`): an edge drawn in the other rides as a copy
+    const paneOfEdge = (out) => forcedPaneOf(t, hostRowOf.get(out))
+    const edgeKey = (out, pane) => {
+      if (rowAt.has(out) && paneOfEdge(out) === pane) return rowAt.get(out).key
+      const by = pane ? `${pane}|${out}` : out
+      if (!minted.has(by)) {
+        minted.set(by, mint(out, pane))
+        if (hostIndexOf.has(out)) bandEdges.push({ output: hostIndexOf.get(out), key: minted.get(by) })
       }
-      return minted.get(out)
+      return minted.get(by)
     }
     const declared = new Set((runDocInputs || []).map((x) => x && x.key))
     for (const f of fillPlan.fills) {
@@ -3742,13 +3782,14 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         if (hiddenAtLeafDefaults(when)) continue
         when = null
       }
-      const edges = [edgeKey(f.upper), edgeKey(f.lower)]
+      const pane = paneOfEdge(f.upper) || paneOfEdge(f.lower)
+      const edges = [edgeKey(f.upper, pane), edgeKey(f.lower, pane)]
       // (three bands between the same two plots: the third rides on a copy of its first edge)
-      const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper)
+      const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper, pane)
       const other = host === edges[1] ? edges[0] : edges[1]
       bandOf.set(host, {
         fill: { with: other, ...(when ? { hiddenWhen: when } : {}),
-          ...(f.packed ? { colorMode: `column:${colourKeyByOutput.get(f.out) || mint(f.out)}`, colorPacked: f.packed } : {}) },
+          ...(f.packed ? { colorMode: `column:${(pane ? priceKeyByOutput : colourKeyByOutput).get(f.out) || mint(f.out, pane)}`, colorPacked: f.packed } : {}) },
         ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
       })
     }
@@ -4294,13 +4335,11 @@ function colouredConstant(o) {
 /** ⭐⭐ PLOTARROW, WITHHELD BY NAME (coordinator ruling 2026-11-19). The reference: `plotarrow` "Plots up and down
  *  arrows on the chart. Up arrow is drawn at every indicator positive value, down arrow is drawn at every negative
  *  value." This door drew it as a LINE of its value (in the neutral ink, its colours withheld): a picture TradingView
- *  never draws. Until arrows are built it is not drawn, on either lane, and says so; the translation still offers its
- *  value as a column to screen on (`chooseOutput` reads the translator's own `hidden`, never this predicate), and
- *  `plotshapeEndToEnd.test.js` still pins that it is not drawn as a marker either. */
-const PLOTARROW_NOT_DRAWN = 'TradingView draws a `plotarrow` as up and down arrows at its positive and negative '
-  + 'values, which this chart does not draw yet, so it is not drawn as a line of its value'
+ *  never draws. ⭐⭐⭐ ENGINE 152: arrows are built (`pine.js::arrowPresentation`), on both lanes; one whose colours cannot be read is
+ *  still not drawn, and says so. */
+const PLOTARROW_NOT_DRAWN = 'the colours of its up and down arrows are worked out in a way this engine could not read'
 function plotarrowWithheld(o) {
-  return !!o && o.kind === 'plotarrow'
+  return !!o && o.kind === 'plotarrow' && !(o.presentation && o.presentation.marker)
 }
 
 /** A host translation row the host document CARRIES (a translated formula, not refused, not an alert condition). */

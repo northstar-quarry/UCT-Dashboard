@@ -1135,6 +1135,12 @@ export function vendorColorsFor(capture, valuePlot, colorers, rowsByTime, times)
     })
     return { colors: out, measured: true, reason: null }
   }
+  // ⭐ (engine 152) a `plotarrow` wears `colorup` above 0 and `colordown` below; its `color` is a style default nothing draws in
+  if (style && style.plottype === 'arrows' && typeof style.colorup === 'string' && typeof style.colordown === 'string' && valuePlot.column !== undefined) {
+    const [up, down] = [style.colorup, style.colordown].map((c) => withStyleTransparency(normalizeColor(c), style))
+    return { colors: times.map((t) => { const v = (rowsByTime.get(String(t)) || [])[valuePlot.column]; return v > 0 ? up : v < 0 ? down : undefined }),
+      measured: !!(up && down), reason: up && down ? null : 'unreadable arrow colours' }
+  }
   if (style && typeof style.color === 'string') {
     const c = withStyleTransparency(normalizeColor(style.color), style)
     return { colors: times.map(() => c), measured: c !== null, reason: c ? null : `unreadable style colour ${style.color}` }

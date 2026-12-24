@@ -31,6 +31,7 @@
 import { paletteRowFields, isSettinglessColumn } from './paletteInputs'
 import { FILL_STAMP_FIELD, fillStampSurvivesEdit } from '../engine/memberDocumentMigration'
 import { NEW_LINE_FLAG } from '../engine/lineIdentity'
+import { pointInkFieldsOf, POINT_INK_FIELDS } from '../engine/pointInkPrimitive'
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)))
@@ -168,6 +169,8 @@ export function preservePresentation(next, prior, { ownedPaints = new Set() } = 
         if (!fillStampSurvivesEdit(q, p)) { dropped.push(`plots.${p.key}.${field}`); continue }
       }
       if (BUILDER_PLOT_VOCAB.has(field) || field in p) continue
+      // engine 152: a cross, a step between bars, its diamonds: carried only on the shape that still draws it
+      if (POINT_INK_FIELDS.includes(field) && !(field in pointInkFieldsOf(q, p.style))) { dropped.push(`plots.${p.key}.${field}`); continue }
       if (field === 'edges' && isObj(value)
         && !(columns.has(value.upper) && columns.has(value.lower))) {
         dropped.push(`plots.${p.key}.edges`)

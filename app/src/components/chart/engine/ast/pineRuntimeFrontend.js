@@ -38,7 +38,7 @@ import {
   declarationWordsOf, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
   legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
-  TEXT_FORMAT_FLAGS, canonicalTextFormat,
+  TEXT_FORMAT_FLAGS, canonicalTextFormat, DISPLAY_PLACES,
   selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree, naInfo, boolNaValue,
   isLegacyPineVersion,
   chartOffsetFunctions, callsInBlocks, callsInConditionalArms, legacyCarryStatements, FN_HISTORY_IN_BLOCK, CARRY_VERSIONS,
@@ -152,8 +152,18 @@ export const ALERT_FREQ_NAMES = Object.freeze(new Set(['alert.freq_all', 'alert.
 export function runtimeEnumValue(name) {
   const v = objectEnumValue(name)
   if (v !== undefined) return v
-  return ALERT_FREQ_NAMES.has(name) ? name : undefined
+  return ALERT_FREQ_NAMES.has(name) || PLOT_WORD_NAMES.has(name) ? name : undefined
 }
+/** ⭐⭐ ENGINE 152 — THE WORDS A PLOT OR A REQUEST IS SETTLED WITH (`plot.style_*`, `shape.*`, `location.*`, `hline.style_*`, `display.*`,
+ *  `barmerge.*`), the reference's own list. A script picks one from a setting (`switch pick "Cross" => plot.style_cross`), and the
+ *  run refused the whole script over a word nothing computes with. It holds the word under its own name, as it holds an alert frequency; what a
+ *  plot draws is still read from the source by the one reader every lane shares (`pine.js::outputPresentation`), never from this value. */
+export const PLOT_WORD_NAMES = Object.freeze(new Set(Object.entries({
+  'plot.style_': 'area areabr circles columns cross histogram line linebr stepline stepline_diamond steplinebr',
+  'shape.': 'arrowdown arrowup circle cross diamond flag labeldown labelup square triangledown triangleup xcross',
+  'location.': 'abovebar absolute belowbar bottom top', 'hline.style_': 'dashed dotted solid',
+  'display.': 'all data_window none pane price_scale status_line', 'barmerge.': 'gaps_off gaps_on lookahead_off lookahead_on',
+}).flatMap(([at, words]) => words.split(' ').map((w) => at + w))))
 export const ANY_BUILTIN_MEMBER_NAMES = Object.freeze(new Set(PINE_BUILTIN_INVENTORY.names
   .filter((n) => MEMBER_NAMESPACES.some((ns) => n.startsWith(`${ns}.`)))
   .map((n) => n.slice(n.lastIndexOf('.') + 1))))
@@ -4458,17 +4468,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // layer holds (`objectEnums.js`). The binding is read through, as `holdsColour` reads one; a name
   // already being read answers false (its cycle guard).
   const enumNamesInFlight = new Set()
-  const containsObjectEnum = (n) => {
+  const containsObjectEnum = (n, inInput = false) => {
     if (!n || typeof n !== 'object') return false
     if (n.type === 'name') {
-      if (runtimeEnumValue(n.name) !== undefined && !env.has(n.name)) return true
+      // (`input.int(1, display = display.none)` is a number: where a setting is shown is no part of its value)
+      if (runtimeEnumValue(n.name) !== undefined && !env.has(n.name)) return !(inInput && PLOT_WORD_NAMES.has(n.name))
       const bound = env.get(n.name)
       if (!bound || bound.kind !== 'expr' || enumNamesInFlight.has(n.name)) return false
       enumNamesInFlight.add(n.name)
       try { return containsObjectEnum(bound.node) } finally { enumNamesInFlight.delete(n.name) }
     }
-    return Object.values(n).some((v) => (Array.isArray(v) ? v.some(containsObjectEnum)
-      : (v && typeof v === 'object' && v.type ? containsObjectEnum(v) : false)))
+    const within = inInput || (n.type === 'call' && /^input(\.|$)/.test(String(n.name)))
+    return Object.values(n).some((v) => (Array.isArray(v) ? v.some((x) => containsObjectEnum(x, within))
+      : v && typeof v === 'object' && v.type ? containsObjectEnum(v, within) : false))
   }
   /** ⭐ U-BUILTIN B7 (2026-11-19) — THE FLAGS A `text_format` EXPRESSION NAMES, or `null`. Pine's one
    *  constant family that adds (`text.format_bold + text.format_italic`; `pine.js::TEXT_FORMAT_FLAGS`
@@ -4478,6 +4490,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  and lowered the SUM as a text concatenation, `"bolditalic"`. Anything else answers `null` and is
    *  lowered as before. */
   const textFormatNamesInFlight = new Set()
+  /** ⭐ ENGINE 152 — the places a `+` / `-` of `display.*` constants names, or null for any other node (a name bound to one is followed). */
+  const displayWordsOf = (n, scope, depth = 0) => {
+    if (!n || depth > 8) return null
+    if (n.type === 'name') {
+      if (scope.lookup(n.name) !== null) return null
+      const bound = env.get(n.name)
+      if (bound) return bound.kind === 'expr' ? displayWordsOf(bound.node, scope, depth + 1) : null
+      return Object.hasOwn(DISPLAY_PLACES, n.name) ? new Set(DISPLAY_PLACES[n.name]) : null
+    }
+    if (n.type !== 'binary' || (n.op !== '+' && n.op !== '-')) return null
+    const [a, b] = [displayWordsOf(n.left, scope, depth + 1), displayWordsOf(n.right, scope, depth + 1)]
+    return !a || !b ? null : n.op === '+' ? new Set([...a, ...b]) : new Set([...a].filter((x) => !b.has(x)))
+  }
   const textFormatFlagsOf = (n, depth = 0) => {
     if (!n || typeof n !== 'object' || depth > 8) return null
     if (n.type === 'paren' && n.expr) return textFormatFlagsOf(n.expr, depth + 1)
@@ -9191,7 +9216,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (node && node.type === 'name') {
       let aliased = null
       try { aliased = settledAliasNamed(node.name) } catch { aliased = null }
-      if (aliased) return !!scope && scope.lookup(node.name) !== root.lookup(node.name)
+      // ⚰️ ENGINE 152 — a function's own scope holds no top-level name at all (null, not another one), so a timeframe picked by a
+      // `switch` on a setting was "not settled" as soon as the request stood in a function (correlation-with-matrix-table)
+      const here = scope ? scope.lookup(node.name) : null
+      if (aliased) return here !== null && here !== root.lookup(node.name)
     }
     if (node && node.type === 'call' && typeof node.name === 'string' && inlineBodyByName.has(node.name)) {
       let s = null
@@ -9961,7 +9989,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (let k = 0; k < 4 && n && n.type === 'name'; k += 1) {
       const b = env.get(n.name)
       // a name a block or a frame here declares again is not the top-level name (`tfReachesSlot`)
-      const shadowed = !!scope && scope.lookup(n.name) !== root.lookup(n.name)
+      const shadowed = !!scope && scope.lookup(n.name) !== null && scope.lookup(n.name) !== root.lookup(n.name)
       if (!b && !shadowed && root.lookup(n.name.split('.')[0]) !== null) from = n.name
       n = b && b.kind === 'expr' ? b.node : (b || shadowed ? null : settledAliasNamed(n.name))
     }
@@ -13613,7 +13641,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         && !((objectsInRun || !atObjectDoor) && containsRunTostring(node))
         // ⛔ not at the object door, which keeps master's route (objectDoorGate.test.js)
         && !(!atObjectDoor && containsServedText(node))
-        && !(objectsInRun && containsObjectEnum(node))
+        && !((objectsInRun || !atObjectDoor) && containsObjectEnum(node))
         // ⭐ AND A SORT DIRECTION IS A STRING, NOT A COLUMN — same reason as the
         // drawing enums one line up. Handling `order.*` in the name branch is
         // not enough on its own: the ROUTE decision runs FIRST, so without this
@@ -14094,6 +14122,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (node.op === '+') {
           const fmt = textFormatFlagsOf(node)
           if (fmt) return str(canonicalTextFormat(fmt))
+        }
+        // ⭐ ENGINE 152 — `display.all - display.status_line` is the places it leaves (`displayWordsOf`), a word like any other
+        if (node.op === '+' || node.op === '-') {
+          const places = displayWordsOf(node, scope)
+          if (places) return str(`display:${[...places].sort().join('+')}`)
         }
         // ⭐⭐ W6-T10 — `==` / `!=` OVER ENUM VALUES: both sides of ONE enum, compared as
         // members (`enumValueKey`), never by title. Anything else beside an enum refuses.

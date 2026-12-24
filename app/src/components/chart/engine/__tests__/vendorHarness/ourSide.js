@@ -690,7 +690,7 @@ export const WARM_INDEX_NAME = '.warm-candidates.index'
 // ⛔ v3 (2026-11-19): a row's `listing` is the claim as `history_claim.mjs` reads it (a claim the capture's own
 // bar_index row refutes is false), so every v2 row, which stored the raw claim, is rebuilt. v4 (2026-12-23): or one a
 // witness proves (`listing_witness.mjs`).
-export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v4'
+export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v5'
 
 /** A capture's bar times, run-length encoded on their deltas: `t0;d1xn1,d2xn2,...`. Small enough to
  *  keep in the index for every capture, and enough to place the window's first bar exactly. */
@@ -1421,7 +1421,8 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
       // opacity is 0.9, the renderer drew it at alpha 0 — and this read it
       // `#000000e6`, a visible black line nobody drew. Only the definition's
       // own colour, when the renderer was handed none, still takes the opacity.
-      const drawn = p.color || seriesColor
+      const under = p.value < 0 && plot.marker && plot.marker.arrow && plot.marker.arrow.down  // a `plotarrow`'s colour under 0
+      const drawn = under || p.color || seriesColor
       return drawn ? normalizeColor(drawn) : withOpacity(plot.color, plot.opacity)
     })
     out.set(b.plotKey, colors)

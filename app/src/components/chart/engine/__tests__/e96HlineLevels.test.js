@@ -52,9 +52,11 @@ describe('the translation reads every `hline` as the level its text states', () 
     expect(ls[1]).toMatchObject({ value: 20, hidden: true })
     expect(ls[2]).toMatchObject({ value: 30, lineStyle: 'solid' })
   })
-  it('a style written in a form this door cannot read is listed as unread, never guessed', () => {
+  it('a style its settings choose is the one they open with (engine 152); one no reader can settle is listed as unread, never guessed', () => {
     const [lv] = levelsOf(v(5, 's = input.string("Dotted")\nplot(close)\nhline(10, linestyle = s == "Dotted" ? hline.style_dotted : hline.style_solid)'))
-    expect(lv.unread).toEqual(['lineStyle'])
+    expect([lv.lineStyle, lv.unread]).toEqual(['dotted', undefined])
+    const [bar] = levelsOf(v(5, 'plot(close)\nhline(10, linestyle = close > open ? hline.style_dotted : hline.style_solid)'))
+    expect(bar.unread).toEqual(['lineStyle'])
   })
   it('⛔ reading a price mints no parameter and leaves no note behind', () => {
     const base = translatePine(v(5, 'len = input.int(14)\nplot(ta.rsi(close, len))'), { strict: true, paramManifest: true })

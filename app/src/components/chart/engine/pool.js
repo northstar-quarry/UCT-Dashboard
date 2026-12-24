@@ -77,6 +77,7 @@ import { MAIN_PRICE_SCALE_ID } from './placement'
 import { presentedPlot, plotHiddenByMember, histogramBaseline } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
+import { pointInkOf } from './pointInkPrimitive'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
 
 /** The four LWC series constructors any v1 plot can need. */
@@ -977,7 +978,10 @@ export function seriesOptionsForPlot(plot, ctx) {
   // (`presentation.lineLookPatch` never stamps it on a step).
   base.lineType = lineTypeValue(plot.style === 'stepline' ? 'WithSteps'
     : (plot.lineType === 'curved' ? 'Curved' : 'Simple'), c.LineType)
-  base.pointMarkersVisible = markers && !glyph
+  // ⭐⭐ ENGINE 152: a cross, a step line that steps between bars and its diamonds are drawn by their own layer
+  // (`pointInkPrimitive.js`), so the series keeps its data and draws nothing. Circles with `join` keep their dots.
+  const ownInk = pointInkOf(plot)
+  base.pointMarkersVisible = markers && !glyph && ownInk !== 'cross'
   base.pointMarkersRadius = (markers && Number.isFinite(plot.width)) ? plot.width : DEFAULT_DOT_RADIUS
   // ⭐ "Last value horizontal" (`presentation.presentedPlot` → `plot.levelOnly`): no
   // history ink, one level at the latest value. EMITTED ON EVERY LINE-FAMILY BIND, true
@@ -994,7 +998,7 @@ export function seriesOptionsForPlot(plot, ctx) {
   // LWC's own switch for it: `_internal_lineType` goes undefined and nothing is
   // walked, while the point markers draw regardless (`drawSeriesPointMarkers` keys
   // on `pointMarkersRadius` alone).
-  base.lineVisible = !levelOnly && !markers
+  base.lineVisible = !levelOnly && !markers && !ownInk
   // ⭐⭐ (2026-12-17) A READING THE CHART DOES NOT DRAW (`jsLane/scriptDrawings.js`, a script's `value` output with
   // `legend: true`): the series is there for the legend's number alone. No line, no axis tag, and no part in the scale.
   const readingOnly = plot.readingOnly === true

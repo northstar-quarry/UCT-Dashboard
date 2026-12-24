@@ -158,6 +158,7 @@ import { isOptionsSource, OPTIONS_SOURCES, optionLabelFor, humanizeOptionValue }
 // ⭐ The line-end label (`plots[].endLabel`, UCT RS split U2): grammar beside its
 // reader, `endLabel.js`, which imports nothing of this module.
 import { validateEndLabel } from './endLabel'
+import { PINE_MARK_WORDS } from './pineMarks.js'
 // ⭐⭐ (2026-12-12, plan V1) the panes one output may name (`plots[].pane`, `paints[].pane`)
 import { PANE_PARTS, plotPartOf } from './paneParts'
 // ⭐ The client-derived column (`plots[].derive`, same round): grammar beside its
@@ -321,6 +322,16 @@ function validateMarker(plot, path, errors) {
   if (m.px !== undefined && !(typeof m.px === 'number' && Number.isFinite(m.px) && m.px > 0 && m.px <= 64)) {
     errors.push(`${path}.marker.px: a Deepvue size in pixels, above 0 and at most 64, got ${fmt(m.px)}`)
   }
+  // ⭐⭐ ENGINE 152: a script's own mark (`pineMarks.js`): its `size.*` word, its character and its words' colour
+  if (m.pine !== undefined && !PINE_MARK_WORDS.includes(m.pine)) {
+    errors.push(`${path}.marker.pine: expected one of ${PINE_MARK_WORDS.join(', ')}, got ${fmt(m.pine)}`)
+  }
+  if (m.char !== undefined && !(typeof m.char === 'string' && m.char && m.char.length <= 8 && m.pine !== undefined)) {
+    errors.push(`${path}.marker.char: one character on a marker with \`pine\`, got ${fmt(m.char)}`)
+  }
+  if (m.textColor !== undefined && !(typeof m.textColor === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(m.textColor) && m.pine !== undefined)) {
+    errors.push(`${path}.marker.textColor: a #RRGGBB colour on a marker with \`pine\`, got ${fmt(m.textColor)}`)
+  }
   if (m.text !== undefined && typeof m.text !== 'string') {
     errors.push(`${path}.marker.text: expected a string, got ${fmt(m.text)}`)
   }
@@ -342,7 +353,9 @@ function validateMarker(plot, path, errors) {
   if (m.arrow !== undefined) {
     const a = m.arrow
     const px = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 400
-    if (!isPlainObject(a) || !(typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of)) || !px(a.min) || !px(a.max)
+    // (engine 152) `down`: a script's own `plotarrow`, one output both ways: this colour under zero, its lengths against itself
+    const both = isPlainObject(a) && typeof a.down === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(a.down) && a.of === undefined
+    if (!isPlainObject(a) || !(both || (a.down === undefined && typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of))) || !px(a.min) || !px(a.max)
       || a.min > a.max || !['arrowUp', 'arrowDown'].includes(m.shape)) {
       errors.push(`${path}.marker.arrow: { of: <output key>, min, max } (px, 1 to 400, min <= max) on an arrowUp / arrowDown marker, got ${fmt(a)}`)
     }
@@ -3504,6 +3517,16 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // instance always kept, so a hidden one can still be shown).
   if (plot.sparse !== undefined && typeof plot.sparse !== 'boolean') {
     errors.push(`${path}.sparse: expected true or false (a plot blank by design on some bars), got ${fmt(plot.sparse)}`)
+  }
+  // ⭐⭐ ENGINE 152: the ink of three Pine plot styles (`pointInkPrimitive.js`), each only on the shape that draws it
+  if (plot.dot !== undefined && !((plot.dot === 'cross' && plot.style === 'markers') || (plot.dot === 'diamond' && plot.style === 'stepline'))) {
+    errors.push(`${path}.dot: "cross" on a "markers" plot or "diamond" on a "stepline" one, got ${fmt(plot.dot)} on ${fmt(plot.style)}`)
+  }
+  if (plot.stepAt !== undefined && !(plot.stepAt === 'mid' && plot.style === 'stepline')) {
+    errors.push(`${path}.stepAt: only "mid" (the level changes half way between two bars), on a "stepline" plot, got ${fmt(plot.stepAt)}`)
+  }
+  if (plot.join !== undefined && !(typeof plot.join === 'boolean' && plot.style === 'markers')) {
+    errors.push(`${path}.join: true or false (a thin line through the marks), on a "markers" plot, got ${fmt(plot.join)}`)
   }
   if (plot.hidden !== undefined && typeof plot.hidden !== 'boolean') {
     errors.push(

@@ -1,0 +1,22 @@
+//@version=6
+indicator("Hist Check 463", overlay=false)
+b = bar_index
+r = ta.rsi(close, 14)
+up = r > 50
+c = up ? color.green : color.red
+m = ta.sma(close, 10)
+plot(r, "A1", c)
+p1 = plot(m, "A2", c, 2, force_overlay=true)
+p2 = plot(m * 1.05, "A3", color.blue, force_overlay=true)
+p3 = plot(50, "A4", color.gray)
+fill(p1, p2, color.new(color.blue, 85))
+plotshape(ta.crossover(r, 50), "B1", shape.triangleup, location.belowbar, color.green, size=size.small, force_overlay=true)
+plotshape(ta.crossunder(r, 50), "B2", shape.labeldown, location.abovebar, color.red, text="SELL", textcolor=color.white, size=size.small, force_overlay=true)
+plotshape(b % 9 == 0, "B3", shape.circle, location.top, color.orange, text="top", textcolor=color.purple, force_overlay=true)
+plotchar(b % 11 == 0, "B4", "K", location.belowbar, color.purple, force_overlay=true)
+plotshape(b % 5 == 0, "B5", shape.xcross, location.bottom, color.maroon, text="own", textcolor=color.blue)
+plotarrow(b % 13 == 0 ? 1 : na, "B6", color.teal, color.red, force_overlay=true)
+bgcolor(b % 7 == 0 ? color.new(color.yellow, 70) : na, force_overlay=true)
+bgcolor(b % 7 == 3 ? color.new(color.aqua, 70) : na)
+barcolor(b % 6 == 0 ? color.black : na)
+hline(30, "H1")

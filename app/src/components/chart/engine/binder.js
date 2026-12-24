@@ -79,6 +79,7 @@ import { markersFor, createMarkerLayer, marks as marksBar } from './markerPrimit
 import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
+import { createPointInkPrimitive, pointInkOf } from './pointInkPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
 // marker layer above it: the capability is handed in, and a host that does not
@@ -3944,7 +3945,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // connected line, so each valued run is drawn as its own series instead.
       // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
       const breaks = breaksAtGaps(b, instances, columns.get(b.key))
-      const gapBreak = breaks && !p.ownPrice
+      const ownInk = pointInkOf(b.plot)
+      const gapBreak = breaks && !p.ownPrice && !ownInk   // its own layer breaks the line itself
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       // (a carried line's points are every bar's, so a plot window cannot cut its last drawn value off: `carryAtFor`)
@@ -4001,6 +4003,22 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
       } else {
         applySeriesData(series, drawn, bars)
+      }
+
+      // ⭐⭐ ENGINE 152: THE CROSS, THE STEP BETWEEN BARS AND ITS DIAMONDS (`pointInkPrimitive.js`), from the points this
+      // series was just handed; attached once, detached when the series takes another tenant or the plot another shape.
+      let pointInk = (b.from && b.from.pointInk) || null
+      if (pointInk && (b.source !== 'same' || !ownInk)) {
+        attempt(() => series.detachPrimitive(pointInk.primitive))
+        pointInk = null
+      }
+      if (ownInk && !holdPicture) {
+        if (!pointInk) {
+          pointInk = createPointInkPrimitive()
+          attempt(() => series.attachPrimitive(pointInk.primitive))
+        }
+        pointInk.setOptions({ points: drawn, ink: ownInk, color: effectiveColor(b.plot, DEFAULT_MARKER_COLOR),
+          width: b.plot.width, breaks: b.plot.sparse === true, join: b.plot.join === true, lineStyle: b.plot.lineStyle })
       }
 
       // Reconcile the run series: reuse what this binding (or the one it was
@@ -4060,6 +4078,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // detach it when this series changes tenant.
         fill,
         glow,
+        pointInk,
         // ⭐ (j) j.2 — the bands this series HOSTS for hidden siblings, keyed by
         // the owning plot's key. Same lifecycle as `fill` and carried for the
         // same reason; a separate slot because it has a different owner and a
