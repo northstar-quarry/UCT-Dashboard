@@ -45727,6 +45727,56 @@
     "VIDA",
     "YAAS"
    ]
+  },
+  {
+   "id": "cloud/51589532451-1/COV-def-dd-arrows",
+   "at": "2026-12-24T12:56:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SGC",
+    "CMDB",
+    "FCF",
+    "DLXY",
+    "ICON",
+    "RDZN",
+    "KEQU",
+    "XRTX",
+    "BWIN",
+    "LYTS",
+    "OMAB",
+    "PERI",
+    "A"
+   ],
+   "reused": [
+    "SGC",
+    "CMDB",
+    "FCF",
+    "DLXY",
+    "ICON",
+    "RDZN",
+    "KEQU",
+    "XRTX",
+    "BWIN",
+    "LYTS",
+    "OMAB",
+    "PERI",
+    "A"
+   ]
+  },
+  {
+   "id": "cloud/51589532451-1/COV-def-tabs",
+   "at": "2026-12-24T12:56:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FSI",
+    "DWTX",
+    "MRT"
+   ],
+   "reused": [
+    "FSI",
+    "DWTX",
+    "MRT"
+   ]
   }
  ]
 }
