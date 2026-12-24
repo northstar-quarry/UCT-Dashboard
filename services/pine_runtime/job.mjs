@@ -87,7 +87,9 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // SERVES anything either way (serving stays `historyFromListing`, daily-only).
   // (2026-12-22, PINE_TV_START) nor TradingView's first bar (`tvRunStart`, `tvRunStartStamp.js`): only the chart page works
   // one out, so every server run of a script whose values depend on their first bar stays refused, as before.
-  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart']),
+  // (2026-12-23) nor that a closed daily bar waits for its evening confirmation (`newestBarUnconfirmed`): only a member's
+  // chart sends it, and a server run (a scan, an alert) evaluates closed bars.
+  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart', 'newestBarUnconfirmed']),
   // RS RATING L3: the wire's symbol is closed to {ticker, exchange} (protocol.mjs), so a server run
   // carries no classification: `syminfo.industry` / `sector` / `type` stay unsettled there and the
   // run refuses them by name (bind.js::classificationWith), never a guessed string.
