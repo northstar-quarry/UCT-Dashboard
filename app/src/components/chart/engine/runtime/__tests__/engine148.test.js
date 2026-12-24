@@ -58,6 +58,12 @@ plot(s)`)
     'for [i, x] in array.from(1.0, 2.0)\n    s += nz(i[1])'])('a name a loop counts or walks with has none: %s', (x) => {
     expect(why(`float s = 0.0\n${x}\nplot(s)`)).toContain('CE10070')
   })
+  it('a name of a loop called as a namespace, a function or an outer name reads none of its own past', () => {
+    const [a, b, c] = go(`loss(y) =>\n    y * 2\nfloat s = 0.0\nfloat q = 0.0\nx = close\nint n = 0\nfor i = 0 to 1\n    loss = loss(close)\n    s += loss\n    x = x * 3\n    q += x\n    color = close > open ? color.red : color.blue\n    n += color == color.red ? 1 : 0\nplot(s)\nplot(q)\nplot(n)`)
+    expect(wrongBars(a, BARS.map((r) => r.c * 4))).toEqual([])
+    expect(wrongBars(b, BARS.map((r) => r.c * 6))).toEqual([])
+    expect(wrongBars(c, BARS.map((r) => (r.c > r.o ? 2 : 0)))).toEqual([])
+  })
 })
 
 describe('names, offsets and zones the published scripts write', () => {
@@ -222,9 +228,8 @@ describe('requests', () => {
     const cap = capture('351-rddt-1d')
     const g = gradeCapture(cap, { objectColour: true, paints: true })
     const said = new Map(g.verdict.plots.map((p) => [p.title, p]))
-    // AAPL's own bars are held to bar 684: from there nothing is drawn, its plain close among them
-    for (const t of ['sameName D', 'sameId D', 'tick D', 'branch D', 'name direct', 'other close', 'other open']) expect(said.get(t).reason, t).toMatch(/^8 steady-state bars disagree; first at bar 685 \(na/)
-    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^684 compared bars agree/)
+    for (const t of ['sameName D', 'sameId D', 'tick D', 'branch D', 'name direct', 'other close', 'other open']) expect(said.get(t).reason, t).toBe('693 steady-state bars agree')
+    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^692 (steady-state|compared) bars agree/)
     expect(said.get('chart name').verdict).toBe('MATCH')
     for (const t of ['sameKind D', 'sameKind W']) expect(said.get(t).reason, t).toContain('bind-time-text')
     for (const t of ['number D', 'newest D', 'number W', 'newest W']) expect(said.get(t).reason, t).toContain('bar-index:window')
@@ -243,8 +248,8 @@ describe('requests', () => {
     const cap = capture('352-rddt-1d')
     const g = gradeCapture(cap, { objectColour: true, paints: true })
     expect(g.verdict.plots.length).toBeGreaterThanOrEqual(22)
-    // (the run stops where AAPL's held bars do)
-    for (const p of g.verdict.plots) expect(p.reason, p.title).toMatch(/^8 steady-state bars disagree; first at bar 68[45] \(na/)
+    for (const p of g.verdict.plots) expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
+    expect(g.verdict.verdict).toBe('MATCH')
   }, 60000)
   it('352: a name two functions both use is refused, not mixed up', () => {
     expect(why(`var float kept = 0.0

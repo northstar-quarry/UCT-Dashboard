@@ -20421,9 +20421,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             ...(dTy && dTy.kind === 'enum' ? { enumTy: dTy.name } : {}) })
           continue
         }
-        // ⛔ a name of a loop that reads itself (`i = nz(i[1]) + s` under `for i`) is the loop's own there: it has no past
-        if (loopPastHere(nameTok) && toks.some((x, i) => i > eq && x.kind === 'ident' && String(x.value).split('.')[0] === nameTok.value
-          && !isPunct(toks[i - 1], '.') && !isPunct(toks[i + 1], '='))) loopVarPast(nameTok.value, locate(nameTok))
+        // ⛔ a name of a loop that reads its own past (`i = nz(i[1]) + s` under `for i`) is the loop's own there: it has none.
+        // (`color = up ? color.maroon : color.teal`, `loss = loss(y, p)` and `x = x * 2` read a namespace, a function and the outer name)
+        if (loopPastHere(nameTok) && toks.some((x, i) => i > eq && x.kind === 'ident' && String(x.value) === nameTok.value
+          && !isPunct(toks[i - 1], '.') && isPunct(toks[i + 1], '['))) loopVarPast(nameTok.value, locate(nameTok))
         const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))
         if (!mutable && holdsPineTwin(value)) twinSlots.add(slot)
         // ⭐ W6-T3a — typed at the binding, as the `var` branch is (`bindSlotTy`).
