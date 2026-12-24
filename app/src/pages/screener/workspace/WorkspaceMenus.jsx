@@ -5,6 +5,7 @@ import UIcon from '../../../components/ui/UIcon'
 import { menuGroups } from '../../../widgets/registry'
 import { boardRefusalSentence } from '../../charts/boardBound'
 import styles from '../../charts/ChartsWorkspace.module.css'
+import css from './Workspace.module.css'
 import boardItems from './boardItems'
 import { MAX_WIDGETS } from './boardModel'
 import { MENU_TYPES, isScreenerType, typeMeta, typeName } from './widgetTypes'
@@ -52,12 +53,13 @@ function SureItem({ sure, label, onClick, ...rest }) {
   return <BarItem {...rest} label={asked ? sure : label} onClick={asked ? onClick : () => setAsked(true)} />
 }
 
-export function LayoutsMenu({ workspace, api, presets, onPick, onRename, onNew }) {
+export function LayoutsMenu(props) {
+  const { workspace } = props
   const [open, setOpen] = useState(false)
   return (
-    <BarMenu open={open} setOpen={setOpen} label={`Layouts, ${workspace.board.name}`} triggerClass={styles.tbTabList} guide="screener.layouts"
+    <BarMenu open={open} setOpen={setOpen} label={`Layouts, ${workspace.board.name}`} triggerClass={styles.tbTabList} menuClass={css.layouts} guide="screener.layouts"
       trigger={<UIcon name="chevronDown" size={15} gold={false} />}>
-      {close => boardItems({ workspace, api, presets, onPick, onRename, onNew }).map(g => (
+      {close => boardItems(props).map(g => (
         <Fragment key={g.label}>
           <div className={styles.addMenuGroupLabel}>{g.label}</div>
           {g.rows.map(({ key, icon, label, hint, on, off, run, sure }) => {

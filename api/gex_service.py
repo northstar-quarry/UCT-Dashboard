@@ -81,9 +81,12 @@ def to_schwab_shape(results: list, spot: float, today) -> dict:
     reads). The shape, and this function's name, are the ones Schwab's /chains response had:
     the arithmetic was written against it and is kept line for line."""
     from datetime import date as _date
+    from api.services.polygon_options import is_ordinary_contract
     out = {"underlyingPrice": spot, "callExpDateMap": {}, "putExpDateMap": {}}
     for c in results:
         d = c.get("details") or {}
+        if not is_ordinary_contract(d.get("ticker")):
+            continue   # a yes/no contract at the same strike: its gamma is not an option's
         exp, strike, typ = d.get("expiration_date"), d.get("strike_price"), (d.get("contract_type") or "").lower()
         if not exp or strike is None or typ not in ("call", "put"):
             continue

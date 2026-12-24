@@ -4,10 +4,10 @@
 import { LOADING_SENTENCE } from './boardWords'
 import s from './Board.module.css'
 
-const ROWS = { table: 5, list: 6, bar: 5, part: 4 }
+const ROWS = { table: 5, list: 6, bar: 5, part: 4, line: 1 }
 const WIDTHS = [86, 64, 78, 52, 70, 58]
 
-/** `kind`: 'number' | 'chart' | 'bar' | 'table' | 'list' | 'part' */
+/** `kind`: 'number' | 'chart' | 'bar' | 'table' | 'list' | 'part' | 'line' (a part that may end as one sentence) */
 export default function Waiting({ kind = 'part' }) {
   return (
     <div className={s.waiting} data-kind={kind} role="status">

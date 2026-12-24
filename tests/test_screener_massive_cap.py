@@ -1,4 +1,7 @@
+import pytest
+
 from api.services import massive
+from api.services.screener.snapshot_builder import _market_cap
 
 
 def test_get_market_cap(monkeypatch):
@@ -20,3 +23,31 @@ def test_get_market_cap_shares_fallback(monkeypatch):
     assert massive.get_market_cap("AAA", price=50.0) == 50_000_000
     # no price -> can't compute fallback
     assert massive.get_market_cap("AAA") is None
+
+
+# ── the Screener row's own cap: the share count at the row's price ───────────────
+
+
+@pytest.mark.parametrize("details,price,want", [
+    # NVDA, 2026-12-23 build: the provider still valued 24.0B shares at the day before's 141.44
+    ({"market_cap": 3394.56e9, "weighted_shares_outstanding": 24.0e9, "share_class_shares_outstanding": 24.1e9}, 134.93, 3238.32e9),
+    # a dual-class name: the all-class count, never the one class
+    ({"market_cap": 3600e9, "weighted_shares_outstanding": 12.0e9, "share_class_shares_outstanding": 5.9e9}, 290.0, 3480e9),
+    # a split only one side has taken: the provider's own figure
+    ({"market_cap": 100e9, "weighted_shares_outstanding": 1.0e9}, 10.0, 100e9),
+    # a fund: no all-class count
+    ({"share_class_shares_outstanding": 2.0e6}, 50.0, 100e6),
+    ({"market_cap": 7e9}, 50.0, 7e9),
+    ({}, 50.0, None),
+    (None, 50.0, None),
+])
+def test_the_row_cap_is_the_share_count_at_the_rows_own_price(monkeypatch, details, price, want):
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: details)
+    got = _market_cap("AAA", price)
+    assert got == (None if want is None else pytest.approx(want))
+
+
+def test_a_stale_row_has_no_price_and_gets_the_providers_current_figure(monkeypatch):
+    monkeypatch.setattr(massive, "get_ticker_details",
+                        lambda t: {"market_cap": 9e9, "weighted_shares_outstanding": 1e9})
+    assert _market_cap("AAA", None) == 9e9

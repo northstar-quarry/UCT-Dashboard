@@ -841,6 +841,8 @@ export default function App() {
                   <Route path="compass" element={<CompassSurface />} />
                   <Route path="community" element={<CommunitySurface />} />
                   <Route path="accounts" element={<AccountsSurface />} />
+                  {/* A board's name typed as an address (/journal/edge), or a page that is gone: the Journal, not a 404. */}
+                  <Route path="*" element={<Navigate to="/journal" replace />} />
                 </Route>
                 <Route path="/community" element={<Community />} />
                 <Route path="/community/:threadId" element={<Community />} />

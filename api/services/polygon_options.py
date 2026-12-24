@@ -16,6 +16,7 @@ Endpoints used:
 
 import logging
 import os
+import re
 import time
 from datetime import datetime
 from typing import Any
@@ -65,6 +66,24 @@ def _safe_get(url: str, params: dict | None = None) -> dict:
     r = _http.get(url, params=p)
     r.raise_for_status()
     return r.json()
+
+
+# ⛔ NOT EVERY CONTRACT LISTED ON A STOCK IS AN ORDINARY OPTION. NYSE American lists yes/no
+# ("binary") contracts that pay a flat $100 or nothing, and Massive files them under the stock's own
+# underlying_ticker, contract_type, strike and expiration. Measured on production 2026-12-24 for
+# TSLA, NVDA, SPY, QQQ, IWM, AMD, MU, GLD and SLV: 44 to 188 of them in every Friday expiration, at
+# the same strikes as the real options. They sort first, so TSLA's 2027-01-29 "at-the-money
+# straddle" was two of them at $0.50 each and published a 0.25% earnings move (the real one: $44).
+# The chain snapshot carries no field that names the kind. The OCC root does: an ordinary root is
+# letters, with at most one trailing digit on an adjusted contract (BRKB1). These are B1SLA, B1SPY,
+# B1MU, and a FLEX root starts with its digit: a digit BEFORE a letter is never an ordinary option.
+_NOT_ORDINARY = re.compile(r"^(?:O:)?[A-Z]*\d+[A-Z][A-Z0-9]*\d{6}[CP]\d{8}$")
+
+
+def is_ordinary_contract(occ: Any) -> bool:
+    """False only for a contract whose OCC symbol says it is not an ordinary option (see above).
+    A missing or unreadable symbol is kept: that is not evidence of anything."""
+    return not _NOT_ORDINARY.match(str(occ or "").strip().upper())
 
 
 def _today_et():
@@ -164,12 +183,15 @@ def _walk_expirations(sym: str, api_sym: str, cache_key: str) -> dict[str, Any]:
             rows = data.get("results") or []
             for c in rows:
                 exp = c.get("expiration_date")
-                if exp and exp not in seen:
+                if exp and exp not in seen and is_ordinary_contract(c.get("ticker")):
                     seen.append(exp)
             if not rows or len(rows) < 1000 or len(seen) >= _EXP_MAX:
                 complete = True
                 break
-            after = seen[-1]
+            # the last date READ, kept or not: a page of nothing but yes/no contracts still moves on
+            after = rows[-1].get("expiration_date") or (seen[-1] if seen else None)
+            if not after:
+                break
         # falling off the loop (page cap) or a budget break leaves `complete` False
     except RuntimeError as e:
         return {"error": str(e)}
@@ -356,6 +378,7 @@ def _fetch_chain(sym: str, api_sym: str, expiration: str, cache_key: str) -> dic
         _log.warning("polygon chain fetch failed for %s: %s", sym, _safe_exc(e))
         return _fail({"error": f"polygon request failed: {_safe_exc(e)}", "ticker": sym})
 
+    results = [c for c in results if is_ordinary_contract((c.get("details") or {}).get("ticker"))]
     if not results:
         return _fail({"error": "no chain data", "ticker": sym})
 

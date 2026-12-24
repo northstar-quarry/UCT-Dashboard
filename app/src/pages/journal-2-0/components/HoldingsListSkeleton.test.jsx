@@ -12,4 +12,9 @@ describe('HoldingsListSkeleton', () => {
     const rows = container.querySelectorAll('[aria-hidden="true"]')
     expect(rows.length).toBeGreaterThanOrEqual(5)
   })
+  it('draws as many rows as it is asked for', () => {
+    const { container } = render(<HoldingsListSkeleton rows={3} />)
+    expect(screen.getByRole('status').querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(3)
+    expect(container.querySelectorAll('[aria-busy]')).toHaveLength(1)
+  })
 })

@@ -24,6 +24,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ConfidenceStat from '../analytics/ConfidenceStat'
 import useVerdictScorecard from '../../hooks/useVerdictScorecard'
 import styles from './VerdictScorecard.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 const CONF_MIN = 10
 
@@ -38,10 +39,7 @@ const VERDICT_META = {
 // Match the sibling insights sections' formatters so units read consistently.
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
-const fmtDollar = (v) => {
-  if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 // GO/HOLD carry `taken`; SKIP carries `overridden` ("took it anyway").
 function bucketFor(row) {
@@ -155,7 +153,7 @@ function VerdictRow({ row }) {
         </div>
 
         <div className={styles.rowStat}>
-          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 

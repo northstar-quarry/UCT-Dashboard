@@ -393,6 +393,21 @@ def dark_symbols(indexes: Dict[str, dict], records: Iterable[dict], days: int = 
             if r["first"] - r["last"] >= days * 86400}
 
 
+def inputs_sha256() -> Dict[str, Optional[str]]:
+    """{"holders": sha, "keep": sha} of the PARSED prior_holders.json and keep list (canonical JSON: the PC checks out
+    CRLF, the runner LF; the bytes differ, the content must not). None for a file that is missing or unreadable."""
+    import hashlib
+    out: Dict[str, Optional[str]] = {}
+    for name, path in (("holders", HOLDERS_FILE), ("keep", KEEP_FILE)):
+        try:
+            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out[name] = None
+            continue
+        out[name] = hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return out
+
+
 def load_keep(path: Optional[Path] = None) -> Dict[str, dict]:
     """{symbol: {"asof", "holder", ..., "verdict"?}}: the reviewed returns (same_company_keep.json): kept, or with
     `"verdict": "cut"` a different business behind the same ids. {} when missing."""
@@ -459,6 +474,15 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
         return "holder"
     elif says is None and T in dark:
         return "dark"
+    elif (says is None and run["first"] - run["last"] < DARK_DAYS * 86400
+          and _ids_differ_one_cik_unknown(h, record)):
+        # (2026-12-23, after #6233) ONE CIK unknown, the FIGIs differ and the names do not match, a gap under
+        # DARK_DAYS: the record cannot say, but nothing says continuity either: a recorded DOUBT that needs a verdict
+        # (never silently kept). NEVER a cut by itself, even where the vendor dates a listing AT the gap (review of
+        # #6291, F1): a fund moved into another trust (STNC, PRAY) gets a new FIGI, a new name and a dated listing, and
+        # is the same fund. The date proves the LISTING changed, not the company
+        why, kind = ("one CIK unknown, another FIGI and another name, a "
+                     f"{round((run['first'] - run['last']) / 86400)}-day gap"), "unknown-cik"
     if why is not None and doubts is not None:
         hc, cc = _cik(h.get("cik")), _cik(record.get("cik"))
         doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "why": why, "kind": kind,
@@ -466,6 +490,17 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
                      "holder_cik": hc, "current": record.get("name"), "current_cik": cc,
                      "same_cik": bool(hc and cc and hc == cc)}
     return None
+
+
+def _ids_differ_one_cik_unknown(h: dict, record: dict) -> bool:
+    """A security record (not an INDEX) listed by its day, exactly ONE side's CIK unknown, and both composite FIGIs
+    known and different: ids that disagree where no CIK can settle it."""
+    if h.get("type") in _NO_SAY_TYPES or (h.get("list_date") and not str(h["list_date"]) <= h["asof"]):
+        return False
+    if bool(h.get("cik")) == bool(record.get("cik")):
+        return False
+    fa, fb = h.get("composite_figi") or None, record.get("composite_figi") or None
+    return bool(fa and fb and fa != fb)
 
 
 def _cik(v) -> Optional[str]:
@@ -482,9 +517,10 @@ def needs_verdict(doubts: Dict[str, dict]) -> List[str]:
     # (the same name under two KNOWN, different CIKs as well; one CIK unknown keeps the 150-day gate)
     def two_ciks(d):
         return bool(d.get("holder_cik") and d.get("current_cik")) and not d.get("same_cik")
+    # (after #6233) ids that disagree with one CIK unknown under DARK_DAYS: always asked
     return sorted(t for t, d in doubts.items()
-                  if d.get("kind") in ("same-name", "similar-name") and not d.get("same_cik")
-                  and (two_ciks(d) or (d.get("dark_days") or 0) >= DARK_DAYS))
+                  if d.get("kind") == "unknown-cik" or (d.get("kind") in ("same-name", "similar-name")
+                  and not d.get("same_cik") and (two_ciks(d) or (d.get("dark_days") or 0) >= DARK_DAYS)))
 
 
 #: THE LIQUID-NAME RULE (2026-12-23, QQQ; review of #6233 F4/F7). Under LAKE_IDENTITY_PROVEN=1 a HOLDER / DARK cut of

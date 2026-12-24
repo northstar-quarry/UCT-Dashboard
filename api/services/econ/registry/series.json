@@ -19348,7 +19348,7 @@
     "subcategory": "Natural gas",
     "country": "US",
     "role": "member",
-    "status": "unverified",
+    "status": "enabled",
     "cohort": false,
     "source": {
       "agency": "U.S. Energy Information Administration",
@@ -19359,8 +19359,8 @@
         "series_id": "NG.NW2_EPG0_SWO_R48_BCF.W"
       },
       "official_url": "https://ir.eia.gov/ngs/ngs.html",
-      "verified": false,
-      "verified_evidence": "catalog_notes.md lists this provider id as unverified"
+      "verified": true,
+      "verified_evidence": "Live keyed EIA v2 2026-12-23: 886 weeks 2010-01-01..2026-12-18 (all Fridays, none missing), described by the EIA as 'Weekly Lower 48 States Natural Gas Working Underground Storage (Billion Cubic Feet)'; 12/11 3,756 and 12/04 3,811 == the published reports (AGA 2026-12-17, oilandgas360 12-04)"
     },
     "frequency": "W",
     "week_anchor": "FRI",
@@ -19437,7 +19437,7 @@
     "subcategory": "Natural gas",
     "country": "US",
     "role": "member",
-    "status": "unverified",
+    "status": "enabled",
     "cohort": false,
     "source": {
       "agency": "UCT (derived from EIA)",
@@ -19446,8 +19446,8 @@
       "adapter": "derived",
       "params": {},
       "official_url": "",
-      "verified": false,
-      "verified_evidence": "input(s) unverified: USNATGASSTOR"
+      "verified": true,
+      "verified_evidence": "all inputs verified: USNATGASSTOR"
     },
     "frequency": "W",
     "week_anchor": "FRI",

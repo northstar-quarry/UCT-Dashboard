@@ -160,7 +160,8 @@ describe('the one mechanism: the shell marks each panel body, the stylesheets ke
     }
     // + 12 (2026-11-20, part 4): the snug cells rules, six selectors in marketPanels and six in myNamesPanel
     // + 2 fold rules and 28 words (2026-12-23): the full pages (pages.module.css), one or two cards across
-    expect(seen).toBe(50 * (FOLD_STEPS.length + 1) + 50)
+    // + 2 words (2026-12-23): a company name in a page's table gives way at medium and large
+    expect(seen).toBe(50 * (FOLD_STEPS.length + 1) + 52)
   })
 
   it('no fit rule is left on the SCREEN, and there is no second mechanism (one rule serves a phone and a narrow panel)', () => {

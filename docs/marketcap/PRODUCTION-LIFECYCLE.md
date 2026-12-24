@@ -546,6 +546,9 @@ Report-only: every refresh compares the accepted lineage with the upstream sourc
 Root 693 MB once; an APPEND delta ~218 KB/session (655 KB for 3) -> ~55 MB/year; versions are immutable base + deltas.
 Materialization cache: 2 x ~700 MB (pruned). Runs: ~3.4 GB data + ~2.9 GB SEC bulk each -> retention keeps the last 2
 successful runs + the authority's run (without it a daily refresh fills the 77 GB free volume in < 2 weeks).
+SEC versions: each APPEND's divergence.json is 0.67 GB (2.2 M rows, the SEC's shifted timestamps); after the run
+`refresh.compact_divergences` keeps it as divergence.json.gz (~45 MB, read back and hashed before the original goes).
+Until 2026-12-23 it did not: 55 files, 34.7 GB, the worker's disk warning. Read one with `zcat`.
 Measured: SEC companyfacts 04:23Z, submissions 04:31Z (2026-10-06); official grouped daily for D available by D+1
 03:53Z at the latest; reference pull 1-3.5 h; build + harvests 30-75 min. A session is appendable only once due
 (MCAP_PIT_DUE_ET, 06:00 ET), so the former 01:15 ET cron could never append the session that just closed (now 06:15 ET; `test_schedule_due.py`).
