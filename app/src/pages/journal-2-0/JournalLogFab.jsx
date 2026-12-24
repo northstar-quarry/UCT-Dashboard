@@ -10,9 +10,10 @@
  * (first-paint-stale trap).
  *
  * Placement (non-colliding — see B5): `position:fixed` in the BOTTOM-LEFT
- * column, ABOVE the app-wide fixed `MobileTabBar` (bottom:0) and ABOVE the
- * feedback "?" widget (which docks bottom-left at ~70px on touch). The voice
- * orb lives bottom-RIGHT, so the left column above feedback is clear. The split
+ * column, ABOVE the app-wide fixed `MobileTabBar` (bottom:0). The voice orb
+ * lives bottom-RIGHT, so the left column is clear. (Its offset was set to sit
+ * ABOVE the feedback "?" widget, which docked bottom-left at ~70px on touch;
+ * that button is gone, Release 2 of Help, 2026-12-23.) The split
  * menu opens UPWARD (the FAB sits at the screen bottom).
  *
  * Its own component (not a second <LogTradeButton/>): a duplicate LogTradeButton

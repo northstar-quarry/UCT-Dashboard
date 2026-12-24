@@ -81,7 +81,7 @@ export default function ConfirmModal({
   }, [])
 
   useFocusTrap(true, dialogRef)
-  // The floating voice orb and feedback button hide on this lock; without it the orb sat on the
+  // The floating voice orb hides on this lock; without it the orb sat on the
   // confirm button on a phone and took its tap (lib/useBodyScrollLock.js).
   useBodyScrollLock()
 

@@ -48,9 +48,9 @@ export const PAGE_COMMANDS = Object.freeze([
  *  HELP_DOORS), or to: where it goes; phrases: what a member types for it. A list of its own, because PAGE_COMMANDS is
  *  "every row opens a real route" (pageCommands.test.js) and three of these open no route at all. */
 export const HELP_COMMANDS = Object.freeze([
-  { id: 'help-problem', label: 'Report a problem', door: HELP_DOORS.problem, icon: 'info', phrases: ['report', 'problem', 'bug', 'broken'] },
-  { id: 'help-idea', label: 'Share an idea', door: HELP_DOORS.idea, icon: 'info', phrases: ['idea', 'feature', 'suggest', 'share'] },
-  { id: 'help-question', label: 'Ask a question', door: HELP_DOORS.question, icon: 'info', phrases: ['question', 'ask'] },
+  { id: 'help-problem', label: 'Report a problem', door: HELP_DOORS.problem, icon: 'help', phrases: ['report', 'problem', 'bug', 'broken'] },
+  { id: 'help-idea', label: 'Share an idea', door: HELP_DOORS.idea, icon: 'help', phrases: ['idea', 'feature', 'suggest', 'share'] },
+  { id: 'help-question', label: 'Ask a question', door: HELP_DOORS.question, icon: 'help', phrases: ['question', 'ask'] },
   { id: 'help-reports', label: 'Your reports', to: '/support', icon: 'document', phrases: ['reports', 'your reports'] },
 ])
 

@@ -223,7 +223,7 @@ export default function JournalLayout() {
       { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },
       { label: 'Account settings', icon: 'gear', run: () => setShowSettings(true) },
       { label: 'Keyboard shortcuts', icon: 'info', run: () => setShowShortcuts(true), line: true },
-      { label: 'Help', icon: 'book', run: () => openHelpRef.current?.() },
+      { label: 'Help', icon: 'help', run: () => openHelpRef.current?.() },
     ],
   }), [navigate])
   const openHelpRef = useRef(null)
@@ -456,10 +456,10 @@ export default function JournalLayout() {
           <div id="journal-header-tools" className={styles.headerTools}>
           {compactHeader && !quietHeader && <LogTradeButton />}
           {/* S14 (audit 2026-11-05, details #3-#5): ONE Help menu. This was the keyboard-shortcuts "?", a second
-              "?" beside the app's corner one with a different job. It now opens THE Help menu (FeedbackWidget's:
-              Search help, Quick answers, Keyboard shortcuts, Tours, Send feedback), and while it is on screen the
-              corner "?" steps aside (registerHelpHost), so exactly one "?" shows. Shift+? still opens the
-              shortcuts directly. With the touch hub up there is no menu to open (Layout does not mount it), so the
+              "?" beside the app's corner one with a different job. It opens THE Help menu (components/help/HelpMenu.jsx,
+              the same one the rail's Help row opens), anchored to this button. The corner "?" is gone (Release 2 of
+              Help, 2026-12-23), so this is the only "?" on the page; registerHelpHost still counts it. Shift+? still
+              opens the shortcuts directly. Where no Help host is mounted to answer (a page outside Layout), the
               press goes to the Support page instead of doing nothing. */}
           <button
             ref={helpBtnRef}
@@ -576,7 +576,7 @@ export default function JournalLayout() {
 
       {/* Mobile quick-log FAB (Task B5): a phone-only fixed "+ Log" button that
           opens the same add flow as the header LogTradeButton. Placed clear of
-          the global bottom bar + voice orb + feedback widget; CSS-hidden on
+          the global bottom bar + voice orb; CSS-hidden on
           desktop (the header pill serves). Not on the Notebook: there it floated over the note
           being written (measured at 390px, 2026-10-10) while the header's own "Log Trade" stays
           one tap away at the top of the same screen. */}

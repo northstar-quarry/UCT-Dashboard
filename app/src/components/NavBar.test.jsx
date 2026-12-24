@@ -7,6 +7,14 @@ import { renderWithProviders, screen, fireEvent, waitFor, cleanup } from '../tes
 import NavBar, { NAV_ITEMS } from './NavBar'
 import { OPEN_FEEDBACK_EVENT } from './feedbackDoor'
 import { HELP_MENU_EVENT } from './help/helpMenuRows'
+import { uiconSvgString } from './ui/UIcon'
+
+/** The shapes the icon set draws for `name` (the registry's own markup, stroked in currentColor). */
+const glyphShapes = (name) => {
+  const host = document.createElement('div')
+  host.innerHTML = uiconSvgString(name)
+  return host.querySelector('svg')?.innerHTML
+}
 
 test('no free tier: every nav entry, the Morning Wire included, is locked to upgrade', () => {
   // Owner ruling 2026-10-02 (TERM-081 / OI-12), "everything is paywall". Until
@@ -255,6 +263,9 @@ describe('the Help row', () => {
     expect(row.getAttribute('aria-expanded')).toBe('false')
     expect(row.textContent).toBe('Help')
     expect(row.querySelector('svg')).not.toBeNull()                     // it has an icon, like its neighbours
+    // the icon is the Help glyph (a question mark in a ring), not the "i" of `info` it borrowed before the set had one
+    expect(row.querySelector('svg').innerHTML).toBe(glyphShapes('help'))
+    expect(glyphShapes('help')).not.toBe(glyphShapes('info'))           // CONTROL: the two glyphs are different drawings
   })
 
   test('takes the row class its neighbours have, so it is the same height and has the same hover and pill', async () => {

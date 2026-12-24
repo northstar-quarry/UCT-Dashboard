@@ -3,14 +3,15 @@
 //
 // ⭐ WHY THIS IS ITS OWN MODULE AND NOT A SECOND EXPORT FROM HubRoot.jsx.
 //
-// THREE places need this answer and they must never disagree:
+// TWO places need this answer and they must never disagree:
 //   1. `HubRoot.jsx`      — whether to render the hub at all;
-//   2. `Layout.jsx`       — whether to keep mounting `<FeedbackWidget/>`;
-//   3. `App.jsx`          — whether to keep mounting `<GlobalVoiceGate/>` (the voice orb).
+//   2. `App.jsx`          — whether to keep mounting `<GlobalVoiceGate/>` (the voice orb).
+// (`Layout.jsx` was a third, for the corner Help button `<FeedbackWidget/>`, until that button
+// was deleted in Release 2 of Help, 2026-12-23.)
 //
-// (2) and (3) exist because when the hub is up it is the ONLY floating control on a touch
-// viewport — Voice moves to its inner ring and Feedback into its Actions sheet. If any of the
-// three re-derived this predicate for itself, the failure would be silent and ugly: two controls
+// (2) exists because when the hub is up it is the ONLY floating control on a touch
+// viewport — Voice moves to its inner ring and "Report a problem" into its Actions sheet. If
+// either re-derived this predicate for itself, the failure would be silent and ugly: two controls
 // stacked in one corner, or a corner with nothing in it at all. Wave 0 measured that overlap at
 // 36-42px, so it is not hypothetical.
 //
@@ -90,9 +91,9 @@ export function useHubEligible() {
  *
  * ⚠️ This is the FULLY-gated signal, not merely `settings.enabled`: it includes the capability
  * and viewport floors. That is deliberate. On a device that fails the `backdrop-filter` /
- * `visualViewport` floor the hub does not render, so the orb and the feedback FAB must keep
+ * `visualViewport` floor the hub does not render, so the orb must keep
  * rendering — otherwise the user is left with a corner containing nothing at all, having lost
- * Voice and Feedback to a control that never appeared.
+ * Voice to a control that never appeared.
  *
  * @returns {boolean}
  */
@@ -106,8 +107,8 @@ export default function useHubActive() {
 
   if (!eligible) return false
 
-  // ⛔ THE SESSION OVERRIDE IS READ HERE, not only in HubRoot. Layout.jsx and App.jsx gate the
-  // feedback FAB and the voice orb on this hook; if a session hide were invisible to them, both
+  // ⛔ THE SESSION OVERRIDE IS READ HERE, not only in HubRoot. App.jsx gates the voice orb on
+  // this hook; if a session hide were invisible to it, the orb
   // would reappear beside the hub's own restore tab — two floating controls in one corner,
   // which is the collision this gate exists to prevent. Wave 0 measured that overlap at 36-42px.
   return resolveVisible(settings.enabled, sessionOverride)

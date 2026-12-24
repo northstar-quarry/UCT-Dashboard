@@ -2,8 +2,8 @@
  *
  *   1. The shell arms the chart-touch tuck on the CHART's own wrapper, and only once
  *      the layout has a chart (widgets hydrate after the first render).
- *   2. Every floating button reads the same root attribute: the voice orb and the
- *      feedback "?" in CSS, the joystick hub through `useHubViewport().touchTucked`.
+ *   2. Every floating button reads the same root attribute: the voice orb in CSS,
+ *      the joystick hub through `useHubViewport().touchTucked`.
  *   3. While the hub is on screen the phone chart stops above it, by exactly the
  *      overlap its own declarations produce (the inset rail below derives it).
  *

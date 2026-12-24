@@ -719,7 +719,7 @@ function HubToastHost({ msg, mirrored }) {
 }
 
 /**
- * Mounted once, inside `<HubProvider>` as a sibling of `<FeedbackWidget/>` in
+ * Mounted once, inside `<HubProvider>` as a sibling of `<HelpHost/>` in
  * Layout.jsx (§2c). Renders `null` unless `useHubActive()` says every mount
  * condition holds — see that hook for the full list.
  */

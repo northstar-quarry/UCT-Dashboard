@@ -35,6 +35,14 @@ let mockTerminalNavPath = '/terminal'
 vi.mock('../../pages/terminal/TerminalRoutes', () => ({ useTerminalNavPath: () => mockTerminalNavPath }))
 
 import MoreSheet from './MoreSheet'
+import { uiconSvgString } from '../ui/UIcon'
+
+/** The shapes the icon set draws for `name` (the registry's own markup, stroked in currentColor). */
+const glyphShapes = (name) => {
+  const host = document.createElement('div')
+  host.innerHTML = uiconSvgString(name)
+  return host.querySelector('svg')?.innerHTML
+}
 
 function renderSheet(props = {}) {
   return render(
@@ -284,6 +292,16 @@ describe('the footer: Report a problem and Help', () => {
     }
     expect(screen.getByRole('button', { name: 'Report a problem' })).toBe(footerButtons()[0])
     expect(screen.getByRole('button', { name: 'Help' })).toBe(footerButtons()[1])
+  })
+
+  test('"Help" carries the Help glyph (the rail row\'s own), hidden from a screen reader', () => {
+    renderAt()
+    const help = footerButtons()[1]
+    const icon = help.querySelector('svg')
+    expect(icon).not.toBeNull()
+    expect(icon.innerHTML).toBe(glyphShapes('help'))
+    expect(glyphShapes('help')).not.toBe(glyphShapes('info'))           // CONTROL: the two glyphs are different drawings
+    expect(icon.getAttribute('aria-hidden')).toBe('true')               // the name stays the word "Help"
   })
 
   test.each([

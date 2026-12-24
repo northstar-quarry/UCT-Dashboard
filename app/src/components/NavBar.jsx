@@ -363,7 +363,7 @@ export default function NavBar({ onOpenPalette }) {
           aria-label={helpName}
           onClick={(e) => openFeedback('menu', e.currentTarget, { toggle: true })}
         >
-          <span className={styles.icon} aria-hidden="true"><UIcon name="info" gold={false} /></span>
+          <span className={styles.icon} aria-hidden="true"><UIcon name="help" gold={false} /></span>
           <span className={styles.label}>Help</span>
           {supportUnread > 0 && (
             <span className={styles.compassBadge} data-support-unread="" aria-hidden="true"

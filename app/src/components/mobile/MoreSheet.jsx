@@ -174,6 +174,7 @@ export default function MoreSheet({ open, onClose }) {
         aria-label={supportUnread > 0 ? `Help, ${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'}` : undefined}
         onClick={openHelp}
       >
+        <UIcon name="help" size={18} gold={false} />
         Help
         {supportUnread > 0 && (
           <span className={styles.badge} data-support-unread="" aria-hidden="true">{supportUnread > 9 ? '9+' : supportUnread}</span>

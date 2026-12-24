@@ -3,8 +3,8 @@
 //
 // ⛔ This is not only about scrolling. `document.body.style.overflow === 'hidden'` is the ONE
 // signal the app's floating buttons read to get out of the way of an open sheet or dialog
-// (`hooks/useScrollLocked.js`; the voice orb and the feedback button both return null on it).
-// A hand-rolled dialog that does not lock leaves them drawn on top of it: on a phone the voice
+// (`hooks/useScrollLocked.js`; the voice orb returns null on it).
+// A hand-rolled dialog that does not lock leaves it drawn on top: on a phone the voice
 // orb sat on the "Delete this note?" button and took its tap (finish program, lane FE2, P1).
 // Every Notebook dialog that is not a `Sheet` calls this.
 import { useEffect } from 'react'

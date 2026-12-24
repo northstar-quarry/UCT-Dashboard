@@ -189,7 +189,7 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
     const sheet = await plusSheet()
     // the rows, exactly: no "Ask AI" (the Compass row this replaced) can come back unseen
     expect(within(sheet).getAllByRole('button').map((b) => b.textContent.trim()))
-      .toEqual(expect.arrayContaining(['Quick note', 'Ask your Notebook', 'Help & feedback']))
+      .toEqual(expect.arrayContaining(['Quick note', 'Ask your Notebook', 'Help']))
     expect(within(sheet).queryByText(/Ask AI/)).toBeNull()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Ask your Notebook' }))
     expect((await screen.findByTestId('ask-scope', {}, { timeout: 5000 })).textContent).toContain('My Notebook')

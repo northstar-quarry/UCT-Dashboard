@@ -2539,17 +2539,17 @@ export default function Settings() {
         <h1 className={styles.heading}>Settings</h1>
         <div className={styles.headerRight}>
           {/* ONE Help button (the member walk-through found a "?" and a "Support" side by side that went to the same
-              help). It opens the one Help menu: answers, keyboard shortcuts, feedback, and "Contact support". The corner
-              "?" steps aside while it is on screen, and `?` still opens the shortcut list directly. */}
+              help). It opens the one Help menu (components/help/HelpMenu.jsx): Tell us, Help (Search help, Keyboard
+              shortcuts), Your reports. `?` still opens the shortcut list directly. */}
           <button
             ref={helpBtnRef}
             type="button"
             className={styles.supportLink}
             onClick={openHelp}
-            title="Help and support (? for keyboard shortcuts)"
+            title="Help (? for keyboard shortcuts)"
             aria-haspopup="menu"
           >
-            <UIcon name="chat" size={14} gold={false} />
+            <UIcon name="help" size={14} gold={false} />
             Help
           </button>
         </div>

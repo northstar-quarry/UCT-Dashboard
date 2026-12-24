@@ -340,7 +340,7 @@
   --z-dropdown: 100;
   --z-sticky: 200;
   --z-nav: 300;
-  /* Persistent floating affordances (voice orb, feedback FAB). ABOVE page
+  /* Persistent floating affordances (the voice orb, the Notebook's "+"). ABOVE page
      chrome so a sticky header can't scroll over them, BELOW every backdrop /
      drawer / menu / modal / toast so they can never eat a menu the user opened.
      A hardcoded `z-index: 8000` on the orb is what buried the chart's

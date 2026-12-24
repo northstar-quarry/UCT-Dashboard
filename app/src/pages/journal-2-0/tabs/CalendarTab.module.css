@@ -79,10 +79,9 @@
   .monthCardRow {
     justify-content: flex-start;
     flex-wrap: wrap;
-    /* clear BOTH fixed FABs: the "?" feedback button (bottom-left) and the
-       Compass orb's resting zone (bottom-right) */
-    padding-left: 60px;
-    /* the orb CLUSTER (orb + hub icons) is ~150px wide anchored right:18px —
+    /* clear the Compass orb's resting zone (bottom-right). Nothing floats bottom-left: the "?"
+       that docked there is gone (Release 2 of Help, 2026-12-23), so the row starts at the edge.
+       The orb CLUSTER (orb + hub icons) is ~150px wide anchored right:18px —
        clear its full width, not just the corner */
     padding-right: 172px;
   }

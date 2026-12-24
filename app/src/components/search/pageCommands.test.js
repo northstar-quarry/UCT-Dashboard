@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HELP_COMMANDS, PAGE_COMMANDS, PAGE_LEAD_MIN_CHARS, pageCommandRows } from './pageCommands'
 import { HELP_DOORS } from '../feedbackDoor'
+import { UICON_NAMES } from '../ui/UIcon'
 
 const APP = readFileSync(join(process.cwd(), 'src/App.jsx'), 'utf8')
 const ROUTES = new Set([...APP.matchAll(/path="([^"]+)"/g)].map((m) => m[1]))
@@ -77,8 +78,16 @@ describe('help commands', () => {
     ['question', 'help-question', 'Ask a question', HELP_DOORS.question],
   ])('"%s" leads with a door row: %s "%s"', (q, id, label, door) => {
     const row = pageCommandRows(q).lead.find((r) => r.id === id)
-    expect(row).toEqual({ kind: 'command', id, label, icon: 'info', action: 'door', door, keywords: [], help: true })
+    expect(row).toEqual({ kind: 'command', id, label, icon: 'help', action: 'door', door, keywords: [], help: true })
     expect(row.to).toBeUndefined()                                        // nothing navigates
+  })
+
+  // A row names its icon as data, so the JSX name rail (ui/UIcon.names.rail.test.js) cannot see it: a name the set
+  // does not have would draw the row with no icon and no error.
+  it('every page and Help row names an icon the set has, and the three doors draw the Help glyph', () => {
+    const have = new Set(UICON_NAMES)
+    expect([...PAGE_COMMANDS, ...HELP_COMMANDS].filter((c) => !have.has(c.icon)).map((c) => `${c.id}: ${c.icon}`)).toEqual([])
+    expect(HELP_COMMANDS.filter((c) => c.door).map((c) => c.icon)).toEqual(['help', 'help', 'help'])
   })
 
   it('the three doors are the Help host\'s own, one per kind', () => {
