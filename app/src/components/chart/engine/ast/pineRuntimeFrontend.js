@@ -175,7 +175,8 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',
   'id index': 'array.get array.percentrank array.remove',
   'id index value': 'array.insert array.set',
-  'id value index_from index_to': 'array.fill',
+  // (`fill()`, the brackets dropped below: `defSchema.test.js` finds a drawing's `fill` field by its name)
+  'id value index_from index_to': 'array.fill()',
   'id index_from index_to': 'array.slice',
   'id val': 'array.binary_search array.binary_search_leftmost array.binary_search_rightmost',
   'id nth': 'array.max array.min',
@@ -193,7 +194,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id column': 'matrix.col matrix.remove_col',
   'id row array_id': 'matrix.add_row',
   'id column array_id': 'matrix.add_col',
-  'id value from_row to_row from_column to_column': 'matrix.fill',
+  'id value from_row to_row from_column to_column': 'matrix.fill()',
   'id from_row to_row from_column to_column': 'matrix.submatrix',
   'id power': 'matrix.pow',
   'id rows columns': 'matrix.reshape',
@@ -203,7 +204,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id key': 'map.contains map.get map.remove',
   'id key value': 'map.put',
   'id id2': 'map.put_all',
-}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn, Object.freeze(params.split(' '))]))))
+}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn.replace('()', ''), Object.freeze(params.split(' '))]))))
 const NAMES_A_COLLECTION_ARG = (toks) => Array.isArray(toks) && toks.some((t, i) => t && t.kind === 'ident' && isPunct(toks[i + 1], '=')
   && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ',')))
 
@@ -4281,6 +4282,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const topLevelHistory = (value) => {
     if (!(objectsInRun && condDepth === 0)) return false
     try { return statefulTree(makeResolver().resolve(value)) } catch { return false }
+  }
+  /** ⭐⭐⭐ ENGINE 149 — `ma = maType == "SMA" ? ta.sma(close, 9) : ta.ema(close, 9)`, and `own = request.security(syminfo.tickerid,
+   *  timeframe.period, ta.rsi(close, 14))`: a value that hangs on a text only the run holds (`dependsOnTextInput`: a setting, the
+   *  symbol) is no column, so this lane steps its `ta.*` itself. The name is worked out where it is written, on every bar.
+   *  ⚰️ LIVE FAULT: it was a macro in a build with no drawing, so `if up` / `x := ma` stepped the average on the up bars only and
+   *  read another number, and so did `up and ta.crossover(ma, 60)`, with nothing said (`hist-check-424`: 2 of 13 entries lost).
+   *  A value the columnar lane holds is a column, right wherever it is read, and stays one. */
+  const steppedHereSeries = (value, scope) => {
+    if (atObjectDoor || inRequestValue || objectsInRun || condDepth > 0) return false
+    const steps = (n, d = 0) => {
+      if (!n || typeof n !== 'object' || d > 48) return false
+      if (Array.isArray(n)) return n.some((x) => steps(x, d + 1))
+      if (n.type === 'call' && !/^request\./.test(String(n.name || '')) && lexArmHistory({ ...n, args: [] })) return true
+      return Object.keys(n).some((k) => k !== 'tok' && n[k] && typeof n[k] === 'object' && steps(n[k], d + 1))
+    }
+    return steps(value) && dependsOnTextInput(value, scope)
   }
   const readsFrameName = (n) => {
     if (!n || typeof n !== 'object') return false
@@ -13259,6 +13276,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
     }
 
+    // ⭐⭐ ENGINE 149 — AND OF EVERY v6 `and` / `or`, whatever route brought it, as `case 'ternary'` asks it of every `?:`: the
+    // right side runs only where the left lets it, so its history is those bars'. ⚰️ The route decision asked it of a column
+    // candidate or a pair that reads a slot, so `spy > spyAverage and ta.crossover(own, 50)` (another symbol: neither) read the
+    // crossing from EVERY bar in a script with no drawing, and lost 2 of TradingView's 13 entries (`hist-check-424`).
+    if (!atObjectDoor && node.type === 'binary' && SHORT_CIRCUIT.has(node.op)) armHistoryGuard(node, scope, false)
     switch (node.type) {
       case 'number': return num(node.value)
       case 'string': return str(node.value)
@@ -20855,7 +20877,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const ownSeries = !mutable && ((perRunHere(nameTok) && (pastReadNames.has(nameTok.value) || lexCondHistory(value)))
           // (engine 148: in a loop too; a value fixed before bar 0 stays the constant a length or an offset reads)
           || (loopPastHere(nameTok) && pastReadNames.has(nameTok.value) && constValueOf(value, scope) === null)
-          || armSeries(value, scope))
+          || armSeries(value, scope) || steppedHereSeries(value, scope))
           || (condDepth === 0 && writtenOutSize(value) > MAX_WRITTEN_OUT)
         if (!ownSeries && !mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
           && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {

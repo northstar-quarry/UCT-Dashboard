@@ -2,7 +2,7 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 804) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 124 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 806) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 124 graded on their trades, 0 broker run(s)
 
 Graded at script engine **149**.
 
@@ -1233,6 +1233,8 @@ hist-check-4-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-40-rddt-1d-2026-12-22             NYSE:RDDT 1D     1      DIVERGE           1 of 2 compared items diverge
     c                                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  DIVERGE       2 object families differ (count or text); colours agree on 68 paired slots; coordinates are NOT compared by v1
+hist-check-408-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:roundtrip): the translator wrote formula text it could not read back, so it emitted none
+hist-check-409-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:roundtrip): the translator wrote formula text it could not read back, so it emitted none
 hist-check-41-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.sma`
 hist-check-42-rddt-1d-2026-12-22             NYSE:RDDT 1D     30     INCONCLUSIVE      2 of 31 items could not be compared
     a1                                       INCONCLUSIVE      cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
@@ -6994,10 +6996,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1482 captures — MATCH 281 · DIVERGE 162 · INCONCLUSIVE 1039
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 201 captures) — MATCH 281 · DIVERGE 162 · INCONCLUSIVE 1039
+TOTAL 1484 captures — MATCH 281 · DIVERGE 162 · INCONCLUSIVE 1041
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 201 captures) — MATCH 281 · DIVERGE 162 · INCONCLUSIVE 1041
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 291 · DIVERGE 162 · INCONCLUSIVE 1029
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 291 · DIVERGE 162 · INCONCLUSIVE 1031
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 
