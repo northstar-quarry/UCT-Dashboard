@@ -18,9 +18,8 @@ export default function BreadthEmbed({ attrs, height = 320 }) {
   const frozen = useMemo(() => ({
     row: params.row || null,
     series: params.series || {},
-    settings: params.settings || null,
     updated: params.updated || null,
-  }), [params.row, params.series, params.settings, params.updated])
+  }), [params.row, params.series, params.updated])
   const opts = useMemo(
     () => ({ hiddenMetrics: Array.isArray(params.hiddenMetrics) ? params.hiddenMetrics : [] }),
     [params.hiddenMetrics],

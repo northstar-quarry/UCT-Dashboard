@@ -185,8 +185,15 @@ def test_rule_eia_wpsr_holiday_table_and_unknown_weeks(rules):
     assert (gas["2026-10-12"].sched_date, gas["2026-10-12"].sched_time) == ("2026-10-14", "10:00")  # Columbus Day
     hol = ev_map(cal.rule_events("2026-09-01", back_days=5, fwd_days=20), "eia:gasdiesel")
     assert hol["2026-09-07"].sched_date == "2026-09-09"                           # Labor Day (EIA holiday table)
-    later = cal.rule_events("2027-01-10", back_days=5, fwd_days=20)
-    assert ev_map(later, "eia:wpsr")["2027-01-15"].precision == P.UNKNOWN.value   # MLK week, not in the table
+    later = cal.rule_events("2028-01-09", back_days=5, fwd_days=20)
+    assert ev_map(later, "eia:wpsr")["2028-01-14"].precision == P.UNKNOWN.value   # MLK week, not in the table
+
+
+def test_rule_eia_gas_storage_christmas_2026_came_out_a_day_early():
+    """EIA moved it to Wednesday noon for Christmas Eve; OIL named Thursday as the next report with Wednesday's figure held."""
+    w = ev_map(cal.rule_events("2026-12-20", back_days=5, fwd_days=20), "eia:ngs")
+    assert (w["2026-12-18"].sched_date, w["2026-12-18"].sched_time) == ("2026-12-23", "12:00")
+    assert (w["2026-12-25"].sched_date, w["2026-12-25"].sched_time) == ("2026-12-31", "10:30")
 
 
 def test_rule_dol_claims_holiday_weeks(rules):

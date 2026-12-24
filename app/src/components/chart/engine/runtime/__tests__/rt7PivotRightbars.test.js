@@ -16,6 +16,8 @@
 import { describe, it, expect } from 'vitest'
 
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
+import { lowerIrProgram } from '../lowerIr.js'
+import { execute } from '../vm.js'
 
 const N = 40
 const BARS = Array.from({ length: N }, (_, i) => ({
@@ -38,9 +40,17 @@ describe('RT7 — a fixed `rightbars` is read as the number it is', () => {
     const r = build(`f(src) => ta.pivotlow(src, 3, 2)\n${prelude}plot(f(low + 0 * k))\n`)
     expect(r.ok, r.ok ? '' : `${r.refusal.guard}: ${r.refusal.message}`).toBe(true)
   })
-  it('control: a `rightbars` only known while the bar runs keeps the builder\'s own refusal', () => {
-    const r = build(`${prelude}r = int(k)\nplot(ta.pivothigh(high + 0 * k, 2, r))\n`)
-    expect(r.ok).toBe(false)
-    expect(String(r.refusal.message)).toMatch(PLAIN)
+  // ⭐⭐ ENGINE 135 — the length is read on the bar (`hist-check-8`: the bar `right` back is the pivot where it is the extreme of the
+  // `left + right + 1` values that end here); until then the call was refused "plain whole number"
+  it('a `rightbars` only known while the bar runs is that bar\'s own', () => {
+    const r = build(`${prelude}r = int(k) % 3 + 1\nplot(ta.pivothigh(math.sin(bar_index * 2.3) + 0 * k, 2, r))\n`)
+    expect(r.ok, r.ok ? '' : `${r.refusal.guard}: ${r.refusal.message}`).toBe(true)
+    const s = BARS.map((_, i) => Math.sin(i * 2.3))
+    const want = BARS.map((_, i) => { const right = (i + 1) % 3 + 1, w = s.slice(Math.max(0, i - right - 2), i + 1); return i - right - 2 < 0 || Math.max(...w) !== s[i - right] ? null : s[i - right] })
+    const program = lowerIrProgram(r.ir)
+    const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
+    const got = Array.from(execute(program, { bars: N, series, columns: program.columns, confirmed: true }).outputs[0])
+    expect(want.filter((v) => v !== null).length).toBeGreaterThan(5)
+    got.forEach((v, i) => { if (i >= 5) expect(Number.isFinite(v) ? v : null, `bar ${i}`).toBe(want[i]) })
   })
 })

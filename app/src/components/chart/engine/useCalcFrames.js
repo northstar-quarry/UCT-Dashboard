@@ -112,7 +112,7 @@ export function framesNeeded(instances, defOf, sym, chartTf) {
     }
     // ⭐⭐ (2026-12-13) a JavaScript indicator reading the days inside a weekly or monthly bar (`bar.intrabars('D')`)
     if (!f || !f.frame) {
-      for (const s of scriptIntrabarNeeds(defOf(inst.defId), sym, String(chartTf))) out.set(frameKey('D', s), { frame: 'D', symbol: s })
+      for (const s of scriptIntrabarNeeds(defOf(inst.defId), sym, String(chartTf), inst.inputs || {})) out.set(frameKey('D', s), { frame: 'D', symbol: s })
     }
     if (!f || !f.frame) continue
     out.set(frameKey(f.frame, sym), { frame: f.frame, symbol: String(sym).toUpperCase() })

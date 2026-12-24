@@ -366,7 +366,7 @@ def test_an_intraday_series_survives_a_restart_on_disk(fmp, inline):
 
 def test_memory_holds_a_bounded_number_of_intraday_series(fmp, inline):
     listed(fmp)
-    for pair in ("ETHUSD", "SOLUSD", "DOGEUSD"):
+    for pair in ("ETHUSD", "SOLUSD", "DOGEUSD", "BTTUSD"):         # 20 series: more than the cap
         for tf in ("1", "5", "15", "30", "60"):
             crypto_bars.serve_bars(pair, tf, 10)
     held = [k for k in crypto_bars._held if "@" in k]

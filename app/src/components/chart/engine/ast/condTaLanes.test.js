@@ -50,7 +50,7 @@ import { BLOCK_RUNS_GUARD } from '../blockRuns'
 import { toProductBars, enterMemberDoor, HARNESS_DEF_ID } from '../__tests__/vendorHarness/ourSide'
 
 const ROOT = path.resolve(process.cwd(), '..')
-const CAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+const CAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 const BARS = CAP.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 
@@ -242,7 +242,7 @@ describe('COND-TA — 2c. `?:` arms: eager in v1-v3, lazy from v4 (both witnesse
     }
   })
 
-  it('a v4 `?:` arm is lazy (probe 10): stamped and withheld by name on RDDT, refused on the screener lane and stopped by name on the runtime lane (HIST-S3); v4 `iff` is eager and drawn', () => {
+  it('a v4 `?:` arm is lazy (probe 10): stamped and withheld by name on RDDT, refused on the screener lane, and TradingView\'s on the runtime lane (engine 133); v4 `iff` is eager and drawn', () => {
     const src = ['//@version=4', 'study("p10 v4")', 'up = close > open', 'plot(up ? sma(close, 5) : close, title="T00")'].join('\n')
     // the witness ties to these bars: at bar 7 the EAGER sma is 53.72, where TradingView reads na
     expect(BARS.slice(3, 8).reduce((a, b) => a + b.c, 0) / 5).toBeCloseTo(53.72, 2)
@@ -251,8 +251,10 @@ describe('COND-TA — 2c. `?:` arms: eager in v1-v3, lazy from v4 (both witnesse
     expect(cols.value).toBeUndefined()
     expect(errors.value.guard).toBe(BLOCK_RUNS_GUARD)
     expect(lenient(src).outputs[0].refusal.guard).toBe('pine:block')
-    // ⭐ HIST-S3 — the runtime lane draws it only while the arm has run on every bar: on RDDT it stops by name
-    expect(runtime(src).stop.guard).toBe('runtime:conditional-history')
+    // ⭐ (engine 133) ⚰️ the runtime lane stopped by name: it draws the arm's own runs (`histRuntimeHistory.test.js` holds
+    // the whole capture), so bar 7 — the fourth up bar — is blank there as TradingView's is
+    expect(runtime(src).stop).toBeUndefined()
+    expect(Number.isFinite(runtime(src).column[7])).toBe(false)
     const iff = ['//@version=4', 'study("p10 iff")', 'up = close > open', 'plot(iff(up, sma(close, 5), close), title="C00")'].join('\n')
     expect(strict(iff).blockRuns).toBeUndefined()
     expect(bind(iff).errors.value).toBeUndefined()
@@ -275,9 +277,10 @@ describe("COND-TA — 2b. the #1326 review's sibling shapes on the host lane (F1
     const t = strict(pine(6, 'float p = na', 'if close > open', '    x = close * 2', '    p := (x + 0)[1]', 'plot(p, "v")'))
     expect(t.outputs[0].refusal).toBeFalsy()
     expect(t.blockRuns && t.blockRuns.outputs.map((x) => x.index)).toEqual([0])
-    expect(t.blockRuns.outputs[0].gates[0].why).toMatch(/the history of an expression over `x`/)
-    // ⛔ CONTROL: the same expression over the CHART's series is the chart's history, not gated
-    expect(strict(pine(6, 'float p = na', 'if close > open', '    p := (close + 0)[1]', 'plot(p, "v")')).blockRuns).toBeUndefined()
+    expect(t.blockRuns.outputs[0].gates[0].why).toMatch(/reads the past of an expression/)
+    // ⚰️ the control was `(close + 0)[1]`: an expression written in a block counts the block's runs whatever it reads (engine 139,
+    // `hist-check-76` b8). ⛔ CONTROL: the chart's own series by its name is the chart's history, not gated
+    expect(strict(pine(6, 'float p = na', 'if close > open', '    p := close[1]', 'plot(p, "v")')).blockRuns).toBeUndefined()
   })
 })
 

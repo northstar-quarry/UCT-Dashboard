@@ -78,7 +78,7 @@
    "id": "OFFTF-9",
    "mutant": "\"a report?\" answered no where the read has no value at all",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "earnMemo.blank ? null : ",
+   "from": "m.blank ? null : ",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
    "expectRed": "a chart of two weeks"

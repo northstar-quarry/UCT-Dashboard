@@ -6,7 +6,7 @@
    "id": "OK1",
    "mutant": "the cap is never asked: an over-cap host answer carries no oversize, and Add sends the 4 MB document",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "  if (bytes <= DOCUMENT_BYTE_BUDGET) return answer",
+   "from": "  if (bytes <= storeCapOf(doc)) return answer",
    "to": "  if (bytes > 0) return answer",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
    "expectRed": "K1"

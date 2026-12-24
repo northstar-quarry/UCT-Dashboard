@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Response
 
+from api import crypto_bars
 from api.services import reference_cache, route_lanes
 
 from pydantic import BaseModel
@@ -20,6 +21,9 @@ router = APIRouter()
 @router.get("/api/ticker-meta/{ticker}")
 async def ticker_meta_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
+    pair = crypto_bars.stock_facts("meta", t)
+    if pair is not None:
+        return pair
     return await route_lanes.serve_split("reference", ("ticker-meta", t), ticker_meta, ticker_meta_follower,
                                          response=response, ticker=t)
 
@@ -71,7 +75,7 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
     results, missing = {}, []
     for sym in syms:
         try:
-            meta = peek_ticker_meta(sym)
+            meta = crypto_bars.stock_facts("meta", sym) or peek_ticker_meta(sym)
         except Exception:
             _logger.warning("ticker_meta batch peek failed for %s", sym, exc_info=True)
             meta = None
@@ -85,6 +89,9 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
 @router.get("/api/ticker-ipo/{ticker}")
 async def ticker_ipo_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
+    pair = crypto_bars.stock_facts("ipo", t)
+    if pair is not None:
+        return pair
     return await route_lanes.serve_split("reference", ("ticker-ipo", t), ticker_ipo, ticker_ipo_follower,
                                          response=response, ticker=t)
 
@@ -93,9 +100,8 @@ def ticker_ipo_follower(ticker: str, response: Response = None):
     """The follower's answer: a cached FINAL first-trade answer only (exactly what `get_ipo_date` returns for one);
     a non-final or missing one is the leader's, which asks the vendor and kicks the resolve."""
     hit = _ticker_ipo.peek(ticker)
-    # (2026-12-02) ...and one that says whether the history starts there (`history_from_first_trade`): a final answer
-    # cached before that fact existed is the leader's, which resolves it once more
-    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True and "history_from_first_trade" in hit):
+    # ...and one today's rule decided (`ticker_ipo.outdated`): an older one is the leader's, which resolves it once more
+    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True) or _ticker_ipo.outdated(hit):
         return route_lanes.HAND_OFF
     reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S, reference_cache.TICKER_IPO_EDGE_STALE_S)
     return hit
@@ -108,9 +114,9 @@ def ticker_ipo(ticker: str, response: Response = None):
     exists than is on screen'. Cheap + heavily cached (list_date is immutable)."""
     try:
         out = get_ipo_date(ticker.upper())
-        if isinstance(out, dict) and out.get("first_trade_final") is True and "history_from_first_trade" in out:
-            # Only a FINAL first-trade day is kept. A non-final answer is re-asked (the page polls
-            # it every 65 s) until the resolve lands, exactly as before.
+        if isinstance(out, dict) and out.get("first_trade_final") is True and not _ticker_ipo.outdated(out):
+            # Only a FINAL first-trade day of today's rule is kept. Any other answer is re-asked (the page polls
+            # it every 65 s) until the resolve lands.
             reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S, reference_cache.TICKER_IPO_EDGE_STALE_S)
         return out
     except Exception:

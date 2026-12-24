@@ -64,6 +64,7 @@
   "lower-tf:other-symbol",
   "lower-tf:runtime-lane",
   "lower-tf:screen",
+  "lower-tf:series-unproven",
   "lower-tf:session",
   "lower-tf:store-unmeasured",
   "lower-tf:unsupplied",
@@ -276,6 +277,7 @@
   "request:none",
   "request:other-timeframe",
   "request:period-in-context",
+  "request:period-over",
   "request:session",
   "request:symbol-computed",
   "request:symbol-unservable",
@@ -446,6 +448,8 @@
   "script:forming-drawings",
   "script:intrabars-chart",
   "script:memory",
+  "script:months-from-day",
+  "script:months-from-weeks",
   "script:newest-bars",
   "script:no-intraday",
   "script:object",
@@ -522,12 +526,36 @@
   "thinkscript:window"
  ],
  "retired": {
+  "request:first-period": {
+   "since": "2026-12-22"
+  },
+  "request:first-period-ahead": {
+   "since": "2026-12-22"
+  },
+  "request:forming": {
+   "since": "2026-12-22"
+  },
+  "request:holidays": {
+   "since": "2026-12-22"
+  },
+  "request:intraday-hours": {
+   "since": "2026-12-22"
+  },
+  "request:newest": {
+   "since": "2026-12-22"
+  },
+  "request:timeframe": {
+   "since": "2026-12-22"
+  },
   "runtime:calc-bars-bar-index": {
    "since": "2026-11-16",
    "stopped": "34e2663587 (2026-11-15, CBC-FMT, engine 59) removed the literal from the client source"
   },
   "script:read-needed": {
    "since": "2026-12-13"
+  },
+  "strategy:no-backtest": {
+   "since": "2026-12-22"
   }
  }
 }

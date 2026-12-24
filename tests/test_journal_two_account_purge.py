@@ -200,6 +200,7 @@ _SELF_ENSURED_ELSEWHERE = {
     "app_push_devices": "api/services/app_push.py",
     "app_push_prefs": "api/services/app_push.py",
     "app_push_settings": "api/services/app_push.py",
+    "push_community_sends": "api/services/push_senders.py",
     "app_device_credentials": "api/services/device_login.py",
     "app_session_handoffs": "api/services/device_login.py",
     "screener_saved_screens": "api/services/screener/saved_screens.py",

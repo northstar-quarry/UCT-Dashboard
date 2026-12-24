@@ -11,17 +11,9 @@ import { join } from 'node:path'
 import { useState } from 'react'
 import BarReplay from './BarReplay'
 
-vi.mock('lightweight-charts', () => ({
-  createChart: () => ({
-    addSeries: () => ({ setData: vi.fn(), update: vi.fn(), createPriceLine: vi.fn(), removePriceLine: vi.fn() }),
-    timeScale: () => ({ setVisibleRange: vi.fn() }),
-    remove: vi.fn(),
-  }),
-  createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
-  CandlestickSeries: {},
-  LineStyle: { Dashed: 2 },
-  ColorType: { Solid: 'solid' },
-}))
+// The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
+const chart = vi.hoisted(() => ({ props: null, all: [] }))
+vi.mock('./ReplayChart', () => ({ default: (props) => { chart.props = props; chart.all.push(props); return <div data-testid="replay-chart" /> } }))
 
 const BARS = [
   { t: '2026-08-03', o: 100, h: 102, l: 99, c: 101 },

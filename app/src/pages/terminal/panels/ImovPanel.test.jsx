@@ -7,7 +7,8 @@ import { SWRConfig } from 'swr'
 const clock = vi.hoisted(() => ({ state: { isOpen: true, isPremarket: false, isExtended: false, isHalfDay: false } }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => clock.state }))
 
-import ImovPanel, { formatPts, resetImovMemory } from './ImovPanel'
+import ImovPanel, { resetImovMemory } from './ImovPanel'
+import { formatPts } from './imovFormat'
 import { THEMES_URL } from './imovModel'
 import { PAYLOAD } from './__fixtures__/imovThemes'
 
@@ -16,6 +17,21 @@ function serve(body, status = 200) {
   globalThis.fetch = vi.fn(async (url) => {
     if (String(url) !== THEMES_URL) return new Response('{}', { status: 404 })
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  })
+}
+
+/** The theme payload, one fund's `[sym, weight]` holdings, and today's changes (null: prices are down). */
+function serveFund(fund, holdings, changes) {
+  const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
+  globalThis.fetch = vi.fn(async (u) => {
+    const url = String(u)
+    if (url === THEMES_URL) return json(PAYLOAD)
+    if (url === `/api/etf/holdings/${fund}`) return json({ holdings: holdings.map(([sym, weight]) => ({ sym, weight })) })
+    if (url.startsWith('/api/live-prices')) {
+      if (!changes) return json({ detail: 'x' }, 500)
+      return json(Object.fromEntries(Object.entries(changes).map(([s, c]) => [s, { change_pct: c }])))
+    }
+    return json({}, 404)
   })
 }
 
@@ -123,19 +139,54 @@ describe('IMOV', () => {
     expect(text('terminal-imov-total')).toContain('Semiconductors')
   })
 
-  it('SPY IMOV is refused at once, with the reason, and nothing is read', async () => {
-    serve(PAYLOAD)
-    renderPanel({ sym: 'SPY' })
-    expect(text('terminal-imov-refused')).toContain('SPY is an index fund')
-    expect(text('terminal-imov-refused')).toContain('does not hold index weights')
-    expect(globalThis.fetch).not.toHaveBeenCalled()
+  it('SPY IMOV shows the holdings that moved it, by weight, against the fund’s own move', async () => {
+    serveFund('SPY', [['NVDA', 60], ['AAPL', 30], ['XYZ', 8], ['NOPX', 2]], { SPY: 1.5, NVDA: 4, AAPL: -2, XYZ: 0 })
+    const onRows = vi.fn()
+    renderPanel({ sym: 'SPY', win: '1W', onRows })
+    await screen.findByTestId('terminal-imov-fund')
+    expect(text('terminal-imov-total')).toBe('SPY today: +1.50%. 1 of its 3 priced holdings are up.')
+    expect(symsIn('terminal-imov-up')).toEqual(['NVDA'])
+    expect(symsIn('terminal-imov-down')).toEqual(['AAPL'])
+    expect(text('terminal-imov-row-NVDA')).toContain('60.00%+4.00%+2.40 pts')
+    // The total is the fund's own move; what the list does not explain is said, never hidden.
+    expect(text('terminal-imov-reconcile')).toBe(
+      '+2.40 pts from the top contributors, -0.60 pts from the top detractors, -0.30 pts from everything else = +1.50%, the fund\'s own move.')
+    expect(text('terminal-imov-method')).toContain('98% of SPY')
+    expect(screen.getByText(/today only/)).toBeTruthy()
+    expect(onRows).toHaveBeenLastCalledWith(['$NVDA', '$AAPL'])
+    expect(globalThis.fetch.mock.calls.map((c) => String(c[0]))).not.toContain(THEMES_URL)
   })
 
-  it('an ETF a theme uses as its proxy is refused too, and offers that UCT theme by name instead', async () => {
-    serve(PAYLOAD)
-    renderPanel({ sym: 'SMH' })
+  it('a fund its stocks do not explain (a 3x fund), and one with no stocks (gold), say so and price nothing', async () => {
+    serveFund('TQQQ', [['NVDA', 50], ['AAPL', 27.7]], {})
+    const a = renderPanel({ sym: 'TQQQ' })
+    await screen.findByTestId('terminal-imov-fund-partial')
+    expect(text('terminal-imov-fund-partial')).toContain('78% of the fund')
+    a.unmount()
+    serveFund('SPY', [], {})
+    renderPanel({ sym: 'SPY' })
     await screen.findByTestId('terminal-imov-refused')
-    expect(text('terminal-imov-refused')).toContain('SMH is an ETF')
+    expect(text('terminal-imov-refused')).toContain('no list of stocks for SPY')
+    expect(globalThis.fetch.mock.calls.some((c) => String(c[0]).startsWith('/api/live-prices'))).toBe(false)
+  })
+
+  it('a failed holdings or price read on a fund is an outage with Retry, never an empty fund', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('{}', { status: 500 }))
+    const a = renderPanel({ sym: 'SPY' })
+    const failed = await screen.findByTestId('terminal-imov-fund-error')
+    expect(failed.getAttribute('data-kind')).toBe('error')
+    expect(failed.textContent).toContain('Retry')
+    a.unmount()
+    serveFund('SPY', [['NVDA', 95]], null)
+    renderPanel({ sym: 'SPY' })
+    expect((await screen.findByTestId('terminal-imov-fund-error')).textContent).toContain('Prices')
+  })
+
+  it('an ETF a theme uses as its proxy is read as a fund too, and still offers that UCT theme', async () => {
+    serveFund('SMH', [['NVDA', 100]], { SMH: 4, NVDA: 4 })
+    renderPanel({ sym: 'SMH' })
+    await screen.findByTestId('terminal-imov-fund')
+    expect(symsIn('terminal-imov-up')).toEqual(['NVDA'])
     fireEvent.click(screen.getByTestId('terminal-imov-proxy-semiconductors'))
     expect(text('terminal-imov-total')).toContain('Semiconductors 1D: +0.50%')
   })

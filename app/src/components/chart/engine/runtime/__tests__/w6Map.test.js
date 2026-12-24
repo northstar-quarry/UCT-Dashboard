@@ -319,10 +319,13 @@ describe('⭐ the one table: every map member is a collection member, classified
     expect(isMap(m)).toBe(true)
     expect(kindOf(m)).toBe('map')
   })
-  it('a `for [k, v] in` walk over a map stays refused by name (W6-F1, T6)', () => {
-    const b = build('m = map.new<string, float>()\nm.put("a", close)\nfor [k, v] in m\n    log.info(k)\nplot(close)')
+  // ENGINE 130: the walk is served and graded (`vendorHarness.forInMap.test.js`); one that changes its map is not.
+  it('a `for [k, v] in` walk over a map runs; one whose body changes the map stays refused by name (W6-F1)', () => {
+    const walk = (body) => build(`m = map.new<string, float>()\nm.put("a", close)\nfor [k, v] in m\n    ${body}\nplot(close)`)
+    expect(walk('log.info(k)').ok).toBe(true)
+    const b = walk('m.put(k + "2", v)')
     expect(b.ok).toBe(false)
-    expect(b.refusal.message).toMatch(/a walk over a map is not yet captured \(W6-F1\)/)
+    expect(b.refusal.guard).toBe('runtime:loop')
   })
 })
 

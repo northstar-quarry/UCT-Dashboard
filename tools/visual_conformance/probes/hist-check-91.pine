@@ -1,0 +1,10 @@
+//@version=6
+indicator("Hist Check 91")
+// a window whose length is na on some bars
+int n = bar_index < 5 or (bar_index > 40 and bar_index < 45) ? na : 3
+plot(ta.highest(n), "a1")
+plot(ta.lowest(n), "a2")
+plot(ta.highest(close, n), "a3")
+plot(ta.lowest(close, n), "a4")
+plot(ta.highestbars(n), "a5")
+plot(ta.lowestbars(close, n), "a6")

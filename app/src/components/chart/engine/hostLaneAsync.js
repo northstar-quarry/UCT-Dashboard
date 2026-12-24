@@ -327,7 +327,7 @@ function jobKeyOf(docId, plan, asked, byContent = false) {
   // each as the values read it: `tf` as given, the tri-state `newestBarIsForming ?? null`, and the
   // three statements only when `=== true` / truthy (`historyFromListingFor`, `barIndexAbsoluteFor`,
   // `!!ctx.framed`), so an absent statement and a `false` one are one job
-  const plain = [c.tf ?? null, c.newestBarIsForming ?? null, c.historyFromListing === true,
+  const plain = [c.tf ?? null, c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.historyFromListing === true,
     c.barIndexFromFirstBar === true, !!c.framed]
   const sym = c.symbol && typeof c.symbol === 'object' ? JSON.stringify(c.symbol) : null
   const entry = (map, k) => {
@@ -518,7 +518,8 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   // ⭐⭐ U-DAILY (e96) — a document handed DAILY bars for its daily reads (`ctx.dailyFrame`, whose `place` is the
   // chart's projection, a function no worker message can carry) is computed on this thread, as every request that
   // is not a chart's is (`nativeRegistry` falls through to `astLaneColumns`)
-  if (ctx.dailyFrame) return null
+  // (2026-12-22) and one handed the days its month reads on a weekly chart are computed on
+  if (ctx.dailyFrame || ctx.intrabarDays) return null
   const plan = astLanePlan(def, bars, inputs, ctx)
   if (plan.done) return plan.done
   const pane = ctx.hostPane
@@ -615,7 +616,7 @@ function objectsKeyOf(docId, inputs, opts, asked, bars, byContent = false) {
     return [k, e && !byContent ? serialOf(e) : 0, e && !byContent ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
       e && Array.isArray(e.bars) ? barsRevisionOf(e.bars) : null, e ? (e.newestBarIsForming ?? null) : null]
   }
-  return JSON.stringify(['objects', docId, plainInputs(inputs), o.tf ?? null, o.newestBarIsForming ?? null,
+  return JSON.stringify(['objects', docId, plainInputs(inputs), o.tf ?? null, o.newestBarIsForming ?? null, o.newestBarUnconfirmed === true,
     o.historyFromListing === true, o.barIndexFromFirstBar === true,
     o.symbol && typeof o.symbol === 'object' ? JSON.stringify(o.symbol) : null,
     [...asked.secondary].map((k) => entry(o.secondary, k)),

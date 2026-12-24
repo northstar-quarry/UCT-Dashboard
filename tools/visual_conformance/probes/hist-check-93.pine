@@ -1,0 +1,12 @@
+//@version=5
+indicator("Hist Check 93")
+// a value nothing reads: a negative look-back and a window length that is na, each written once
+r = high - low
+k = bar_index % 4 == 0 ? -1 : 0
+int n = bar_index % 3 == 0 ? na : 3
+u1 = r[k]
+u2 = high[k]
+u3 = ta.highest(n)
+u4 = ta.lowest(close, n)
+u5 = u1 + u2
+plot(close, "a1")

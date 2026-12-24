@@ -739,3 +739,40 @@ describe('TLK the linked charts of a typed name', () => {
     expect(publish, 'CONTROL').not.toHaveBeenCalled()
   })
 })
+
+// ⭐ (2026-12-23, typed gap T2: every slow normal-PC typed unit / warrant / right / preferred was painted by the intent lane) A
+// SYMBOL OF THE INDEX'S `other` LIST TYPED EXACTLY is the device lane's (read at its keystroke, decided, so named once its
+// read lands) and the candidate pool's, like a share. A symbol in neither list stays as before: nothing is told.
+// Mutation proof (remote runs): lib/tickerUniverse rankedCompletions' `_other` clause removed -> TO1 red.
+describe('TO the index\'s other symbols (units, warrants, rights, preferreds) typed exactly', () => {
+  const UNITS = { ready: true, rows: [['IDA', 'NYSE'], ['ZZSM', 'NYSE']], other: ['IDACU', 'ZZSMW'] }
+  beforeEach(() => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks') ? UNITS
+      : String(url).includes('/api/ticker-universe') ? POP : { symbols: [] }) }))
+  })
+
+  it('TO1 the device lane reads it at the keystroke, decided; the candidate pool lists it; CONTROL: a symbol in neither tells nothing', async () => {
+    const onTypedIntent = vi.fn()
+    const { input, onTypedLocal, onTypedCandidates } = await openSearch({ onTypedIntent })
+    await wait(10)
+    const tu = await import('../../lib/tickerUniverse')
+    expect(tu.isKnownTicker('IDACU'), 'NON-VACUITY: the other symbols are held').toBe(true)
+    expect(typedLocalList('idacu', { sym: 'AAPL' })).toEqual(['IDACU'])
+    expect(typedDecided('idacu', 'IDACU'), 'nothing longer starts with it').toBe(true)
+    expect(typedLocalList('idac', { sym: 'AAPL' }), 'a prefix of one: never a completion').toEqual([])
+    expect(typedLocalList('idacu', { sym: 'IDACU' }), 'the chart\'s own symbol never').toEqual([])
+    fireEvent.change(input, { target: { value: 'idacu' } })
+    await wait(15)
+    expect(onTypedLocal.mock.calls, 'at the keystroke, no pause').toEqual([[['IDACU'], { decided: true }]])
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(told(onTypedCandidates)).toEqual([[['IDACU']]])
+    expect(onTypedIntent.mock.calls.map((c) => c[0]), 'the intent lane as before').toEqual(['IDACU'])
+    // CONTROL: in neither list (no share, no ETF, no other symbol): nothing is told by either lane, as before
+    fireEvent.change(input, { target: { value: 'idacx' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(tu.isKnownTicker('IDACX')).toBe(false)
+    expect(typedLocalList('idacx', { sym: 'AAPL' })).toEqual([])
+    expect(onTypedLocal.mock.calls.slice(1), 'emptied once (the name taken back), nothing named').toEqual([[[]]])
+    expect(told(onTypedCandidates).slice(1)).toEqual([[[]]])
+  })
+})

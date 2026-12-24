@@ -32,13 +32,23 @@ describe('DRAW-1 — the fallback keeps a host picture only when it lost no crea
     __allowEveryRuntimeScriptForTests()
   })
 
-  it('trend-levels-chartprime: drawing build refused, host lost creates -> declined by name', () => {
-    const d = memberPaneDefinition({ source: src('trend-levels-chartprime__90a5bf4ab1.pine'), id: 'u_draw1kh', name: 'tl' })
+  // engine 135 draws trend-levels-chartprime whole in the run, so the shape stands here as a short script: a value the
+  // host lane refuses, a label it draws, and a label whose text only the run could make, by a call it does not hold
+  const H = '//@version=6\nindicator("t", overlay = true)\nvar float acc = 0\nacc := acc + (close > acc / (bar_index + 1) ? close : -acc / 7)\nplot(acc)\n'
+    + 'if bar_index % 50 == 0\n    label.new(bar_index, close, "x")\n'
+  const LOST = 'if bar_index % 40 == 0\n    label.new(bar_index, high, str.tostring(ta.rci(acc, 3)))\n'
+  it('drawing build refused, host lost creates -> declined by name; without the lost label it is drawn', () => {
+    expect(memberPaneDefinition({ source: H, id: 'u_draw1kh0', name: 'tl' }).ok).toBe(true)
+    const d = memberPaneDefinition({ source: H + LOST, id: 'u_draw1kh', name: 'tl' })
     expect(d.ok).toBe(false)
-    // ⭐ CO-2 (engine 84): the drawing build no longer stops at `chart.fg_color` (L165, `pine:builtin`), which
-    // the runtime lane now carries; it stops at its next wall by name, and the door still declines the same way
-    expect(d.runtimeDeclined && d.runtimeDeclined.code).toBe('runtime:call-text-state')
+    expect(d.runtimeDeclined && d.runtimeDeclined.code).toBe('runtime:call-windowed-state')
     expect(String(d.runtimeDeclined.why)).toMatch(/lost/)
+  })
+
+  it('engine 135: trend-levels-chartprime is drawn by its run', () => {
+    const d = memberPaneDefinition({ source: src('trend-levels-chartprime__90a5bf4ab1.pine'), id: 'u_draw1kh3', name: 'tl' })
+    expect([d.ok, d.lane]).toEqual([true, 'runtime'])
+    expect(d.definition.compute.objects).toBe(true)
   })
 
   it('CONTROL: trend-targets-algoalpha (host program clean, drawn from it inside the run) still attaches', () => {

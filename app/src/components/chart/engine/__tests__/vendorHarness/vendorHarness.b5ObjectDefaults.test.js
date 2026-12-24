@@ -46,8 +46,9 @@ describe('⭐⭐ B5 — the witness: a v4 box with no border_color is v4\'s colo
     expect(objectDefaultsFor(5).box.border_color).toBe('#2962FF')
     expect(objectDefaultsFor(6).box.border_color).toBe('#2962FF')
     expect(objectDefaultsFor(undefined).box.border_color).toBe('#2962FF')
-    // the base keeps exactly the spellings it always carried (v6 / unstamped)
-    expect(OBJECT_DEFAULTS.box.bgcolor).toBe('rgba(41,98,255,0.20)')
+    // v6 / unstamped: TradingView's own answers (`hist-check-3`, the test below); a line fill keeps its 20%
+    expect(OBJECT_DEFAULTS.box.bgcolor).toBe('#2962FF')
+    expect(OBJECT_DEFAULTS.box.text_color).toBe('#FFFFFF')
     expect(OBJECT_DEFAULTS.linefill.color).toBe('rgba(41,98,255,0.20)')
     expect(OBJECT_DEFAULTS.label.textcolor).toBe('#FFFFFF')
     // the witnessed per-version slots still win over the names (C37)
@@ -62,7 +63,21 @@ describe('⭐⭐ B5 — the witness: a v4 box with no border_color is v4\'s colo
     const src = fs.readFileSync(path.join(REPO, 'app/src/components/chart/engine/objectRenderState.js'), 'utf8')
     const block = src.slice(src.indexOf('export const OBJECT_DEFAULTS'), src.indexOf('const defaultsMemo'))
     expect(block).not.toMatch(/#[0-9A-Fa-f]{6}|rgba\(/)
-    expect(namedObjectDefaults(4).box.bgcolor).toBe('rgba(33,150,243,0.20)')
+    expect(namedObjectDefaults(4).box.bgcolor).toBe('#2196F3')
+    expect(namedObjectDefaults(4).linefill.color).toBe('rgba(33,150,243,0.20)')
+  })
+
+  it("⭐ a v6 box that names no colour is TradingView's: solid blue inside and out, white text", () => {
+    const c = loadCapture(path.join(REPO, 'tests/fixtures/vendor/harness', 'hist-check-3-rddt-1d-2026-12-22.json')).capture
+    expect(c.source.text).toMatch(/^\/\/@version=6/m)
+    expect(c.source.text).not.toMatch(/bgcolor|border_color|text_color/)
+    const drawn = c.study.palettes.palette_common.colors
+    const [box] = c.objects.records.boxes
+    const rgb = (hex) => `rgba(${[1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).join(',')},1)`
+    const d = objectDefaultsFor(6).box
+    expect(rgb(d.bgcolor)).toBe(drawn[box.bc].color)
+    expect(rgb(d.border_color)).toBe(drawn[box.c].color)
+    expect(rgb(d.text_color)).toBe(drawn[box.tc].color)
   })
 
   // ⭐ DRAW-1 (2026-11-16, coordinator ruling) — this capture is the one whose box COUNT moved TradingView off

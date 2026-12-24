@@ -115,7 +115,7 @@
   color: var(--accent);
 }
 .exToolSave { color: var(--bg); background: linear-gradient(180deg, #6fdc94, #3cb868); border-color: #3cb868; font-weight: 700; }
-.exToolDanger:hover { color: var(--loss); border-color: rgba(255, 107, 107, 0.5); }
+.exToolDanger:hover { color: var(--error); border-color: rgba(255, 107, 107, 0.5); }
 /* Chart carries its own height in the kit (ordinary scrolling column). */
 .exChart { height: 440px; flex: none; min-height: 0; }
 .exNotes {
@@ -179,7 +179,7 @@
 .exFormError {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--loss);
+  color: var(--error);
 }
 .exSaveBtn {
   font-family: var(--font-mono);

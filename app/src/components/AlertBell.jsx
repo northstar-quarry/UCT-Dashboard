@@ -21,7 +21,9 @@ import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['alert_sound', 'alert_sound_type']
-import { timeAgoShort as timeAgo } from '../utils/timeAgo'
+// One age style everywhere, "5m ago" (lib/presentation/relativeTime; not utils/timeAgo, which brings marketTime
+// onto the first open with it).
+import { relativeTime as timeAgo } from '../lib/presentation/relativeTime'
 import { AuthContext } from '../context/AuthContext'
 import UIcon from './ui/UIcon'
 import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
@@ -96,7 +98,7 @@ const SEV_CLASS = {
 }
 
 // timeAgo extracted to ../utils/timeAgo.js for reuse across MoversSidebar
-// + EarningsModal. AlertBell keeps its original short form via timeAgoShort.
+// + EarningsModal. The bell writes the one age style, lib/presentation/relativeTime ("5m ago").
 
 export default function AlertBell() {
   // Read the context directly rather than via useAuth() so an isolated render
@@ -194,8 +196,9 @@ export default function AlertBell() {
       return
     }
 
-    // Find alerts that are new (not in previous set) AND unread
-    const newAlerts = items.filter(a => !prevIdsRef.current.has(a.id) && !a.read)
+    // Find alerts that are new (not in previous set) AND unread. A QUIET row (an expired alert's notice, Lane R1) is
+    // listed and counted but never chimes or pops a notification: the server sends it no push either.
+    const newAlerts = items.filter(a => !prevIdsRef.current.has(a.id) && !a.read && !a.data?.quiet)
     prevIdsRef.current = currentIds
 
     if (newAlerts.length > 0) {

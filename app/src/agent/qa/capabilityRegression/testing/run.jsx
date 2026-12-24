@@ -36,8 +36,9 @@ export function hueFamily(hex) {
 }
 const callLine = (c) => `${c[0]} ${c[1]}${c[2] ? ` ${JSON.stringify(c[2])}` : ''}`
 const turnCount = (p) => p.st.calls.filter(c => c[1] === '/api/agent/turn').length
-// the state a case compares for `unchanged` / `restored`: the board, and on the TERMINAL board its stored board + groups too
-export const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}`
+// the state a case compares for `unchanged` / `restored`: the board, and on the TERMINAL board its stored board + groups too, on
+// the SCREENER board the page's stored boards
+export const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}${m.st?.screener ? `|S:${m.st.screener.snap()}` : ''}`
 
 /** Check one step's expectations; throws (vitest expect) with the case label on the first one that does not hold. */
 export function checkExpect(ctx, e, label) {
@@ -47,6 +48,8 @@ export function checkExpect(ctx, e, label) {
   if (e.unchanged) expect(fullState(ctx), `${label}: the board is unchanged`).toBe(before)
   // gap audit N-A1: the UCT Terminal board (the TERMINAL board's stand-in): only the fields a case names
   if (e.terminal) expect(ctx.st?.terminal?.view(), `${label}: the Terminal board`).toMatchObject(e.terminal)
+  // the Screener's boards (the SCREENER board's stand-in): only the fields a case names
+  if (e.screener) expect(ctx.st?.screener?.view(), `${label}: the Screener's boards`).toMatchObject(e.screener)
   // NLM-1 step plans: what the panel SAID (a read-back line, a skipped step) — a structural phrase, matched case-insensitively
   for (const r of e.says || []) expect(String(p.transcript()), `${label}: the panel says /${r}/`).toMatch(new RegExp(r, 'i'))
   for (const r of e.saysNot || []) expect(String(p.transcript()), `${label}: the panel does not say /${r}/`).not.toMatch(new RegExp(r, 'i'))

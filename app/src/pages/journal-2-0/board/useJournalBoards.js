@@ -12,28 +12,38 @@ import * as model from './boardModel'
 // (tests/test_preference_key_validation.py).
 import { BOARDS_PREF, BOARDS_PREF_TABLET } from './boardModel'
 import { PRESETS } from './presets'
-import { TYPES } from './widgetRegistry'
+import { TYPES, RETIRED } from './widgetRegistry'
+import { CLEARED } from './filters'
+import { boardFor } from './sections'
 
 const SAVE_MS = 500
 export const UNDO_DEPTH = 30
-const CTX = { presets: PRESETS, types: TYPES }
+const CTX = { presets: PRESETS, types: TYPES, retired: RETIRED }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
-// Where the Journal opens (Journal settings), applied once, to the boards as they are first read: the first board,
-// or the board for the part of the trading day it is now (when one is set for it). Anything else opens on the
-// board the member was last on, which is what is stored.
-function opened(state) {
+// The board a page's address asks for (sections.js), or the state as it was when no board stands for that page.
+function atAddress(state, at) {
+  const found = at?.section ? boardFor(state, at.section, at.search) : null
+  return found ? model.openAt(state, found.board.id, found.widget?.id) : state
+}
+// Where the Journal opens, applied once, to the boards as they are first read. A page's own address wins. Then the
+// Journal settings: the first board, or the board for the part of the trading day it is now (when one is set for it).
+// Anything else opens on the board the member was last on, which is what is stored.
+function opened(read, at) {
+  const state = model.withSections(read, PRESETS, TYPES)
+  if (at?.section && boardFor(state, at.section, at.search)) return atAddress(state, at)
   const openOn = lookOf(state.settings).openOn
   const want = openOn === 'first' ? state.boards[0] : openOn === 'session' ? model.sessionBoard(state, sessionNow()) : null
   return want && state.boardId !== want.id ? { ...state, boardId: want.id } : state
 }
 
-export default function useJournalBoards(enabled, tier = null) {
+// `at`: what the page's address asks for, `{ section?, search }`.
+export default function useJournalBoards(enabled, tier = null, at = null) {
   const { prefs, setPref, loading, readFailed } = usePreferences()
   const tablet = tier === 'tablet'
   const stored = tablet ? prefs?.[BOARDS_PREF_TABLET] : prefs?.[BOARDS_PREF]
   const [ready] = useState(() => !!enabled && !loading && !readFailed)
-  const [state, setState] = useState(() => opened(model.sanitize(ready ? stored : null, CTX)))
+  const [state, setState] = useState(() => opened(model.sanitize(ready ? stored : null, CTX), at))
   // Customize is where the member is right now, not part of a board: it is never stored.
   const [edit, setEdit] = useState(false)
   const [undoCount, setUndoCount] = useState(0)
@@ -43,6 +53,8 @@ export default function useJournalBoards(enabled, tier = null) {
   const timer = useRef(null)
   const dirty = useRef(false)
   const writeRef = useRef(null)
+  const atRef = useRef(at)
+  useEffect(() => { atRef.current = at })
   useEffect(() => {
     writeRef.current = () => {
       // `hydrated` is never set when the read failed, so this one guard covers both.
@@ -66,7 +78,7 @@ export default function useJournalBoards(enabled, tier = null) {
     dirty.current = false
     clearTimeout(timer.current)
     undoRef.current = []
-    const next = opened(model.sanitize(stored, CTX))
+    const next = opened(model.sanitize(stored, CTX), atRef.current)
     stateRef.current = next
     // Once per mount, when an external store (the preferences) answers.
     /* eslint-disable react-hooks/set-state-in-effect */
@@ -106,8 +118,16 @@ export default function useJournalBoards(enabled, tier = null) {
   }, [commit])
 
   const api = useMemo(() => ({
+    // The boards as they are this instant (an event may have changed them since the last render).
+    peek: () => stateRef.current,
+    openAddress: want => apply(atAddress, [want], false),
     pickBoard: id => apply(model.pickBoard, [id], false),
-    addWidget: (type, extra) => apply(model.addWidget, [type, seed(), TYPES, extra]),
+    // The new widget's id (so the page can show it), or false when the board is full.
+    addWidget: (type, extra) => {
+      const had = new Set(model.currentBoard(stateRef.current).widgets.map(w => w.id))
+      if (!apply(model.addWidget, [type, seed(), TYPES, extra])) return false
+      return model.currentBoard(stateRef.current).widgets.find(w => !had.has(w.id))?.id || true
+    },
     removeWidget: id => apply(model.removeWidget, [id, TYPES]),
     duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
     setWidget: (id, patch) => apply(model.setWidget, [id, patch, TYPES]),
@@ -131,6 +151,9 @@ export default function useJournalBoards(enabled, tier = null) {
     resetBoard: id => apply(model.resetBoard, [id, PRESETS, TYPES]),
     clearBoard: id => apply(model.clearBoard, [id]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
+    // The board's filter bar, for a piece of the Journal that offers its own way to it (lib/boardScope.js).
+    setFilter: (key, value) => apply(model.setSetting, [key, value], false),
+    clearFilters: () => Object.entries(CLEARED).forEach(([k, v]) => apply(model.setSetting, [k, v], false)),
     undo,
     setEdit,
   }), [apply, undo])

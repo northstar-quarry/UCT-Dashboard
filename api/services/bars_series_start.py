@@ -64,7 +64,11 @@ lists as rolled back, and the recovery knob BARS_SERIES_START_HW_MIN (a lost or 
 hold). A file not on a mounted volume is said in an ERROR line. `status()` (mode, term, high-water, floor, path, on a
 volume) is in every service's health answer: ⛔ bars-api, worker and web must AGREE (a device keeps ONE term for all of
 them), so the runbook compares the three before and after every switch. A symbol that LEAVES the table keeps its term
-(`retired`). ⛔ NEVER SET THE SWITCH IN A POD SHELL (`railway ssh`, a one-off): any read there writes the service's
+(`retired`). Every process re-reads the file each minute and keeps the highest term it knew, so a service's
+processes converge upward; an OS error reading it is retried, never a rollback, and never written over (r3, N1/N4).
+A term served from the floor is written to the file too (r3, N2), and the knob is held at 2 x version + 1;
+a file left below a process's term is written again at its next re-read (#6020, R3/R4). Runbook: docs/runbooks/series-start-arming.md.
+⛔ NEVER SET THE SWITCH IN A POD SHELL (`railway ssh`, a one-off): any read there writes the service's
 high-water for good. The term budget is 49 versions: each rollback, and each floor event, spends one.
 EVERY WORD CARRIES THE SERVER'S TERM (`series_start_term`: `term()`, 2 x version ON, + 1 rolled back): a device keeps
 the highest term it has seen and ignores a word from a lower one (a cached answer: a dated window is cached an hour).
@@ -166,8 +170,17 @@ HW_MIN_ENV = "BARS_SERIES_START_HW_MIN"
 #: The highest term the history term can carry (2 x MAX_VERSION + 1): a high-water above it cannot be this rule's.
 MAX_TERM = 2 * MAX_VERSION + 1
 _CORRUPT = -1
-_hw = {"key": None, "path": None, "term": 0}
-_said_hw = {"corrupt": -1e18, "volume": -1e18}
+#: (review of #5949 r3, N1) the file could not be READ (an OS error, after HW_READ_TRIES): NOT corrupt. The process
+#: keeps the term it knows, never fails closed on it (one EIO in one of bars-api's 14 processes would roll the whole
+#: service back) and never writes over a file it cannot read; it tries again after HW_RETRY_S.
+_UNREAD = -2
+#: Every process re-reads the file at most this often, so the processes of a service converge UPWARD on one term.
+HW_REREAD_S = 60.0
+HW_RETRY_S = 5.0
+HW_READ_TRIES = 3
+#: `term`: the highest term this process knows (never negative, never lower); `state`: "ok" | "corrupt" | "unread".
+_hw = {"key": None, "path": None, "term": 0, "state": "ok", "at": -1e18, "behind": False}
+_said_hw = {"corrupt": -1e18, "volume": -1e18, "unread": -1e18}
 
 
 def _hw_path() -> Path:
@@ -175,14 +188,19 @@ def _hw_path() -> Path:
 
 
 def _read_hw(path: Path) -> int:
-    """The term the file holds; 0 when there is no file; _CORRUPT when a PRESENT file cannot be read as a term in
-    0..MAX_TERM (review of #5949 r2, F1/F7: never read as 0, which served below what devices hold)."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return 0
-    except OSError:
-        return _CORRUPT
+    """The term the file holds; 0 when there is no file; _CORRUPT when the file was READ and holds no term in
+    0..MAX_TERM (review of #5949 r2, F1/F7: never read as 0, which served below what devices hold); _UNREAD when it
+    could not be read at all, after HW_READ_TRIES (r3, N1/N4: a transient or permission error is not a rollback)."""
+    for attempt in range(HW_READ_TRIES):
+        try:
+            text = path.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return 0
+        except OSError:
+            if attempt + 1 == HW_READ_TRIES:
+                return _UNREAD
+            time.sleep(0.02)
     try:
         t = json.loads(text).get("term")
     except (ValueError, AttributeError):
@@ -219,34 +237,62 @@ _floor_memo: dict = {}
 def floor() -> int:
     """The term the server never serves below whatever its volume holds (review of #5949 r2, F2): 2r + 1 for every
     version r the table lists as rolled back (that term WAS served: the record is git's, not the volume's), and the
-    recovery knob HW_MIN_ENV. Clamped to MAX_TERM."""
-    rb, knob = rolled_back_versions(), os.environ.get(HW_MIN_ENV)
-    if _floor_memo.get("key") == (rb, knob):
+    recovery knob HW_MIN_ENV, which is held at or below 2 x version + 1: no device can hold a higher term than this
+    table's versions served (versions never go back), and since the knob's term is written to the volume for good
+    (r3, N2), a typo above it would end arming (review of #6020, R4). Clamped to MAX_TERM."""
+    rb, knob, v = rolled_back_versions(), os.environ.get(HW_MIN_ENV), _version()
+    if _floor_memo.get("key") == (rb, knob, v):
         return _floor_memo["f"]
     f = max((2 * r + 1 for r in rb if 0 < r <= MAX_VERSION), default=0)
     try:
-        f = max(f, int(knob or 0))
+        k = int(knob or 0)
     except ValueError:
-        pass
-    f = min(max(f, 0), MAX_TERM)
-    _floor_memo["key"], _floor_memo["f"] = (rb, knob), f
+        k = 0
+    if k > 2 * v + 1:
+        log.error("[series-start] %s=%s is above 2 x version + 1 = %s (the highest term table version %s can have "
+                  "served): held at %s. Read the term devices hold from a health answer; never type it from memory.",
+                  HW_MIN_ENV, knob, 2 * v + 1, v, 2 * v + 1)
+        k = 2 * v + 1
+    f = min(max(f, k, 0), MAX_TERM)
+    _floor_memo["key"], _floor_memo["f"] = (rb, knob, v), f
     return f
 
 
+def _load_hw(key, now: float) -> None:
+    p = _hw_path()
+    on = _read_hw(p)
+    known = _hw["term"] if _hw.get("key") == key else 0
+    _hw["key"], _hw["path"], _hw["at"] = key, p, now
+    if on == _UNREAD:
+        _hw["term"], _hw["state"] = known, "unread"
+        if now - _said_hw["unread"] >= LOG_EVERY_S:
+            _said_hw["unread"] = now
+            log.error("[series-start] the high-water file %s cannot be read (an OS error, %s tries): this process "
+                      "keeps term %s and tries again in %ss; it neither rolls back nor writes over it.", p,
+                      HW_READ_TRIES, known, HW_RETRY_S)
+    elif on == _CORRUPT:
+        _hw["term"], _hw["state"] = known, "corrupt"
+    else:
+        # (review of #6020, R3) the file BELOW what this process knows (a write that failed, a read that failed at
+        # arming, a file lost under it): written again at the next store read, once per re-read, never a storm.
+        _hw["term"], _hw["state"], _hw["behind"] = max(known, on), "ok", on < known
+
+
 def high_water() -> int:
-    """The highest term this service has served (0: none), or `_fail_closed` when its file is present but unreadable
-    (with an ERROR line). Read once per process and path: a switch or a table version only changes with a restart."""
+    """The highest term this service has served (0: none), or `_fail_closed` when its file was read and holds no valid
+    term (with an ERROR line). Re-read every HW_REREAD_S (HW_RETRY_S after an OS error): the processes of a service
+    converge upward (review of #5949 r3, N1); a process never forgets a term it knew."""
     key = (os.environ.get(HW_ENV), os.environ.get("DATA_DIR"))     # (no Path built on every store read)
-    if _hw.get("key") != key:
-        p = _hw_path()
-        _hw["key"], _hw["path"], _hw["term"] = key, p, _read_hw(p)
-    if _hw["term"] == _CORRUPT:
+    now = time.monotonic()
+    if _hw.get("key") != key or now - _hw["at"] >= (HW_RETRY_S if _hw["state"] == "unread" else HW_REREAD_S):
+        _load_hw(key, now)
+    if _hw["state"] == "corrupt":
         now = time.monotonic()
         if now - _said_hw["corrupt"] >= LOG_EVERY_S:
             _said_hw["corrupt"] = now
             log.error("[series-start] the high-water file %s is present but unreadable: FAIL CLOSED, served as 0 at "
                       "term %s (2 x version + 1). Re-arm with the next table version.", _hw_path(), _fail_closed())
-        return _fail_closed()
+        return max(_hw["term"], _fail_closed())
     return _hw["term"]
 
 
@@ -265,6 +311,9 @@ class _FileLock:
             fcntl.flock(self.f.fileno(), fcntl.LOCK_EX)
         except ImportError:
             pass
+        except BaseException:              # (review of #5949 r3, N5: a failed lock, ENOLCK: never leak the handle)
+            self.f.close()
+            raise
         return self
 
     def __exit__(self, *exc):
@@ -299,13 +348,16 @@ def _raise_hw(t: int) -> None:
     with _lock:
         p = _hw_path()
         held = high_water()
+        state, cur = "ok", max(held, t)
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
             with _FileLock(p):
                 on_file = _read_hw(p)          # (another process may have raised it since this one read it)
-                cur = max(held, on_file)           # (`held` is already the fail-closed term for a corrupt file)
-                if t > cur or on_file == _CORRUPT:
-                    cur = max(t, cur)
+                if on_file == _UNREAD:         # (r3, N1: never write over a file this process cannot read)
+                    state = "unread"
+                    raise OSError("the high-water file cannot be read")
+                cur = max(held, t, on_file)    # (`held` is already the fail-closed term for a corrupt file)
+                if cur > on_file or on_file == _CORRUPT:   # (R3: what this process knows, if the file is behind)
                     _write_hw(p, cur)
                     if _read_hw(p) != cur:
                         log.error("[series-start] the high-water file %s does not read back %s", p, cur)
@@ -319,7 +371,10 @@ def _raise_hw(t: int) -> None:
                 log.error("[series-start] the high-water file %s is NOT on a mounted volume: it is lost at the next "
                           "deploy. Mount the service's volume at DATA_DIR (or set %s), or set %s to the term devices "
                           "hold.", p, HW_ENV, HW_MIN_ENV)
-        _hw["key"], _hw["path"], _hw["term"] = (os.environ.get(HW_ENV), os.environ.get("DATA_DIR")), p, cur
+        _hw["key"], _hw["path"] = (os.environ.get(HW_ENV), os.environ.get("DATA_DIR")), p
+        _hw["term"], _hw["state"], _hw["behind"] = cur, state, False
+        if state == "ok":
+            _hw["at"] = time.monotonic()
 
 
 def _wanted() -> str:
@@ -343,6 +398,8 @@ def _effective() -> tuple:
     m = _wanted()
     t = None if m == "dry" else 2 * _version() + (1 if m == "0" else 0)
     hw = max(high_water(), floor())
+    if _hw["behind"]:
+        _raise_hw(_hw["term"])
     if hw and (t is None or t < hw):
         served = hw if hw % 2 else hw + 1
         now = time.monotonic()
@@ -353,12 +410,23 @@ def _effective() -> tuple:
                       "Re-arm only with a table version v where 2v > %s: record the rollback (series_start.py "
                       "rolled-back), set 1, then ship `table --next-version`.",
                       ENV, os.environ.get(ENV, "dry"), _version(), t, hw, _hw_path(), served, served)
-        if served > hw or _hw["term"] == _CORRUPT:       # (an unreadable file is rewritten, so the next version arms)
+        # (r3, N2) against the FILE, not `hw`: a term served from the floor (the knob) is kept on the volume too, so
+        # removing the knob later never serves lower. A corrupt file is rewritten, so the next version arms.
+        if served > high_water() or _hw["state"] == "corrupt":
             _raise_hw(served)
         return "0", served
-    if t is not None and (t > hw or high_water() < hw or _hw["term"] == _CORRUPT):
+    if t is not None and (t > hw or high_water() < hw or _hw["state"] == "corrupt"):
         _raise_hw(t)
     return m, t
+
+
+def _file_term(p: Path):
+    """The file's own term, read now (review of #6020, R3: `high_water` is this process's term, which a failed write
+    leaves above the file): None without a file, "corrupt" or "unread" when it holds or yields none."""
+    if not p.exists():
+        return None
+    on = _read_hw(p)
+    return {_CORRUPT: "corrupt", _UNREAD: "unread"}.get(on, on)
 
 
 def status() -> dict:
@@ -367,6 +435,7 @@ def status() -> dict:
     m, t = _effective()
     p = _hw_path()
     return {"switch": os.environ.get(ENV, "dry"), "mode": m, "term": t, "high_water": high_water(), "floor": floor(),
+            "hw_state": _hw["state"], "pid": os.getpid(), "hw_file": _file_term(p),
             "version": _version(), "rolled_back": sorted(rolled_back_versions()), "hw_path": str(p),
             "hw_on_volume": _on_volume(p)}
 
@@ -460,7 +529,8 @@ def _retired() -> frozenset:
     if _retired_memo.get("doc") is not doc:
         raw = doc.get("retired") or ""
         syms = raw.split() if isinstance(raw, str) else [str(x) for x in raw if isinstance(x, str)]
-        _retired_memo["doc"], _retired_memo["set"] = doc, frozenset(x.upper() for x in syms)
+        up = [x.upper() for x in syms]               # (r3, N3: the app's spelling too, as `_by_symbol`: BRK.B is BRK-B)
+        _retired_memo["doc"], _retired_memo["set"] = doc, frozenset(up + [x.replace(".", "-") for x in up])
     return _retired_memo["set"]
 
 
@@ -538,8 +608,8 @@ def _reset_for_tests() -> None:
         _logged["at"] = 0.0
         _said_rolled["at"] = -1e18
         _said_floor["at"] = -1e18
-        _hw["key"], _hw["path"], _hw["term"] = None, None, 0
-        _said_hw["corrupt"] = _said_hw["volume"] = -1e18
+        _hw.update(key=None, path=None, term=0, state="ok", at=-1e18, behind=False)
+        _said_hw["corrupt"] = _said_hw["volume"] = _said_hw["unread"] = -1e18
         _rb_memo.clear()
         _retired_memo.clear()
         _floor_memo.clear()

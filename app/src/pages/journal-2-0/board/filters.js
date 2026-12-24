@@ -34,3 +34,13 @@ export function toggled(list, value) {
   return next.length ? next : undefined
 }
 export const CLEARED = Object.freeze({ side: undefined, setups: undefined, mistakes: undefined, emotions: undefined, symbol: undefined })
+// What the board is narrowed to, one entry a value: `{ key, value, label, off }`, `off` being the setting that drops it.
+export function chosenFilters(settings) {
+  const st = settings || {}
+  const out = []
+  if (st.side === 'Long' || st.side === 'Short') out.push({ key: 'side', value: st.side, label: st.side, off: ['side', undefined] })
+  const sym = cleanSymbol(st.symbol)
+  if (sym) out.push({ key: 'symbol', value: sym, label: sym, off: ['symbol', undefined] })
+  for (const l of LISTS) for (const v of texts(st[l.key])) out.push({ key: l.key, value: v, label: `${l.label}: ${v}`, off: [l.key, toggled(st[l.key], v)] })
+  return out
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) web's read of stored bars never asks a vendor. The test lets a loopback connect through (Windows opens one for every event loop) and refuses every other.",
+  "mutants": [
+    {
+      "id": "SBV-1",
+      "mutant": "the stored-bars route opens a connection outside, and swallows the refusal",
+      "file": "api/bars_api_main.py",
+      "from": "        return stored_bars_window.read(tf, names, since)\n",
+      "to": "        import socket\n        try:\n            socket.socket().connect((\"203.0.113.1\", 443))\n        except AssertionError:\n            pass\n        return stored_bars_window.read(tf, names, since)\n",
+      "rail": "python -m pytest -q tests/test_alert_other_symbols.py",
+      "expectRed": "test_the_route_never_asks_the_vendor_whatever_symbol_is_named"
+    }
+  ]
+}

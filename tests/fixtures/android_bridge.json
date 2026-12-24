@@ -2,7 +2,7 @@
   "platform": "android",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 9,
+  "bridgeVersion": 13,
   "properties": [
     "platform",
     "bridgeVersion",
@@ -54,7 +54,18 @@
     "review.request",
     "textSize.get",
     "textSize.onChange",
-    "statusBar.onTap"
+    "statusBar.onTap",
+    "keyCommands.set",
+    "keyCommands.onCommand",
+    "orientation.lockLandscape",
+    "orientation.unlock",
+    "offline.save",
+    "offline.clear",
+    "widgets.getConfig",
+    "widgets.setDefaultList",
+    "systemSearch.viewed",
+    "systemSearch.setWatchlist",
+    "systemSearch.clear"
   ],
   "capabilities": [
     "biometric",
@@ -72,11 +83,16 @@
     "share-target",
     "live-activity",
     "store-review",
-    "text-size"
+    "text-size",
+    "orientation",
+    "offline-snapshot",
+    "widget-config",
+    "system-search"
   ],
   "unsupported": {
     "badge": "Android has no app icon badge count API; launchers show a dot from delivered notifications",
-    "status-bar-tap": "Android has no tap-the-status-bar gesture (a tap there is the system's, it opens the notification shade)"
+    "status-bar-tap": "Android has no tap-the-status-bar gesture (a tap there is the system's, it opens the notification shade)",
+    "key-commands": "Android has no hold-Command shortcut overlay a page can add to (Meta+/ lists only an activity's own menu shortcuts); the page's keys reach it as ordinary keydowns"
   },
   "conditional": {
     "native-push": "only in a build with google-services.json (FCM); the server needs an FCM sender (uct-dashboard push_fanout)",
@@ -165,6 +181,27 @@
     ],
     "status-bar-tap": [
       "statusBar.onTap"
+    ],
+    "key-commands": [
+      "keyCommands.set",
+      "keyCommands.onCommand"
+    ],
+    "orientation": [
+      "orientation.lockLandscape",
+      "orientation.unlock"
+    ],
+    "offline-snapshot": [
+      "offline.save",
+      "offline.clear"
+    ],
+    "widget-config": [
+      "widgets.getConfig",
+      "widgets.setDefaultList"
+    ],
+    "system-search": [
+      "systemSearch.viewed",
+      "systemSearch.setWatchlist",
+      "systemSearch.clear"
     ]
   },
   "values": {

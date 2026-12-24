@@ -18,8 +18,9 @@
 // No chart sets it, so the chart's `interpret` options are the ones they were.
 import { specializeNumbers } from './numberSettings.js'
 import { documentBudget } from './ast/budget'   // ⭐⭐ E1b: a document's trees run under its class
-import { interpret, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
+import { interpret, monthReadSymbols, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
 import { ENGINE_ERROR, isRefusal } from './ast/parse'
+import { monthReadNotes } from './monthsOnWeeks.js'
 import { foldBound, bindConstsFor } from './ast/bind'
 import { boundDocument, boundAtInputs, armRefusalOfTree } from './knobBind.js'
 import {
@@ -30,6 +31,7 @@ import { resolveLowerTf } from './lowerTf'
 import { blockRunsRefusal, BLOCK_RUNS_GUARD } from './blockRuns'
 import { chartStaticRefusals, otherSymbolsDecision } from './evaluability'
 import { semanticsOptsFor } from './definitionSemantics'
+import { eveningOptsOf } from './clockMemo.js'
 import { resolveInputs, enumIndexOf, treeScalars } from './knobInputs.js'
 import { specializeParams } from './paramInputs.js'
 import { specializeSymbols } from './symbolInputs.js'
@@ -45,7 +47,19 @@ const workSinkOf = (ctx) => (ctx && ctx.workSink ? { workSink: ctx.workSink } : 
 /** ⭐⭐ U-DAILY (e96) — the daily bars a daily read (`tf` of D) is computed on, as `interpret` reads them
  *  (`opts.frames.D = {bars, symbols, newestFinal, place}`, built by the binder: `dailyReadSupply.js`). `{}` without
  *  one: every other chart's options are unchanged, and a daily read there is withheld by name. */
-const dailyFramesOf = (ctx) => (ctx && ctx.dailyFrame ? { frames: { D: ctx.dailyFrame } } : {})
+const dailyFramesOf = (ctx) => (ctx && ctx.dailyFrame ? { frames: { D: ctx.dailyFrame } } : monthDaysFor(ctx))
+/** (2026-12-22) the days a month read on a weekly chart is computed on (`interpret.js::interpretMonthsOnDays`), as the binder
+ *  hands them (`dailyReadSupply.js::scriptIntrabarSupplyFor`). `{}` elsewhere. */
+const monthDaysFor = (ctx) => (ctx && ctx.tf === 'W' && Array.isArray(ctx.intrabarDays)
+  ? { monthDays: { bars: ctx.intrabarDays, symbols: ctx.intrabarSymbols || {} } } : {})
+/** What the chart says of this document's month reads there (`monthsOnWeeks.js`), or `[]`. */
+function monthNotesOf(def, ctx, bars) {
+  if (!ctx || ctx.tf !== 'W') return []
+  const c = (def && def.compute) || {}
+  const whos = new Set([c.ast, ...Object.values(c.trees || {})].flatMap((t) => (t ? monthReadSymbols(t) : [])))
+  if (!whos.size) return []
+  return monthReadNotes([...whos].sort(), bars, (who) => (who ? (ctx.intrabarSymbols || {})[who] : ctx.intrabarDays), (ctx.symbol && ctx.symbol.ticker) || 'this symbol')
+}
 
 /**
  * The ONE data-bearing plot key an `ast` definition declares.
@@ -254,7 +268,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   // pruned for THIS binding's inputs, before anything below decides per binding (the static gates, the other-symbol
   // and event decisions, the block-run check, the evaluator). An arm the member's setting does not pick never
   // withholds or refuses the chart. `savedDef` itself when the document holds no knob ternary.
-  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol })
+  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol, bars, others: savedDef && savedDef.meta && savedDef.meta.otherSymbols })
   const def = boundDocument(savedDef, bindConsts)
   const keys = astPlotKey(def)
   const trees = astTrees(def)
@@ -318,7 +332,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
     let row = null
     try {
       row = resetWindowOf(key, tree, drawn, bars, { inputs, budget: docBudget, scalars: undefined,
-      opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...semanticsOptsFor(def),
+      opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...eveningOptsOf(ctx), ...semanticsOptsFor(def),
         ...(other ? { symbols: other.symbols } : {}), ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
         ...(crossMemo ? { crossMemo } : {}) } })
     } catch { row = null }
@@ -414,6 +428,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
           // CLOCK_REALTIME columns blank. `false` would assert SETTLED.
           undefined, { tf: ctx && ctx.tf,
             newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
+            ...eveningOptsOf(ctx),
             ...listingOptsFor(def, ctx),
             ...semanticsOptsFor(def),
             ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),
@@ -444,6 +459,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       const runsWhy = blockRunsRefusal(def, key, (tree) => interpret(bound(tree), bars, inputs, docBudget,
         undefined, { tf: ctx && ctx.tf,
           newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
+          ...eveningOptsOf(ctx),
           ...listingOptsFor(def, ctx),
           ...semanticsOptsFor(def),
           ...(other ? { symbols: other.symbols } : {}), crossMemo, ...dailyFramesOf(ctx),
@@ -456,7 +472,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       }
     }
     refuseColourReaders(def, out, errors)
-    return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other, bars), clock), lower), withheldBars), resets)
+    return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other, bars, monthNotesOf(def, ctx, bars)), clock), lower), withheldBars), resets)
   }
   if (keys.length !== 1) {
     throw new Error(
@@ -492,6 +508,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   const sole = interpret(bound(def.compute.ast), bars, inputs, docBudget,
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
+      ...eveningOptsOf(ctx),
       ...listingOptsFor(def, ctx),
       ...semanticsOptsFor(def),
       ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),
@@ -503,6 +520,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   const soleRunsWhy = blockRunsRefusal(def, keys[0], (tree) => interpret(bound(tree), bars, inputs, docBudget,
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
+      ...eveningOptsOf(ctx),
       ...listingOptsFor(def, ctx),
       ...semanticsOptsFor(def),
       ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),
@@ -511,7 +529,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       ...workSinkOf(ctx), chartClockSink: new Map() }))
   if (soleRunsWhy) return withColumnErrors({}, { [keys[0]]: { guard: BLOCK_RUNS_GUARD, message: soleRunsWhy } })
   noteResets(keys[0], bound(def.compute.ast), sole)
-  return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other, bars), clock), lower), soleWithheld), resets)
+  return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other, bars, monthNotesOf(def, ctx, bars)), clock), lower), soleWithheld), resets)
 }
 
 /** ⭐⭐ C41 — the lower-timeframe codes THIS binding may read
@@ -567,7 +585,8 @@ export function otherSymbolsFor(def, ctx) {
  *  for the same reason `__columnErrors` is (a visible key is a phantom plot). */
 const OTHER_SYMBOLS = '__otherSymbols'
 
-function withOtherSymbols(out, other, bars = null) {
+function withOtherSymbols(out, other, bars = null, notes = []) {
+  if (!other && notes.length) return withOtherSymbolReport(out, { notes })
   if (other) {
     const events = eventRecordsOf(other.symbols)
     const beforeHeld = beforeHeldOf(other.symbols)
@@ -575,7 +594,7 @@ function withOtherSymbols(out, other, bars = null) {
     Object.defineProperty(out, OTHER_SYMBOLS, {
       value: Object.freeze({ served: other.served, refused: other.refused, ...(events.length ? { events } : {}),
         ...(freshness.length ? { freshness } : {}),
-        ...(beforeHeld.length ? { beforeHeld } : {}) }),
+        ...(beforeHeld.length ? { beforeHeld } : {}), ...(notes.length ? { notes } : {}) }),
       enumerable: false,
     })
   }
@@ -653,7 +672,7 @@ export function otherSymbolReport(columns) {
  *  had no data, `scriptColumns.js`): the strip names each refused row (`nativeRegistry.externalReadNotices`). */
 export function withOtherSymbolReport(out, report) {
   if (out && report && !Object.prototype.hasOwnProperty.call(out, OTHER_SYMBOLS)) {
-    Object.defineProperty(out, OTHER_SYMBOLS, { value: Object.freeze({ served: report.served || [], refused: report.refused || [] }),
+    Object.defineProperty(out, OTHER_SYMBOLS, { value: Object.freeze({ served: report.served || [], refused: report.refused || [], ...(report.notes && report.notes.length ? { notes: report.notes } : {}) }),
       enumerable: false })
   }
   return out

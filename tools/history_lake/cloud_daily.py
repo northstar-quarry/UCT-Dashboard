@@ -22,7 +22,8 @@ ranged read of the pack's tail returns without the pieces. So one run:
      uploads the rebuilt packs first, the indexes last (publish.upload). ⛔ A pack it did not rebuild is
      NEVER uploaded: only a trailer of it is on the runner;
   7. reads SPY's live index back: its newest 1m bar must reach the newest folded day, or the run fails;
-  8. only then writes the ledger and `<prefix>state/runner.json` back to R2.
+  8. only then writes the ledger and `<prefix>state/runner.json` back to R2, then the day digests of the days it
+     folded (`state/digests/<day>.json.gz`, day_digest.py: the arbiter's per-day digest for bars-api's parity pass).
 
 LAG ALERT. Every run ends with the lag check: the lake (SPY's live index, the authority members read)
 more than one trading session behind the vendor's newest day file is exit 3 and a red run; the workflow
@@ -253,7 +254,7 @@ def _build(raw: Path, tree: Path, days: List[str], jobs: int) -> int:
     extra = ["--spike-repairs", str(spike)] if (spike / spike_repairs.ETAGS).exists() else []
     with open(Path(tree).parent / "build.log", "wb") as out:
         return subprocess.run([sys.executable, str(HERE / "build.py"), "--raw", str(raw), "--out", str(tree),
-                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), *extra],
+                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), "--digests", *extra],
                               stdout=out, stderr=subprocess.STDOUT).returncode
 
 
@@ -324,8 +325,15 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
         log(f"[lake-cloud] another writer holds the lake ({e}); not folding this run. {msg}")
         return code
     try:
+        try:
+            ref = read_identity_ref(state, log)
+        except IdentitySkip as e:
+            # BEFORE anything is fetched or written (review of #6291, F2): the lake stays as the PC published it
+            code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
+            log(f"[lake-cloud] SKIPPED, nothing published: {e}; the PC's next run writes a matching one. {msg}")
+            return code
         return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, keys=keys,
-                                 jobs=jobs, builder=builder, splits_fn=splits_fn)
+                                 jobs=jobs, builder=builder, splits_fn=splits_fn, ref=ref)
     except lake_state.LeaseBusy as e:
         log(f"[lake-cloud] REFUSED to publish: {e}")
         return EXIT_FAILED
@@ -337,7 +345,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
 
 
 def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, *, keys,
-                      jobs, builder, splits_fn) -> int:
+                      jobs, builder, splits_fn, ref=None) -> int:
     tree = work / "tree"
     raw = work / "raw"
     (tree / "packs").mkdir(parents=True, exist_ok=True)
@@ -405,7 +413,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     indexes = merge_indexes(per_pack)
     log(f"{len(per_pack)} packs ({len(local)} rebuilt), {len(indexes):,} symbols")
     publish.stamp_indexes(indexes, rows, through)
-    st = identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    st = identity.apply(indexes, identity_plans(indexes, events, state, log, ref=ref))
     log(f"identity: {st['cut']} cut, {st['stitched']} stitched")
 
     def put_file(key, path, ctype):
@@ -431,9 +439,48 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     state.put_json("runner.json", {"published_through": through, "at": time.time(), "runner": holder,
                                    "days": days, "built_at": built_at})
     log(f"[lake-cloud] published through {through} ({len(days)} days, {len(local)} packs)")
+    # the arbiter's day digests of the days folded (build.py --digests): state/digests/, never served
+    state.put_digests(tree / "digests", days, log=log)
     code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
     log(f"[lake-cloud] {msg}")
     return code
+
+
+class IdentitySkip(RuntimeError):
+    """The PC's proven identity reference was built from other holder / keep files than this checkout's: the run must
+    not publish (review of #6291, F2: a dry publish over a proven lake put back every HOLDER / DARK-cut piece)."""
+
+
+def read_identity_ref(state, log=print) -> dict:
+    """The PC's identity reference (publish.IDENTITY_REF). No reference (a PC that never wrote one) is "dry", which is
+    what such a PC publishes; this runner's own environment never chooses (one authority: the PC's). A reference that
+    fails its hash raises lake_state.RefMismatch. A PROVEN reference whose holder / keep inputs
+    (identity.inputs_sha256) are not this checkout's, or that carries none (a PC on #6233's code), raises
+    IdentitySkip: the run publishes NOTHING (neither the PC's plan, built from inputs we do not hold, nor a dry one
+    over its cuts) until the PC's next run writes a matching reference."""
+    try:
+        ref = json.loads(state.get_ref(publish.IDENTITY_REF))
+    except lake_state.RefMismatch as e:
+        if "not in the reference manifest" not in str(e):
+            raise
+        return {"mode": "dry", "liquid": None}
+    mine = identity.inputs_sha256()
+    if publish.proven_mode(ref.get("mode")) == "1" and ref.get("inputs") != mine:
+        theirs = ref.get("inputs") or {}
+        raise IdentitySkip("the PC's proven identity reference was built from other holder / keep files than this "
+                           f"checkout's (holders {'same' if theirs.get('holders') == mine['holders'] else 'differ'}, "
+                           f"keep {'same' if theirs.get('keep') == mine['keep'] else 'differ'})")
+    return ref
+
+
+def identity_plans(indexes: Dict[str, dict], events: Path, state, log=print, ref: Optional[dict] = None
+                   ) -> Dict[str, dict]:
+    """(review of #6233, F5) The SAME identity plan the PC's publish applies (publish.proven_plans), from the PC's
+    identity reference (`read_identity_ref`, or `ref` already read) and the repo's holder and keep files. Until this,
+    a cloud publish after a proven PC publish put every HOLDER / DARK-cut piece back."""
+    ref = read_identity_ref(state, log) if ref is None else ref
+    return publish.proven_plans(indexes, identity.load_records(events), ref.get("mode"), say=log,
+                                liquid=ref.get("liquid"))
 
 
 def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, seed: int = 7) -> int:
@@ -456,7 +503,7 @@ def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, see
     events = Path(work) / "ref" / identity.EVENTS_FILE
     events.parent.mkdir(parents=True, exist_ok=True)
     r2.download_file(bucket, f"{prefix}{STATE}{identity.EVENTS_FILE}", str(events))
-    identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    identity.apply(indexes, identity_plans(indexes, events, lake_state.LakeState(r2, bucket, prefix), log))
     syms = sorted(indexes)
     pick = ["SPY", "AAPL"] + random.Random(seed).sample(syms, min(sample, len(syms)))
     same = differ = missing = 0

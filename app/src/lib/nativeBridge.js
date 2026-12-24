@@ -12,7 +12,7 @@
 // ⛔ isDesktopApp() stays DESKTOP-ONLY. It picks the persistent device store, the double-buffered
 // frame loop, light packs and the Faster-charts card: phones must never get those by accident.
 // Branch on a CAPABILITY (hasNativeCapability with a capability name), never on a platform string.
-import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge } from './desktopBridge'
+import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge, setDesktopRecentSymbols } from './desktopBridge'
 
 export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
 
@@ -52,6 +52,21 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
   // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
   'status-bar-tap': ['statusBar.onTap'],
+  // bridge v10 (uct-ios lane R2): the iPad's hold-Command shortcut list. The page names its keys, the app lists them
+  // and hands a press back as { id }. iOS only; the page answers the same keys itself everywhere.
+  'key-commands': ['keyCommands.set', 'keyCommands.onCommand'],
+  // bridge v11 (uct-ios lane R3): the chart's full screen turns the phone sideways and holds it (iPhone: never on iPad;
+  // Android: system bars hidden); the shell also lets go on background and on every new document.
+  'orientation': ['orientation.lockLandscape', 'orientation.unlock'],
+  // bridge v11: the member's last-seen pages (display-only, lib/offlineSnapshot.js) for an offline cold start; the shell
+  // draws them read-only, marked as old, until the live site loads.
+  'offline-snapshot': ['offline.save', 'offline.clear'],
+  // bridge v12 (uct-ios lane WG): which of the member's lists the Home Screen watchlist widget shows when the widget has
+  // no list of its own ("Show on my widget", components/mobile/WidgetListChoice.jsx). No credential crosses here.
+  'widget-config': ['widgets.getConfig', 'widgets.setDefaultList'],
+  // bridge v13 (uct-ios lane SH): the member's stocks in the phone's own search (iOS Spotlight + Siri's ticker
+  // suggestions; Android launcher shortcuts for the last 4). Fed by components/mobile/SystemSearchIndexer.jsx (lazy).
+  'system-search': ['systemSearch.viewed', 'systemSearch.setWatchlist', 'systemSearch.clear'],
 }
 
 const noop = () => {}
@@ -269,13 +284,34 @@ export const clearAppBadge = () => {
 }
 
 // Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
-// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
-export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
+// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out). The desktop app
+// (0.1.25+, capability `recent-symbols`) shows them in its Jump List as "Recent tickers" (lib/desktopRecents.js feeds it).
+export const setQuickActionSymbols = (symbols) => {
+  const list = Array.isArray(symbols) ? symbols : []
+  if (isDesktopApp()) setDesktopRecentSymbols(list)
+  else fire('quick-actions', 'quickActions.setRecent', [list])
+}
 /** Sign-out: the app icon forgets the member (no unread count, no symbols in the long-press menu). */
 /** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
-export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+/** Bridge v12 `widget-config`: { defaultList: {id, name} | null, placed: n | null } (placed = how many watchlist widgets
+ *  the member has put on the Home Screen, null when the OS cannot say). null outside an app that has it. */
+export const getWidgetConfig = () => ask('widget-config', 'widgets.getConfig')
+/** Show this list ({id, name}, the website's own watchlist id) on every watchlist widget that has no list of its own;
+ *  null = follow the server's default (Flagged, else the most recently edited list). true when the app took it. */
+export const setWidgetDefaultList = (list) => done('widget-config', 'widgets.setDefaultList',
+  [list ? { id: String(list.id), name: String(list.name || '').trim().slice(0, 80) } : null])
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); systemSearch('clear') }
+
+// The phone's own search (bridge v13, capability `system-search`). No-ops in a browser, the desktop app and an older app.
+// ONE door, the operation named by the caller, so the eager chunk pays for one function (the Notebook first-open byte
+// budget): systemSearch('viewed', 'NVDA' | { symbol, name }) - it joins Spotlight / the launcher's recent shortcuts;
+// systemSearch('setWatchlist', [{ symbol, name? }]) - every symbol on the member's lists, [] empties it;
+// systemSearch('clear') - sign-out, account deletion: the member's stocks leave the phone's search.
+// The path comes from the feature table (checked against both contracts), so the page can call no other member.
+export const systemSearch = (op, ...args) =>
+  fire('system-search', NATIVE_FEATURE_METHODS['system-search'].find((m) => m.endsWith('.' + op)), args)
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through
@@ -310,6 +346,12 @@ export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onCh
  *  top-most scroller (an open sheet, else `.main`) to the top. */
 export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap', cb)
 
+// Hardware-keyboard menu (bridge v10, capability `key-commands`, iOS only). null / a no-op elsewhere.
+/** Show these shortcuts in the iPad's hold-Command list: [{ id, title, input, modifiers: ['command', ...] }]. */
+export const setNativeKeyCommands = (list) => ask('key-commands', 'keyCommands.set', [list])
+/** Called with { id } when one of them is pressed; returns an unsubscribe. */
+export const onNativeKeyCommand = (cb) => listen('key-commands', 'keyCommands.onCommand', cb)
+
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick
  * action; desktop from 0.1.22: a Jump List task, or a clicked alert notification): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
@@ -317,3 +359,16 @@ export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap'
  * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
  */
 export const onNativeRoute = (cb) => (isDesktopApp() ? onDesktopOpenPath(cb) : listen('quick-actions', 'onRoute', cb))
+
+// Landscape chart (bridge v11, capability `orientation`, iOS + Android). `null` / a no-op in a browser, the desktop app
+// and a phone app older than v11: the caller keeps its CSS full screen (and the browser's Fullscreen API).
+/** Turn the phone sideways and hold it: { locked, reason } ('ipad' | 'multiwindow' | 'background' | 'unavailable'). */
+export const lockLandscape = () => ask('orientation', 'orientation.lockLandscape')
+/** Let the phone turn freely again (upright). Safe at any time. */
+export const unlockOrientation = () => fire('orientation', 'orientation.unlock')
+
+// Offline snapshot (bridge v11, capability `offline-snapshot`). Callers go through lib/offlineSnapshot.js.
+/** Keep one display-only page ({ account, page }) for an offline cold start: { saved } or null. */
+export const saveOfflinePage = (req) => ask('offline-snapshot', 'offline.save', [req])
+/** Forget every saved page (sign-out, account deletion). */
+export const clearOfflinePages = () => fire('offline-snapshot', 'offline.clear')

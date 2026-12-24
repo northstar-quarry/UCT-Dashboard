@@ -67,6 +67,25 @@
 .row:hover {
   background: var(--bg-hover);
 }
+/* The row the board's chart is showing (lib/boardChart.js). */
+.row[data-on-chart] {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
+}
+
+.rowOpens { cursor: pointer; }
+
+/* A short is said in words and stands out; long is the usual case and stays quiet. */
+.side { color: var(--text-muted); }
+.sideShort { color: var(--text-bright); font-weight: 700; }
+
+.tableNote {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-muted);
+}
 
 .td {
   padding: 9px 12px;
@@ -264,8 +283,38 @@
 
 /* ── Inside a Journal board widget (UCT Signature): a label on a row is a quiet grey chip, never a gold outline.
    The page itself is unchanged. ── */
+/* A result is a word: the colours belong to the signed figures beside it. */
+:global([data-jboard-part]) :is(.badgeWin, .badgeLoss, .badgeBe) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-color: transparent;
+  color: var(--text);
+}
 :global([data-jboard-part]) .unplannedChip {
   border-color: #383b41;
   color: #a9a59b;
   background: transparent;
 }
+
+/* ── The table in a Journal board widget: it sits on the card itself (no box in the box), its header stays in view while
+   the card scrolls, and the symbol and the row's actions stay in view while it scrolls sideways. ── */
+:global([data-jboard-part]) .tableWrap { border: 0; border-radius: 0; background: transparent; }
+:global([data-jboard-part]) .th { padding: 6px 8px; background: var(--bg-surface); font-weight: 500; }
+:global([data-jboard-part]) .td { padding: 6px 8px; }
+@container (min-width: 760px) and (max-width: 960px) {
+  :global([data-jboard-part]) :is(.th, .td) { padding-left: 5px; padding-right: 5px; font-size: 12px; }
+}
+:global([data-jboard-part]) .table tbody tr:last-child .td { border-bottom: 0; }
+:global([data-jboard-part]) .table :is(th, td):first-child { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
+:global([data-jboard-part]) .row:hover td:first-child { background: var(--bg-hover); }
+@container (min-width: 1180px) {
+  :global([data-jboard-part]) .tableWrap { overflow: visible; }
+}
+/* A sorted column's arrow stands in the cell's own padding, so a heading and its figures end on one line. */
+:global([data-jboard-part]) .thBtn { position: relative; }
+/* over the next heading's own background, which cut the arrow in half where the columns stand close */
+:global([data-jboard-part]) .th[aria-sort]:not([aria-sort='none']) { z-index: 2; }
+:global([data-jboard-part]) .sortCaret { position: absolute; left: calc(100% + 1px); min-width: 0; font-size: 8px; }
+/* The setup reads as a word in the row; the box and its arrow come with the pointer. */
+:global([data-jboard-part]) .row .setupSelect { padding: 3px 20px 3px 0; background-color: transparent; background-image: none; }
+:global([data-jboard-part]) .row .setupSelect:is(:hover, :focus) { padding-left: 6px; margin-left: -6px; background-color: #0f1012; background-image: var(--jb-chevron); }
+:global([data-jboard-part]) .row .setupSelectEmpty { font-style: normal; }

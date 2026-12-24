@@ -167,7 +167,7 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                     </td>
                     <td className={styles.tdRight}>
                       {current != null
-                        ? `$${Number(current).toFixed(2)}`
+                        ? `$${/* privacy: price */ Number(current).toFixed(2)}`
                         : <span className={styles.dash}>—</span>}
                     </td>
                     <td

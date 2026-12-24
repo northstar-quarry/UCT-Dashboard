@@ -43,6 +43,7 @@ _CACHE = TTLCache(max_size=400)
 _MAX_CONCURRENT = 2
 _TIMEOUT_S = 25.0
 _SEMS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+_RUNNING: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Task]]" = weakref.WeakKeyDictionary()
 _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "thesis", "context", "rs", "candles", "cycle",
                   "buydays", "gaps", "watches", "market", "version", "built_s", "engine", "read")
 # v6: the whole contract payload (v6/contract.py PAYLOAD_KEYS + the optional keys it allows), never its `debug`.
@@ -95,6 +96,45 @@ def _sem() -> asyncio.Semaphore:
     if s is None:
         s = _SEMS[loop] = asyncio.Semaphore(_MAX_CONCURRENT)
     return s
+
+
+async def _compute(eng: str, sym: str, date: str | None, style: str | None, key: str) -> dict:
+    """One live read, kept in the cache WHEN IT FINISHES, whoever is still waiting for it."""
+    from api.services.chart_iq import pipeline
+    async with _sem():
+        res = _CACHE.get(key)
+        if res is not None:
+            return res
+        if eng == "v6":
+            res = await run_in_threadpool(pipeline.analyze_v6, sym, date)
+        elif eng == "v5":
+            res = await run_in_threadpool(pipeline.analyze_v5, sym, date, {"style": style} if style else None)
+        else:
+            res = await run_in_threadpool(pipeline.analyze, sym, date)
+        if "error" not in res:
+            _CACHE.set(key, res, ttl=900 if date is None else 86400)
+        return res
+
+
+async def _live(eng: str, sym: str, date: str | None, style: str | None, key: str) -> dict:
+    """The live read, shared: every ask for the same chart waits on the ONE computation.
+
+    Before 2026-12-22 a read past `_TIMEOUT_S` was thrown away: the thread ran on (a thread cannot be stopped), its
+    answer went nowhere, and the page's retry started the same work again beside it. On a cold server no retry could
+    succeed (measured: NVDA and F both 503 at 25 s, twice). Now the wait ends at `_TIMEOUT_S` but the work does not, so
+    the retry joins it or finds it in the cache; and the two slots of `_sem` count threads that are really running."""
+    running = _RUNNING.setdefault(asyncio.get_running_loop(), {})
+    task = running.get(key)
+    if task is None:
+        task = running[key] = asyncio.create_task(_compute(eng, sym, date, style, key))
+
+        def _done(t: asyncio.Task) -> None:
+            running.pop(key, None)
+            if not t.cancelled():
+                t.exception()          # read here, so a failure nobody was still waiting for is not reported as unhandled
+        task.add_done_callback(_done)
+    # shield: this ask giving up (its timeout, or the member leaving) never cancels the work the others wait on
+    return await asyncio.wait_for(asyncio.shield(task), timeout=_TIMEOUT_S)
 
 
 def _gate(user: dict) -> bool:
@@ -229,21 +269,10 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
             served = "pack"
             _CACHE.set(key, res, ttl=900)
     if res is None:
-        async with _sem():
-            res = _CACHE.get(key)
-            if res is None:
-                try:
-                    if eng == "v6":
-                        res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze_v6, sym, date), timeout=_TIMEOUT_S)
-                    elif eng == "v5":
-                        res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze_v5, sym, date,
-                                                                       {"style": style} if style else None), timeout=_TIMEOUT_S)
-                    else:
-                        res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze, sym, date), timeout=_TIMEOUT_S)
-                except asyncio.TimeoutError:
-                    raise HTTPException(status_code=503, detail="Chart IQ is busy, try again")
-                if "error" not in res:
-                    _CACHE.set(key, res, ttl=900 if date is None else 86400)
+        try:
+            res = await _live(eng, sym, date, style, key)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=503, detail="Chart IQ is busy, try again")
     if "error" in res:
         raise HTTPException(status_code=404, detail=res["error"])
     out = {k: res[k] for k in (_V6_FIELDS if eng == "v6" else _MEMBER_FIELDS) if k in res}

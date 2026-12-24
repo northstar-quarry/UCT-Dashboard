@@ -538,3 +538,51 @@ def test_a_daily_note_from_a_template_ends_on_the_paragraph_the_editor_would_add
     tid = client.post("/api/j2/note-templates", json={"noteId": src["id"], "name": "Prep"}).json()["template"]["id"]
     note = _today(client, templateId=tid).json()["note"]
     assert note["bodyJson"]["content"] == [para("Intro"), heading, {"type": "paragraph"}]
+
+
+# ── the glance: what the Journal's "Today's note" card shows ─────────────────
+
+def _glance(client, date="2026-09-24"):
+    return client.get("/api/j2/notes/daily", params={"date": date})
+
+
+def test_the_glance_reads_the_first_lines_and_never_makes_a_note(app, client):
+    from api.services.journal_two import notes as notes_service
+    _login_as(app, "u1")
+    assert _glance(client).json() == {"note": None}
+    assert _folders(client) == [], "a read makes neither the note nor its folder"
+
+    def para(text):
+        return {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+    body = {"type": "doc", "content": [
+        {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Plan"}]},
+        {"type": "paragraph"},
+        {"type": "taskList", "content": [
+            {"type": "taskItem", "attrs": {"checked": True}, "content": [para("Mark levels")]},
+            {"type": "taskItem", "attrs": {"checked": False}, "content": [para("Size at 1R")]}]},
+        para("Wait for the pullback"),
+    ]}
+    made = notes_service.create_note("u1", {"title": "2026-09-24", "bodyJson": body}, daily_date="2026-09-24")
+    note = _glance(client).json()["note"]
+    assert note["id"] == made["id"]
+    assert note["lines"] == [
+        {"text": "Plan", "kind": "heading"},
+        {"text": "Mark levels", "kind": "task", "done": True},
+        {"text": "Size at 1R", "kind": "task", "done": False},
+        {"text": "Wait for the pullback", "kind": "text"},
+    ]
+    # another member's day is theirs, and a bad day is refused as the door refuses it
+    _login_as(app, "u2")
+    assert _glance(client).json() == {"note": None}
+    assert _glance(client, "2026-02-30").status_code == 400
+
+
+def test_the_glance_is_bounded_and_survives_any_stored_shape():
+    from api.services.journal_two import note_daily
+    many = {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "x" * 900}]} for _ in range(50)]}
+    lines = note_daily._glance_lines(many)
+    assert len(lines) == note_daily.GLANCE_LINES
+    assert all(len(line["text"]) == note_daily.GLANCE_CHARS for line in lines)
+    for odd in (None, [], "x", 3, {"type": ["x"], "content": {"a": 1}}, {"content": [None, 1, {"type": "taskItem", "attrs": 4}]}):
+        assert note_daily._glance_lines(odd) == []

@@ -1,0 +1,251 @@
+//@version=5
+indicator("Hist Check 242", overlay = false, max_lines_count = 500, max_labels_count = 500)
+type R
+    float x = 0
+line ln = line.new(bar_index, 1, bar_index + 1, 1)
+oth = array.from(1.0, 2.0)
+isOne(x) => x == 1
+reads() => line.get_y1(ln)
+makes() =>
+    label.new(bar_index, 1)
+    1
+counts() =>
+    var int c = 0
+    c += 1
+    c
+line[] a1 = array.new_line()
+for k = 1 to 3
+    array.push(a1, line.new(bar_index, k, bar_index + 1, k))
+line o1 = line.new(bar_index, 7, bar_index + 1, 7)
+float s1 = 0
+for [i, l] in a1
+    if i == 0
+        a1.set(1, o1)
+    line.set_y2(l, 50)
+    s1 := s1 * 10 + line.get_y1(l)
+plot(s1, "a1")
+line[] a2 = array.new_line()
+for k = 1 to 3
+    array.push(a2, line.new(bar_index, k, bar_index + 1, k))
+line o2 = line.new(bar_index, 7, bar_index + 1, 7)
+float s2 = 0
+for [i, l] in a2
+    line.set_y2(l, 50)
+    if i == 0
+        a2.set(1, o2)
+    s2 := s2 * 10 + line.get_y1(l)
+plot(s2, "a2")
+line[] a3 = array.new_line()
+for k = 1 to 3
+    array.push(a3, line.new(bar_index, k, bar_index + 1, k))
+line o3 = line.new(bar_index, 7, bar_index + 1, 7)
+float s3 = 0
+for [i, l] in a3
+    if i == 0
+        a3.set(1, o3)
+    m = l
+    line.set_y2(m, 50)
+    s3 := s3 * 10 + line.get_y1(l)
+plot(s3, "a3")
+line[] a4 = array.new_line()
+for k = 1 to 3
+    array.push(a4, line.new(bar_index, k, bar_index + 1, k))
+line o4 = line.new(bar_index, 7, bar_index + 1, 7)
+float s4 = 0
+for [i, l] in a4
+    if i == 0
+        a4.set(1, o4)
+    line.set_y2(o4, 50)
+    s4 := s4 * 10 + line.get_y1(l)
+plot(s4, "a4")
+line[] a5 = array.new_line()
+for k = 1 to 3
+    array.push(a5, line.new(bar_index, k, bar_index + 1, k))
+line o5 = line.new(bar_index, 7, bar_index + 1, 7)
+float s5 = 0
+for [i, l] in a5
+    if i == 0
+        a5.set(1, o5)
+    if i == 1
+        l.set_y2(50)
+    s5 := s5 * 10 + line.get_y1(l)
+plot(s5, "a5")
+line[] a6 = array.new_line()
+for k = 1 to 3
+    array.push(a6, line.new(bar_index, k, bar_index + 1, k))
+line o6 = line.new(bar_index, 7, bar_index + 1, 7)
+float s6 = 0
+for [i, l] in a6
+    if i == 0
+        a6.set(1, o6)
+    if i == 5
+        line.delete(l)
+    s6 := s6 * 10 + line.get_y1(l)
+plot(s6, "a6")
+line[] a7 = array.new_line()
+for k = 1 to 3
+    array.push(a7, line.new(bar_index, k, bar_index + 1, k))
+line o7 = line.new(bar_index, 7, bar_index + 1, 7)
+float s7 = 0
+for [i, l] in a7
+    if i == 0
+        a7.set(1, o7)
+    if i == 5
+        line.copy(l)
+    s7 := s7 * 10 + line.get_y1(l)
+plot(s7, "a7")
+a8 = array.from(R.new(1), R.new(2), R.new(3))
+o8 = R.new(7)
+float s8 = 0
+for [i, r] in a8
+    if i == 0
+        a8.set(1, o8)
+    if i == 1
+        r.x := r.x + 0
+    s8 := s8 * 10 + r.x
+plot(s8, "a8")
+a9 = array.from(R.new(1), R.new(2), R.new(3))
+o9 = R.new(7)
+float s9 = 0
+for [i, r] in a9
+    if i == 2
+        r.x := r.x + 0
+    if i == 0
+        a9.set(1, o9)
+    s9 := s9 * 10 + r.x
+plot(s9, "a9")
+a10 = array.from(R.new(1), R.new(2), R.new(3))
+o10 = R.new(7)
+float s10 = 0
+for [i, r] in a10
+    if i == 0
+        a10.set(1, o10)
+    m = r
+    m.x := m.x + 0
+    s10 := s10 * 10 + r.x
+plot(s10, "a10")
+a11 = array.from(1.0, 2.0, 3.0)
+float s11 = 0
+for [i, v] in a11
+    if i == 0 and isOne(1)
+        a11.set(1, 7)
+    s11 := s11 * 10 + v
+plot(s11, "a11")
+a12 = array.from(1.0, 2.0, 3.0)
+float s12 = 0
+for [i, v] in a12
+    if i == 0 and reads() == 1
+        a12.set(1, 7)
+    s12 := s12 * 10 + v
+plot(s12, "a12")
+a13 = array.from(1.0, 2.0, 3.0)
+float s13 = 0
+for [i, v] in a13
+    if i == 0 and makes() == 1
+        a13.set(1, 7)
+    s13 := s13 * 10 + v
+plot(s13, "a13")
+a14 = array.from(1.0, 2.0, 3.0)
+float s14 = 0
+for [i, v] in a14
+    if i == 0 and counts() > 0
+        a14.set(1, 7)
+    s14 := s14 * 10 + v
+plot(s14, "a14")
+a15 = array.from(1.0, 2.0, 3.0)
+float s15 = 0
+for [i, v] in a15
+    if i == 0 and math.random(0, 1) >= 0
+        a15.set(1, 7)
+    s15 := s15 * 10 + v
+plot(s15, "a15")
+a16 = array.from(1.0, 2.0, 3.0)
+float s16 = 0
+for [i, v] in a16
+    if i == 0 and oth.get(0) == 1
+        a16.set(1, 7)
+    s16 := s16 * 10 + v
+plot(s16, "a16")
+a17 = array.from(1.0, 2.0, 3.0)
+float s17 = 0
+for [i, v] in a17
+    if i == 0 and str.tostring(i) == "0"
+        a17.set(1, 7)
+    s17 := s17 * 10 + v
+plot(s17, "a17")
+a18 = array.from(1.0, 2.0, 3.0)
+float s18 = 0
+for [i, v] in a18
+    if i == 0 and not na(ln)
+        a18.set(1, 7)
+    s18 := s18 * 10 + v
+plot(s18, "a18")
+a19 = array.from(1.0, 2.0, 3.0)
+float s19 = 0
+for [i, v] in a19
+    if i == 0 and oth.max() > 0
+        a19.set(1, 7)
+    s19 := s19 * 10 + v
+plot(s19, "a19")
+a20 = array.from(1.0, 2.0, 3.0)
+float s20 = 0
+for [i, v] in a20
+    if i == 0 and label.all.size() >= 0
+        a20.set(1, 7)
+    s20 := s20 * 10 + v
+plot(s20, "a20")
+a21 = array.from(1.0, 2.0, 3.0)
+float s21 = 0
+for [i, v] in a21
+    c = reads() == 1
+    if c and i == 0
+        a21.set(1, 7)
+    s21 := s21 * 10 + v
+plot(s21, "a21")
+a22 = array.from(1.0, 2.0, 3.0)
+float s22 = 0
+for [i, v] in a22
+    if i == 0
+        a22.set(1, 7)
+    else if line.get_y1(ln) == 1
+        s0 = 1
+    s22 := s22 * 10 + v
+plot(s22, "a22")
+a23 = array.from(1.0, 2.0, 3.0)
+float s23 = 0
+for [i, v] in a23
+    if line.get_y1(ln) == 1
+        s0 = 1
+    if i == 0
+        a23.set(1, 7)
+    s23 := s23 * 10 + v
+plot(s23, "a23")
+a24 = array.from(1.0, 2.0, 3.0)
+float s24 = 0
+for [i, v] in a24
+    for j = 0 to int(line.get_y1(ln)) - 1
+        if i == 0
+            a24.set(1, 7)
+    s24 := s24 * 10 + v
+plot(s24, "a24")
+a25 = array.from(1.0, 2.0, 3.0)
+float s25 = 0
+for [i, v] in a25
+    if i == 0
+        a25.set(int(line.get_y1(ln)), 7)
+    s25 := s25 * 10 + v
+plot(s25, "a25")
+a26 = array.from(1.0, 2.0, 3.0)
+float s26 = 0
+for [i, v] in a26
+    if i == 0
+        a26.set(1, reads() + 6)
+    s26 := s26 * 10 + v
+plot(s26, "a26")
+a27 = array.from(1.0, 2.0, 3.0)
+float s27 = 0
+for [i, v] in a27
+    switch line.get_y1(ln) + i
+        1 => a27.set(1, 7)
+    s27 := s27 * 10 + v
+plot(s27, "a27")

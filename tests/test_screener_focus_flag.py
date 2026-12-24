@@ -1,5 +1,8 @@
 # tests/test_screener_focus_flag.py
 import importlib
+import re
+from pathlib import Path
+
 import pytest
 
 FLAG = "SCREENER_FOCUS_LAYOUT_ENABLED"
@@ -7,6 +10,7 @@ PHONE = "SCREENER_FOCUS_PHONE_ENABLED"
 BOARD = "SCREENER_SCAN_BOARD_ENABLED"
 GALLERY = "SCREENER_LAYOUT_GALLERY_ENABLED"
 TABLET = "SCREENER_SCAN_BOARD_TABLET_ENABLED"
+WORKSPACE = "SCREENER_WORKSPACE_ENABLED"
 
 
 @pytest.fixture
@@ -17,6 +21,7 @@ def auth(monkeypatch):
     monkeypatch.delenv(PHONE, raising=False)
     monkeypatch.delenv(BOARD, raising=False)
     monkeypatch.delenv(GALLERY, raising=False)
+    monkeypatch.delenv(WORKSPACE, raising=False)
     import api.routers.auth as mod
     return importlib.reload(mod)
 
@@ -28,7 +33,8 @@ def test_unset_is_off_for_everyone(auth):
                                                    "screener_focus_phone_enabled": False,
                                                    "screener_scan_board_enabled": False,
                                                    "screener_layout_gallery_enabled": False,
-                                                   "screener_scan_board_tablet_enabled": False}
+                                                   "screener_scan_board_tablet_enabled": False,
+                                                   "screener_workspace_enabled": False}
 
 
 @pytest.mark.parametrize("raw", ["1", "true", "yes", "on"])
@@ -149,3 +155,32 @@ def test_tablet_board_does_not_ride_on_the_scan_board_flag(auth, monkeypatch):
     out = auth._screener_flags(is_admin=False)
     assert out["screener_scan_board_enabled"] is True
     assert out["screener_scan_board_tablet_enabled"] is False
+
+
+# -- the Screener workspace (owner 2026-12-22: the Screener matches the Charts section): its own key --
+def test_workspace_on_is_on_for_members(auth, monkeypatch):
+    monkeypatch.setenv(WORKSPACE, "1")
+    assert auth._screener_flags(is_admin=False)["screener_workspace_enabled"] is True
+
+
+def test_workspace_admin_is_the_owner_preview(auth, monkeypatch):
+    monkeypatch.setenv(WORKSPACE, "admin")
+    assert auth._screener_flags(is_admin=True)["screener_workspace_enabled"] is True
+    assert auth._screener_flags(is_admin=False)["screener_workspace_enabled"] is False
+
+
+def test_workspace_does_not_ride_on_the_scan_board_flag(auth, monkeypatch):
+    monkeypatch.setenv(BOARD, "1")
+    assert auth._screener_flags(is_admin=True)["screener_workspace_enabled"] is False
+
+
+def _keys_the_page_reads() -> set:
+    src = (Path(__file__).resolve().parents[1] / "app" / "src" / "context" / "AuthContext.jsx").read_text(encoding="utf-8")
+    return set(re.findall(r"^    on\('(screener_\w+)', set\w+\),", src, re.M))
+
+
+def test_the_page_reads_only_screener_keys_the_server_sends(auth):
+    """A mistyped key on either side reads as "off" forever, with nothing to say so."""
+    read = _keys_the_page_reads()
+    assert "screener_workspace_enabled" in read and len(read) >= 7
+    assert read <= set(auth._screener_flags(is_admin=False))

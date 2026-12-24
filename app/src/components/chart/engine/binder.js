@@ -135,6 +135,8 @@ import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply'
 import { otherSymbolsSignature } from './otherSymbols'
 import { lowerTfSignature } from './lowerTf'
 import { setChartClockNotes } from './chartClockNotice'
+import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBarsAt } from './olderBars'
+import { withheldBarsReport } from './astColumns'
 import { serverDeclares, scalarsFor, landedEnvelopeFor, noteServerHit, adoptFillStates } from './serverCompute'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20) — columns and points computed AHEAD, in idle time, for the bars of the
@@ -1267,7 +1269,7 @@ function prepInputsSig(inputs) {
  * `{key, token, lane}` for a prepared column set, or null when this instance is never prepared.
  * `sourceCols` are the source columns the compute is handed (by input key).
  */
-export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, otherSig = '', lowerSig = '' } = {}) {
+export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, unconfirmed = false, otherSig = '', lowerSig = '' } = {}) {
   if (!def || !inst || otherSig || lowerSig) return null
   const lane = computeLaneOf(def)
   if (lane !== COMPUTE_LANE.NATIVE && lane !== COMPUTE_LANE.SERVER) return null
@@ -1289,7 +1291,7 @@ export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, o
     if (!token) return null
     const live = typeof registry.computeSignature === 'function'
       ? (registry.computeSignature(def, inst.inputs, { sym: s, tf: t }) || '') : ''
-    key += `\u0002srv:${s}:${t}\u0002nbf:${forming === null || forming === undefined ? '?' : forming ? 1 : 0}\u0002live:${live}`
+    key += `\u0002srv:${s}:${t}\u0002nbf:${forming === null || forming === undefined ? '?' : forming ? 1 : 0}${unconfirmed ? 'u' : ''}\u0002live:${live}`
   }
   return { key, token, lane }
 }
@@ -1832,7 +1834,16 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  `time(<timeframe>)` withholding for (`chartClockNotice.js`), so an instance
    *  that leaves the chart takes its sentence with it. */
   const clockPublished = { plots: new Set(), objects: new Set() }
-  const publishClock = (instanceId, lane, list) => {
+  // ⭐ (`olderBars.js`) and whether that lane is short of history on these bars: said in the same breath, so the two cannot
+  // disagree, and taken down wherever the sentence is.
+  const olderPublished = { plots: new Set(), objects: new Set() }
+  const publishOlder = (instanceId, lane, at) => {
+    if (at === null && !olderPublished[lane].has(instanceId)) return
+    attempt(() => setWantsOlderBars(instanceId, lane, at, noticeScope))
+    if (at !== null) olderPublished[lane].add(instanceId); else olderPublished[lane].delete(instanceId)
+  }
+  const publishClock = (instanceId, lane, list, olderAt = null) => {
+    publishOlder(instanceId, lane, olderAt)
     const has = Array.isArray(list) && list.length > 0
     if (!has && !clockPublished[lane].has(instanceId)) return
     attempt(() => setChartClockNotes(instanceId, lane, has ? list : [], noticeScope))
@@ -1840,7 +1851,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     else clockPublished[lane].delete(instanceId)
   }
   const pruneClock = (lane, keep) => {
-    for (const id of [...clockPublished[lane]]) if (!keep || !keep.has(id)) publishClock(id, lane, [])
+    for (const id of new Set([...clockPublished[lane], ...olderPublished[lane]])) if (!keep || !keep.has(id)) publishClock(id, lane, [])
   }
 
   /** ⭐⭐ P2b — the instances THIS binder has published render drops for
@@ -2173,9 +2184,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // ⭐ C36 — why every drawing that reads `time(<timeframe>)` is withheld
           // on this chart, in the reader's own words.
           chartClock: reader.chartClock || [],
+          short: drawingsWantOlderBars(host),
         }
       })
-      publishClock(inst.instanceId, 'objects', built.ok && built.value ? built.value.chartClock : [])
+      publishClock(inst.instanceId, 'objects', built.ok && built.value ? built.value.chartClock : [],
+        built.ok && built.value && built.value.short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)
       if (!built.ok || !built.value) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => layer.set(null, '')); continue }
       // ⭐ THE SIGNATURE IS THE BARS PLUS THE PROGRAM. Same script over the same
       // series is the same picture, so a poll that changed nothing repaints
@@ -2932,7 +2945,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
       // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
-      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf)
+      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
       const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
@@ -2963,7 +2976,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const formingNow = frame
         ? (frameEntry && typeof frameEntry.newestBarIsForming === 'boolean' ? frameEntry.newestBarIsForming : null)
         : (ctx.newestBarIsForming ?? null)
-      const formingSig = `|nbf:${formingNow === null ? '?' : formingNow ? '1' : '0'}`
+      // A closed D / W / M bar before its evening confirmation: the chart's own newest bar only, never a frame's.
+      const unconfirmedNow = !frame && formingNow === false && ctx.newestBarUnconfirmed === true
+      const formingSig = `|nbf:${formingNow === null ? '?' : formingNow ? '1' : '0'}${unconfirmedNow ? 'u' : ''}`
       const sig = inputsSignature(inst.inputs) + sourceSig + serverSig + formingSig + (otherSig ? `|os:${otherSig}` : '')
         + (lowerSig ? `|ltf:${lowerSig}` : '')
         + (liveSig ? `|live:${liveSig}` : '')
@@ -2997,7 +3012,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // 16-cell Multi-Chart grid has sixteen symbols and one module.
         // ⭐⭐ NEIGHBOR FRAMES — the same compute over these very bars, done ahead in idle time (`prepare`)
         if (!frame) nfMisses += 1
-        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, otherSig, lowerSig }
+        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, unconfirmed: unconfirmedNow, otherSig, lowerSig }
         let pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
         if (pre) nfHits += 1
         // ⭐⭐ (2026-11-29) and what another binder (the other layer, a preparer) computed for these bars (`takeShared`)
@@ -3032,6 +3047,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           { sym: ctx.sym, symbol: ctx.symbol || null, tf: frame || ctx.tf,
             source: primarySource, sources: sourceCols,
             newestBarIsForming: formingNow,
+            ...(unconfirmedNow ? { newestBarUnconfirmed: true } : {}),
             // ⭐⭐ (2026-11-26) THE CHART'S OWN SESSION RIDES THE CTX TOO. StockChart hands `extended` to `sync`, and the
             // server lane reads `ctx.extended` (`serverCompute.serverAskOf`: an extended 4h chart's envelope is asked at
             // 30m, not 60m; `benchmarkTailFor`: the benchmark's forming bar on the chart's own grid; and the live-tail
@@ -3063,7 +3079,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             lowerTf,
             // ⭐⭐ U-DAILY (e96) — the daily bars its daily reads are computed on (absent for every other document)
             ...(daily && daily.frame ? { dailyFrame: daily.frame } : {}),
-            ...(intra ? { intrabarDays: intra.bars } : {}),
+            ...(intra ? { intrabarDays: intra.bars, intrabarSymbols: intra.symbols } : {}),
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).
@@ -3112,7 +3128,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // so on the member's disclosure strip (`chartClockNotice.js`). Read off the
         // columns the decision was made for; a registry without the report (a test
         // double) publishes nothing.
-        publishClock(inst.instanceId, 'plots', plotStripNoticesOf(registry, def, cols))
+        // (a plot on its own timeframe's frame is not short of THIS chart's bars)
+        const short = !frame && attempt(() => plotsWantOlderBars(def, cols, (typeof registry.chartClockReport === 'function'
+          ? registry.chartClockReport(cols) || {} : {}).withheld, withheldBarsReport(cols))).value === true
+        publishClock(inst.instanceId, 'plots', plotStripNoticesOf(registry, def, cols), short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)
       }
       // ── THE CANDLE PAYLOAD, IF THIS OUTPUT ASKED FOR ONE AND MAY HAVE IT ───
       //
@@ -4457,7 +4476,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    * (the lane cache's recency), exactly as the switch's own compute would. It never fetches (only a landed,
    * non-provisional envelope is prepared: `landedEnvelopeFor`).
    *
-   * @param {{bars: object[], sym: string, newestBarIsForming?: boolean|null, points?: boolean}} row
+   * @param {{bars: object[], sym: string, newestBarIsForming?: boolean|null, newestBarUnconfirmed?: boolean, points?: boolean}} row
    *   the bars exactly as the chart will hand them to `sync` for that row (`filteredBars`), its symbol and
    *   the payload's tri-state; `points: false` files the columns only.
    */
@@ -4470,6 +4489,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const sym = row.sym
     const tf = base.tf
     const forming = row.newestBarIsForming ?? null
+    const unconfirmed = forming === false && row.newestBarUnconfirmed === true
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
     const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
@@ -4517,7 +4537,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       if (!ok) continue
       const keyCtx = {
-        sym, tf, forming,
+        sym, tf, forming, unconfirmed,
         otherSig: otherSymbolsSignature(def, secondary, tf),
         lowerSig: lowerTfSignature(def, lowerTf),
       }
@@ -4539,6 +4559,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           sym, symbol: null, tf,
           source: primarySource, sources: sourceCols,
           newestBarIsForming: forming,
+          ...(unconfirmed ? { newestBarUnconfirmed: true } : {}),
           extended: base.extended === true,
           secondary, exchangeOf: base.exchangeOf, framed: false,
           lowerTf,

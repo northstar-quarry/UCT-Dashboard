@@ -1,0 +1,110 @@
+//@version=5
+indicator("Hist Check 227", overlay = false)
+// a: numbers, both spellings, nothing reads the list afterwards
+a1 = array.from(1.0, 2.0, 3.0)
+float r1 = 0
+for v in a1
+    r1 := r1 * 10 + v
+    if v == 1
+        a1.set(1, 7)
+plot(r1, "a1")
+a2 = array.from(1.0, 2.0, 3.0)
+float r2 = 0
+for v in a2
+    r2 := r2 * 10 + v
+    if v == 1
+        array.set(a2, 1, 7)
+plot(r2, "a2")
+a3 = array.from(1.0, 2.0, 3.0)
+int r3 = 0
+for v in a3
+    r3 += 1
+    array.clear(a3)
+plot(r3, "a3")
+a4 = array.new_float()
+for k = 0 to 2
+    array.push(a4, k)
+float r4 = 0
+for v in a4
+    r4 := r4 * 10 + v
+    if v == 0
+        array.set(a4, 1, 7)
+plot(r4, "a4")
+a5 = array.from(1.0, 2.0, 3.0)
+int r5 = 0
+for v in a5
+    r5 += 1
+    a5.shift()
+plot(r5, "a5")
+a6 = array.from(1.0, 2.0, 3.0)
+float r6 = 0
+for v in a6
+    r6 += a6.shift()
+plot(r6, "a6")
+// b: a list of drawings
+b1 = array.new<line>(3)
+int s1 = 0
+for v in b1
+    s1 += 1
+    b1.clear()
+plot(s1, "b1")
+b2 = array.new<label>()
+for k = 0 to 2
+    b2.push(label.new(bar_index, close))
+int s2 = 0
+for v in b2
+    s2 += 1
+    b2.clear()
+plot(s2, "b2")
+b3 = array.new<label>(3)
+int s3 = 0
+for v in b3
+    s3 += 1
+    if s3 == 1
+        b3.push(label.new(bar_index, close))
+plot(s3, "b3")
+// c: text and colours
+c1 = array.from("a", "b", "c")
+string t1 = ""
+for v in c1
+    t1 += v
+    if v == "a"
+        c1.set(1, "zz")
+plot(str.length(t1), "c1")
+c2 = array.new<color>(3, color.red)
+int t2 = 0
+for v in c2
+    t2 += 1
+    c2.clear()
+plot(t2, "c2")
+// d: the loop stands in a block that runs on some bars
+float d = 0
+if bar_index % 3 == 0
+    d1 = array.from(1.0, 2.0, 3.0)
+    for v in d1
+        d := d * 10 + v
+        if v == 1
+            d1.set(1, 7)
+plot(d, "d1")
+int e = 0
+if bar_index % 3 == 0
+    e1 = array.new<float>()
+    for k = 0 to 4
+        e1.push(k)
+    int p = 0
+    for v in e1
+        e1.clear()
+        p += 1
+    e := p
+plot(e, "e1")
+int g = 0
+if bar_index % 3 == 0
+    g1 = array.new<line>()
+    for k = 0 to 4
+        g1.push(line.new(bar_index, close + k, bar_index + 1, close))
+    int p = 0
+    for v in g1
+        g1.clear()
+        p += 1
+    g := p
+plot(g, "g1")

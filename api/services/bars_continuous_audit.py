@@ -129,6 +129,11 @@ def _loop():
 #: How many stale-here charts are asked of the tier per check, and how long that may take in all.
 SERVED_PROBES = 15
 SERVED_BUDGET_S = 30.0
+#: How long before a chart that came back stale is asked again: a page re-asks a provisional answer within seconds.
+SERVED_REASK_S = 5.0
+#: A share of fewer viewed tickers than this is no verdict on the pipeline, so it is logged and not paged. The viewed
+#: set starts empty at every boot: "80% of ACTIVELY-VIEWED charts (4/5)" on 2026-12-22 was ONE ticker, minutes after one.
+MIN_VIEWED_TICKERS = 5
 
 
 def _served_last_ts(ticker: str, tf: str):
@@ -153,7 +158,12 @@ def _what_members_see(cold: list, is_cold) -> tuple[int, str]:
     bars-api (`BARS_PROXY_PCT=100`) and nothing keeps web's copy current, so the check below paged "67% of ACTIVELY-VIEWED
     intraday charts are behind" about charts that were current: NVDA 30m was 00:30Z here and 17:00Z as served. So a
     chart the tier serves is judged by what the tier answers, on a sample.
-    ⛔ NO ANSWER COUNTS AS STALE. With the tier down web serves this very store, and then its age is what members get."""
+    ⛔ NO ANSWER COUNTS AS STALE. With the tier down web serves this very store, and then its age is what members get.
+    ⚰️ ONE ASK IS NOT WHAT A MEMBER SEES EITHER (2026-12-23). The first ask of the day for a chart may outlive the
+    tier's wait: it answers with what it holds, marked unverified with a Retry-After, and the page asks again. This
+    check asks all five timeframes of a viewed ticker, most of them opened by nobody that day, so its own ask was the
+    first: "37% of ACTIVELY-VIEWED charts are behind", and BF.B 60m, a session behind at the first ask, was current at
+    the next. So a chart counts only when it is still stale at a second ask, and the page names it."""
     from api.services import bars_routed
     here = {t: bars_routed.read_here(t) for t in {t for t, _ in cold}}
     local = [c for c in cold if here[c[0]]]
@@ -162,21 +172,30 @@ def _what_members_see(cold: list, is_cold) -> tuple[int, str]:
         return len(local), ""
     step = max(1, len(tier) // SERVED_PROBES)
     probes = tier[::step][:SERVED_PROBES]
-    deadline = time.monotonic() + SERVED_BUDGET_S
-    asked = stale = silent = 0
-    for t, tf in probes:
-        if time.monotonic() >= deadline:
-            break
-        asked += 1
-        last = _served_last_ts(t, tf)
-        if last is None:
-            silent += 1
-        elif is_cold(tf, last):
-            stale += 1
+
+    def ask(charts):
+        """The verdict per chart, "" when current; charts the budget did not reach are left out."""
+        deadline, out = time.monotonic() + SERVED_BUDGET_S, {}
+        for t, tf in charts:
+            if time.monotonic() >= deadline:
+                break
+            last = _served_last_ts(t, tf)
+            out[(t, tf)] = "silent" if last is None else "stale" if is_cold(tf, last) else ""
+        return out
+
+    verdict = ask(probes)
+    again = [c for c, v in verdict.items() if v]
+    if again:
+        time.sleep(SERVED_REASK_S)
+        verdict.update(ask(again))
+    asked = len(verdict)
+    stale = [f"{t} {tf}" for (t, tf), v in verdict.items() if v == "stale"]
+    silent = [f"{t} {tf}" for (t, tf), v in verdict.items() if v == "silent"]
     if not asked:
         return len(cold), ""
-    note = f" Asked the bars tier about {asked}: {stale} stale, {silent} gave no answer."
-    return len(local) + round(len(tier) * (stale + silent) / asked), note
+    note = f" Asked the bars tier about {asked}, twice where needed: {len(stale)} stale, {len(silent)} gave no answer"
+    note += f" ({', '.join((stale + silent)[:8])})." if stale or silent else "."
+    return len(local) + round(len(tier) * (len(stale) + len(silent)) / asked), note
 
 
 def _run_5min_check():
@@ -293,7 +312,9 @@ def _run_5min_check():
                     f"{hot_checked} cold as served, {stale_here} in this store ({hot_ratio:.0%}) over {len(hot)} "
                     f"recently-viewed tickers"
                 )
-                if hot_ratio >= 0.20:
+                if len(hot) < MIN_VIEWED_TICKERS:
+                    pass                                 # logged above
+                elif hot_ratio >= 0.20:
                     _alerts.emit(
                         "intraday_hotset_stale", "critical",
                         f"{hot_ratio:.0%} of ACTIVELY-VIEWED intraday charts "

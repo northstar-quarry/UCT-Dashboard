@@ -364,3 +364,44 @@ class TestRatingsCompleteness:
         monkeypatch.setattr(rt, "fetch_history", lambda s, **k: None)
         out = rt.get_ratings("test")
         assert out["complete"] is False
+
+
+class TestOneRsRating:
+    """Owner decision 2026-11-09, one RS Rating on every surface. This card had its own (MU: 16 here,
+    93 on the Screener and the stock page, production 2026-12-23)."""
+
+    def _card(self, monkeypatch, flag, table, sym="MU"):
+        from api.services import rs_ranking
+        cache.invalidate(f"research_rat::{sym}")
+        monkeypatch.setenv("RS_RANK_IBD_ENABLED", flag)
+        monkeypatch.setattr(rs_ranking, "ibd_latest_nowait", table)
+        monkeypatch.setattr(rt, "get_fundamentals", lambda s: {"earnings_growth_pct": 30.0})
+        monkeypatch.setattr(rt, "get_ownership", lambda s: {})
+        monkeypatch.setattr(rt, "_massive_history", lambda s: ([100.0] * 251 + [70.0], [1000] * 252, "2026-12-23"))
+        monkeypatch.setattr(rt.ratings_db, "get_distributions", lambda: {})
+        try:
+            return rt.get_ratings(sym)
+        finally:
+            cache.invalidate(f"research_rat::{sym}")
+
+    @staticmethod
+    def _checkup_rs(card):
+        return next(r["value"] for r in card["checkup"] if r["label"].startswith("Relative strength"))
+
+    def test_the_card_prints_the_sites_rating_and_no_score_moves(self, monkeypatch):
+        off = self._card(monkeypatch, "0", lambda: ("2026-12-23", {"MU": 93}))
+        on = self._card(monkeypatch, "1", lambda: ("2026-12-23", {"MU": 93}))
+        assert off["components"]["rs"] != 93
+        assert on["components"]["rs"] == 93 and self._checkup_rs(on) == "93"
+        assert on["composite"] == off["composite"] and on["coverage"] == off["coverage"]
+
+    def test_a_class_share_is_found_in_either_spelling(self, monkeypatch):
+        assert self._card(monkeypatch, "1", lambda: ("d", {"BRK-B": 55}), sym="BRK.B")["components"]["rs"] == 55
+
+    def test_no_rating_or_a_failed_read_keeps_the_cards_own(self, monkeypatch):
+        own = self._card(monkeypatch, "0", lambda: (None, {}))["components"]["rs"]
+        assert own is not None
+        assert self._card(monkeypatch, "1", lambda: (None, {}))["components"]["rs"] == own
+        def unreadable():
+            raise RuntimeError("the rating table is unreadable")
+        assert self._card(monkeypatch, "1", unreadable)["components"]["rs"] == own

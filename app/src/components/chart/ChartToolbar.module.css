@@ -70,6 +70,8 @@
   scrollbar-width: none;
 }
 .tools::-webkit-scrollbar { display: none; }
+/* said twice: a widget's frame (ChartsWorkspace `.widgetBody *`) gives everything in it a thin bar, and won by load order */
+.toolbar .tools { scrollbar-width: none; }
 
 .actions {
   display: flex;
@@ -228,7 +230,7 @@
 
 .btn.danger:not(:disabled):hover {
   background: rgba(239, 68, 68, 0.25);
-  color: var(--loss);
+  color: var(--error);
 }
 
 /* ── Separator ──

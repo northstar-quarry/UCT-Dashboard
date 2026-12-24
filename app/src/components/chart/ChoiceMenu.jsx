@@ -24,7 +24,10 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
     const doc = btnRef.current.ownerDocument
     const win = doc.defaultView || window
     const W = Math.max(160, Math.round(r.width))
-    const H = Math.min(320, options.length * 32 + 12 + (heading ? 26 : 0))
+    // on touch the entries are a finger high, and the list is taller for it: ten ranges show whole (the .css)
+    const touch = !!win.matchMedia?.('(max-width: 1024px)').matches
+    const each = touch ? 45 : 32
+    const H = Math.min(touch ? 480 : 320, win.innerHeight - 12, options.length * each + 12 + (heading ? 26 : 0))
     const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
     const top = r.bottom + 4 + H > win.innerHeight - 6 ? Math.max(6, r.top - 4 - H) : r.bottom + 4
     setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body })

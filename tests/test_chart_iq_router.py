@@ -704,3 +704,53 @@ def test_real_v6_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
     assert p["asof"] == past and K.validate(p) == []                            # point in time
     short = pipeline.analyze_v6("TST", r["bars"][10]["t"])                     # 11 bars: valid, empty, with the notice
     assert "error" not in short and K.validate(short) == [] and all(v == [] for v in short["areas"].values())
+
+
+# ── a read slower than the wait (2026-12-22) ─────────────────────────────────
+
+def _slow_app(monkeypatch, analyze, timeout=0.15):
+    from api.services.chart_iq import pipeline
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    monkeypatch.setattr(R, "_TIMEOUT_S", timeout)
+    monkeypatch.setattr(pipeline, "analyze_v6", analyze)
+    return client(ADMIN, monkeypatch)
+
+
+def test_a_read_past_the_wait_is_kept_and_the_retry_gets_it(monkeypatch):
+    import threading
+    import time
+    calls, go = [], threading.Event()
+
+    def analyze(sym, date=None, opts=None):
+        calls.append(sym)
+        go.wait(5)
+        return dict(FAKE6, ticker=sym)
+
+    with _slow_app(monkeypatch, analyze) as c:              # `with`: one event loop for the whole test, as in production
+        first = c.get("/api/chart-iq/SLOW")
+        assert first.status_code == 503
+        assert c.get("/api/chart-iq/SLOW").status_code == 503
+        assert calls == ["SLOW"], "a retry must join the running read, never start it again"
+        go.set()
+        end = time.time() + 5
+        while time.time() < end and R._CACHE.get(R.cache_key("v6", "SLOW", None, None)) is None:
+            time.sleep(0.02)
+        ok = c.get("/api/chart-iq/SLOW")
+        assert ok.status_code == 200 and ok.json()["ticker"] == "SLOW"
+        assert calls == ["SLOW"]
+
+
+def test_a_read_that_breaks_is_not_kept_and_the_next_ask_starts_again(monkeypatch):
+    calls = []
+
+    def analyze(sym, date=None, opts=None):
+        calls.append(sym)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return dict(FAKE6, ticker=sym)
+
+    with _slow_app(monkeypatch, analyze, timeout=5) as c:
+        with pytest.raises(RuntimeError):
+            c.get("/api/chart-iq/BRKN")
+        assert c.get("/api/chart-iq/BRKN").status_code == 200
+        assert calls == ["BRKN", "BRKN"]

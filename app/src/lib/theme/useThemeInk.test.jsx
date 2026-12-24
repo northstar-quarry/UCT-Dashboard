@@ -11,6 +11,7 @@ const root = () => document.documentElement
 
 function clearRoot() {
   root().removeAttribute('data-theme')
+  root().removeAttribute('data-updown')
   root().removeAttribute('style')
 }
 
@@ -97,6 +98,17 @@ describe('useThemeInk', () => {
     await act(async () => { root().style.setProperty('--info', '#00aaff') })
     await flush()
     expect(getByTestId('ink').textContent).toBe('#2faf68 #00aaff')
+  })
+
+  it('re-renders when the member picks other up/down colours (data-updown re-points --gain/--loss)', async () => {
+    // lib/displayPrefs.js sets ONLY this attribute; tokens.css re-points the up/down tokens under it, so a canvas
+    // that did not re-read would keep painting green/red after the member chose blue/orange.
+    let renders = 0
+    render(<Probe onRender={() => { renders += 1 }} />)
+    const before = renders
+    await act(async () => { root().dataset.updown = 'blue-orange' })
+    await flush()
+    expect(renders).toBeGreaterThan(before)
   })
 
   it('does NOT re-render for an inline style write that is not a theme token', async () => {

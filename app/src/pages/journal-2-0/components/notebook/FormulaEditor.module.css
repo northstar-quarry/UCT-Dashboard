@@ -68,7 +68,7 @@
 }
 
 .error {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .previewValue {
