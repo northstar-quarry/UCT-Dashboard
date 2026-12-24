@@ -171,7 +171,7 @@ def test_the_two_detectors_answer_alike_on_every_shared_case_and_on_each_folded_
     differ = [(t[:60], s, b) for t, s, b in zip(texts, server, browser) if s != b]
     assert differ == []
     assert browser[:len(CASES)] == [c["kind"] for c in CASES]
-    assert {None, "pine", "deepvue", "uct-js"} == set(server)                # CONTROL: every answer is exercised
+    assert {None, "pine", "deepvue", "uct-js", "foreign"} == set(server)                # CONTROL: every answer is exercised
 
 
 # ═══ 2. the detector is linear in the message ═════════════════════════════════════════════════════════════════════
