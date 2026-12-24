@@ -232,6 +232,7 @@ def test_a_ticker_that_joined_behind_the_cursor_is_read_by_the_catch_up_only(sq,
     assert dp.due(AT) is None, "the switch off: a finished pass never looks again (the defect, not vacuous)"
     off = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
     assert [c[0] for c in v.calls] == ["DHR"] and off["total"]["rows"] == 2, "CVX, behind the cursor, is never read"
+    assert not (tmp_path / dp.READ_FILE.format(mode="on")).exists(), "the switch off: nothing new is written"
     monkeypatch.setenv(dp.CATCHUP_ENV, "1")
     monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 2)
     assert dp.due(AT) == NIGHT + 2, "the catch-up: a finished pass looks once a night"
@@ -246,7 +247,7 @@ def test_a_ticker_that_joined_behind_the_cursor_is_read_by_the_catch_up_only(sq,
     monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 3)
     got, put = _put()
     again = dp.run(NIGHT + 3, clock=lambda: AT, vendor=v, put=put, symbols=["CVX", "DHR"])
-    assert len(v.calls) == 3 and again["tonight"]["tickers"] == 0, "both logged: nothing read again"
+    assert len(v.calls) == 2 and again["tonight"]["tickers"] == 0, "both logged: nothing read again"
     assert got == {}, "a finished pass's look that added nothing uploads nothing"
 
 
