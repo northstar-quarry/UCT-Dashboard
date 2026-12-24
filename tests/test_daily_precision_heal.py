@@ -219,6 +219,8 @@ def test_the_wide_universe_holds_a_ticker_with_d_rows_and_no_d_meta_row(sq, monk
     sq._conn().execute("DELETE FROM series_meta WHERE ticker='NEW' AND tf='D'")
     sq.put_bars("ONU", "D", [{"t": "2026-08-13", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
     sq._conn().execute("DELETE FROM series_meta WHERE ticker='ONU' AND tf='D'")    # a row ON UNTIL only: not read
+    for t in ("NEW", "ONU"):                    # each still has a series_meta row (W): only its D rows keep it out
+        sq._conn().execute("INSERT OR IGNORE INTO series_meta(ticker, tf, rev) VALUES (?, 'W', 1)", (t,))
     sq._conn().commit()
     assert dp.universe() == ["CVX"], "the switch off: the universe exactly as before"
     monkeypatch.setenv(dp.CATCHUP_ENV, "1")
