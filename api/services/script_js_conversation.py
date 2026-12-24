@@ -29,6 +29,7 @@ from api.services import edit_keeps_rest
 from api.services import picture_parts
 from api.services import picture_reads
 from api.services import door_picture_facts                      # (2026-12-22) more of a picture, held against the run
+from api.services import door_picture_fit                        # (2026-12-22) an assumed number fitted to the picture
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
@@ -2532,6 +2533,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
         picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
+        picture_fit: Dict[str, Any] = {}   # (2026-12-22) the turn's one fit to the picture (`door_picture_fit`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
 
@@ -2681,11 +2683,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {moved}".strip()
             said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
-            told = (door_picture_facts.disclosure(door_picture_facts.differences(
-                        answer, source, declared_outputs(source), verdict, chart, message=message), said)
-                    if picture else "")
+            pdiffs = (door_picture_facts.differences(answer, source, declared_outputs(source), verdict, chart,
+                                                     message=message) if picture else [])
+            # (2026-12-22) a number the door fitted to the picture, said once (while the shipped build still holds it)
+            fit_said = door_picture_fit.said_line(picture_fit.get("fit"), source) if picture else ""
+            if fit_said and fit_said not in said:
+                said = f"{said} {fit_said}".strip()
+            told = door_picture_facts.disclosure(pdiffs, said, source=source) if picture else ""
             if told and told not in said:
                 trace["js"]["picture_said"] = True
+                # (2026-12-22) a count or a value said with both figures (`door_picture_facts.mismatch_said`)
+                if picture_reads.always_on() and any(d.get("kind") in ("count", "value") for d in pdiffs):
+                    trace["js"]["picture_mismatch_said"] = True
                 said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
@@ -3060,6 +3069,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["mended_bar_color"] = True
                         source = answer["source"] = mended
                         verdict = again_v
+                # ⭐⭐ (2026-12-22, rig P6034p / FV2: 16 of 33 failing picture builds had an assumed number the picture
+                # fixes) the setting a picture difference is computed from is fitted to it, with no model call, once a
+                # turn; the rewritten program is checked again and is what the rest of this step reads
+                # (`door_picture_fit`; DOOR_PICTURE_FIT=off: as before)
+                if picture and "tried" not in picture_fit:
+                    picture_fit["tried"] = True
+                    fit = door_picture_fit.fitted(answer, source, verdict, chart, message, verified, trace["js"],
+                                                  declared_outputs(source), asked_before)
+                    if fit:
+                        picture_fit["fit"] = fit
+                        source = answer["source"] = fit["source"]
+                        verdict = fit["verdict"]
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
@@ -3082,6 +3103,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
                 must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
                         and dconv.another_call_fits("js_repair"))
+                # ⭐⭐ (2026-12-22, rig P6034p: each unrepaired picture finding had a first call of 19.8-25.9 s) a
+                # picture finding too, by the turn's ceiling; the repair's own bound is what is left of the turn
+                # (`dconv.bounded_client`)
+                late = (not must and not hint_fits and door_picture_facts.whenever_fits(found)
+                        and dconv.another_call_fits("js_repair"))
+                must = must or late
                 # ⭐⭐ (2026-12-23) drawings off the first view by a cause the program's own code names (removed on a
                 # break, a level latched at the start of history): `door_in_view_repair`
                 in_view = door_in_view_repair.findings(verdict.facts, source, message, asked_before)
@@ -3092,12 +3119,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
+                    if late:
+                        trace["js"]["picture_repair_late"] = True
                     note = door_self_verify.repair_note(verdict.facts, found)
                     also = door_in_view_repair.repair_note(verdict.facts, in_view)
                     if also:                           # the same one call says both
                         trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
                         note = f"{note} {also}"
-                    messages = _with_repair(messages, tool_use_id, answer, note)
+                    messages = _with_repair(messages, tool_use_id, answer,        # keeps the fit
+                                            door_picture_fit.with_note(note, picture_fit.get("fit")))
                     continue
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
