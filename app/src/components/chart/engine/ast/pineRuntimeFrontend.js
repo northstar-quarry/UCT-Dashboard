@@ -6895,6 +6895,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const fam = drawingFamilyOfName(uf.recv, scope)
     const recv = { type: 'name', name: uf.recv, tok: node.tok }
     if (fam && Object.hasOwn(OBJECT_OPS, `${fam}.${uf.method}`)) return { fn: `${fam}.${uf.method}`, recv }
+    // ⭐ ENGINE 149 — in an arm of `?:` a getter on a FIELD PATH (`t.lines.a.get_y2()`) is its declared family's getter
+    // (`objectMethodTarget` reads the bracketed form the same way); a field of no known family is refused there as before
+    if (armDepth > 0 && uf.recv.includes('.')) {
+      const ty = exprType(recv, scope)
+      const named = ty && ty.kind === 'drawing' ? `${ty.name}.${uf.method}` : null
+      if (named && isArmSafeObjectOp(named)) return { fn: named, recv }
+    }
     return { fn: `any.${uf.method}`, recv }
   }
   const handedLists = (name) => {
@@ -16179,7 +16186,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return false
     }
   }
-  const endsInOwnedDrawing = (list, scope = null) => {
+  const endsInOwnedDrawing = (list0, scope = null) => {
+    // ⭐ ENGINE 149 — `a.set_color(c), a.set_width(2)` ends in its last segment, as `line.set_color(a, c), …` was read to.
+    // ⚰️ Whole, the line is no single call, so a function ending in one popped a value nothing had pushed and the run stopped.
+    const list = !atObjectDoor ? splitStatementCommas(list0) : list0
     if (!list || !list.length) return false
     if (isDrawingCallStmt(list[list.length - 1]) || isVoidObjectMethodStmt(list[list.length - 1], scope)) return true
     let k = list.length - 1
