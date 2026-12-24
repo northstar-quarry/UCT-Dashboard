@@ -51,7 +51,7 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, basisVerdict } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
@@ -840,11 +840,16 @@ export function createPersist({
    * Never for a key the device does not hold, or a device copy that is no longer fresh. (A key the server answered is not the
    * device's, `source`; and there a local copy can only add older rows anyway: reducer `applyLocal`.)
    */
+  const BASIS_TAIL_ROWS = 64
   const _deviceDailyCurrent = (key, held, tf, savedRows) => {
     if (tf !== 'D' || !held || held.source !== 'device' || held.deviceRows !== true || !held.bars.length) return false
     if (!deviceCopyFresh(devThrough.get(key) ?? null, 'D', now(), { extended: held.deviceExt === true })) return false
     const first = savedRows?.length ? normT(savedRows[0].t, 'D') : null
-    return !(Number.isFinite(first) && first < normT(held.bars[0].t, 'D'))
+    if (Number.isFinite(first) && first < normT(held.bars[0].t, 'D')) return false
+    // ...and only a saved copy PROVEN on the device copy's price basis (reducer basisVerdict 'same', on the newest rows both
+    // hold): one on another basis, or one that proves nothing, still meets the reducer's rules as before (store.deviceFirstPaint S1)
+    const tail = (rows) => rows.slice(-BASIS_TAIL_ROWS).map((r) => ({ ...r, t: normT(r.t, 'D') }))
+    return basisVerdict(tail(savedRows), tail(held.bars)) === 'same'
   }
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
