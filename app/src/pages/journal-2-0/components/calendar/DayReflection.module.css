@@ -76,7 +76,7 @@
 
 .muted { color: var(--text-muted); }
 .saved { color: var(--gain); }
-.error { color: var(--loss); }
+.error { color: var(--error); }
 
 .body {
   display: flex;
@@ -104,6 +104,23 @@
 
 .textarea:focus {
   border-color: var(--ut-gold);
+}
+
+/* Talk to Compass about this note: a soft button beside the mic, never gold. */
+.assist {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.assist:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+@media (max-width: 1024px) {
+  .assist { min-height: var(--tap-min); }
 }
 
 .charCount {

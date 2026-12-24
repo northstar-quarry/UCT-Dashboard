@@ -193,3 +193,21 @@ test('in the phone apps a locked rail row is not drawn at all, and no plan is na
     delete window.uctNative
   }
 })
+
+// Lane AL (top-tier audit round 3, #3): the bell is not in this rail, so the rail carries its own door to /alerts.
+test('the rail links a paid member to the alert center, outside the measured NAV_ITEMS', async () => {
+  vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(String(url).startsWith('/api/auth/me')
+      ? { user: { id: 1, email: 'p@local', role: 'admin', email_verified: true }, plan: 'lifetime' }
+      : {}),
+  })))
+  try {
+    renderWithProviders(<NavBar />, { route: '/charts' })
+    const link = await screen.findByRole('link', { name: /^alerts$/i })
+    expect(link).toHaveAttribute('href', '/alerts')
+    expect(NAV_ITEMS.some((i) => i.to === '/alerts'), 'a NAV_ITEMS route needs a viewport measurement').toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

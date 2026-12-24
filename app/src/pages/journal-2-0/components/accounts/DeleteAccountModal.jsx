@@ -3,11 +3,14 @@
  *   1. Empty account → simple confirm.
  *   2. Has trades or positions → block with move-to picker that does
  *      atomic move + delete in sequence.
+ * A caller may open it before knowing which (AccountSelector's long-press menu, lane M): the confirm's DELETE then
+ * answers 409 with the counts, nothing is deleted, and the dialog turns into state 2 in place.
  */
 
 import { useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import { colorHex } from '../../lib/accountColors'
+import { showAppToast } from '../../../../lib/appToast'
 import styles from './NewAccountModal.module.css'
 
 export default function DeleteAccountModal({ account, allAccounts, conflict, onClose }) {
@@ -21,6 +24,9 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
   const [purgeConfirmed, setPurgeConfirmed] = useState(false)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // The conflict the confirm's own DELETE reported (409), when the caller had none.
+  const [found, setFound] = useState(null)
+  conflict = conflict || found
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
@@ -61,6 +67,10 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
       )
       if (!delRes.ok) {
         const body = await delRes.json().catch(() => ({}))
+        if (delRes.status === 409 && !isBlocked && body.detail && typeof body.detail === 'object') {
+          setFound(body.detail)
+          return
+        }
         throw new Error(body.detail?.message || body.detail || `${delRes.status}`)
       }
       mutate('/api/j2/accounts')
@@ -68,7 +78,10 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
       onClose?.()
     } catch (e) {
       console.error('Failed to delete account:', e)
-      setError("Couldn't delete this account. Please try again.")
+      const sentence = "Couldn't delete this account. Nothing was removed. Please try again."
+      setError(sentence)
+      // The app's one toast too (lib/appToast.js), so the failure is said where the member is looking.
+      showAppToast(sentence)
     } finally {
       setBusy(false)
     }
@@ -168,9 +181,17 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
                 </label>
               )}
             </>
-          ) : (
+          ) : conflict ? (
             <p style={{ margin: 0, fontSize: 13 }}>
               This account has no trades or positions. It will be removed permanently.
+            </p>
+          ) : (
+            // Opened before anyone knows what the account holds (AccountsTab's Del, the selector's menu): say only
+            // what is true. The confirm's DELETE answers 409 when trades remain and nothing is deleted then.
+            <p style={{ margin: 0, fontSize: 13 }}>
+              This removes the account "{account.name}" permanently. If it still holds trades or positions, you
+              choose next whether to move them to another account or delete them too. Nothing is deleted until
+              you confirm.
             </p>
           )}
 

@@ -38,9 +38,9 @@ describe('a name declared in a block that skips bars, read at a loop counter', (
   it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open'], ['a typed formula', 'float a = close * 2 - open']])('%s: right, or refused by name', (_, first) => {
     for (const opts of [{}, { objectsInRun: true }]) rightOrRefused(answer(block(first), opts), held(third, 0, () => 2))
   })
-  it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open']])('declared inside the loop itself, %s: refused by name', (_, first) => {
+  it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open']])('declared inside the loop itself, %s, the same on every pass: right, or refused by name', (_, first) => {
     for (const opts of [{}, { objectsInRun: true }]) {
-      expect(answer(`if bar_index % 3 == 0\n    for k = 0 to 2\n        ${first}\n        s := s + nz(a[k])\n`, opts)).toMatch(/^runtime:/)
+      rightOrRefused(answer(`if bar_index % 3 == 0\n    for k = 0 to 2\n        ${first}\n        s := s + nz(a[k])\n`, opts), held(third, 0, () => 2))
     }
   })
   it.each([['fed by a mutable', 'x * 1'], ['a plain formula', 'close * 2 - open']])('in a function the block calls, %s: right, or refused by name', (_, value) => {

@@ -194,6 +194,8 @@ const AUDIT = {
     'uct.pickup.dismissedAt',
     // QA pass 4: a count only (0 to 3 rows the Pick up card had on this device), no member content
     'uct.pickup.rows',
+    // Lane A (privacy mode): 'on' or absent, this device's copy of the account's choice for the first paint; no member content
+    'uct.privacyMode.v1',
     // sessionStorage
     'uct_intro_seen_session', 'uct:notebook-tour-offer', 'uct.authIntro', 'uct.indicatorDoor.pending',
     'uct.indicators.unavailable.dismissed.v1:*', 'uct.nb.pendingNotice', 'uct.pendingShare.v1', 'uct.quietReload.restore',

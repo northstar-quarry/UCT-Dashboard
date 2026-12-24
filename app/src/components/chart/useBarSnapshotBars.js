@@ -34,7 +34,7 @@ import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
-import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
+import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -1166,6 +1166,8 @@ export function useBarSnapshotBars({
       // `data.newest_bar_is_forming` into every run's context); null = unknown. ⚰️ Absent here, every chart on
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
+      // a closed daily / weekly / monthly bar before its evening confirmation; absent on every other answer, as on the wire
+      ...(newestBarUnconfirmedOf(snap) ? { newest_bar_unconfirmed: true } : {}),
     }
   }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone, _replayPastEnd])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {

@@ -539,7 +539,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const list = !shaped ? []
       : up.length === 1
         ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
-        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym, exactOther: true })
     const sig = list.join(',')
     // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
     // told `[]` once, so the host takes back the names it gave for the text the member deleted

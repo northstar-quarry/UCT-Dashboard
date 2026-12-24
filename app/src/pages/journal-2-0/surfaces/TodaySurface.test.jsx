@@ -350,10 +350,9 @@ describe('TodaySurface — B1 first-trade revalidation fix', () => {
     expect(predicates.some((f) => f('/api/j2/accounts/comparison'))).toBe(true)
     // the coach overview key (lead + coach strip source) is revalidated
     expect(predicates.some((f) => f('/api/j2/accounts/a1/coach/overview'))).toBe(true)
-    // and the predicates are specific — comparison predicate must NOT also match
-    // the overview key (and vice-versa)
-    const comparisonPred = predicates.find((f) => f('/api/j2/accounts/comparison'))
-    expect(comparisonPred('/api/j2/accounts/a1/coach/overview')).toBe(false)
+    // so is every other view made from trades (lib/invalidateJournal.js), and never the note being typed in
+    expect(predicates.some((f) => f(['/api/j2/analytics/board', '[]']))).toBe(true)
+    expect(predicates.some((f) => f('/api/j2/notes'))).toBe(false)
   })
 
   it('mutates the comparison + overview SWR keys after AddPositionModal onSave', async () => {

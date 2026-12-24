@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "pine/matrices-complete (engine 132): every matrix operation, one result type per collection member, a walk over a matrix. Every rule, broken once, must turn its rail red.",
+ "about": "pine/matrices-complete (engine 132): every matrix operation, one result type per collection member, a walk over a matrix. Every rule, broken once, must turn its rail red. MX24 left at engine 135: a read of a matrix cell is one of the calls `callsOwn` finds in an arm (hist-check-36), so the separate check it broke is gone.",
  "mutants": [
   {
    "id": "MX1",
@@ -141,19 +141,19 @@
    "id": "MX16",
    "mutant": "a descending sort goes up",
    "file": "app/src/components/chart/engine/runtime/matrices.js",
-   "from": "(way === 'ascending' ? x[c] - y[c] : y[c] - x[c])",
-   "to": "(x[c] - y[c])",
+   "from": "m.cells = way === 'ascending' ? up : up.reverse()",
+   "to": "m.cells = up",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
    "expectRed": "B27 sort by col 0 down"
   },
   {
    "id": "MX17",
-   "mutant": "equal keys on different rows are put in some order",
+   "mutant": "equal keys keep their order in a descending sort",
    "file": "app/src/components/chart/engine/runtime/matrices.js",
-   "from": "if (sorted.some((row, r) => r > 0",
-   "to": "if (false && sorted.some((row, r) => r > 0",
+   "from": "m.cells = way === 'ascending' ? up : up.reverse()",
+   "to": "m.cells = way === 'ascending' ? up : m.cells.slice().sort((x, y) => y[c] - x[c])",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
-   "expectRed": "a sort of equal keys on different rows"
+   "expectRed": "rows that tie"
   },
   {
    "id": "MX18",
@@ -210,15 +210,6 @@
    "expectRed": "B39 for row in matrix"
   },
   {
-   "id": "MX24",
-   "mutant": "a cell in the arm not chosen is read",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "return acts || openReads > before || readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen",
-   "to": "return acts || openReads > before ? { ...chosen, lazy: true } : chosen",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
-   "expectRed": "E01 string default (-1 = na)"
-  },
-  {
    "id": "MX25",
    "mutant": "a copied matrix has no known type",
    "file": "app/src/components/chart/engine/runtime/collectionResults.js",
@@ -249,8 +240,8 @@
    "id": "MX28",
    "mutant": "an untyped parameter handed a matrix is read as an array",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "} else if (handedMatrixOrMap(node, scope)) {",
-   "to": "} else if (false) {",
+   "from": "else if (handedMatrixOrMap(node, scope)) {",
+   "to": "else if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
    "expectRed": "takes the matrix it is handed, and an array where it is handed one"
   },

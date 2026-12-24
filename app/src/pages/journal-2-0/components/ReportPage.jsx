@@ -79,7 +79,7 @@ export default function ReportPage() {
       <div className={styles.noPrint}>
         <WrappedDoor accountId={accountId} />
         <button type="button" className={styles.printBtn} onClick={() => window.print()}>
-          <UIcon name="document" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Print / Save as PDF
+          <UIcon name="document" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Print / Save as PDF
         </button>
         <button type="button" className={styles.closeBtn} onClick={() => window.close()}>
           Close
@@ -132,12 +132,12 @@ function SummarySection({ analytics }) {
     <section className={styles.section}>
       <h2>Summary</h2>
       <div className={styles.statGrid}>
-        <Stat label="Net P&L" value={fmtSignedDollar(totalPnl)} positive={totalPnl > 0} negative={totalPnl < 0} />
+        <Stat isPrivate label="Net P&L" value={fmtSignedDollar(totalPnl)} positive={totalPnl > 0} negative={totalPnl < 0} />
         <Stat label="Total Trades" value={totalTrades} />
         <Stat label="Win Rate" value={`${(winRate * 100).toFixed(1)}%`} />
-        <Stat label="Peak P&L" value={fmtSignedDollar(analytics.equity.kpis.peakPnl)} positive />
-        <Stat label="Max Drawdown" value={fmtSignedDollar(analytics.equity.kpis.maxDrawdown)} negative />
-        <Stat label="Max DD %" value={fmtSignedPct(analytics.equity.kpis.maxDrawdownPct, 2)} negative />
+        <Stat isPrivate label="Peak P&L" value={fmtSignedDollar(analytics.equity.kpis.peakPnl)} positive />
+        <Stat isPrivate label="Max Drawdown" value={fmtSignedDollar(analytics.equity.kpis.maxDrawdown)} negative />
+        <Stat label="Max drawdown %" value={fmtSignedPct(analytics.equity.kpis.maxDrawdownPct, 2)} negative />
       </div>
       {analytics.edgeScore?.score != null && (
         <p className={styles.edge}>
@@ -163,8 +163,8 @@ function EquitySection({ equity }) {
           {equity.curve.map((p) => (
             <tr key={p.date}>
               <td>{p.date}</td>
-              <td className={styles.right}>{money(p.equity)}</td>
-              <td className={`${styles.right} ${p.drawdown < 0 ? styles.neg : ''}`}>
+              <td data-private className={styles.right}>{money(p.equity)}</td>
+              <td data-private className={`${styles.right} ${p.drawdown < 0 ? styles.neg : ''}`}>
                 {fmtSignedDollar(p.drawdown)}
               </td>
             </tr>
@@ -185,7 +185,7 @@ function DailySection({ performance }) {
           {performance.byDay.map((d) => (
             <tr key={d.date}>
               <td>{d.date}</td>
-              <td className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
+              <td data-private className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
                 {fmtSignedDollar(d.pnl)}
               </td>
             </tr>
@@ -207,7 +207,7 @@ function DowSection({ performance }) {
             <tr key={d.day}>
               <td>{d.day}</td>
               <td className={styles.right}>{d.tradeCount}</td>
-              <td className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
+              <td data-private className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
                 {fmtSignedDollar(d.pnl)}
               </td>
             </tr>
@@ -231,7 +231,7 @@ function HourlySection({ performance }) {
             <tr key={h.hour}>
               <td>{h.hour}:00</td>
               <td className={styles.right}>{h.tradeCount}</td>
-              <td className={`${styles.right} ${h.pnl > 0 ? styles.pos : h.pnl < 0 ? styles.neg : ''}`}>
+              <td data-private className={`${styles.right} ${h.pnl > 0 ? styles.pos : h.pnl < 0 ? styles.neg : ''}`}>
                 {fmtSignedDollar(h.pnl)}
               </td>
             </tr>
@@ -264,7 +264,7 @@ function BySetupSection({ attribution }) {
               <td className={styles.right}>{s.tradeCount}</td>
               <td className={styles.right}>{s.winRate != null ? `${(s.winRate * 100).toFixed(0)}%` : '—'}</td>
               <td className={styles.right}>{s.avgR != null ? `${s.avgR.toFixed(2)}R` : '—'}</td>
-              <td className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
+              <td data-private className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
                 {fmtSignedDollar(s.totalPnl)}
               </td>
             </tr>
@@ -296,8 +296,8 @@ function BySymbolSection({ attribution }) {
               <td>{s.symbol}</td>
               <td className={styles.right}>{s.tradeCount}</td>
               <td className={styles.right}>{s.winRate != null ? `${(s.winRate * 100).toFixed(0)}%` : '—'}</td>
-              <td className={styles.right}>{s.avgPnl != null ? fmtSignedDollar(s.avgPnl) : '—'}</td>
-              <td className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
+              <td data-private className={styles.right}>{s.avgPnl != null ? fmtSignedDollar(s.avgPnl) : '—'}</td>
+              <td data-private className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
                 {fmtSignedDollar(s.totalPnl)}
               </td>
             </tr>
@@ -339,7 +339,7 @@ function TradesSection({ trades }) {
               <td className={styles.right}>${t.exitPrice.toFixed(2)}</td>
               <td>{t.setup || '—'}</td>
               <td className={styles.right}>{t.rMultiple != null ? `${t.rMultiple.toFixed(2)}R` : '—'}</td>
-              <td className={`${styles.right} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}>
+              <td data-private className={`${styles.right} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}>
                 {fmtSignedDollar(t.pnlDollar)}
               </td>
               <td>{t.result}</td>
@@ -351,11 +351,11 @@ function TradesSection({ trades }) {
   )
 }
 
-function Stat({ label, value, positive, negative }) {
+function Stat({ label, value, positive, negative, isPrivate }) {
   return (
     <div className={styles.stat}>
       <div className={styles.statLabel}>{label}</div>
-      <div className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}>
+      <div className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`} data-private={isPrivate || undefined}>
         {value}
       </div>
     </div>

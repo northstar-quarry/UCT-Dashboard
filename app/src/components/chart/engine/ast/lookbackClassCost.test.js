@@ -149,8 +149,10 @@ describe('E1b: the reach class reads the chart\'s history at a bounded multiple 
         const rowsB = ROWS.slice(-(maxLookback(b) + WINDOW_PREFIX_BARS))
         small = fastest(a, rowsA, 5)
         deep = fastest(b, rowsB, 5)
-        // a collection pause lands on one side: measure the suspect again, longer, before calling it
-        if (deep / Math.max(small, FLOOR_MS) > LINEAR_BOUND) {
+        // a collection pause, or a busy runner, lands on one side: measure the suspect again, longer, before calling it.
+        // Three times: a slow spell outlasts one (`aroonUp` read 9.2x in a merge queue and 4x everywhere else); real
+        // quadratic work (~23x) stays over the bound however often it is measured.
+        for (let again = 0; again < 3 && deep / Math.max(small, FLOOR_MS) > LINEAR_BOUND; again += 1) {
           small = Math.min(small, fastest(a, rowsA, 9))
           deep = Math.min(deep, fastest(b, rowsB, 9))
         }
@@ -171,12 +173,13 @@ describe('E1b: the reach class reads the chart\'s history at a bounded multiple 
   })
 
   it('2b. the control: a declared superlinear entry really is superlinear on the same shape', () => {
-    const tree = (w) => ({ type: 'call', name: 'median', args: [{ type: 'series', name: 'close' }, { type: 'num', value: w }] })
-    const w0 = 200
-    const w1 = 800
+    // (⚰️ this read `median` until 2026-12-23: this lane keeps its window in order now, and its cost no longer grows with it)
+    const tree = (w) => ({ type: 'call', name: 'rci', args: [{ type: 'series', name: 'close' }, { type: 'num', value: w }] })
+    const w0 = 100
+    const w1 = 400
     const small = fastest(tree(w0), ROWS.slice(-(w0 + WINDOW_PREFIX_BARS)), 1)
     const deep = fastest(tree(w1), ROWS.slice(-(w1 + WINDOW_PREFIX_BARS)), 1)
-    expect(deep / Math.max(small, 1), `median: ${small.toFixed(1)} ms -> ${deep.toFixed(1)} ms`)
+    expect(deep / Math.max(small, 1), `rci: ${small.toFixed(1)} ms -> ${deep.toFixed(1)} ms`)
       .toBeGreaterThan(7 * (w1 / w0) / 4)   // a window 4x deeper: linear would be ~4x, quadratic ~16x
   })
 

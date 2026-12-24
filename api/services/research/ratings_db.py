@@ -137,6 +137,31 @@ def upsert_metrics(sym: str, metrics: dict) -> None:
         _logger.warning("ratings_db upsert failed for %s: %s", sym, exc)
 
 
+def stored_syms() -> list[str]:
+    """Every symbol with a stored row, for the nightly price pass. [] when the store cannot be read."""
+    try:
+        with _conn() as c:
+            return [r["sym"] for r in c.execute("SELECT sym FROM ticker_metrics ORDER BY sym").fetchall()]
+    except Exception:
+        return []
+
+
+def update_price_legs(legs: list[tuple]) -> int:
+    """Write (sym, rs_return, accdis_ratio) over stored rows and nothing else: `updated_at` is the age of the
+    COMPANY figures and says when they are read again, so a price pass must not move it. A None keeps what is held."""
+    try:
+        with _conn() as c:
+            c.executemany(
+                "UPDATE ticker_metrics SET rs_return = COALESCE(?, rs_return), "
+                "accdis_ratio = COALESCE(?, accdis_ratio) WHERE sym = ?",
+                [(rs, ad, sym) for sym, rs, ad in legs])
+            c.commit()
+        return len(legs)
+    except Exception as exc:  # pragma: no cover - defensive
+        _logger.warning("ratings_db price legs failed: %s", exc)
+        return 0
+
+
 def get_ticker_metrics(sym: str) -> dict | None:
     """One ticker's stored raw metric values + sector, or None. Read-only;
     used by the screener snapshot builder to reuse the nightly ratings gather

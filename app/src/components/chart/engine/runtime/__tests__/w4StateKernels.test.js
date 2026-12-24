@@ -163,13 +163,12 @@ describe('⭐⭐ W4 T10 — ta.pivothigh / ta.pivotlow over a value the run comp
     expect(same(lo, wantLo, 'pivotlow')).toBeGreaterThan(2)
   })
 
-  it('asymmetric windows equal the columnar pivot; a zero count refuses (the columnar lane refuses it too)', () => {
-    for (const [L, R] of [[5, 2], [2, 5], [1, 1]]) {
+  it('asymmetric windows equal the columnar pivot; and one with no bars on a side (engine 144, `hist-check-106`); none on either refuses', () => {
+    for (const [L, R] of [[5, 2], [2, 5], [1, 1], [3, 0], [0, 3]]) {
       const [hi] = run(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${L}, ${R}))\n`)
       expect(same(hi, PH(L, R), `pivothigh ${L},${R}`)).toBeGreaterThan(0)
     }
-    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, 3, 0))\n`).guard).toBe('runtime:builtin-args')
-    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, 0, 3))\n`).guard).toBe('runtime:builtin-args')
+    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, 0, 0))\n`).guard).toBe('runtime:builtin-args')
   })
 
   it('⛔ THE DELAY: a pivot appears `rightbars` bars AFTER its bar, never on it', () => {
@@ -218,14 +217,15 @@ plot(f(z))
     expect(refusalOf(5, `${state('h', 'high')}plot(pivothigh(h, 3, 3))\n`).guard).toBe('runtime:call-windowed-state')
   })
 
-  it('refuses a bar count that is not a whole number, negative, past the ceiling, or named', () => {
+  it('refuses a bar count that is not a whole number, negative or past the ceiling', () => {
     // a count that does not fold to a whole number is refused (by `foldConstNode`'s own name or ours)
     for (const bad of ['2.5, 3', '3, -1']) {
       const g = refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${bad}))\n`).guard
       expect(['runtime:builtin-args', 'runtime:history-dynamic-offset'], bad).toContain(g)
     }
     expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${MAX_PIVOT_SPAN}, 3))\n`).guard).toBe('runtime:builtin-args')
-    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, leftbars = 3, rightbars = 3))\n`).guard).toBe('runtime:builtin-args')
+    // (a named count is the count in its place, engine 144)
+    expect(run(5, `${state('h', 'high')}plot(ta.pivothigh(h, rightbars = 2, leftbars = 5))\n`)).toEqual(run(5, `${state('h', 'high')}plot(ta.pivothigh(h, 5, 2))\n`))
     // control: the largest legal span builds
     expect(build(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${MAX_PIVOT_SPAN - 4}, 3))\n`).ok).toBe(true)
   })

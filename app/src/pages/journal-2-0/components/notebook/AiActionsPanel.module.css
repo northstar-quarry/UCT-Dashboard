@@ -100,7 +100,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .capped {
   margin: 0;

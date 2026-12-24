@@ -111,7 +111,7 @@
 .error {
   margin: 0 0 10px;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .fine {
@@ -219,9 +219,9 @@
   color: var(--text-bright);
 }
 .danger {
-  border: 1px solid var(--danger-ink);
+  border: 1px solid var(--error-ink);
   background: transparent;
-  color: var(--danger-ink);
+  color: var(--error-ink);
   font-weight: 600;
 }
 

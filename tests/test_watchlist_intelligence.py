@@ -129,7 +129,7 @@ class TestAnalystFact:
                                 "_meta": {}}}):
             out = wi.get_intelligence_for_symbols(["NVDA"])
         fact = next(f for f in out["NVDA"]["facts"] if f["kind"] == "analyst_action")
-        assert fact["label"] == "B: Upgrade" and fact["as_of"] == newer
+        assert fact["label"] == "B raised its rating" and fact["as_of"] == newer
 
     def test_R15_an_undated_action_cannot_be_shown_as_recent(self):
         with _patch("api.services.research.analyst_ratings.get_analyst_ratings", return_value={
@@ -197,6 +197,22 @@ class TestEasternDate:
                 return real(2026, 10, 6, 1, 30, tzinfo=_dt.timezone.utc).astimezone(tz)
         monkeypatch.setattr(wi.datetime, "datetime", _Fixed)
         assert wi._today_et() == _dt.date(2026, 10, 5)
+
+
+class TestPlainWords:
+    """A member reads what happened, never a vendor's code or a bare form number."""
+
+    def test_an_analyst_action_reads_as_a_sentence(self):
+        assert wi._analyst_words("Piper Sandler", "maintain") == "Piper Sandler kept its rating"
+        assert wi._analyst_words(None, "Downgrade") == "An analyst cut its rating"
+        assert wi._analyst_words("Piper Sandler", "Upgrade to Overweight") == "Piper Sandler: Upgrade to Overweight"
+
+    def test_a_filing_says_what_the_form_is(self):
+        assert wi._filing_words("4") == "Form 4 filed (insider trade)"
+        assert wi._filing_words("4/A") == "Form 4 filed (insider trade), amended"
+        assert wi._filing_words("144") == "Form 144 filed (insider plans to sell)"
+        assert wi._filing_words("N-CSR") == "N-CSR filed"
+        assert wi._filing_words(None) == "New filing"
 
 
 class TestFilingFact:

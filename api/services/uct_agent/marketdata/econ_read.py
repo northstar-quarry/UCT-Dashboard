@@ -59,8 +59,8 @@ ECON_SYMBOLS = ("USCPIYOY", "USCPIMOM", "USCORECPIYOY", "USCORECPIMOM", "USPCEPI
                 "USINDPRO", "USPERSINC", "USPCE", "USHOUST", "USPERMIT", "USNEWHOME", "USFHFAHPIYOY", "USEFFR", "UST10Y",
                 "USDOLLARIDX")
 LIQ_SYMBOLS = ("USFEDBAL", "USTGAFED", "USTGA", "USRRP", "USRESBAL", "USM2", "USM2YOY", "USSOFR")
-OIL_SYMBOLS = ("USCRUDEINV", "USCRUDEINVCHG", "USGASINV", "USDISTINV", "USSPR", "USCRUDEPROD", "USREFUTIL", "USGASPRICE",
-               "USDIESELPRICE")
+OIL_SYMBOLS = ("USCRUDEINV", "USCRUDEINVCHG", "USGASINV", "USDISTINV", "USSPR", "USCRUDEPROD", "USREFUTIL", "USNATGASSTOR",
+               "USNATGASCHG", "USGASPRICE", "USDIESELPRICE")
 #: the history each panel reads, in calendar days back from each series' newest period end (the panels read from the
 #: first of the month 25, 14 or 2 months back: the same windows, counted from the data instead of the day of the ask)
 LIQ_HISTORY = {"USFEDBAL": 790, "USTGAFED": 790, "USRRP": 790, "USTGA": 70, "USSOFR": 70}

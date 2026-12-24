@@ -51,7 +51,11 @@ def test_the_reference_is_readable_and_is_the_generators():
 
 def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_today():
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    assert set(REF["admitted"]) == admitted, "the reference was generated from another admission table"
+    # (engine 143) a library opened by its constructs is in the promotion list and not in the table the reference is
+    # generated from; no library is offered to the assistant (`pa.not_offered`), so the reference need not name it
+    beside = admitted - set(REF["admitted"])
+    assert all(pa.not_offered(c) and c.startswith("library:") for c in beside), beside
+    assert set(REF["admitted"]) == admitted - beside, "the reference was generated from another admission table"
     examples = pa.worked_examples()
     assert len(examples) == len(REF["examples"]) >= 10
     lanes = set()
@@ -67,8 +71,8 @@ def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_to
 def test_CONTROL_admission_can_refuse_an_example_shaped_script():
     """The check above can fail: a script that uses a capability the server does not admit."""
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    script = "//@version=5\nindicator('x')\nvarip float n = 0.0\nn += 1\nplot(n, 'n')\n"
-    assert "varip" in set(pine_capabilities.capabilities_of(script)) - admitted
+    script = "//@version=5\nindicator('x')\nadv = request.security('USI:ADVN.NY', 'D', close)\nplot(adv, 'n')\n"
+    assert "request-breadth" in set(pine_capabilities.capabilities_of(script)) - admitted
 
 
 # ═══ 2. the document prints only what is served ══════════════════════════
@@ -330,11 +334,11 @@ def test_CONTROL_only_the_library_family_and_the_named_ids_are_not_offered():
     so the rule above still reds on an admitted capability nobody worded."""
     assert pa.not_offered("library:TradingView/ta/7") and pa.not_offered("library:Someone/Lib/12")
     assert pa.not_offered("strategy-decl")
-    for cap in ("varip", "while", "library", "library:", "library:TradingView/ta", "import"):
+    for cap in ("request-breadth", "while", "library", "library:", "library:TradingView/ta", "import"):
         assert not pa.not_offered(cap), cap
     ref = copy.deepcopy(REF)
-    ref["admitted"] = list(ref["admitted"]) + ["varip"]
-    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["varip"]
+    ref["admitted"] = list(ref["admitted"]) + ["request-breadth"]
+    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["request-breadth"]
 
 
 def test_names_the_engine_refuses_are_only_ever_under_never():
@@ -704,7 +708,8 @@ def _rule_five(ref=None):
 
 def test_the_references_finished_bars_list_is_the_servers_own():
     from api.services import runtime_definitions as rd
-    assert sorted(pa.history_only()) == sorted(rd.admitted_capabilities()["historyOnly"])
+    # (engine 143) a library whose code reads one of them waits too, and is never offered to the assistant
+    assert sorted(pa.history_only()) == sorted(c for c in rd.admitted_capabilities()["historyOnly"] if not c.startswith("library:"))
     assert "realtime-state" in pa.history_only(), "nothing is admitted for finished bars only: rule 5 has changed its meaning"
     # every one of them is either WORDED in rule 5 or not offered to the assistant at all
     for cap in pa.history_only():

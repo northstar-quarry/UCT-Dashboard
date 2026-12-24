@@ -68,6 +68,16 @@ export function newestBarIsFormingFrom(payload) {
   return null
 }
 
+const UNCONFIRMED_KEYS = Object.freeze(['newestBarUnconfirmed', 'newest_bar_unconfirmed'])
+/** Has the newest bar closed without its evening confirmation yet (D / W / M; the server's `newest_bar_unconfirmed`)?
+ *  Read under the same spellings and places as the tri-state above. Strictly `true`, and only beside a bar known to
+ *  have closed: absent, or beside a forming or unknown bar, it is `false` and nothing changes. */
+export function newestBarUnconfirmedFrom(payload) {
+  if (newestBarIsFormingFrom(payload) !== false) return false
+  const nested = payload.interpretOpts
+  return UNCONFIRMED_KEYS.some((k) => payload[k] === true || (!!nested && typeof nested === 'object' && nested[k] === true))
+}
+
 /** The options fragment `buildRuntimeIr` needs, built from ONE value.
  *
  *  ⛔⛔ IT SETS BOTH KEYS, AND THAT IS THE POINT OF THE FUNCTION. `buildRuntimeIr`
@@ -80,18 +90,21 @@ export function newestBarIsFormingFrom(payload) {
  *
  *  @param {boolean|null} forming the tri-state
  *  @param {object} [extra] anything else the caller already passes to `interpret`
+ *  @param {boolean} [unconfirmed] `newestBarUnconfirmedFrom`'s answer; written into both only when true
  */
-export function runtimeClockOpts(forming, extra = {}) {
+export function runtimeClockOpts(forming, extra = {}, unconfirmed = false) {
   const value = forming === true || forming === false ? forming : null
+  const evening = value === false && unconfirmed === true ? { newestBarUnconfirmed: true } : {}
   return {
     newestBarIsForming: value,
-    interpretOpts: { ...extra, newestBarIsForming: value },
+    ...evening,
+    interpretOpts: { ...extra, newestBarIsForming: value, ...evening },
   }
 }
 
 /** The same, straight from a fetch payload — the one call a door should need. */
 export function runtimeClockOptsFrom(payload, extra = {}) {
-  return runtimeClockOpts(newestBarIsFormingFrom(payload), extra)
+  return runtimeClockOpts(newestBarIsFormingFrom(payload), extra, newestBarUnconfirmedFrom(payload))
 }
 
 /** Which bars are still forming, one entry per bar.

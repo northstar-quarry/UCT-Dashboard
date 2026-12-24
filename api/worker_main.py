@@ -157,7 +157,10 @@ BASE_WAITS_FOR_DELTA_SECONDS = 3600
 
 def _start_uploader():
     """Push a snapshot to R2 every SNAPSHOT_INTERVAL_SECONDS."""
-    from api.services import data_sync
+    from api.services import data_sync, data_sync_delta_child
+    # each delta is built in a process of its own; DATA_SYNC_DELTA_CHILD=0 keeps it in this one
+    data_sync.DELTA_BUILDER = (data_sync_delta_child.build
+                               if os.environ.get("DATA_SYNC_DELTA_CHILD", "1").strip() != "0" else None)
 
     # In delta mode the worker ships ONE full base per ET calendar day (cold-
     # start seed + drift backstop) and a tiny windowed delta every other cycle.
@@ -1280,6 +1283,21 @@ def main():
         _scr_series.start_worker_job()
     except Exception as e:
         log.warning(f"screener series index job did not start (non-fatal): {e}")
+    try:   # TABLE's "Test it": a member's table on every past week, one child process at a time
+        from api.services import table_test_worker as _table_test_worker
+        _table_test_worker.start()
+    except Exception as e:
+        log.warning(f"table test job did not start (non-fatal): {e}")
+    try:   # the other Screener columns a chart draws over time (the Terminal's METR panel), same store
+        from api.services import metric_history as _metric_history
+        _metric_history.start_worker_job()
+    except Exception as e:
+        log.warning(f"metric history job did not start (non-fatal): {e}")
+    try:   # SETH's weekly study of every setup since 1990, one child process; the website fetches what it publishes
+        from api.services import setup_history_worker as _setup_history_worker
+        _setup_history_worker.start()
+    except Exception as e:
+        log.warning(f"setup study job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

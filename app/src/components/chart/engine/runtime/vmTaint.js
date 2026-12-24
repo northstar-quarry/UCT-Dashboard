@@ -13,11 +13,12 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
+import { SLICES, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 import {
   udtRecord, fieldGet as recFieldGet, fieldSet as recFieldSet, isUdtRecord,
@@ -100,6 +101,7 @@ export function executeTainted(program, ctx, limits, opts) {
   budget.peak('HISTORY_VALUES', histTotal)
   const objectOps = program.objectOps || []
   const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
+    || [program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   let committed = 0
   const scopeRings = scope ? scope.rings : null
@@ -191,6 +193,7 @@ export function executeTainted(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
+  const frCallBase = new Int32Array(depthLimit + 1)
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
@@ -408,6 +411,7 @@ export function executeTainted(program, ctx, limits, opts) {
     let carriedBase = 0
     let carried2Base = 0
     let windowBase = 0
+    let callBase = 0
     for (;;) {
       const base = pc * 3
       const op = code[base]
@@ -527,12 +531,12 @@ export function executeTainted(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: ts[sp - 1] = ((ts[sp - 1] === 0 ? 0 : 2)); stack[sp - 1] = NOT(stack[sp - 1]); break
@@ -560,15 +564,15 @@ export function executeTainted(program, ctx, limits, opts) {
           initialised[persistBase + a] = 1
           break
         case 60 /* OP.JUMP */: pc = a; break
-        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
+        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, callBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
           const t = stack[--sp]
           if (t !== t || t === 0) pc = a
           break
         }
-        case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } if (initialised[persistBase + a]) pc = b; break
+        case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, callBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: { const _f = program.functions[a]; const _nb = localsTop; for (let _k = 0; _k < _f.params; _k += 1) tl[_nb + _k] = ts[sp - _f.params + _k]; tl.fill(0, _nb + _f.params, _nb + _f.frameSize) } {
           const fn = program.functions[a]
-          const site = program.callSites[b]
+          const site = program.callSites[callBase + b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
           if (++cCall > capCall) { bc.CALL_COUNT = cCall - 1; budget.charge('CALL_COUNT', 1) }
           const newBase = localsTop
@@ -591,6 +595,8 @@ export function executeTainted(program, ctx, limits, opts) {
           carried2Base = site.carried2Base || 0
           frWindowBase[depth - 1] = windowBase
           windowBase = site.windowBase
+          frCallBase[depth - 1] = callBase
+          callBase = site.callBase || 0
           pc = fn.entry
           break
         }
@@ -702,12 +708,14 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const args = Array.prototype.slice.call(stack, sp, sp + b)
           let out
+          if (SLICES.any) freshArgs(args, budget) // (engine 145) a slice is read as its list stands now (`slices.js`)
           if (op.version === undefined) out = spec.fn(args, budget, op.typeArg)
           else {
             const outer = budget.opVersion
             budget.opVersion = op.version
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
+          if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
           if (spec.returns !== 'void') stack[sp++] = out
           break
         }
@@ -854,6 +862,7 @@ export function executeTainted(program, ctx, limits, opts) {
           carriedBase = frCarriedBase[depth]
           carried2Base = frCarried2Base[depth]
           windowBase = frWindowBase[depth]
+          callBase = frCallBase[depth]
           break
         }
         case 40 /* OP.EMIT */: outT[a][bar] = rTop > 0 ? 2 : ((ts[sp - 1] === 0 ? 0 : 2)); {

@@ -11,6 +11,7 @@ import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
 import { quoteMove, quotePrice } from '../../../lib/presentation/quoteFormat'
 import { scrubQuote } from './scrubReadout'
+import ScrubAnnouncer from '../../../components/chart/ScrubAnnouncer'
 import styles from './MobileCharts.module.css'
 
 const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
@@ -186,6 +187,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
           )}
         </div>
       )}
+      {scrubStore && <ScrubAnnouncer store={scrubStore} />}
       {tf != null && onOpenTf && (
         <button
           type="button"

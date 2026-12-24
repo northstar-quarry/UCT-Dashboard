@@ -1,0 +1,14 @@
+//@version=5
+indicator("Hist Check 214")
+g = bar_index % 4 == 1 ? na : close
+gap = bar_index % 7 < 3 ? na : close - 1
+u = ta.crossover(g, open)
+plot(ta.crossover(g, open) == false ? 1 : 0, "a1 first side", display = display.data_window)
+plot(ta.crossover(open, g) == false ? 1 : 0, "a2 second side", display = display.data_window)
+plot(u == false ? 1 : 0, "a3 named", display = display.data_window)
+plot(ta.crossover(close, gap) == false ? 1 : 0, "a4 longer gap", display = display.data_window)
+plot((g > open) == false ? 1 : 0, "a5 a comparison", display = display.data_window)
+plot(ta.cross(g, open) == false ? 1 : 0, "a6 cross", display = display.data_window)
+plot(u[1] == false ? 1 : 0, "a7 last bar", display = display.data_window)
+plot((u and close > 1) == false ? 1 : 0, "a8 and", display = display.data_window)
+plot(ta.crossover(close, gap) ? 1 : 0, "b1 chosen on", display = display.data_window)

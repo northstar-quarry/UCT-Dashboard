@@ -215,16 +215,16 @@ describe('⭐⭐ the two corpus scripts, through the member door on their own ca
     expect(held.filter((o) => Number.isFinite(timeToX(o.props.x))).length).toBe(0)
   })
 
-  it('⛔ price-action fibonacci: NOT placed, and the render state says so — its x is not a Pine time', () => {
-    // `distance_x = timenow + math.round(ta.change(time) * 1)`. `timenow` binds
-    // to `lastbartime` in SECONDS while `time` is milliseconds, so the sum is
-    // neither unit (1,877,002,200). That is the translator's `timenow`, recorded
-    // here so the drop is not mistaken for a render-state defect.
+  it('price-action fibonacci: its seven labels stand one bar past the newest, as in the capture', () => {
+    // `distance_x = timenow + math.round(ta.change(time) * 1)`: a day on from the newest bar. TradingView holds all
+    // seven at index 58, where the newest bar is 57. ⚰️ `timenow` was read in SECONDS beside `time` in milliseconds,
+    // so the sum was neither (1,877,002,200) and every label was dropped.
     const { held, state } = renderOf('price-action-as-in-book-fibonacci-supportresistant-trendline-rddt-1d-2026-09-28.json')
     expect(held.length).toBe(7)
-    expect(held.every((o) => o.props.x === 1877002200)).toBe(true)
-    expect(state.labels).toHaveLength(0)
-    expect(state.dropped.label).toBe(7)
+    expect(held.every((o) => o.props.x === 1790688600000)).toBe(true)
+    expect(state.dropped.label).toBe(0)
+    expect(state.labels).toHaveLength(7)
+    expect(state.labels.every((l) => l.x === '2026-09-29')).toBe(true)
   })
 })
 

@@ -112,6 +112,19 @@ describe("a pair's price scale has the decimals its price needs", () => {
     expect(axisFormat()).toBe(null)
   })
 
+  // (2026-12-22) the Terminal's PEPEUSD chart read 0.00 again: its host had stopped passing the prop
+  it('a host that says nothing about the coin: its symbol is enough', async () => {
+    render(<StockChart sym="PEPEUSD" tf="D" barsOverride={PEPE} settingsOverride={CANDLES} />)
+    await vi.waitFor(() => expect(axisFormat()?.precision).toBe(9), { timeout: 4000 })
+  })
+
+  it("CONTROL: a study item that happens to read like a coin is an item, not a coin", async () => {
+    render(<StockChart sym="PEPEUSD" tf="D" barsOverride={PEPE} settingsOverride={CANDLES} studyMode />)
+    await drawn()
+    await settle()
+    expect(axisFormat()).toBe(null)
+  })
+
   it("CONTROL: a stock at the same tiny price is untouched (the rule is a pair's)", async () => {
     render(<StockChart sym="PENNY" tf="D" barsOverride={PEPE} settingsOverride={CANDLES} />)
     await drawn()
@@ -186,6 +199,11 @@ describe("the chart's own text follows the scale", () => {
     expect(src.split("value={ov.value != null ? ov.value.toFixed(legendDigits) : ''}").length - 1).toBe(2)
     expect(src).toContain('Math.abs(measureReadout.dollar).toFixed(legendDigits)')
     expect(src).toMatch(/\? \{ \.\.\.c, valueText: c\.value\.toFixed\(legendDigits\) \} : c\)\)/)
+  })
+
+  it('every legend layout asks readoutIsUp for the sign and the colour, never the rounded change', () => {
+    expect(src).not.toContain('parseFloat(crosshairData.change)')
+    expect(src.split('readoutIsUp(crosshairData)').length - 1).toBe(4)
   })
 
   it('CONTROL: percent readouts stay at two decimals', () => {

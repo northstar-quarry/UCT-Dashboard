@@ -59,8 +59,8 @@ describe('renew (Lane R1 #2)', () => {
     const { renewBody, renewExpiry } = await import('./alertKinds')
     const day = { sym: 'nvda', target_price: 189, direction: 'above', created_at: new Date(2026, 11, 21, 9).toISOString(), expires_at: new Date(2026, 11, 21, 23, 59, 59).toISOString() }
     expect(renewExpiry(day, at(10))).toEqual({ choice: 'today', iso: expiryFor('today', at(10)) })
-    // under an hour of today left: the end of tomorrow, never an expiry that has already passed
-    expect(renewExpiry(day, new Date(2026, 11, 22, 23, 30)).iso).toBe(expiryFor('today', new Date(2026, 11, 23, 12)))
+    // under an hour of the ET day left (11:30 PM ET): the end of tomorrow, never an expiry that has already passed
+    expect(renewExpiry(day, new Date('2026-12-23T04:30:00Z')).iso).toBe(expiryFor('today', new Date('2026-12-23T17:00:00Z')))
     const week = { ...day, expires_at: new Date(2026, 11, 28, 9).toISOString() }
     expect(renewExpiry(week, at(10)).choice).toBe('week')
     const month = { ...day, expires_at: new Date(2027, 0, 21, 9).toISOString() }

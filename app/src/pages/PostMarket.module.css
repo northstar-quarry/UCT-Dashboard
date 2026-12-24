@@ -155,7 +155,7 @@
 }
 
 .errorText {
-  color: var(--loss);
+  color: var(--error);
   font-size: 13px;
   margin-bottom: 16px;
 }

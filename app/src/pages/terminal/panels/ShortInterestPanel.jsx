@@ -317,6 +317,7 @@ function ShortInterestBody({ sym: s, code }) {
               Showing the newest {count(reports.length)} of {count(interest.rows.length)} {plural(interest.rows.length, 'report', 'reports')} on file
               {interest.firstDate ? `, which go back to ${dayText(interest.firstDate)}` : ''}
               {interest.cut ? '. Older reports exist at the data vendor and were not read' : ''}.
+              {interest.tickerSince ? ` ${s} has traded as this company since ${dayText(interest.tickerSince)}: earlier reports under the ticker are another security's and are left out.` : ''}
             </span>
           </div>
         </>

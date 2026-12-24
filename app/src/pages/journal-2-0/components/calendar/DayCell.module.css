@@ -110,16 +110,65 @@
   .day { font-size: 11px; }
   .tradeCount { display: none; }
   .notesBadge { font-size: 9px; }
-  .pnlBig { font-size: 11px; }
+  .pnlBig { font-size: 11px; white-space: nowrap; }
   .pnlSmall { font-size: 8px; gap: 3px; }
   .pnlSmall .rSum { display: none; }
 }
 
-/* ── Inside a Journal board widget (UCT Signature): today is a framed day with a short gold line under it (spec 2b.1),
-   never a gold box; a badge is a quiet chip. ── */
+/* ── Inside a Journal board widget (UCT Signature): a day is a quiet tile, tinted when something was made or lost on it;
+   its figures read from the left under its number. Today is a framed day with a short gold line under its number (spec
+   2b.1), never a gold box; a badge is a quiet chip. ── */
+:global([data-jboard-part]) .cell {
+  border-color: rgba(248, 247, 243, 0.045);
+  border-radius: 8px;
+}
+:global([data-jboard-part]) .cell:hover {
+  border-color: #383b41;
+  transform: none;
+}
 :global([data-jboard-part]) .today {
-  border: 1px solid #383b41;
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
+  border-color: #4a4d54;
+}
+:global([data-jboard-part]) .day {
+  color: #c9c6be;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+:global([data-jboard-part]) .today .day {
+  color: #f8f7f3;
+  font-weight: 700;
+}
+:global([data-jboard-part]) .notesBadge {
+  display: inline-flex;
+  color: #a9a59b;
+}
+:global([data-jboard-part]) .tradeCount {
+  color: #c9c6be;
+  font-size: 11px;
+}
+:global([data-jboard-part]) .body {
+  align-items: flex-start;
+}
+:global([data-jboard-part]) .pnlBig {
+  color: #f8f7f3;
+  font-size: 17px;
+}
+:global([data-jboard-part]) .pnlSmall,
+:global([data-jboard-part]) .rSum {
+  color: #c9c6be;
+  font-size: 11.5px;
+}
+@media (max-width: 640px) {
+  :global([data-jboard-part]) .pnlBig { font-size: 11px; }
+  :global([data-jboard-part]) .pnlSmall { font-size: 9px; }
+}
+/* A narrow day (a tablet, a small card): the figures keep inside it, one under the other. */
+@media (min-width: 641px) {
+  .cell[data-narrow] { padding-inline: 8px; }
+  .cell[data-narrow] .head { flex-wrap: wrap; gap: 4px 6px; }
+  .cell[data-narrow] .tradeCount { white-space: nowrap; }
+  .cell[data-narrow] .pnlBig { font-size: 14px; }
+  .cell[data-narrow] .pnlSmall { flex-wrap: wrap; gap: 0 6px; }
 }
 :global([data-jboard-part]) .expBadge {
   color: #c9c6be;

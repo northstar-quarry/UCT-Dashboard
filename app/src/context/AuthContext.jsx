@@ -36,6 +36,9 @@ function pingOtherTabs() {
   try { localStorage.setItem(AUTH_PING_KEY, `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`) } catch { /* storage blocked: the visibility re-check still covers it */ }
 }
 
+// An enablement gate's row in SERVER_FLAGS: on only when the server says exactly `true`.
+const on = (key, set) => [key, (d) => d[key] === true, set]
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [plan, setPlan] = useState('free')
@@ -150,6 +153,7 @@ export function AuthProvider({ children }) {
   const [journalWorkspaceEnabled, setJournalWorkspaceEnabled] = useState(false)
   const [screenerLayoutGalleryEnabled, setScreenerLayoutGalleryEnabled] = useState(false)
   const [screenerScanBoardTabletEnabled, setScreenerScanBoardTabletEnabled] = useState(false)
+  const [screenerWorkspaceEnabled, setScreenerWorkspaceEnabled] = useState(false)
   // TERM-039 — member-facing feature status (the Support strip + the Beta mark).
   // ⛔ DEFAULTS NULL, which every surface renders as "not available" — never as an
   // empty list, because "we could not say" and "nothing is here" are different facts.
@@ -177,38 +181,41 @@ export function AuthProvider({ children }) {
    * works everywhere except the one entry point nobody tested, which is
    * typically signup. `K-R10` asserts every flag reaches all four paths.
    *
-   * ⛔ EACH TEST IS WRITTEN OUT, not generalised to truthiness. `!== false` and
-   * `=== true` are DIFFERENT DEFAULTS on purpose (kill switch vs enablement
-   * gate) and collapsing them to `!!` would silently flip a polarity —
-   * `lesson_chosen_with_nullish_consumed_with_truthiness`.
+   * ⛔ NEVER GENERALISED TO TRUTHINESS. `!== false` and `=== true` are DIFFERENT
+   * DEFAULTS on purpose (kill switch vs enablement gate) and collapsing them to
+   * `!!` would silently flip a polarity —
+   * `lesson_chosen_with_nullish_consumed_with_truthiness`. `on(key, set)` is the
+   * enablement gate and only that: exactly `=== true`. A kill switch is written out.
+   * (One helper because every page's first load carries this list: a row that names
+   * its key twice cost about 35 bytes, and there are over forty.)
    */
   const SERVER_FLAGS = [
     ['hub_preview_enabled', (d) => d.hub_preview_enabled !== false, setHubPreviewEnabled],
     // Study: same kill-switch polarity as the hub (spec 2026-10-17 §13.2 T10).
     ['study_enabled', (d) => d.study_enabled !== false, setStudyEnabled],
-    ['research_technical_tab_enabled', (d) => d.research_technical_tab_enabled === true, setResearchTechnicalTabEnabled],
-    ['research_flow_tab_enabled', (d) => d.research_flow_tab_enabled === true, setResearchFlowTabEnabled],
-    ['decision_record_enabled', (d) => d.decision_record_enabled === true, setDecisionRecordEnabled],
-    ['ticker_history_enabled', (d) => d.ticker_history_enabled === true, setTickerHistoryEnabled],
-    ['wisdom_ticker_history_enabled', (d) => d.wisdom_ticker_history_enabled === true, setWisdomTickerHistoryEnabled],
-    ['wisdom_archive_enabled', (d) => d.wisdom_archive_enabled === true, setWisdomArchiveEnabled],
-    ['desk_archive_tab', (d) => d.desk_archive_tab === true, setDeskArchiveTab],
-    ['address_space_enabled', (d) => d.address_space_enabled === true, setAddressSpaceEnabled],
-    ['options_chain_enabled', (d) => d.options_chain_enabled === true, setOptionsChainEnabled],
-    ['options_vol_surface_enabled', (d) => d.options_vol_surface_enabled === true, setOptionsVolSurfaceEnabled],
-    ['options_backtest_enabled', (d) => d.options_backtest_enabled === true, setOptionsBacktestEnabled],
-    ['seasonality_enabled', (d) => d.seasonality_enabled === true, setSeasonalityEnabled],
-    ['onboarding', (d) => d.onboarding === true, setOnboardingDue],
+    on('research_technical_tab_enabled', setResearchTechnicalTabEnabled),
+    on('research_flow_tab_enabled', setResearchFlowTabEnabled),
+    on('decision_record_enabled', setDecisionRecordEnabled),
+    on('ticker_history_enabled', setTickerHistoryEnabled),
+    on('wisdom_ticker_history_enabled', setWisdomTickerHistoryEnabled),
+    on('wisdom_archive_enabled', setWisdomArchiveEnabled),
+    on('desk_archive_tab', setDeskArchiveTab),
+    on('address_space_enabled', setAddressSpaceEnabled),
+    on('options_chain_enabled', setOptionsChainEnabled),
+    on('options_vol_surface_enabled', setOptionsVolSurfaceEnabled),
+    on('options_backtest_enabled', setOptionsBacktestEnabled),
+    on('seasonality_enabled', setSeasonalityEnabled),
+    on('onboarding', setOnboardingDue),
     // COV-04: the key rides the payload ONLY when on; absent reads as false.
-    ['filing_blackline_enabled', (d) => d.filing_blackline_enabled === true, setFilingBlacklineEnabled],
+    on('filing_blackline_enabled', setFilingBlacklineEnabled),
     // COV-02/03: same form -- the key rides the payload ONLY when on; absent reads as false.
-    ['options_screener_enabled', (d) => d.options_screener_enabled === true, setOptionsScreenerEnabled],
+    on('options_screener_enabled', setOptionsScreenerEnabled),
     // O12: same form -- each key rides the payload ONLY when on; absent reads as false.
-    ['iv_history_enabled', (d) => d.iv_history_enabled === true, setIvHistoryEnabled],
-    ['options_strategy_screens_enabled', (d) => d.options_strategy_screens_enabled === true, setOptionsStrategyScreensEnabled],
-    ['research_people_enabled', (d) => d.research_people_enabled === true, setResearchPeopleEnabled],
-    ['estimate_history_enabled', (d) => d.estimate_history_enabled === true, setEstimateHistoryEnabled],
-    ['filings_feed_enabled', (d) => d.filings_feed_enabled === true, setFilingsFeedEnabled],
+    on('iv_history_enabled', setIvHistoryEnabled),
+    on('options_strategy_screens_enabled', setOptionsStrategyScreensEnabled),
+    on('research_people_enabled', setResearchPeopleEnabled),
+    on('estimate_history_enabled', setEstimateHistoryEnabled),
+    on('filings_feed_enabled', setFilingsFeedEnabled),
     ['cohorts', (d) => (Array.isArray(d.cohorts) ? d.cohorts.filter((c) => typeof c === 'string') : []), setCohorts],
     // Research > Depth: several keys, each present only when on (researchDepthFlags.js).
     ['research_depth', readResearchDepth, setResearchDepth],
@@ -219,26 +226,27 @@ export function AuthProvider({ children }) {
     // Calendar depth (Lane R): same form (calendarDepthFlags.js).
     ['calendar_depth', readCalendarDepth, setCalendarDepth],
     ['cohorts_withdrawn', (d) => (Array.isArray(d.cohorts_withdrawn) ? d.cohorts_withdrawn : []), setCohortsWithdrawn],
-    ['s7_filing_watch_enabled', (d) => d.s7_filing_watch_enabled === true, setS7FilingWatchEnabled],
-    ['breadth_dc_v2_2_enabled', (d) => d.breadth_dc_v2_2_enabled === true, setBreadthDcV22Enabled],
-    ['breadth_dc_v2_3_enabled', (d) => d.breadth_dc_v2_3_enabled === true, setBreadthDcV23Enabled],
-    ['screener_focus_layout_enabled', (d) => d.screener_focus_layout_enabled === true, setScreenerFocusLayoutEnabled],
-    ['screener_new_today_enabled', (d) => d.screener_new_today_enabled === true, setScreenerNewTodayEnabled],
-    ['screener_focus_phone_enabled', (d) => d.screener_focus_phone_enabled === true, setScreenerFocusPhoneEnabled],
-    ['screener_scan_board_enabled', (d) => d.screener_scan_board_enabled === true, setScreenerScanBoardEnabled],
-    ['terminal_board_tabs_enabled', (d) => d.terminal_board_tabs_enabled === true, setTerminalBoardTabsEnabled],
+    on('s7_filing_watch_enabled', setS7FilingWatchEnabled),
+    on('breadth_dc_v2_2_enabled', setBreadthDcV22Enabled),
+    on('breadth_dc_v2_3_enabled', setBreadthDcV23Enabled),
+    on('screener_focus_layout_enabled', setScreenerFocusLayoutEnabled),
+    on('screener_new_today_enabled', setScreenerNewTodayEnabled),
+    on('screener_focus_phone_enabled', setScreenerFocusPhoneEnabled),
+    on('screener_scan_board_enabled', setScreenerScanBoardEnabled),
+    on('terminal_board_tabs_enabled', setTerminalBoardTabsEnabled),
     ['journal_workspace_enabled', (d) => d.journal_workspace_enabled === true, setJournalWorkspaceEnabled],
-    ['screener_layout_gallery_enabled', (d) => d.screener_layout_gallery_enabled === true, setScreenerLayoutGalleryEnabled],
-    ['screener_scan_board_tablet_enabled', (d) => d.screener_scan_board_tablet_enabled === true, setScreenerScanBoardTabletEnabled],
-    ['watchlist_copy_or_link_enabled', (d) => d.watchlist_copy_or_link_enabled === true, setWatchlistCopyOrLinkEnabled],
-    ['charts_list_subscribe_enabled', (d) => d.charts_list_subscribe_enabled === true, setChartsListSubscribeEnabled],
-    ['charts_extra_groups_enabled', (d) => d.charts_extra_groups_enabled === true, setChartsExtraGroupsEnabled],
-    ['how_to_checklists_enabled', (d) => d.how_to_checklists_enabled === true, setHowToChecklistsEnabled],
-    ['research_fmp_depth_enabled', (d) => d.research_fmp_depth_enabled === true, setResearchFmpDepthEnabled],
-    ['auto_structures_enabled', (d) => d.auto_structures_enabled === true, setAutoStructuresEnabled],
-    ['auto_structures_members_enabled', (d) => d.auto_structures_members_enabled === true, setAutoStructuresMembersEnabled],
-    ['chart_iq_enabled', (d) => d.chart_iq_enabled === true, setChartIqEnabled],
-    ['levels_sr_enabled', (d) => d.levels_sr_enabled === true, setLevelsSrEnabled],
+    on('screener_layout_gallery_enabled', setScreenerLayoutGalleryEnabled),
+    on('screener_scan_board_tablet_enabled', setScreenerScanBoardTabletEnabled),
+    on('screener_workspace_enabled', setScreenerWorkspaceEnabled),
+    on('watchlist_copy_or_link_enabled', setWatchlistCopyOrLinkEnabled),
+    on('charts_list_subscribe_enabled', setChartsListSubscribeEnabled),
+    on('charts_extra_groups_enabled', setChartsExtraGroupsEnabled),
+    on('how_to_checklists_enabled', setHowToChecklistsEnabled),
+    on('research_fmp_depth_enabled', setResearchFmpDepthEnabled),
+    on('auto_structures_enabled', setAutoStructuresEnabled),
+    on('auto_structures_members_enabled', setAutoStructuresMembersEnabled),
+    on('chart_iq_enabled', setChartIqEnabled),
+    on('levels_sr_enabled', setLevelsSrEnabled),
     // Not a boolean: the server's derived list. `readFeatureStatus` returns null for
     // anything it cannot vouch for, so a missing field reads as "not measured".
     ['feature_status', readFeatureStatus, setFeatureStatus],
@@ -641,7 +649,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, screenerWorkspaceEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )

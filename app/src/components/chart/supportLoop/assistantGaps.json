@@ -144,9 +144,9 @@
    "cannot": "Zones as boxes that start at a past bar and extend to the right",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nn = input.int(5, \"Bars each side\")\nph = ta.pivothigh(high, n, n)\nif not na(ph)\n    box.new(bar_index - n, ph, bar_index, ph - ta.atr(14), extend=extend.right, bgcolor=color.new(color.red, 85), border_color=color.red)\n",
    "runs": true,
-   "lane": "host",
-   "state": "runs",
-   "headline": "Runs on the chart; not in alerts, screens or scans"
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 2 notes"
   },
   {
    "id": "weekday-table",
@@ -202,7 +202,7 @@
    "headline": "Not yet: Data from another symbol or timeframe",
    "guard": "pine:request",
    "family": "request",
-   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `5` is not one of th"
+   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`,"
   },
   {
    "id": "linefill",

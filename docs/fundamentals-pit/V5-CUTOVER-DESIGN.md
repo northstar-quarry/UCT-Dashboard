@@ -114,7 +114,8 @@ Per changed company:
    the company's earliest newly-known filing; UNEXPLAINED quarantines that company (its previous version is kept).
    **Batch anomaly rail:** at the maximum historical rate (58 new withholdings/year in 2023 = 0.23 per business day),
    a batch spanning d business days is HELD when its newly-withheld count k has Poisson tail P(X ≥ k) < 0.001
-   (d=1 → 4, d=5 → 7, d=7 → 8).
+   (d=1 → 4, d=5 → 7, d=7 → 8). k counts only companies the batch would publish: a quarantined company keeps its
+   previous version (2026-12-22: counting them held every batch from 2026-11-04 on).
 6. **Impossible dates** — a NEW point with `period_end` after its day is a WARNING (recorded), not a block: the rule
    is the frozen methodology and the value was public at `t_eff`.
 
@@ -162,3 +163,18 @@ across time inside one served series. Candidate rule changes are listed for an o
 
 `v5_ops serve v4` restores member-facing V4 (V4 objects are never touched). V5 versions, live.db, snapshots and
 evidence are untouched by rollback. Proven before the member switch on the dark path.
+
+## What a change is judged by (2026-12-23)
+
+109 companies sat in quarantine. None of the rules was wrong; the notes they were given were:
+
+- **Former tickers.** The ledger is read by ticker and SEC lists only today's. `keep_former_tickers` keeps a former
+  ticker whose splits are still this company's (nobody seen holding it since; no split after the company's next ticker).
+- **A split on a waiting company.** The running note missed it. `ledger_moved_since` compares today's ledger with the one
+  the served version was built from; the guard itself is unchanged (a gained split explains split-sensitive metrics only).
+- **A lost boundary.** A restart between storing a filing and noting it. `boundary_since` reads it back from the store.
+- **The daily SEC index** was bounded to the first ten days after the marker, read or not, so nothing after 2026-10-09 was
+  read. The bound now counts days read.
+
+Dry run over the real quarantine (read-only store, TEMP tables): 108 of 109 pass validation. ACCH stays held: its newest
+split is filed under ACH, dated after the company was first seen as ACCH.

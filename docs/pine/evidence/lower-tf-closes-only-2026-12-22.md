@@ -56,6 +56,21 @@ No bar of ours is missing, apart from one 60 and one 240 bar on RDDT's listing d
 | 5 | behind its own switch, `VITE_PINE_LOWER_TF_5_ENABLED` | Part of our history is rounded to a whole cent: SPY 2026-06-22 to 08-07, RDDT 2026-05-04 to 09-09. Read those days again from the vendor and compare again first. |
 | 1, 30 | no | Compared on SPY only, and 1 over 24 sessions. |
 
+## Four more symbols (2026-12-23)
+
+TradingView's own closes of NVDA, AAPL, TSLA and IWM at 15 and 60 minutes, against ours. No bar is missing. A half day ends at 13:00.
+
+| | Days | Bars | Last close within 1c | Worst last close |
+|---|---|---|---|---|
+| NVDA, AAPL, TSLA, IWM 15 (from 2026-09-25) | 62 each | 1,587 each | 100% | 1c |
+| AAPL 60, TSLA 60 (from 2026-01-28) | 228 each | 1,587 each | 99.6%, 100% | 3c, 1c |
+| NVDA 60, IWM 60 (same span) | 228 each | 1,587 each | 98.7%, 99.1% | **$1.28**, 46c |
+
+⛔ **The two large ones are not rounding: some of our stored 15-minute bars were saved before they had finished.** NVDA 2026-05-15 15:45 holds 1.6 million
+shares and 226.58, where our own 5-minute bars hold 225.30, as TradingView does. MU has 660 such bars of 4,576 this year and NFLX 946 of 5,096
+(closes up to 11% off); most names have none, and there were none on 2026-12-09. **Do not flip the switch before the nightly vendor check has mended them**: a
+script that reads below the chart would compute from them.
+
 ## What this does not prove
 
 - Two symbols, both liquid and US-listed. A thin stock was not compared.

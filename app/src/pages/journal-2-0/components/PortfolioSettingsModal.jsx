@@ -451,7 +451,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 />
               </div>
               {sizeIsDefault && String(accountSize).trim() === '' && (
-                <span className={styles.helper}>
+                <span data-private className={styles.helper}>
                   {`Not set — using a default of $${Number(settings?.defaultAccountSize ?? settings?.accountSize).toLocaleString('en-US')}`}
                 </span>
               )}
@@ -622,7 +622,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
             {setups.length === 0 ? (
               <p className={styles.helper}>
-                Add some setups in the TRADE SETUPS section above first.
+                Add some under Trade setups first.
               </p>
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
@@ -691,8 +691,9 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 { key: 'red', tint: '#ef4444', placeholder: '0' },
               ].map(({ key, tint, placeholder }) => (
                 <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 90 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.5, color: tint }}>
-                    {(regimeWord(key) || 'Unknown').toUpperCase()}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-bright)' }}>
+                    <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: tint }} />
+                    {regimeWord(key) || 'Unknown'}
                   </span>
                   <input
                     type="number"
@@ -737,7 +738,6 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="button"
                 className={styles.addBtn}
                 onClick={seedMistakes}
-                style={{ marginLeft: 8 }}
                 aria-label="Seed standard 17 mistakes"
               >
                 + Seed standard 17
@@ -781,7 +781,6 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="button"
                 className={styles.addBtn}
                 onClick={seedEmotions}
-                style={{ marginLeft: 8 }}
                 aria-label="Seed standard 15 emotions"
               >
                 + Seed standard 15

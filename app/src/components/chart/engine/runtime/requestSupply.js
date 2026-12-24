@@ -24,10 +24,11 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
+import { requestAlignment, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
+import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
@@ -190,6 +191,12 @@ export function renkoRows(rows, box, { newestShowsLast = false } = {}) {
 
 /** Where a request was written, for a sentence. */
 const at = (site) => (site && site.target && Number.isInteger(site.target.line) ? ` (line ${site.target.line})` : '')
+
+/** ⭐⭐⭐ ENGINE 138 — is a clock field answered from these bars' own times? (an intraday bar's is its moment; a day, a week or a
+ *  month written as a date reads `na`, and `time` / `time_close` need `requestedBarMoments`) */
+const clocked = (target, bars) => target.moments === 'clock' && (!bars.length || etClockAt(bars[0].t) !== null)
+const momentsUnknown = (site) => `a \`request.security\`${at(site)} reads the time of the bars it asks for, which is known for days, `
+  + 'weeks and months above a daily or intraday chart of a New York symbol only, so nothing is drawn rather than a blank line'
 
 /** The earliest bar time of a supplied series (number or ISO date, whichever the series holds), or null. */
 function firstHeldTime(series) {
@@ -592,6 +599,7 @@ export function requestTargetsUnservable(targets, count) {
     // host's reader answers `live: false` for it, and the lowering folds it).
     // ⭐⭐ E101 INTRADAY-HTF — a higher intraday timeframe (the door admitted it) is the supply's, per chart
     if (code !== null && isIntradayHtfCode(code)) continue
+    if (code !== null && isRequestLongPeriod(code)) continue   // ⭐⭐⭐ engine 138: a long period, per chart
     if (target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) return LOOKAHEAD_UNSERVED
     if (code !== null && !TF_RESAMPLABLE.includes(code)) {
       return `a \`request.security\` reads the \`${target.code}\` timeframe; the run reads another timeframe only `
@@ -704,11 +712,14 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
           + `chart: ${why}, so nothing is drawn bar by bar`)
       }
     }
-    if (!intradayHtf && target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) {
+    // ⭐⭐⭐ ENGINE 138 — A LONG PERIOD (`requestPeriods.js`: 4, 5 and 10 sessions, a fortnight, a quarter, a half, a year) of a
+    // DAILY chart, look-ahead off or on, whose every day is a session of the calendar those periods are counted in
+    const long = chartCode === 'D' && code !== null && isRequestLongPeriod(code)
+    if (!intradayHtf && !long && target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) {
       return refuse(`a \`request.security\`${at(site)} ${LOOKAHEAD_UNSERVED.slice('a `request.security` '.length)}, `
         + 'so nothing is drawn bar by bar')
     }
-    if (code !== null && !intradayHtf) {
+    if (code !== null && !intradayHtf && !long) {
       // ⭐ ONLY THE MERGE THE HOST SERVES: a weekly or monthly read ABOVE the chart's own
       // timeframe (`TF_RESAMPLABLE`, the host `tf_merge` codes).
       const above = TF_LADDER.indexOf(code) > TF_LADDER.indexOf(chartCode) && TF_LADDER.indexOf(chartCode) >= 0
@@ -786,12 +797,17 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${target.chartType}\` bars, `
           + 'which the run does not build, so nothing is drawn bar by bar')
       }
+      if (target.moments && !clocked(target, rows)) return refuse(momentsUnknown(site))
       supply.push({ runBars: heikinAshiRows(rows), index: Int32Array.from({ length: n }, (_, i) => i) })
       continue
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
       supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })
       continue
+    }
+    if (long && !longPeriodPlaces(barDays(srcBars), code)) {
+      return refuse(`a \`request.security\`${at(site)} reads the \`${target.code}\` timeframe, whose bars are counted in `
+        + 'the sessions of the New York exchanges, and these bars hold a day they are closed, so which of them it groups is not known')
     }
     // ⭐⭐ ENGINE 135 — `bar_index` inside the request: a count from the symbol's first bar, which only a chart that reaches it holds
     if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
@@ -800,7 +816,10 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     }
     if (!aligned) {
       aligned = requestAlignment({
-        chartBars: rows, srcBars, code, other, live: target.live === true,
+        chartBars: rows, srcBars, code, other, live: target.live === true, gapsOn: target.gapsOn === true,
+        // (measured for a day, a week, a month and the long periods; on a weekly or monthly chart nothing says it)
+        moments: !!target.moments && (code === null || long ? chartCode === 'D'
+          : TF_RESAMPLABLE.includes(code) && (chartCode === 'D' || INTRADAY_CODES.has(chartCode))),
         opts: {
           tf: ctx && ctx.tf,
           newestBarIsForming: ctx ? ctx.newestBarIsForming : undefined,
@@ -809,6 +828,11 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
           chartClockSink: sink,
         },
       })
+    }
+    if (target.moments && !aligned.moments && !clocked(target, aligned.runBars)) return refuse(momentsUnknown(site))
+    if (target.confirmed === true && (chartCode !== 'D' || !aligned.moments.confirmed)) {
+      return refuse(`a \`request.security\`${at(site)} asks whether the week or month it reads is over (\`barstate.isconfirmed\`), which is `
+        + (chartCode !== 'D' ? 'read on a daily chart only' : 'not known while this chart cannot say whether its newest bar is finished'))
     }
     const named = [...sink.entries()]
     // ⭐⭐ (e85) WHERE EACH WITHHELD BAR LIES AGAINST THE SERIES AS HELD — before its first row (a DEPTH gap), after its
@@ -954,7 +978,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         }
       }
     }
-    supply.push({ runBars: aligned.runBars, index: aligned.index })
+    supply.push({ runBars: aligned.runBars, index: aligned.index, ...(aligned.moments ? { moments: aligned.moments } : {}) })
   }
   if (waits.length) {
     // ⭐⭐ (e85) PENDING, NOT REFUSED: nothing is supplied, and the run says which series it waits for

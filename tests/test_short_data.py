@@ -216,6 +216,40 @@ def test_the_change_from_the_previous_report_is_worked_out_and_a_zero_base_has_n
     ]
 
 
+def test_a_reused_ticker_shows_only_the_present_companys_reports(vendor, monkeypatch):
+    """SPCX was a small fund until 2026-06-12: its 9,700 shares short made the company's first report "+240,257%"."""
+    raw = {"results": [si("NVDA", D3, 111_000_000), si("NVDA", D2, 23_000_000), si("NVDA", D1, 9_700)]}
+    monkeypatch.setattr(sd, "_vendor_page", lambda dataset, params, activity: raw if dataset == sd.INTEREST else {"results": []})
+    monkeypatch.setattr(sd, "listing_starts", lambda: {"NVDA": D2})
+    got, _ = sd._section(sd.INTEREST, "NVDA")
+    assert [r["settlement_date"] for r in got["reports"]] == [D3, D2] and got["first_date"] == D2
+    assert got["reports"][1]["change_pct"] is None and got["ticker_since"] == D2
+    monkeypatch.setattr(sd, "listing_starts", lambda: {"NVDA": D1})
+    got, _ = sd._section(sd.INTEREST, "NVDA")
+    assert got["count"] == 3 and got["ticker_since"] is None
+
+
+def test_the_market_list_never_compares_with_another_company(monkeypatch):
+    now, before = [si("NVDA", D3, 23_000_000), si("AAPL", D3, 300)], [si("NVDA", D2, 9_700), si("AAPL", D2, 200)]
+    held = sd.assemble_market(D3, now, D2, before, {"NVDA", "AAPL"}, {}, "ok", starts={"NVDA": D3, "AAPL": D1})
+    rows = {r["sym"]: r for r in held["rows"]}
+    assert rows["NVDA"]["change_pct"] is None and rows["NVDA"]["prev_short_interest"] is None
+    assert rows["AAPL"]["change_pct"] == 50.0
+
+
+def test_the_listing_starts_come_from_the_rankings_file_and_a_broken_one_costs_nothing(monkeypatch, tmp_path):
+    import os
+    from api.services import scan_period
+    assert os.path.basename(scan_period._REUSE_FILE) == sd.LISTING_STARTS_FILE        # the two never drift apart
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    assert sd.listing_starts() == {}
+    (tmp_path / sd.LISTING_STARTS_FILE).write_text('{"SPCX": 20260612}', encoding="utf-8")
+    assert sd.listing_starts() == {"SPCX": "2026-06-12"}
+    for bad in ('{"SPCX": "x"}', "[1]", "{"):
+        (tmp_path / sd.LISTING_STARTS_FILE).write_text(bad, encoding="utf-8")
+        assert sd.listing_starts() == {}
+
+
 def test_percent_of_float_is_withheld_when_the_two_figures_cannot_be_the_same_share_count():
     assert sd.pct_of_float(3_000_000, 10_000_000.0) == (30.0, False)
     assert sd.pct_of_float(3_000_000, None) == (None, False)

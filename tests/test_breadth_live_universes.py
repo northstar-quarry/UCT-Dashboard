@@ -7,6 +7,7 @@ and the producers' input overlay that extends every derived series with the same
 """
 from __future__ import annotations
 
+import time
 from datetime import date, timedelta
 
 import numpy as np
@@ -342,6 +343,90 @@ def test_no_state_build_inside_the_boot_grace(market, monkeypatch):
     p = blu.compute()
     assert p["ok"] is False and "boot grace" in p["reason"]
     assert blu._state.get("value") is None
+
+
+def _saved(tmp_path, monkeypatch, *, now, as_of, data_as_of, saved_ago_s, date="2026-12-22"):
+    """A new process (nothing in memory, no build running) with this payload on disk, read at `now` ET."""
+    import json
+    from datetime import datetime
+    path = tmp_path / "last.json"
+    path.write_text(json.dumps({"saved_at": time.time() - saved_ago_s, "payload": {
+        "ok": True, "as_of": as_of, "data_as_of": data_as_of, "L": "2026-12-21",
+        "universes": {u: {"ok": True, "rows": [{"date": date, "final": False, "metrics": {"pct_above_50sma": 33.2}}]}
+                      for u in blu.UNIVERSES}}}))
+    monkeypatch.setattr(blu, "LAST_GOOD_PATH", str(path))
+    monkeypatch.setattr(blu, "_last_good", {})
+    monkeypatch.setattr(blu, "_payload", {})
+    monkeypatch.setattr(blu, "serving", lambda: True)
+    monkeypatch.setattr(blu, "_intraday_path", lambda *a: None)
+    kicks = []
+    monkeypatch.setattr(blu, "_kick", lambda: kicks.append(1))
+    at = datetime.fromisoformat(now)
+    monkeypatch.setattr(bl, "_now_et", lambda: at)
+    state = {}
+    body = [{"t": "2026-12-21", "o": 30.0, "h": 31.0, "l": 29.0, "c": 30.5, "v": 0}]
+    out = blu.append_library_bars(body, "us", "pct_above_50sma", state_out=state, now=at)
+    return [b["t"] for b in out], state, kicks
+
+
+def test_the_first_read_after_an_evening_update_has_todays_bar(tmp_path, monkeypatch):
+    """2026-12-21 and 12-22, 21:30 ET: 81 series ended at the day before, because the new process had computed nothing
+    yet. The payload saved at 16:59 holds the close: it is served at once, hours old, while the refresh runs."""
+    days, state, kicks = _saved(tmp_path, monkeypatch, now="2026-12-22T21:30:00-05:00", saved_ago_s=4.5 * 3600,
+                                as_of="2026-12-22T16:59:02-05:00", data_as_of="2026-12-22T16:58:40-05:00")
+    assert days == ["2026-12-21", "2026-12-22"] and state["live"] == "drawn" and state["status"] == "provisional"
+    assert kicks                                             # and it is still rebuilt behind the reader
+
+
+@pytest.mark.parametrize("now,as_of,data_as_of,ago,drawn", [
+    # intraday, a minute old: today's developing bar; twenty minutes old: withheld, never a frozen "today"
+    ("2026-12-22T11:01:00-05:00", "2026-12-22T11:00:00-05:00", "2026-12-22T11:00:00-05:00", 60, True),
+    ("2026-12-22T11:20:00-05:00", "2026-12-22T11:00:00-05:00", "2026-12-22T11:00:00-05:00", 1200, False),
+    # evening, but the saved data never saw the close: not carried past its age, and never drawn as the close
+    ("2026-12-22T21:30:00-05:00", "2026-12-22T15:40:00-05:00", "2026-12-22T15:40:00-05:00", 21000, False),
+    ("2026-12-22T21:30:00-05:00", "2026-12-22T16:59:00-05:00", None, 16260, False),
+    # another day's payload is never served
+    ("2026-12-23T09:00:00-05:00", "2026-12-22T16:59:00-05:00", "2026-12-22T16:58:00-05:00", 57660, False),
+])
+def test_a_saved_payload_is_judged_by_its_own_data_time(tmp_path, monkeypatch, now, as_of, data_as_of, ago, drawn):
+    days, _state, _k = _saved(tmp_path, monkeypatch, now=now, as_of=as_of, data_as_of=data_as_of, saved_ago_s=ago)
+    assert (days[-1] == "2026-12-22") is drawn
+
+
+def _recomputed(monkeypatch, as_of, rows):
+    """The payload a refresh leaves behind, then the one a further new process reads from disk."""
+    p = {"ok": True, "as_of": as_of, "data_as_of": None, "L": "2026-12-22",
+         "universes": {u: {"ok": True, "rows": rows} for u in blu.UNIVERSES}}
+    monkeypatch.setattr(blu, "compute", lambda force=False: p)
+    monkeypatch.setattr(blu, "_record_intraday", lambda p: None)
+    monkeypatch.setattr(blu, "_record_intraday_samples", lambda p: None)
+    kept = blu.refresh()
+    monkeypatch.setattr(blu, "_last_good", {})
+    monkeypatch.setattr(blu, "_payload", {})
+    return kept, blu.payload()
+
+
+def test_an_evening_recompute_without_today_never_replaces_the_close(tmp_path, monkeypatch):
+    """2026-12-23 21:55 ET: the vendor had emptied the day (volume 0 on every name), the recompute said ok with no
+    rows and was saved over the close: 81 series ended at the day before again, one day after the first-read fix."""
+    _saved(tmp_path, monkeypatch, now="2026-12-23T21:55:18-05:00", as_of="2026-12-23T16:59:02-05:00",
+           data_as_of="2026-12-23T16:58:40-05:00", saved_ago_s=17760, date="2026-12-23")
+    for p in _recomputed(monkeypatch, "2026-12-23T21:55:18-05:00", []):
+        assert p["carried"] and p["universes"]["us"]["rows"][0]["date"] == "2026-12-23"
+
+
+@pytest.mark.parametrize("now,as_of,data_as_of,ago,rows", [
+    # the session is in bars.db: its completed row replaces the saved close
+    ("2026-12-23T21:55:00-05:00", "2026-12-23T16:59:00-05:00", "2026-12-23T16:58:00-05:00", 17760,
+     [{"date": "2026-12-23", "final": True, "metrics": {"pct_above_50sma": 33.9}}]),
+    # intraday, and an evening whose saved data never saw the close: nothing worth keeping
+    ("2026-12-23T11:01:00-05:00", "2026-12-23T11:00:00-05:00", "2026-12-23T11:00:00-05:00", 60, []),
+    ("2026-12-23T18:00:00-05:00", "2026-12-23T15:40:00-05:00", "2026-12-23T15:40:00-05:00", 8400, []),
+])
+def test_any_other_recompute_replaces_the_saved_payload(tmp_path, monkeypatch, now, as_of, data_as_of, ago, rows):
+    _saved(tmp_path, monkeypatch, now=now, as_of=as_of, data_as_of=data_as_of, saved_ago_s=ago, date="2026-12-23")
+    kept, read = _recomputed(monkeypatch, now, rows)
+    assert not kept.get("carried") and kept["universes"]["us"]["rows"] == read["universes"]["us"]["rows"] == rows
 
 
 def test_last_good_payload_is_carried_through_a_restart(tmp_path, monkeypatch):

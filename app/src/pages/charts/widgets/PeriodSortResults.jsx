@@ -15,6 +15,8 @@ import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { prefetchListDeep } from '../../../utils/barsWarm'
 import styles from './ScannerResults.module.css'
+import JournalDoor from './JournalDoor'
+import { periodSortUrl, buildPeriodSortCapture } from './captures/periodsortCapture'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 
 // TERM-033: a failed read THROWS (sectionFetcher). It used to resolve to `null`, which the table
@@ -39,7 +41,7 @@ const GROUP_LABEL = { theme: 'Themes', sector: 'Sectors', industry: 'Industries'
 const GROUP_UNIT = { theme: 'theme', sector: 'sector', industry: 'industry' }
 
 // `refreshRef` (optional): the host's handle on the footer's own Refresh (PeriodSortWidget's Agent door, C3-208)
-export default function PeriodSortResults({ start, end, color, settingsOverride = null, onSettingsPersist = null, onExit = null, symbolsFilter = null, titlePrefix = null, group = null, refreshRef = null }) {
+export default function PeriodSortResults({ start, end, color, settingsOverride = null, onSettingsPersist = null, onExit = null, symbolsFilter = null, titlePrefix = null, group = null, refreshRef = null, captureRef = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
   const widgetId = useId()
 
@@ -50,7 +52,7 @@ export default function PeriodSortResults({ start, end, color, settingsOverride 
 
   // The whole-market stock scan (always) — for stock rows, drill-down members, AND the
   // per-stock % of a group's expanded members.
-  const stockUrl = start && end ? `/api/scans/period-change?start=${start}&end=${end}` : null
+  const stockUrl = start && end ? periodSortUrl({ start, end }) : null
   // Poll fast (3s) while the pre-~2004 bars.db fallback is still "computing" so the result
   // lands within seconds of the background thread finishing; back off once it's ready.
   // dedupingInterval must sit BELOW the fast poll or SWR would dedupe those 3s revalidations.
@@ -59,7 +61,7 @@ export default function PeriodSortResults({ start, end, color, settingsOverride 
     dedupingInterval: 2_500, revalidateOnFocus: false,
   })
   // The group ranking (only in group mode).
-  const groupUrl = group && start && end ? `/api/scans/period-change-groups?start=${start}&end=${end}&group=${group}` : null
+  const groupUrl = group && start && end ? periodSortUrl({ start, end, group }) : null
   const { data: groupData, error: groupErr, mutate: groupMutate, isValidating: groupVal } = useMobileSWR(groupUrl, fetcher, {
     refreshInterval: (d) => (!d || d.status === 'computing') ? 3_000 : 60_000,
     dedupingInterval: 2_500, revalidateOnFocus: false,
@@ -160,24 +162,34 @@ export default function PeriodSortResults({ start, end, color, settingsOverride 
         : 'No results.'
   const scanCriteria = useMemo(() => (group
     ? [`Every ${GROUP_UNIT[group]}`, start && end ? `Mean % change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by mean % change']
-    : ['Every US Common Stock', start && end ? `% Change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by % change over the period']), [group, start, end])
+    : [filterSet ? `The stocks of ${titlePrefix || 'one list'}` : 'Every US Common Stock', start && end ? `% Change from ${fmtYmd(start)} to ${fmtYmd(end)}` : 'Ranked by % change over the period']), [group, start, end, filterSet, titlePrefix])
 
   const ds = data?.start ?? start, de = data?.end ?? end
   const titleBase = group ? (GROUP_LABEL[group] || 'Groups') : (titlePrefix || 'Custom-Period Sort')
   const title = `${titleBase} (${fmtYmd(ds)} – ${fmtYmd(de)})`
   const unit = group ? GROUP_UNIT[group] : 'stock'
-  // TERM-047: the backend's four-count receipt (dark: absent -> renders nothing).
+  // Send to Journal: the ranking for this range, strongest first (captures/periodsortCapture.js).
+  const canSend = symbols.length > 0
+  const buildCapture = () => (canSend ? {
+    capture: buildPeriodSortCapture(data, { start, end, group, title: titlePrefix, symbols: group ? null : symbolsFilter }), label: titleBase,
+  } : null)
+  useEffect(() => { if (captureRef) captureRef.current = buildCapture })
+  const short = !group && !!filterSet && symbols.length > 0 && symbols.length < filterSet.size
+  // TERM-047: the backend's four-count receipt (dark: absent -> renders nothing). It counts the whole market, so it is
+  // not shown under one list.
   const scanFooter = (
     <>
     <div className={styles.scanFooter}>
-      <span className={styles.scanCount}>{symbols.length.toLocaleString()} {symbols.length === 1 ? unit : `${unit}s`}</span>
+      {data && <span className={styles.scanCount}>{symbols.length.toLocaleString()}{short ? ` of ${filterSet.size.toLocaleString()}` : ''} {symbols.length === 1 && !short ? unit : `${unit}s`}</span>}
+      {short && <span className={styles.scanUpdated}>· the rest could not be ranked</span>}
       {data?.partial && <span className={styles.scanUpdated}>· surviving universe</span>}
       {data?.as_of && <span className={styles.scanUpdated}>· {fmtScanTime(data.as_of)} ET</span>}
+      <JournalDoor widgetId="periodsort" what="this ranking" ready={canSend} build={buildCapture} />
       <button type="button" className={styles.scanRefresh} onClick={() => { refresh() }} title="Refresh" aria-label="Refresh">
         <UIcon name="refresh" size={12} gold={false} className={isValidating ? styles.scanRefreshSpin : undefined} />
       </button>
     </div>
-    <CoverageLine coverage={data?.coverage ?? null} density="widget" />
+    <div className={styles.scanReceipt}><CoverageLine coverage={filterSet ? null : data?.coverage ?? null} density="widget" /></div>
     </>
   )
 

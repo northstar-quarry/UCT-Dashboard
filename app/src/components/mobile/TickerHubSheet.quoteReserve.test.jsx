@@ -85,6 +85,24 @@ describe('Ticker Hub quote row reserves its place before the live price lands', 
     expect(after.kids.map(([, , hidden]) => hidden)).toEqual([null, null])
   })
 
+  it('the dollar change sits beside the percent, at the price\'s precision, when the row has one (ROUND-2 #2)', () => {
+    PRICES.current = { RAPP: { price: 22.86, change: -4.68, change_pct: -16.99 } }
+    mount()
+    expect(quoteShape().text).toBe('$22.86\u2212$4.68 (\u221216.99%)')
+  })
+
+  it('a penny stock\'s dollar change keeps the price\'s digits', () => {
+    PRICES.current = { RAPP: { price: 0.0045, change: 0.0003, change_pct: 7.14 } }
+    mount()
+    expect(quoteShape().text).toBe('$0.0045+$0.0003 (+7.14%)')
+  })
+
+  it('no percent = blank, even with a dollar figure (never a sign without its percent)', () => {
+    PRICES.current = { RAPP: { price: 22.86, change: 1.2 } }
+    mount()
+    expect(quoteShape().text).toBe('$22.86\u00a0')
+  })
+
   it('the placeholder spans carry the classes that size the loaded row (the wire)', () => {
     PRICES.current = {}
     mount()
