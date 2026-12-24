@@ -688,13 +688,14 @@ const _supplyMemo = new WeakMap() // series -> Map<chartTf, supply>
  *              store timeframe (`useLowerTfSources`). In the harness: Map
  *              `code:<code>` → `{bars, status, sourceCode}`, a committed capture
  *              and the timeframe it holds;
- *   `framed`   true when the instance computes on a calculation-timeframe frame;
+ *   `framed`   true when the instance computes on a calculation-timeframe frame.
+ * @param {object} form  how the request is written, never a fact about the chart (so nothing of it is in `ctx`):
  *   `list`     true for the list form (`request.security_lower_tf`): `lowerTfListRefusal` decides, not `lowerTfRefusal`;
  *   `listedOn` the symbol's first trading day (yyyymmdd) where the caller knows it (`intrabarSeries`).
  * @returns {{supply: object, served: string[], refused: {code, refusal, reason}[]}|null}
  *   null when the document reads no lower timeframe.
  */
-export function resolveLowerTf(def, ctx = {}) {
+export function resolveLowerTf(def, ctx = {}, form = {}) {
   const codes = lowerTfCodesOf(def)
   if (!codes.length) return null
   const supply = {}
@@ -709,9 +710,9 @@ export function resolveLowerTf(def, ctx = {}) {
         + 'indicator computes on a different calculation timeframe')
       continue
     }
-    const why = ctx.list === true ? lowerTfListRefusal({ code, base: chartTf }) : lowerTfRefusal({ code, base: chartTf })
+    const why = form.list === true ? lowerTfListRefusal({ code, base: chartTf }) : lowerTfRefusal({ code, base: chartTf })
     if (why) { no(code, why.code, why.why); continue }
-    if (ctx.list !== true && !CHART_PERIODS.has(chartTf)) {
+    if (form.list !== true && !CHART_PERIODS.has(chartTf)) {
       no(code, LOWER_TF_REFUSAL.INTRADAY_CHART, `\`${code}\` on a \`${chartTf}\` chart is not read`)
       continue
     }
@@ -729,14 +730,14 @@ export function resolveLowerTf(def, ctx = {}) {
     const sourceCode = entry.sourceCode ? String(entry.sourceCode) : LOWER_TF_SOURCE[code]
     let series
     try {
-      series = seriesFor(bars, code, sourceCode, Number.isInteger(ctx.listedOn) ? ctx.listedOn : null)
+      series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null)
     } catch (err) {
       no(code, LOWER_TF_REFUSAL.NO_BARS, String((err && err.message) || err))
       continue
     }
     let byTf = _supplyMemo.get(series)
     if (!byTf) { byTf = new Map(); _supplyMemo.set(series, byTf) }
-    if (!byTf.has(chartTf)) byTf.set(chartTf, supplyOf(series, chartTf, ctx.list === true))
+    if (!byTf.has(chartTf)) byTf.set(chartTf, supplyOf(series, chartTf, form.list === true))
     supply[code] = byTf.get(chartTf)
     served.push(code)
   }

@@ -654,7 +654,7 @@ function listRead(target, rows, ctx, where) {
     return { supply: { runBars: rows, lists: Array.from({ length: n }, (_, i) => [i]) } }
   }
   const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
-    lowerTf: ctx && ctx.lowerTf, list: true, listedOn: listingDayOf(rows, ctx) })
+    lowerTf: ctx && ctx.lowerTf }, { list: true, listedOn: listingDayOf(rows, ctx) })
   const no = got && got.refused[0]
   const what = `\`request.security_lower_tf\`${where} reads this symbol's \`${target.code}\`-minute bars`
   if (!got || no) {
