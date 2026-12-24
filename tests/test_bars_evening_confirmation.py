@@ -40,6 +40,18 @@ def _states(t, tf, ticker="RDDT"):
     return got["newest_bar_is_forming"], "newest_bar_unconfirmed" in got
 
 
+def test_the_confirmation_hour_is_the_one_read_on_tradingview(monkeypatch):
+    """Every daily row of the evening record: we call the bar unconfirmed exactly when TradingView did."""
+    rows = json.loads((ROOT / "tests/fixtures/vendor/barstate-evening-2026-12-23.json").read_text(encoding="utf-8"))["rows"]
+    seen = []
+    for r in [r for r in rows if r["tf"] == "1D"]:
+        now = datetime.datetime.fromisoformat(r["instantUTC"].replace("Z", "+00:00")).timestamp()
+        monkeypatch.setattr(rb._time, "time", lambda now=now: now)
+        assert _states("2026-12-23", "D") == (False, not r["newestBar"]["isconfirmed"]), r
+        seen.append(r["newestBar"]["isconfirmed"])
+    assert min(seen.count(0), seen.count(1)) >= 5
+
+
 CASES = [
     # an ordinary Tuesday
     ("2026-12-22", 15, 59, "2026-12-22", "D", (True, False)),
@@ -76,11 +88,31 @@ def test_the_field_is_sent_from_the_close_to_the_evening_confirmation(monkeypatc
     assert _states(t, tf) == want
 
 
-@pytest.mark.xfail(strict=True, reason="scheduled_close_seconds ends a month on its last FRIDAY, so a month that ends on "
-                   "another day is called closed days early (newest_bar_is_forming has the same fault, before this field)")
-def test_a_month_that_does_not_end_on_a_friday(monkeypatch):
-    _at(monkeypatch, "2026-11-30", 16, 1)              # Monday 30 November, the month's last session
-    assert _states("2026-11-01", "M") == (False, True)
+@pytest.mark.parametrize("day,hh,mm,t,want", [
+    # November 2026 ends on a Monday; December on a Thursday, past its last Friday (Christmas)
+    ("2026-11-27", 18, 0, "2026-11-01", (True, False)),
+    ("2026-11-30", 15, 59, "2026-11-01", (True, False)),
+    ("2026-11-30", 16, 1, "2026-11-01", (False, True)),
+    ("2026-12-24", 18, 0, "2026-12-01", (True, False)),
+    ("2026-12-31", 15, 59, "2026-12-01", (True, False)),
+    ("2026-12-31", 16, 1, "2026-12-01", (False, True)),
+    ("2026-12-31", 20, 1, "2026-12-01", (False, False)),
+    # January 2027 ends on a Sunday; May 2027 on a Monday that is Memorial Day, so on Friday the 28th
+    ("2027-01-29", 15, 59, "2027-01-01", (True, False)),
+    ("2027-01-29", 16, 1, "2027-01-01", (False, True)),
+])
+def test_a_month_ends_on_its_last_session(monkeypatch, day, hh, mm, t, want):
+    _at(monkeypatch, day, hh, mm)
+    assert _states(t, "M") == want
+
+
+def test_a_month_that_ends_on_a_holiday_after_a_weekend():
+    zone = zoneinfo.ZoneInfo("America/New_York")
+    first = datetime.datetime(2027, 5, 1, tzinfo=zone).timestamp()
+    got = datetime.datetime.fromtimestamp(ic.scheduled_close_seconds(first, "M", {20270531}, set()), zone)
+    assert (got.month, got.day, got.hour) == (5, 28, 16)
+    utc_key = datetime.datetime(2027, 5, 1, tzinfo=datetime.timezone.utc).timestamp()     # stamped at midnight UTC
+    assert ic.scheduled_close_seconds(utc_key, "M", {20270531}, set()) == got.timestamp()
 
 
 @pytest.mark.parametrize("tf,minutes", [("1", 1), ("5", 5), ("30", 30), ("60", 60)])

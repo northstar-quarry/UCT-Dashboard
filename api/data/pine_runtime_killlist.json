@@ -603,6 +603,20 @@
       "addedBy": "engine 135 (2026-12-23): the REACH stop rule and the admit:request-other rule, drawn by the runtime lane under admission"
     },
     {
+      "slug": "machine-learning-logistic-regression-v3",
+      "sha256": "326c5e1f865634cc9482878efb63c42e0164319e9ede301339200ec4e505c1db",
+      "source": "corpus/committed/machine-learning-logistic-regression-v3__TDlqz0q9TN.pine",
+      "reason": "its label prints how much of the newest bar's time has passed (`timenow`); the engine answers `timenow` with the newest bar's time, so the label reads \"Bar Time: 72.9%\" where TradingView's reads 211.4% (RDDT daily). Its lines, shapes and every other word of the label agree",
+      "evidence": {
+        "capture": "machine-learning-logistic-regression-v3-rddt-1d-2026-11-14",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on one line of one label; the host lane INCONCLUSIVE"
+      },
+      "liftWhen": "`timenow` answered with the moment of the reading, then a runtime-on re-grade to MATCH",
+      "addedBy": "engine 147 (2026-12-23): the DRAW-1 rule, drawn by the runtime lane under admission"
+    },
+    {
       "slug": "mtf-key-levels-support-and-resistance",
       "sha256": "efede30e465ae8830025a864dbbe228722d1fd4548916f1abdcc83413edd0ea5",
       "source": "corpus/committed/mtf-key-levels-support-and-resistance__29f470a089.pine",
