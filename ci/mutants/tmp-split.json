@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "a6-arm-draw-fi/A6-1",
+   "mutant": "the copy never folds the test with its fixed parameters",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (fixedHere !== null) return leaveOutArm(",
+   "to": "if (false) return leaveOutArm(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
+   "expectRed": "an arm that keeps history"
+  },
+  {
+   "id": "deepvue-label-/DLS-11",
+   "mutant": "a port's drawings are over the candles again",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "[{ zOrder: () => zOrder,",
+   "to": "[{ zOrder: () => 'normal',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueUnderCandles.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "deepvue-label-/DLS-14",
+   "mutant": "every script's drawings go under the candles",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "(state.ported !== true && state.behind !== true) ||",
+   "to": "false ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueUnderCandles.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "deepvue-label-/DLS-17",
+   "mutant": "where the labels stand is held after the price scale has moved",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "|${scale.coordinateToPrice(0)}|${scale.coordinateToPrice(height)}|",
+   "to": "|",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueUnderCandles.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "deepvue-label-/DLS-20",
+   "mutant": "a port's polylines are drawn in both passes",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "none(['polylines', 'tables', 'tradeMarkers'].filter(",
+   "to": "none(['tables', 'tradeMarkers'].filter(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueUnderCandles.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "deepvue-label-/DLS-22",
+   "mutant": "an indicator with nothing to draw under the candles still hangs there",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": " || !drawsUnder(state)) return [state, null]",
+   "to": ") return [state, null]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueUnderCandles.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "deepvue-text-s/TS-14",
+   "mutant": "a table does not know it is a port's",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "      ...(state.ported ? { ported: true } : {}),\n      ...(state.pine",
+   "to": "      ...(state.pine",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueTextSize.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "e96-presentati/LB2",
+   "mutant": "the door mints the two level rows but draws no band between them",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "{ fill: { ...look.fill, with: rb.key",
+   "to": "{ fillNever: { ...look.fill, with: rb.key",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/e96HlineLevels.test.js",
+   "expectRed": "existing band mechanism"
+  },
+  {
+   "id": "e98-e3-plot-of/E3-O2",
+   "mutant": "the shift applied to the VALUES instead of the drawing (a setting's offset folded into the tree)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const inTree = shift > 0 && !displaceSetting && !(",
+   "to": "const inTree = shift > 0 && !(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/plotOffsetSetting.test.js",
+   "expectRed": "the SERIES is never shifted"
+  },
+  {
+   "id": "engine149-dec2/NA-2",
+   "mutant": "a colour choice whose other arm is na loses its type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!(isPlainNa(left, scope) && holdsColour(value, scope))) {",
+   "to": "if (true) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js",
+   "expectRed": "hist-check-103"
+  },
+  {
+   "id": "lists-and-hand/WD-2",
+   "mutant": "a polyline of width 0 is not drawn",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "      if (pl.line_color) {\n        ctx.strokeStyle",
+   "to": "      if (pl.line_width > 0 && pl.line_color) {\n        ctx.strokeStyle",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/polylineRun.test.js",
+   "expectRed": "a line and a polyline are still drawn, thin; a box has an edge only where its width is above 0"
+  },
+  {
+   "id": "marker-glyphs./MG-5",
+   "mutant": "binder no longer hands the layer its glyph capability (the eight shapes vanish on the chart)",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "(prim) => (inTurn ? series : markerHost).attachPrimitive(prim),",
+   "to": "undefined,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerHost.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "marker-look.js/MLK-1",
+   "mutant": "the resolver stops drawing one marker output's own glyph",
+   "file": "app/src/components/chart/engine/presentation.js",
+   "from": "if (ownMark && next.marker && typeof next.marker === 'object') {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerLookInspector.test.jsx",
+   "expectRed": "failed"
+  },
+  {
+   "id": "pine-show-last/SL-2",
+   "mutant": "a marker row keeps every mark (the window never reaches the markers)",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "lastBarsColumn(moved(columns.get(b.key)), lastDrawn === null ? null : lastDrawn + markAhead)",
+   "to": "moved(columns.get(b.key))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "a marker row keeps its newest marks only"
+  },
+  {
+   "id": "pine-symbol-he/C3",
+   "mutant": "syminfo.ticker(symbol) keeps the exchange",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "/^\\s*(?:([A-Za-z0-9_]+):)?([A-Za-z0-9]",
+   "to": "/^\\s*(?:(\\b\\B):)?((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
+   "expectRed": "with and without a prefix"
+  },
+  {
+   "id": "plotarrow-with/P1",
+   "mutant": "the arrow row is drawn again (as a line of its value)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "!isNaConstantTree(o.ast))) || plotarrowWithheld(o)",
+   "to": "!isNaConstantTree(o.ast)))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+   "expectRed": "beside a plot"
+  },
+  {
+   "id": "request-settle/LA9",
+   "mutant": "a block that declares the name again reads the outer text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (aliased) return here !== null && here !== root.lookup(node.name)",
+   "to": "if (aliased) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "in a block that declares the name again"
+  },
+  {
+   "id": "run-fills-129./RF4",
+   "mutant": "two plots moved by different amounts lose their band again",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "const bad = !a.ok ? a : !b.ok ? b : null",
+   "to": "const bad = !a.ok ? a : !b.ok ? b : a.shift !== b.shift ? { why: 'moved apart' } : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "what moves the band is named"
+  },
+  {
+   "id": "run-fills-129./RF6",
+   "mutant": "the second run band of a shared plot replaces the first",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "edges.find((k) => !bandOf.has(k)) || mint(f.upper, pane)",
+   "to": "edges[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "bands that share a plot are all drawn"
+  },
+  {
+   "id": "runtime-bars-s/CD-3",
+   "mutant": "the default is served for v4 only again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "to": "version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/e96CandleAuthority.test.js",
+   "expectRed": "REFUSED by name"
+  },
+  {
+   "id": "small-builtins/SB9",
+   "mutant": "a line that begins with an operator starts a statement",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " && !continuesLineAbove(tok) && (opened",
+   "to": " && (opened",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
+   "expectRed": "a line that begins with an operator"
+  },
+  {
+   "id": "u-builtin-time/B6",
+   "mutant": "a name bound to an extend.* choice is not read through",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "try { return containsObjectEnum(bound.node, inInput) }",
+   "to": "try { return false }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
+   "expectRed": "extend"
+  }
+ ]
+}
