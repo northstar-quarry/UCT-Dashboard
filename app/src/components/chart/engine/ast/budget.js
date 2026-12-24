@@ -307,7 +307,7 @@ export const RECURRENCE_CLASS_BUDGET = Object.freeze({ maxLookback: LOOKBACK_CAP
 
 /** ⭐⭐ THE BUDGET OF ONE COLUMN OF THE PER-BAR RUN (2026-12-23). A column of a run is computed once over the chart, by this
  *  engine only (a run's document holds its source, never a tree the Python lane reads). So the class is read off the
- *  column itself: a running value (`accum`, …) or a window that costs its square (`rci`, the percentiles) keeps 960 bars;
+ *  column itself: a running value (`accum`, …) or a window that costs its square (`rci`, the percentiles) keeps the recurrence class's cap;
  *  a column that only LOOKS BACK may reach `RUNTIME_LOOKBACK`, the 5,000 bars Pine itself lets a script look back.
  *  `median` is of the second kind here: this lane keeps its window in order from bar to bar (`interpret.js::rollingMedian`).
  *  MEASURED over 5,000 daily bars, each at its dearest window (`runtimeLookback.test.js` keeps them small):

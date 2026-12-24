@@ -72,7 +72,7 @@
    "from": "    if (params.size) { sliceParams = [...params]; return",
    "to": "    if (params.size) { return",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
-   "expectRed": "is built on the requested weeks, for each call its own source, length and branch"
+   "expectRed": "and where the lines that build it alone read what the call hands in"
   },
   {
    "id": "RQ-9",

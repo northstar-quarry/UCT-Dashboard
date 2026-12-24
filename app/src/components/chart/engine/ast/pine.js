@@ -16271,7 +16271,8 @@ export class Resolver {
     if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
     // ⭐ whether the period the bar is inside is over (`securityAsNode`): the run's to answer
-    const read = this.requestPeriodReads ? null : this.requestWordsQuietly(() => this.requestTargetOf(node), null)
+    // (the target is read only for a value that asks: reading it again here would take the words of the refusals below)
+    const read = !this.requestPeriodReads && this.asksPeriodOver(positional[2], 'W', true) ? this.requestWordsQuietly(() => this.requestTargetOf(node), null) : null
     if (read && this.asksPeriodOver(positional[2], read.code, read.live)) {
       return { cause: 'request:period-over', why: '`barstate.isconfirmed` asks whether the week or month this request reads is over, '
         + 'which only a script run bar by bar answers' }

@@ -138,6 +138,12 @@ describe('a value a function builds in names of its own', () => {
     expect(same(got[2].slice(0, -1), closed(over(6, (p) => p.h, (xs) => Math.max(...xs))))).toEqual([])
   })
 
+  it('and where the lines that build it alone read what the call hands in', () => {
+    const got = go(`${RUN}plot(n)\ng(k) =>\n    float v = na\n    if k > 0\n        v := close * k\n    request.security(syminfo.tickerid, "W", v, lookahead = barmerge.lookahead_on)\nplot(g(2))\nplot(g(3))`)
+    expect(same(got[1], at.map((k) => list[k].c * 2))).toEqual([])
+    expect(same(got[2], at.map((k) => list[k].c * 3))).toEqual([])
+  })
+
   it('the weekly averages of a published script, on every bar TradingView drew them', () => {
     // its function, as its capture runs it: a source, a length, a timeframe and a kind, and the average named in an `if`
     const body = `${RUN}plot(n)\nf(s, len, tf, kind) =>\n    float v = na\n    if kind == "EMA"\n        v := ta.ema(s, len)\n    else if kind == "SMA"\n        v := ta.sma(s, len)\n`
