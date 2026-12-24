@@ -611,3 +611,10 @@ export function stripScroll(scrollLeft, stripWidth, itemLeft, itemWidth, pad = 2
   if (itemLeft + itemWidth + pad > scrollLeft + stripWidth) return Math.max(0, itemLeft + itemWidth + pad - stripWidth)
   return scrollLeft
 }
+
+/** Which ends of a scrolling strip hide something: '' (all of it shows), 'left', 'right' or 'both'. */
+export function stripMore(scrollLeft, clientWidth, scrollWidth) {
+  const left = scrollLeft > 1
+  const right = scrollLeft + clientWidth < scrollWidth - 1
+  return left && right ? 'both' : left ? 'left' : right ? 'right' : ''
+}
