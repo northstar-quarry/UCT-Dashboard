@@ -47,6 +47,7 @@ def sq(env, monkeypatch):
     monkeypatch.setenv("BARS_CORRECTIONS_SERVE", "1")                 # the ledger served, as in production
     monkeypatch.delenv("BARS_D_PRECISION_HEAL_CAP", raising=False)
     monkeypatch.delenv("BARS_D_PRECISION_HEAL_UNTIL", raising=False)
+    monkeypatch.delenv(dp.CATCHUP_ENV, raising=False)
     monkeypatch.setitem(K._state, "loaded", True)              # this process has read the ledger (it has no entries)
     monkeypatch.setitem(K._state, "symbols", frozenset())
     for sym in ("CVX", "DHR"):
@@ -189,3 +190,80 @@ def test_the_rows_load_into_the_publisher_from_the_bucket_s_gzip(sq, tmp_path):
     per = DC.cmd_rows(argparse.Namespace(out=str(out), files=[str(f)], replace="", symbols="", exclude=""))
     assert per["CVX"]["rows"] == 2 and per["CVX"]["entries"] == 2
     assert json.loads((out / "entries" / "CVX.json").read_text())[0]["f"]["h"] == [143.04, 143.045]
+
+
+# ── the catch-up (BARS_D_PRECISION_HEAL_CATCHUP, 2026-12-23) ──────────────────────────────────────────────────────────
+
+def _drop_d_meta(s, sym):
+    """A ticker that holds D rows and no `series_meta` D row (AXIA, BK, HLX on bars-api 12-23), with a W row."""
+    c = s._conn()
+    c.execute("INSERT OR IGNORE INTO series_meta(ticker, tf, rev) VALUES (?, 'W', 1)", (sym,))
+    c.execute("DELETE FROM series_meta WHERE ticker=? AND tf='D'", (sym,))
+    c.commit()
+
+
+def test_the_wide_universe_holds_a_ticker_with_d_rows_and_no_d_meta_row(sq, monkeypatch):
+    _drop_d_meta(sq, "DHR")
+    c = sq._conn()
+    c.execute("INSERT OR IGNORE INTO series_meta(ticker, tf, rev) VALUES ('NOD', 'W', 1)")       # no D rows at all
+    c.execute("INSERT OR IGNORE INTO series_meta(ticker, tf, rev) VALUES ('NEW', 'W', 1)")       # D rows past UNTIL only
+    c.commit()
+    sq.put_bars("NEW", "D", [{"t": "2026-09-01", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
+    sq._conn().execute("DELETE FROM series_meta WHERE ticker='NEW' AND tf='D'")
+    sq._conn().commit()
+    assert dp.universe() == ["CVX"], "the switch off: the universe exactly as before"
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    assert dp.universe() == ["CVX", "DHR"], "D rows before UNTIL, no D meta row: read; none (or only later): not"
+    assert dp.universe(wide=False) == ["CVX"]
+
+
+def test_a_ticker_that_joined_behind_the_cursor_is_read_by_the_catch_up_only(sq, monkeypatch, tmp_path):
+    v = Vendor()
+    first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["DHR"])
+    assert first["done"] and first["cursor"] == "DHR"
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 1)
+    assert dp.due(AT) is None, "the switch off: a finished pass never looks again (the defect, not vacuous)"
+    off = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["DHR"] and off["total"]["rows"] == 2, "CVX, behind the cursor, is never read"
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 2)
+    assert dp.due(AT) == NIGHT + 2, "the catch-up: a finished pass looks once a night"
+    got, put = _put()
+    on = dp.run(NIGHT + 2, clock=lambda: AT, vendor=v, put=put, symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["DHR", "CVX"], "CVX read; DHR (in the rows file: the seed) not again"
+    assert on["cursor"] == "DHR" and on["done"] and on["tonight"]["late"] == 1, "the cursor never moves back"
+    lines = [json.loads(x) for x in (tmp_path / dp.ROWS_FILE).read_text().splitlines()]
+    assert sorted({r["sym"] for r in lines}) == ["CVX", "DHR"] and len(lines) == 4
+    assert dp.BUCKET_KEY in got, "rows added: uploaded"
+    assert dp.due(AT) is None, "once a night"
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 3)
+    got, put = _put()
+    again = dp.run(NIGHT + 3, clock=lambda: AT, vendor=v, put=put, symbols=["CVX", "DHR"])
+    assert len(v.calls) == 3 and again["tonight"]["tickers"] == 0, "both logged: nothing read again"
+    assert got == {}, "a finished pass's look that added nothing uploads nothing"
+
+
+def test_the_seed_names_only_what_the_rows_file_proves_read(sq, monkeypatch, tmp_path):
+    """The production pass: begun without the log. DHR has rows in the file; CVX (before the cursor, no rows) may never
+    have been read (CCRN), so it is read again; a ticker the log names is not."""
+    (tmp_path / dp.ROWS_FILE).write_text(json.dumps({"sym": "DHR", "tf": "D", "d": "2005-09-12"}, separators=(",", ":")) + "\n")
+    st = dp._fresh_state("on")
+    st.update(cursor="ZZZ", done=True, last_night=NIGHT - 1)
+    dp._save_state(st)
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    v = Vendor()
+    res = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["CVX"] and res["total"]["rows"] == 2 and res["cursor"] == "ZZZ"
+    assert (tmp_path / dp.READ_FILE.format(mode="on")).read_text().split() == ["DHR", "CVX"]
+
+
+def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, monkeypatch):
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    v = Vendor(fail={"CVX"})
+    first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert first["total"]["failed"] == 1 and first["done"]
+    v.fail.clear()
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 1)
+    second = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["CVX", "DHR", "CVX"] and second["total"]["rows"] == 4
+    assert second["tonight"]["late"] == 1, "DHR, answered, is not read again"
