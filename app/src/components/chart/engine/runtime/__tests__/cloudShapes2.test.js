@@ -157,9 +157,10 @@ describe('a timeframe a record holds', () => {
     alike(`${TF}plot(time_close("1" + tf))\nplot(time_close("W"))`)
     alike('var string tf = timeframe.isdaily ? "W" : "M"\nn = tf == "W" ? 5 : 9\nplot(ta.ema(close, n))\nplot(ta.ema(close, 5))')
   })
-  it('… and one no arm chose stops the run by name, out of a block and out of a tuple', () => {
+  it('… and one no arm chose is the chart\'s own to `timeframe.change` (hist-check-300) and stops `time` by name, out of a block and out of a tuple', () => {
     for (const pre of ['tf = switch\n    close > 1e9 => "W"\n', '[tf, n] = switch\n    close > 1e9 => ["W", 1]\n', 'g() =>\n    if close > 1e9\n        ["W", 1]\n[tf, n] = g()\n']) {
-      expect(() => cols(`${pre}plot(timeframe.change(tf) ? 1 : 0)`)).toThrow(/a timeframe no line chose/)
+      alike(`${pre}plot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change(timeframe.period) ? 1 : 0)`)
+      expect(() => cols(`${pre}plot(time(tf))`)).toThrow(/a timeframe no line chose/)
       // (printed, a missing text is nothing: `hist-check-48`)
       alike(`${pre}plot(bar_index + str.length(str.tostring(tf)))\nplot(bar_index)`)
     }

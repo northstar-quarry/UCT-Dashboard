@@ -134,7 +134,7 @@
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
    "from": "(!holdsText(arg, scope) || chosenTexts.has(scope.lookup(arg.name)))",
    "to": "!holdsText(arg, scope)",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'no arm chose stops the run by name, out of'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'no arm chose'",
    "expectRed": "cloudShapes2"
   },
   {
