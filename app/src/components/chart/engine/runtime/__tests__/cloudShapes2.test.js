@@ -86,6 +86,12 @@ describe('a loop bounded by one list that fills another', () => {
     const [n] = cols('f(float[] a) =>\n    for i = 0 to array.size(a) - 1\n        if array.size(a) < 6\n            array.push(a, i)\n    array.size(a)\nplot(f(array.from(1.0, 2.0)))')
     expect(new Set(n)).toEqual(new Set([6]))
   })
+  it('… and so does a bound on a view of another list, which grows with it', () => {
+    const [passes, source] = cols('a = array.from(1.0, 2.0, 3.0, 4.0)\ns = array.slice(a, 0, 2)\nn = 0\nfor i = 0 to array.size(s) - 1\n    n += 1\n'
+      + '    if array.size(s) < 5\n        array.push(s, i)\nplot(n)\nplot(array.size(a))')
+    expect(new Set(passes)).toEqual(new Set([5]))
+    expect(new Set(source)).toEqual(new Set([7]))
+  })
 })
 
 describe('a length a block chose', () => {
@@ -123,6 +129,10 @@ describe('a session text that is chosen or handed on', () => {
     alike('a = array.from("0930-1130", "1300-1500")\nx = 0\nfor i = 0 to 1\n    s = a.get(i)\n    if not na(time(timeframe.period, s))\n        x += i + 1\nplot(x)\n'
       + 'plot((na(time(timeframe.period, "0930-1130")) ? 0 : 1) + (na(time(timeframe.period, "1300-1500")) ? 0 : 2))', HOUR)
   })
+  it('one that moves with the bars is each bar\'s own', () => {
+    const open = (t) => `(na(time(timeframe.period, "${t}")) ? 0 : 1)`
+    alike(`s = switch\n    close > open => "0930-1130"\n    => "1300-1500"\n${IN('s')}\nplot(close > open ? ${open('0930-1130')} : ${open('1300-1500')})`, HOUR)
+  })
   it('`time_close` with a function\'s session is the written one', () => {
     alike('f(s) => time_close(timeframe.period, s)\nplot(f("0930-1130"))\nplot(time_close(timeframe.period, "0930-1130"))', HOUR)
   })
@@ -140,6 +150,20 @@ describe('a timeframe a record holds', () => {
     alike(`${REC}var r = conf.new(input.timeframe("M"), 0.0)\nr.top := high\nplot(timeframe.change(r.tf) ? 1 : 0)\nplot(timeframe.change("M") ? 1 : 0)`)
     alike(`${REC}r = conf.new(top = high)\nplot(timeframe.change(r.tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)`)
     alike(`${REC}method starts(conf r) => timeframe.change(r.tf)\nvar r = conf.new(input.timeframe("M"), 0.0)\nplot(r.starts() ? 1 : 0)\nplot(timeframe.change("M") ? 1 : 0)`)
+  })
+  it('a text chosen once, alone, joined to another, and tested', () => {
+    const TF = 'tf = switch input.string("wk", options = ["wk", "mo"])\n    "wk" => "W"\n    => "M"\n'
+    alike(`${TF}plot(timeframe.change("1" + tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)`)
+    alike(`${TF}plot(time_close("1" + tf))\nplot(time_close("W"))`)
+    alike('var string tf = timeframe.isdaily ? "W" : "M"\nn = tf == "W" ? 5 : 9\nplot(ta.ema(close, n))\nplot(ta.ema(close, 5))')
+  })
+  it('… and one no arm chose is the chart\'s own to `timeframe.change` (hist-check-300) and stops `time` by name, out of a block and out of a tuple', () => {
+    for (const pre of ['tf = switch\n    close > 1e9 => "W"\n', '[tf, n] = switch\n    close > 1e9 => ["W", 1]\n', 'g() =>\n    if close > 1e9\n        ["W", 1]\n[tf, n] = g()\n']) {
+      alike(`${pre}plot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change(timeframe.period) ? 1 : 0)`)
+      expect(() => cols(`${pre}plot(time(tf))`)).toThrow(/a timeframe no line chose/)
+      // (printed, a missing text is nothing: `hist-check-48`)
+      alike(`${pre}plot(bar_index + str.length(str.tostring(tf)))\nplot(bar_index)`)
+    }
   })
   it('a request at it is the request written out', () => {
     const at = (tf) => `request.security(syminfo.tickerid, ${tf}, ta.sma(close, 3))`
@@ -179,6 +203,7 @@ describe('the collection functions by argument name, in any order', () => {
     ['map', `${P}map.remove(key = "a", id = m)\nplot(map.get(key = "b", id = m) * 10 + map.size(id = m))`, 41],
   ])('%s', (_, src, want) => expect(one(src)).toBeCloseTo(want, 9))
   it('a name the function does not have, one given twice, and a place left out keep their refusal', () => {
+    expect(why(`${A}array.set(id = a, value = 9.0)\nplot(close)`)).toMatch(/runtime:statement/)
     for (const call of ['array.get(id = a, place = 1)', 'array.get(a, id = a)', 'array.slice(id = a, index_from = 1) == a ? 1 : 0']) {
       expect(why(`${A}plot(${call})`)).toMatch(/runtime:statement/)
     }
@@ -303,6 +328,7 @@ describe('five published scripts, as TradingView drew them', () => {
     const src = (on) => `on = input.bool(${on})\nx = on and close > 0 ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)\nplot(close)`
     alike(src('false'))
     expect(why(src('true'))).toMatch(/"2D" is not one of those measured/)
+    expect(why('on = input.bool(true)\nx = on ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)')).toMatch(/"2D" is not one of those measured/)
   })
   it('relative-volume: what a helper is handed and never reads stops nothing', () => {
     const r = replay('relative-volume-rddt-1d-2026-11-14')
@@ -321,7 +347,8 @@ describe('small things on the way', () => {
     expect(why('plot(session.ispostmarket ? 1 : 0)', HOUR)).toMatch(/session\.ispostmarket/)
   })
   it('a function named as a type is told from the type', () => {
-    const src = 'type mark\n    float v\nmark(mark m) =>\n    if close > open\n        m.v == 1.0\nvar m = mark.new(1.0)\nmark(m)\nplot(close)\nplot(close * 1)'
+    const src = 'type mark\n    float v\n    line[] l\nmark(mark m) =>\n    if close > open\n        m.l.unshift(line.new(bar_index, m.v, bar_index, close))\n        if m.l.size() > 3\n            m.l.pop().delete()\n'
+      + '        else\n            m.v += 1\nvar m = mark.new(1.0, array.new_line())\nmark(m)\nplot(m.v)\nvar n = 0\nif close > open\n    n += 1\nplot(1 + math.min(n, 3))'
     alike(src)
   })
 })

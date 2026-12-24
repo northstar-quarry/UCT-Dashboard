@@ -60,8 +60,8 @@
    "id": "MS7",
    "mutant": "a list out of an `if` has no type",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": " || isCollectionTy(armsTy))) setSlotTy(",
-   "to": ")) setSlotTy(",
+   "from": " || isCollectionTy(armsTy))) setChosenTy(",
+   "to": ")) setChosenTy(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
    "expectRed": "reads and changes the list"
   },

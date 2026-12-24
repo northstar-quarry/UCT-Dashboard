@@ -127,6 +127,14 @@ const SETTERS = Object.freeze({
   linefill: { set_color: ['color'] },
 })
 
+/** ⭐ ENGINE 150 — the setters handed a `chart.point`: which two properties it writes. The x is the point's `index`, or its `time` on a
+ *  drawing placed by time; a field the point has not is `na` there, as `set_x(na)` leaves it (`hist-check-399`, `-416`). */
+const POINT_SETTERS = Object.freeze({
+  line: { set_first_point: ['x1', 'y1'], set_second_point: ['x2', 'y2'] },
+  label: { set_point: ['x', 'y'] },
+  box: { set_top_left_point: ['left', 'top'], set_bottom_right_point: ['right', 'bottom'] },
+})
+
 /** `table.cell_set_<prop>` → the cell property it writes. */
 const CELL_SETTERS = Object.freeze({
   cell_set_text: 'text', cell_set_text_color: 'text_color', cell_set_bgcolor: 'bgcolor',
@@ -147,7 +155,7 @@ const GETTERS = Object.freeze({
 /**
  * ⭐⭐ THE OP TABLE — every call this store executes, by its canonical name.
  *
- * `kind`: create | set | get | price | delete | copy | all | cell | cellset |
+ * `kind`: create | set | setpoint | get | price | delete | copy | all | cell | cellset |
  * clear | merge. `params`: the canonical argument order the front end maps named
  * arguments onto. `returns`: 'handle' | 'number' | 'string' | 'array' | 'void'.
  *
@@ -170,6 +178,9 @@ function buildOps() {
     add(`${fam}.all`, { family: fam, kind: 'all', params: [], returns: 'array' })
     for (const [m, props] of Object.entries(SETTERS[fam] || {})) {
       add(`${fam}.${m}`, { family: fam, kind: 'set', params: ['id', ...props], props, returns: 'void' })
+    }
+    for (const [m, props] of Object.entries(POINT_SETTERS[fam] || {})) {
+      add(`${fam}.${m}`, { family: fam, kind: 'setpoint', params: ['id', 'point'], props, returns: 'void' })
     }
     for (const [m, prop] of Object.entries(GETTERS[fam] || {})) {
       add(`${fam}.${m}`, {
@@ -644,6 +655,17 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         if (!inst) { stats.writesToDead += 1; return undefined }
         if (inst.family !== spec.family) throw new ObjectRunError(`\`${name}\` was handed a ${inst.family}`)
         assign(name, inst.props, spec.props, args.slice(1), inst.family)
+        stats.updated += 1
+        return undefined
+      }
+      case 'setpoint': {
+        const inst = instOf(args[0])
+        if (!inst) { stats.writesToDead += 1; return undefined }
+        if (inst.family !== spec.family) throw new ObjectRunError(`\`${name}\` was handed a ${inst.family}`)
+        const p = args[1]
+        if (isNa(p)) { stop(`\`${name}\` was handed no point: what TradingView leaves then is not captured`); return undefined }
+        if (!isUdtRecord(p) || p.type !== 'chart.point') throw new ObjectRunError(`\`${name}\` takes a chart.point`)
+        assign(name, inst.props, spec.props, [fieldGet(p, inst.props.xloc === 'bar_time' ? 'time' : 'index'), fieldGet(p, 'price')], inst.family)
         stats.updated += 1
         return undefined
       }

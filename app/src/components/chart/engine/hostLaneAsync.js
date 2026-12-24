@@ -96,6 +96,7 @@ import { lowerTfCodesOf } from './lowerTf.js'
 import { hostLaneCostOf } from './hostLaneCost.js'
 import { computesOnMain, learnCost, resetHostLaneRoute } from './hostLaneRoute.js'
 import { notifyColumnsLanded } from './serverCompute.js'
+import { ctxForMoment } from './clockMemo.js'
 import { FIRST_PAGE_ROWS, FIRST_PAGE_PROBE, FIRST_PAGE_POST_ROWS, widenFirstPage } from './firstPage.js'
 import { packRows, ctxImageOf, answerFromImage, errorFromImage } from './hostLaneWire.js'
 
@@ -327,7 +328,7 @@ function jobKeyOf(docId, plan, asked, byContent = false) {
   // each as the values read it: `tf` as given, the tri-state `newestBarIsForming ?? null`, and the
   // three statements only when `=== true` / truthy (`historyFromListingFor`, `barIndexAbsoluteFor`,
   // `!!ctx.framed`), so an absent statement and a `false` one are one job
-  const plain = [c.tf ?? null, c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.historyFromListing === true,
+  const plain = [c.tf ?? null, c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.momentMs ?? null, c.historyFromListing === true,
     c.barIndexFromFirstBar === true, !!c.framed]
   const sym = c.symbol && typeof c.symbol === 'object' ? JSON.stringify(c.symbol) : null
   const entry = (map, k) => {
@@ -616,7 +617,7 @@ function objectsKeyOf(docId, inputs, opts, asked, bars, byContent = false) {
     return [k, e && !byContent ? serialOf(e) : 0, e && !byContent ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
       e && Array.isArray(e.bars) ? barsRevisionOf(e.bars) : null, e ? (e.newestBarIsForming ?? null) : null]
   }
-  return JSON.stringify(['objects', docId, plainInputs(inputs), o.tf ?? null, o.newestBarIsForming ?? null, o.newestBarUnconfirmed === true,
+  return JSON.stringify(['objects', docId, plainInputs(inputs), o.tf ?? null, o.newestBarIsForming ?? null, o.newestBarUnconfirmed === true, o.momentMs ?? null,
     o.historyFromListing === true, o.barIndexFromFirstBar === true,
     o.symbol && typeof o.symbol === 'object' ? JSON.stringify(o.symbol) : null,
     [...asked.secondary].map((k) => entry(o.secondary, k)),
@@ -640,6 +641,7 @@ export function hostObjectsOffThread(def, bars, readerOpts, pane) {
   if (typeof pane !== 'string' || !pane) return null
   if (_broken || !(_factory || browserCanWork())) return null
   if (!hostObjectsSendable(def) || !Array.isArray(bars)) return null
+  readerOpts = ctxForMoment(def, readerOpts)
   const opane = `${pane}\u0002objects`
   const docId = docIdOf(def)
   const inputs = readerOpts ? readerOpts.inputs : undefined

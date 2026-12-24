@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { ctxForMoment } from './clockMemo.js'
 import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
@@ -3336,6 +3337,7 @@ export function computeFor(def, bars, inputs, ctx) {
   // whole), and every part reads the same columns; only the part in the indicator's own pane carries the drawings
   const whole = wholeOfPart(def)
   if (whole) return partColumns(computeFor(whole, bars, inputs, ctx), def)
+  ctx = ctxForMoment(def, ctx)   // (2026-12-23) the moment of the calculation, for the documents that read it
   // ⭐⭐ HEADLESS (R6) — THE LANE IS DECIDED BY ONE ROUTER (`computeLane.js::computeLaneOf`), the
   // function the headless export (`headlessCompute.js`) asks too, so a definition is never computed
   // down one lane on the chart and another one headless.
