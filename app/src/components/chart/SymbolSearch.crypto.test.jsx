@@ -47,7 +47,7 @@ test('CONTROL: on the All tab BTC is still the fund', () => {
 })
 
 // (2026-12-24, his /charts board: a coin typed and opened at once waited for its bars, a stock had them) A coin is told to the
-// chart at the U of USD, two keys before it is whole, and once. Mutation proof (local): lib/tickerUniverse `_pairBegun`
+// chart at the U of USD, two keys before it is whole, and once. Mutation proof (local): typedCompletion.js `pairBegun`
 // answering null -> red (nothing told at ATOMU).
 test('a coin is prepared while its USD is still being typed', async () => {
   __resetTickerUniverseForTests()

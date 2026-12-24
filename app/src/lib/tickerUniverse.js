@@ -209,16 +209,6 @@ export function isKnownTicker(text) {
   return _set.has(t)
 }
 
-// ⭐ (2026-12-24, his /charts board: a coin opened right after typing took 276 to 989 ms, a stock 261 to 528) ...AND ITS LAST
-// LETTERS ARE KNOWN BEFORE THEY ARE TYPED. A stock is named from its prefix (NVD: NVDA); a pair completed nothing, so it was
-// asked for at its last key and Enter often came before the answer. Three letters or more and the start of USD (ATOMU,
-// ATOMUS), which no ticker of the lists is or starts with, can only become the pair.
-const PAIR_BEGUN = /^[A-Z0-9]{3,17}US?$/
-function _pairBegun(p) {
-  if (!PAIR_BEGUN.test(p) || isKnownTicker(p) !== false || hasLongerCompletion(p) !== false) return null
-  return p.endsWith('US') ? `${p}D` : `${p}SD`
-}
-
 /**
  * The ONE ticker that starts with `prefix`, or null: none, several (GOO: GOOG and GOOGL), or no list held. The prefix
  * itself counts as one of them when it is a ticker (GOOG: GOOG and GOOGL, so null; the exact answer is isKnownTicker).
@@ -229,7 +219,7 @@ export function uniqueCompletion(prefix) {
   if (!p) return null
   let lo = 0, hi = _list.length
   while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
-  if (lo >= _list.length || !_list[lo].startsWith(p)) return _pairBegun(p)   // (no ticker starts with it: a pair begun, or none)
+  if (lo >= _list.length || !_list[lo].startsWith(p)) return null
   if (lo + 1 < _list.length && _list[lo + 1].startsWith(p)) return null
   return _list[lo]
 }
@@ -285,8 +275,6 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null,
   const rows = []
   // `_set` is the readers' list and `_other` together: held there and not at `lo` means `_other` alone holds it
   if (exactOther === true && p !== ex && _list[lo] !== p && isKnownTicker(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
-  const pair = exactOther === true ? _pairBegun(p) : null      // (the typed lanes only, as above)
-  if (pair) return pair === ex ? [] : [pair]
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]
     if (s === ex) continue

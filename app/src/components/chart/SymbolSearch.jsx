@@ -7,7 +7,8 @@ import styles from './SymbolSearch.module.css'
 import { SymbolLabel } from './SymbolLabel'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker, coinRows } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
-import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, hasLongerCompletion, noteTickerUniverseVersion } from '../../lib/tickerUniverse'
+import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
@@ -457,7 +458,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // prefix that is itself a ticker (GOOG on the way to GOOGL) is warmed too; the chart's typed warm keeps one warm at a
     // time and the next text cancels it. Anything else waits for the pause, as before.
     const exact = knownRef.current.has(text) || isKnownTicker(text) === true
-    const completion = exact ? null : uniqueCompletion(text)
+    const completion = exact ? null : typedCompletion(text)
     const target = completion && completion !== String(sym || '').toUpperCase() ? completion : text
     const now = exact || target !== text
     // ⛔ (2026-11-28, plan 1.4) TEXT THAT IS NO TICKER BUT HAS COMPLETIONS BELONGS TO THE CANDIDATE POOL (below): telling it
@@ -544,7 +545,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const list = !shaped ? []
       : up.length === 1
         ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
-        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym, exactOther: true })
+        : typedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')
     // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
     // told `[]` once, so the host takes back the names it gave for the text the member deleted
