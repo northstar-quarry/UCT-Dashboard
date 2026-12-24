@@ -599,17 +599,59 @@ def test_a_half_day_has_no_candidates_at_any_boundary(sq):
 
 # ---- a refusal is not re-planned every boundary (review round 2, R2-L1) ----------------------------------------------
 
-def test_a_refused_ticker_is_held_while_its_rows_stay_the_same(sq):
+def test_a_basis_refusal_and_its_parents_are_not_held(sq):
+    """`basis` turns on the first 5m's open, which the hold signature leaves out: planned again every boundary."""
     _short_with(o=70.0)                                                   # refused: another open
     first = run(E30, "on")                                               # the 15m and its 30m / 60m: all refused
     assert first["candidates"] == 1 and first["written"] == dict.fromkeys(si.TFS, 0)
     assert first["skipped"]["15"].get("basis") == 1
     assert first["skipped"]["30"]["child_refused"] == 1 and first["skipped"]["60"] == {"child_refused": 1}
     line = run(E30 + 900, "on")
+    assert line["held"] == 0 and line["candidates"] == 1 and si._state["held"] == {}
+
+
+def test_a_refusal_the_signature_decides_is_held_while_its_rows_stay_the_same(sq):
+    """`narrow` (a stored high no 5m reaches) is decided by the rows and their own 5m: held until one of them moves."""
+    _short_with(h=99.0)
+    want = made_of_5m()
+    raw_put("AZO", "30", P30, *row(want["30"][P30]))                      # the parents are whole: not candidates
+    raw_put("AZO", "60", P60, *row(want["60"][P60]))
+    assert run(E15, "on")["skipped"]["15"] == {"narrow": 1}
+    line = run(E30, "on")
     assert line["held"] == 1 and line["candidates"] == 0
     raw("UPDATE ohlcv SET v=v+50 WHERE ticker='AZO' AND tf='5' AND ts=?", X)   # its 5m moved: planned again
-    line = run(E30 + 1800, "on")
-    assert line["held"] == 0 and line["candidates"] == 1 and line["skipped"]["15"].get("basis") == 1
+    line = run(E30 + 900, "on")
+    assert line["held"] == 0 and line["candidates"] == 1 and line["skipped"]["15"].get("narrow") == 1
+
+
+def test_a_breakout_the_later_5m_un_isolate_is_written_at_a_later_boundary(sq):
+    """A real breakout 5m is one isolated row at E+150 (no 5m after it yet) and refused (`spike_rth`); the 5m after
+    the bucket trade there too, so a later boundary writes it (a spike refusal is never held)."""
+    forming()
+    raw("UPDATE ohlcv SET h=81.0 WHERE ticker='AZO' AND tf='5' AND ts=?", X + 300)
+    for t in range(X + 900, X + 3600, 300):                               # the hour after it is not stored yet
+        raw("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='5' AND ts=?", t)
+    first = run(E15, "on")
+    assert first["skipped"]["15"] == {"spike_rth": 1} and si._state["held"] == {}
+    for i, t in enumerate(range(X + 900, X + 3600, 300)):                 # it trades at the breakout's level
+        raw_put("AZO", "5", t, 80.9, 81.0 + 0.05 * (i % 3), 80.7, 80.9, 1500)
+    line = run(E15 + 900, "on")
+    assert line["written"]["15"] == 1 and stored(sq, "AZO", "15")[X][1] == 81.0
+
+
+def test_a_parent_over_a_native_child_with_a_late_print_is_written(sq):
+    """A stored native 15m whose high no 5m reaches (`narrow`) stands as stored; its short sibling is rebuilt; the
+    30m above is the resample of the two (as the lake builds it), never `child_refused`."""
+    want = made_of_5m()
+    forming(t=X + 900)                                                    # the sibling at 11:15 is short
+    native = {**want["15"][X], "h": round(want["15"][X]["h"] + 0.05, 4), "v": want["15"][X]["v"] - 200}
+    raw_put("AZO", "15", X, *row(native))                                 # fewer shares, a print above its 5m
+    kids = [native, {"t": X + 900, **dict(zip("ohlcv", stored(sq, "AZO", "15")[X + 900]))}]
+    raw_put("AZO", "30", P30, *row(bf._resample_derived("30", kids)[0]))   # captured at 11:20: short
+    line = run(E30, "on")
+    assert line["skipped"]["15"].get("narrow") == 1 and "child_refused" not in line["skipped"]["30"]
+    assert line["written"]["15"] == 1 and line["written"]["30"] == 1
+    assert stored(sq, "AZO", "30")[P30] == row(bf._resample_derived("30", [native, want["15"][X + 900]])[0])
 
 
 def test_a_written_ticker_is_never_held(sq):
@@ -625,3 +667,16 @@ def test_a_parent_over_a_child_that_only_differs_in_price_is_written(sq):
     raw_put("AZO", "15", X, *row({**want["15"][X], "c": want["15"][X]["c"] + 0.05}))
     line = run(E30, "on")
     assert line["skipped"]["15"].get("no_growth") == 1 and line["written"]["30"] == 1 and line["written"]["60"] == 1
+
+
+def test_a_note_does_not_stop_a_hold(sq):
+    """A plan that made a missing 15m of its 5m for a parent (`from_5m`, a note) and refused the rest by the signature
+    is still held."""
+    _short_with(h=99.0)
+    want = made_of_5m()
+    for tf, p in (("30", P30), ("60", P60)):                              # whole, with the stored high: not short
+        raw_put("AZO", tf, p, *row({**want[tf][p], "h": 99.0}))
+    first = run(E30, "on")
+    assert first["notes"].get("from_5m") == 1 and first["planned"] == dict.fromkeys(si.TFS, 0)
+    assert first["skipped"]["30"] == {"base_short": 1} and "AZO" in si._state["held"]
+    assert run(E30 + 900, "on")["held"] == 1
