@@ -149,7 +149,7 @@
 .receiptBtn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 0; border-radius: 6px; padding: 0 6px; color: var(--scr-dim); font: inherit; font-family: var(--font-sans); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; height: 30px; }
 .receiptBtn:hover { color: var(--scr-text); }
 /* a narrow Results widget keeps the part that is a warning: the nightly date */
-@container screener-results (max-width: 340px) { .liveWords { display: none; } }
+@container screener-results (max-width: 340px) { .liveWords, .extClock { display: none; } }
 .receiptBtn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
 .liveDot { width: 6px; height: 6px; border-radius: 50%; background: var(--gain); }
 .idleDot { width: 6px; height: 6px; border-radius: 50%; background: var(--scr-faint); }

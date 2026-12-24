@@ -54,6 +54,9 @@
 
 /* rows and their column header share the cell classes */
 .cols { display: flex; align-items: center; gap: 8px; flex: none; padding: 5px 14px 6px 8px; border-bottom: 1px solid var(--scr-line); font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); }
+/* The rows' scrollbar takes its width off the rows alone: the header keeps the same width free, so each word stands over its numbers. */
+.cols { overflow: hidden; scrollbar-width: thin; }
+.cols, .cols + * { scrollbar-gutter: stable; }
 .row { display: flex; align-items: center; gap: 8px; min-height: calc(33px * var(--scr-size, 1)); box-sizing: border-box; padding: 0 14px 0 8px; border-bottom: 1px solid var(--scr-raised); cursor: pointer; font-size: calc(12.5px * var(--scr-size, 1)); color: var(--scr-text); }
 [data-roomy] .row { min-height: calc(42px * var(--scr-size, 1)); }
 .row:hover, .cardRow:hover, .chip:hover { background: var(--scr-raised); }
@@ -75,6 +78,9 @@
 .cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
 .cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
 .softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+/* "Extended" and the caution beside it ("One-day move") both whole: the cells stand closer, then the row's number goes. */
+@container screener-results (max-width: 460px) { .rLine { gap: 6px; padding-right: 8px; } }
+@container screener-results (min-width: 400.1px) and (max-width: 436px) { .rLine .cPlace { display: none; } }
 /* In a narrow Results widget (workspace/Widgets.module.css names the container) the setup's words go
    first, then the place and the RS column, then the price: the symbol and its change always fit whole. */
 @container screener-results (max-width: 400px) {
