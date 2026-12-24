@@ -987,6 +987,12 @@ function ChartPane({
       if (known !== undefined) { ladderFitRef.current = { sig, clipped: known }; return known }
       const clipped = (el) => !!el && el.scrollWidth > el.clientWidth + 1
       const out = clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tf)
+      // ⛔ (review of #6253, LOW-2) a row that is not laid out (its board went `display:none` before a deferred read's frame)
+      // reads 0 > 0 + 1: "fits". Remembered, that answer outlived the board's return at the same width and left the header
+      // clipped. It is never kept: the next read, on the row laid out again, measures it. (`checkVisibility`: false when the
+      // row or an ancestor renders no box. Not `clientWidth === 0`: jsdom lays nothing out, so every rail's row is 0 wide,
+      // and that read would add a layout read the rails count; jsdom has no `checkVisibility`, so its rows keep the memory.)
+      if (row && typeof row.checkVisibility === 'function' && !row.checkVisibility()) return out
       ladderFitRef.current = { sig, clipped: out }
       rememberLadderClip(chartId, sig, out)
       return out
