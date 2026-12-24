@@ -186,8 +186,29 @@ def _age(hours: float) -> str:
     return f"{int(hours // BUSINESS_DAY_HOURS)}d"
 
 
+def _wait_words(hours: float) -> str:
+    """The same wait, said in full for a phone: "under 1 hour", "5 hours", "1 day", "2 days"."""
+    if hours < 1:
+        return "under 1 hour"
+    n, unit = (int(hours), "hour") if hours < BUSINESS_DAY_HOURS else (int(hours // BUSINESS_DAY_HOURS), "day")
+    return f"{n} {unit}" + ("" if n == 1 else "s")
+
+
+def _pushed(item: dict) -> str:
+    """What a PHONE is told about one item: "R-1042 Pat, 1 day". ⛔ NO MEMBER WORDS: a push travels through Apple
+    and Google and lands on a lock screen, so it carries the number, the first name and the wait, and never the
+    subject (a report's subject is the member's own first words). Feedback has no number and no subject of its
+    own: it says its kind and page, which support_notices.feedback_subject builds from neither."""
+    wait = _wait_words(item["business_hours_waited"])
+    if item["kind"] != CONVERSATION:
+        return f"{item['name']}, feedback: {item['subject'][:80]}, {wait}"
+    tag = support_notices.number_tag(item.get("no"))
+    return f"{tag + ' ' if tag else ''}{item['name']}, {wait}"
+
+
 def _said(item: dict) -> str:
-    """"R-1042 Pat: Chart froze (1d)": the number the member was given leads, so the line and what they quote match."""
+    """"R-1042 Pat: Chart froze (1d)": the number the member was given leads, so the line and what they quote match.
+    For the team's own Discord room only (it keeps the first line). A phone gets _pushed."""
     who = item["name"] if item["kind"] == CONVERSATION else f"{item['name']}, feedback"
     tag = support_notices.number_tag(item.get("no"))
     return f"{tag + ' ' if tag else ''}{who}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
@@ -235,16 +256,17 @@ def alarm_embed(d: dict, base_url: str) -> dict:
 
 
 def push_body(items: list[dict]) -> str:
-    """The push's second line: the longest wait and how many more are waiting, then how much feedback is new.
-    With nobody waiting, the oldest new feedback and how many more."""
+    """The push's second line: the longest wait and how many more are waiting, then how much feedback is new
+    ("R-1042 Pat, 1 day, and 3 more"). With nobody waiting, the oldest new feedback and how many more.
+    Never a word the member typed (_pushed)."""
     if not items:
         return NOTHING_WAITING
     waiting = _conversations(items)
     feedback = len(items) - len(waiting)
     if not waiting:
-        return _said(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "")
+        return _pushed(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "")
     rest = len(waiting) - 1
-    return _said(waiting[0]) + (f", and {rest} more" if rest else "") + (f". {feedback} new feedback" if feedback else "")
+    return _pushed(waiting[0]) + (f", and {rest} more" if rest else "") + (f". {feedback} new feedback" if feedback else "")
 
 
 def push_url(items: list[dict]) -> str:

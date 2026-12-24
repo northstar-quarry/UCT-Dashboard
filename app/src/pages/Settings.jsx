@@ -1309,7 +1309,7 @@ function DangerZoneTicketPanel() {
           <span className={styles.badgeWarn}>Deletion requested</span>
           <span className={styles.prefDesc}>
             We'll email you when it's done. To cancel, reply to{' '}
-            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the support ticket we opened</Link> : 'the support ticket we opened'}.
+            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the request we opened</Link> : 'the request we opened'}.
           </span>
         </div>
       </div>
@@ -1319,14 +1319,14 @@ function DangerZoneTicketPanel() {
   return (
     <div className={styles.section}>
       {!expanded ? (
-        <SetRow label="Delete your account" hint="Removes your journal, watchlists, tickets and broker connections, and cancels any subscription. This can't be undone.">
+        <SetRow label="Delete your account" hint="Removes your journal, watchlists, reports and broker connections, and cancels any subscription. This can't be undone.">
           <button type="button" className={styles.btnDanger} onClick={() => setExpanded(true)}>
             Delete account…
           </button>
         </SetRow>
       ) : (
         <form onSubmit={submit} className={styles.pwForm}>
-          <p className={styles.lede}>Removes your journal, watchlists, tickets and broker connections, and cancels any subscription. This can't be undone.</p>
+          <p className={styles.lede}>Removes your journal, watchlists, reports and broker connections, and cancels any subscription. This can't be undone.</p>
           <label className={styles.formCheckLabel} htmlFor="danger-reason">Why are you leaving? (optional)</label>
           <Textarea
             id="danger-reason"

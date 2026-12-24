@@ -12,9 +12,13 @@ Two halves, kept apart in the store (`report_context.client_json` and `server_js
 Anything that is not the declared shape is dropped, key by key; a context that is still too large after that
 loses its lists and then everything. `clean_context` returns a dict for ANY input and never raises.
 
-⛔ EVERY PATH IS REDUCED HERE, whatever the client did (an old bundle, a caller that is not our page):
-`client_errors.reduce_path`, the same rule the error beacon stores under. A query string and a fragment are
-cut first (search words, share and login tokens ride there), an id or a token in the path becomes `:id`.
+⛔ EVERY PATH IS REDUCED HERE, whatever the client did (an old bundle, a caller that is not our page). A query
+string and a fragment are cut first (search words, share and login tokens ride there). Then:
+  * a page path (`page.path`, `trail`): `client_errors.reduce_path`, the same rule the error beacon stores
+    under: an id or a token in the path becomes `:id`;
+  * a FAILED REQUEST's path (`failed`): the app's own route TEMPLATE, never the path (`failed_path`). ⚰️ Until
+    2026-12-23 these went through reduce_path too, which keeps any segment that looks like a lowercase word, so
+    "/api/terminal/aliases/mom" was stored whole: a name a member chose, in a row about something else.
 
 ⛔ THE WORK NEVER GROWS WITH WHAT IS SENT. Every list is cut to its item count before an item is looked at,
 and every string is sliced before a pattern runs.
@@ -84,6 +88,39 @@ def clean_path(value: Any) -> str:
     return client_errors.reduce_path(path[:PATH_MAX])
 
 
+def _unmatched(path: str) -> str:
+    """A request path no route of ours answers: its first two segments (each still reduced: an id there becomes
+    `:id`), then "/:id" for everything after them."""
+    segments = [s for s in path.split("/") if s]
+    head = client_errors.reduce_path("/" + "/".join(segments[:2]))
+    return head + ("/:id" if len(segments) > 2 else "")
+
+
+def failed_path(value: Any, route_of=None) -> str:
+    """A failed request's path as it is stored: the route TEMPLATE it matches ("/api/terminal/aliases/{name}"),
+    so nothing a member typed into a path is kept. `route_of` is the caller's resolver, path -> template or None,
+    built from the app's own routes (api/routers/auth.py); this module imports no app. A path that matches no
+    template, a resolver that fails, and no resolver at all are stored the same way: `_unmatched`.
+    "" for anything that is not a path."""
+    if not isinstance(value, str) or not value.startswith("/"):
+        return ""
+    path = value[:PATH_MAX * 4]
+    for mark in "?#":
+        cut = path.find(mark)
+        if cut != -1:
+            path = path[:cut]
+    path = path[:PATH_MAX]
+    template = None
+    if route_of is not None:
+        try:
+            template = route_of(path)
+        except Exception:  # noqa: BLE001 -- context never refuses a report (module header)
+            template = None
+    if isinstance(template, str) and template.startswith("/") and not _CONTROL.search(template):
+        return _SURROGATE.sub(_REPLACEMENT, template[:PATH_MAX])
+    return _unmatched(path)
+
+
 def _int(value: Any, low: int, high: int) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -110,16 +147,17 @@ def _screen(raw: Any) -> dict:
     return out
 
 
-def _visits(raw: Any, limit: int, *, with_status: bool) -> list[dict]:
+def _visits(raw: Any, limit: int, *, with_status: bool, route_of=None) -> list[dict]:
     """`trail` (pages the member came through) or `failed` (requests that failed): a path, when, and for a
-    failed request its status. An item without a usable path is left out, as is a failed one with no status."""
+    failed request its status. An item without a usable path is left out, as is a failed one with no status.
+    A page's path is reduced (clean_path); a failed request's is its route template (failed_path)."""
     if not isinstance(raw, list):
         return []
     out = []
     for item in raw[:limit]:
         if not isinstance(item, dict):
             continue
-        path = clean_path(item.get("path"))
+        path = failed_path(item.get("path"), route_of) if with_status else clean_path(item.get("path"))
         if not path:
             continue
         row: dict[str, Any] = {"path": path}
@@ -140,14 +178,14 @@ def encoded(context: dict) -> str:
     return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 
-def clean_context(raw: Any) -> dict:
+def clean_context(raw: Any, route_of=None) -> dict:
     """The browser's context, cleaned to the declared shape (module header). Unknown keys are dropped, a value
     of the wrong kind is dropped, and a key with nothing left is left out. `{}` for anything that is not a dict,
-    and for a context still over 8192 bytes after its lists are gone."""
+    and for a context still over 8192 bytes after its lists are gone. `route_of`: see failed_path."""
     if not isinstance(raw, dict):
         return {}
     try:
-        out = _cleaned(raw)
+        out = _cleaned(raw, route_of)
         for droppable in (None, "trail", "failed", "indicators"):
             if droppable:
                 out.pop(droppable, None)
@@ -158,7 +196,7 @@ def clean_context(raw: Any) -> dict:
     return {}
 
 
-def _cleaned(raw: dict) -> dict:
+def _cleaned(raw: dict, route_of=None) -> dict:
     out: dict[str, Any] = {"v": SCHEMA_V}
     page = raw.get("page")
     if isinstance(page, dict):
@@ -189,7 +227,7 @@ def _cleaned(raw: dict) -> dict:
     trail = _visits(raw.get("trail"), TRAIL_MAX, with_status=False)
     if trail:
         out["trail"] = trail
-    failed = _visits(raw.get("failed"), FAILED_MAX, with_status=True)
+    failed = _visits(raw.get("failed"), FAILED_MAX, with_status=True, route_of=route_of)
     if failed:
         out["failed"] = failed
     if raw.get("crash") is True:

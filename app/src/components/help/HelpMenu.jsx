@@ -170,11 +170,13 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       onKeyDown={onKeyDown}
     >
       {groups.map((g) => {
-        const own = g.key === 'reports'              // its one row is its label: a hairline, no second "Your reports"
+        // "Your reports" is one row under a hairline with no label of its own: a group named by its only row is read
+        // out twice ("Your reports, group, Your reports"), so that one is a plain wrapper.
+        const own = g.key === 'reports'
         const labelId = `${uid}-${g.key}`
         return (
-          <div key={g.key} role="group" aria-labelledby={labelId} data-help-group={g.key}
-            className={`${styles.group} ${own ? styles.groupLast : ''}`}>
+          <div key={g.key} role={own ? undefined : 'group'} aria-labelledby={own ? undefined : labelId}
+            data-help-group={g.key} className={`${styles.group} ${own ? styles.groupLast : ''}`}>
             {!own && <div id={labelId} className={styles.groupLabel}>{g.label}</div>}
             {g.rows.map((row) => (
               <button
@@ -187,7 +189,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
                 aria-keyshortcuts={row.key === 'problem' && !inSheet ? (mac ? 'Meta+Shift+U' : 'Control+Shift+U') : undefined}
                 onClick={() => choose(row)}
               >
-                <span id={own ? labelId : undefined} className={styles.itemLabel}>{row.label}</span>
+                <span className={styles.itemLabel}>{row.label}</span>
                 {row.key === 'problem' && !inSheet && <span className={styles.hint} aria-hidden="true">{shortcutHint(mac)}</span>}
                 {row.key === 'reports' && words && <span className={styles.unread} data-help-unread="" aria-hidden="true">{words}</span>}
               </button>

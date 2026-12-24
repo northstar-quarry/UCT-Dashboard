@@ -16,6 +16,10 @@
  *
  * Release 2 (2026-12-23): every conversation has a number the member also sees (R-1042 here, "Report 1042" there), the
  * search finds it, the drawer shows what the report carried ("What was sent"), and closing says how it ended.
+ *
+ * Fix round 2 (2026-12-23): a number nobody loaded is asked of the server (the list is the 200 newest, and a member
+ * can quote any number); "Closed" is the one name for a closed conversation; on a phone the tabs are one row that
+ * scrolls sideways; and the "Close as" line sits under its row, in a line kept for it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -26,7 +30,9 @@ import { isAppVisible } from '../../lib/deskVisibility'
 import { parseServerTime, timeAgo } from '../../lib/serverTime'
 import s from './SupportInbox.module.css'
 
-const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved' }
+// One name for one thing: the status the server calls `resolved` reads "Closed" everywhere here (the tab, the pill,
+// the drawer's status box, "Closed by us.").
+const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', resolved: 'Closed' }
 const PRIORITY_LABEL = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' }
 const CATEGORY_LABEL = { bug: 'Broken', question: 'Question', account: 'Account', feature: 'Idea', other: 'Other', general: 'General' }
 const RATING_LABEL = { 3: 'Great', 2: 'Okay', 1: 'Not good' }
@@ -41,8 +47,10 @@ const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'open', label: 'Open' },
   { key: 'in_progress', label: 'In progress' },
-  { key: 'resolved', label: 'Resolved' },
+  { key: 'resolved', label: STATUS_LABEL.resolved },
 ]
+// How long the typing has to pause before a number is asked of the server.
+const LOOKUP_PAUSE_MS = 300
 
 // Ticket ids are UUIDs. `?t=` comes from a link, so anything else is treated as a conversation that does not exist.
 const TICKET_ID = /^[A-Za-z0-9-]{1,64}$/
@@ -55,20 +63,41 @@ export function refNo(no) {
   return Number.isInteger(n) && n > 0 ? `R-${n}` : ''
 }
 
+// A number as it is typed or quoted: "1042", "#1042", "R-1042", "r1042". Group 1 is the mark, group 2 the digits.
+const NUMBER_FORM = /^(r-?|#)?\s*(\d+)$/
+
+/** The number a search names: 1042 for "1042", "#1042", "R-1042" and "r1042". 0 for anything else. */
+function askedNumber(q) {
+  const m = NUMBER_FORM.exec(String(q || '').trim().toLowerCase())
+  const n = m ? Number(m[2]) : 0
+  return Number.isSafeInteger(n) && n > 0 ? n : 0
+}
+
 /**
- * Does this conversation match what was typed in the search box? "R-1042", "r-1042" and "#1042" ask for a number: the
- * digits match the START of the conversation's number, and nothing else. Digits alone match the number or the words
- * (a subject can say "error 500"). Anything else matches the subject, the email or the name, as before.
+ * Does this conversation match what was typed in the search box? "R-1042", "r-1042", "r1042" and "#1042" ask for a
+ * number: the digits match the START of the conversation's number, and nothing else. Digits alone match the number or
+ * the words (a subject can say "error 500"). Anything else matches the subject, the email or the name, as before.
  */
 export function matchesSearch(t, q) {
   const term = String(q || '').trim().toLowerCase()
   if (!term) return true
-  const marked = /^(r-|#)/.test(term)
-  const digits = marked ? term.replace(/^(r-|#)\s*/, '') : term
+  const form = NUMBER_FORM.exec(term)
   const inWords = () => `${t.subject} ${t.email || ''} ${t.display_name || ''}`.toLowerCase().includes(term)
-  if (!/^\d+$/.test(digits)) return inWords()
-  const byNumber = t.public_no != null && String(t.public_no).startsWith(digits)
-  return marked ? byNumber : byNumber || inWords()
+  if (!form) return inWords()
+  const byNumber = t.public_no != null && String(t.public_no).startsWith(form[2])
+  return form[1] ? byNumber : byNumber || inWords()
+}
+
+/**
+ * Scroll `strip` sideways, and only the strip, until `el` is inside it with `pad` px to spare. (scrollIntoView
+ * would also scroll the page.) Nothing happens when the strip does not overflow or `el` is already in view.
+ */
+function revealInStrip(strip, el, pad = 8) {
+  if (!strip || !el || strip.scrollWidth <= strip.clientWidth) return
+  const box = strip.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  if (r.left < box.left) strip.scrollLeft -= box.left - r.left + pad
+  else if (r.right > box.right) strip.scrollLeft += r.right - box.right + pad
 }
 
 const stampOf = (at) => {
@@ -440,7 +469,6 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 aria-describedby={showCloseAs && NEEDS_A_LINE.has(outcome) ? 'inbox-close-as-hint' : undefined}
                 onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
               />
-              {showCloseAs && NEEDS_A_LINE.has(outcome) && <p id="inbox-close-as-hint" className={s.closeHint}>{CLOSE_AS_HINT}</p>}
               {error && <p className={s.error} role="alert">{error}</p>}
               <div className={s.actions}>
                 {mode === 'reply' && text.trim() && savingAs == null && (
@@ -474,6 +502,12 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                     : !closing ? 'Send reply' : closesBare ? 'Close' : 'Send and close'}
                 </button>
               </div>
+              {/* UNDER the row, in a line that is there for every idea whether or not it has words: the row above
+                  stays where it is when Planned or Not planned is chosen. (The composer sticks to the bottom of a
+                  long thread and grows upward, so a line that only appeared under the row would push the row up.) */}
+              {showCloseAs && isIdea && (
+                <p id="inbox-close-as-hint" className={s.closeHint}>{NEEDS_A_LINE.has(outcome) ? CLOSE_AS_HINT : ''}</p>
+              )}
             </div>
           </div>
         )}
@@ -640,6 +674,47 @@ export default function SupportInbox({ stats, onStatsChanged }) {
   }, [tickets, filter, q])
   const waitingCount = tickets.filter(t => t.waiting_since).length
 
+  // A number a member quotes ("R-1042") names one conversation, and the list is only the 200 newest. When no loaded
+  // row has that number the server is asked for it (?no=). The row it finds leads the list whatever tab is open, and
+  // so does a loaded row with exactly that number: a closed report is not "Waiting on us", and its number still finds it.
+  const askedNo = askedNumber(q)
+  const loadedExact = useMemo(
+    () => (askedNo ? tickets.find(t => Number(t.public_no) === askedNo) || null : null), [tickets, askedNo])
+  const mustAsk = askedNo > 0 && !loadedExact && !(loading && tickets.length === 0)
+  const [lookup, setLookup] = useState({ no: 0, state: 'idle', row: null })   // state: looking | found | none | failed
+  const [lookupTry, setLookupTry] = useState(0)
+  useEffect(() => {
+    if (!mustAsk) return undefined
+    let live = true
+    // `tickets` is a dependency on purpose: after a refresh the row is asked for again (it may have changed).
+    const timer = setTimeout(() => {
+      fetch(`/api/auth/admin/tickets?no=${askedNo}`)
+        .then(r => { if (!r.ok) throw new Error('lookup'); return r.json() })
+        .then(d => {
+          if (!live) return
+          // By its number, never "the first row": a server from before `no` answers with its whole list.
+          const row = (Array.isArray(d) ? d : []).find(t => Number(t.public_no) === askedNo) || null
+          setLookup({ no: askedNo, state: row ? 'found' : 'none', row })
+        })
+        .catch(() => { if (live) setLookup({ no: askedNo, state: 'failed', row: null }) })
+    }, LOOKUP_PAUSE_MS)
+    return () => { live = false; clearTimeout(timer) }
+  }, [mustAsk, askedNo, lookupTry, tickets])
+  // Until the answer for THIS number is in, it is being looked for. That covers the pause too, so "No conversations
+  // here." is never said about a number the server has not been asked for yet.
+  const lookupState = !mustAsk ? 'idle' : lookup.no === askedNo ? lookup.state : 'looking'
+  const pinned = loadedExact || (lookupState === 'found' ? lookup.row : null)
+  const rows = useMemo(() => (pinned ? [pinned, ...shown.filter(t => t.id !== pinned.id)] : shown), [pinned, shown])
+  const retryLookup = () => { setLookup({ no: askedNo, state: 'looking', row: null }); setLookupTry(n => n + 1) }
+
+  // On a phone the tabs are one row that scrolls sideways: the chosen tab is brought into view, in the strip only.
+  const filtersRef = useRef(null)
+  const filterKey = filter || 'all'
+  useEffect(() => {
+    const strip = filtersRef.current
+    revealInStrip(strip, strip?.querySelector('[aria-selected="true"]'))
+  }, [filterKey])
+
   async function deleteSaved(id) {
     await fetch(`/api/auth/admin/support/saved-replies/${id}`, { method: 'DELETE' }).catch(() => {})
     loadSaved()
@@ -716,23 +791,32 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           </div>
         </div>
         <div className={s.toolbar}>
-          <div className={s.filters} role="tablist" aria-label="Show">
+          <div className={s.filters} role="tablist" aria-label="Show" ref={filtersRef}>
             {FILTERS.map(f => (
-              <button key={f.key} type="button" role="tab" aria-selected={(filter || 'all') === f.key}
-                className={`${s.filter} ${(filter || 'all') === f.key ? s.filterOn : ''}`} onClick={() => setFilter(f.key)}>
+              <button key={f.key} type="button" role="tab" aria-selected={filterKey === f.key}
+                className={`${s.filter} ${filterKey === f.key ? s.filterOn : ''}`} onClick={() => setFilter(f.key)}>
                 {f.label}{f.key === 'waiting' && waitingCount ? ` (${waitingCount})` : ''}
               </button>
             ))}
           </div>
           <input className={s.search} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search subject, email or number" aria-label="Search conversations" />
         </div>
+        {lookupState === 'failed' && (
+          <div className={s.lookupFailed} role="alert">
+            <span>Couldn’t look up {refNo(askedNo)}.</span>
+            <button type="button" className={s.btn} onClick={retryLookup}>Try again</button>
+          </div>
+        )}
         {loading && tickets.length === 0 ? (
           <p className={s.empty}>Loading conversations…</p>
-        ) : shown.length === 0 ? (
-          <p className={s.empty}>{filter === 'waiting' ? 'Nobody is waiting on us. Nice.' : 'No conversations here.'}</p>
+        ) : rows.length === 0 && (lookupState === 'looking' || lookupState === 'none') ? (
+          <p className={s.empty} role="status">{lookupState === 'looking' ? `Looking for ${refNo(askedNo)}…` : 'No report has that number.'}</p>
+        ) : rows.length === 0 ? (
+          lookupState === 'failed' ? null
+            : <p className={s.empty}>{filter === 'waiting' ? 'Nobody is waiting on us. Nice.' : 'No conversations here.'}</p>
         ) : (
           <ul className={s.list}>
-            {shown.map(t => (
+            {rows.map(t => (
               <li key={t.id}>
                 <button type="button" className={s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)}
                   aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}`}>
@@ -773,7 +857,9 @@ export default function SupportInbox({ stats, onStatsChanged }) {
             <button type="button" role="tab" aria-selected={feedbackFilter === 'all'} className={`${s.filter} ${feedbackFilter === 'all' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('all')}>All feedback</button>
           </div>
         </div>
-        <p className={s.lede}>From the Help menu’s Send feedback. A reply opens a conversation in the member’s Support page and emails them. No reply needed puts it aside without one.</p>
+        {/* Nothing in the app posts here any more: the Help menu's three rows (Report a problem, Share an idea, Ask a
+            question) each start a conversation, so this card holds what came in before them. */}
+        <p className={s.lede}>Feedback from before the Help menu changed. What members send now (Report a problem, Share an idea, Ask a question) arrives as a conversation, above. A reply here opens a conversation in the member’s Support page and emails them. No reply needed puts it aside without one.</p>
         {feedbackShown.length === 0 ? (
           <p className={s.empty}>{feedbackFilter === 'new' ? 'No new feedback.' : 'No feedback yet.'}</p>
         ) : (

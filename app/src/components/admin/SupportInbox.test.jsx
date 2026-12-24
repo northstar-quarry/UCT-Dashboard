@@ -2,11 +2,34 @@
 // 2026-12-23: the open conversation is `?t=` in the URL, the card leads with who is waiting and the on-time share,
 // and the digest can be sent by hand.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import SupportInbox, {
   digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, refNo, sentRows, sortForInbox, waitedFor,
 } from './SupportInbox'
+import { KIND_COPY } from '../help/reportCopy'
+
+const CSS = readFileSync(join(globalThis.process.cwd(), 'src/components/admin/SupportInbox.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+/** Everything inside every `@media <query> { ... }` block of the stylesheet, joined. */
+function mediaBlock(query) {
+  const open = `@media ${query} {`
+  let out = ''
+  for (let at = CSS.indexOf(open); at !== -1; at = CSS.indexOf(open, at + 1)) {
+    let depth = 1
+    let i = at + open.length
+    const from = i
+    for (; i < CSS.length && depth > 0; i++) depth += CSS[i] === '{' ? 1 : CSS[i] === '}' ? -1 : 0
+    out += CSS.slice(from, i - 1)
+  }
+  return out
+}
+/** The declarations of the rule whose selector is exactly `selector`, in `css`. '' when there is none. */
+function rule(css, selector) {
+  const m = new RegExp(`(?:^|[}\\n])\\s*${selector.replace(/[.:+]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)
+  return m ? m[1].replace(/\s+/g, ' ').trim() : ''
+}
 
 let posts
 let gets
@@ -16,6 +39,8 @@ let saved
 let threads
 let threadFailStatus
 let digestAnswer
+let beyond          // conversations the server has that the list (its 200 newest) did not load
+let answerNo        // how the server answers ?no=<n>
 
 const thread = {
   ticket: { id: 't1', subject: 'Chart froze', status: 'open', priority: 'normal', email: 'pat@x.dev', user_display_name: 'Pat Member',
@@ -25,7 +50,7 @@ const thread = {
     { id: 'm2', sender_role: 'note', message: 'Safari only', created_at: '2026-12-10 10:30:00', display_name: 'Ana' },
     { id: 'm3', sender_role: 'admin', message: 'Try now', created_at: '2026-12-10 11:00:00' },
   ],
-  member: { plan: 'pro', plan_status: 'active', joined_at: '2026-01-01 00:00:00', other_tickets: [{ id: 't0', subject: 'Old one', status: 'resolved', created_at: '2026-06-01 00:00:00' }] },
+  member: { plan: 'pro', plan_status: 'active', joined_at: '2026-01-01 00:00:00', other_tickets: [{ id: 't0', public_no: 1001, subject: 'Old one', status: 'resolved', created_at: '2026-06-01 00:00:00' }] },
 }
 
 /** A server-style stamp (UTC, no zone) this many hours ago. */
@@ -44,6 +69,8 @@ beforeEach(() => {
   threads = { t1: thread }
   threadFailStatus = 404
   digestAnswer = () => ({ ok: true, status: 200, json: async () => ({ ok: true, discord: true, pushed: 1 }) })
+  beyond = []
+  answerNo = (n) => ({ ok: true, status: 200, json: async () => beyond.filter(t => t.public_no === n) })
   global.fetch = vi.fn(async (url, init) => {
     const u = String(url)
     if (init?.method === 'POST') {
@@ -52,6 +79,8 @@ beforeEach(() => {
       return { ok: true, json: async () => (u.includes('/admin/feedback/') ? { ticket_id: 't1' } : { ok: true }) }
     }
     gets.push(u)
+    const asked = /^\/api\/auth\/admin\/tickets\?no=(\d+)$/.exec(u)
+    if (asked) return answerNo(Number(asked[1]))
     if (u.startsWith('/api/auth/admin/tickets?')) return { ok: true, json: async () => tickets }
     if (u.startsWith('/api/auth/admin/feedback')) return { ok: true, json: async () => feedback }
     if (u === '/api/auth/admin/support/saved-replies') return { ok: true, json: async () => ({ replies: saved }) }
@@ -129,6 +158,14 @@ describe('a conversation', () => {
     expect(await within(d).findByText('Internal note · Ana')).toBeInTheDocument()
     expect(within(d).getByText('Seen by member')).toBeInTheDocument()
     expect(within(d).getByText('1 other conversation')).toBeInTheDocument()
+  })
+
+  it('the member\'s other conversations lead with their R-number, and a closed one reads "Closed"', async () => {
+    const d = await openIt()
+    const other = await within(d).findByRole('button', { name: /Old one/ })
+    expect(other.textContent).toBe('R-1001Old one')
+    expect(other.firstElementChild.textContent).toBe('R-1001')
+    expect(other.closest('li').textContent).toMatch(/^R-1001Old oneClosed · /)
   })
 
   it('the drawer takes focus when it opens and Escape closes it', async () => {
@@ -214,10 +251,262 @@ describe('the report number', () => {
     expect(rowNames()).toEqual(found)
   })
 
+  it.each([['r1042', ['Open: R-1042 Chart froze']], ['R104', ['Open: R-1042 Chart froze', 'Open: R-1043 Weekly RS line']]])(
+    '"%s" (no hyphen) is a number too: %j, never the words', async (typed, found) => {
+      renderInbox({})
+      await screen.findByRole('button', { name: 'Open: R-1042 Chart froze' })
+      fireEvent.change(screen.getByLabelText('Search conversations'), { target: { value: typed } })
+      expect(rowNames()).toEqual(found)
+    })
+
+  it('matchesSearch: a marked number is the number and nothing else, even when the words quote it', () => {
+    const quoting = { subject: 'Same as r1042 and #1042 again', email: 'm@local.dev', public_no: 1099 }
+    for (const typed of ['r1042', 'R-1042', '#1042']) expect(matchesSearch(quoting, typed), typed).toBe(false)
+    expect(matchesSearch(quoting, '1042')).toBe(true)              // CONTROL: digits alone do read the words
+    expect(matchesSearch(quoting, '#1099')).toBe(true)             // CONTROL: and its own number finds it
+  })
+
   it('matchesSearch: a number search never matches a row without a number', () => {
     expect(matchesSearch({ subject: 'Old one', email: 'm@local.dev' }, 'R-1')).toBe(false)
     expect(matchesSearch({ subject: 'Old one', email: 'm@local.dev' }, '')).toBe(true)
     expect(matchesSearch({ subject: 'Old one', email: 'm@local.dev', public_no: 1001 }, '  R-1001 ')).toBe(true)
+  })
+})
+
+// Fix round 2: the list is the 200 newest conversations, and a member can quote any number. A number no loaded row has
+// is asked of the server (?no=<n>), which answers with a list of that one conversation, or an empty list.
+describe('a number the list did not load', () => {
+  const old = { id: 't9', public_no: 2001, kind: 'problem', subject: 'Old chart bug', status: 'resolved', outcome: 'fixed', updated_at: '2026-03-01 09:00:00', waiting_since: null, message_count: 4, email: 'm@local.dev' }
+  const asks = () => gets.filter(u => u.includes('?no='))
+  const rowNames = () => screen.queryAllByRole('button', { name: /^Open: / }).map(b => b.getAttribute('aria-label'))
+  const type = (typed) => fireEvent.change(screen.getByLabelText('Search conversations'), { target: { value: typed } })
+  // the card's own status line (the test harness's <output> is a status too)
+  const said = () => within(screen.getByRole('region', { name: 'Conversations' })).queryByRole('status')
+  async function ready() {
+    renderInbox({})
+    await screen.findByRole('tab', { name: 'Waiting on us (2)', selected: true })
+  }
+  beforeEach(() => { beyond = [old] })
+
+  it.each(['2001', '#2001', 'R-2001', 'r2001'])('"%s": says it is looking, asks the server once for that number, and shows the row', async (typed) => {
+    await ready()
+    type(typed)
+    const looking = said()
+    expect(looking.textContent).toBe('Looking for R-2001…')
+    expect(screen.queryByText(/Nobody is waiting|No conversations here/)).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug' })).toBeInTheDocument()
+    expect(asks()).toEqual(['/api/auth/admin/tickets?no=2001'])
+    expect(screen.queryByText(/Looking for/)).toBeNull()
+    // a closed conversation, found from the "Waiting on us" tab: a number is a name, the tab does not hide it
+    expect(screen.getByRole('tab', { name: 'Waiting on us (2)', selected: true })).toBeInTheDocument()
+    expect(rowNames()).toEqual(['Open: R-2001 Old chart bug'])
+  })
+
+  it('the row it finds opens like any other', async () => {
+    threads = { t9: { ...thread, ticket: { ...thread.ticket, id: 't9', public_no: 2001, subject: 'Old chart bug' } } }
+    await ready()
+    type('R-2001')
+    fireEvent.click(await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    expect((await within(d).findByRole('heading', { level: 2 })).textContent).toBe('R-2001Old chart bug')
+    expect(where()).toBe('/admin?section=support&t=t9')
+  })
+
+  it('a number nobody has: "No report has that number.", said in the same status line', async () => {
+    await ready()
+    type('R-3000')
+    const line = said()
+    expect(line.textContent).toBe('Looking for R-3000…')
+    await waitFor(() => expect(line.textContent).toBe('No report has that number.'))
+    expect(line).toBeInTheDocument()                     // the same element: a screen reader hears the change
+    expect(asks()).toEqual(['/api/auth/admin/tickets?no=3000'])
+    expect(rowNames()).toEqual([])
+  })
+
+  it('a server from before ?no= answers with its whole list: the first row is never taken for the one asked for', async () => {
+    answerNo = () => ({ ok: true, status: 200, json: async () => tickets })
+    await ready()
+    type('2001')
+    expect(await screen.findByText('No report has that number.')).toBeInTheDocument()
+    expect(rowNames()).toEqual([])
+  })
+
+  it.each([
+    ['the server answers 500', () => ({ ok: false, status: 500, json: async () => ({}) })],
+    ['the request never lands', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('when %s it says so, and "Try again" asks again', async (_why, failing) => {
+    answerNo = failing
+    await ready()
+    type('R-2001')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Couldn’t look up R-2001.Try again')
+    expect(screen.queryByText(/No report has that number|Looking for|No conversations here|Nobody is waiting/)).toBeNull()
+    answerNo = (n) => ({ ok: true, status: 200, json: async () => beyond.filter(t => t.public_no === n) })
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(said().textContent).toBe('Looking for R-2001…')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug' })).toBeInTheDocument()
+    expect(asks()).toEqual(['/api/auth/admin/tickets?no=2001', '/api/auth/admin/tickets?no=2001'])
+  })
+
+  it('asks after the typing pauses: one request for the number as it ended, none for the digits on the way', async () => {
+    await ready()
+    for (const typed of ['2', '20', '200', '2001']) type(typed)
+    expect(asks()).toEqual([])                           // nothing has gone out yet
+    await new Promise((r) => setTimeout(r, 150))
+    expect(asks()).toEqual([])                           // nor a moment later: it waits for the typing to pause
+    await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug' })
+    expect(asks()).toEqual(['/api/auth/admin/tickets?no=2001'])
+  })
+
+  it('an answer that lands after the search has moved on is dropped', async () => {
+    let land
+    answerNo = (n) => (n === 2001
+      ? new Promise((resolve) => { land = () => resolve({ ok: true, status: 200, json: async () => [old] }) })
+      : { ok: true, status: 200, json: async () => [] })
+    await ready()
+    type('2001')
+    await waitFor(() => expect(asks()).toEqual(['/api/auth/admin/tickets?no=2001']))
+    type('3000')
+    expect(await screen.findByText('No report has that number.')).toBeInTheDocument()
+    land()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(rowNames()).toEqual([])
+    expect(screen.getByText('No report has that number.')).toBeInTheDocument()
+  })
+
+  it('a loaded row with exactly that number is never asked for, and the tab does not hide it', async () => {
+    tickets = [...tickets, { ...old, id: 't8', public_no: 1500, subject: 'Closed last week' }]
+    await ready()
+    expect(rowNames()).toEqual(['Open: Waiting longest', 'Open: Waiting a little'])   // "Waiting on us": the closed one is not listed
+    type('R-1500')
+    expect(rowNames()).toEqual(['Open: R-1500 Closed last week'])
+    await new Promise((r) => setTimeout(r, 400))         // past the pause
+    expect(asks()).toEqual([])
+    expect(said()).toBeNull()
+  })
+
+  it.each(['waiting', 'R-', '#', 'error 500', '10 42', 'r-10x', 'R--2001', '0', '#0', '99999999999999999999', ''])(
+    'what is not a number ("%s") is never asked of the server', async (typed) => {
+      await ready()
+      type(typed)
+      await new Promise((r) => setTimeout(r, 380))       // well past the pause
+      expect(asks()).toEqual([])
+      expect(screen.queryByText(/Looking for|No report has that number/)).toBeNull()
+    })
+
+  it.each([[' # 2001 ', 2001], ['R2001', 2001], ['02001', 2001]])('"%s" asks for %i', async (typed, n) => {
+    await ready()
+    type(typed)
+    await waitFor(() => expect(asks()).toEqual([`/api/auth/admin/tickets?no=${n}`]))
+  })
+
+  it('with rows on screen (the start of a number) the look-up stays quiet, and the exact row leads when it is found', async () => {
+    tickets = [
+      { id: 't1', public_no: 2001, subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: '2026-12-10 11:00:00', message_count: 2 },
+      { id: 't2', public_no: 2002, subject: 'Weekly RS line', status: 'open', updated_at: '2026-12-10 10:00:00', waiting_since: '2026-12-10 10:00:00', message_count: 1 },
+    ]
+    beyond = [{ ...old, public_no: 200, subject: 'Number two hundred' }]
+    await ready()
+    type('200')
+    expect(rowNames()).toEqual(['Open: R-2002 Weekly RS line', 'Open: R-2001 Chart froze'])
+    expect(said()).toBeNull()
+    await waitFor(() => expect(rowNames()).toEqual(['Open: R-200 Number two hundred', 'Open: R-2002 Weekly RS line', 'Open: R-2001 Chart froze']))
+    expect(said()).toBeNull()
+  })
+
+  it('after Refresh the number is asked for again (the conversation may have changed)', async () => {
+    await ready()
+    type('2001')
+    await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug' })
+    beyond = [{ ...old, subject: 'Old chart bug, reopened' }]
+    tickets = [...tickets]                               // as a real answer is: a new list each time
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }))
+    expect(await screen.findByRole('button', { name: 'Open: R-2001 Old chart bug, reopened' })).toBeInTheDocument()
+    expect(asks()).toHaveLength(2)
+  })
+})
+
+// Fix round 2: one name for one thing. The server's `resolved` reads "Closed" in every place it is named.
+describe('"Closed" is the one name', () => {
+  it('the tab, the pill of a closed row with no outcome, and the drawer\'s status box', async () => {
+    tickets = [{ id: 't1', subject: 'Chart froze', status: 'resolved', outcome: null, updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
+    threads = { t1: { ...thread, ticket: { ...thread.ticket, status: 'resolved', resolved_by: 'admin' } } }
+    renderInbox({})
+    const row = await screen.findByRole('button', { name: 'Open: Chart froze' })
+    expect(screen.getAllByRole('tab').slice(0, 5).map(t => t.textContent)).toEqual(['Waiting on us', 'All', 'Open', 'In progress', 'Closed'])
+    expect(row.querySelector('[class*="pill"]').textContent).toBe('Closed')
+    fireEvent.click(screen.getByRole('tab', { name: 'Closed' }))
+    expect(screen.getByRole('button', { name: 'Open: Chart froze' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Open' }))
+    expect(screen.queryByRole('button', { name: 'Open: Chart froze' })).toBeNull()      // CONTROL: the tab still filters
+    fireEvent.click(screen.getByRole('tab', { name: 'Closed' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open: Chart froze' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    await within(d).findByText(/^Closed by us\./)
+    expect([...within(d).getByLabelText('Ticket status').options].map(o => o.textContent)).toEqual(['Open', 'In progress', 'Closed'])
+    expect(document.body.textContent).not.toMatch(/Resolved/)
+  })
+})
+
+// Fix round 2: a phone. Five tabs do not fit across 390 px; a wrap left "Closed" alone on a second row.
+describe('the tabs on a phone: one row that scrolls sideways', () => {
+  const phone = mediaBlock('(max-width: 640px)')
+
+  it('the stylesheet: no wrap, a sideways scroll, tabs that keep their width', () => {
+    expect(rule(CSS, '.filters')).toMatch(/flex-wrap: wrap/)                   // CONTROL: the desktop rule, read by the same helper
+    const strip = rule(phone, '.filters')
+    expect(strip).toMatch(/flex-wrap: nowrap/)
+    expect(strip).toMatch(/overflow-x: auto/)
+    expect(strip).toMatch(/min-width: 0/)
+    const tab = rule(phone, '.filter')
+    expect(tab).toMatch(/flex: 0 0 auto/)
+    expect(tab).toMatch(/white-space: nowrap/)
+  })
+
+  /** The inbox with its tab strip measured as a phone would lay it out: `wide` px of tabs in a 300 px strip. */
+  async function phoneStrip({ wide = 520, scrolled = 0 } = {}) {
+    renderInbox({})
+    await screen.findByRole('tab', { name: 'Waiting on us (2)', selected: true })
+    const strip = screen.getByRole('tablist', { name: 'Show' })
+    Object.defineProperties(strip, { scrollWidth: { value: wide }, clientWidth: { value: 300 } })
+    strip.getBoundingClientRect = () => ({ left: 0, right: 300 })
+    strip.scrollLeft = scrolled
+    const tabAt = (name, left, right) => {
+      const tab = screen.getByRole('tab', { name })
+      tab.getBoundingClientRect = () => ({ left, right })
+      return tab
+    }
+    return { strip, tabAt }
+  }
+
+  it('choosing a tab that is cut off on the right brings it into view in the strip, and never scrolls the page', async () => {
+    const into = vi.fn()
+    Element.prototype.scrollIntoView = into
+    try {
+      const { strip, tabAt } = await phoneStrip()
+      fireEvent.click(tabAt('Closed', 440, 510))
+      expect(strip.scrollLeft).toBe(218)                 // 510 - 300, and 8 to spare
+      expect(into).not.toHaveBeenCalled()
+    } finally {
+      delete Element.prototype.scrollIntoView
+    }
+  })
+
+  it('one cut off on the left comes back the other way', async () => {
+    const { strip, tabAt } = await phoneStrip({ scrolled: 200 })
+    fireEvent.click(tabAt('All', -40, 30))
+    expect(strip.scrollLeft).toBe(152)                   // 40 back, and 8 to spare
+  })
+
+  it('a tab already in view moves nothing, and neither does a strip with nothing to scroll (a desktop)', async () => {
+    const first = await phoneStrip({ scrolled: 50 })
+    fireEvent.click(first.tabAt('Open', 120, 190))
+    expect(first.strip.scrollLeft).toBe(50)
+    cleanup()
+    const desk = await phoneStrip({ wide: 300 })
+    fireEvent.click(desk.tabAt('Closed', 440, 510))
+    expect(desk.strip.scrollLeft).toBe(0)
   })
 })
 
@@ -332,6 +621,55 @@ describe('"Close as"', () => {
     fireEvent.change(within(d).getByLabelText('Reply to member'), { target: { value: 'It is under Settings.' } })
     fireEvent.click(primary(d, 'Send and close'))
     await waitFor(() => expect(posts[0].body).toEqual({ message: 'It is under Settings.', note: false, resolve: false, outcome: 'answered' }))
+  })
+
+  // Fix round 2: the line used to appear ABOVE the row and push it down 27 px. It is under the row now, in a line that
+  // is there for every idea whether or not it has words, so the row moves in neither direction.
+  it('the line that asks for a reply sits UNDER the row, in a place kept for it on every idea', async () => {
+    const d = await openKind('idea')
+    const slot = d.querySelector('#inbox-close-as-hint')
+    const row = within(d).getByLabelText('Close as').closest('[class*="actions"]')
+    const box = within(d).getByLabelText('Reply to member')
+    expect(slot).not.toBeNull()                          // there before anything is chosen
+    expect(slot.textContent).toBe('')
+    expect(row.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(slot.parentElement).toBe(row.parentElement)   // the composer's own child, straight after the row
+    expect(row.nextElementSibling).toBe(slot)
+    expect(box).not.toHaveAttribute('aria-describedby')  // nothing to describe yet
+    fireEvent.change(within(d).getByLabelText('Close as'), { target: { value: 'planned' } })
+    expect(d.querySelector('#inbox-close-as-hint')).toBe(slot)   // the same element: nothing was added or taken away
+    expect(slot.textContent).toBe('Add one line. It is sent as your reply.')
+    expect(box).toHaveAttribute('aria-describedby', 'inbox-close-as-hint')
+    fireEvent.change(within(d).getByLabelText('Close as'), { target: { value: 'fixed' } })
+    expect(slot.textContent).toBe('')
+    expect(box).not.toHaveAttribute('aria-describedby')
+    // and the kept line has a height with no words in it
+    expect(rule(CSS, '.closeHint')).toMatch(/min-height: 1\.5em/)
+    expect(rule(CSS, '.closeHint')).toMatch(/line-height: 1\.5\b/)
+  })
+
+  it('the button beside "Close as" keeps one width, so the list does not slide when its words change', async () => {
+    const d = await openKind('idea')
+    const choice = within(d).getByLabelText('Close as').closest('label')
+    expect(choice.nextElementSibling).toBe(primary(d, 'Send reply'))      // the rule below reads "the button straight after it"
+    fireEvent.change(within(d).getByLabelText('Close as'), { target: { value: 'fixed' } })
+    expect(choice.nextElementSibling).toBe(primary(d, 'Close as Fixed'))
+    expect(rule(CSS, '.closeAs + .btnPrimary')).toMatch(/min-width: 9\.25em/)
+    expect(rule(CSS, '.closeAs .select')).toMatch(/max-width: 100%/)       // CONTROL: a rule beside it, read by the same helper
+    expect(rule(CSS, '.closeAs + .quiet')).toBe('')                        // CONTROL: and no answer for a rule that is not there
+  })
+
+  it('a conversation that is not an idea keeps no such line (Planned and Not planned are not offered)', async () => {
+    const d = await openKind('problem')
+    expect(d.querySelector('#inbox-close-as-hint')).toBeNull()
+    fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
+    expect(d.querySelector('#inbox-close-as-hint')).toBeNull()
+  })
+
+  it('a note on an idea: no "Close as", so no line kept for it', async () => {
+    const d = await openKind('idea')
+    fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
+    expect(d.querySelector('#inbox-close-as-hint')).toBeNull()
   })
 
   it.each([['planned', 'Planned'], ['not_planned', 'Not planned']])('%s needs a line: the hint shows and nothing sends without one', async (value) => {
@@ -544,6 +882,15 @@ describe('"Send today’s digest now"', () => {
 })
 
 describe('feedback', () => {
+  // Fix round 2: the card named "the Help menu's Send feedback", a row that is gone. It names the rows that are there.
+  it('the card says where feedback comes from now: the Help menu\'s three rows, by their own names', async () => {
+    renderInbox({})
+    const lede = (await screen.findByRole('heading', { name: 'Feedback' })).closest('section').querySelector('p')
+    for (const kind of ['problem', 'idea', 'question']) expect(lede.textContent).toContain(KIND_COPY[kind].title)
+    expect(lede.textContent).not.toMatch(/Send feedback/)
+    expect(lede.textContent).toMatch(/A reply here opens a conversation in the member’s Support page and emails them\./)
+  })
+
   it('a reply to feedback opens the conversation it started', async () => {
     renderInbox({})
     fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))

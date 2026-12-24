@@ -17,10 +17,21 @@ makes a second send of the same draft a no-op. Pinned here:
 - account deletion removes a report's context with it; the Discord notice and the digest carry the number
   and no address.
 
+The fix round of 2026-12-23 added:
+
+- a start that could not migrate: start-up tries again and says what failed, the first report afterwards runs
+  the migration, and until it works the write routes answer 503 with words a member can read;
+- ten new conversations an hour for a MEMBER, across both doors, and sixty for an address;
+- half of a character pair in anything typed is replaced, never a 500;
+- a member's own JSON is a whitelist, pinned key by key, and carries no admin's address;
+- a subject made from words is cut at a space and marked; a token stands for one exact text;
+- a failed request is stored as its route template; "Seen" is not backfilled; a push carries no member words.
+
 Every address here is made up (the m@local.dev style); no real name, address or token.
 """
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -44,7 +55,17 @@ from api.services.auth_service import (
 
 WORDS = {"Sent", "Seen", "Looking into it", "We replied", "Answered", "Fixed", "Planned", "Not planned"}
 NEVER_SAID = re.compile(r"ticket|resolved|in progress", re.I)
-MEMBER_FIELDS = {"public_no", "kind", "status_word", "status_note"}
+# What a member's own JSON carries, key by key (auth_service.MEMBER_*_FIELDS). ⛔ Typed out here, never imported:
+# a key added to the server's tuple must fail this file until somebody decides the member's page reads it.
+LIST_KEYS = {"id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at", "unread",
+             "last_sender", "last_message"}
+THREAD_KEYS = {"id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note", "created_at",
+               "updated_at", "resolved_by", "rating", "admin_seen_at"}
+MESSAGE_KEYS = {"id", "message", "sender_role", "display_name", "created_at"}
+ELLIPSIS = chr(0x2026)
+FFFD = chr(0xFFFD)                                   # what half of a character pair is replaced with
+HALF = "<half>"                                      # where _post_raw puts JSON's escape for half a pair
+NOT_SAVED = {"error": "We couldn" + chr(0x2019) + "t save that just now. Try again in a minute."}
 
 # What the report panel sends (the spec's D4 example).
 CONTEXT = {
@@ -54,7 +75,9 @@ CONTEXT = {
     "trail": [{"path": "/screener", "at": 1766500000}],
     "failed": [{"path": "/api/bars/:id", "status": 500, "at": 1766500000}], "crash": False,
 }
-CLEANED = {k: v for k, v in CONTEXT.items() if k != "crash"}      # a false "crash" says nothing and is left out
+# As it is stored: a false "crash" says nothing and is left out, and the failed request is its route's TEMPLATE.
+CLEANED = {**{k: v for k, v in CONTEXT.items() if k != "crash"},
+           "failed": [{"path": "/api/bars/{ticker}", "status": 500, "at": 1766500000}]}
 
 
 class Who:
@@ -70,7 +93,8 @@ class Who:
 
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
-    """The report door is limited by address, and every TestClient request comes from one."""
+    """New conversations are limited by member and, far more loosely, by address; every TestClient request comes
+    from one address."""
     from api.limiter import limiter
     limiter.reset()
     yield
@@ -197,9 +221,9 @@ def test_report_creates_a_numbered_ticket_with_kind_and_context(env):
     assert (idea["public_no"], idea["kind"], _row(idea["id"])["category"]) == (1002, "idea", "feature")
     assert (question["public_no"], question["kind"], _row(question["id"])["category"]) == (1003, "question", "question")
 
-    # A subject is never longer than 80 characters.
+    # A subject is never longer than 80 characters: cut at a space, and marked as cut.
     long_line = _send(env.client, "word " * 40, n=3).json()
-    assert _row(long_line["id"])["subject"] == ("word " * 40).strip()[:80]
+    assert _row(long_line["id"])["subject"] == ("word " * 16).strip() + ELLIPSIS
 
 
 def test_a_report_of_another_shape_is_refused_and_nothing_is_stored(env):
@@ -257,7 +281,7 @@ def test_same_token_returns_the_first_report_and_sends_one_notice(env, monkeypat
         return conn
 
     monkeypatch.setattr(auth_service, "get_connection", traced)
-    again = _send(env.client, "The chart froze at the open (sent again)", kind="idea")
+    again = _send(env.client, "  The chart froze at the open \n", kind="idea")     # the same words, as they are stored
     monkeypatch.setattr(auth_service, "get_connection", real)
 
     assert again.status_code == 200
@@ -274,23 +298,88 @@ def test_same_token_returns_the_first_report_and_sends_one_notice(env, monkeypat
     assert _send(env.client).json()["status_word"] == "Seen"
 
 
-def test_two_sends_of_one_draft_at_the_same_moment_make_one_report(env, monkeypatch):
-    # Both looked before either wrote: the unique index on (member, token) settles it, and the loser's whole
-    # write is undone (no second conversation, no orphan message or context, no number used).
-    first = create_ticket(env.who.member["id"], "It froze", "It froze", "bug", client_token=_token(), context=CONTEXT)
-    real, looks = auth_service._ticket_by_token, []
+def test_the_same_token_with_other_words_is_a_new_report_and_nothing_is_dropped(env):
+    # ⚰️ Until 2026-12-23 the second send got the first report back with created false, and its words were
+    # stored nowhere. A token stands for one exact text.
+    first = _send(env.client, "The chart froze at the open").json()
+    second = _send(env.client, "The screener is slow too").json()                  # the same token, other words
 
-    def misses_once(conn, user_id, token):
-        looks.append(token)
-        return None if len(looks) == 1 else real(conn, user_id, token)
+    assert (second["created"], second["public_no"], second["id"] != first["id"]) == (True, 1002, True)
+    assert [(_row(r["id"])["subject"], _row(r["id"])["client_token"]) for r in (first, second)] == [
+        ("The chart froze at the open", _token(0)), ("The screener is slow too", None)]   # the index still holds
+    assert [get_ticket_thread(r["id"])["messages"][0]["message"] for r in (first, second)] == [
+        "The chart froze at the open", "The screener is slow too"]
+    assert (_count("support_tickets"), _count("report_context"), len(env.pings)) == (2, 2, 2)   # the team hears of both
 
-    monkeypatch.setattr(auth_service, "_ticket_by_token", misses_once)
-    second = create_ticket(env.who.member["id"], "It froze", "It froze", "bug", client_token=_token(), context=CONTEXT)
+    # The first text again, with its token, is still the first report.
+    assert _send(env.client, "The chart froze at the open").json() == {**first, "created": False}
+    # The Support form's door follows the same rule, and there a subject is words too.
+    form = {"subject": "Billing date", "message": "Please move it", "token": "form-token-0123456789"}
+    one = env.client.post("/api/auth/tickets", json=form).json()
+    same = env.client.post("/api/auth/tickets", json=form).json()
+    other = env.client.post("/api/auth/tickets", json={**form, "subject": "Billing day"}).json()
+    assert [(r["id"] == one["id"], r["created"]) for r in (same, other)] == [(True, False), (False, True)]
+    assert (_row(one["id"])["client_token"], _row(other["id"])["client_token"]) == ("form-token-0123456789", None)
 
-    assert len(looks) == 2 and second == {**first, "created": False}
-    assert _count("support_tickets") == 1 and _count("ticket_messages") == 1 and _count("report_context") == 1
+
+def _at_once(count, send, monkeypatch):
+    """`send(n)` on `count` real threads released together. What each answered, or the error it raised.
+
+    Left to themselves the threads usually miss each other: one has written before the next has looked, and the
+    test passes without the unique index ever deciding anything. So each thread's FIRST look for the token (the
+    real one, on its own connection) waits until all of them have looked. Every one of them then saw nothing, and
+    they all write: the interleaving the index and the retry exist for, every run."""
+    gate, all_looked, answers = threading.Barrier(count), threading.Barrier(count), [None] * count
+    real, mine = auth_service._ticket_by_token, threading.local()
+
+    def looks_then_waits(conn, user_id, token):
+        found = real(conn, user_id, token)
+        if not getattr(mine, "looked", False):
+            mine.looked = True
+            all_looked.wait(timeout=20)
+        return found
+
+    def one(n):
+        try:
+            gate.wait(timeout=20)
+            answers[n] = send(n)
+        except Exception as e:  # noqa: BLE001 -- the assertion reports it
+            answers[n] = repr(e)
+
+    monkeypatch.setattr(auth_service, "_ticket_by_token", looks_then_waits)
+    threads = [threading.Thread(target=one, args=(n,)) for n in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
     monkeypatch.setattr(auth_service, "_ticket_by_token", real)
-    assert create_ticket(env.who.member["id"], "Next", "x", "bug")["public_no"] == 1002
+    return answers
+
+
+def test_eight_sends_of_one_draft_at_the_same_moment_make_one_report(env, monkeypatch):
+    # Real threads, each with its own connection, all looking before any has written: the unique index on
+    # (member, token) settles it, and every loser's whole write is undone (no second conversation, no orphan
+    # message or context, no number used).
+    me = env.who.member["id"]
+    answers = _at_once(8, lambda n: create_ticket(me, "It froze", "It froze", "bug", client_token=_token(),
+                                                  context=CONTEXT), monkeypatch)
+
+    assert all(isinstance(a, dict) for a in answers), answers
+    assert (len({a["id"] for a in answers}), sorted(a["created"] for a in answers)) == (1, [False] * 7 + [True])
+    assert (_count("support_tickets"), _count("ticket_messages"), _count("report_context")) == (1, 1, 1)
+    assert create_ticket(me, "Next", "x", "bug")["public_no"] == 1002      # the seven that lost used up no number
+
+
+def test_eight_different_texts_under_one_token_at_the_same_moment_are_all_kept(env, monkeypatch):
+    me = env.who.member["id"]
+    answers = _at_once(8, lambda n: create_ticket(me, f"Text {n}", f"Text {n}", "bug", client_token=_token()),
+                       monkeypatch)
+
+    assert all(isinstance(a, dict) for a in answers), answers
+    assert (len({a["id"] for a in answers}), [a["created"] for a in answers]) == (8, [True] * 8)
+    assert sorted(m["message"] for a in answers for m in get_ticket_thread(a["id"])["messages"]) == [
+        f"Text {n}" for n in range(8)]
+    assert _count("support_tickets", "client_token IS NOT NULL") == 1      # one of them holds the token, as before
 
 
 def test_same_token_from_another_member_is_a_new_report(env):
@@ -321,12 +410,40 @@ def test_report_needs_three_characters_and_refuses_too_long_with_the_r1_line(env
     assert _count("support_tickets") == 3
 
 
-def test_report_is_limited_to_ten_an_hour(env):
-    codes = [_send(env.client, n=n).status_code for n in range(10)]
+def _form(client, n):
+    return client.post("/api/auth/tickets", json={"subject": f"From the form {n}", "message": "Some words"})
+
+
+def test_a_member_opens_ten_an_hour_across_both_doors_whoever_else_is_on_their_address(env):
+    # ⚰️ Until 2026-12-23 the limit was ten for an ADDRESS on each door: one member in an office locked out
+    # everybody else there, and the two doors together gave one member twenty.
+    codes = [_send(env.client, n=n).status_code for n in range(6)] + [_form(env.client, n).status_code for n in range(4)]
     assert codes == [200] * 10
-    assert _send(env.client, n=10).status_code == 429
-    assert _send(env.client, n=0).status_code == 429               # a repeat is a request too
+    refused = [_send(env.client, n=10), _form(env.client, 10), _send(env.client, n=0)]    # a repeat is a request too
+    assert [(r.status_code, set(r.json())) for r in refused] == [(429, {"error"})] * 3     # the limiter's own body
     assert _count("support_tickets") == 10 and len(env.pings) == 10
+
+    # Somebody else, on the very same address, still has their own ten.
+    env.who.as_("other")
+    theirs = [_send(env.client, n=n).status_code for n in range(10)] + [_form(env.client, 0).status_code]
+    assert (theirs, _count("support_tickets")) == ([200] * 10 + [429], 20)
+
+
+def test_one_address_opens_sixty_an_hour_and_a_refused_member_does_not_spend_them(env):
+    members = [env.who.member, env.who.other] + [create_user(f"m{n}@local.dev", "pw12345") for n in range(3, 8)]
+
+    def sends(member, count):
+        env.who.current = member
+        return [_send(env.client, n=n).status_code for n in range(count)]
+
+    # The first member is refused 25 times after their ten. Those are refused by THEIR limit, which is looked at
+    # first, so they are not counted against the address everybody shares...
+    assert sends(members[0], 35) == [200] * 10 + [429] * 25
+    # ...and five more members still get their ten each: sixty from this address in all.
+    assert [sends(m, 10) for m in members[1:6]] == [[200] * 10] * 5
+    # The sixty-first is refused whoever sends it, with the limiter's body.
+    last = sends(members[6], 1)
+    assert (last, _count("support_tickets")) == ([429], 60)
 
 
 # ── What the page knew: context ──────────────────────────────────────────────
@@ -358,8 +475,10 @@ def test_context_paths_lose_query_strings_and_ids(env):
     assert row["page_path"] == stored["page"]["path"] == "/journal/notebook/:id"
     assert [t["path"] for t in stored["trail"]] == [
         "/screener", "/share/n/:id", "/share/n/:id", "/reset-password", "/charts/:id"]
+    # A failed request is stored as the TEMPLATE of the route that answers it; one no route answers keeps its
+    # first two segments (test_a_failed_request_is_stored_as_its_route_template has the rest).
     assert [(f["path"], f["status"]) for f in stored["failed"]] == [
-        ("/api/bars/:id", 500), ("/api/journal/notes/:id/attachments/:id", 404), ("/api/auth/tickets/:id", 403)]
+        ("/api/bars/{ticker}", 500), ("/api/journal/:id", 404), ("/api/auth/tickets/{ticket_id}", 403)]
     for leaked in (opaque, "private", "m@local.dev", "?", "#", "8f14e45f", "12345", "9001", "3fa85f64",
                    "elsewhere", "NVDA", "publicword"):
         assert leaked not in row["client_json"], leaked
@@ -450,7 +569,10 @@ def test_bad_or_huge_context_never_blocks_a_report(env, monkeypatch):
     row = _context_row(big.json()["id"])
     stored = json.loads(row["client_json"])
     assert len(row["client_json"].encode("utf-8")) <= report_context.MAX_CLIENT_BYTES == 8192
-    assert set(stored) == {"v", "page", "symbol", "board", "indicators", "failed"}      # the trail went first
+    # A failed request is stored as a route template, or as two segments when no route answers it, so even this
+    # fits whole. What is let go first when it does not is just below.
+    assert set(stored) == {"v", "page", "symbol", "board", "indicators", "trail", "failed"}
+    assert {f["path"] for f in stored["failed"]} == {"/:id/:id/:id"} and len(stored["trail"]) == 8
     assert (len(stored["failed"]), len(stored["indicators"]), len(stored["indicators"][0])) == (8, 12, 40)
     assert (len(stored["board"]), len(stored["page"]["name"])) == (60, 80)
     assert row["page_path"] == stored["page"]["path"] == "/:id" * 100           # 200 characters in, then reduced
@@ -706,7 +828,8 @@ def test_member_json_never_carries_ticket_words_or_the_token(env):
         for actor, verb, body in steps:
             _act(env, report["id"], actor, verb, body)
     limiter.reset()
-    hear(_send(client, "Report number 0 about the chart, sent twice", n=0))             # the same draft again
+    again = hear(_send(client, "Report number 0 about the chart", n=0))                  # the same draft again
+    assert again.json()["created"] is False
     tokens.append("form-token-0123456789")
     form = hear(client.post("/api/auth/tickets", json={
         "subject": "Billing date", "message": "Please move it", "category": "billing", "token": tokens[-1]})).json()
@@ -739,7 +862,7 @@ def test_member_json_never_carries_ticket_words_or_the_token(env):
 
     assert {t["status_word"] for t in listing} == WORDS and len(listing) == 9
     for ticket in listing:
-        assert MEMBER_FIELDS <= set(ticket) and ticket["status_word"] in WORDS
+        assert set(ticket) == LIST_KEYS and ticket["status_word"] in WORDS     # these keys and no other
         assert ticket["kind"] in ("problem", "idea", "question", "message") and isinstance(ticket["public_no"], int)
     for r in heard:
         assert "client_token" not in r.text and "has_admin_reply" not in r.text, r.url
@@ -999,7 +1122,7 @@ def test_tickets_route_stores_context_and_still_accepts_the_old_fence(env):
     assert old.status_code == 200 and (old.json()["public_no"], old.json()["kind"]) == (1008, "problem")
     assert get_ticket_thread(old.json()["id"])["messages"][0]["message"] == fenced
     assert _row(old.json()["id"])["client_token"] is None
-    assert json.loads(_context_row(old.json()["id"])["client_json"]) == {}
+    assert _context_row(old.json()["id"]) is None                  # it sent no context: nothing is stored beside it
 
     # A token that is not a token's shape is left out, never a refusal: two sends are two conversations.
     from api.limiter import limiter
@@ -1088,8 +1211,9 @@ def test_migration_backfills_numbers_oldest_first_and_twice_is_a_no_op(db):
     assert {name: row["kind"] for name, row in got.items()} == {
         "first": "problem", "second": "idea", "second, a moment later": "message", "third": "question",
         "fifth": "message", "sixth": "message"}
-    assert got["first"]["seen_at"] == "2026-12-01 12:00:00"         # the team had read it: the member reads "Seen"
-    assert all(row["seen_at"] is None for name, row in got.items() if name != "first")
+    # ⛔ "Seen" is not copied from admin_seen_at: before this release the smoke-test robot stamped that too.
+    assert {name: row["seen_at"] for name, row in got.items()} == dict.fromkeys(ids)
+    assert got["first"]["admin_seen_at"] == "2026-12-01 12:00:00"   # the old stamp itself is left as it was
     assert all((row["outcome"], row["outcome_reason"], row["client_token"]) == (None, None, None)
                for row in got.values())
     once = _support_tables()
@@ -1168,7 +1292,7 @@ def test_the_migration_takes_the_write_lock_before_it_looks(db):
     finally:
         conn.close()
         other.close()
-    assert len(lock) >= 8 and set(lock) == {"held"}
+    assert len(lock) >= 7 and set(lock) == {"held"}                 # seven statements since "Seen" is not backfilled
 
 
 def test_a_locked_database_is_tried_again_and_then_given_up_on(db):
@@ -1339,7 +1463,9 @@ def test_notice_and_digest_carry_the_number_and_no_address(env):
         "R-1003 Pat: Where are the chart colours", "R-1004 Pat: Billing date"]
     digest = support_digest.digest_embed(support_digest.build_digest(now), "https://dash.test")
     assert "R-1001 Pat: The chart froze at the open" in digest["description"]
-    assert support_digest.push_body(items).startswith("R-100")
+    # The phone is told the number, the first name and the wait, and not one word the member typed.
+    oldest = support_digest._conversations(items)[0]
+    assert support_digest.push_body(items) == f"R-{oldest['no']} Pat, under 1 hour, and 3 more"
     # Feedback has no number and is written without one.
     feedback = support_digest._item("f1", support_digest.FEEDBACK, "Sam Other", "Love the heat map", None, now)
     assert feedback["no"] is None and support_digest._said(feedback).startswith("Sam, feedback: Love the heat map (")
@@ -1356,3 +1482,414 @@ def test_notice_and_digest_carry_the_number_and_no_address(env):
     assert support_notices.number_tag(1042) == "R-1042"
     for not_a_number in (None, 0, -5, True, "1042", 10.5):
         assert support_notices.number_tag(not_a_number) == ""
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# The fix round of 2026-12-23
+# ═════════════════════════════════════════════════════════════════════════════
+
+# ── A start that could not migrate ───────────────────────────────────────────
+
+def _locked(*_args, **_kwargs):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def _errors(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR and r.name == auth_db.__name__]
+
+
+def _as_a_failed_start_left_it(monkeypatch):
+    """Release 1's tables, and a process that knows its support tables are not there."""
+    _back_to_release_one()
+    monkeypatch.setattr(auth_db, "_SUPPORT_READY_FOR", None)
+    monkeypatch.setattr(auth_db, "_support_heal_failed", None)
+    monkeypatch.setattr(auth_db, "_STARTUP_BUDGET_S", 10 ** 6)      # a slow test machine is not what is tested
+
+
+def test_start_up_tries_again_and_logs_what_failed(db, monkeypatch, caplog):
+    _as_a_failed_start_left_it(monkeypatch)
+    real, tries, waits = auth_db._migrate_support_reports, [], []
+
+    def locked_twice(conn, *args):
+        tries.append(1)
+        if len(tries) <= 2:
+            _locked()
+        return real(conn, *args)
+
+    monkeypatch.setattr(auth_db, "_migrate_support_reports", locked_twice)
+    with caplog.at_level(logging.ERROR, logger=auth_db.__name__):
+        started = auth_db.init_db_at_startup(sleep=waits.append)
+
+    assert (started, len(tries), waits) == (True, 3, [1.0, 2.0])     # the third try worked, a second then two apart
+    said = _errors(caplog)
+    assert [("try %d of 3" % n) in line for n, line in enumerate(said, 1)] == [True, True]
+    assert all("OperationalError: database is locked (in _migrate_support)" in line for line in said), said
+    assert (auth_db.support_ready(), _support_tables()["numbers"]) == (True, [1000])
+
+
+def test_a_start_that_never_migrates_gives_up_without_raising_and_says_so(db, monkeypatch, caplog):
+    _as_a_failed_start_left_it(monkeypatch)
+    monkeypatch.setattr(auth_db, "_migrate_support_reports", _locked)
+    waits = []
+    with caplog.at_level(logging.ERROR, logger=auth_db.__name__):
+        started = auth_db.init_db_at_startup(sleep=waits.append)    # it returns: the rest of the app comes up
+
+    assert (started, waits, auth_db.support_ready()) == (False, [1.0, 2.0], False)
+    said = _errors(caplog)
+    assert (len(said), "Giving up for this start" in said[-1], "answers 503" in said[-1]) == (3, True, True), said
+
+    # It must not hold the boot: once the budget is spent there is no further try, and no wait.
+    monkeypatch.setattr(auth_db, "_STARTUP_BUDGET_S", 0)
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger=auth_db.__name__):
+        assert (auth_db.init_db_at_startup(sleep=waits.append), waits, len(_errors(caplog))) == (False, [1.0, 2.0], 1)
+
+
+def test_main_starts_the_database_that_way_and_answers_not_ready_with_a_503():
+    import api.main as main
+    assert main._init_auth_db is auth_db.init_db_at_startup         # what the lifespan calls (two rails read that call)
+    assert app.exception_handlers[auth_db.SupportNotReady] is auth_router.support_not_ready_response
+
+
+def test_the_first_report_after_a_failed_start_migrates_and_is_stored(env, monkeypatch, caplog):
+    _as_a_failed_start_left_it(monkeypatch)
+    real = auth_db._migrate_support_reports
+    monkeypatch.setattr(auth_db, "_migrate_support_reports", _locked)
+    assert auth_db.init_db_at_startup(sleep=lambda s: None) is False
+    monkeypatch.setattr(auth_db, "_migrate_support_reports", real)                 # the other process let go
+
+    with caplog.at_level(logging.WARNING, logger=auth_db.__name__):
+        healed = _send(env.client)
+
+    assert (healed.status_code, healed.json()["public_no"], healed.json()["created"]) == (200, 1001, True)
+    assert (auth_db.support_ready(), _row(healed.json()["id"])["kind"]) == (True, "problem")
+    assert any("migrated by a request" in r.getMessage() for r in caplog.records)
+    # Ready: the next one does not look at the database to find that out.
+    opened = []
+    real_connection = auth_db.get_connection
+    monkeypatch.setattr(auth_db, "get_connection", lambda: opened.append(1) or real_connection())
+    auth_db.ensure_support_ready()
+    assert opened == []
+
+
+def test_while_it_still_cannot_migrate_every_write_answers_503_in_words_and_stores_nothing(env, monkeypatch, caplog):
+    me = env.who.member["id"]
+    old = create_ticket(me, "From before", "An older conversation", "bug")["id"]
+    _as_a_failed_start_left_it(monkeypatch)
+    tries = []
+    monkeypatch.setattr(auth_db, "_migrate_support_reports", lambda *a, **k: tries.append(1) or _locked())
+    monkeypatch.setattr(auth_db, "_SUPPORT_HEAL_GAP_S", 0)                         # every request may try
+    client = TestClient(app, raise_server_exceptions=False)                       # a 500 would be an answer here
+
+    with caplog.at_level(logging.ERROR, logger=auth_db.__name__):
+        report = _send(client)
+        form = client.post("/api/auth/tickets", json={"subject": "Chart froze", "message": "It froze"})
+        env.who.as_("admin")
+        outcome = client.post(f"/api/auth/admin/tickets/{old}/status", json={"status": "resolved", "outcome": "fixed"})
+        seen = client.get(f"/api/auth/admin/tickets/{old}")
+    answers = {"a report": report, "a conversation": form, "an outcome": outcome, "the first seen": seen}
+
+    assert {name: (r.status_code, r.json()) for name, r in answers.items()} == dict.fromkeys(answers, (503, NOT_SAVED))
+    assert (_count("support_tickets"), len(tries), auth_db.support_ready()) == (1, 4, False)
+    assert all("support tables are NOT ready" in line and "database is locked" in line for line in _errors(caplog))
+    assert len(_errors(caplog)) == 4 and all("Traceback" not in r.text for r in answers.values())
+
+    # After a failed try the next requests are refused WITHOUT trying, for five seconds: a stuck database is not
+    # also queued on by every request.
+    monkeypatch.setattr(auth_db, "_SUPPORT_HEAL_GAP_S", 5.0)
+    env.who.as_("member")
+    quick = [_send(client, n=n) for n in range(3)]
+    assert ([(r.status_code, r.json()) for r in quick], len(tries)) == ([(503, NOT_SAVED)] * 3, 4)
+
+
+def test_a_locked_database_is_tried_again_while_the_columns_are_added(db):
+    # Start-up used to give up here at the first "database is locked": only the backfill was tried again.
+    _back_to_release_one()
+    conn, waits, tries = get_connection(), [], []
+
+    class LockedTwice(_Watched):
+        def execute(self, sql, *args):
+            if sql.startswith("ALTER TABLE support_tickets ADD COLUMN public_no"):
+                tries.append(sql)
+                if len(tries) <= 2:
+                    _locked()
+            return self._conn.execute(sql, *args)
+
+    class AlwaysLocked(_Watched):
+        def execute(self, sql, *args):
+            if sql.startswith("ALTER TABLE"):
+                tries.append(sql)
+                _locked()
+            return self._conn.execute(sql, *args)
+
+    try:
+        auth_db._migrate_support(LockedTwice(conn, None), sleep=waits.append)
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(support_tickets)")}
+        assert (waits, len(tries), set(NEW_COLUMNS) <= columns) == ([1.0, 1.0], 3, True)
+
+        # Never released: five tries a second apart, then the error (start-up logs it and tries the whole thing again).
+        _back_to_release_one()
+        waits.clear(), tries.clear()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            auth_db._migrate_support(AlwaysLocked(conn, None), sleep=waits.append)
+        assert (waits, len(tries)) == ([1.0] * 4, 5)
+    finally:
+        conn.close()
+
+
+def test_an_old_conversation_reads_sent_or_we_replied_and_never_seen_from_a_robot(env):
+    me, team = env.who.member["id"], env.who.admin["id"]
+    _back_to_release_one()
+    # Both were "opened by an admin" before this release. For the first that was only the smoke-test robot.
+    robot = _old_conversation(me, "2026-12-01 10:00:00", "bug", admin_seen_at="2026-12-01 12:00:00")
+    answered = _old_conversation(me, "2026-12-02 10:00:00", "bug", admin_seen_at="2026-12-02 12:00:00")
+    for ticket, sender, role, at in ((robot, me, "user", "2026-12-01 10:00:00"),
+                                     (answered, me, "user", "2026-12-02 10:00:00"),
+                                     (answered, team, "admin", "2026-12-02 11:00:00")):
+        _sql("INSERT INTO ticket_messages (id, ticket_id, sender_id, sender_role, message, created_at)"
+             " VALUES (?, ?, ?, ?, 'Some words', ?)", (str(uuid.uuid4()), ticket, sender, role, at))
+
+    auth_db.init_db()
+
+    assert (_word(env, robot), _word(env, answered)) == ("Sent", "We replied")
+
+
+# ── Half of a character pair ─────────────────────────────────────────────────
+
+def _post_raw(client, url, body):
+    """A JSON body whose HALF marks are JSON's own escape for a lone surrogate, sent as bytes (a client library
+    refuses to encode the str itself). The server's parser makes the lone surrogate of it."""
+    raw = json.dumps(body).replace(HALF, chr(92) + "ud800")
+    return client.post(url, content=raw.encode("ascii"), headers={"content-type": "application/json"})
+
+
+def test_half_a_character_pair_in_anything_typed_is_replaced_and_never_a_500(env):
+    client = TestClient(app, raise_server_exceptions=False)                       # a 500 would be an answer here
+    typed, kept = "froze " + HALF + " again", "froze " + FFFD + " again"
+
+    report = _post_raw(client, "/api/auth/reports", {"kind": "idea", "message": "It " + typed, "token": _token(),
+                                                      "context": CONTEXT})
+    form = _post_raw(client, "/api/auth/tickets", {"subject": "Chart " + typed, "message": "It " + typed})
+    assert (report.status_code, form.status_code) == (200, 200), (report.text, form.text)
+    rid, fid = report.json()["id"], form.json()["id"]
+    said = _post_raw(client, f"/api/auth/tickets/{rid}/messages", {"message": "Still " + typed})
+    env.who.as_("admin")
+    note = _post_raw(client, f"/api/auth/admin/tickets/{rid}/reply", {"message": "Note " + typed, "note": True})
+    reply = _post_raw(client, f"/api/auth/admin/tickets/{fid}/reply", {"message": "Reply " + typed})
+    closed = _post_raw(client, f"/api/auth/admin/tickets/{rid}/reply", {"message": "Why " + typed, "outcome": "planned"})
+    saved = _post_raw(client, "/api/auth/admin/support/saved-replies", {"title": "T " + typed, "body": "B " + typed})
+    env.who.as_("member")
+    rated = _post_raw(client, f"/api/auth/tickets/{rid}/rating", {"rating": 1, "comment": "Bad " + typed})
+    feedback = _post_raw(client, "/api/auth/feedback", {"message": "Love it " + typed, "page": "/charts", "kind": "praise"})
+    assert [r.status_code for r in (said, note, reply, closed, saved, rated, feedback)] == [200] * 7
+
+    # What was stored is what was typed, with the half replaced.
+    assert (_row(rid)["subject"], _row(fid)["subject"], _row(rid)["outcome_reason"], _row(rid)["rating_comment"]) == (
+        "It " + kept, "Chart " + kept, "Why " + kept, "Bad " + kept)
+    assert [m["message"] for m in get_ticket_thread(rid)["messages"]] == [
+        "It " + kept, "Still " + kept, "Note " + kept, "Why " + kept]
+    # What left the building could be written too: the two reply emails, and every Discord notice.
+    assert [e["text"] for e in env.sent] == ["Reply " + kept, "Why " + kept]
+    assert json.dumps(env.pings, ensure_ascii=False).encode("utf-8")
+    # ...and every page that reads it back gets an answer.
+    reads = [client.get("/api/auth/tickets"), client.get(f"/api/auth/tickets/{rid}"), client.get(f"/api/auth/tickets/{fid}")]
+    env.who.as_("admin")
+    reads += [client.get("/api/auth/admin/tickets"), client.get(f"/api/auth/admin/tickets/{rid}"),
+              client.get("/api/auth/admin/support/saved-replies")]
+    assert [r.status_code for r in reads] == [200] * 6
+    assert reads[1].json()["messages"][0]["message"] == "It " + kept
+
+
+def _tried(call, *args, **kwargs):
+    try:
+        return call(*args, **kwargs)
+    except Exception as e:  # noqa: BLE001 -- the assertion reports it
+        return type(e).__name__
+
+
+def test_the_store_cleans_what_it_is_given_whoever_the_caller_is(db):
+    # The routes clean as they read a request. A caller that is not a route (a job, the feedback reply, the
+    # deletion request) reaches the same tables through these functions.
+    me = create_user("m@local.dev", "pw12345")["id"]
+    bad, good = "a" + chr(0xD800) + "b", "a" + FFFD + "b"
+
+    made = _tried(create_ticket, me, "S " + bad, "M " + bad, "feature", context={"board": bad})
+    assert isinstance(made, dict) and made["subject"] == "S " + good, made
+    said = _tried(auth_service.add_ticket_message, made["id"], me, "R " + bad)
+    closed = _tried(auth_service.update_ticket_status, made["id"], "resolved", outcome="planned", outcome_reason="W " + bad)
+    rated = _tried(auth_service.rate_ticket, made["id"], 1, "C " + bad)
+    saved = _tried(auth_service.create_saved_reply, "T " + bad, "B " + bad, me)
+    assert (said, closed, rated, saved) == (
+        {"id": said["id"], "message": "R " + good, "sender_role": "user"}, {"ok": True}, {"ok": True, "rating": 1},
+        {"id": saved["id"], "title": "T " + good, "body": "B " + good})
+    row = _row(made["id"])
+    assert (row["subject"], row["outcome_reason"], row["rating_comment"]) == ("S " + good, "W " + good, "C " + good)
+    assert [m["message"] for m in get_ticket_thread(made["id"])["messages"]] == ["M " + good, "R " + good]
+    assert support_notices.clean_typed(None) == "" and support_notices.clean_typed("plain") == "plain"
+
+
+# ── What a member's own JSON carries ─────────────────────────────────────────
+
+def test_a_members_own_json_is_a_whitelist_and_carries_no_admins_address(env):
+    report = _send(env.client).json()["id"]
+    _sql("UPDATE users SET display_name = 'Sam Support' WHERE id = ?", (env.who.admin["id"],))
+    _act(env, report, "team", "reply", {"message": "Which browser?"})
+    _act(env, report, "team", "reply", {"message": "Looks like Safari only", "note": True})
+
+    listed, thread = env.client.get("/api/auth/tickets"), env.client.get(f"/api/auth/tickets/{report}")
+    assert "local.dev" not in listed.text + thread.text                            # nobody's address, theirs included
+    assert (set(listed.json()[0]), set(thread.json()), set(thread.json()["ticket"])) == (
+        LIST_KEYS, {"ticket", "messages"}, THREAD_KEYS)
+    messages = thread.json()["messages"]
+    assert [set(m) for m in messages] == [MESSAGE_KEYS, MESSAGE_KEYS]              # the note is not the member's
+    assert [(m["sender_role"], m["display_name"]) for m in messages] == [("user", None), ("admin", "Sam Support")]
+
+    # Some people type their address as their name: it is not shown either.
+    _sql("UPDATE users SET display_name = 'admin@local.dev' WHERE id = ?", (env.who.admin["id"],))
+    again = env.client.get(f"/api/auth/tickets/{report}")
+    assert (again.json()["messages"][1]["display_name"], "local.dev" in again.text) == (None, False)
+    # The team's own view is not cut: it reads who the member is.
+    env.who.as_("admin")
+    assert env.client.get(f"/api/auth/admin/tickets/{report}").json()["ticket"]["email"] == "m@local.dev"
+
+
+# ── A subject made from words ────────────────────────────────────────────────
+
+def test_a_subject_made_from_words_is_cut_at_a_space_and_marked():
+    cut = support_notices.subject_from_words
+    sentence = ("The chart on the screener froze when I clicked the third column header and then nothing came back"
+                " at all")
+    assert cut(sentence) == "The chart on the screener froze when I clicked the third column header and then" + ELLIPSIS
+    assert (len(cut(sentence)), cut("x" * 200)) == (80, "x" * 79 + ELLIPSIS)     # one very long word: a hard cut
+    assert cut("  Chart   froze\tat the open \nA second line") == "Chart froze at the open"   # a short line, unmarked
+    assert [cut("y" * n) for n in (79, 80, 81)] == ["y" * 79, "y" * 80, "y" * 79 + ELLIPSIS]
+    # A space is gone back to only within the last 30 characters; further back than that, the cut is hard.
+    assert cut("word " * 11 + "y" * 60) == ("word " * 11).strip() + ELLIPSIS
+    assert cut("word " * 9 + "y" * 60) == "word " * 9 + "y" * 34 + ELLIPSIS
+    assert (cut(""), cut(None), cut("a" * 100, 60), cut("Wait, what happened here", 9)) == (
+        "", "", "a" * 59 + ELLIPSIS, "Wait" + ELLIPSIS)
+
+
+def test_every_subject_made_from_words_goes_through_the_one_helper(env):
+    line = "The screener froze when I sorted by relative volume and it never came back for me today"
+    report = _send(env.client, line + "\nIt was fine yesterday.").json()
+    assert _row(report["id"])["subject"] == "The screener froze when I sorted by relative volume and it never came back for" + ELLIPSIS
+    # The team's reply to feedback opens a conversation whose subject is the member's first words.
+    fb = auth_service.submit_feedback(env.who.member["id"], "m@local.dev", "/screener", line + "\nMore.", kind="bug")
+    env.who.as_("admin")
+    replied = env.client.post(f"/api/auth/admin/feedback/{fb['id']}/reply", json={"message": "Thanks, looking."})
+    assert (replied.status_code, _row(replied.json()["ticket_id"])["subject"]) == (
+        200, "Your feedback: The screener froze when I sorted by relative volume and it" + ELLIPSIS)
+
+
+# ── The Support form's "Include diagnostic info" ─────────────────────────────
+
+def test_the_support_form_stores_what_the_server_knows_only_beside_a_context(env):
+    ua = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+
+    def form(**extra):
+        return env.client.post("/api/auth/tickets", headers={"user-agent": ua}, json={
+            "subject": "Chart froze", "message": "It froze at the open", "category": "bug", **extra}).json()["id"]
+
+    ticked, unticked, null = form(context=CONTEXT), form(), form(context=None)
+    assert json.loads(_context_row(ticked)["server_json"]) == {
+        "errors_24h": 0, "plan": "free", "client": client_errors.client_of_user_agent(ua), "ua": ua}
+    # Unticked: no browser, no plan, no client type and no error count. Nothing at all is stored beside it.
+    assert (_context_row(unticked), _context_row(null), _count("report_context")) == (None, None, 1)
+
+
+# ── The team's side ──────────────────────────────────────────────────────────
+
+def test_the_activity_log_names_a_reply_by_its_number_never_by_the_members_words(env):
+    report = _send(env.client, "My broker login stopped working after the update").json()["id"]
+    unnumbered = create_ticket(env.who.member["id"], "Words in a typed subject", "Some words", "bug")["id"]
+    _sql("UPDATE support_tickets SET public_no = NULL WHERE id = ?", (unnumbered,))     # a row no migration numbered
+    for ticket in (report, unnumbered):
+        _act(env, ticket, "team", "reply", {"message": "Which browser?"})
+
+    conn = get_connection()
+    try:
+        replies = [r[0] for r in conn.execute(
+            "SELECT details FROM activity_log WHERE action = 'ticket_replied' ORDER BY rowid")]
+        everything = " | ".join(str(r[0]) for r in conn.execute("SELECT details FROM activity_log"))
+    finally:
+        conn.close()
+    assert ("broker login" in everything, "typed subject" in everything) == (False, False)
+    assert replies == ["R-1001", unnumbered]
+
+
+def test_the_team_finds_a_conversation_by_its_number_however_old(env):
+    me = env.who.member["id"]
+    first = create_ticket(me, "The oldest one", "Some words", "bug")
+    _sql("UPDATE support_tickets SET updated_at = '2026-01-01 09:00:00', status = 'resolved' WHERE id = ?", (first["id"],))
+    for n in range(201):
+        create_ticket(me, f"Newer {n}", "Some words", "bug")
+
+    env.who.as_("admin")
+    newest = env.client.get("/api/auth/admin/tickets?limit=200").json()
+    found = env.client.get("/api/auth/admin/tickets?no=1001")
+    assert (len(newest), first["id"] in {t["id"] for t in newest}) == (200, False)   # the list has dropped it
+    assert [(t["id"], t["public_no"], t["subject"]) for t in found.json()] == [(first["id"], 1001, "The oldest one")]
+    assert set(found.json()[0]) == set(newest[0])                                    # the list's own row shape
+    # Whatever status the inbox is filtered to, a number finds its conversation; a number nobody has finds nothing.
+    assert [len(env.client.get(f"/api/auth/admin/tickets?no={no}").json())
+            for no in ("1001&status=open", "1202", "1203", "0", "-1", str(10 ** 30))] == [1, 1, 0, 0, 0, 0]
+
+    # A member's account is refused exactly as it is on the list.
+    env.who.as_("member")
+    refused = [env.client.get("/api/auth/admin/tickets"), env.client.get("/api/auth/admin/tickets?no=1001")]
+    assert [(r.status_code, r.json()) for r in refused] == [(403, {"detail": "Admin access required"})] * 2
+
+
+def test_the_drawer_lists_a_members_other_conversations_with_their_numbers(env):
+    one = _send(env.client, "The chart froze", n=1).json()
+    two = _send(env.client, "Add a weekly view", kind="idea", n=2).json()
+    env.who.as_("admin")
+    others = env.client.get(f"/api/auth/admin/tickets/{one['id']}").json()["member"]["other_tickets"]
+    assert [(o["id"], o["public_no"], o["subject"]) for o in others] == [(two["id"], 1002, "Add a weekly view")]
+
+
+# ── Stored paths ─────────────────────────────────────────────────────────────
+
+def test_a_failed_request_is_stored_as_its_route_template(env):
+    # ⚰️ A path segment that looks like a lowercase word used to be kept, so the alias a member had named "mom"
+    # was stored whole in a report about something else.
+    context = {
+        "page": {"path": "/terminal", "name": "Terminal"},
+        "trail": [{"path": "/charts/NVDA/compare", "at": 1766500000}],
+        "failed": [
+            {"path": "/api/terminal/aliases/mom", "status": 500},
+            {"path": "/api/auth/admin/tickets/12/reply?draft=1#box", "status": 403},
+            {"path": "/api/nothing/here/42/deeper", "status": 404},           # no route of ours answers it
+            {"path": "/api/nothing", "status": 404},
+        ],
+    }
+    row = _context_row(_send(env.client, context=context).json()["id"])
+    stored = json.loads(row["client_json"])
+
+    assert [word in row["client_json"] for word in ("mom", "12", "here", "42", "deeper", "draft")] == [False] * 6
+    assert [f["path"] for f in stored["failed"]] == [
+        "/api/terminal/aliases/{name}", "/api/auth/admin/tickets/{ticket_id}/reply", "/api/nothing/:id", "/api/nothing"]
+    assert [t["path"] for t in stored["trail"]] == ["/charts/:id/compare"]      # a page's path keeps its own rule
+
+
+def test_the_cleaner_asks_the_callers_resolver_and_survives_a_bad_one():
+    stored_as, asked = report_context.failed_path, []
+
+    def route_of(path):
+        asked.append(path)
+        return "/api/things/{thing_id}" if path.startswith("/api/things/") else None
+
+    def broken(path):
+        raise RuntimeError("the routes cannot be read")
+
+    assert [stored_as("/api/things/mine?x=1#y", route_of), stored_as("/api/else/one/two", route_of)] == [
+        "/api/things/{thing_id}", "/api/else/:id"]
+    assert asked == ["/api/things/mine", "/api/else/one/two"]                  # the query and fragment never reach it
+    # No resolver, one that raises, one that answers nonsense: stored the way a path no route answers is.
+    assert [stored_as("/api/things/mine/deep", r) for r in (None, broken, lambda p: 5, lambda p: "things")] == [
+        "/api/things/:id"] * 4
+    assert [stored_as(v, route_of) for v in (None, 5, "", "api/things/mine", ["/a"])] == [""] * 5
+    # A caller with no app at all (the service, a job) stores no path whole either.
+    cleaned = report_context.clean_context({"failed": [{"path": "/api/terminal/aliases/mom", "status": 500}]})
+    assert cleaned == {"v": 1, "failed": [{"path": "/api/terminal/:id", "status": 500}]}

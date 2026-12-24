@@ -388,10 +388,9 @@
 
 /* ── Mobile quick-log FAB (B5) — phone only ───────────────────────────────────
    Desktop: hidden (the header "+ Log Trade" pill serves). Phone: a fixed FAB in
-   the bottom-LEFT column (the voice orb is bottom-RIGHT). ⚠️ NOT DRAWN TODAY: the
-   2026-12-19 rule further down hides it on a phone as well, so the offset below
-   places nothing. It was set to sit above the feedback "?" that docked
-   bottom-left; that button is gone (Release 2 of Help, 2026-12-23). */
+   the bottom-LEFT column, ABOVE the feedback "?" widget (docks bottom-left
+   ~16px on touch — the app tab bar was removed 2026-09-01). The voice orb is
+   bottom-RIGHT, so this left column above feedback is clear of both. */
 .logFab {
   display: none;
 }
@@ -401,7 +400,7 @@
     display: block;
     position: fixed;
     left: 14px;
-    /* (was: the old feedback dock, 16px + its 40px height + a gap) */
+    /* 16px feedback dock + its 40px height + a gap. */
     bottom: calc(70px + env(safe-area-inset-bottom, 0px));
     z-index: 450; /* above content; below the voice orb (8000) */
   }

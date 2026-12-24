@@ -18,6 +18,9 @@ a bare web address too (Discord turns one into a link by itself).
 pattern is bounded: an unbounded one over a long comment with no space in it held the whole web
 process for seconds (review, 2026-12-23).
 
+Also here, because every support door shares them and this module imports nothing of ours: the two rules for
+text somebody typed (`clean_typed`, `subject_from_words`).
+
 Pure: no database, no network, no environment read except `dashboard_url`.
 """
 from __future__ import annotations
@@ -38,6 +41,45 @@ _EMAIL = re.compile(r"\S{1,64}@\S{1,255}")
 _SCHEME = re.compile("([A-Za-z][A-Za-z0-9+.-]{1,15})://")
 _ZERO_WIDTH_SPACE = chr(0x200B)
 _MD_LINK_CHARS = re.compile(r"([\\\[\]])")
+
+# Half of a UTF-16 pair with no other half. A str can hold one (a JSON escape makes it) and UTF-8 cannot
+# encode it, so the database refuses the row and the answer cannot be sent: a 500 for a character nobody sees.
+_LONE_SURROGATE = re.compile("[" + chr(0xD800) + "-" + chr(0xDFFF) + "]")
+_REPLACEMENT = chr(0xFFFD)
+_ELLIPSIS = chr(0x2026)
+
+SUBJECT_FROM_WORDS_MAX = 80
+_SUBJECT_WORD_REACH = 30      # how far back from the limit a cut looks for a space before it cuts mid-word
+
+
+def clean_typed(text) -> str:
+    """Text a member or the team typed, as it may be stored and sent back: every lone surrogate becomes
+    U+FFFD (the replacement character). Nothing else is touched. "" for anything that is not a str."""
+    if not isinstance(text, str):
+        return ""
+    return _LONE_SURROGATE.sub(_REPLACEMENT, text) if _LONE_SURROGATE.search(text) else text
+
+
+def subject_from_words(text, limit: int = SUBJECT_FROM_WORDS_MAX) -> str:
+    """The subject made from what somebody typed: the first line, on one line (whitespace collapsed).
+
+    Longer than `limit`: cut at the last space that fits and end with the one-character ellipsis, so it reads
+    as cut and never stops mid-word; a hard cut only when there is no space in the last 30 characters (one
+    very long word). Never longer than `limit` in total, the ellipsis included.
+
+    ⛔ THE ONE HELPER: every place a subject is made from words calls it (a report's subject, the subject of
+    a reply to feedback, the reply email's subject line), so they cannot cut three different ways."""
+    lines = clean_typed(text).strip().splitlines()
+    line = " ".join((lines[0] if lines else "").split())
+    if len(line) <= limit:
+        return line
+    room = max(limit - 1, 0)                     # the ellipsis takes one
+    kept = line[:room]
+    if line[room] != " ":                        # the cut falls inside a word: back up to the space before it
+        space = kept.rfind(" ")
+        if space != -1 and space >= room - _SUBJECT_WORD_REACH:
+            kept = kept[:space]
+    return kept.rstrip(" ,;:") + _ELLIPSIS
 
 
 def first_name(display_name) -> str:
@@ -119,7 +161,7 @@ _KIND_VERB = {"problem": "reported a problem", "idea": "shared an idea", "questi
 
 def new_ticket_embed(display_name, subject, category, ticket_id, base_url: str, public_no=None, kind=None) -> dict:
     return {
-        "title": "\U0001F3AB New Support Ticket",
+        "title": "\U0001F3AB New report",
         "description": f"{_who(display_name)} {_KIND_VERB.get(kind, 'submitted')}: {_numbered(public_no, subject)}",
         "fields": [_category_field(category), _open_field(base_url, ticket_id)],
         "color": GOLD,
@@ -130,7 +172,7 @@ def reply_embed(display_name, subject, category, ticket_id, base_url: str, *, re
                 public_no=None, kind=None) -> dict:
     # `kind` is taken so both notices are called alike; a reply reads the same whatever was first sent.
     return {
-        "title": "\U0001F501 Ticket Reopened" if reopened else "\U0001F4AC Ticket Reply",
+        "title": "\U0001F501 Reopened" if reopened else "\U0001F4AC New reply",
         "description": f"{_who(display_name)} replied to: {_numbered(public_no, subject)}",
         "fields": [_category_field(category), _open_field(base_url, ticket_id)],
         "color": GOLD,

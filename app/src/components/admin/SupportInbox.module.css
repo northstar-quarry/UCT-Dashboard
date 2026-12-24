@@ -59,6 +59,8 @@
   background: var(--set-well); color: var(--set-text); font: 500 12.5px var(--font-sans);
 }
 .search:focus-visible { outline: none; border-color: var(--set-ring); }
+/* a number the server was asked for and the answer did not come: the line and its way to try again */
+.lookupFailed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--set-text); }
 
 /* list */
 .list { list-style: none; margin: 0; padding: 0; }
@@ -182,7 +184,12 @@
 /* "Close as" beside Send: how this conversation ends, chosen with the reply that ends it. */
 .closeAs { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--set-faint); white-space: nowrap; }
 .closeAs .select { min-width: 0; max-width: 100%; }
-.closeHint { margin: 0; font-size: 12px; color: var(--set-dim); }
+/* The button beside it changes its words with the choice (Send reply, Send and close, Close). It keeps the width of the
+   longest, so the list you just chose from does not slide sideways under your hand. */
+.closeAs + .btnPrimary { min-width: 9.25em; justify-content: center; }
+/* The line under the row ("Add one line. It is sent as your reply."). It keeps its height with no words in it, so the
+   row above stays put when the words come and go; it sits partly in the composer's own bottom padding. */
+.closeHint { margin: -2px 0 -8px; min-height: 1.5em; font-size: 12px; line-height: 1.5; color: var(--set-dim); text-align: right; }
 .saveAs { display: inline-flex; align-items: center; gap: 4px; }
 .saveAsInput {
   height: 28px; width: 150px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--set-line);
@@ -215,6 +222,14 @@
   .digest { justify-content: flex-start; margin-left: 0; }
   .digestBtn { margin: 0 0 0 -8px; }
   .search { width: 100%; }
+  /* The tabs are ONE row that scrolls sideways (five do not fit across a phone, and a wrap left one alone on a second
+     row). The 3 px of padding is room for a tab's focus ring, which the scroll box would otherwise cut. */
+  .filters {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    box-sizing: border-box; min-width: 0; max-width: calc(100% + 6px); margin: -3px; padding: 3px;
+  }
+  .filters::-webkit-scrollbar { display: none; }
+  .filter { flex: 0 0 auto; white-space: nowrap; }
   .row { flex-direction: column; align-items: stretch; gap: 6px; }
   .rowSide { justify-content: flex-start; flex-wrap: wrap; }
   .drawer { width: 100vw; border-left: 0; padding-left: env(safe-area-inset-left, 0px); }

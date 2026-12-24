@@ -150,6 +150,12 @@ describe('AppErrorFallback: "Report this"', () => {
       const link = await screen.findByRole('link', { name: 'Report this on the Support page' })
       expect(link.getAttribute('href')).toBe('/support?view=new')
       expect(link.style.minHeight).toBe('44px')
+      // Fix round 2: the link arrives after a wait, with nothing said. It is announced (a status holds it) and it takes
+      // focus, as the Help host's own stand-in link does.
+      const status = screen.getByRole('status')
+      expect(status.contains(link)).toBe(true)
+      expect(status.textContent).toBe('Report this on the Support page')
+      expect(document.activeElement).toBe(link)
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(reload).not.toHaveBeenCalled()
       // the three buttons are still there
@@ -157,6 +163,24 @@ describe('AppErrorFallback: "Report this"', () => {
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: realLocation })
     }
+  })
+
+  it('the link takes focus once, as it appears: a later change on the screen does not pull focus back to it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    ctl.fail = true
+    const { Screen } = await fresh()
+    const spy = setOnline(true)
+    render(<Screen error={new TypeError('boom')} />)
+    fireEvent.click(reportButton())
+    const link = await screen.findByRole('link', { name: 'Report this on the Support page' })
+    expect(document.activeElement).toBe(link)
+    const reload = screen.getByRole('button', { name: 'Reload page' })
+    reload.focus()                                          // the member moves on
+    spy.mockReturnValue(false)
+    act(() => { window.dispatchEvent(new Event('offline')) })   // the screen draws again (it is the offline screen now)
+    expect(screen.getByRole('heading').textContent).toBe('You are offline')
+    expect(screen.getByRole('link', { name: 'Report this on the Support page' })).toBe(link)
+    expect(document.activeElement).not.toBe(link)
   })
 
   it('a second press tries the chunk again, and the link gives way to the panel once it loads', async () => {

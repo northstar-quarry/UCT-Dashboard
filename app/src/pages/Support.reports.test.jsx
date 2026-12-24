@@ -3,13 +3,14 @@
 // gives them (spec B8, D2). Every name and address is made up.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import Support, { closedLine, reportNote } from './Support'
+import Support, { FAQS, closedLine, reportNote } from './Support'
 import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { collectReportContext } from '../components/help/reportContext'
+import { SEND_FAILED } from '../components/help/reportCopy'
 
 const { CONTEXT } = vi.hoisted(() => ({
   CONTEXT: {
@@ -78,7 +79,9 @@ afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
 
 function Where() {
   const loc = useLocation()
-  return <output data-testid="where">{loc.pathname + loc.search}</output>
+  const navigate = useNavigate()
+  // the browser's own Back, for the tests that need it (the page has no control of its own for that)
+  return <><output data-testid="where">{loc.pathname + loc.search}</output><button type="button" data-testid="browser-back" onClick={() => navigate(-1)} /></>
 }
 function open(entry = '/support', { isPaid = true } = {}) {
   return render(
@@ -100,9 +103,10 @@ const rowOf = async (subject) => (await screen.findByText(subject)).closest('but
 const rowSubjects = (c) => within(c).getAllByRole('listitem').map(li => li.querySelector('[class*="ticketSubject"]').textContent)
 
 describe('the card', () => {
-  it('is "Your reports", with the line that says every report keeps its number', async () => {
+  it('is "Your reports", with one line under the title: when we reply', async () => {
     const c = await (open(), loaded())
-    expect(within(c).getByText('Every report keeps its number. We reply here within one business day.')).toBeInTheDocument()
+    expect(within(c).getByText('We reply here within one business day.').tagName).toBe('P')   // the whole line, nothing before it
+    expect(c.textContent).not.toMatch(/keeps its number/)
     await rowOf('Card was declined')
     expect(rowSubjects(c)).toHaveLength(ROWS.length)
   })
@@ -312,16 +316,30 @@ describe('one conversation', () => {
     expect(meta7.textContent).toMatch(/^Account or billing·Opened /)
   })
 
-  it('one that is not theirs: "We couldn’t find that report."', async () => {
+  it('one that is not theirs: "We couldn’t find that."', async () => {
     open('/support?t=nope')
-    expect(await screen.findByText('We couldn’t find that report. It may belong to another account.')).toBeInTheDocument()
+    expect(await screen.findByText('We couldn’t find that. It may belong to another account.')).toBeInTheDocument()
+  })
+
+  // Fix round 2: the server cuts a long first line at a word and ends it with an ellipsis. The page never cuts again:
+  // the row clamps to two lines in the stylesheet (Support.look.test.js), the heading wraps.
+  it('a long title is shown as the server gave it, in the row and in the heading', async () => {
+    const long = 'The weekly relative strength line on the second chart of the saved four-chart layout stops drawing after the split date and never comes back until the page is loaded again…'
+    tickets = [row({ id: 't2', public_no: 1042, kind: 'problem', status: 'open', status_word: 'Sent', subject: long })]
+    threads = { t2: thread({ subject: long }) }
+    const first = open('/support')
+    const c = await loaded(long)
+    expect(rowSubjects(c)).toEqual([long])
+    first.unmount()
+    open('/support?t=t2')
+    expect((await screen.findByRole('heading', { level: 2, name: long })).textContent).toBe(long)
   })
 
   it.each([
     [{ resolved_by: 'member', status_word: 'Answered' }, 'You marked this solved. Still stuck? Reopen it, or just reply.'],
-    [{ resolved_by: 'admin', status_word: 'Fixed' }, 'We marked this fixed. Tell us if it is still wrong: reopen it, or just reply.'],
-    [{ resolved_by: 'admin', status_word: 'Planned' }, 'We marked this planned. Something to add? Reopen it, or just reply.'],
-    [{ resolved_by: 'admin', status_word: 'Not planned' }, 'We marked this not planned. Something to add? Reopen it, or just reply.'],
+    [{ resolved_by: 'admin', status_word: 'Fixed' }, 'Fixed. Still wrong? Reply here.'],
+    [{ resolved_by: 'admin', status_word: 'Planned' }, 'Planned. More to add? Reply here.'],
+    [{ resolved_by: 'admin', status_word: 'Not planned' }, 'Not planned. More to add? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Answered' }, 'We closed this. Still stuck? Reopen it, or just reply.'],
     [{ resolved_by: 'admin' }, 'We closed this. Still stuck? Reopen it, or just reply.'],
   ])('closed (%j) says: %s', async (over, line) => {
@@ -331,11 +349,22 @@ describe('one conversation', () => {
     expect(await screen.findByText(line)).toBeInTheDocument()
   })
 
-  it('Reopen with an empty box sends "I would like to reopen this."', async () => {
+  it('the row of a fixed report still asks the member to check: "Tell us if it is still wrong."', () => {
+    expect(reportNote({ status_word: 'Fixed' })).toBe('Tell us if it is still wrong.')
+  })
+
+  it('a rated conversation says so in one plain line: "Thank you."', async () => {
+    threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Answered', rating: 3 }) }
+    open('/support?t=t2')
+    const line = (await screen.findByText(/You rated this conversation/)).closest('span')
+    expect(line.textContent).toBe('You rated this conversation great. Thank you.')
+  })
+
+  it('Reopen with an empty box sends "Reopening this."', async () => {
     threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Fixed' }) }
     open('/support?t=t2')
     fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }))
-    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/tickets/t2/messages', body: { message: 'I would like to reopen this.' } }))
+    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/tickets/t2/messages', body: { message: 'Reopening this.' } }))
   })
 })
 
@@ -363,6 +392,20 @@ describe('the form', () => {
     await waitFor(() => expect(where()).toBe('/support?t=new1'))
   })
 
+  it('"Include diagnostic info" says what it adds, in the words the report panel uses for the same things', async () => {
+    open('/support?view=new')
+    await screen.findByRole('checkbox', { name: /Include diagnostic info/ })
+    expect(screen.getByText('Adds your browser, screen size, app version, recent pages and failed requests.')).toBeInTheDocument()
+  })
+
+  it('the answer about a blank chart: plain words, and it names the box that helps us reproduce it', () => {
+    const { container } = render(<p>{FAQS.find(f => f.id === 'chart-blank').a}</p>)
+    const said = container.textContent.replace(/\s+/g, ' ')
+    expect(said).toContain('close it and open it again). That fixes most chart problems. Still broken?')
+    expect(said).toMatch(/leave "Include diagnostic info" ticked so we can reproduce it\.$/)
+    expect(said).not.toMatch(/Ninety|oddities|fresh bundle|we attach/)
+  })
+
   it('with "Include diagnostic info" off, no context is collected or sent', async () => {
     open('/support?view=new')
     await fill()
@@ -378,7 +421,8 @@ describe('the form', () => {
     open('/support?view=new')
     await fill()
     send()
-    expect(await screen.findByText(/Check your connection and try again/)).toBeInTheDocument()
+    expect(SEND_FAILED).toMatch(/Your words are still here/)       // the report panel's own line, not a second wording
+    expect((await screen.findByText(SEND_FAILED)).closest('[role="alert"]')).not.toBeNull()
     postAnswer = () => ({ ok: true, json: async () => ({}) })     // sent; no id, so the page stays on the list
     send()
     await waitFor(() => expect(posts).toHaveLength(2))
@@ -391,6 +435,120 @@ describe('the form', () => {
     await waitFor(() => expect(posts).toHaveLength(3))
     expect(posts[2].body.token).toMatch(TOKEN)
     expect(posts[2].body.token).not.toBe(posts[0].body.token)
+  })
+
+  // Fix round 2. A token stands for ONE exact text: the server answers a token it has seen with the conversation it
+  // stored under it. Before this the form kept one token until a send succeeded, so a message written after a lost
+  // answer went out under the first message's token: the second message was dropped and the first shown as "Sent".
+  const lost = () => { postAnswer = () => { throw new TypeError('Failed to fetch') } }
+  const lands = () => { postAnswer = () => ({ ok: true, json: async () => ({}) }) }
+  const tokens = () => posts.map(p => p.body.token)
+
+  it('a message written after a lost answer goes out under its OWN token, with its own words', async () => {
+    lost()
+    open('/support?view=new')
+    await fill('Chart froze', 'It froze at the open.')            // A: sent, the answer never arrives
+    send()
+    await screen.findByText(SEND_FAILED)
+    await fill('Alerts are late', 'They arrive a minute late.')   // B, written in the same form
+    lands()
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1].body).toMatchObject({ subject: 'Alerts are late', message: 'They arrive a minute late.' })
+    expect(tokens()[1]).toMatch(TOKEN)
+    expect(tokens()[1]).not.toBe(tokens()[0])
+  })
+
+  it.each([
+    ['the subject', 'Chart froze again', 'It froze at the open.'],
+    ['the message', 'Chart froze', 'It froze at the open, twice.'],
+  ])('changing only %s makes it a different text: a new token', async (_what, subject, message) => {
+    lost()
+    open('/support?view=new')
+    await fill('Chart froze', 'It froze at the open.')
+    send()
+    await screen.findByText(SEND_FAILED)
+    await fill(subject, message)
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(tokens()[1]).not.toBe(tokens()[0])
+  })
+
+  it('marking it urgent changes the subject that is sent, so that is a new token too', async () => {
+    lost()
+    open('/support?view=new')
+    await fill()
+    send()
+    await screen.findByText(SEND_FAILED)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mark as urgent/ }))
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1].body.subject).toBe('[URGENT] Chart froze')
+    expect(tokens()[1]).not.toBe(tokens()[0])
+  })
+
+  it('the same words again keep the token, however often, and spaces at the ends do not make them different', async () => {
+    lost()
+    open('/support?view=new')
+    await fill('Chart froze', 'It froze at the open.')
+    send()
+    await screen.findByText(SEND_FAILED)
+    await fill('  Chart froze ', 'It froze at the open.\n')
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    send()
+    await waitFor(() => expect(posts).toHaveLength(3))
+    expect(posts[2].body).toMatchObject({ subject: 'Chart froze', message: 'It froze at the open.' })
+    expect(new Set(tokens()).size).toBe(1)
+  })
+
+  it('words changed and changed back are sent under a token of their own: only the last text sent is remembered', async () => {
+    lost()
+    open('/support?view=new')
+    await fill('Chart froze', 'It froze at the open.')
+    send()
+    await screen.findByText(SEND_FAILED)
+    await fill('Chart froze', 'Something else.')
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    await fill('Chart froze', 'It froze at the open.')
+    send()
+    await waitFor(() => expect(posts).toHaveLength(3))
+    expect(new Set(tokens()).size).toBe(3)
+  })
+
+  it('after a send that landed, the same words sent again are a new message: Back to the form does not bring the old token', async () => {
+    postAnswer = () => ({ ok: true, json: async () => ({}) })      // sent; no id, so the page goes to the list
+    open('/support?view=new')
+    await fill()
+    send()
+    await waitFor(() => expect(where()).toBe('/support'))
+    fireEvent.click(screen.getByTestId('browser-back'))             // not "Write to support": the browser's Back
+    await waitFor(() => expect(where()).toBe('/support?view=new'))
+    await fill()                                                   // the same subject and message as before
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1].body).toMatchObject({ subject: posts[0].body.subject, message: posts[0].body.message })
+    expect(tokens()[1]).toMatch(TOKEN)
+    expect(tokens()[1]).not.toBe(tokens()[0])
+  })
+
+  it('the form opened again starts a new token, even with the same words in it', async () => {
+    lost()
+    open('/support?view=new')
+    await fill()
+    send()
+    await screen.findByText(SEND_FAILED)
+    fireEvent.click(screen.getByRole('button', { name: 'All reports' }))
+    await waitFor(() => expect(where()).toBe('/support'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Write to support' })[0])
+    await fill()                                                 // the same subject and message as before
+    lands()
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1].body).toMatchObject({ subject: posts[0].body.subject, message: posts[0].body.message })
+    expect(tokens()[1]).toMatch(TOKEN)
+    expect(tokens()[1]).not.toBe(tokens()[0])
   })
 
   it('a context that cannot be collected never stops a send', async () => {

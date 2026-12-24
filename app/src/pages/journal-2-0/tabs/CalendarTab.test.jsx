@@ -2,9 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
 
 // ── mocks (mock-prefixed so vi.mock hoisting can reference them) ──────────────
 let mockAccountId = null
@@ -180,24 +177,5 @@ describe('CalendarTab — the basis it asks for is effectiveDayBasis', () => {
     renderTab()
     await screen.findByTestId('scope-bar')
     expect(capturedUrl).toContain('basis=closed')
-  })
-})
-
-// Release 2 of Help (2026-12-23): on a phone the month-card row was indented 60px to stay clear of the feedback "?"
-// that docked bottom-left. That button is gone, so the indent was an empty gap; the row starts at the edge again.
-// The voice orb's side (bottom-right) is still cleared.
-describe('the month-card row on a phone (CalendarTab.module.css)', () => {
-  const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'CalendarTab.module.css'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-  const phoneRow = (css) => /@media \(max-width: 640px\) \{\s*\.monthCardRow \{([^}]*)\}/.exec(css)?.[1] || ''
-
-  it('reserves nothing on the left: no indent for a floating button that is gone', () => {
-    const row = phoneRow(sheet)
-    expect(row).toMatch(/justify-content:\s*flex-start/)                 // CONTROL: the phone rule was read
-    expect(row).not.toMatch(/padding-left|padding-inline|margin-left|margin-inline|(?:^|[;\s])padding\s*:/)
-  })
-
-  it('still clears the voice orb on the right', () => {
-    expect(phoneRow(sheet)).toMatch(/padding-right:\s*172px/)
   })
 })

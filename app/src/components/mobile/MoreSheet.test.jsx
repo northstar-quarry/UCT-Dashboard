@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
@@ -344,7 +345,7 @@ describe('the footer: Report a problem and Help', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(mockOpenReport).toHaveBeenCalledTimes(1)
-    expect(mockOpenReport).toHaveBeenCalledWith({ kind: 'problem' })
+    expect(mockOpenReport).toHaveBeenCalledWith({ kind: 'problem', returnTo: null })   // no opener on this bare page: see "focus goes back" below
     expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(mockOpenReport.mock.invocationCallOrder[0])
     expect(mockOpenFeedback).not.toHaveBeenCalled()
     expect(screen.getByTestId('where').textContent).toBe('/charts')     // over the page it was asked from
@@ -355,10 +356,114 @@ describe('the footer: Report a problem and Help', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(mockOpenFeedback).toHaveBeenCalledTimes(1)
-    expect(mockOpenFeedback).toHaveBeenCalledWith('menu')
+    expect(mockOpenFeedback).toHaveBeenCalledWith('menu', null)
     expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(mockOpenFeedback.mock.invocationCallOrder[0])
     expect(mockOpenReport).not.toHaveBeenCalled()
     expect(screen.getByTestId('where').textContent).toBe('/charts')
+  })
+
+  // Fix round 2: the two buttons are gone the moment the menu closes, so the panel and the Help menu had nowhere to
+  // hand focus back to. Each now passes the menu's OWN opener: the control that had focus when the menu opened, or,
+  // where a tap does not focus a button (iOS Safari), the tab bar's More button.
+  describe('focus goes back to what opened the menu', () => {
+    function Shell({ onClose, more = true }) {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          {more && <nav data-app-tabbar=""><button type="button" data-tab="more" onClick={() => setOpen(true)}>More</button></nav>}
+          <button type="button" onClick={() => setOpen(true)}>Chart menu</button>
+          <MoreSheet open={open} onClose={() => { onClose(); setOpen(false) }} />
+        </>
+      )
+    }
+    function renderShell(props) {
+      const onClose = vi.fn()
+      render(<MemoryRouter initialEntries={['/charts']}><Shell onClose={onClose} {...props} /></MemoryRouter>)
+      return { onClose, more: screen.queryByRole('button', { name: 'More' }), chartMenu: screen.getByRole('button', { name: 'Chart menu' }) }
+    }
+    /** Open the menu from `opener`; `focused` is whether the press left focus on it (a desktop does, iOS Safari does not). */
+    const openFrom = (opener, focused = true) => {
+      if (focused) opener.focus(); else document.activeElement?.blur?.()
+      fireEvent.click(opener)
+      expect(document.querySelector('[data-more-footer]')).not.toBeNull()
+    }
+
+    test.each([
+      ['the press left focus on it', true],
+      ['the press left focus on the page (iOS Safari)', false],
+    ])('"Report a problem" hands the panel the tab bar\'s More button: %s', (_how, focused) => {
+      const { more, onClose } = renderShell()
+      openFrom(more, focused)
+      fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+      expect(mockOpenReport).toHaveBeenCalledTimes(1)
+      expect(mockOpenReport.mock.calls[0]).toHaveLength(1)
+      expect(mockOpenReport.mock.calls[0][0].kind).toBe('problem')
+      expect(mockOpenReport.mock.calls[0][0].returnTo).toBe(more)
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    test.each([
+      ['the press left focus on it', true],
+      ['the press left focus on the page (iOS Safari)', false],
+    ])('"Help" hands the Help menu the tab bar\'s More button: %s', (_how, focused) => {
+      const { more } = renderShell()
+      openFrom(more, focused)
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+      expect(mockOpenFeedback).toHaveBeenCalledTimes(1)
+      expect(mockOpenFeedback.mock.calls[0][0]).toBe('menu')
+      expect(mockOpenFeedback.mock.calls[0][1]).toBe(more)
+    })
+
+    test('opened from another control (the chart\'s own Menu button): focus goes back THERE, not to the tab bar', () => {
+      const { more, chartMenu } = renderShell()
+      openFrom(chartMenu)
+      fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+      expect(mockOpenReport.mock.calls[0][0].returnTo).toBe(chartMenu)
+      expect(mockOpenReport.mock.calls[0][0].returnTo).not.toBe(more)
+    })
+
+    test('each opening reads its own opener: the second time from the tab bar', () => {
+      const { more, chartMenu } = renderShell()
+      openFrom(chartMenu)
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+      expect(mockOpenFeedback.mock.calls[0][1]).toBe(chartMenu)
+      expect(document.querySelector('[data-more-footer]')).toBeNull()          // the menu closed
+      openFrom(more)
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+      expect(mockOpenFeedback.mock.calls[1][1]).toBe(more)
+    })
+
+    test.each([
+      ['the tab bar\'s More button is', true],
+      ['with no tab bar, nothing is', false],
+    ])('an opener that has left the page is never handed over: %s', (_what, withBar) => {
+      const { more, chartMenu } = renderShell({ more: withBar })
+      const gone = document.body.appendChild(document.createElement('button'))   // has focus as the menu opens
+      gone.focus()
+      fireEvent.click(chartMenu)                           // (a click fired here does not move focus)
+      gone.remove()
+      fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+      const { returnTo } = mockOpenReport.mock.calls[0][0]
+      expect(returnTo).not.toBe(gone)
+      expect(returnTo).toBe(withBar ? more : null)
+    })
+
+    test('CONTROL: that same control, still on the page, IS handed over (so the test above reads the opener it thinks it does)', () => {
+      const { chartMenu } = renderShell()
+      const outside = document.body.appendChild(document.createElement('button'))
+      outside.focus()
+      fireEvent.click(chartMenu)
+      fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+      expect(mockOpenReport.mock.calls[0][0].returnTo).toBe(outside)
+      outside.remove()
+    })
+
+    test('nothing to go back to (no tab bar, focus on the page): null, and the door still opens', () => {
+      const { chartMenu } = renderShell({ more: false })
+      openFrom(chartMenu, false)
+      fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+      expect(mockOpenReport).toHaveBeenCalledWith({ kind: 'problem', returnTo: null })
+    })
   })
 
   test('with no Help host on the page, each still leads somewhere: the Support page', () => {

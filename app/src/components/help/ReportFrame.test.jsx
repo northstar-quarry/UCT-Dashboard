@@ -257,3 +257,149 @@ describe('the layout prop', () => {
     act(() => {})
   })
 })
+
+// ── Fix round (2026-12-23) ──────────────────────────────────────────────────────────────────────────────────────
+
+describe('the card can hold focus itself', () => {
+  it('⛔ a press on its own padding leaves focus in the card, never on the page body (where Escape would be dead)', () => {
+    const onClose = vi.fn()
+    render(<Page onCloseSpy={onClose} />)
+    openIt()
+    const card = dialog()
+    expect(card.getAttribute('tabindex')).toBe('-1')       // focusable, and not a Tab stop
+    card.focus()                                           // what a press on a non-control inside it does
+    expect(document.activeElement).toBe(card)
+    fireEvent.keyDown(card, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('Escape while an input method is composing', () => {
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229 (what Safari reports)', { keyCode: 229 }],
+  ])('⛔ %s: the key cancels the composition, and the card stays', (_name, init) => {
+    const onClose = vi.fn()
+    render(<Page onCloseSpy={onClose} />)
+    openIt()
+    const words = screen.getByLabelText('Words')
+    words.focus()
+    fireEvent.keyDown(words, { key: 'Escape', ...init })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(dialog()).toBeTruthy()
+    // CONTROL: the next Escape, with nothing composing, closes it
+    fireEvent.keyDown(words, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The ticker popup is a layer on the body at z-index 8600, far above the card's rung (400) and the Sheet's (1000). A
+// panel opened from a control inside it must be drawn above it, or the member presses the shortcut and sees nothing.
+describe('⛔ opened from inside a layer above the app (the ticker popup): the panel is drawn above that layer', () => {
+  const layers = []
+  /** A layer on the body, like the popup's portal: not #root, not a sheet. Its z-index is inline, where jsdom reads it. */
+  function layerAt(z) {
+    const el = document.createElement('div')
+    el.setAttribute('data-test-layer', '')
+    el.style.position = 'fixed'
+    el.style.zIndex = String(z)
+    const button = document.createElement('button')
+    button.textContent = 'inside the popup'
+    el.appendChild(button)
+    document.body.appendChild(el)
+    layers.push(el)
+    return button
+  }
+  /** The app's own root, with a control in it. */
+  function appRoot() {
+    const root = document.createElement('div')
+    root.id = 'root'
+    root.style.zIndex = '9000'          // even a z-index on the app root is not a layer to climb over
+    const button = document.createElement('button')
+    button.textContent = 'in the app'
+    root.appendChild(button)
+    document.body.appendChild(root)
+    layers.push(root)
+    return button
+  }
+  afterEach(() => { while (layers.length) layers.pop().remove() })
+
+  const frame = (props) => (
+    <ReportFrame title="Report a problem" onClose={() => {}} {...props}><textarea aria-label="Words" /></ReportFrame>
+  )
+  const scrim = () => document.querySelector('[data-sheet-panel]').parentElement
+
+  it('the card: one above the layer its opener is in', () => {
+    render(frame({ returnTo: layerAt(8600) }))
+    expect(dialog().hasAttribute('data-report-card')).toBe(true)
+    expect(dialog().style.zIndex).toBe('8601')
+  })
+
+  it('the bottom sheet: its scrim is one above the layer', () => {
+    narrow()
+    render(frame({ returnTo: layerAt(8600) }))
+    expect(scrim().style.zIndex).toBe('8601')
+  })
+
+  it('the docked pane, and the modal over another dialog, the same', () => {
+    narrow({ dock: true })
+    const first = render(frame({ returnTo: layerAt(8600) }))
+    expect(dialog().className).toMatch(/panel_docked/)
+    expect(scrim().style.zIndex).toBe('8601')
+    first.unmount()
+    wide()
+    render(frame({ returnTo: layerAt(8600), overModal: true }))
+    expect(dialog().className).toMatch(/panel_modal/)
+    expect(scrim().style.zIndex).toBe('8601')
+  })
+
+  it('no opener named (the shortcut, the command bar): the layer that holds focus as the panel opens', () => {
+    const inside = layerAt(8600)
+    inside.focus()
+    render(frame({}))
+    expect(dialog().style.zIndex).toBe('8601')
+  })
+
+  it('it is read once, as the panel opens: focus moving into the panel afterwards changes nothing', () => {
+    const inside = layerAt(8600)
+    inside.focus()
+    const utils = render(frame({}))
+    screen.getByLabelText('Words').focus()
+    utils.rerender(frame({}))
+    expect(dialog().style.zIndex).toBe('8601')
+  })
+
+  it('CONTROL: opened from the app itself, the panel keeps its own rung (no inline z-index at all)', () => {
+    const first = render(frame({ returnTo: appRoot() }))
+    expect(dialog().style.zIndex).toBe('')
+    first.unmount()
+    narrow()
+    render(frame({ returnTo: appRoot() }))
+    expect(scrim().style.zIndex).toBe('')
+  })
+
+  it('a layer between the two rungs lifts the card (400) and leaves the Sheet (1000) where it is, already above', () => {
+    const first = render(frame({ returnTo: layerAt(500) }))
+    expect(dialog().style.zIndex).toBe('501')
+    first.unmount()
+    narrow()
+    render(frame({ returnTo: layerAt(500) }))
+    expect(scrim().style.zIndex).toBe('')
+  })
+
+  it('a layer under the card\'s rung lifts nothing; one exactly on it is climbed over', () => {
+    const first = render(frame({ returnTo: layerAt(300) }))
+    expect(dialog().style.zIndex).toBe('')
+    first.unmount()
+    render(frame({ returnTo: layerAt(400) }))
+    expect(dialog().style.zIndex).toBe('401')
+  })
+
+  it('an opener that has left the page lifts nothing (and does not throw)', () => {
+    const gone = layerAt(8600)
+    gone.remove()
+    render(frame({ returnTo: gone }))
+    expect(dialog().style.zIndex).toBe('')
+  })
+})

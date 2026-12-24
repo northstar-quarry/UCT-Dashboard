@@ -237,7 +237,7 @@ def test_the_morning_digest_goes_out_once_a_day(out):
     assert lines[2:] == ["1 waiting more than a business day.", f"[Open the inbox]({BASE}/admin?section=support)"]
     assert sorted(p["user_id"] for p in pushes) == sorted([owner["id"], second["id"]])    # every admin, no member
     assert {(p["title"], p["body"], p["url"]) for p in pushes} == {
-        ("Support: 2 waiting on us", "R-1001 Pat: Chart froze (1d), and 1 more", "/admin?section=support")}
+        ("Support: 2 waiting on us", "R-1001 Pat, 1 day, and 1 more", "/admin?section=support")}   # no subject on a phone
 
     again = support_digest.run_morning_digest(TUESDAY_10_ET + timedelta(hours=1))
 
@@ -305,7 +305,7 @@ def test_new_feedback_is_counted_beside_who_is_waiting_and_never_as_waiting(out)
         f"Pat, feedback: Bug on /screener (1h) [Open]({BASE}/admin?section=support)",
         f"[Open the inbox]({BASE}/admin?section=support)"]
     assert (pushes[-1]["title"], pushes[-1]["body"], pushes[-1]["url"]) == (
-        "Support: 2 new feedback", "Pat, feedback: Praise on /charts (6d), and 1 more", "/admin?section=support")
+        "Support: 2 new feedback", "Pat, feedback: Praise on /charts, 6 days, and 1 more", "/admin?section=support")
 
     froze = _ticket(pat, "Chart froze", utc(2026, 12, 22, 14, 0))
     support_digest.send_digest_now(TUESDAY_10_ET)
@@ -314,7 +314,7 @@ def test_new_feedback_is_counted_beside_who_is_waiting_and_never_as_waiting(out)
     assert lines[0] == f"R-1001 Pat: Chart froze (1h) [Open]({BASE}/admin?section=support&t={froze})"    # who waits leads
     assert "waiting more than a business day" not in embeds[-1]["description"]        # the old praise is not late
     assert (pushes[-1]["body"], pushes[-1]["url"]) == (
-        "R-1001 Pat: Chart froze (1h). 2 new feedback", f"/admin?section=support&t={froze}")
+        "R-1001 Pat, 1 hour. 2 new feedback", f"/admin?section=support&t={froze}")
 
     assert mark_feedback_read(praise) is True                                         # "No reply needed"
     mark_feedback_replied(bug, froze)                                                 # answered
@@ -599,7 +599,30 @@ def test_what_a_member_typed_never_becomes_a_link_in_discord(out):
         assert all(u.startswith(BASE) for u in re.findall(r"[A-Za-z]+://\S+", text)), text
         assert "elsewhere.example" in text                                         # shown as typed, just not as a link
     assert embeds[0]["description"].count("[Open](") == 1                          # the one real way in
-    assert pushes[0]["body"] == f"R-1001 {lure}: {lure} here (1h)"                 # a phone shows text raw: no backslashes
+    assert pushes[0]["body"] == f"R-1001 {lure}, 1 hour"                           # a phone shows text raw: no backslashes
+
+
+def test_the_phone_is_told_the_number_the_name_and_the_wait_and_none_of_the_members_words(out):
+    # A push travels through Apple and Google and lands on a lock screen. A report's subject is the member's own
+    # first words, so the push carries none of it. The team's own Discord room keeps the first line.
+    embeds, pushes = out
+    pat = _user("Pat Member")
+    _user("Owner Person", role="admin")
+    _ticket(pat, "My broker password stopped working", utc(2026, 12, 18, 20, 0))       # Friday 15:00 ET: 43 business hours
+    _ticket(pat, "It happened on the screener too", utc(2026, 12, 22, 10, 0))          # today 05:00 ET: 5 hours
+    _ticket(_user("Sam Other"), "And one more thing", utc(2026, 12, 22, 14, 30))       # half an hour ago
+
+    support_digest.run_morning_digest(TUESDAY_10_ET)
+
+    assert [p["body"] for p in pushes] == ["R-1001 Pat, 1 day, and 2 more"]
+    assert embeds[0]["description"].split("\n")[0].startswith("R-1001 Pat: My broker password stopped working (1d) [Open](")
+    # Every line a push can be made of, and the wait said in full.
+    said = [support_digest._pushed(i) for i in support_digest.waiting_items(TUESDAY_10_ET)]
+    assert said == ["R-1001 Pat, 1 day", "R-1002 Pat, 5 hours", "R-1003 Sam, under 1 hour"]
+    assert [support_digest._wait_words(h) for h in (0.5, 1, 5, 23.9, 24, 47, 48, 240)] == [
+        "under 1 hour", "1 hour", "5 hours", "23 hours", "1 day", "1 day", "2 days", "10 days"]
+    unnumbered = support_digest._item("t9", support_digest.CONVERSATION, "Pat Member", "Typed words", None, TUESDAY_10_ET)
+    assert support_digest._pushed(unnumbered) == "Pat, under 1 hour"                  # a row no migration numbered
 
 
 def test_masking_an_address_does_not_slow_down_with_what_a_member_pastes():

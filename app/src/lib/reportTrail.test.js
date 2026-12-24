@@ -93,6 +93,33 @@ describe('the failed requests', () => {
   })
 })
 
+describe("⛔ the app's own refusals are not the member's errors", () => {
+  it('a 401, a 402 and a 403 are never noted (a member without a plan carried "1 failed request" on every report)', () => {
+    noteFailedRequest('/api/rundown', 402)
+    noteFailedRequest('/api/auth/me', 401)
+    noteFailedRequest('/api/admin/users', 403)
+    noteFailedRequest('https://uct.test/api/wire/archive?day=2026-12-22', '403')
+    expect(readTrail().failed).toEqual([])
+  })
+
+  it('CONTROL: their neighbours are noted (400, 404, 500, and a request that never came back)', () => {
+    noteFailedRequest('/api/a', 400)
+    noteFailedRequest('/api/b', 404)
+    noteFailedRequest('/api/c', 500)
+    noteFailedRequest('/api/d', 0)
+    expect(readTrail().failed.map((r) => r.status)).toEqual([400, 404, 500, 0])
+  })
+})
+
+describe('resetTrail: a sign-out forgets where the member went', () => {
+  it('empties both rings', () => {
+    notePage('/charts')
+    noteFailedRequest('/api/x', 500)
+    resetTrail()
+    expect(readTrail()).toEqual({ trail: [], failed: [] })
+  })
+})
+
 describe('readTrail', () => {
   it('hands out copies: a caller cannot change the rings', () => {
     notePage('/charts')

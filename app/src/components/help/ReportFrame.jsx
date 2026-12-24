@@ -3,10 +3,16 @@
 //                        page behind it stays live (the thing being reported is still on screen and still works)
 //   1024 or narrower     the app's Sheet: docked beside the page in a landscape tablet window, else a bottom sheet
 //   another dialog is up a modal Sheet over it (a card would sit under that dialog's scrim)
+// Above its opener: a panel opened from inside a layer drawn above the app's own rungs (the ticker popup, z 8600)
+// is lifted one above that layer. The Sheet cannot work this out for the panel (it looks from where it is rendered,
+// and the panel is rendered in the Help host, under the page), so the frame does, from the opener.
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
+// The card can hold focus itself (tabIndex -1): a press on its own padding leaves focus in the card, never on the
+// page's body, where Escape would be dead.
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Sheet from '../mobile/Sheet'
+import { MODAL_Z, openerLayer } from '../mobile/backgroundInert'
 import UIcon from '../ui/UIcon'
 import { CLOSE_LABEL } from './reportCopy'
 import useReportLayout from './useReportLayout'
@@ -14,7 +20,19 @@ import css from './ReportPanel.module.css'
 
 const activeEl = () => (typeof document !== 'undefined' ? document.activeElement : null)
 
-function Card({ title, subtitle, returnTo, onClose, children }) {
+/** The card's own rung (--z-drawer, tokens.css). */
+const CARD_Z = 400
+
+/** One above the layer the opener sits in, when that layer is at or above `own` (the panel's usual rung); else null. */
+function liftAbove(opener, own) {
+  const z = openerLayer(opener)?.z
+  return Number.isFinite(z) && z >= own ? z + 1 : null
+}
+
+/** An input method is composing: the key (Escape cancels the composition) is its own. Safari reports only keyCode 229. */
+const composing = (e) => !!e.nativeEvent?.isComposing || e.keyCode === 229
+
+function Card({ title, subtitle, returnTo, lift, onClose, children }) {
   const titleId = useId()
   const cardRef = useRef(null)
   // where focus was before the card took it: the fallback when no opener was named (the command bar)
@@ -37,14 +55,14 @@ function Card({ title, subtitle, returnTo, onClose, children }) {
   }, [before])
 
   const onKeyDown = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return
+    if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
     e.stopPropagation()
     onClose?.()
   }
 
   return createPortal(
     <div ref={cardRef} className={`uct-sig ${css.card}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
-      data-report-card="" onKeyDown={onKeyDown}>
+      tabIndex={-1} data-report-card="" style={lift != null ? { zIndex: lift } : undefined} onKeyDown={onKeyDown}>
       <div className={css.cardHead}>
         <div className={css.headText}>
           <h2 id={titleId} className={css.title}>{title}</h2>
@@ -68,11 +86,20 @@ function Card({ title, subtitle, returnTo, onClose, children }) {
 export default function ReportFrame({ title, subtitle, layout, overModal = false, returnTo = null, onClose, children }) {
   const own = useReportLayout(overModal)
   const where = layout || own
+  // Read once, as the panel opens, from the opener: the element the door named, else whatever holds focus (nothing in
+  // the panel has taken it yet).
+  const [lift] = useState(() => {
+    const opener = returnTo || activeEl()
+    return { card: liftAbove(opener, CARD_Z), sheet: liftAbove(opener, MODAL_Z) }
+  })
   if (where === 'card') {
-    return <Card title={title} subtitle={subtitle} returnTo={returnTo} onClose={onClose}>{children}</Card>
+    return (
+      <Card title={title} subtitle={subtitle} returnTo={returnTo} lift={lift.card} onClose={onClose}>{children}</Card>
+    )
   }
   return (
     <Sheet open onClose={onClose} variant={where} maxWidth={420} labelledByTitle returnFocusTo={returnTo}
+      zIndex={lift.sheet ?? undefined}
       title={<h2 className={css.sheetTitle}>{title}</h2>}
       className={`uct-sig ${css.sheet} ${where === 'bottom-sheet' ? css.sheetBottom : ''}`}
       bodyClassName={css.sheetBody}>

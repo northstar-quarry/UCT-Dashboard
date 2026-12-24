@@ -9,6 +9,10 @@ same second (SQLite stamps have one-second resolution; the tie used to pick eith
 Release 2 (2026-12-23): the email calls the conversation what the member's own pages call it, its kind and its
 number ("Report 1042", "Idea 1042", "Question 1042", "Message 1042"), and never says "ticket", "resolved" or
 "in progress". The link is the one it always was.
+
+The fix round of 2026-12-23: the email says each thing once (heading "Report 1042: we replied", then "Hey Pat,
+here is our reply."), the member's own first words are in the subject line only, cut the way every subject made
+from words is cut, and there is no em dash in the subject or in anything this email writes itself.
 """
 
 import re
@@ -126,10 +130,15 @@ def _rendered(monkeypatch, **kw):
 def test_the_email_calls_it_what_the_members_pages_do(monkeypatch, label):
     mail = _rendered(monkeypatch, label=label)
     assert mail["to"] == "m@local.dev"
-    assert mail["subject"] == f"Re: {label}: Chart froze " + chr(0x2014) + " UCT Support"
-    assert f"We replied to {label}<" in mail["html"]                           # the headline
+    assert mail["subject"] == f"Re: {label}: Chart froze"                      # the member's own first words
+    assert f">{label}: we replied</h1>" in mail["html"]                        # the headline
+    assert ">Hey Pat, here is our reply.</p>" in mail["html"]                  # and the one line under it
+    assert ">Reply in the app. We don&rsquo;t read replies to this email.</p>" in mail["html"]
     assert 'href="https://dash.test/support?t=abc"' in mail["html"]            # the same link as before
     assert "Fixed, try it now." in mail["html"]
+    assert "Chart froze" not in mail["html"]                                   # said once: in the subject line
+    # No em dash in the subject or in what this email writes; the one "&mdash;" is the frame every email shares.
+    assert (chr(0x2014) in mail["subject"] + mail["html"], mail["html"].count("&mdash;")) == (False, 1)
     for said in (mail["subject"], re.sub(r"<[^>]+>", " ", mail["html"])):      # what a member reads, tags aside
         assert not re.search(r"ticket|resolved|in progress", said, re.I), said
 
@@ -137,19 +146,31 @@ def test_the_email_calls_it_what_the_members_pages_do(monkeypatch, label):
 def test_the_email_for_a_conversation_with_no_number_still_never_says_ticket(monkeypatch):
     # A row no migration has numbered yet has no label: the email says "your message", never the old word.
     mail = _rendered(monkeypatch)
-    assert mail["subject"] == "Re: Chart froze " + chr(0x2014) + " UCT Support"
-    assert "We replied to your message<" in mail["html"]
+    assert mail["subject"] == "Re: Chart froze"
+    assert ">We replied</h1>" in mail["html"]
     assert not re.search(r"ticket|resolved|in progress", re.sub(r"<[^>]+>", " ", mail["html"]), re.I)
     captured = {}
     monkeypatch.setattr(email_service, "send_email",
                         lambda to, subject, html: captured.update(subject=subject, html=html) or True)
     email_service.send_support_reply_email("m@local.dev", "", "", "Hello.", "https://dash.test/support?t=abc")
-    assert captured["subject"] == "Re: your message " + chr(0x2014) + " UCT Support"
+    assert captured["subject"] == "Re: your message"
     assert "your ticket" not in captured["html"] and "your support ticket" not in captured["html"]
     # A label is plain text in the subject and escaped in the page, like everything else in this email.
     email_service.send_support_reply_email("m@local.dev", "Pat", "Chart froze", "Hello.", "https://dash.test/s",
                                            label="<b>Report</b> 7")
     assert "<b>Report</b>" not in captured["html"] and "&lt;b&gt;Report&lt;/b&gt; 7" in captured["html"]
+
+
+def test_the_subject_line_keeps_the_members_first_words_cut_the_one_way(monkeypatch):
+    # A subject typed into the Support form may be 200 characters, and a report's is its first words already.
+    typed = "The screener froze when I sorted by relative volume and it never came back for me today or yesterday"
+    captured = {}
+    monkeypatch.setattr(email_service, "send_email",
+                        lambda to, subject, html: captured.update(subject=subject, html=html) or True)
+    email_service.send_support_reply_email("m@local.dev", "Pat", "[URGENT] " + typed, "Hello.", "https://dash.test/s",
+                                           label="Report 1042")
+    words = "The screener froze when I sorted by relative volume and it never came back for" + chr(0x2026)
+    assert captured["subject"] == "Re: Report 1042: " + words
 
 
 def test_the_last_message_wins_a_same_second_tie(temp_auth_db):

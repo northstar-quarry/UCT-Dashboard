@@ -120,7 +120,9 @@ def test_an_internal_note_is_the_teams_alone(env):
     mine = client.get(f"/api/auth/tickets/{t['id']}").json()
     assert [m["message"] for m in mine["messages"]] == ["It froze at the open"]
     listed = client.get("/api/auth/tickets").json()[0]
-    assert listed["message_count"] == 1 and listed["last_sender"] == "user"
+    # (the count of messages is no longer in a member's JSON: their page never read it)
+    assert "message_count" not in listed and listed["last_sender"] == "user"
+    assert listed["last_message"] == "It froze at the open"
     assert "Safari" not in (listed["last_message"] or "")
 
 
@@ -390,8 +392,9 @@ def test_no_support_notice_carries_the_members_email(env):
 
     titles = [p["title"] for p in pings]
     assert len(titles) == 5
-    assert titles[0].endswith("New Support Ticket") and titles[1].endswith("Ticket Reply")
-    assert titles[2].endswith("Ticket Reopened") and titles[3:] == ["Support rated: not good", "New feedback"]
+    # One name for one thing: the team reads "report" and "reply" where the member does. The symbol in front stays.
+    assert [t.split(" ", 1)[1] for t in titles[:3]] == ["New report", "New reply", "Reopened"]
+    assert [len(t.split(" ", 1)[0]) for t in titles[:3]] == [1, 1, 1] and titles[3:] == ["Support rated: not good", "New feedback"]
     for p in pings:
         assert "@" not in json.dumps(p), p                    # not the member's address, nor one they typed
     the_way_in = {"name": "Open", "value": f"{auth_router.DASHBOARD_URL}/admin?section=support&t={made['id']}", "inline": False}

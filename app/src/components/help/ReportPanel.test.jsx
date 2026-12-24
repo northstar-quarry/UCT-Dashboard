@@ -9,7 +9,7 @@ import { setPlaceDetail } from '../../lib/places'
 import { notePage, resetTrail } from '../../lib/reportTrail'
 import { TOO_MANY_LINE } from '../../lib/supportLimits'
 import ReportPanel, { REPORTS_URL } from './ReportPanel'
-import { getDraft, resetDrafts } from './reportDraft'
+import { getDraft, resetDrafts, sendInFlight, unseenReceipt } from './reportDraft'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -20,6 +20,24 @@ const box = () => screen.getByRole('textbox')
 const send = () => screen.getByRole('button', { name: /^Send/ })
 const type = (text) => fireEvent.change(box(), { target: { value: text } })
 const releases = []
+const FAILED = 'It didn’t send. Your words are still here. Try again.'
+const TOO_SHORT = 'Write a few words first.'
+/** Send says it is off without being `disabled` (a disabled button cannot hold focus). */
+const isOff = (el) => el.getAttribute('aria-disabled') === 'true'
+/** A fetch that answers when the test says so. */
+function heldFetch() {
+  const h = {}
+  globalThis.fetch = vi.fn(() => new Promise((resolve, reject) => { h.answer = resolve; h.fail = reject }))
+  return h
+}
+/** A control of the page behind the panel (the card and the docked pane leave the page live). */
+function pageField() {
+  const el = document.createElement('input')
+  el.setAttribute('aria-label', 'Symbol search')
+  document.body.appendChild(el)
+  releases.push(() => el.remove())
+  return el
+}
 
 beforeEach(() => {
   __resetSheetHistory()
@@ -41,14 +59,16 @@ afterEach(() => {
 
 describe('what it says', () => {
   it.each([
-    ['problem', 'Report a problem', 'What went wrong? A few words is enough.'],
-    ['idea', 'Share an idea', 'What would make this better?'],
-    ['question', 'Ask a question', 'What do you want to know?'],
-  ])('%s: its title and its placeholder', (kind, title, placeholder) => {
+    ['problem', 'Report a problem', 'What went wrong?', 'What went wrong? A few words is enough.'],
+    ['idea', 'Share an idea', 'What would make this better?', 'What would make this better?'],
+    ['question', 'Ask a question', 'What do you want to know?', 'What do you want to know?'],
+  ])('%s: its title, the question its text box asks, and its placeholder', (kind, title, ask, placeholder) => {
     render(<ReportPanel kind={kind} onClose={() => {}} />)
     expect(screen.getByRole('dialog', { name: title })).toBeTruthy()
     expect(box().getAttribute('placeholder')).toBe(placeholder)
-    expect(box()).toHaveAccessibleName(title)
+    // the box is named by its question: the dialog around it already says the title, and a name that repeats it is
+    // read out twice
+    expect(box()).toHaveAccessibleName(ask)
     expect(screen.getByText('We read every one and reply within one business day.')).toBeTruthy()
   })
 
@@ -96,26 +116,82 @@ describe('the text box', () => {
 })
 
 describe('⛔ the three-character rule', () => {
-  it('Send is off until there are 3 characters that are not spaces', () => {
+  it('Send says it is off until there are 3 characters that are not spaces', () => {
     render(<ReportPanel onClose={() => {}} />)
-    expect(send()).toBeDisabled()
+    expect(isOff(send())).toBe(true)
     for (const tooShort of ['a', 'ab', '  a b  ', ' \n\t ', 'a  \n b']) {
       type(tooShort)
-      expect(send(), JSON.stringify(tooShort)).toBeDisabled()
+      expect(isOff(send()), JSON.stringify(tooShort)).toBe(true)
     }
     type('abc')
-    expect(send()).not.toBeDisabled()
+    expect(isOff(send())).toBe(false)
+    expect(send().hasAttribute('aria-disabled')).toBe(false)
     type(' a b c ')
-    expect(send()).not.toBeDisabled()
+    expect(isOff(send())).toBe(false)
     type('ab')
-    expect(send()).toBeDisabled()
+    expect(isOff(send())).toBe(true)
   })
 
-  it('Ctrl Enter with too little written sends nothing', () => {
+  it('⛔ off is said, never enforced with `disabled`: Send can always hold focus', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    expect(send().disabled).toBe(false)
+    send().focus()
+    expect(document.activeElement).toBe(send())
+    type('enough words')
+    expect(send().disabled).toBe(false)
+  })
+
+  it('counts characters as the server does, by code point: two characters outside the BMP are two, not four', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    const wide2 = '\u{20000}\u{20000}'
+    expect(wide2).toHaveLength(4)                 // CONTROL: four UTF-16 units, which `.length` would call enough
+    type(wide2)
+    expect(isOff(send())).toBe(true)
+    type(`${wide2} `)
+    expect(isOff(send())).toBe(true)
+    type('\u{20000}\u{20000}\u{20000}')
+    expect(isOff(send())).toBe(false)
+  })
+
+  it('pressing Send with too little says "Write a few words first." in the alert line, and focus goes to the text box', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    type('ab')
+    send().focus()
+    fireEvent.click(send())
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe(TOO_SHORT)
+    expect(box().getAttribute('aria-describedby')).toBe(alert.id)
+    expect(document.activeElement).toBe(box())
+    expect(posts()).toHaveLength(0)
+    expect(sendInFlight('problem')).toBeNull()
+  })
+
+  it('Ctrl Enter with too little written does the same, and sends nothing', () => {
     render(<ReportPanel onClose={() => {}} />)
     type('ab')
     fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+    expect(screen.getByRole('alert').textContent).toBe(TOO_SHORT)
+    expect(document.activeElement).toBe(box())
     expect(posts()).toHaveLength(0)
+  })
+
+  it('once the words are there the line says nothing more, and keeps its room so nothing moves under the typing', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    type('ab')
+    fireEvent.click(send())
+    expect(screen.getByRole('alert')).toBeTruthy()
+    type('abc')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box().hasAttribute('aria-describedby')).toBe(false)
+    const kept = document.querySelector('[data-spent]')
+    expect(kept).toBeTruthy()
+    expect(kept.getAttribute('aria-hidden')).toBe('true')
+    // typing less again does not bring it back: only a press does
+    type('ab')
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(send())
+    expect(screen.getByRole('alert').textContent).toBe(TOO_SHORT)
+    expect(document.querySelector('[data-spent]')).toBeNull()
   })
 })
 
@@ -180,7 +256,8 @@ describe('Send', () => {
     type('Slow network')
     fireEvent.click(send())
     const busy = await screen.findByRole('button', { name: 'Sending…' })
-    expect(busy).toBeDisabled()
+    expect(isOff(busy)).toBe(true)
+    expect(busy.disabled).toBe(false)
     expect(screen.getByRole('status').textContent).toBe('Sending…')
     expect(box().readOnly).toBe(true)
     fireEvent.click(busy)
@@ -228,7 +305,7 @@ describe('when it does not send', () => {
     expect(alert.textContent).toBe('It didn’t send. Your words are still here. Try again.')
     expect(box().value).toBe('My words must survive')
     expect(box().readOnly).toBe(false)
-    expect(send()).not.toBeDisabled()
+    expect(isOff(send())).toBe(false)
     expect(screen.queryByRole('heading', { name: /^Sent/ })).toBeNull()
     expect(box().getAttribute('aria-describedby')).toBe(alert.id)
   })
@@ -307,7 +384,7 @@ describe('⛔ the draft', () => {
     first.unmount()
     render(<ReportPanel kind="problem" onClose={() => {}} />)
     expect(box().value).toBe('Half a thought about the screener')
-    expect(send()).not.toBeDisabled()
+    expect(isOff(send())).toBe(false)
   })
 
   it('each kind has its own', () => {
@@ -403,12 +480,26 @@ describe('⛔ the receipt', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('shows back at most the first 200 characters of what was sent', async () => {
+  it('shows back the first 200 characters of what was sent, and marks the cut with an ellipsis', async () => {
     render(<ReportPanel onClose={() => {}} />)
     type('x'.repeat(450))
     fireEvent.click(send())
     await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
-    expect(screen.getByText(/^x+$/).textContent).toHaveLength(200)
+    expect(document.querySelector('[data-report-receipt] p[class*="quietWords"]').textContent).toBe(`${'x'.repeat(200)}…`)
+  })
+
+  it('words that fit are shown whole, with no ellipsis; the cut never splits a character', async () => {
+    render(<ReportPanel onClose={() => {}} />)
+    type(`  ${'y'.repeat(200)}  `)
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.querySelector('p[class*="quietWords"]').textContent).toBe('y'.repeat(200))
+    cleanup()
+    render(<ReportPanel onClose={() => {}} />)
+    type('\u{20000}'.repeat(201))
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.querySelector('p[class*="quietWords"]').textContent).toBe(`${'\u{20000}'.repeat(200)}…`)
   })
 
   it('without a number from the server it still says what was sent', async () => {
@@ -466,7 +557,7 @@ describe('"What we send"', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(region.hidden).toBe(false)
     const terms = within(region).getAllByRole('term').map((t) => t.textContent)
-    expect(terms).toEqual(['Page', 'Symbol', 'Timeframe', 'Screen size', 'Browser', 'Recent errors'])
+    expect(terms).toEqual(['Page', 'Symbol', 'Timeframe', 'Screen', 'Browser', 'Account', 'Failed requests'])
     expect(within(region).getByText('NVDA')).toBeTruthy()
     expect(region.textContent).toContain('Never sent: notes, amounts, watchlist names, passwords.')
     fireEvent.click(toggle)
@@ -544,5 +635,483 @@ describe('closing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+// ── Fix round (2026-12-23) ──────────────────────────────────────────────────────────────────────────────────────
+
+describe('⛔ focus never falls to the page body while the panel is open', () => {
+  const LAYOUTS = [
+    ['the desktop card', () => wide()],
+    ['the bottom sheet', () => narrow()],
+    ['the docked pane', () => narrow({ dock: true })],
+  ]
+  const notOnBody = () => {
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).not.toBeNull()
+  }
+
+  it.each(LAYOUTS)('%s: Send keeps focus while it sends; after a failure focus is in the text box, tied to the alert', async (_name, shape) => {
+    shape()
+    const h = heldFetch()
+    const onClose = vi.fn()
+    render(<ReportPanel onClose={onClose} />)
+    type('My words must survive')
+    send().focus()
+    fireEvent.click(send())
+    const busy = await screen.findByRole('button', { name: 'Sending…' })
+    expect(document.activeElement).toBe(busy)          // a `disabled` Send would have dropped it to the body here
+    await act(async () => { h.fail(new TypeError('Failed to fetch')) })
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(FAILED)
+    expect(document.activeElement).toBe(box())
+    expect(box().getAttribute('aria-describedby')).toBe(alert.id)
+    notOnBody()
+    // and so Escape still closes the panel
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(LAYOUTS)('%s: a refusal (429) and a server error (500) do the same', async (_name, shape) => {
+    shape()
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(json({ detail: 'rate limited' }, 429)).mockResolvedValueOnce(json({ detail: 'x' }, 500))
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    send().focus()
+    fireEvent.click(send())
+    await screen.findByText(TOO_MANY_LINE)
+    expect(document.activeElement).toBe(box())
+    send().focus()
+    fireEvent.click(send())
+    await screen.findByText(FAILED)
+    expect(document.activeElement).toBe(box())
+  })
+
+  it.each(LAYOUTS)('%s: every step of a send that works has focus in the panel', async (_name, shape) => {
+    shape()
+    const h = heldFetch()
+    render(<ReportPanel onClose={() => {}} />)
+    const panel = screen.getByRole('dialog')
+    notOnBody()
+    type('The chart froze')
+    send().focus()
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    expect(panel.contains(document.activeElement)).toBe(true)
+    await act(async () => { h.answer(sent()) })
+    const heading = await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it('a member who has gone back to the page keeps their place: a failure does not pull focus out of the page', async () => {
+    const h = heldFetch()
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    const field = pageField()
+    field.focus()
+    await act(async () => { h.fail(new TypeError('Failed to fetch')) })
+    await screen.findByRole('alert')
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('nor does the receipt', async () => {
+    const h = heldFetch()
+    render(<ReportPanel onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    const field = pageField()
+    field.focus()
+    await act(async () => { h.answer(sent()) })
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.activeElement).toBe(field)
+  })
+})
+
+describe('Ctrl or Cmd Enter: one press, one send', () => {
+  it('a held key (key repeat) sends once', async () => {
+    const h = heldFetch()
+    render(<ReportPanel onClose={() => {}} />)
+    type('Send by keyboard')
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+    for (let i = 0; i < 5; i += 1) fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, repeat: true })
+    expect(posts()).toHaveLength(1)
+    await act(async () => { h.answer(sent()) })
+  })
+
+  it('a repeat alone sends nothing, and still does not type a new line', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    type('Send by keyboard')
+    const notPrevented = fireEvent.keyDown(box(), { key: 'Enter', metaKey: true, repeat: true })
+    expect(notPrevented).toBe(false)
+    expect(posts()).toHaveLength(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229 (what Safari reports)', { keyCode: 229 }],
+  ])('⛔ an input method is composing (%s): the key is its own, and nothing is sent', (_name, init) => {
+    render(<ReportPanel onClose={() => {}} />)
+    type('にほんご')
+    const notPrevented = fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, ...init })
+    expect(notPrevented).toBe(true)
+    expect(posts()).toHaveLength(0)
+    // CONTROL: the same key once composing is over does send
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+    expect(posts()).toHaveLength(1)
+  })
+})
+
+describe('⛔ a token stands for one exact text', () => {
+  it('the answer is lost, the member edits, and sends again: other words, another token', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(sent())
+    render(<ReportPanel onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('alert')
+    type('The chart froze when I changed the timeframe')
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    const [first, second] = posts().map(bodyOf)
+    expect(first.message).toBe('The chart froze')
+    expect(second.message).toBe('The chart froze when I changed the timeframe')
+    expect(second.token).toMatch(/^[A-Za-z0-9_-]{16,64}$/)
+    expect(second.token).not.toBe(first.token)
+  })
+
+  it('one space more is other words too', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError('x')).mockResolvedValueOnce(sent())
+    render(<ReportPanel onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('alert')
+    type('The chart froze ')
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(bodyOf(posts()[1]).token).not.toBe(bodyOf(posts()[0]).token)
+  })
+
+  it('edited and then put back as it was: the same words again carry the token they first went out with', async () => {
+    globalThis.fetch = vi.fn()
+      .mockRejectedValueOnce(new TypeError('x')).mockRejectedValueOnce(new TypeError('x')).mockResolvedValueOnce(sent())
+    render(<ReportPanel onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('alert')
+    type('The chart froze!')
+    fireEvent.click(send())
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    await screen.findByRole('alert')
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    const tokens = posts().map((c) => bodyOf(c).token)
+    expect(tokens[2]).toBe(tokens[0])
+    expect(tokens[1]).not.toBe(tokens[0])
+  })
+
+  it('"created: false" (the server already had this one) is as true a receipt as the first', async () => {
+    globalThis.fetch = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(json({ id: 'r_1', public_no: 1042, kind: 'problem', status_word: 'Sent', created: false }))
+    render(<ReportPanel onClose={() => {}} />)
+    type('Lost on the way back')
+    fireEvent.click(send())
+    await screen.findByRole('alert')
+    fireEvent.click(send())
+    const heading = await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.activeElement).toBe(heading)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('link', { name: 'See your reports' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
+    expect(getDraft('problem')).toBeNull()
+    expect(bodyOf(posts()[1]).token).toBe(bodyOf(posts()[0]).token)
+  })
+
+  it('a 503 with a reason of its own is a failed send like any other: the words stay and the line shows', async () => {
+    globalThis.fetch = vi.fn(async () => json({ error: 'Reports are switched off for a moment' }, 503))
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    fireEvent.click(send())
+    expect((await screen.findByRole('alert')).textContent).toBe(FAILED)
+    expect(box().value).toBe('My words must survive')
+    expect(getDraft('problem').text).toBe('My words must survive')
+  })
+})
+
+describe('⛔ closing the panel while it is sending loses nothing', () => {
+  const settle = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() }) }
+
+  it('it was sent after all: the next open, by any door, shows that receipt first, with its usual actions', async () => {
+    const h = heldFetch()
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The chart froze when I changed the timeframe.')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    first.unmount()                                    // Escape, Close or the shortcut: the panel is gone
+    h.answer(sent(1042))
+    await settle()
+    expect(unseenReceipt()).toMatchObject({ kind: 'problem', no: 1042 })
+    expect(getDraft('problem')).toBeNull()
+
+    // another door, another kind
+    const onClose = vi.fn()
+    const second = render(<ReportPanel kind="idea" onClose={onClose} />)
+    const heading = screen.getByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.activeElement).toBe(heading)
+    expect(screen.getByRole('dialog', { name: 'Report a problem' })).toBeTruthy()   // named for what was sent
+    expect(screen.queryByRole('textbox')).toBeNull()
+    const receipt = document.querySelector('[data-report-receipt]')
+    expect(within(receipt).getByText('The chart froze when I changed the timeframe.')).toBeTruthy()
+    expect(within(receipt).getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(within(receipt).getByRole('link', { name: 'See your reports' }).getAttribute('href')).toBe('/support')
+    fireEvent.click(within(receipt).getByRole('button', { name: 'Done' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    second.unmount()
+
+    // shown once: the door the member pressed now opens what it says
+    render(<ReportPanel kind="idea" onClose={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Share an idea' })).toBeTruthy()
+    expect(box().value).toBe('')
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('it failed after all: the words are still there when the panel is opened again, with why, and Send is the same report', async () => {
+    const h = heldFetch()
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    first.unmount()
+    h.fail(new TypeError('Failed to fetch'))
+    await settle()
+    expect(unseenReceipt()).toBeNull()
+
+    globalThis.fetch.mockImplementation(async () => sent())
+    render(<ReportPanel kind="problem" onClose={() => {}} />)
+    expect(box().value).toBe('The chart froze')
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe(FAILED)
+    expect(box().getAttribute('aria-describedby')).toBe(alert.id)
+    expect(isOff(send())).toBe(false)
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(bodyOf(posts()[1]).token).toBe(bodyOf(posts()[0]).token)
+  })
+
+  it('opened again while it is still sending: it says so, sends nothing more, and shows the receipt when the answer comes', async () => {
+    const h = heldFetch()
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    first.unmount()
+
+    render(<ReportPanel kind="problem" onClose={() => {}} />)
+    const busy = screen.getByRole('button', { name: 'Sending…' })
+    expect(isOff(busy)).toBe(true)
+    expect(box().value).toBe('The chart froze')
+    expect(box().readOnly).toBe(true)
+    fireEvent.click(busy)
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+    expect(posts()).toHaveLength(1)
+    await act(async () => { h.answer(sent()) })
+    const heading = await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(document.activeElement).toBe(heading)
+    expect(unseenReceipt()).toBeNull()                  // shown here: not kept for the next open
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('a receipt the panel showed itself is not shown again on the next open', async () => {
+    const first = render(<ReportPanel onClose={() => {}} />)
+    type('First report')
+    fireEvent.click(send())
+    await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    expect(unseenReceipt()).toBeNull()
+    first.unmount()
+    render(<ReportPanel onClose={() => {}} />)
+    expect(screen.queryByRole('heading', { name: /^Sent/ })).toBeNull()
+    expect(box().value).toBe('')
+  })
+
+  it('another member takes the page before the answer comes: they are shown no receipt of it', async () => {
+    const h = heldFetch()
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    await screen.findByRole('button', { name: 'Sending…' })
+    first.unmount()
+    ReportPanel.resetDrafts()
+    h.answer(sent())
+    await settle()
+    render(<ReportPanel kind="problem" onClose={() => {}} />)
+    expect(screen.queryByRole('heading', { name: /^Sent/ })).toBeNull()
+    expect(box().value).toBe('')
+    expect(isOff(send())).toBe(true)
+  })
+})
+
+describe('takeFocus: the shortcut pressed while the panel is open and focus is elsewhere in the page', () => {
+  it('brings focus to the text box and says it did; pressed again with focus inside, it says no (the host then closes)', () => {
+    render(<ReportPanel onClose={() => {}} />)
+    const words = box()
+    const field = pageField()
+    field.focus()
+    expect(ReportPanel.takeFocus()).toBe(true)
+    expect(document.activeElement).toBe(words)
+    expect(ReportPanel.takeFocus()).toBe(false)
+    screen.getByRole('button', { name: 'Close' }).focus()
+    expect(ReportPanel.takeFocus()).toBe(false)
+  })
+
+  it('with the receipt up, focus goes to its heading', async () => {
+    render(<ReportPanel onClose={() => {}} />)
+    type('The chart froze')
+    fireEvent.click(send())
+    const heading = await screen.findByRole('heading', { name: 'Sent. Report 1042.' })
+    const field = pageField()
+    field.focus()
+    expect(ReportPanel.takeFocus()).toBe(true)
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it('with no panel open there is nothing to focus', () => {
+    expect(ReportPanel.takeFocus()).toBe(false)
+  })
+})
+
+describe('⛔ what opens never moves the thing that was pressed', () => {
+  const fold = () => document.querySelector('[data-opens]')
+  const toggle = () => screen.getByRole('button', { name: /^What we send/ })
+
+  it.each([
+    ['the desktop card', 'up', () => wide(), {}],
+    ['the phone sheet', 'up', () => narrow(), {}],
+    ['the docked pane (it hangs from the top)', 'down', () => narrow({ dock: true }), {}],
+    ['the modal over another dialog (centred)', 'down', () => wide(), { overModal: true }],
+  ])('%s: the rows open %s', (_name, way, shape, props) => {
+    shape()
+    render(<ReportPanel {...props} onClose={() => {}} />)
+    expect(fold().getAttribute('data-opens')).toBe(way)
+  })
+
+  it('in the document the button always comes before the region it opens, whichever way it is drawn', () => {
+    for (const shape of [() => wide(), () => narrow(), () => narrow({ dock: true })]) {
+      shape()
+      render(<ReportPanel onClose={() => {}} />)
+      const region = document.getElementById(toggle().getAttribute('aria-controls'))
+      expect(toggle().compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(toggle().parentElement).toBe(region.parentElement)
+      expect([...fold().children]).toEqual([toggle(), region])
+      cleanup()
+    }
+  })
+
+  const parts = () => {
+    const marks = []
+    const walk = (el) => {
+      if (el.matches('textarea')) marks.push('words')
+      else if (el.matches('[role="alert"]')) marks.push('alert')
+      else if (el.matches('button') && /^Send/.test(el.textContent)) marks.push('send')
+      else if (el.matches('button[aria-expanded]')) marks.push('fold')
+      for (const child of el.children) walk(child)
+    }
+    walk(document.querySelector('[data-report-form]'))
+    return marks
+  }
+
+  it('the phone sheet: the alert line is above Send (the sheet grows upward, so Send does not move when it appears)', async () => {
+    narrow()
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    fireEvent.click(send())
+    await screen.findByRole('alert')
+    expect(parts()).toEqual(['words', 'alert', 'send', 'fold'])
+  })
+
+  it('the docked pane hangs from the top, so there the alert line is UNDER Send: nothing above Send grows', async () => {
+    narrow({ dock: true })
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    fireEvent.click(send())
+    const alert = await screen.findByRole('alert')
+    expect(parts()).toEqual(['words', 'send', 'alert', 'fold'])
+    expect(box().getAttribute('aria-describedby')).toBe(alert.id)
+  })
+
+  // Once a panel is as tall as it may be its content scrolls, and new lines above a control would push it down the
+  // scroller. The panel then scrolls its own scroller by exactly as much as the control moved (useHeldPlace.js).
+  // jsdom lays nothing out, so the push is played here: a control's top is 28 px lower for every line above it.
+  describe('in a panel that has reached its full height and scrolls', () => {
+    const pushedBy = (el, selector, px) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => {
+        // where it is in the scroller's content, less what the scroller has scrolled (as a browser reports it)
+        const scrolled = el.closest('[data-report-scroll], [data-sheet-body]')?.scrollTop || 0
+        const top = 300 + (document.querySelector(selector) ? px : 0) - scrolled
+        return { top, bottom: top + 44, left: 0, right: 100, width: 100, height: 44 }
+      })
+    }
+
+    it('the phone sheet: the alert appears above Send and the sheet scrolls by its height, so Send is where it was', async () => {
+      narrow()
+      globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+      render(<ReportPanel onClose={() => {}} />)
+      const scroller = document.querySelector('[data-sheet-body]')
+      expect(scroller.contains(send())).toBe(true)
+      pushedBy(send(), '[role="alert"]', 28)
+      type('My words must survive')
+      expect(scroller.scrollTop).toBe(0)
+      fireEvent.click(send())
+      await screen.findByRole('alert')
+      expect(scroller.scrollTop).toBe(28)
+      expect(send().getBoundingClientRect().top).toBe(300)
+    })
+
+    it('the phone sheet: "Write a few words first." the same', () => {
+      narrow()
+      render(<ReportPanel onClose={() => {}} />)
+      const scroller = document.querySelector('[data-sheet-body]')
+      pushedBy(send(), '[role="alert"]', 28)
+      type('ab')
+      fireEvent.click(send())
+      expect(screen.getByRole('alert').textContent).toBe(TOO_SHORT)
+      expect(scroller.scrollTop).toBe(28)
+    })
+
+    it('the card: the rows open above the row that was pressed and the card scrolls by their height', () => {
+      render(<ReportPanel onClose={() => {}} />)
+      const scroller = document.querySelector('[data-report-scroll]')
+      expect(scroller.contains(toggle())).toBe(true)
+      pushedBy(toggle(), '[data-opens] > [id]:not([hidden])', 180)
+      fireEvent.click(toggle())
+      expect(toggle().getAttribute('aria-expanded')).toBe('true')
+      expect(scroller.scrollTop).toBe(180)
+      // and back when it closes
+      fireEvent.click(toggle())
+      expect(scroller.scrollTop).toBe(0)
+    })
+
+    it('CONTROL: a control that did not move scrolls nothing', () => {
+      render(<ReportPanel onClose={() => {}} />)
+      const scroller = document.querySelector('[data-report-scroll]')
+      fireEvent.click(toggle())
+      expect(scroller.scrollTop).toBe(0)
+    })
+  })
+
+  it('the desktop card: the alert line is above Send too, in the part of the card that does not scroll', async () => {
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    render(<ReportPanel onClose={() => {}} />)
+    type('My words must survive')
+    fireEvent.click(send())
+    const alert = await screen.findByRole('alert')
+    expect(parts()).toEqual(['words', 'fold', 'alert', 'send'])
+    expect(alert.closest('[data-report-scroll]')).toBeNull()
+    expect(box().closest('[data-report-scroll]')).toBeTruthy()
   })
 })

@@ -21,11 +21,12 @@ const panelDoor = lazyDoor(() => import('./ReportPanel'))
 
 // Whose drafts the panel's chunk may be holding (module state: it outlives a sign-out, which unmounts the shell).
 let draftsOwner
-const bodyLocked = () => typeof document !== 'undefined' && document.body.style.overflow === 'hidden'
+// (Both run only from a press, a key or an effect: there is always a document.)
+const bodyLocked = () => document.body.style.overflow === 'hidden'
 /** Focus goes back to the opener only when it went down with what closed (a member typing elsewhere keeps their place). */
 const focusBack = (el) => {
-  const lost = typeof document !== 'undefined' && (!document.activeElement || document.activeElement === document.body)
-  if (lost && el && el.isConnected && typeof el.focus === 'function') el.focus()
+  const at = document.activeElement
+  if ((!at || at === document.body) && el && el.isConnected && typeof el.focus === 'function') el.focus()
 }
 
 // When a chunk cannot load (offline, or a build that has since been replaced): a plain link, which loads the page
@@ -119,9 +120,13 @@ export default function HelpHost() {
       unbind = registerShortcuts({
         'help.report': (e) => {
           e.preventDefault()   // the browser's own use of the chord must not fire too
-          const open = live.current.panel
-          if (open) { setPanel(null); return }
-          showPanel({ kind: 'problem', returnTo: typeof document !== 'undefined' ? document.activeElement : null })
+          // Open already: pressed from elsewhere in the page it brings focus to the panel (the loaded chunk's
+          // takeFocus, which answers false when focus is already inside it); pressed inside the panel, it closes it.
+          if (live.current.panel) {
+            if (!panelDoor.loaded()?.default?.takeFocus?.()) setPanel(null)
+            return
+          }
+          showPanel({ kind: 'problem', returnTo: document.activeElement })
         },
       })
     } catch { /* the chord is not declared, or another host holds it: every other door still works */ }

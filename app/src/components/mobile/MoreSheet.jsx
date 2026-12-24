@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
 import { useAuth } from '../../context/AuthContext'
@@ -123,6 +123,9 @@ export default function MoreSheet({ open, onClose }) {
   )
   // V19: the UCT Terminal entry honours "keep classic calendar" (TerminalRoutes.jsx).
   const terminalNavPath = useTerminalNavPath()
+  // What had focus as the menu opened: the control that opened it. Read in the render that opens it, before focus
+  // moves into the menu (Sheet.jsx reads its own opener the same way).
+  const openedFrom = useMemo(() => (open && typeof document !== 'undefined' ? document.activeElement : null), [open])
 
   if (!open) return null
   const go = (to) => { onClose?.(); navigate(to) }
@@ -152,14 +155,24 @@ export default function MoreSheet({ open, onClose }) {
   // The sheet's footer (Release 2 spec B7b): exactly two buttons, always in reach of a thumb however far the list has
   // scrolled. The menu closes first; the door then opens the panel or the Help menu on the next frame, over the page.
   // With no Help host on the page (outside Layout) each falls back to the Support page.
+  // Each hands the door this menu's OWN opener as `returnTo`: these two buttons are gone once the menu closes, so
+  // without it closing the panel or the Help menu left focus on nothing. That is the control that had focus as the
+  // menu opened; where focus says nothing (iOS Safari does not focus a tapped button) it is the tab bar's More button.
+  const menuOpener = () => {
+    const el = openedFrom
+    if (el && el !== document.body && el.isConnected) return el
+    return document.querySelector('[data-app-tabbar] [data-tab="more"]')
+  }
   const reportProblem = () => {
+    const returnTo = menuOpener()
     onClose?.()
-    if (feedbackMenuMounted()) openReport({ kind: 'problem' })
+    if (feedbackMenuMounted()) openReport({ kind: 'problem', returnTo })
     else navigate(NEW_TICKET_HREF)
   }
   const openHelp = () => {
+    const returnTo = menuOpener()
     onClose?.()
-    if (feedbackMenuMounted()) openFeedback('menu')
+    if (feedbackMenuMounted()) openFeedback('menu', returnTo)
     else navigate('/support')
   }
   const footer = (

@@ -20,6 +20,9 @@ const ctl = vi.hoisted(() => ({
   menuProps: null,
   panelProps: null,
   resetDrafts: null,
+  takeFocus: null,
+  takeFocusAnswer: false,
+  noTakeFocus: false,
   unreadAsked: [],
   shortcuts: null,
   unbound: 0,
@@ -71,6 +74,9 @@ const panelChunk = () => {
   }
   ctl.resetDrafts = vi.fn()
   Stub.resetDrafts = ctl.resetDrafts
+  // the real one answers true when it moved focus into the panel, false when focus was already inside it
+  ctl.takeFocus = vi.fn(() => ctl.takeFocusAnswer)
+  if (!ctl.noTakeFocus) Stub.takeFocus = ctl.takeFocus
   return { default: Stub }
 }
 
@@ -124,7 +130,8 @@ beforeEach(() => {
   wide()
   Object.assign(ctl, {
     user: { id: 'm1' }, failMenu: false, failPanel: false, realPanel: false, menuProps: null, panelProps: null,
-    resetDrafts: null, unreadAsked: [], shortcuts: null, unbound: 0, shortcutsThrow: false,
+    resetDrafts: null, takeFocus: null, takeFocusAnswer: false, noTakeFocus: false, unreadAsked: [], shortcuts: null,
+    unbound: 0, shortcutsThrow: false,
   })
   ctl.loads = { menu: 0, panel: 0 }
   globalThis.fetch = vi.fn(async () => new Response('{}', { status: 200 }))
@@ -338,15 +345,42 @@ describe('the shortcut (Ctrl or Cmd, Shift, U)', () => {
     expect(ctl.panelProps.returnTo).toBe(one())
   })
 
-  it('pressed again while the panel is open, it closes the panel', async () => {
+  it('pressed again with focus inside the panel, it closes the panel', async () => {
     await mount()
     press()
     await panel('problem')
-    const event = press()
+    expect(ctl.takeFocus).not.toHaveBeenCalled()      // opening asks nothing of the panel
+    const event = press()                             // the panel answers "focus was already mine"
+    expect(ctl.takeFocus).toHaveBeenCalledTimes(1)
     expect(event.preventDefault).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).toBeNull()
     press()
     await panel('problem')
+  })
+
+  it('⛔ pressed again with focus elsewhere in the page, the panel takes focus and STAYS open', async () => {
+    await mount()
+    press()
+    await panel('problem')
+    ctl.takeFocusAnswer = true                        // the panel answers "I have moved focus to my text box"
+    const event = press()
+    expect(ctl.takeFocus).toHaveBeenCalledTimes(1)
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog', { name: 'panel:problem' })).toBeTruthy()
+    expect(ctl.loads.panel).toBe(1)                   // the same panel: not closed and opened again
+    // and once focus is inside, the next press closes it
+    ctl.takeFocusAnswer = false
+    press()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a panel that cannot say where focus is (its chunk has no takeFocus) closes, as the chord always did', async () => {
+    ctl.noTakeFocus = true
+    await mount()
+    press()
+    await panel('problem')
+    press()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('is released when the host unmounts', async () => {
@@ -497,6 +531,51 @@ describe('with the real panel', () => {
     act(() => { ctl.shortcuts['help.report']({ preventDefault() {} }) })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(opener)
+  })
+
+  it('⛔ the shortcut pressed with focus back in the page moves focus to the text box; pressed again there, it closes', async () => {
+    ctl.realPanel = true
+    const HelpHost = await freshHost()
+    render(<Page HelpHost={HelpHost} />)
+    const opener = screen.getByRole('button', { name: 'Help' })
+    opener.focus()
+    act(() => { ctl.shortcuts['help.report']({ preventDefault() {} }) })
+    const box = await screen.findByRole('textbox')
+    await waitFor(() => expect(document.activeElement).toBe(box))
+    fireEvent.change(box, { target: { value: 'half a thought' } })
+    // the card leaves the page live: the member goes back to it
+    opener.focus()
+    expect(document.activeElement).toBe(opener)
+    act(() => { ctl.shortcuts['help.report']({ preventDefault() {} }) })
+    expect(screen.getByRole('dialog', { name: 'Report a problem' })).toBeTruthy()
+    expect(document.activeElement).toBe(box)
+    expect(box.value).toBe('half a thought')          // the same panel, not a new one
+    act(() => { ctl.shortcuts['help.report']({ preventDefault() {} }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('⛔ the shortcut pressed inside a layer above the app (the ticker popup, z 8600): the card opens above it', async () => {
+    ctl.realPanel = true
+    const HelpHost = await freshHost()
+    render(<Page HelpHost={HelpHost} />)
+    const popup = document.createElement('div')
+    popup.style.position = 'fixed'
+    popup.style.zIndex = '8600'
+    const inside = document.createElement('button')
+    inside.textContent = 'flag this ticker'
+    popup.appendChild(inside)
+    document.body.appendChild(popup)
+    try {
+      inside.focus()
+      act(() => { ctl.shortcuts['help.report']({ preventDefault() {} }) })
+      const dialog = await screen.findByRole('dialog', { name: 'Report a problem' })
+      expect(dialog.hasAttribute('data-report-card')).toBe(true)
+      expect(Number(dialog.style.zIndex)).toBeGreaterThan(8600)
+      // closing hands focus back into the popup
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
+      expect(document.activeElement).toBe(inside)
+    } finally { popup.remove() }
   })
 
   it('a sent report\'s "See your reports" goes to /support through the router and closes the panel', async () => {

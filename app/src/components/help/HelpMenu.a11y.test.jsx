@@ -78,31 +78,47 @@ describe('what it is', () => {
     }
   })
 
-  it('three groups, each named by the label a sighted member reads', () => {
+  it('two groups, each named by the label a sighted member reads', () => {
     openMenu()
     const groups = within(menu()).getAllByRole('group')
-    expect(groups.map((g) => g.getAttribute('data-help-group'))).toEqual(['tell', 'help', 'reports'])
+    expect(groups.map((g) => g.getAttribute('data-help-group'))).toEqual(['tell', 'help'])
     for (const g of groups) {
       const label = document.getElementById(g.getAttribute('aria-labelledby'))
       expect(label, g.getAttribute('data-help-group')).toBeTruthy()
       expect(g.contains(label)).toBe(true)
+      // the labels are not rows: the arrow keys never stop on one
+      expect(label.closest('[role="menuitem"]')).toBeNull()
     }
     expect(screen.getByRole('group', { name: 'Tell us' })).toBe(groups[0])
     expect(screen.getByRole('group', { name: 'Help' })).toBe(groups[1])
-    expect(screen.getByRole('group', { name: 'Your reports' })).toBe(groups[2])
-    // the labels are not rows: the arrow keys never stop on one
-    for (const g of groups.slice(0, 2)) {
-      expect(document.getElementById(g.getAttribute('aria-labelledby')).closest('[role="menuitem"]')).toBeNull()
-    }
   })
 
-  it('a member without a plan: two groups, both still named', () => {
+  it('⛔ "Your reports" is one row, not a group: a group named by its only row was read out twice', () => {
+    openMenu()
+    expect(screen.queryByRole('group', { name: /Your reports/ })).toBeNull()
+    const wrap = menu().querySelector('[data-help-group="reports"]')
+    expect(wrap).toBeTruthy()
+    expect(wrap.hasAttribute('role')).toBe(false)
+    expect(wrap.hasAttribute('aria-labelledby')).toBe(false)
+    expect(wrap.hasAttribute('aria-label')).toBe(false)
+    // the row is still there, still a menu item, and is the only thing that says the words
+    const row = wrap.querySelector('[data-help-item="reports"]')
+    expect(row.getAttribute('role')).toBe('menuitem')
+    expect(row).toHaveAccessibleName('Your reports')
+    expect(wrap.querySelectorAll('[role="menuitem"]')).toHaveLength(1)
+    expect(wrap.querySelectorAll('[id]')).toHaveLength(0)
+    // and every row of the menu is still reached: 7 of them, the last one this
+    expect(items().at(-1)).toBe(row)
+  })
+
+  it('a member without a plan: one named group, and the reports row under it', () => {
     mockPaid = false
     openMenu()
-    expect(within(menu()).getAllByRole('group').map((g) => g.getAttribute('data-help-group'))).toEqual(['tell', 'reports'])
+    expect(within(menu()).getAllByRole('group').map((g) => g.getAttribute('data-help-group'))).toEqual(['tell'])
     expect(screen.getByRole('group', { name: 'Tell us' })).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'Your reports' })).toBeTruthy()
     expect(screen.queryByRole('group', { name: 'Help' })).toBeNull()
+    expect(screen.queryByRole('group', { name: /Your reports/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Your reports' })).toBeTruthy()
   })
 })
 

@@ -40,7 +40,7 @@ import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
 import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/supportLimits'
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
-import { reportLabel } from '../components/help/reportCopy'
+import { SEND_FAILED, reportLabel } from '../components/help/reportCopy'
 import { collectReportContext } from '../components/help/reportContext'
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
@@ -489,10 +489,10 @@ export const FAQS = [
     group: 'trouble',
     q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
-    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). Ninety-plus
-      percent of chart oddities clear up the moment a fresh bundle loads.
-      Still broken? Write to support with the ticker and a screenshot; we
-      attach your browser info so we can reproduce it.</>,
+    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). That fixes
+      most chart problems.
+      Still broken? Write to support with the ticker and a screenshot; leave
+      "Include diagnostic info" ticked so we can reproduce it.</>,
   },
   {
     id: 'not-loading',
@@ -1297,7 +1297,7 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
         )}
       </div>
       <div className={styles.reportsIntro}>
-        <p className={styles.cardLede}>Every report keeps its number. We reply here within one business day.</p>
+        <p className={styles.cardLede}>We reply here within one business day.</p>
         <button type="button" className={styles.btn} onClick={onReport}>Report a problem</button>
       </div>
       {many && (
@@ -1335,9 +1335,9 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
 export function closedLine(ticket) {
   const word = ticket?.status_word
   if (ticket?.resolved_by === 'member') return 'You marked this solved. Still stuck? Reopen it, or just reply.'
-  if (word === 'Fixed') return 'We marked this fixed. Tell us if it is still wrong: reopen it, or just reply.'
-  if (word === 'Planned') return 'We marked this planned. Something to add? Reopen it, or just reply.'
-  if (word === 'Not planned') return 'We marked this not planned. Something to add? Reopen it, or just reply.'
+  if (word === 'Fixed') return 'Fixed. Still wrong? Reply here.'
+  if (word === 'Planned') return 'Planned. More to add? Reply here.'
+  if (word === 'Not planned') return 'Not planned. More to add? Reply here.'
   return 'We closed this. Still stuck? Reopen it, or just reply.'
 }
 
@@ -1359,7 +1359,7 @@ export function RatingCard({ ticketId, rating, onRated }) {
     const label = RATING_OPTIONS.find(o => o.value === rating)?.label || ''
     return (
       <div className={styles.rateDone}>
-        <span>You rated this conversation <strong>{label.toLowerCase()}</strong>. Thank you, it helps us get better.</span>
+        <span>You rated this conversation <strong>{label.toLowerCase()}</strong>. Thank you.</span>
         <button type="button" className={styles.btnQuiet} onClick={() => { setEditing(true); setChoice(rating) }}>Change</button>
       </div>
     )
@@ -1459,7 +1459,11 @@ export default function Support() {
   const [includeDiag, setIncludeDiag] = useState(true)
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false)
   const [pendingFiles, setPendingFiles] = useState([])
-  const formToken = useRef('')   // one per message being written: a retry sends the same one, a sent message ends it
+  // The token stands for one exact text, so it is kept WITH the words it went out with ({ subject, message, token }).
+  // A retry of the same words sends the same token (the server answers with the conversation it already stored);
+  // different words, or a form opened again, get a new one. Before this a message written after a lost answer went
+  // out under the old token, and the member was shown the OLD conversation as "Sent".
+  const formToken = useRef(null)
 
   // Reply
   const [reply, setReply] = useState('')
@@ -1605,7 +1609,7 @@ export default function Support() {
   }, [view, activeTicketId, fetchThread])
 
   const openThread = useCallback((t) => { setNotice(null); setSearchParams({ t: String(t.id) }) }, [setSearchParams])
-  const startNew = useCallback(() => { setNotice(null); setSearchParams({ view: 'new' }) }, [setSearchParams])
+  const startNew = useCallback(() => { formToken.current = null; setNotice(null); setSearchParams({ view: 'new' }) }, [setSearchParams])
   function goBack() {
     setNotice(null)
     setSearchParams({})
@@ -1630,14 +1634,18 @@ export default function Support() {
     setFormError('')
     try {
       const finalSubject = (urgent ? '[URGENT] ' : '') + subject.trim()
-      if (!formToken.current) formToken.current = newFormToken()
+      const words = message.trim()
+      const held = formToken.current
+      if (!held || held.subject !== finalSubject || held.message !== words) {
+        formToken.current = { subject: finalSubject, message: words, token: newFormToken() }
+      }
       let context = null
       if (includeDiag) { try { context = collectReportContext() } catch { context = null } }   // it never stops a send
       const res = await fetch('/api/auth/tickets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          subject: finalSubject, message: message.trim(), category, token: formToken.current, ...(context ? { context } : null),
+          subject: finalSubject, message: words, category, token: formToken.current.token, ...(context ? { context } : null),
         }),
       })
       if (!res.ok) {
@@ -1648,7 +1656,7 @@ export default function Support() {
         return
       }
       const body = await res.json().catch(() => ({}))
-      formToken.current = ''
+      formToken.current = null
       const failed = body.id && body.message_id && pendingFiles.length ? await uploadAll(body.id, body.message_id, pendingFiles) : 0
       releaseAll(pendingFiles)
       setPendingFiles([])
@@ -1665,7 +1673,7 @@ export default function Support() {
       if (body.id) setSearchParams({ t: String(body.id) })
       else setSearchParams({})
     } catch {
-      setFormError('We couldn’t send that. Check your connection and try again; what you wrote is still here.')
+      setFormError(SEND_FAILED)
     } finally {
       setSubmitting(false)
     }
@@ -1728,7 +1736,7 @@ export default function Support() {
     setReplying(true)
     setReplyError('')
     try {
-      await sendMessage(reply.trim() || 'I would like to reopen this.', [])
+      await sendMessage(reply.trim() || 'Reopening this.', [])
       setReply('')
       await fetchThread(activeTicketId, { quiet: true })
     } catch {
@@ -1827,7 +1835,7 @@ export default function Support() {
                 <CheckRow checked={urgent} onChange={setUrgent} label="Mark as urgent"
                   hint="For account access, billing, or something broken during the trading day." />
                 <CheckRow checked={includeDiag} onChange={setIncludeDiag} label="Include diagnostic info"
-                  hint="Adds your screen size, the app version and the last pages you opened, so we can reproduce it." />
+                  hint="Adds your browser, screen size, app version, recent pages and failed requests." />
               </div>
               <Note tone="bad">{formError}</Note>
               <div className={styles.formActions}>
@@ -1863,7 +1871,7 @@ export default function Support() {
         {threadState === 'loading' ? (
           <div className={styles.card} aria-busy="true"><p className={styles.emptyLine}>Loading the conversation…</p></div>
         ) : threadState === 'missing' ? (
-          <div className={styles.card}><p className={styles.emptyLine}>We couldn’t find that report. It may belong to another account.</p></div>
+          <div className={styles.card}><p className={styles.emptyLine}>We couldn’t find that. It may belong to another account.</p></div>
         ) : threadState === 'error' || !thread ? (
           <div className={styles.card}>
             <div className={styles.emptyLine}>

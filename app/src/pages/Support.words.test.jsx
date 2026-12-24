@@ -17,6 +17,7 @@ import jsx from 'acorn-jsx'
 import Support, { FAQS } from './Support'
 import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags, latchNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
+import { SEND_FAILED } from '../components/help/reportCopy'
 
 vi.mock('../components/help/reportContext', () => ({ collectReportContext: vi.fn(() => ({ v: 1, page: { path: '/support', name: 'Support' } })) }))
 
@@ -208,7 +209,7 @@ describe('one conversation', () => {
 
   it('not theirs, and one that did not load', async () => {
     const first = open('/support?t=nope')
-    await screen.findByText(/We couldn’t find that report/)
+    await screen.findByText(/We couldn’t find that\. /)
     expect(offending()).toEqual([])
     first.unmount()
     threadStatus = 500
@@ -250,7 +251,7 @@ describe('the form', () => {
     expect(offending()).toEqual([])
     fireEvent.click(screen.getByRole('option', { name: /^Question/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Send to support' }))
-    await screen.findByText(/Check your connection and try again/)
+    await screen.findByText(SEND_FAILED)
     expect(offending()).toEqual([])
   })
 

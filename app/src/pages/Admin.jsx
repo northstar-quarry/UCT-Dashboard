@@ -1204,7 +1204,7 @@ function UserDetailDrawer({ userId, onClose, onAction, confirm }) {
 export const ADMIN_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard', lede: 'Members, revenue and signups at a glance, and the team\u2019s to-do list.' },
   { id: 'members', label: 'Members', icon: 'user', lede: 'Find a member, open their account, comp or revoke access. Every change is logged.' },
-  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member tickets and feedback. A reply emails the member a link to the conversation.' },
+  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member reports and feedback. A reply emails the member a link to the conversation.' },
   { id: 'community', label: 'Community', icon: 'community', lede: 'Announcements to members, reports from The Floor and chat moderation.' },
   { id: 'growth', label: 'Growth', icon: 'graph', lede: 'Where members go, referrals, what they ask AI Search and how often they come back.' },
   { id: 'health', label: 'Health', icon: 'wave', lede: 'Maintenance mode, billing sync, and every data pipeline\u2019s last run.' },

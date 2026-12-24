@@ -10,6 +10,7 @@ import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
 import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
 import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, noteAuthSeedFailure, authSeedWindowLeft, AUTH_PROVISIONAL_RETRY_MS } from '../lib/authSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
+import { resetTrail } from '../lib/reportTrail'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
 import { readResearchNotices } from '../pages/research/notices/researchNoticeFlags'
@@ -585,6 +586,12 @@ export function AuthProvider({ children }) {
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
     clearCachedDefinitions()
+    // (Help, 2026-12-23) ...nor what a report of theirs would have carried: the pages they opened and the requests that
+    // failed (lib/reportTrail.js), and the words of a report they wrote and did not send. The drafts live in the report
+    // panel's lazy chunk, which this file must not import: when that chunk has loaded it hears this event and drops
+    // them (components/help/reportDraft.js SIGNED_OUT_EVENT; AuthContext.reportPanel.test.jsx holds the two names equal)
+    const forgetReports = () => { resetTrail(); window.dispatchEvent(new Event('uct:signed-out')) }
+    forgetReports()
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
@@ -609,6 +616,7 @@ export function AuthProvider({ children }) {
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
     // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
     clearCachedDefinitions()
+    forgetReports()   // ...and again: a page opened or a line written while the request was out
     setUser(null)
     pingOtherTabs()
     setPlan('free')

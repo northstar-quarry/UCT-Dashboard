@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { HELP_COMMANDS, PAGE_COMMANDS, PAGE_LEAD_MIN_CHARS, pageCommandRows } from './pageCommands'
+import { HELP_ALIASES, HELP_COMMANDS, PAGE_COMMANDS, PAGE_LEAD_MIN_CHARS, pageCommandRows } from './pageCommands'
 import { HELP_DOORS } from '../feedbackDoor'
 import { UICON_NAMES } from '../ui/UIcon'
 
@@ -33,12 +33,14 @@ describe('page commands', () => {
       expect(trail.map((r) => r.id)).toContain(id)
     })
 
-  it('no ticker-length text ever leads', () => {
+  it('no ticker-length text ever leads with a page', () => {
+    // a PAGE row: a Help row's own word typed in full ("ask", "help") leads by its own rule, held further down
     for (const p of PAGE_COMMANDS) {
       for (const ph of p.phrases) {
-        for (let n = 1; n < PAGE_LEAD_MIN_CHARS; n++) expect(pageCommandRows(ph.slice(0, n)).lead).toEqual([])
+        for (let n = 1; n < PAGE_LEAD_MIN_CHARS; n++) expect(pageCommandRows(ph.slice(0, n)).lead.filter((r) => r.page)).toEqual([])
       }
     }
+    expect(pageCommandRows('alerts').lead.filter((r) => r.page)).toHaveLength(1)   // CONTROL: the filter keeps a page row
   })
 
   it('two letters match nothing, and the row is a navigating command', () => {
@@ -121,12 +123,87 @@ describe('help commands', () => {
     expect(byId('settings', 'pg-settings').label).toBe('Go to Settings')    // CONTROL
   })
 
-  it.each([['bug', 'help-problem'], ['idea', 'help-idea'], ['share', 'help-idea'], ['ask', 'help-question'], ['repo', 'help-problem'], ['prob', 'help-problem']])(
-    'a short match "%s" is offered under the tickers, never above them', (q, id) => {
+  // Fix round 2: a Help row's own word typed in full leads, whatever its length ("idea" sat under seven tickers).
+  it.each([
+    ['report', 'help-problem'], ['bug', 'help-problem'], ['problem', 'help-problem'], ['broken', 'help-problem'],
+    ['idea', 'help-idea'], ['suggest', 'help-idea'], ['feature', 'help-idea'], ['share', 'help-idea'],
+    ['question', 'help-question'], ['ask', 'help-question'],
+  ])('"%s", typed in full, leads with its Help row first (%s)', (q, id) => {
+    const { lead, trail } = pageCommandRows(q)
+    expect(lead[0]?.id).toBe(id)
+    expect(trail.filter((r) => r.help)).toEqual([])                       // and it is not listed twice
+  })
+
+  it.each([['repo', 'help-problem'], ['prob', 'help-problem'], ['brok', 'help-problem'], ['ide', 'help-idea'], ['shar', 'help-idea'], ['sugg', 'help-idea'], ['ques', 'help-question']])(
+    'part of a word ("%s") is offered under the tickers, never above them', (q, id) => {
       const { lead, trail } = pageCommandRows(q)
       expect(lead.filter((r) => r.help)).toEqual([])
       expect(trail.map((r) => r.id)).toContain(id)
     })
+
+  it.each([
+    ['report a problem', 'help-problem'], ['report a', 'help-problem'], ['Share an idea', 'help-idea'],
+    ['ask a question', 'help-question'], ['ask a q', 'help-question'],
+  ])('the row\'s own name finds it: "%s" leads with %s', (q, id) => {
+    expect(pageCommandRows(q).lead.map((r) => r.id)).toEqual([id])
+  })
+
+  it('a name half typed never drops the row: "ask a" is under the tickers until it is six letters', () => {
+    const { lead, trail } = pageCommandRows('ask a')
+    expect(lead).toEqual([])
+    expect(trail.map((r) => r.id)).toEqual(['pg-ai-search', 'help-question'])   // the AI Search page's "ask ai" too: pages first
+  })
+
+  describe('"help", "support" and "feedback" name Help as a whole', () => {
+    const DOORS = ['help-problem', 'help-idea', 'help-question']
+
+    it('the three words, as data', () => {
+      expect(HELP_ALIASES).toEqual(['help', 'support', 'feedback'])
+    })
+
+    it.each(['help', 'support', 'feedback', 'FEEDBACK '])('"%s" leads with the three doors, in the Help menu\'s order', (q) => {
+      expect(pageCommandRows(q).lead.filter((r) => r.help).map((r) => r.id)).toEqual(DOORS)
+    })
+
+    it('"support" still opens the Support page on Enter: the page row is first, the doors follow', () => {
+      expect(pageCommandRows('support').lead.map((r) => r.id)).toEqual(['pg-support', ...DOORS])
+      // "help" is four letters: the page keeps its six-letter rule and stays under the tickers
+      expect(pageCommandRows('help')).toMatchObject({ lead: DOORS.map((id) => ({ id })), trail: [{ id: 'pg-support' }] })
+    })
+
+    it('six letters on the way to one lead too; a shorter piece offers no door at all', () => {
+      expect(helpRows('feedba').map((r) => r.id)).toEqual(DOORS)
+      expect(pageCommandRows('feedba').lead.filter((r) => r.help)).toHaveLength(3)
+      for (const piece of ['hel', 'sup', 'supp', 'fee', 'feed', 'feedb']) expect(helpRows(piece), piece).toEqual([])
+    })
+
+    it('"Your reports" is a place, not a door: the three words do not offer it', () => {
+      for (const q of HELP_ALIASES) expect(all(q).map((r) => r.id), q).not.toContain('help-reports')
+    })
+  })
+
+  // `top`: the text is the start of the row's own label. The palette puts such a row above its own commands
+  // (CommandPalette.jsx), so "report" + Enter is the report and not "Earnings prep: reporting soon".
+  describe('a row the text names is marked top', () => {
+    it.each([
+      ['report', 'help-problem'], ['report a prob', 'help-problem'], ['share', 'help-idea'], ['ask', 'help-question'],
+      ['your reports', 'help-reports'],
+    ])('"%s" names %s', (q, id) => {
+      expect(pageCommandRows(q).lead.filter((r) => r.top).map((r) => r.id)).toEqual([id])
+    })
+
+    it('a word that only finds the row does not name it, and the key is absent (not false)', () => {
+      for (const q of ['bug', 'problem', 'broken', 'idea', 'feature', 'suggest', 'question', 'help', 'support', 'feedback', 'reports']) {
+        for (const row of all(q)) expect('top' in row, `${q}: ${row.id}`).toBe(false)
+      }
+      // "report" names the new report, and only finds the list of reports
+      expect(byId('report', 'help-reports')).not.toHaveProperty('top')
+    })
+
+    it('no page row is ever top', () => {
+      for (const p of PAGE_COMMANDS) for (const ph of p.phrases) expect(all(ph).filter((r) => r.page && 'top' in r)).toEqual([])
+    })
+  })
 
   it('three letters are needed: two match nothing, for every phrase of every Help row', () => {
     for (const c of HELP_COMMANDS) {
@@ -138,12 +215,18 @@ describe('help commands', () => {
     for (const two of ['re', 'bu', 'id', 'as', 'qu', 'yo', 'sh', 'fe', 'pr', 'br', 'su']) expect(pageCommandRows(two)).toEqual({ lead: [], trail: [] })
   })
 
-  it('no ticker-length text ever leads with a Help row', () => {
-    for (const c of HELP_COMMANDS) {
-      for (const ph of c.phrases) {
-        for (let n = 1; n < PAGE_LEAD_MIN_CHARS; n++) expect(pageCommandRows(ph.slice(0, n)).lead, `"${ph.slice(0, n)}"`).toEqual([])
+  it('no PART of a word of ticker length ever leads with a Help row: only the word typed in full does', () => {
+    const whole = new Set([...HELP_COMMANDS.flatMap((c) => c.phrases), ...HELP_ALIASES])
+    let checked = 0
+    for (const ph of whole) {
+      for (let n = 1; n < Math.min(PAGE_LEAD_MIN_CHARS, ph.length); n++) {
+        const piece = ph.slice(0, n)
+        if (whole.has(piece)) continue
+        checked += 1
+        expect(pageCommandRows(piece).lead.filter((r) => r.help), `"${piece}"`).toEqual([])
       }
     }
+    expect(checked).toBeGreaterThan(40)                                    // CONTROL: the loop ran
   })
 
   it('a phrase matches from its start or from a word inside it, never from the middle of a word', () => {
@@ -153,8 +236,11 @@ describe('help commands', () => {
   })
 
   it('the pages come first; the Help rows follow', () => {
-    // "ask" starts a word of the AI Search page's "ask ai" and the question row's "ask"
-    expect(pageCommandRows('ask').trail.map((r) => r.id)).toEqual(['pg-ai-search', 'help-question'])
+    expect(pageCommandRows('support').lead.map((r) => [r.id, Boolean(r.page), Boolean(r.help)])).toEqual([
+      ['pg-support', true, false], ['help-problem', false, true], ['help-idea', false, true], ['help-question', false, true],
+    ])
+    // "ask" is the question row's own word (it leads) and starts a word of the AI Search page's "ask ai" (under the tickers)
+    expect(pageCommandRows('ask')).toMatchObject({ lead: [{ id: 'help-question' }], trail: [{ id: 'pg-ai-search' }] })
   })
 
   it('upper case and stray spaces match the same rows', () => {

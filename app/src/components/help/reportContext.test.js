@@ -4,10 +4,14 @@ import { provideReportContext } from '../feedbackDoor'
 import { setPlaceDetail } from '../../lib/places'
 import { noteFailedRequest, notePage, resetTrail } from '../../lib/reportTrail'
 import { noteDocumentTitle } from '../../surfaces/pageTitle.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import {
-  CONTEXT_VERSION, buildLabel, collectReportContext, contextLine, foldRows, foldSummary, foldSummaryList, pageNameFor,
+  CONTEXT_VERSION, NOT_SHOWN, ROW_OF, buildLabel, collectReportContext, contextLine, foldRows, foldSummary,
+  foldSummaryList, pageNameFor, pagePath,
 } from './reportContext'
-import { NEVER_SENT } from './reportCopy'
+import { FOLD_LABELS, NEVER_SENT } from './reportCopy'
 
 const releases = []
 const provide = (getter) => { releases.push(provideReportContext(getter)) }
@@ -127,6 +131,40 @@ describe('privacy: paths', () => {
     }
   })
 
+  it.each([
+    // the brief's three, with the published page's real address (/p/:slug, pages/journal-2-0/lib/notePublishLink.js)
+    ['/p/my-divorce-plan', '/p/:id'],
+    ['/p/my-divorce-plan/n/why-i-left', '/p/:id/n/:id'],
+    ['/journal-2-0/position/nvda', '/journal-2-0/position/:id'],
+    ['/charts', '/charts'],
+    // a word no route has is not kept, wherever it stands
+    ['/published/my-divorce-plan', '/:id/:id'],
+    ['/research/nvda/compare/amd', '/research/:id/compare/:id'],
+    ['/community/how-i-lost-my-account', '/community/:id'],
+    ['/journal/notebook/research/tsla', '/journal/notebook/research/:id'],
+    ['/desk/article/the-week-i-blew-up', '/desk/article/:id'],
+    ['/uct-20', '/uct-20'],
+    ['/Charts', '/:id'],
+    ['/screener?q=my%20private%20search#row-3', '/screener'],
+    ['/', '/'],
+  ])('⛔ pagePath keeps only the app\'s own route words: %s -> %s', (from, to) => { expect(pagePath(from)).toBe(to) })
+
+  it('pagePath gives nothing for what is not a path', () => {
+    for (const bad of ['', 'charts', '?q=1', null, undefined, 42]) expect(pagePath(bad)).toBe('')
+  })
+
+  it('⛔ words a member typed into an address reach neither the page, nor its name, nor the trail, nor a row', () => {
+    notePage('/p/my-divorce-plan')
+    notePage('/journal-2-0/position/nvda')
+    notePage('/community/how-i-lost-my-account')
+    goTo('/p/my-divorce-plan/n/why-i-left')
+    const ctx = collectReportContext()
+    expect(ctx.page.path).toBe('/p/:id/n/:id')
+    expect(ctx.trail.map((r) => r.path)).toEqual(['/p/:id', '/journal-2-0/position/:id', '/community/:id'])
+    const all = JSON.stringify(ctx) + JSON.stringify(foldRows(ctx))
+    expect(all).not.toMatch(/divorce|why-i-left|why i left|nvda|lost/i)
+  })
+
   it('keeps at most the last 8 of each ring', () => {
     for (let i = 0; i < 12; i += 1) { notePage(i % 2 ? '/charts' : '/breadth'); noteFailedRequest('/api/quote', 500) }
     const ctx = collectReportContext()
@@ -233,9 +271,16 @@ describe('pageNameFor', () => {
     ['/alerts', 'Price alerts'],
   ])('%s is "%s"', (path, name) => { expect(pageNameFor(path)).toBe(name) })
 
-  it('a page the route table does not name is called by its own words, never by an id', () => {
-    expect(pageNameFor('/some-new-page/a1b2c3')).toBe('Some new page')
+  it('a page the route table does not name is called by its own route words, never by an id', () => {
+    expect(pageNameFor('/journal-2-0/position/nvda')).toBe('Position')
+    expect(pageNameFor('/journal-2-0/wrapped/2026')).toBe('Wrapped')
     expect(pageNameFor('/x9y8z7')).toBe('')
+  })
+
+  it('⛔ and never by words that are not a route of the app (an address a member chose)', () => {
+    expect(pageNameFor('/p/my-divorce-plan')).toBe('P')
+    expect(pageNameFor('/some-new-page/a1b2c3')).toBe('')
+    expect(pageNameFor('/my-divorce-plan')).toBe('')
   })
 })
 
@@ -260,7 +305,8 @@ describe('the fold', () => {
   it('one row per fact, in the order the member reads them', () => {
     const rows = foldRows(ctx)
     expect(rows.map((r) => r.label)).toEqual([
-      'Page', 'Symbol', 'Timeframe', 'Indicators', 'Board', 'Screen size', 'App version', 'Browser', 'Recent pages', 'Recent errors',
+      'Page', 'Symbol', 'Timeframe', 'Indicators', 'Board', 'Screen', 'App version', 'Browser', 'Account', 'Recent pages',
+      'Failed requests',
     ])
     const by = Object.fromEntries(rows.map((r) => [r.key, r.value]))
     expect(by.page).toBe('Charts')
@@ -270,29 +316,66 @@ describe('the fold', () => {
     expect(by.board).toBe('My board')
     expect(by.screen).toBe('1920 × 1080')
     expect(by.build).toBe('4f2a91c8')
-    expect(by.browser).toBe('As your browser reports it')
-    // newest first, each page once, and not the page the member is on
-    expect(by.trail).toBe('Price alerts, Screener, Breadth')
-    expect(by.failed).toMatch(/^1 failed request, \d{1,2}:\d{2}/)
-    expect(rows.find((r) => r.key === 'failed').note).toBe('plus a count of errors we already recorded for you')
+    expect(by.browser).toBe('Name and version')
+    expect(by.account).toBe('Your plan, and whether you use the web or the app')
+    // all five pages go, each with its time: the newest two by name, then how many more
+    expect(by.trail).toBe('Charts, Price alerts, +3 more, with times')
+    expect(by.failed).toBe('1, with its address')
+    expect(rows.find((r) => r.key === 'failed').note).toBe('and how many errors we logged for you in the last 24 hours')
   })
 
   it('a row with nothing to show is left out; no errors reads "None"', () => {
     const rows = foldRows({ page: { path: '/breadth', name: 'Breadth' }, screen: { w: 390, h: 844 }, build: '', trail: [], failed: [] })
-    expect(rows.map((r) => r.key)).toEqual(['page', 'screen', 'browser', 'failed'])
+    expect(rows.map((r) => r.key)).toEqual(['page', 'screen', 'browser', 'account', 'failed'])
     expect(rows.find((r) => r.key === 'failed').value).toBe('None')
-    expect(foldRows(null).map((r) => r.key)).toEqual(['browser', 'failed'])
+    expect(foldRows(null).map((r) => r.key)).toEqual(['browser', 'account', 'failed'])
   })
 
-  it('several failed requests are counted', () => {
-    const rows = foldRows({ ...ctx, failed: [{ path: '/a', status: 500, at: 1 }, { path: '/b', status: 0, at: 2 }, { path: '/c', status: 404, at: 3 }] })
-    expect(rows.find((r) => r.key === 'failed').value).toMatch(/^3 failed requests/)
+  it('failed requests are counted, and the row says their addresses go too', () => {
+    const three = foldRows({ ...ctx, failed: [{ path: '/a', status: 500, at: 1 }, { path: '/b', status: 0, at: 2 }, { path: '/c', status: 404, at: 3 }] })
+    expect(three.find((r) => r.key === 'failed').value).toBe('3, with their addresses')
+    const two = foldRows({ ...ctx, failed: [{ path: '/a', status: 500, at: 1 }, { path: '/b', status: 0, at: 2 }] })
+    expect(two.find((r) => r.key === 'failed').value).toBe('2, with their addresses')
+  })
+
+  it('the screen: its size with a real multiplication sign, then the pixel ratio when it is not 1, then touch', () => {
+    const screenOf = (screen) => foldRows({ ...ctx, screen }).find((r) => r.key === 'screen')?.value
+    expect(screenOf({ w: 1440, h: 900, dpr: 1, touch: false })).toBe('1440 × 900')
+    expect(screenOf({ w: 1440, h: 900, dpr: 2, touch: false })).toBe('1440 × 900, 2x')
+    expect(screenOf({ w: 390, h: 844, dpr: 3, touch: true })).toBe('390 × 844, 3x, touch')
+    expect(screenOf({ w: 1280, h: 720, dpr: 1.25, touch: false })).toBe('1280 × 720, 1.25x')
+    expect(screenOf({ w: 820, h: 1180, dpr: 1, touch: true })).toBe('820 × 1180, touch')
+    expect(screenOf({ w: 0, h: 0, dpr: 2, touch: true })).toBeUndefined()
+    expect('×'.codePointAt(0)).toBe(0xd7)   // U+00D7, not the letter x
+  })
+
+  it('recent pages: one page, two pages, and the same page many times', () => {
+    const trailOf = (trail) => foldRows({ ...ctx, trail }).find((r) => r.key === 'trail')?.value
+    expect(trailOf([{ path: '/charts', at: 1 }])).toBe('Charts, with times')
+    expect(trailOf([{ path: '/screener', at: 1 }, { path: '/charts', at: 2 }])).toBe('Charts, Screener, with times')
+    // three visits to two pages: both named, and the third visit is still counted (its time goes too)
+    expect(trailOf([{ path: '/charts', at: 1 }, { path: '/screener', at: 2 }, { path: '/charts', at: 3 }])).toBe('Charts, Screener, +1 more, with times')
+    expect(trailOf([{ path: '/screener', at: 1 }, { path: '/breadth', at: 2 }, { path: '/alerts', at: 3 }, { path: '/support', at: 4 }, { path: '/settings', at: 5 }, { path: '/screener', at: 6 }, { path: '/charts', at: 7 }]))
+      .toBe('Charts, Screener, +5 more, with times')
+    expect(trailOf([])).toBeUndefined()
+  })
+
+  it('the error screen has a row only when the panel was opened from it', () => {
+    const crashOf = (crash) => foldRows({ ...ctx, crash }).find((r) => r.key === 'crash')
+    expect(crashOf(true)).toEqual({ key: 'crash', label: 'Error screen', value: 'Yes' })
+    expect(crashOf(false)).toBeUndefined()
+    expect(crashOf('yes')).toBeUndefined()
+  })
+
+  it('a page with no name is shown by its path (it is sent either way)', () => {
+    const rows = foldRows({ ...ctx, page: { path: '/journal-2-0/trade/:id', name: '' } })
+    expect(rows.find((r) => r.key === 'page').value).toBe('/journal-2-0/trade/:id')
   })
 
   it('the summary names the first three and counts the rest', () => {
     const rows = foldRows(ctx)
-    expect(foldSummary(rows)).toBe('What we send: Page, symbol, timeframe and 7 more')
-    expect(foldSummaryList(rows)).toBe('Page, symbol, timeframe and 7 more')
+    expect(foldSummary(rows)).toBe('What we send: Page, symbol, timeframe and 8 more')
+    expect(foldSummaryList(rows)).toBe('Page, symbol, timeframe and 8 more')
     expect(foldSummaryList([{ label: 'Page' }])).toBe('Page')
     expect(foldSummaryList([{ label: 'Page' }, { label: 'Browser' }])).toBe('Page and browser')
     expect(foldSummaryList([{ label: 'Page' }, { label: 'Screen size' }, { label: 'Browser' }])).toBe('Page, screen size and browser')
@@ -308,5 +391,90 @@ describe('the fold', () => {
 
   it("the never-sent line is the spec's own", () => {
     expect(NEVER_SENT).toBe('Never sent: notes, amounts, watchlist names, passwords.')
+  })
+})
+
+// ── "What we send" is the WHOLE of what is sent ─────────────────────────────────────────────────────────────────
+// The fold is a promise: a member opens it to see what leaves with their words. A key added to the context in a later
+// release and left out of the fold breaks that promise without breaking anything else. So this walks the context the
+// panel really builds, key by key, and each one must name its row (ROW_OF) and that row must be drawn.
+/** Every leaf of a context: "page.path", "screen.dpr", "trail.at" (a list of rows is walked through its first row). */
+function leafKeys(value, prefix = '') {
+  if (Array.isArray(value)) {
+    const first = value[0]
+    return first && typeof first === 'object' ? leafKeys(first, prefix) : [prefix]
+  }
+  if (value && typeof value === 'object') {
+    return Object.keys(value).flatMap((k) => leafKeys(value[k], prefix ? `${prefix}.${k}` : k))
+  }
+  return [prefix]
+}
+
+/** A context with every part present: a chart page with a board, a trail, a failed request, opened from the error screen. */
+function fullContext() {
+  notePage('/screener')
+  notePage('/charts')
+  noteFailedRequest('/api/bars/NVDA?tf=D', 502)
+  setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: 'D' })
+  provide(() => ({ board: 'My board', indicators: ['EMA 9', 'SMA 200'] }))
+  return collectReportContext({ crash: true })
+}
+
+/** The keys of the dict server_context() returns, read from the server's own file (never retyped here). */
+function serverContextKeys() {
+  let dir = process.cwd()
+  let file = ''
+  for (let i = 0; i < 8 && !file; i += 1) {
+    const at = path.join(dir, 'api', 'services', 'report_context.py')
+    if (fs.existsSync(at)) file = at
+    dir = path.dirname(dir)
+  }
+  if (!file) throw new Error('reportContext.test: api/services/report_context.py not found from ' + process.cwd())
+  const src = fs.readFileSync(file, 'utf8')
+  const fn = src.slice(src.indexOf('def server_context('))
+  const ret = /\n {4}return \{([\s\S]*?)\n {4}\}/.exec(fn)
+  if (!ret) throw new Error('reportContext.test: server_context() no longer returns a dict literal')
+  return [...ret[1].matchAll(/^\s*"([a-z0-9_]+)":/gm)].map((m) => m[1])
+}
+
+describe('⛔ "What we send" shows everything that is sent', () => {
+  it('CONTROL: the walk sees every part of a full context', () => {
+    expect(leafKeys(fullContext()).sort()).toEqual([
+      'board', 'build', 'crash', 'failed.at', 'failed.path', 'failed.status', 'indicators', 'page.name', 'page.path',
+      'screen.dpr', 'screen.h', 'screen.touch', 'screen.w', 'symbol', 'timeframe', 'trail.at', 'trail.path', 'v',
+    ])
+  })
+
+  it('every key of the context has a row, and that row is on screen', () => {
+    const ctx = fullContext()
+    const drawn = foldRows(ctx).map((r) => r.key)
+    for (const key of leafKeys(ctx)) {
+      if (NOT_SHOWN.includes(key)) continue
+      expect(Object.keys(ROW_OF), `"${key}" is sent with a report and no row of "What we send" says so`).toContain(key)
+      expect(drawn, `"${key}" names the row "${ROW_OF[key]}", which is not drawn`).toContain(ROW_OF[key])
+    }
+  })
+
+  it('what is sent and not shown is only the number of the format', () => {
+    expect([...NOT_SHOWN]).toEqual(['v'])
+    expect(fullContext().v).toBe(CONTEXT_VERSION)
+  })
+
+  it('every row the map names is a real row with a label, and no key in it is left over from a part that is gone', () => {
+    const sent = [...leafKeys(fullContext()), ...serverContextKeys()]
+    for (const [key, row] of Object.entries(ROW_OF)) {
+      expect(FOLD_LABELS[row], `"${key}" names a row with no label: ${row}`).toBeTruthy()
+      expect(sent, `"${key}" is in ROW_OF and nothing sends it`).toContain(key)
+    }
+  })
+
+  it('what the server adds from the request has a row too (api/services/report_context.py server_context)', () => {
+    const keys = serverContextKeys()
+    expect([...keys].sort()).toEqual(['client', 'errors_24h', 'plan', 'ua'])   // CONTROL: the reader found the dict
+    const drawn = foldRows(fullContext()).map((r) => r.key)
+    for (const key of keys) {
+      expect(Object.keys(ROW_OF), `the server adds "${key}" to a report and no row of "What we send" says so`).toContain(key)
+      expect(drawn).toContain(ROW_OF[key])
+    }
   })
 })

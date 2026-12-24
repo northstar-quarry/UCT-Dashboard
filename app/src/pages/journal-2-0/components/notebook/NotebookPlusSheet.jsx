@@ -1,5 +1,5 @@
 // S12 (audit 2026-11-05, M9): the phone Notebook's "+" sheet -- Quick note · Voice note · Photo / chart screenshot ·
-// Ask your Notebook · Help. Fetched on its FIRST open (NotebookTab's `lazyDialog`), so the Notebook's first
+// Ask your Notebook · Help & feedback. Fetched on its FIRST open (NotebookTab's `lazyDialog`), so the Notebook's first
 // open pays only for the button (NotebookPlusFab.jsx). ⛔ Each row runs a door that already exists; a door whose gate
 // is off is absent, never a row that opens nothing.
 // Simplify pass 2 (A8): the Ask row was "Ask AI" and went to Compass (the voice coach page). It is the Notebook's own
@@ -19,9 +19,9 @@ export default function NotebookPlusSheet({ open, onClose, returnFocusTo, onQuic
     onVoiceNote && { key: 'voice', label: 'Voice note', icon: 'mic', run: onVoiceNote, row: 'voice' },
     onPhoto && { key: 'photo', label: 'Photo / chart screenshot', icon: 'camera', row: 'photo' },
     onAskNotebook && { key: 'ask', label: 'Ask your Notebook', icon: 'sparkle', run: onAskNotebook, row: 'ask_notebook' },
-    // The Help menu's door on the phone Notebook (components/feedbackDoor.js): the same menu the More sheet's "Help"
-    // button and the rail's Help row open, so it carries the same name and the same glyph. Not a second form.
-    { key: 'help', label: 'Help', icon: 'help', run: () => openFeedback('menu', returnFocusTo?.current || null), row: 'help' },
+    // Review Minor 8: the Help "?" is not drawn on the phone Notebook, so this row opens ITS menu (Send Feedback,
+    // Submit a ticket) through the widget's own door -- not a second form.
+    { key: 'help', label: 'Help & feedback', icon: 'info', run: () => openFeedback('menu', returnFocusTo?.current || null), row: 'help' },
   ].filter(Boolean)
   // Follow-up A: each row counts once as `menu_row_used` ('plus_sheet') by the id written on it above.
   const choose = (r) => () => { trackMenuRow('plus_sheet', r.row); setOpen(false); r.run?.() }

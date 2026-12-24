@@ -21,6 +21,8 @@ const CRASH = { crash: true }
 const REPORT_LABEL = 'Report this'
 const REPORT_LINK_LABEL = 'Report this on the Support page'
 const REPORT_LINK_HREF = '/support?view=new'
+// The link that stands in when the panel cannot load takes focus as it appears (a stable ref: once, on mount).
+const focusLink = (el) => { el?.focus() }
 
 const QUIET_BUTTON = {
   background: 'transparent',
@@ -123,10 +125,12 @@ export default function AppErrorFallback({ error, inShell = false }) {
       {reporting && (
         <DoorBoundary key={reporting.n} door={reportDoor}
           fallback={() => (
-            <a href={REPORT_LINK_HREF} data-report-fallback=""
-              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', marginTop: '12px', fontSize: '13px', color: '#e5e1d3' }}>
-              {REPORT_LINK_LABEL}
-            </a>
+            <div role="status">
+              <a ref={focusLink} href={REPORT_LINK_HREF} data-report-fallback=""
+                style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', marginTop: '12px', fontSize: '13px', color: '#e5e1d3' }}>
+                {REPORT_LINK_LABEL}
+              </a>
+            </div>
           )}>
           <Suspense fallback={null}>
             <DoorBody door={reportDoor} standalone kind="problem" context={CRASH} returnTo={reporting.returnTo}

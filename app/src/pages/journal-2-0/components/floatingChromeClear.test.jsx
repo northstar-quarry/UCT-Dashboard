@@ -2,11 +2,10 @@
 // Finish program, lane FE2, finding P1 — a Notebook confirm never sits under the floating buttons.
 //
 // On a phone the red Delete button of "Delete this note?" sat under the floating voice orb, and
-// the orb took the tap. The orb is shared chrome and is not changed.
-// It already gets out of the way of any open sheet: it hides while the page's scroll is locked
+// the orb took the tap. The orb and the feedback button are shared chrome and are not changed.
+// They already get out of the way of any open sheet: both hide while the page's scroll is locked
 // (`hooks/useScrollLocked.js` reads `document.body.style.overflow === 'hidden'`, which `Sheet`
-// sets). The Notebook's hand-rolled confirm dialogs never locked scroll, so it stayed. (The
-// feedback "?" was a second such button until Release 2 of Help deleted it, 2026-12-23.)
+// sets). The Notebook's hand-rolled confirm dialogs never locked scroll, so the buttons stayed.
 //
 // The fix is in the two dialogs every Notebook confirm goes through, so each caller inherits it:
 // `ConfirmModal` (a note's, a folder's and a saved view's Delete, bulk Move to Trash, a version

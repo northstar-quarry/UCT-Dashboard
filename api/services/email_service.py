@@ -199,24 +199,29 @@ def send_support_reply_email(email: str, display_name: str, ticket_subject: str,
 
     `label` is what the member's own pages call the conversation: its kind and number ("Report 1042", "Idea 1042",
     "Question 1042", "Message 1042": auth_service.member_label). ⛔ The email says that and never "ticket",
-    "resolved" or "in progress": a member reads one name for it everywhere."""
+    "resolved" or "in progress": a member reads one name for it everywhere.
+
+    It says each thing once: the heading names the conversation ("Report 1042: we replied"), the next line greets,
+    the reply follows. The member's own first words are in the SUBJECT LINE only, cut the one way every subject
+    made from words is cut (support_notices.subject_from_words). ⛔ No em dash in the subject or in anything
+    written here. (The frame every email shares, _wrap_html, is not this function's to change.)"""
     import html as _html
+    from api.services.support_notices import subject_from_words
     greeting = _html.escape(display_name or "there")
-    plain_subject = (ticket_subject or "").removeprefix("[URGENT] ").strip()
-    subject = _html.escape(plain_subject or "your message")
+    plain_subject = subject_from_words((ticket_subject or "").removeprefix("[URGENT] "))
     label = (label or "").strip()
-    named = _html.escape(label) if label else "your message"
+    heading = f"{_html.escape(label)}: we replied" if label else "We replied"
     text = (reply_text or "").strip()
-    excerpt = text if len(text) <= 600 else text[:600].rsplit(" ", 1)[0] + "\u2026"
+    excerpt = text if len(text) <= 600 else text[:600].rsplit(" ", 1)[0] + chr(0x2026)
     body = _html.escape(excerpt).replace("\n", "<br>")
     html = _wrap_html(f"""\
-<h1 style="font-size:20px;font-weight:600;color:#e8e6df;text-align:center;margin:0 0 4px 0;">We replied to {named}</h1>
-<p style="font-size:14px;color:#a8a290;text-align:center;margin:0 0 24px 0;">Hey {greeting}, there is a new reply on &ldquo;{subject}&rdquo;.</p>
+<h1 style="font-size:20px;font-weight:600;color:#e8e6df;text-align:center;margin:0 0 4px 0;">{heading}</h1>
+<p style="font-size:14px;color:#a8a290;text-align:center;margin:0 0 24px 0;">Hey {greeting}, here is our reply.</p>
 <div style="font-size:13px;color:#d8d5cc;line-height:1.65;background:#1c1d1b;border-radius:8px;padding:14px 16px;margin:0 0 8px 0;">{body}</div>
 {_button_html(url, "Open the conversation")}
-<p style="font-size:12px;color:#6b6a60;text-align:center;margin:16px 0 0 0;">Reply on the Support page; replies to this email are not read.</p>""")
+<p style="font-size:12px;color:#6b6a60;text-align:center;margin:16px 0 0 0;">Reply in the app. We don&rsquo;t read replies to this email.</p>""")
     about = ": ".join(part for part in (label, plain_subject) if part) or "your message"
-    return send_email(email, f"Re: {about} \u2014 UCT Support", html)
+    return send_email(email, f"Re: {about}", html)
 
 
 def send_subscription_confirmation(email: str, display_name: str) -> bool:

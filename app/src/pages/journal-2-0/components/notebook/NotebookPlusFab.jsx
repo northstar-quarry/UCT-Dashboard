@@ -1,9 +1,8 @@
 // S12 + VIS-4 (audit 2026-11-05, M9): ONE floating "+" on a phone's Notebook. It opens a Sheet of the quick doors
-// (NotebookPlusSheet.jsx, fetched on its first open) and REPLACES the floating buttons that sat over the notes
-// there (the Compass orb and its Train Me, paperclip and agent-menu buttons; the corner Help "?" was a fifth until it
-// was deleted on every page, Release 2 of Help, 2026-12-23). The orb keeps its place
+// (NotebookPlusSheet.jsx, fetched on its first open) and REPLACES the five floating buttons that sat over the notes
+// there (the Compass orb and its Train Me, paperclip and agent-menu buttons, and the Help "?"). Those keep their places
 // on every other page: this component writes `data-notebook-route` on <html> while it is mounted, and only the phone
-// rule in FloatingOrb.module.css reads it (an orb in a live or failing call stays).
+// rules in FloatingOrb.module.css and FeedbackWidget.module.css read it (an orb in a live or failing call stays).
 // The button itself is phone-only (CSS).
 import { forwardRef, useEffect } from 'react'
 import UIcon from '../../../../components/ui/UIcon'

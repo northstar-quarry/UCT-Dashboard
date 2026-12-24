@@ -46,11 +46,13 @@ export function notePage(path) {
   push(pages, { path: p, at: nowSeconds() })
 }
 
-/** A same-origin request came back not ok, or never came back (status 0). */
+/** A same-origin request came back not ok, or never came back (status 0).
+ *  ⛔ The app's own expected refusals are not the member's errors: 401 (signed out), 402 (no paid plan) and 403 (not
+ *  theirs to see) are never noted. A member without a plan otherwise carried "1 failed request" on every report. */
 export function noteFailedRequest(url, status) {
   const p = pathOnly(url)
-  if (!p || SKIPPED.some((s) => p === s || p.startsWith(`${s}/`))) return
   const n = Number(status)
+  if (!p || (n > 400 && n < 404) || SKIPPED.some((s) => p === s || p.startsWith(`${s}/`))) return
   push(failed, { path: p, status: Number.isFinite(n) ? Math.trunc(n) : 0, at: nowSeconds() })
 }
 
@@ -59,7 +61,8 @@ export function readTrail() {
   return { trail: pages.map((r) => ({ ...r })), failed: failed.map((r) => ({ ...r })) }
 }
 
-/** Test seam: an empty trail. */
+/** An empty trail: the member signed out (context/AuthContext.jsx logout), so where they went is forgotten with
+ *  them. Also the tests' seam. */
 export function resetTrail() {
   pages.length = 0
   failed.length = 0

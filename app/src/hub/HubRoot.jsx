@@ -630,7 +630,8 @@ function HubShell({ setToastMsg }) {
           the report panel IN PLACE, over the page the member is on, through the Help door
           (components/feedbackDoor.js; components/help/HelpHost.jsx answers it on every Layout
           page). It used to navigate to the Support page's form, which lost the page the
-          problem was on. The prefill marks the report as coming from the joystick preview. */}
+          problem was on. No prefill: the box opens empty, like every other door (the report's
+          context has no "opened from" field to carry the joystick instead). */}
       <HubActionsButton
         onBeforeOpen={focusKnob}
         onHide={hideHub}
@@ -654,7 +655,7 @@ function HubShell({ setToastMsg }) {
         // built-tested-and-unreachable — but a default is a SECOND answer to a question the member
         // already answered. Without this line, someone who turned haptics off still feels the
         // sheet buzz. Same expression `useJoystick` reads (`settings.haptics !== false`).
-        onFeedback={() => openReport({ kind: 'problem', prefill: '[joystick preview] ' })}
+        onFeedback={() => openReport({ kind: 'problem' })}
         // G3-15 — the button measures itself and reports up; HubChip renders off this and
         // nothing re-types the number. See `HubChip.ACTIONS_CLEARANCE_PX`.
         onMeasure={setActionsWidthPx}
