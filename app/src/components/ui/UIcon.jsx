@@ -490,6 +490,14 @@ const ICONS = {
       <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
     </>
   ),
+  // Owner 2026-12-23: "open in its own window" — two stacked windows, so it never reads as maximize's diagonal arrows.
+  newWindow: (
+    <>
+      <path d="M10 3h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+      <path d="M8 7h13" />
+      <path d="M16 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h1" />
+    </>
+  ),
   popOut: (
     <>
       <path d="M14 4h6v6" />

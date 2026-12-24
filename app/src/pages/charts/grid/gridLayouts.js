@@ -8,6 +8,7 @@
 
 import { CHART_TYPE_OPTIONS } from '../../../components/chart/chartDefaults'
 import { normalisePresentation } from '../presentation/devicePresentation'
+import { sanitizeSrc, SORTS } from './pageSources'
 
 // Hard ceiling on cells in a grid. 16 pending the perf spike (see the design
 // spec's decision tree) — lower it there, never raise it without a spike run.
@@ -59,9 +60,58 @@ export function makeDefaultState() {
     ],
     syncCrosshair: false,
     syncTimeRange: false,
+    syncInterval: false,
+    // Owner 2026-12-23: ON = every chart wears one look (the main chart's, owner 12-05 1a); OFF = each chart keeps its own.
+    syncSettings: true,
     groupsMode: false,
     group: null,
+    // Paging (owner 2026-12-23): the list the grid flips through, or null; saved decks; the deck running, or null.
+    page: null,
+    decks: [],
+    deck: null,
   }
+}
+
+// ── Paging (owner 2026-12-23) ──
+const SORT_IDS = new Set(SORTS.map(s => s.id))
+export const DECKS_MAX = 12
+export const DECK_STEPS_MAX = 12
+export const AUTO_ADVANCE = [0, 10, 20, 30, 60]
+
+/** The page the grid is on: {src, at, sort, pins}. `pins` are cell positions that stay put while the rest flips. */
+export function sanitizePage(p, cellCount = GRID_MAX_CELLS) {
+  const src = sanitizeSrc(p?.src)
+  if (!src) return null
+  const at = Number.isFinite(p.at) ? Math.max(0, Math.min(5000, p.at | 0)) : 0
+  const sort = SORT_IDS.has(p.sort) ? p.sort : 'list'
+  const pins = [...new Set((Array.isArray(p.pins) ? p.pins : []).filter(i => Number.isInteger(i) && i >= 0 && i < cellCount))]
+    .slice(0, Math.max(0, cellCount - 1)).sort((a, b) => a - b)
+  return { src, at, sort, pins }
+}
+
+function sanitizeStep(st) {
+  const src = sanitizeSrc(st?.src)
+  if (!src) return null
+  return { src, layout: parseLayoutId(st.layout).id, sort: SORT_IDS.has(st.sort) ? st.sort : 'list' }
+}
+
+/** Saved decks: [{id, name, steps:[{src, layout, sort}]}], bounded. */
+export function sanitizeDecks(list) {
+  return (Array.isArray(list) ? list : []).map(d => {
+    const id = typeof d?.id === 'string' && d.id ? d.id.slice(0, 16) : null
+    const steps = (Array.isArray(d?.steps) ? d.steps : []).map(sanitizeStep).filter(Boolean).slice(0, DECK_STEPS_MAX)
+    if (!id || !steps.length) return null
+    const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 60) : 'My deck'
+    return { id, name, steps }
+  }).filter(Boolean).slice(0, DECKS_MAX)
+}
+
+/** The deck running: {id, step, auto} (auto = seconds between pages, 0 = off), only if that deck exists. */
+export function sanitizeDeckRun(run, decks) {
+  const d = decks.find(x => x.id === run?.id)
+  if (!d) return null
+  const step = Number.isInteger(run.step) ? Math.max(0, Math.min(d.steps.length - 1, run.step)) : 0
+  return { id: d.id, step, auto: AUTO_ADVANCE.includes(run.auto) ? run.auto : 0 }
 }
 
 // Layout switch keeps existing cells row-major: shrinking truncates the tail,
@@ -153,6 +203,7 @@ export function sanitizeState(raw) {
       ...(sanitizeCellSettings(c?.settings) ? { settings: c.settings } : {}),
     }))
   const group = sanitizeGroup(raw.group)
+  const decks = sanitizeDecks(raw.decks)
   return {
     layout: layout.id,
     cells: reconcileCells(cells, layout.cellCount),
@@ -165,12 +216,20 @@ export function sanitizeState(raw) {
     presentation: normalisePresentation(raw.presentation),
     syncCrosshair: raw.syncCrosshair === true,
     syncTimeRange: raw.syncTimeRange === true,
+    // Top-bar option E (owner 12-21): change one chart's timeframe, every chart follows.
+    syncInterval: raw.syncInterval === true,
+    // Owner 2026-12-23: chart-settings sync. Absent = ON (every board saved before it drew one shared look).
+    syncSettings: raw.syncSettings !== false,
     // A non-null group implies scanning is on — mirrors applyGridTemplate's
     // `groupsMode: !!s.group` invariant so a board persisted with a group but
     // no groupsMode key (pre-feature save) doesn't hydrate into a contradictory
     // UI (badges/header on, scanning checkbox off).
     groupsMode: raw.groupsMode === true || !!group,
     group,
+    // ⛔ CARRIED EXPLICITLY (this is an allow-list): paging, saved decks, the deck running (owner 2026-12-23).
+    page: sanitizePage(raw.page, layout.cellCount),
+    decks,
+    deck: sanitizeDeckRun(raw.deck, decks),
   }
 }
 
@@ -183,8 +242,18 @@ export function gridTemplateLayout(state) {
     kind: 'multichart',
     widgets: [],
     layout: state.layout,
-    // Tickers and timeframes only: every cell draws the member's main chart (owner 2026-12-05, 1a).
-    cells: (state.cells || []).map(c => ({ sym: c.sym, tf: c.tf })),
+    // Tickers and timeframes; with chart-settings sync OFF (owner 2026-12-23) each chart's own look travels too.
+    cells: (state.cells || []).map(c => (state.syncSettings === false && sanitizeCellSettings(c.settings)
+      ? { sym: c.sym, tf: c.tf, settings: c.settings } : { sym: c.sym, tf: c.tf })),
     group: state.group || null,
+    // Top-bar option E (owner 12-21): a saved grid is its SETUP — how it syncs and whether Groups mode fills it — so
+    // opening "Indexes 5m" brings back exactly the board that was saved.
+    syncCrosshair: state.syncCrosshair === true,
+    syncTimeRange: state.syncTimeRange === true,
+    syncInterval: state.syncInterval === true,
+    syncSettings: state.syncSettings !== false,
+    groupsMode: state.groupsMode === true || !!state.group,
+    // Paging (owner 2026-12-23): a saved grid that flips through a list opens on that list's first page.
+    page: state.page?.src ? { src: state.page.src, sort: state.page.sort || 'list', pins: state.page.pins || [] } : null,
   }
 }

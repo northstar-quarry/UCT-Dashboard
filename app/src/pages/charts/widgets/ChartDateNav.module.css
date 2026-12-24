@@ -163,3 +163,11 @@
 .popIntro b { color: var(--wl-text, #ededed); font-weight: 600; }
 .yearBtnView { color: var(--wl-text, #ededed); background: rgba(248, 247, 243, 0.06); }
 .popFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid rgba(248, 247, 243, 0.08); }
+
+/* UCT Signature · Quiet Pro (owner 2026-12-23: "not sure I love the grey box around RTH, 1D…"): the date reads as plain
+   text until the pointer is on it. No resting outline; a faint fill on hover; a bright hairline (not gold) while typing.
+   The steppers lose the gold hover the same way. */
+.field { border-color: transparent; border-radius: 5px; }
+.field:hover { border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent); }
+.field:focus { border-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 30%, transparent); background: transparent; }
+.step:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); border-color: transparent; background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 7%, transparent); }

@@ -245,6 +245,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // identity row becomes the title bar, hosting the link dot + window controls and acting
   // as the drag handle (WidgetChromeContext). Every other host is unaffected.
   integratedChartHeader = false,
+  // Maximize (owner 2026-12-21): the main board passes these for a chart widget; the header shows expand / restore.
+  onMaximize = null, maximized = false,
   // UCT frame (owner 11-13) — opt-in, passed by the /charts board (grid, floating, pop-out
   // windows): every non-merged widget wears the chart widget's style — a titled one-surface
   // header (icon + link badge · name · quiet window controls), rounded corners, soft shadow.
@@ -428,6 +430,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       onColorChange={latest('onColorChange', handleActiveColorChange)}
       onRemove={latest('onRemove', onRemove)}
       onPopOut={latest('onPopOut', onPopOut)}
+      onMaximize={latest('onMaximize', onMaximize)}
+      maximized={maximized}
       atBottom={headerAtBottom}
       style={uct && uctSurface ? { ...(headerStyle || {}), '--uct-head-bg': uctSurface } : headerStyle}
       addMenuTheme={addMenuTheme}

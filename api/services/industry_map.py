@@ -430,6 +430,23 @@ def peek_industries(*, strict: bool = False) -> list[str]:
     return [r["industry"] for r in rows or ()]
 
 
+def peek_taxonomy(*, strict: bool = False) -> list[dict]:
+    """[{"sector", "industry", "count"}] for every non-blank sector + industry pair in the persisted map, sorted; [] when
+    absent / unreadable (strict: raises). Read-only. Powers the Multi Chart scan library (owner 2026-12-23)."""
+    rows = _peek("SELECT sector, industry, COUNT(*) AS n FROM industry_map "
+                 "WHERE industry IS NOT NULL AND industry != '' AND sector IS NOT NULL AND sector != '' "
+                 "GROUP BY sector, industry ORDER BY sector, industry", (), strict)
+    return [{"sector": r["sector"], "industry": r["industry"], "count": int(r["n"])} for r in rows or ()]
+
+
+def peek_sector_members(sector: str, *, strict: bool = False) -> list[str]:
+    """Every mapped ticker in one sector, sorted; [] for a blank sector or an absent / unreadable map. Read-only."""
+    if not sector:
+        return []
+    rows = _peek("SELECT ticker FROM industry_map WHERE sector = ? ORDER BY ticker", (sector,), strict)
+    return [r["ticker"] for r in rows or ()]
+
+
 def peek_members(industry: str, *, strict: bool = False) -> list[str]:
     """Every mapped ticker in one industry, sorted; [] for a blank industry or an absent / unreadable map (strict: raises)."""
     if not industry:

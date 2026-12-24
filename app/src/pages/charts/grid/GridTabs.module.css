@@ -1,0 +1,97 @@
+/* Top-bar option E (owner 2026-12-21): Multi Chart's saved-grid tabs. They look exactly like the Workspace's layout
+   tabs (LayoutDock.module.css, Quiet Pro block at the end): quiet text, the open one a soft pill. (The rules below were
+   the first, underlined version; the Quiet Pro block overrides them.) */
+.root { display: inline-flex; align-items: center; gap: 4px; align-self: stretch; margin-bottom: -1px; min-width: 0; flex: 0 1 auto; }
+.lane { display: inline-flex; align-items: flex-end; align-self: stretch; gap: 2px; min-width: 0; overflow: hidden; }
+
+.tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 12px; border: none; border-radius: 6px 6px 0 0; background: transparent;
+  font: 500 12.5px var(--font-sans);
+  color: var(--signature-page-dim, var(--signature-dim));
+  white-space: nowrap; max-width: 200px; min-width: 0; flex-shrink: 0; cursor: pointer;
+  transition: color 120ms, background 120ms;
+}
+.tab:not(.tabActive):hover { color: var(--signature-page-text, var(--signature-text)); background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 4%, transparent); }
+.tabActive { color: var(--signature-page-bright, var(--signature-bright)); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ut-gold, #dcbb5e); cursor: default; }
+.tab:focus-visible { outline: 2px solid color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 40%, transparent); outline-offset: -3px; }
+.tabGhost { font-style: italic; font-weight: 500; color: var(--signature-page-text, var(--signature-text)); }
+.label { overflow: hidden; text-overflow: ellipsis; }
+.lock { flex: 0 0 auto; color: var(--signature-page-faint, var(--signature-faint)); }
+.dirty { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold, #dcbb5e); }
+
+.ctl {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; height: 28px; padding: 0 6px; border: none; border-radius: 6px; cursor: pointer;
+  color: var(--signature-page-text, #dedad2);
+  background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 5%, transparent);
+}
+.ctl:hover, .ctl[aria-expanded='true'] { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 11%, transparent); color: var(--signature-page-bright, #ffffff); }
+.ctl:focus-visible { outline: 2px solid color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 40%, transparent); outline-offset: 1px; }
+
+.nameWrap { position: relative; display: inline-flex; align-items: center; height: 34px; padding: 0 4px; }
+.nameInput {
+  height: 26px; width: 170px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--menu-border, #383b41); background: var(--menu-bg, #1b1c20);
+  color: var(--menu-text-strong, #f8f7f3); font: 500 12.5px var(--font-sans); outline: none;
+}
+.nameInput:focus { border-color: var(--ut-gold, #dcbb5e); }
+.err { position: absolute; top: 100%; left: 4px; margin-top: 4px; white-space: nowrap; font-size: 11.5px; color: #f0827a; z-index: 61; }
+
+.menuWrap { position: relative; display: inline-flex; }
+.menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; min-width: 250px; padding: 6px;
+  display: flex; flex-direction: column; gap: 1px; outline: none;
+  border-radius: 10px; background: var(--menu-bg, #1b1c20); border: 1px solid var(--menu-border, #383b41);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); font-family: var(--font-sans);
+}
+.item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 7px 10px;
+  border: none; border-radius: 6px; background: transparent; cursor: pointer; text-align: left;
+  font: 400 13px var(--font-sans); color: var(--menu-text, #e9e6de);
+}
+.item > svg { flex: 0 0 auto; color: var(--menu-text-muted, #a9a59b); }
+.item:hover:not(:disabled), .item:focus-visible { background: var(--menu-hover, rgba(255, 255, 255, 0.07)); color: var(--menu-text-strong, #f8f7f3); outline: none; }
+.item:disabled { cursor: default; color: var(--menu-text-muted, #a9a59b); }
+.danger, .danger > svg { color: #f0827a; }
+.sep { height: 1px; margin: 5px 4px; background: var(--menu-border, #383b41); }
+.section { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--menu-text-muted, #a9a59b); }
+
+/* ═══ UCT Signature · Quiet Pro (owner 2026-12-21): same tabs as the layout dock — a soft pill for the open grid. ═══ */
+.root { align-self: center; margin-bottom: 0; }
+.lane { align-items: center; align-self: center; }
+.tab { height: 28px; padding: 0 11px; border-radius: 6px; font-weight: 500; }
+.tab:not(.tabActive):hover { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 5%, transparent); }
+.tabActive {
+  font-weight: 500;
+  background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 9%, transparent);
+}
+.dirty { background: var(--signature-page-text, var(--signature-text)); }
+.ctl { background: transparent; color: var(--signature-page-dim, var(--signature-dim)); }
+.ctl:hover, .ctl[aria-expanded='true'] { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 7%, transparent); }
+.nameWrap { height: 28px; }
+.nameInput:focus { border-color: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 30%, transparent); }
+
+/* Compact top bar (owner 2026-12-23): tabs and their buttons at the bar's 26 px, 12.5 px text. */
+.tab { height: 26px; padding: 0 10px; font-size: 12.5px; }
+.nameWrap { height: 26px; }
+/* Owner 2026-12-23: the open grid is the bright name with a short centred underline, no grey pill (as LayoutDock). */
+.tabActive, .tabActive:hover {
+  box-shadow: none;
+  background: linear-gradient(currentColor, currentColor) no-repeat center bottom 2px / 16px 2px;
+  color: var(--signature-page-bright, var(--signature-bright)); font-weight: 600;
+}
+/* ═══ Open layout = TEXT ONLY (owner 2026-12-23 picked option B over the pill, the underline and a segmented track) ═══
+   No box, no line, no dot: the open layout is the bright, bold name; the others sit dimmer and brighten on hover.
+   Same in Workspace (LayoutDock) and Multi Chart (GridTabs). 26 px, the bar's control height. */
+.lane { align-self: center; align-items: center; gap: 2px; }
+.tab { height: 26px; padding: 0 9px; border-radius: 6px; color: color-mix(in srgb, var(--signature-page-text, var(--signature-text)) 55%, transparent); }
+.tab:not(.tabActive):hover { background: transparent; color: var(--signature-page-text, var(--signature-text)); }
+.tabActive, .tabActive:hover {
+  background: none; box-shadow: none;
+  color: var(--signature-page-bright, var(--signature-bright)); font-weight: 600;
+}
+/* the unsaved-changes dot: small and neutral beside the name (never gold on the bar) */
+.dirty { width: 5px; height: 5px; background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 55%, transparent); }
+.nameWrap { height: 26px; }

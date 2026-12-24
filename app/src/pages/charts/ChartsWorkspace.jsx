@@ -1,4 +1,5 @@
 import { Activity, lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { AxisFitContext } from '../../components/chart/axisFitContext'
 import { BoardVisibilityContext, boardHiddenNow, createBoardVisibility } from '../../components/chart/boardVisibility'
 import { boardLayerProps } from '../../components/chart/boardLayer'
 import { boardKeepAliveMode, keptBoardLimit, sameBoard, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
@@ -83,6 +84,8 @@ import PopoutWindow from './popout/PopoutWindow'
 import PopoutShell from './popout/PopoutShell'
 import { useJournalToast, JournalToast } from '../journal-2-0/lib/useJournalToast'
 import CreateIndicatorTopBarButton from './CreateIndicatorTopBarButton'
+import ModeMenu from './ModeMenu'
+import GridTabs from './grid/GridTabs'
 import { chartForCreateIndicator, openCreateIndicatorOn } from './createIndicatorEntry'
 import { readChartsLink, stripChartsLink } from '../../lib/chartDeepLink'
 import { setAlertSpotlight } from '../../lib/alertSpotlight'
@@ -1230,6 +1233,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setPanelReset: setWsPanelReset,
   }), [wsPage, wsSlotEl, setWsPanelReset])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
+  // Maximize a chart widget (owner 2026-12-21): it fills the whole board, the others stay mounted but hidden, and the
+  // same button puts the board back — Multi Chart's cell maximize, on the workspace. One per board, not saved.
+  const [maxWidgetId, setMaxWidgetId] = useState(null)
+  const maxFnsRef = useRef(new Map())
+  const maximizeFor = useCallback((id) => {
+    let fn = maxFnsRef.current.get(id)
+    if (!fn) { fn = () => setMaxWidgetId(cur => (cur === id ? null : id)); maxFnsRef.current.set(id, fn) }
+    return fn
+  }, [])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
   // widget requires resizing/moving an existing one (plan.mutations non-empty); when it
@@ -4028,8 +4040,19 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [layoutsMenuOpen, setLayoutsMenuOpen] = useState(false)
   const [layoutsSub, setLayoutsSub] = useState(null)   // null | 'open' | 'save'
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
+  // Top-bar option E (owner 12-21): Multi Chart's Sync menu (crosshair / date range, the member's existing sync state).
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false)
+  // Peer group option 1 (owner 2026-12-21): the bar's slot the grid portals the group chip into (a state, so the grid
+  // re-renders once the slot exists).
+  const [groupSlot, setGroupSlot] = useState(null)
+  // The open saved grid (its tab reads active). This browser remembers it (one exact key), so a reload reopens the same tab.
+  const [activeGridId, setActiveGridIdState] = useState(() => { try { return localStorage.getItem('uct.charts.activeGridId') } catch { return null } })
+  const setActiveGridId = useCallback((id) => {
+    setActiveGridIdState(id == null ? null : String(id))
+    try { if (id == null) localStorage.removeItem('uct.charts.activeGridId'); else localStorage.setItem('uct.charts.activeGridId', String(id)) } catch { /* private mode */ }
+  }, [])
   const closeToolbarMenus = useCallback(() => {
-    setWidgetsMenuOpen(false); setWidgetsSub(null)
+    setWidgetsMenuOpen(false); setWidgetsSub(null); setSyncMenuOpen(false)
     setLayoutsMenuOpen(false); setLayoutsSub(null); setToolsMenuOpen(false)
     setAddMenuOpen(false); setOpenMenuOpen(false); setSaveMenuOpen(false); setMcMenuOpen(false)
   }, [])
@@ -4148,6 +4171,43 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const gridSpikeRequested = isAdmin && typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).has('gridspike')
   const gridMode = mc.state.mode === 'grid' || gridSpikeRequested
+  // ⭐ SEAMLESS MODE SWITCH (owner 2026-12-23: "the transition from multi-chart to workspace … slow and clunky").
+  // Under the layer keep both modes stay mounted once shown: the one behind is hidden IN PLACE (its boxes kept, so no
+  // chart resizes) and paused through its board handle — the workspace's board in front exactly as a route keep pauses
+  // it, the grid through its own layer handle (feeds muted, loops parked, keys answered by no hidden chart). A switch
+  // flips visibility; nothing mounts, fetches or re-lays out. The mode not on screen is pre-mounted once the page is idle.
+  const modeKeep = keepAliveOn && layerMode
+  const [modesSeen, setModesSeen] = useState(() => (gridMode ? { grid: true, ws: false } : { grid: false, ws: true }))
+  if (gridMode ? !modesSeen.grid : !modesSeen.ws) setModesSeen(m => ({ ...m, [gridMode ? 'grid' : 'ws']: true }))
+  const [gridModeVis] = useState(() => createBoardVisibility({ layer: true, current: true }))
+  useEffect(() => {
+    // never while /charts is behind another page: an away workspace runs nothing (ChartsWorkspace.routeLayer RL2)
+    if (!modeKeep || routeHidden || (modesSeen.grid && modesSeen.ws)) return undefined
+    // the other mode, once the page has settled: the first switch is then as quick as every later one
+    const t = setTimeout(() => {
+      const go = () => setModesSeen({ grid: true, ws: true })
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 4000 })
+      else go()
+    }, 4000)
+    return () => clearTimeout(t)
+  }, [modeKeep, routeHidden, modesSeen.grid, modesSeen.ws])
+  useLayoutEffect(() => {
+    if (!modeKeep) return
+    gridModeVis.set(gridMode && !routeHidden ? 'visible' : 'hidden')
+    if (routeHidden) return   // the route keep owns the workspace board's handle while /charts is behind another page
+    const v = currentBoardRef.current?.vis
+    if (!v || v.ownState === 'disposed') return
+    if (gridMode) {
+      if (v.ownState === 'hidden') return
+      onLayerHideRef.current?.()
+      v.away = true
+      v.set('hidden')
+    } else if (v.ownState === 'hidden') {
+      v.set('visible'); v.away = false
+      setSlotWidgetAttrs(bodyRef.current?.querySelector?.('[data-board-current]'), true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gridMode, modeKeep, routeHidden])
   // Grid mode and a hidden workspace render no board: the kept one goes (its charts are destroyed with it).
   useEffect(() => {
     if (!(gridMode || boardHidden)) return
@@ -4216,9 +4276,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a
   // navigation that did not commit): effects run only while shown, so this corrects it in the first commit it can
   useLayoutEffect(() => {
-    if (!keepAliveOn || routeHidden) return
+    if (!keepAliveOn || routeHidden || (modeKeep && gridMode)) return   // (12-23) Multi Chart in front: the board stays paused
     const v = currentBoardRef.current?.vis
-    if (v && v.ownState === 'hidden') v.set('visible')
+    if (v && v.ownState === 'hidden') { v.set('visible'); v.away = false }
   })
   // (2026-11-30) the deferred kept boards, revealed one per idle task once the board in front is back
   useEffect(() => {
@@ -4455,6 +4515,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
+  // A maximized chart belongs to the board it was maximized on: switching layout or mode shows the next board whole.
+  useEffect(() => { setMaxWidgetId(null) }, [dockActiveId, gridMode])
   // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: decided once, the first render its template is known
   // and before any switch (a later adoption of a save elsewhere never rewrites it). ⛔ (re-review of #3128) the loaded board
   // is named as opened from its tab ONLY when it IS that tab's board: the template as first known must be the same board
@@ -4832,13 +4894,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
   }, [dockActiveId, layoutUndo])
   const memberDockOpen = useCallback((entry) => {
+    closeToolbarMenus()   // option E: picking a tab closes any open top-bar menu
     rememberLayoutOpen(entry)
     handleDockOpen(entry)
-  }, [rememberLayoutOpen, handleDockOpen])
+  }, [rememberLayoutOpen, handleDockOpen, closeToolbarMenus])
   // The Layout Dock's permanent "Multi chart" tab (owner 12-04): opens the grid at its last size. Leaving it is any
   // layout tab (handleDockOpen exits grid mode) or the Workspace button.
   const openGridTab = useCallback(() => { closeToolbarMenus(); mc.enterGrid() }, [closeToolbarMenus, mc])
-  const dockGridTab = useMemo(() => ({ active: gridMode, onOpen: openGridTab }), [gridMode, openGridTab])
   const closeGridSizeMenu = useCallback(() => setMcMenuOpen(false), [])
   const gridSizeLabel = useMemo(() => { const l = parseLayoutId(mc.state.layout); return `${l.rows}×${l.cols}` }, [mc.state.layout])
   const undoLayoutOpen = useCallback(() => {
@@ -5276,7 +5338,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               >Exit Multi Chart</button>
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} />
+              <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} /* phone: no top bar, the group stays a strip */ />
             </div>
           </div>
         ) : (
@@ -5381,10 +5443,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return free
     }
     const isStandalone = (w) => merged && (() => { const f = freeEdgesFor(w); return f.n && f.e && f.s && f.w })()
+    // Maximize (owner 2026-12-21): the main board in front only; a widget that left the board ends it.
+    const maxOn = !!h.onPopOut && !hidden && maxWidgetId != null && widgets.some(w => w.id === maxWidgetId)
     return (
     <BoardChartsContext.Provider value={boardChartCount(widgets)}>
     <GridComp
-      className={`layout${resizingId ? ' charts-resizing' : ''}`}
+      className={`layout${resizingId ? ' charts-resizing' : ''}${maxOn ? ' charts-has-max' : ''}`}
       {...widthProps}
       layouts={{
         lg: widgets.map(w => {
@@ -5459,6 +5523,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             data-widget-type={hidden ? undefined : w.type}
             data-slot-widget-id={slot ? w.id : undefined}
             data-slot-widget-type={slot ? w.type : undefined}
+            data-maximized={maxOn && w.id === maxWidgetId ? '' : undefined}
             // main board charts only (a popped-out board's renderGrid passes no onPopOut): the
             // UCT Agent's "this chart". Capture phase, so a chart that stops propagation still counts.
             onPointerDownCapture={(slot || !hidden) && w.type === 'chart' && h.onPopOut ? () => { if (!slot || slot.isFront()) selectedChartRef.current = { widgetId: w.id, layoutId: dockActiveIdRef.current } } : undefined}
@@ -5481,6 +5546,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onReplaceWidget={h.onReplaceWidget}
               onPopOut={h.onPopOut ? cellHandlersFor(h, w.id).onPopOut : undefined}
               onFloat={FLOAT_BUTTON_ON && h.onFloat ? cellHandlersFor(h, w.id).onFloat : undefined}
+              onMaximize={h.onPopOut && !hidden && w.type === 'chart' ? maximizeFor(w.id) : undefined}
+              maximized={maxOn && w.id === maxWidgetId}
             />
             {/* Merged mode: a FULLY-FREE widget (no shared edge) gets a small drag grip
                 so it can be moved even though the header chrome is hidden. Carries the
@@ -5574,7 +5641,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         // slot's for life (its gate, its panel release) or read through a ref when it fires.
         const slotLayout = isFront ? layout : rec.layout
         const slotWidgets = (slotLayout?.widgets || []).filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id))
-        const sig = `${layoutIdentity(slotLayout)}|${poppedWidgetIds.join(',')}|${floatingWidgetIds.join(',')}|${merged ? 1 : 0}|${rowHeight}|${gridGap}|${resizingId ?? ''}|${slotWidgets.map(w => (mainBoardMountedIds.has(w.id) ? 1 : 0)).join('')}`
+        const sig = `${layoutIdentity(slotLayout)}|${poppedWidgetIds.join(',')}|${floatingWidgetIds.join(',')}|${merged ? 1 : 0}|${maxWidgetId ?? ''}|${rowHeight}|${gridGap}|${resizingId ?? ''}|${slotWidgets.map(w => (mainBoardMountedIds.has(w.id) ? 1 : 0)).join('')}`
         const reuse = !!rec.gridEl && rec.gridSig === sig
         if (!reuse) {
           rec.gridEl = renderGrid(slotWidgets, rec.gridSlot.gate, undefined, undefined, { hidden: !isFront, slot: rec.gridSlot })
@@ -5685,7 +5752,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {/* ⭐ (2026-11-29, the toolbar jump) `data-layouts-pending`: until the layout list is known, the tabs and the left
             cluster after them are laid out but not shown (CSS), so the tabs' arrival can never move a visible button. The
             boot asks the list early (lib/bootChartLayouts.js), so a member normally never sees this state. */}
-        <header className={styles.workspaceHeader} data-layouts-pending={layoutsPending ? '' : undefined}>
+        <header className={styles.workspaceHeader} data-layouts-pending={layoutsPending ? '' : undefined} data-grid={gridMode ? '' : undefined}>
+          {/* Top-bar option E (owner 12-21): the open MODE is the bar's title; its menu switches Workspace / Multi Chart.
+              It replaces the dock's permanent "Multi chart" tab, and in Multi Chart the layout tabs step aside (CSS). */}
+          <ModeMenu gridMode={gridMode} onWorkspace={mc.exitGrid} onMultiChart={openGridTab} onOpenMenu={closeToolbarMenus} />
+          <span className={styles.tbSep} aria-hidden="true" />
+          {gridMode && (
+            <GridTabs mc={mc} myLayouts={myLayouts} globalLayouts={globalLayouts} saveLayout={saveLayout} deleteLayout={deleteLayout}
+              activeId={activeGridId} setActiveId={setActiveGridId} onBeforeMenu={closeToolbarMenus} />
+          )}
           {/* PINNED LAYOUT TABS (owner 11-16): the Layout Dock moved up here from its rail under the
               board — same tabs, ＋, ⋯ overflow, right-click menu and library. */}
           <LayoutDock
@@ -5705,12 +5780,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             onRestored={handleDockRestored}
             agentRef={agentDockRef}
             controlRef={dockCtlRef}
-            gridTab={dockGridTab}
+            gridTab={null}
           />
           {/* LAYOUTS — the open layout's NAME is the button (owner 11-15, UCT Signature): it says
               where you are and opens new / open / save / Multi Chart / pop out. Shown in BOTH modes;
               grid mode surfaces only the layout-relevant actions (Open + Multi Chart). */}
-          <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
+          {!gridMode && <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
             <button
               type="button"
               className={gridMode ? styles.tbName : styles.tbTabList}
@@ -5784,7 +5859,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                   <button type="button" className={styles.addMenuItem} data-guide="workspace.openLayout" onClick={() => setLayoutsSub('open')}><TbItem icon="board" label="Open layout" sub /></button>
                   {/* The layout library (owner 11-16: its button left with the bottom rail). Opens the
                       Layout Dock's own library popover, under the tabs. */}
-                  <button type="button" className={styles.addMenuItem} data-guide="workspace.layoutLibrary" onClick={() => { closeToolbarMenus(); dockCtlRef.current?.openLibrary() }}><TbItem icon="library" label="Layout library…" /></button>
+                  <button type="button" className={styles.addMenuItem} data-guide="workspace.layoutLibrary" onClick={() => { closeToolbarMenus(); dockCtlRef.current?.openLibrary() }}><TbItem icon="library" label="Manage layouts…" hint="Show, hide and delete tabs" /></button>
                   {!gridMode && <button type="button" className={styles.addMenuItem} data-guide="workspace.saveLayout" onClick={() => setLayoutsSub('save')}><TbItem icon="save" label={savedFlash ? 'Saved' : 'Save layout'} on={savedFlash} sub={!savedFlash} /></button>}
                   {!gridMode && <VersionHistoryMenuItem className={styles.addMenuItem} glyphClass={styles.tbGlyph} labelClass={styles.tbLbl} onOpen={openVersionHistory} />}
                   {!gridMode && (
@@ -5793,7 +5868,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                 </>)}
               </div>
             )}
-          </div>
+          </div>}
           {/* Owner 11-16: Add widget + Tools sit on the LEFT, right after the tabs' ▾. */}
           <span className={styles.tbSep} aria-hidden="true" />
           {/* WIDGETS — add a widget (opens the widget-type menu) or merge the board. */}
@@ -5912,6 +5987,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                   data-guide="workspace.tools.replay"
                   onClick={() => { openReplay(); closeToolbarMenus() }}
                 ><TbItem icon="play" label="Replay Mode" on={!!replayCutoff} /></button>
+                {/* Top-bar option E (owner 12-21): Create indicator left the bar for the Tools menu. */}
+                <CreateIndicatorTopBarButton className={styles.addMenuItem} glyphClass={styles.tbGlyph} labelClass={styles.tbLbl} onOpen={openCreateIndicatorFromTopBar} />
               </div>
             )}
           </div>
@@ -5919,7 +5996,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
           {/* CREATE INDICATOR: the page's one visible door to the builder (`createIndicatorEntry.js`).
               A direct child of the header and never inside a `toolbarBtnGroup`: it opens no menu. */}
-          {!gridMode && <CreateIndicatorTopBarButton className={styles.tbSoft} onOpen={openCreateIndicatorFromTopBar} />}
 
           {gridMode && (
             <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
@@ -5934,14 +6010,54 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                 title="Grid size and Groups mode"
                 onClick={() => { const n = !mcMenuOpen; closeToolbarMenus(); setMcMenuOpen(n) }}
               ><GridGlyph size={14} />{gridSizeLabel}<UIcon name="chevronDown" size={13} gold={false} /></button>
-              {mcMenuOpen && <MultiChartMenu mc={mc} onClose={closeGridSizeMenu} anchorRef={gridSizeBtnRef} alignRight />}
+              {mcMenuOpen && <MultiChartMenu mc={mc} onClose={closeGridSizeMenu} anchorRef={gridSizeBtnRef} alignRight features={{ groups: false }} /* Peer fill lives on the bar (owner 12-21) */ />}
             </div>
           )}
           {gridMode && (
-            <button type="button" className={styles.tbSoft} data-guide="workspace.exitGrid" onClick={mc.exitGrid}>
-              Workspace
-            </button>
+            <button
+              type="button"
+              className={`${styles.tbSoft}${mc.state.groupsMode ? ' ' + styles.tbModeOn : ''}`}
+              data-guide="workspace.groupsMode"
+              aria-pressed={!!mc.state.groupsMode}
+              title="Peer fill: type a ticker on any chart and the other charts fill with its peers"
+              onClick={() => { closeToolbarMenus(); mc.setGroupsMode(!mc.state.groupsMode) }}
+            ><UIcon name="link" size={13} gold={false} />Peer fill</button>
           )}
+          {/* Owner 2026-12-23: Sync sits right after Peer fill; the Scan group (portal below) follows. */}
+          {gridMode && (
+            <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className={styles.tbSoft}
+                data-guide="workspace.gridSync"
+                aria-haspopup="menu"
+                aria-expanded={syncMenuOpen}
+                title="Sync: change one chart, change all"
+                onClick={() => { const n = !syncMenuOpen; closeToolbarMenus(); setSyncMenuOpen(n) }}
+              >Sync{(mc.state.syncCrosshair || mc.state.syncTimeRange || mc.state.syncInterval) && <span className={styles.tbCount} aria-label="settings on">{(mc.state.syncCrosshair ? 1 : 0) + (mc.state.syncTimeRange ? 1 : 0) + (mc.state.syncInterval ? 1 : 0)}</span>}<UIcon name="chevronDown" size={12} gold={false} /></button>
+              {syncMenuOpen && (
+                <div className={`${styles.addMenu} ${styles.tbMenu}`} style={{ minWidth: 260 }} data-guide="workspace.gridSyncMenu" onMouseLeave={() => setSyncMenuOpen(false)}>
+                  <div className={styles.menuSection}>Change one chart, change all</div>
+                  <button type="button" className={styles.addMenuItem} aria-pressed={!!mc.state.syncInterval} aria-label="Sync timeframe"
+                    onClick={() => mc.setSyncInterval(!mc.state.syncInterval)}
+                  ><TbItem icon="clock" label="Timeframe" hint="Switch one chart to 5m, every chart goes to 5m" on={!!mc.state.syncInterval} /></button>
+                  <button type="button" className={styles.addMenuItem} aria-pressed={!!mc.state.syncCrosshair} aria-label="Sync crosshair"
+                    onClick={() => mc.setSyncCrosshair(!mc.state.syncCrosshair)}
+                  ><TbItem icon="compass" label="Crosshair" hint="Hover a bar, see the same time on every chart" on={!!mc.state.syncCrosshair} /></button>
+                  <button type="button" className={styles.addMenuItem} aria-pressed={!!mc.state.syncTimeRange} aria-label="Sync date range"
+                    onClick={() => mc.setSyncTimeRange(!mc.state.syncTimeRange)}
+                  ><TbItem icon="calendar" label="Date range" hint="Scroll or zoom every chart together" on={!!mc.state.syncTimeRange} /></button>
+                  {/* Owner 2026-12-23: ON = change a setting on one chart, every chart changes; OFF = each chart keeps its own. */}
+                  <button type="button" className={styles.addMenuItem} aria-pressed={mc.state.syncSettings !== false} aria-label="Sync chart settings"
+                    onClick={() => mc.setSyncSettings(mc.state.syncSettings === false)}
+                  ><TbItem icon="sliders" label="Chart settings" hint={mc.state.syncSettings === false ? 'Each chart keeps its own. Turn on: the chart you are on sets the look for all' : 'Change a setting on one chart, every chart changes'} on={mc.state.syncSettings !== false} /></button>
+                </div>
+              )}
+            </div>
+          )}
+          {/* Peer group option 1 (owner 2026-12-21): the grid puts the loaded group's chip here (a portal). */}
+          {/* (12-23) always mounted: the kept grid portals its group chip here in either mode; shown in Multi Chart only */}
+          <span ref={setGroupSlot} className={styles.groupSlot} hidden={!gridMode} data-guide="workspace.gridGroupSlot" />
           {/* ⭐ (2026-11-29, the toolbar jump: rig 46308953737 saw Add widget / Tools move +40 px and back on a save) the save
               state's words sit IN the free space, out of the flow (`.tbStateSeat`, absolute): showing or hiding them never
               moves a button. Owner 11-16's rule kept: words only while saving or after a failed save. */}
@@ -5974,8 +6090,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               or this top row (with its layout tabs). Capture code is loaded on the click (workspaceShot.js). */}
           <WorkspaceShotButton getBoard={() => bodyRef.current} layoutName={layoutTitle} excludeClasses={SHOT_EXCLUDE_CLASSES} onBeforeCapture={closeToolbarMenus} />
           {/* Merge Widgets is a mode you switch, so it is a toggle here, not a buried menu row
-              (owner 11-15). On = the gold 1D underline. */}
-          {!gridMode && (
+              (owner 11-15). Owner 2026-12-21: ONE setting for both modes — Multi Chart's charts are merged or separate
+              cards exactly as the workspace's widgets are, and this toggle is on the bar in both. */}
+          {(
             <button
               type="button"
               className={styles.tbIcon}
@@ -6003,9 +6120,25 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             the narrower column on its own. (The Layout Dock moved into the top row 11-16.) */}
         <div className={styles.workspaceRow}>
         <div className={styles.workspaceMainCol}>
-        <main className={`${styles.workspaceBody} ${merged ? styles.workspaceBodyMerged : ''}`} ref={bodyRef}>
-          {gridMode ? (
-            <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} />
+        <main className={`${styles.workspaceBody} ${gridMode ? (merged ? styles.workspaceBodyGrid : '') : (merged ? styles.workspaceBodyMerged : '')}`} ref={bodyRef}>
+        <AxisFitContext.Provider value>
+          {modeKeep ? (
+            <>
+              {modesSeen.ws && (
+                <div className={`${styles.modePaneWs}${gridMode ? ' ' + styles.modePaneHidden : ''}`} inert={gridMode} aria-hidden={gridMode || undefined} data-mode-pane="workspace">
+                  {renderMainBoards()}
+                </div>
+              )}
+              {modesSeen.grid && (
+                <BoardVisibilityContext.Provider value={gridModeVis}>
+                  <div className={`${styles.modePaneGrid}${gridMode ? '' : ' ' + styles.modePaneHidden}`} inert={!gridMode} aria-hidden={!gridMode || undefined} data-mode-pane="grid">
+                    <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} groupSlot={groupSlot} merged={merged} gap={gridGap} />
+                  </div>
+                </BoardVisibilityContext.Provider>
+              )}
+            </>
+          ) : gridMode ? (
+            <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} groupSlot={groupSlot} merged={merged} gap={gridGap} />
           ) : renderMainBoards()}
           {/* Owner 11-16: a blank workspace (new members start here) says what to do. */}
           {!gridMode && layout.widgets.length === 0 && !pendingAdd && (
@@ -6058,6 +6191,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onResize={handleSeamResize}
             />
           )}
+        </AxisFitContext.Provider>
         </main>
         </div>
         {agentAllowed && (

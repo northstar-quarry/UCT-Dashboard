@@ -92,6 +92,8 @@ function GridChartCell({
   onChange,           // (nextCell) => void — container merges + debounce-persists
   crosshairBus,       // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off)
   rangeBus,           // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off) — mirrors crosshairBus for visible time-range
+  axisTextMax = null, // px cap on the axes' text (MultiChartGrid's density)
+  ownSettings = false, // owner 2026-12-23: chart-settings sync OFF — this chart draws and keeps its own settings
   dense,              // bool — the grid has 9+ cells: the volume pane is capped at DENSE_VOLUME_PCT_MAX
   writeMainChart,     // (nextFullSettings) => void | null — where this cell's settings edits land: the MAIN chart. null (screener) = edits are not saved
   mainChartSource,    // the main chart's raw settings blob from the board IN MEMORY (ChartsWorkspace); undefined = read it from the saved preferences
@@ -106,6 +108,9 @@ function GridChartCell({
   onAgentChange,      // (write) => void — runs the Agent's write to this cell, so it counts as the Agent's ("the one you just changed")
   viewExtRef,         // ref — the extended-hours setting this cell draws with, told to the grid (useWorkedCellWarm)
   groupsActive,       // () => boolean — Groups mode: a new ticker here refills the whole grid
+  pageTag = null,     // paging (owner 2026-12-23): {rank, total, metric, isNew} — this chart's place in the list | {pinned} | null
+  pinned = false,     // paging: this chart stays put while the rest of the grid flips
+  onTogglePin = null, // paging: () => void — pin / unpin this chart; null = not paging (no pin button)
   deepWarm,           // bool — this cell is MAXIMIZED; pre-load full history for instant scroll-back (StockChart deepWarm). Gated on maxId (not hover) so the React.memo "hover sweep re-renders zero charts" contract holds.
 }) {
   // ⭐ (2026-12-09) THE BOARD'S OWN SWITCH (chart/useSoloSwitch): `sym` is what this cell DRAWS, held on the old symbol
@@ -202,7 +207,11 @@ function GridChartCell({
   // and an in-cell edit read back from it would snap back. Elsewhere (the screener) the prefs resolution,
   // the same one ChartPane uses. Identity-stable either way (StockChart memo dep).
   const { ownChartSource, write: ownChartWrite } = useChartSurfaceSettings({ stored: null })
-  const settingsOverride = mainChartSource !== undefined ? mainChartSource : ownChartSource
+  // Owner 2026-12-23: with chart-settings sync OFF a chart that has its own look (`cell.settings`, written by its first
+  // edit) draws it; one never edited still draws the main chart's until it is.
+  const settingsOverride = ownSettings && cell?.settings
+    ? cell.settings
+    : (mainChartSource !== undefined ? mainChartSource : ownChartSource)
 
   // ⛔⛔ THE CELL'S WRITE SINK. Without it StockChart writes every edit that is not an overridden key
   // (and `indicatorInstances` is a NEW array after any add, hide or remove) into the member's GLOBAL
@@ -210,10 +219,13 @@ function GridChartCell({
   // dropped. Identity-stable (StockChart keys effects off it): live values come via refs.
   const liveRef = useRef(null)
   // (2026-12-19) no board writer (the screener's grid): the own-chart write, which reaches the main chart too
-  liveRef.current = { writeMainChart: writeMainChart || ownChartWrite }
+  liveRef.current = { writeMainChart: writeMainChart || ownChartWrite, ownSettings, cell, onChange }
   const persistMainChart = useCallback((next) => {
     if (!next || typeof next !== 'object') return
-    liveRef.current?.writeMainChart?.(next)
+    const live = liveRef.current
+    // sync OFF: the edit is this chart's alone (its whole settings blob, onto the cell)
+    if (live?.ownSettings && live.onChange && live.cell) { live.onChange({ ...live.cell, settings: next }); return }
+    live?.writeMainChart?.(next)
   }, [])
 
   // What the canvas draws with: the main chart's blob over the member's seed (StockChart's own merge).
@@ -337,7 +349,7 @@ function GridChartCell({
   useRowLadder({
     on: !!fitWidth,
     width: fitWidth,
-    content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${badgeSig}|${cellTfs.length}`,
+    content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${badgeSig}|${cellTfs.length}|${pageTag?.rank || ''}${pageTag?.metric || ''}`,
     level: rowLevel,
     setLevel: setRowLevel,
     max: L_META + 4,
@@ -525,10 +537,30 @@ function GridChartCell({
                   )}
                 </span>
               )}
+              {sym && pageTag && pageTag.rank && (
+                <span className={styles.pageTag} title={`Number ${pageTag.rank} of ${pageTag.total} in the list${pageTag.isNew ? ', new since you last opened it' : ''}`} data-testid="cell-page-tag">
+                  {pageTag.isNew && <span className={styles.pageNew} aria-label="new" />}
+                  {pageTag.metric && <span className={styles.pageMetric}>{pageTag.metric}</span>}
+                  <span className={styles.pageRank}>#{pageTag.rank}</span>
+                </span>
+              )}
             </ChartTfBar>
           )}
           rightSlot={(
             <>
+              {onTogglePin && (
+                <button
+                  type="button"
+                  className={`${styles.cellIconBtn} ${styles.pinBtn}${pinned ? ' ' + styles.pinOn : ''}`}
+                  data-guide="chart.cellPin"
+                  aria-pressed={pinned}
+                  aria-label={pinned ? 'Unpin this chart' : 'Pin this chart while the grid flips'}
+                  title={pinned ? 'Pinned: stays put while the grid flips. Click to unpin' : 'Pin: keep this chart while the rest of the grid flips'}
+                  onClick={() => onTogglePin()}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 4 3v2H6v-2l4-3zM12 15v6" /></svg>
+                </button>
+              )}
               {onOpenSettings && (
                 <button
                   type="button"
@@ -599,6 +631,8 @@ function GridChartCell({
                only mounts under showDrawingTools) — kept as future-proofing
                for the v2 drawing-tools flip. */
             showDrawingTools={false}
+            /* Owner 2026-12-23: the arrow before the date folds the indicator rows away, as on a workspace chart. */
+            studyFold
             showSavedDrawings
             hideReplay
             hidePatterns
@@ -626,6 +660,7 @@ function GridChartCell({
             onSettingsPersist={persistMainChart}
             sessionView={sessionView}
             hideExtHoursToolbarToggle
+            axisTextMax={axisTextMax}
           />
           </PaintMemberContext.Provider>
           {pendingCueSym ? <PendingSwitchCue sym={pendingCueSym} /> : null}

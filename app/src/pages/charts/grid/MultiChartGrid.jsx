@@ -15,6 +15,7 @@
 // re-renders zero StockCharts.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -35,10 +36,15 @@ import { makeGridWarmer, GRID_WARM_REST_MS } from './gridWarm'
 import useWorkedCellWarm from './useWorkedCellWarm'
 import { prefetchGridWarm } from '../../../utils/barsWarm'
 import { fetchPeers, fetchGroupTop, fetchGroups } from './groupsApi'
-import { switchGroup } from './gridGroupActions'
+import { switchGroup, refreshGroup } from './gridGroupActions'
 import { chartKeys, admittedSym, makeDrawnCells, heldBadges } from './symAdmission'
 import { buildCellBadges } from './cellBadge'
 import GroupHeatHeader from './GroupHeatHeader'
+import GroupChip from './GroupChip'
+import PageBar from './PageBar'
+import usePager from './usePager'
+import { useLayerBoard } from '../../../components/chart/boardVisibility'
+import { AxisShareContext, createAxisShare } from '../../../components/chart/axisFitContext'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import useLivePrices from '../../../hooks/useLivePrices'
@@ -48,7 +54,7 @@ import styles from './MultiChartGrid.module.css'
 // chart (owner 2026-12-05, 1a). ChartsWorkspace hands it; a host without a board (the screener) hands
 // null, and there the grid has no settings dialog and no gear. `mainChartSource`: the main chart's raw
 // settings blob from the board in memory (undefined = cells and the dialog read it from prefs).
-export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined }) {
+export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined, groupSlot = null, merged = true, gap = 6 }) {
   const { chartsTheme, chartApiById } = useWorkspace()
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
@@ -81,6 +87,20 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const cells = state.cells
   const cellsRef = useRef(cells)
   cellsRef.current = cells
+
+  // ── Paging (owner 2026-12-23): flip the grid through any list, a page at a time (usePager, PageBar in the top bar). ──
+  const layerVis = useLayerBoard()
+  const pager = usePager(mc, { vis: layerVis, enabled: !spikeActive })
+  const pagingOn = pager.on && !spikeActive
+  // ONE price-axis width across the grid (owner 2026-12-23, crosshair sync): a new share for each set of tickers on screen
+  // (and grid size), so the widest axis of THIS page sets the column, and a page of cheaper stocks can shrink back.
+  const axisSig = `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
+  const axisShare = useMemo(() => createAxisShare(), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
+  const onTogglePinFns = useMemo(
+    () => cells.map((_, i) => () => mc.togglePin(i)),
+    [cells.length, mc.togglePin],   // eslint-disable-line react-hooks/exhaustive-deps
+  )
 
   // ── Peer auto-fill (Groups mode): committing a ticker in any cell reseeds
   // the whole grid with [seed, ...peers]. makePeerFiller's monotonic request
@@ -385,7 +405,28 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     const next = [h, ...savedColors.filter(c => String(c).toLowerCase() !== h)].slice(0, 18)
     setPref('chart_saved_colors', JSON.stringify(next))
   }, [savedColors, setPref])
-  const openSettings = useCallback(() => mc.setSettingsOpen(true), [mc.setSettingsOpen])
+  // Owner 2026-12-23: with chart-settings sync OFF the gear edits ITS chart (the one pressed: clickedIdRef, set in the
+  // press's capture phase); with sync ON, the one look every chart wears.
+  const [settingsCellId, setSettingsCellId] = useState(null)
+  const openSettings = useCallback(() => { setSettingsCellId(clickedIdRef.current); mc.setSettingsOpen(true) }, [mc.setSettingsOpen])
+  const ownSettingsOn = state.syncSettings === false
+  const settingsIdx = ownSettingsOn ? cells.findIndex(c => c.id === settingsCellId) : -1
+  const settingsCell = settingsIdx >= 0 ? cells[settingsIdx] : null
+  const dialogCs = useMemo(() => (settingsCell?.settings ? mergeChartSettings(settingsCell.settings) : mainCs), [settingsCell?.settings, mainCs])
+  const dialogWrite = useMemo(() => (settingsIdx >= 0
+    ? (next) => onChangeFns[settingsIdx]?.({ ...cellsRef.current[settingsIdx], settings: next })
+    : writeMainChart), [settingsIdx, onChangeFns, writeMainChart])
+  // Turning sync back ON: the chart the member is working on (last pressed, else the active one) becomes the look for all.
+  const prevSyncSettingsRef = useRef(state.syncSettings !== false)
+  useEffect(() => {
+    const on = state.syncSettings !== false
+    const was = prevSyncSettingsRef.current
+    prevSyncSettingsRef.current = on
+    if (!on || was || !writeMainChart) return
+    const list = cellsRef.current
+    const worked = list.find(c => c.id === clickedIdRef.current) || list[activeCellRef.current]
+    if (worked?.settings) writeMainChart(worked.settings)
+  }, [state.syncSettings, writeMainChart])
   const cellOpenSettings = writeMainChart ? openSettings : null   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Heat header (Groups mode): reads the SAME shared live-price pool the
@@ -483,12 +524,16 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // Cells draw the member's own volume pane height (the main chart's), except in a
   // dense grid (9+ cells), where it is capped at 9% so volume cannot eat the price action.
   const dense = cells.length >= 9
+  // Owner 2026-12-23: the more rows, the slimmer each chart's chrome (header, legend, axes). 1-2 rows: as drawn.
+  const density = layout.rows >= 4 ? 2 : layout.rows === 3 ? 1 : 0
   const dailyDefaultBars = cells.length > 9 ? 90 : 126
   const canvasTheme = chartsTheme === 'sunrise' ? 'sunrise' : null
 
   const gridStyle = {
     gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
     gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
+    // Owner 2026-12-21: the workspace's Merge widgets setting. Separate cards keep the board's own widget gap.
+    ...(merged ? {} : { gap: `${gap}px` }),
   }
 
   // Multi-membership switcher: re-fill the grid with one of the seed's other
@@ -502,6 +547,14 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     const r = await switchGroup(mc, groupId, groupName, { curName: groupMeta.name || null, stale: () => mine !== fillSeqRef.current.n })
     if (!r.ok && !r.stale) setNotice(r.error)
   }, [groupMeta.name, mc, spikeActive])
+  // The group chip's Refresh: the same action as the UCT Agent's "refresh the group" (gridGroupActions.refreshGroup).
+  const handleRefreshGroup = useCallback(async () => {
+    if (spikeActive) return
+    const mine = ++fillSeqRef.current.n
+    const r = await refreshGroup(mc)
+    if (mine !== fillSeqRef.current.n) return
+    if (!r.ok) setNotice(r.error)
+  }, [mc, spikeActive])
 
   return (
     // Flex column: the grid takes exactly the space remaining under the heat
@@ -509,7 +562,31 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     // old height:100% gridBody, the header's height pushed the grid past the
     // container and clipped the bottom row (mega-review #9).
     <div className={styles.gridWrap}>
-      {state.group && (
+      {/* Peer group option 1 (owner 2026-12-21): with a slot in the top bar the group is a chip there; the strip above
+          the grid remains only for a host that gives no slot. */}
+      {groupSlot && !spikeActive && createPortal(
+        <>
+        <PageBar mc={mc} pager={pager} />
+        {state.group && (
+        <GroupChip
+          groupName={state.group.name || groupMeta.name || humanizeGroupId(state.group.id)}
+          seed={state.group.seed || null}
+          total={groupMeta.total}
+          shown={gridSyms.length}
+          holdings={heatHoldings}
+          alsoIn={state.group.alsoIn}
+          onSwitch={handleSwitchGroup}
+          onRefresh={handleRefreshGroup}
+          onClear={() => mc.clearGroup()}
+          onPageAll={state.group.id && !String(state.group.id).startsWith('industry:') && groupMeta.total > gridSyms.length
+            ? () => mc.startPaging({ kind: 'theme', id: state.group.id, name: state.group.name || groupMeta.name || humanizeGroupId(state.group.id) })
+            : null}
+        />
+        )}
+        </>,
+        groupSlot,
+      )}
+      {state.group && !groupSlot && (
         <GroupHeatHeader
           groupName={state.group.name || groupMeta.name || humanizeGroupId(state.group.id)}
           total={groupMeta.total}
@@ -519,7 +596,9 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           onSwitch={handleSwitchGroup}
         />
       )}
-      <div className={styles.gridBody} style={gridStyle}>
+      <AxisShareContext.Provider value={axisShare}>
+      <div className={styles.gridRow}>
+      <div className={styles.gridBody} style={gridStyle} data-merged={merged ? '' : undefined} data-density={density || undefined}>
         {cells.map((cell, i) => {
           // The sym to actually LOAD this render: the target once its own
           // composite key clears the throttle, else the last-admitted sym
@@ -557,8 +636,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 crosshairBus={crosshairBus}
                 rangeBus={rangeBus}
                 dense={dense}
+                axisTextMax={density === 2 ? 9 : density === 1 ? 10 : null}
                 writeMainChart={writeMainChart}
                 mainChartSource={mainChartSource}
+                ownSettings={state.syncSettings === false}
                 isActive={isActiveFns[i]}
                 dailyDefaultBars={maxId === cell.id ? 126 : dailyDefaultBars}
                 canvasTheme={canvasTheme}
@@ -571,6 +652,9 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 groupsActive={groupsActive}
                 viewExtRef={viewExtRef}
                 deepWarm={gridWarmEnabled && maxId === cell.id}
+                pageTag={pagingOn ? pager.cellTags[i] || null : null}
+                pinned={pinSet.has(i)}
+                onTogglePin={pagingOn ? onTogglePinFns[i] : null}
               />
             </div>
           )
@@ -593,13 +677,15 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           </div>
         )}
       </div>
+      </div>
+      </AxisShareContext.Provider>
       {writeMainChart && (
         <ChartSettingsModal
           open={mc.settingsOpen}
           onClose={() => mc.setSettingsOpen(false)}
-          title="Chart settings"
-          settings={mainCs}
-          onChange={writeMainChart}
+          title={settingsCell?.sym ? `Chart settings — ${settingsCell.sym}` : 'Chart settings'}
+          settings={dialogCs}
+          onChange={dialogWrite}
           savedColors={savedColors}
           onSaveColor={saveColor}
           /* ⚰️ THE SAME VOLUME TRUTH THE CELLS GET. Cells now draw ChartPane's look (paneLookProps:

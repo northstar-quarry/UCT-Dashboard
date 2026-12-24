@@ -17,6 +17,7 @@
   flex-direction: column;
 }
 
+.gridRow { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; }
 .gridBody {
   flex: 1;
   min-height: 0;
@@ -241,3 +242,44 @@
 .groupList { max-height: 320px; overflow-y: auto; }
 .groupCount { font-size: 11px; color: var(--text-muted, #6b7280); flex: 0 0 auto; }
 .groupEmpty { padding: 8px 10px; color: var(--text-muted, #6b7280); font-size: 12px; }
+
+/* ═══ Merged or separate (owner 2026-12-21) ═══
+   The grid follows the workspace's Merge widgets setting (one setting, both modes).
+   MERGED: one connected block like merged widgets — no gaps, no rounded corners, no page between them, filling the
+   area. The 1px seams are the grid's own background through a 1px gap, in merged widgets' divider colour.
+   SEPARATE: cards like unmerged workspace widgets — the board's widget gap (inline, from gapFor), a hairline border,
+   the widget radius.
+   Either way the chart under the pointer is NOT highlighted (no gold frame); hotkeys still go to it. */
+.gridBody[data-merged] { gap: 1px; background: var(--border-accent, #2b3540); }
+.gridBody[data-merged] .cell { border: none; border-radius: 0; }
+.gridBody:not([data-merged]) .cell { border: 1px solid var(--border, #1f2937); border-radius: var(--radius-sm, 6px); background: var(--widget-canvas, var(--bg-elevated, #0f141b)); }
+:global([data-theme='light']) .gridBody:not([data-merged]) .cell { border-color: rgba(0, 0, 0, 0.34); }
+.cellActive > .cell, .cell:focus-within { border-color: var(--border, #1f2937); box-shadow: none; }
+.gridBody[data-merged] .cellActive > .cell, .gridBody[data-merged] .cell:focus-within { border-color: transparent; }
+.cellIconBtn:hover { color: var(--text-bright, #f8f7f3); border-color: transparent; background: color-mix(in srgb, var(--text-bright, #f8f7f3) 7%, transparent); }
+.cellEmpty:hover { color: var(--text-bright, #f8f7f3); }
+.cellEmpty:hover .cellEmptyPlus { border-color: color-mix(in srgb, var(--text-bright, #f8f7f3) 40%, transparent); }
+.undoToast button { color: var(--text-bright, #f8f7f3); }
+
+/* ═══ Density (owner 2026-12-23) ═══
+   1-2 rows draw each chart's chrome as the workspace does. 3 rows (density 1) and 4+ rows (density 2) shrink the
+   header (its --uhd-z zoom), the legend (--chart-legend-z, StockChart's .legend) and — via the axisTextMax prop —
+   the price and time axes, so the candles get the room. */
+.gridBody[data-density='1'] .cell .cellHead { --uhd-z: calc(0.78 * var(--uhd-s, 1)); }
+.gridBody[data-density='2'] .cell .cellHead { --uhd-z: calc(0.7 * var(--uhd-s, 1)); }
+.gridBody[data-density='1'] { --chart-legend-z: 0.9; }
+.gridBody[data-density='2'] { --chart-legend-z: 0.82; }
+/* Owner 2026-12-23: the A / L scale chips show only while the pointer is on a chart — at rest they sat on the
+   volume tag in a short cell. (StockChart's .scaleToggle reads --scale-toggle-rest; hover still shows them.) */
+.gridBody { --scale-toggle-rest: 0; }
+
+/* ═══ Paging (owner 2026-12-23) ═══ a chart's place in the list, its sort value, the pin. Quiet Pro: neutral text, green
+   only for "pinned" (on), blue dot for "new in the list". */
+.pageTag { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; padding-left: 6px; white-space: nowrap;
+  font: 600 11px var(--font-sans); color: var(--widget-text-muted, #8b96a2); font-variant-numeric: tabular-nums; }
+.pageMetric { font-weight: 500; color: var(--widget-text, #c4ccd4); }
+.pageRank { color: var(--widget-text-muted, #8b96a2); }
+.pageNew { width: 6px; height: 6px; border-radius: 3px; background: #5aa9ff; flex: 0 0 auto; }
+.pinBtn { opacity: 0; }
+.cell:hover .pinBtn, .pinBtn:focus-visible, .pinOn { opacity: 1; }
+.pinOn, .pinOn:hover { color: var(--ut-green-bright, #34d17c); }

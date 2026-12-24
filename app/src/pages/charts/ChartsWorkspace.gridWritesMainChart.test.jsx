@@ -52,7 +52,9 @@ function openGrid() {
   window.history.replaceState({}, '', '/charts')
   render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
   pass(2000)
-  act(() => { screen.getByRole('button', { name: /Multi chart/ }).click() })
+  // option E (owner 12-21): Multi Chart is a mode in the title menu
+  act(() => { screen.getByRole('button', { name: 'Mode: Workspace' }).click() })
+  act(() => { screen.getByRole('menuitemradio', { name: /^Multi Chart/ }).click() })
   expect(grid.props, 'the grid never rendered: vacuous').toBeTruthy()
   setPref.mockClear()
 }
