@@ -81,7 +81,7 @@ export function createExtremes(capital) {
         mark(worth(held.values(), f.price, pointvalue, false))
         t.qty -= f.units
         if (t.qty <= 0) held.delete(f.t)
-        closedNet += f.net
+        closedNet += f.made
         closedThisBar = true
         mark(worth(held.values(), f.price, pointvalue, false))
       }
@@ -99,10 +99,10 @@ export function createExtremes(capital) {
       const gain = worth(open, price, pointvalue, true)
       if (!tick) mark(gain)
     },
-    /** `units` of `t` have: `net` is what they made after the fee of leaving (their entry's was taken at the entry) */
-    left(open, price, pointvalue, t, units, net) {
-      if (tick) { tick.fills.push({ side: -t.dir, t, units, price, net }); return }
-      closedNet += net
+    /** `units` of `t` have: `made` is what they made after the fee of leaving (their entry's was taken at the entry) */
+    left(open, price, pointvalue, t, units, made) {
+      if (tick) { tick.fills.push({ side: -t.dir, t, units, price, made }); return }
+      closedNet += made
       closedThisBar = true
       mark(worth(open, price, pointvalue, false))
     },
