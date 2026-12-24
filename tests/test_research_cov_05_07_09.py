@@ -280,6 +280,21 @@ class TestEstimateHistory:
         assert r1["ok"] == 2 and r2["skipped_done"] == 2 and calls == ["AAPL", "MSFT"]
         assert sleeps == [eh.PACE_S, eh.PACE_S]
 
+    def test_the_most_traded_companies_are_followed_without_being_opened(self, monkeypatch):
+        """CRWV had no history on 2026-12-24: only the S&P 500 and stocks a member had opened were read each day."""
+        from api.services.screener import volume_curve
+        monkeypatch.setattr(eh, "TRADED_FILL", 4)
+        monkeypatch.setattr(volume_curve, "liquid_tickers", lambda limit: ["NVDA", "CRWV", "BRK.B", "HOOD", "IONQ"])
+        eh.track("NVDA", "sp500")
+        eh.track("BRK-B", "sp500")
+        assert eh._seed_traded() == 2
+        assert sorted(eh.tracked()) == ["BRK-B", "CRWV", "HOOD", "NVDA"]   # one Berkshire, and IONQ past the line
+        assert eh._seed_traded() == 0                                      # full to its line; the rest is for members
+        assert eh.track("ZZZZ", "viewed") is True
+        monkeypatch.setattr(eh, "TRADED_FILL", 9)
+        monkeypatch.setattr(volume_curve, "liquid_tickers", lambda limit: (_ for _ in ()).throw(RuntimeError("no store")))
+        assert eh._seed_traded() == 0                                      # an unreadable list costs nothing
+
     def test_the_universe_is_capped(self, monkeypatch):
         monkeypatch.setattr(eh, "MAX_SYMBOLS", 1)
         assert eh.track("AAPL", "t") is True and eh.track("MSFT", "t") is False

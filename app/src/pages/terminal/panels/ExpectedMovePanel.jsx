@@ -21,15 +21,18 @@
 // The reads go through marketRead.js (the terminal's one bare-SWR reader). Nothing here polls:
 // the server keeps a priced move for 15 minutes.
 import { useMemo, useState } from 'react'
+import useSWR from 'swr'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
 import { formatCurrency, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
+import { headlineKey } from '../../../components/terminal/SecurityHeadline'
+import { snapshotFetcher } from '../../../components/terminal/headlineSnapshot'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
   EXPECTED_MOVE_CODE, earningsIntelUrl, earningsRead, expectedMoveUrl, expiryIsReportDay, moveRead, pairedRecord, recordVsToday,
-  reportRows,
+  reportRows, withHeadlineDate,
 } from './expectedMoveModel'
 import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
@@ -270,13 +273,18 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
   )
 }
 
+const STRIP_OPTS = { dedupingInterval: 5 * 60 * 1000, revalidateOnFocus: false }
+
 function ExpectedMoveBody({ sym: s, code }) {
   const [today] = useState(todayIso)
   const earnQ = useMarketRead(earningsIntelUrl(s))
-  const earn = useMemo(() => earningsRead(earnQ.body, today), [earnQ.body, today])
+  // The day the line above this panel prints (the same cached read), so one screen names one day.
+  const { data: strip, isLoading: stripLoading } = useSWR(headlineKey(s), snapshotFetcher, STRIP_OPTS)
+  const stripDay = String(strip?.[s]?.next_earnings || '').slice(0, 10)
+  const earn = useMemo(() => withHeadlineDate(earningsRead(earnQ.body, today), stripDay, today), [earnQ.body, stripDay, today])
   const earnState = earnQ.loading ? 'loading' : earnQ.error && !earnQ.body ? 'http' : earn.state
 
-  if (earnState === 'loading') return <PanelSkeleton label={`Reading the earnings dates for ${s}`} testId="terminal-exmv-loading" />
+  if (earnState === 'loading' || (earnState === 'ok' && stripLoading)) return <PanelSkeleton label={`Reading the earnings dates for ${s}`} testId="terminal-exmv-loading" />
   if (earnState === 'fund') {
     return (
       <PanelState kind="empty" role="status" testId="terminal-exmv-fund" title={`${s} is a fund, and funds do not report earnings.`}>
