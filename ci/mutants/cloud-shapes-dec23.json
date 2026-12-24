@@ -154,6 +154,15 @@
    "to": "if (inRequestValue && node.name === 'input.source') {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'read inside a request is the source input it is'",
    "expectRed": "read inside a request is the source input it is"
+  },
+  {
+   "id": "HC-1",
+   "mutant": "a held candle with no title is drawn",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "const heldCandle = heldRunOut.get(label) || heldRunColour.get(label) || null",
+   "to": "const heldCandle = run.ro.candle && run.ro.candle.title ? heldRunOut.get(label) || heldRunColour.get(label) : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/heldUntitledCandle.test.js -t 'is not drawn when its row is held'",
+   "expectRed": "is not drawn when its row is held"
   }
  ]
 }
