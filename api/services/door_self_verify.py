@@ -48,13 +48,15 @@ logger = logging.getLogger(__name__)
 #: the most bars a check runs on, by timeframe (daily: about one year). Small on purpose: the budget is 1.5 s p95.
 BAR_CAP = {"D": 260, "W": 156, "M": 120}
 INTRADAY_CAP = 400
+#: (2026-12-24) `door_drawing_families`: a drawing family the source calls and the run never drew, beside one it did
+FAMILY_NONE = "drawings-family-none"
 #: ⭐⭐ (2026-12-11, 1,200-idea eval fix #3: 27 FAIL items) A SILENCE IS CONFIRMED ON THE CHART'S HISTORY BEFORE IT IS SAID.
 #: The check's year of daily bars is shorter than many builds' warm-up (a 200-day average of a 50-day value, a 252-bar
 #: percentile, a streak table, a breakout line after its first breakout): on 260 bars they read "has no value on any
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
 SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
-                 "state-stuck", "cell-empty", "pane-empty")
+                 "state-stuck", "cell-empty", "pane-empty", FAMILY_NONE)
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -74,7 +76,8 @@ CHART_INTRADAY_BARS = 20000
 #: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
 ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
                "pane-empty": (" on any bar", ""),
-               "drawings-none": (" on any of these bars", ""), "cell-empty": (" on any bar", "")}
+               "drawings-none": (" on any of these bars", ""), "cell-empty": (" on any bar", ""),
+               FAMILY_NONE: (" on any of these bars", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -1312,7 +1315,7 @@ _FAMILY_WORDS = {"label": "labels", "line": "lines", "box": "boxes", "table": "t
 #: the engine's count in its drawing-loss note ("1 of 1 drawing elements in this script aren't supported yet")
 _LOST_COUNT_RX = re.compile(r"\b(\d+) of (\d+) drawing elements\b")
 #: the finding codes about drawings (said in their own line, `off_line`, and repaired with `DRAWINGS_REPAIR_HINT`)
-DRAWING_CODES = ("drawings-lost", "drawings-none")
+DRAWING_CODES = ("drawings-lost", "drawings-none", FAMILY_NONE)
 #: what a drawings repair is told the chart carries (each form measured on the host lane 2026-12-09: a label per event
 #: under a numeric condition, a `var` label moved by `label.set_xy` / `label.set_text`, a last-bar label)
 DRAWINGS_REPAIR_HINT = (
@@ -1525,12 +1528,14 @@ def check_js_drawings(source: Any, drawings: Any) -> List[Finding]:
     the chart (the Pine lane's ``check_drawings``, which the JavaScript lane never had). Judged on the longer history before
     it is said (``drawings-none`` is a silence code)."""
     families = js_drawing_families(source)
+    from api.services import door_drawing_families   # (2026-12-24) a family it calls and never drew, beside ones it did
+    undrawn = door_drawing_families.undrawn(families, drawings)
     from api.services import door_in_view   # (2026-12-22) drawn on earlier bars and taken off since is not "draws nothing"
     if door_in_view.drew_before(drawings):
-        return []
+        return undrawn
     if families and _drawn_count(drawings) == 0:
         return [Finding("drawings-none", "", f"its {_family_words(families)} draw nothing on any of these bars")]
-    return []
+    return undrawn
 
 
 def check_pane_empty(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any) -> List[Finding]:
@@ -2327,6 +2332,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
+        FAMILY_NONE,                                   # (2026-12-24) `door_drawing_families`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,

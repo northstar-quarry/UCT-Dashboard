@@ -105,7 +105,7 @@ def draws_nothing(findings: Sequence[Any], source: Any) -> bool:
 #:    said nothing and never ran a sample (`draw_call_rx`, read by `door_self_verify.js_drawing_families`).
 #: THE RULE: with settings that start empty, "draws nothing" is said only after a sample on the chart's own symbol and
 #: price range was run and still drew nothing. What the check could not fill in or supply is said as not tested.
-WAITS_CODES = ("drawings-none", "plots-empty", "never-fires", "pane-empty")
+WAITS_CODES = ("drawings-none", "plots-empty", "never-fires", "pane-empty", "drawings-family-none")
 #: how far back the sample trade is dated, in bars
 SAMPLE_BACK = 30
 _TICKER_RX = re.compile(r"\b(?:tickers?|symbols?)\b", re.I)

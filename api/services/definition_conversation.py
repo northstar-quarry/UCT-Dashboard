@@ -16568,6 +16568,7 @@ JS_STEP_FLAGS = (
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "in_view_repaired", "in_view_said",
+    "family_never_drawn", "table_replaced",
     "alpha_mended",
     "title_kept",
 )

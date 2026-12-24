@@ -83,6 +83,59 @@ def test_the_kill_switch_and_a_run_with_no_table_say_nothing(monkeypatch):
     assert tb.mostly_blank(None) == [] and tb.mostly_blank({"drawings": None}) == [] and tb.mostly_blank({"drawings": {"count": 0}}) == []
 
 
+# ── (2026-12-24, rig set n capability-N042) values REPLACED by one message row: the same finding ───────────────────────
+#: the sizing table written the other way: with no valid stop its header stays and ONE row of text stands under it
+REPLACER = SIZER.replace("""      for (const r of [0.125, 0.25, 0.5]) {
+        const n = bar.size({ account: 100000, riskPct: r, stop })
+        rows.push([r + '%', n === null ? 'n/a' : String(n), n === null ? 'n/a' : '$' + (n * bar.close).toFixed(0)])
+      }""", """      if (stop >= bar.close) rows.push(['No valid stop at this setting', '', ''])
+      else for (const r of [0.125, 0.25, 0.5]) {
+        const n = bar.size({ account: 100000, riskPct: r, stop })
+        rows.push([r + '%', String(n), '$' + (n * bar.close).toFixed(0)])
+      }""").replace("['Risk', 'Shares', 'Value'], ['Entry', bar.close.toFixed(2), '']",
+                    "['Entry', bar.close.toFixed(2), ''], ['Risk', 'Shares', 'Value']")
+
+
+def test_THE_CASE_a_message_row_in_place_of_the_values_is_a_finding_and_says_so():
+    assert REPLACER != SIZER and "No valid stop" in REPLACER
+    run = ssl.run(REPLACER, BARS)
+    read = run["drawings"]["blank"]
+    assert read["blank"] == 0 and read[tb.REPLACED]["text"] == "No valid stop at this setting"
+    record = sv.run_record(run["meta"], run["columns"], run["drawings"])
+    found = tb.mostly_blank(record)
+    assert [f.code for f in found] == ["table-blank"] and tb.whenever_fits(found)
+    assert 'shows the row "No valid stop at this setting" in place of the values under Risk, Shares, Value' in found[0].sentence
+    assert "shows one message row in place of its values" in sv.repair_note({}, found)
+    assert tb.said_with("A sizing table.", record) == ('A sizing table. On this chart, at its default settings, its '
+                                                       'table shows "No valid stop at this setting" in place of its values.')
+
+
+def test_CONTROL_the_same_table_with_a_valid_stop_has_its_values():
+    run = ssl.run(REPLACER, BARS, inputs={"off": -2})
+    assert tb.REPLACED not in run["drawings"]["blank"]
+    assert tb.mostly_blank(sv.run_record(run["meta"], run["columns"], run["drawings"])) == []
+
+
+def test_CONTROL_a_note_under_real_values_a_section_title_and_a_bare_header_are_not_replaced():
+    head = ["Metric", "Value", "Change"]
+    assert tb.replaced(_table(head, ["EPS", "2.10", "+4%"], ["Data as of the last close", "", ""])[0]["cells"]) is None
+    assert tb.replaced(_table(head, ["Valuation", "", ""], ["P/E", "25.1", "+1%"])[0]["cells"]) is None
+    assert tb.replaced(_table(["Entry", "12.50", ""], head)[0]["cells"]) is None                   # nothing under it
+    assert tb.replaced(_table(["Metric", "Value"], ["Not enough bars", ""])[0]["cells"]) is None   # one value column
+    assert tb.replaced(_table(["Q1", "Q2", "Q3"], ["Not enough bars", "", ""])[0]["cells"]) is None  # a header with digits
+    assert tb.replaced(_table(head, ["2025", "", ""])[0]["cells"]) is None                          # a number, not text
+    assert _found(_table(head, ["EPS", "2.10", "+4%"], ["Data as of the last close", "", ""])) == []
+
+
+def test_the_message_counts_toward_the_same_finding_and_the_kill_switch_holds(monkeypatch):
+    table = _table(["Entry", "12.50", "", ""], ["Risk", "$ at risk", "Shares", "Position"],
+                   ["Stop is on the wrong side of price", "", "", ""])
+    assert tb.blanks(table)[tb.REPLACED]["under"] == ["Risk", "$ at risk", "Shares", "Position"]
+    assert [f.code for f in _found(table)] == ["table-blank"]
+    monkeypatch.setenv(tb.ENV, "off")
+    assert _found(table) == []
+
+
 # ── in the turn: a table that mostly reads n/a rides the ONE self-check repair, and a table of numbers never does ──────
 from types import SimpleNamespace  # noqa: E402
 

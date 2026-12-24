@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-24, rig set n capability-N042) two self-check shapes the JavaScript lane passed: a drawing family the source calls and the run never drew on any bar while another family drew (door_drawing_families, judged on the longer history and waiting on the member like drawings-none), and a table whose values were replaced by one message row under its header (door_table_blanks.replaced, the same table-blank finding). Every rule, broken once, turns its rail red; the controls (drawn long ago, drawn and taken off, a switch that starts off, a note under real values, a section title, a header with digits) stay green.",
+ "mutants": [
+  {
+   "id": "DF-1",
+   "mutant": "no family is ever called undrawn",
+   "file": "api/services/door_drawing_families.py",
+   "from": "        missing = [f for f in families if f not in have]\n",
+   "to": "        missing = []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "THE_CASE_a_line_its_default_stop_never_lets_it_draw"
+  },
+  {
+   "id": "DF-2",
+   "mutant": "only the drawings alive after the last bar count: one drawn long ago is called undrawn",
+   "file": "api/services/door_drawing_families.py",
+   "from": "        have = {str(k) for k in kinds} | {str(k) for k in drew[\"wrote\"]}\n",
+   "to": "        have = {str(k) for k in kinds}\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "CONTROL_a_family_drawn_once_long_ago"
+  },
+  {
+   "id": "DF-3",
+   "mutant": "a run that drew nothing at all is named family by family",
+   "file": "api/services/door_drawing_families.py",
+   "from": "        if not have:\n            return []\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "CONTROL_what_cannot_be_read_says_nothing"
+  },
+  {
+   "id": "DF-4",
+   "mutant": "the finding is not confirmed on the longer history",
+   "file": "api/services/door_self_verify.py",
+   "from": "                 \"state-stuck\", \"cell-empty\", \"pane-empty\", FAMILY_NONE)\n",
+   "to": "                 \"state-stuck\", \"cell-empty\", \"pane-empty\")\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "test_it_is_judged_on_the_longer_history"
+  },
+  {
+   "id": "DF-5",
+   "mutant": "a family drawn once its switch is on does not wait on the member",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "WAITS_CODES = (\"drawings-none\", \"plots-empty\", \"never-fires\", \"pane-empty\", \"drawings-family-none\")\n",
+   "to": "WAITS_CODES = (\"drawings-none\", \"plots-empty\", \"never-fires\", \"pane-empty\")\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "CONTROL_a_family_drawn_only_once_its_switch_is_on"
+  },
+  {
+   "id": "DF-6",
+   "mutant": "a run whose other drawings were placed is never asked about the family it did not draw",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if door_in_view.drew_before(drawings):\n        return undrawn\n",
+   "to": "    if door_in_view.drew_before(drawings):\n        return []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_drawing_families.py",
+   "expectRed": "test_a_line_never_drawn_beside_labels_that_were"
+  },
+  {
+   "id": "TR-1",
+   "mutant": "a message row in place of the values is not counted",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            return _replaced_finding(read.get(REPLACED))\n",
+   "to": "            return []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "expectRed": "THE_CASE_a_message_row_in_place_of_the_values"
+  },
+  {
+   "id": "TR-2",
+   "mutant": "a row with digits is read as a header",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            if not all(right) or any(_NUMBER.search(x) for x in right):\n",
+   "to": "            if not all(right):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "expectRed": "CONTROL_a_note_under_real_values"
+  },
+  {
+   "id": "TR-3",
+   "mutant": "rows with values under the header still count as a message",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            if not all(_WORD.search(u.get(0, \"\")) and all(not u.get(col) for col in range(1, width + 1))\n",
+   "to": "            if not any(_WORD.search(u.get(0, \"\")) and all(not u.get(col) for col in range(1, width + 1))\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "expectRed": "CONTROL_a_note_under_real_values"
+  },
+  {
+   "id": "TR-4",
+   "mutant": "a table of one value column is read for a message",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if width < 2:\n",
+   "to": "        if width < 1:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "expectRed": "CONTROL_a_note_under_real_values"
+  }
+ ]
+}

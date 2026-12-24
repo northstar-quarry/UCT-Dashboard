@@ -21,6 +21,14 @@ hint budget, and a finding that is not the run's own (`Verdict.findings`) is nev
 In c2 the repair was made and its table said why, but the rewrite also swapped the day's low for one bar's low: the
 repair is now told to keep every other read, setting and drawing.
 
+⭐⭐ (2026-12-24, rig set n capability-N042, replay of P6043) A TABLE WHOSE VALUES WERE REPLACED BY ONE MESSAGE ROW. The
+same sizing table, written another way, read no n/a at all: with its default stop above price it kept its header
+("Risk | $ at risk | Shares | Position") and wrote one row of text under it with every other cell empty, and the check
+passed it. `replaced` reads that shape: a header row (text in every cell right of the first, no digit in any) followed,
+to the end of the table, only by rows whose first cell is text and whose other cells are all empty. It counts toward
+the same finding and the same one repair. A note under real values, a section title with values under it, and a
+header with no row under it are not it.
+
 Kill switch: `DOOR_TABLE_BLANKS=off`. Never raises.
 """
 from __future__ import annotations
@@ -35,12 +43,24 @@ MIN_BLANK = 3
 #: what a table writes where it has no value
 _BLANK = re.compile(r"^(?:n\s?/\s?a|na|nan|null|none|-{1,2}|\u2014|\u2013)$", re.I)
 _NUMBER = re.compile(r"\d")
+#: a message row's first cell is words, not a number or a mark
+_WORD = re.compile(r"[A-Za-z]{2}")
 DETAIL = ("A table that reads n/a at its default settings shows the member nothing. If a default causes it (a stop on "
           "the wrong side of price, a choice that has no value on this chart, a lookback longer than the bars loaded), "
           "choose the default that gives values here. If a value is read from bars the chart does not load, read it from "
           "the series that holds it. What the symbol truly does not have stays n/a: then write the reason in the table "
           "in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing exactly as written.")
 CODE = "table-blank"
+#: (2026-12-24) the read's key for a table whose values were replaced by a message row (`replaced`)
+REPLACED = "replaced"
+#: the most of a message row's text a finding or sentence quotes
+MESSAGE_MAX = 80
+DETAIL_REPLACED = ("A table that shows one message row in place of its values at its default settings shows the member "
+                   "nothing. If a default causes it (a stop on the wrong side of price, a choice that has no value on "
+                   "this chart, a lookback longer than the bars loaded), choose the default that gives values here. Only "
+                   "what this chart truly cannot have stays a message: then say it in `reply`. Keep every other read, "
+                   "setting and drawing exactly as written.")
+SAID_REPLACED = "On this chart, at its default settings, its table shows \"{text}\" in place of its values."
 #: what the member reads when the build that ships still has the table
 SAID = "On this chart, at its default settings, {blank} of the {total} values in its table read n/a."
 
@@ -52,10 +72,45 @@ def on() -> bool:
         return True
 
 
+def _text(c: Any) -> Optional[str]:
+    q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+    return q.get("text") if isinstance(q.get("text"), str) else None
+
+
+def replaced(cells: Any) -> Optional[Dict[str, Any]]:
+    """``{"text": message, "under": [header cells]}`` when a table's values were replaced by a message: a header row (two
+    or more cells right of the first, all text, no digit in any) followed, to the table's end, only by rows whose first
+    cell is text and whose other cells are all empty. None for anything else. Never raises."""
+    try:
+        rows: Dict[int, Dict[int, str]] = {}
+        for c in cells or []:
+            t = _text(c)
+            if isinstance(c, Mapping) and isinstance(c.get("row"), int) and isinstance(c.get("col"), int) and t is not None:
+                rows.setdefault(c["row"], {})[c["col"]] = t.strip()
+        order = sorted(rows)
+        width = max((col for r in rows.values() for col in r), default=0)
+        if width < 2:
+            return None
+        for i in range(len(order) - 2, -1, -1):
+            head = rows[order[i]]
+            right = [head.get(col, "") for col in range(1, width + 1)]
+            if not all(right) or any(_NUMBER.search(x) for x in right):
+                continue
+            under = [rows[r] for r in order[i + 1:]]
+            if not all(_WORD.search(u.get(0, "")) and all(not u.get(col) for col in range(1, width + 1))
+                       for u in under):
+                return None
+            return {"text": under[0][0][:MESSAGE_MAX], "under": [x for x in [head.get(0, "")] + right if x]}
+        return None
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
 def blanks(drawings: Any) -> Optional[Dict[str, Any]]:
     """``{"table": id, "values": n, "blank": m}`` for the run's table with the most "n/a" cells: the cells right of its
     first column that hold a number, and those that read n/a. None when the run drew no table. Never raises."""
     best: Optional[Dict[str, Any]] = None
+    message: Optional[Dict[str, Any]] = None
     try:
         for d in drawings if isinstance(drawings, list) else []:
             if not isinstance(d, Mapping) or d.get("kind") != "table":
@@ -72,9 +127,13 @@ def blanks(drawings: Any) -> Optional[Dict[str, Any]]:
                     values += 1
             if best is None or blank > best["blank"]:
                 best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank}
+            if message is None:                        # (2026-12-24) values replaced by one message row
+                message = replaced(d.get("cells"))
+                if message is not None:
+                    message = {**message, "table": str(d.get("id") or "table")}
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
-    return best
+    return {**best, REPLACED: message} if best is not None and message else best
 
 
 def mostly_blank(record: Any) -> List[Any]:
@@ -89,12 +148,23 @@ def mostly_blank(record: Any) -> List[Any]:
             return []
         blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
         if blank < MIN_BLANK or blank < values:
-            return []
+            return _replaced_finding(read.get(REPLACED))
         return [Finding(CODE, str(read.get("table") or "table"),
                         f"on these bars, at its default settings, {blank} of the {blank + values} values its table "
                         f"shows read n/a", detail=DETAIL)]
     except Exception:                              # noqa: BLE001 -- a check never breaks a turn
         return []
+
+
+def _replaced_finding(message: Any) -> List[Any]:
+    """The finding for a table whose values were replaced by a message row (``read["replaced"]``), or []."""
+    if not isinstance(message, Mapping) or not message.get("text"):
+        return []
+    from api.services.door_self_verify import Finding
+    return [Finding(CODE, str(message.get("table") or "table"),
+                    f"on these bars, at its default settings, its table shows the row \"{message['text']}\" in place of "
+                    f"the values under {', '.join(str(x) for x in (message.get('under') or [])[:4])}",
+                    detail=DETAIL_REPLACED)]
 
 
 def whenever_fits(findings: Any) -> bool:
@@ -115,7 +185,8 @@ def said_with(said: Any, record: Any) -> Any:
             return said
         read = record["drawings"]["blank"]
         blank, values = int(read["blank"]), int(read["values"])
-        line = SAID.format(blank=blank, total=blank + values)
+        line = (SAID.format(blank=blank, total=blank + values) if found[0].detail == DETAIL
+                else SAID_REPLACED.format(text=read[REPLACED]["text"]))
         return said if line in said else f"{said} {line}".strip()
     except Exception:                              # noqa: BLE001 -- the reply stands as written
         return said
