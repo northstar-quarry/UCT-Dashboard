@@ -2309,8 +2309,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return false
   }
-  /** ⭐ CENSUS-RT-LOOP — does the script make any array `slice` (a view sharing its source's storage)? */
-  const scriptSlices = (lexed.tokens || []).some((t) => t && t.kind === 'ident' && /(^|\.)slice$/.test(String(t.value)))
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
   // ⭐⭐ (2026-12-12) a built-in TradingView's reference writes in Pine (`ta.sar`) is read as that function
@@ -4017,6 +4015,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // per-slot type flag (W6-BREAKDOWN §3 rule 5).
   const slotTy = (slot) => (slot !== null && slot !== undefined && slots[slot] && slots[slot].ty) || null
   const setSlotTy = (slot, ty) => { if (ty && slots[slot]) slots[slot].ty = ty }
+  /** ⭐ The type a block's arms or a call's result give a name that states none. A text one is kept in `chosenTexts`: an arm that
+   *  never runs leaves it missing (`runPickedTf`). */
+  const chosenTexts = new Set()
+  const setChosenTy = (slot, ty) => { if (isTextTy(ty)) chosenTexts.add(slot); setSlotTy(slot, ty) }
   /** ⛔ C18 — AT THE OBJECT DOOR A COLLECTION WHOSE KIND CAME FROM THE WRITTEN TYPE
    *  ALONE (`var array<Foo> obs = na`, `declaredOnly`) IS NOT ONE, and its element
    *  is the user type only: master read the collection kind and the text/colour
@@ -12155,7 +12157,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })
     if (Object.keys(missing).length === PICKED_TFS.length) throw last
     // ⛔ a block that chose nothing leaves its name missing, and no reading shows a missing timeframe: the run stops by name
-    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name && !holdsText(arg, scope)
+    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name
+      && (!holdsText(arg, scope) || chosenTexts.has(scope.lookup(arg.name)))
     const code = untyped ? textCall('timeframe/chosen', [lowerExpr(arg, scope)]) : lowerExpr(arg, scope)
     return textCall('time/picked', [code, str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
   }
@@ -12217,9 +12220,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return textCall(`${name}/instant`, [lowerExpr(given[0], scope), str(zone)])
     }
     // (`time_close(tf, session)` with a session a call site fixes is the column its literal is, as `time`'s)
-    // (and `timeframe.change(tf)` with a name that holds one fixed text is the literal's column)
-    if ((name === 'time' ? given.length >= 1 : name === 'time_close' ? given.length >= 2 : name === 'timeframe.change' && given.length === 1
-      && given[0].type === 'name') && given.length <= 3 && !inRequestValue) {
+    // (and `timeframe.change(tf)` with a name, or a join of texts, that is fixed before bar 0 is the literal's column)
+    if ((name === 'time' ? given.length >= 1 : name === 'time_close' && given.length >= 2
+      || (name === 'time_close' || name === 'timeframe.change') && given.length === 1 && given[0].type !== 'string') && given.length <= 3 && !inRequestValue) {
       const rebuilt = rebuiltSessionClockCall(node, scope)
       return rebuilt ? column(columnOf(rebuilt, at)) : null
     }
@@ -19387,10 +19390,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // direction stays the one set at entry: such a loop is lowered with `retest`. ⛔ The `by` step's
           // re-reading is not stated there, so a body that moves the STEP keeps the refusal below; so does
           // the object door (its per-pass reader has no re-read bound).
-          // ⛔ and not where the bound's array may be a `slice` view (whether a push through a view moves its
-          // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
-          // function (re-reading it runs that call again each pass: its side effects and `var` state are not
-          // pinned per pass): those keep the refusal.
+          // ⭐ a loop in a function follows the same rule, and so does a bound on a `slice`: what a push through a
+          // view does to its source is measured (`hist-check-218`), and the bound is read off the view's own size.
+          // ⛔ and not where the bound calls the script's own function (re-reading it runs that call again each
+          // pass: its side effects and `var` state are not pinned per pass): that keeps the refusal.
           // ⭐⭐ Q-A1 CAPTURED (`vw-v6-for-bound-spy-1d-2026-12-11`, #4836): the `to` bound is re-read before every
           // pass with or without a `by` (L02-L05: the re-read answers, L04 with `by 2`), and the `by` STEP IS NOT
           // re-read (L06 = 10 passes, the read-once answer) — which is how this lane already reads it (`lowerIr.js`,
@@ -19639,7 +19642,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (mkArm.paints) mkArm.paints.forEach((t, k) => { if (paintIsColour(t)) setSlotTy(tslots[k], makeTy('colour')) })
           keepChosenLocals(list.slice(blkAt, i + 1), nameToks.map((nt) => nt.value), tslots, scope)
-          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setSlotTy(tslots[k], makeTy('text')) })
+          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setChosenTy(tslots[k], makeTy('text')) })
           continue
         }
         const rhs = parseWholeExpression(toks.slice(eqAt + 1))
@@ -19695,7 +19698,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             res.elements.forEach((el, k) => {
               let ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
               if (!ty) { told = told || partTysOf(rhs, slotsOut.length, scope); ty = told[k] === NA_TY ? null : told[k] }
-              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setSlotTy(slotsOut[k], plainTy(ty))
+              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setChosenTy(slotsOut[k], plainTy(ty))
             })
           }
         }
@@ -20208,7 +20211,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
         // ⭐ ENGINE 146 — or a list, a map or a matrix (`g = if c` / `a` / `else` / `array.from(…)`, then `g.get(0)`)
         // ⭐ or a text (`hours = switch where`, each arm a session), which a clock call reads bar by bar (`sessionClockPlanOf`)
-        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setChosenTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))
