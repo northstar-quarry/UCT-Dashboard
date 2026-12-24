@@ -2100,6 +2100,10 @@
 .widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
 .widgetIntegrated [data-sym-name]:not([data-sym-custom]) { color: var(--widget-text, var(--text-muted, #cfcac0)); }
 .widgetIntegrated .chartHeaderTop .chartDayGain { font-size: 13px; font-weight: 600; }
+/* whose numbers a header shows (a coin's price and source, a provisional breadth series): the quiet company-name ink, from
+   the header's own canvas, never the page's text colour */
+.chartHeaderTop [data-source-note] { font-weight: 500; color: var(--widget-text, var(--text-muted)); }
+.widgetIntegrated .chartHeaderTop [data-source-note] { font-size: 12px; font-weight: 500; }
 .widgetIntegrated .headerTopRight { gap: 12px; cursor: auto; }
 .widgetIntegrated .headerTopRight .ctrlGroup {
   padding-left: 10px;

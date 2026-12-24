@@ -67,7 +67,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -428,8 +428,13 @@ function ChartPane({
   // its source and that source's own time for it.
   const pair = useCryptoPair(sym)
   const isPair = !!pair
+  // ⛔ (2026-12-24) THE CHART IS HANDED THE PAIR OF THE SYMBOL IT IS ASKED FOR (`chartSym`), never the header's: the header
+  // stays on the candles last drawn, so a switch gave the new symbol the last coin's name ("NVDA, 5m / Bitcoin") and its
+  // round-the-clock session until the first paint. One key, one request: usually the same symbol.
+  const chartPair = useCryptoPair(chartSym)
   const pairQuote = useCryptoQuote(sym, isPair && !compact && !mini)
   const pairView = isPair ? pairQuoteView(pairQuote.quote) : null
+  const pairGain = isPair ? pairDayGain(pairQuote.quote) : null
   const { isEtf } = useEtfSymbols()
   // Funds/indexes/breadth have no meaningful "market cap" — the info row shows a
   // dash for them (like Next Earnings), only real stocks get a value.
@@ -1936,16 +1941,19 @@ function ChartPane({
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}
-          showChange={liveFacts && !rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
-          dayGain={themeIdx.isIndex ? idxGain : null}
+          showChange={liveFacts && !rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain) && !(isPair && !pairGain && !pairQuote.loading && pairView.kind !== 'waiting')}
+          dayGain={themeIdx.isIndex ? idxGain : isPair ? (pairGain ? { ...pairGain, title: pairSourceTitle(pairView) } : { pending: true }) : null}
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
-          sourceNote={isPair ? {
+          // (2026-12-24) A coin's header reads as a stock's does: the day change, in the same inks, and after it the price with
+          // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
+          // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
+          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && pairView.source !== 'CoinGecko' ? null : {
             text: pairView.kind === 'price'
-              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
+              ? `${pairView.price} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
               : `${pair.source || 'FMP'} bars`,
             // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
             title: pairSourceTitle(pairView),
-          } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+          }) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
@@ -2043,7 +2051,7 @@ function ChartPane({
             liveUpdates: false,
             watermarkBrandMark: true,   // UCT compass mark, not a company-logo lookup
           } : {})}
-          {...(isPair ? {
+          {...(chartPair ? {
             // CURRENCY PAIR: /api/bars serves its bars on every timeframe (one daily bar for every
             // day of the week; intraday around the clock), so no barsOverride. No live ticks and
             // no today-seed (both follow the stock session), only the D/W/M warm-up
@@ -2053,7 +2061,7 @@ function ChartPane({
             breadthSeries: true,
             forceExtendedHours: true,
             roundTheClock: true,
-            watermarkName: pair.name,
+            watermarkName: chartPair.name,
           } : {})}
           {...(isRatio ? {
             // its legs' feeds draw the live candle; the "first symbol's volume" is named as such

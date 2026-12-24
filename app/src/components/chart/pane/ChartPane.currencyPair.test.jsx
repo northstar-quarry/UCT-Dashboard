@@ -134,7 +134,13 @@ test('the header shows the price with its source and the source\'s own time, and
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD' })
   const note = await screen.findByTestId('chart-source-note')
-  await waitFor(() => expect(note.textContent).toBe('41,234.50 +1.20% · FMP, Nov 14, 7:00 AM ET'))
+  await waitFor(() => expect(note.textContent).toBe('41,234.50 · FMP, Nov 14, 7:00 AM ET'))
+  // (2026-12-24) the day change is a stock's: dollars and percent, coloured by direction, its source in the hover text
+  const gain = document.querySelector('[data-day-gain]')
+  expect(gain.textContent).toBe('+488.95 (+1.20%)')
+  expect(gain.getAttribute('data-day-gain')).toBe('up')
+  expect(gain.style.color).not.toBe('')
+  expect(gain.getAttribute('title')).toContain('Source: FMP')
   expect(note.getAttribute('title')).toBe("Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every second or two, and the newest candle follows it.")
   expect(`${note.textContent} ${note.getAttribute('title')}`).not.toMatch(/\blive\b|real.?time|streaming/i)
   expect(note.getAttribute('style') || '').not.toMatch(/color|#[0-9a-f]{3}/i)
@@ -147,6 +153,7 @@ test('before a price arrives, and when none does, the header names the source an
   const note = await screen.findByTestId('chart-source-note')
   await waitFor(() => expect(crypto()).toContain('/api/crypto/quote/BTCUSD'))
   await new Promise((r) => setTimeout(r, 30))
+  expect(document.querySelector('[data-day-gain], [data-day-gain-pending]')).toBeNull()
   expect(note.textContent).toBe('FMP bars')
   expect(note.getAttribute('title')).toContain('Source: FMP.')
 })
@@ -161,4 +168,24 @@ test('a compact pane is still a pair chart and reads its quote for the header, a
   expect(chart().tf).toBe('60')
   expect(chart().liveUpdates).toBe(false)
   await waitFor(() => expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD', '/api/crypto/quote/BTCUSD']))
+})
+
+test('a switch away from a coin never hands the new symbol the coin\'s name or its round-the-clock session', async () => {
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
+  routes['/api/crypto/quote/BTCUSD'] = QUOTE
+  const value = { provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }
+  const el = (sym) => <SWRConfig value={value}><ChartPane sym={sym} tf="60" stored={{ indicatorInstances: [] }} onStore={() => {}} onTfChange={() => {}} /></SWRConfig>
+  const view = render(el('BTCUSD'))
+  await waitFor(() => expect(chart().watermarkName).toBe('Bitcoin'))
+  view.rerender(el('NVDA'))                                   // asked for, not drawn yet: the header still names BTCUSD
+  expect(chart().sym).toBe('NVDA')
+  for (const [p] of stockChartSpy.mock.calls.filter(([q]) => q.sym === 'NVDA')) {
+    expect(p.watermarkName).toBeUndefined()
+    expect(p.breadthSeries).toBeUndefined()
+    expect(p.roundTheClock).toBeUndefined()
+  }
+  // and back: from the first render BTCUSD is a coin again, before the chart has drawn it
+  view.rerender(el('BTCUSD'))
+  expect(chart().watermarkName).toBe('Bitcoin')
+  expect(chart().forceExtendedHours).toBe(true)
 })
