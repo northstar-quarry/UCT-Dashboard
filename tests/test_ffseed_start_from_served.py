@@ -15,7 +15,7 @@ build's "the deep warm asked for 70" counted warms the 2-slot pool had dropped.
      stops at its deadline (a fake clock: a drain that ignores it fails at once, never hangs)
   A4 the drain is DARK by default, and armed it starts only from the loop's turn: never from the build, never while a
      build runs, never before the published manifest carries its W / M
-  A5 a name no warm can prove (floor-pinned, the SPAC-commons listing lag) is never asked
+  A5 a name no warm can prove (floor-pinned, a SPAC common: the listing lag AND a units sibling) is never asked
   S5 a symbol the lake stitches a predecessor into (RBC) is never proven from its served window
 All data synthetic.
 """
@@ -309,6 +309,9 @@ def test_A5_a_name_no_warm_can_prove_is_never_asked(store, monkeypatch):  # noqa
     meta["NEAR"] = {"ipo": (_seed("NEAR") - timedelta(days=7)).isoformat()}   # at the listing: not the commons shape
     meta["FAR"] = {"ipo": (_seed("FAR") - timedelta(days=184)).isoformat()}
     _seed("NOMETA")
+    for sym in ("SPAC", "EDGE"):                                          # (R2-1) the warrants, listed with the common
+        day = ffseed._ymd_day(bs.get_first_ts(sym, "D")).isoformat()
+        bs.put_bars(sym + ".WS", "D", [{"t": day, "o": 10, "h": 10, "l": 10, "c": 10, "v": 1}], date_tf=True)
     assert ffseed.warm_can_prove("SPAC") is False and ffseed.warm_can_prove("EDGE") is False
     assert all(ffseed.warm_can_prove(s) for s in ("LXP", "NEAR", "FAR", "NOMETA", "NOROWS"))
     monkeypatch.setattr(dhw, "_floor_pinned", lambda s, tf: s == "LXP")
