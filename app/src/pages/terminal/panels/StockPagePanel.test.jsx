@@ -77,6 +77,8 @@ it('a bank is shown a bank\'s measures; insider buying is told in dollars, and a
   expect(valueRows({ industry: 'Banks - Diversified', pb: 2.46, roe: 16.16, gross_margin: 49.6 }).map(([k, v]) => `${k} ${v}`)).toEqual([
     'Price to expected earnings (forward P/E) n/a', 'Price to book value 2.5', 'Return on equity 16.2%', 'Return on assets n/a', 'Dividend yield n/a'])
   expect(valueRows({ industry: 'Semiconductors' }).map(([k]) => k)).toContain('Gross margin')
+  expect(valueRows({ industry: 'Software', pe_fwd: -32.3 })[0][1]).toBe('none, a loss is expected')
+  expect(valueRows({ industry: 'Software', pe_fwd: 14.76 })[0][1]).toBe('14.8')
   expect(standsOut({ insider_buys_30d: 30, insider_buy_value_30d: 117204 })).toEqual([])
   expect(standsOut({ insider_buys_30d: 14, insider_buy_value_30d: 1731052 })[0].text).toBe('Insiders bought $1.7M of its stock in the last 30 days (14 filings)')
 })
