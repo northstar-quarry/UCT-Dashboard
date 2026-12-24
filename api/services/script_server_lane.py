@@ -25,12 +25,13 @@ binding (the same engine family the chart's wasm build is), so one source answer
 """
 from __future__ import annotations
 
+import datetime as _dt
 import functools
 import json
 import math
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
@@ -49,6 +50,10 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: ⭐ (2026-12-21) what an alert says of a script stopped by the clock: the chart fits such a program to its newest bars
+#: (``scriptColumns.js::fitAfterStop``); an alert does not yet, and says so instead of "ran past 2 s"
+ALERT_TOO_MUCH_WORK = (f"this indicator is too much work for an alert over {MAX_BARS:,} bars; the chart draws it over its "
+                       "newest bars")
 #: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
 AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
@@ -198,7 +203,7 @@ def read_ahead() -> int:
     return int(_cross_context()["scriptReadAhead"])
 
 
-_PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$")
+_PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(?:\|([1-9][0-9]*))?$")
 
 
 def with_reads_ahead(keys: Sequence[str]) -> List[str]:
@@ -238,12 +243,13 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
     if len(parts) == 4 and parts[3] == READ_RAW:
-        if sym or tf != "D" or field not in RAW_FIELDS:
+        if tf != "D" or field not in RAW_FIELDS:
             return None
-        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
+        return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
-        # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
-        if tf != "D":
+        # (2026-12-20) the day the bar is inside: a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the
+        # chart's own symbol, the period the bar is inside (``scriptReads.js::parseReadKey``)
+        if not (tf == "D" or (not sym and tf in ("W", "M"))):
             return None
         base = f"{sym}|{tf}|close" if read_helper(field) else f"{sym}|{tf}|{field}"
         return {"base": base, "sym": sym, "tf": tf, "field": field, "back": 0, "inside": True,
@@ -255,14 +261,19 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         back = int(parts[3])
         if back > read_back_max() or not tf:
             return None
+    if field == "time":
+        # (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
+        return ({"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": back, "start": True}
+                if not sym and tf in ("W", "M") else None)
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
 
 
 def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
                      newest_final: bool) -> List[Any]:
-    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
-    lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
-    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin)."""
+    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer on one set of daily bars, as the chart holds them (the door's
+    self-check; an alert's bars each stand in their own day so far, ``daily_raw_walk``): each field one value per DAILY bar
+    (``time`` in ms, ``_ms``), ``index`` per chart bar the day it is inside, -1 where that day is not held
+    (``scriptColumns.js``, the twin)."""
     from api.services import ast_interpret
     if field == "index":
         at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
@@ -273,6 +284,25 @@ def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars
         x = _ms(r.get("t")) if field == "time" else r.get(short)
         out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
     return out
+
+
+def daily_raw_walk(field: str, days: List[Mapping[str, Any]], bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐⭐ (2026-12-22) one ``|D|<field>|raw`` answer for the ALERT lane, where each bar walks the days as they stood when it
+    closed. ``days``: the finished ones, of the alert's symbol or of another it reads; the newest of ``bars`` is inside a day
+    after them, which has a place at the end with its date and no price. ``index`` is the place of each bar's own day (-1 where
+    it is not held) and carries ``ends``, how many days came before that day: the prelude (``__dvDaysAt``) ends the arrays
+    there and fills the bar's own place with the day so far THROUGH THAT BAR, the values its ``daily.close`` reads.
+    ⚰️ With the finished days alone every bar of today had index -1, and an alert on a by-hand ATR of the daily bars was
+    silent all session. ⛔ Never a price of today in the array itself: it would be the newest bar's, on every bar (look-ahead)."""
+    from bisect import bisect_left
+
+    from api.services.ast_interpret import _et_date_of
+    today = _et_date_of(bars[-1].get("t")) if bars else None
+    if field != "index":
+        return {"v": daily_raw_column(field, days, [], None, True) + [_ms(today) if field == "time" else None]}
+    held = [_et_date_of(r.get("t")) or "" for r in days] + [today or ""]
+    ends = [bisect_left(held, _et_date_of(b.get("t")) or "") for b in bars]
+    return {"v": [j if held[j] == _et_date_of(b.get("t")) else -1 for j, b in zip(ends, bars)], "ends": ends}
 
 
 def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
@@ -288,6 +318,140 @@ def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str
     for j in at:
         v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
+#: (2026-12-22) the chart's words (``scriptColumns.js::monthsFromWeeksSentence``), for a run that holds no days
+MONTHS_FROM_WEEKS_NOTE = ("no daily bars are held here for {who}, so its months on this weekly run are put together from whole weeks: "
+                          "each can start and end a few days off the calendar month")
+
+
+def months_on_weeks(day_rows: Sequence[Mapping[str, Any]], chart_bars: Sequence[Mapping[str, Any]]) -> Callable[..., List[Any]]:
+    """⭐⭐⭐ (2026-12-22, found with set x X051) A MONTHLY READ ON A WEEKLY CHART: the calendar month, computed on the symbol's DAILY
+    bars exactly as on a daily chart, each week showing what its last held day shows there (``scriptColumns.js::monthsOnDays``,
+    the twin). None on a week whose days are not held. ``read(field, back, starts)``; ``starts``: the month's calendar start
+    instead of its close. ⭐ Each field is computed ONCE: a day shows its month's one value, and k months back is the value the
+    k-th month before shows. ⚰️ One compute per k cost a run 5 s (the read-ahead asks about thirty of them)."""
+    from api.services import ast_interpret as _lane
+    rows = [dict(b) for b in day_rows]
+    last: Dict[str, int] = {}
+    month_of: List[int] = []                 # each day's month, counted from the first one held
+    ends: List[int] = []                     # each month's last day
+    seen = None
+    for j, r in enumerate(rows):
+        iso = _lane._iso_day(r.get("t"))
+        if iso:
+            last[_lane._tf_bucket(iso, "W")] = j
+            if iso[:7] != seen:
+                seen = iso[:7]
+                ends.append(j)
+            ends[-1] = j
+        month_of.append(len(ends) - 1)
+    at = [last.get(_lane._tf_bucket(iso, "W")) if iso else None for iso in (_lane._iso_day(b.get("t")) for b in chart_bars)]
+    shown: Dict[Tuple[str, bool], List[Any]] = {}
+
+    def read(field: str, back: int = 0, starts: bool = False) -> List[Any]:
+        by_month = shown.get((field, starts))
+        if by_month is None:
+            dated = rows
+            if starts:
+                firsts = [period_start_ms(_lane._iso_day(r.get("t")), "M") for r in rows]
+                dated = [{**r, "o": v, "h": v, "l": v, "c": v} for r, v in zip(rows, firsts)]
+            col = _lane.interpret(read_tree("", "M", field, 0), dated, opts={"tf": "D"})
+            by_month = shown[(field, starts)] = [
+                float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                for v in (col[j] for j in ends)]
+        return [by_month[month_of[j] - back] if j is not None and month_of[j] >= back else None for j in at]
+    return read
+
+
+def period_start_ms(iso: Optional[str], code: str) -> Optional[float]:
+    """The calendar start of the week (Monday) or month (the 1st) a day is in, in ms (``scriptColumns.js::periodStartMs``)."""
+    if not iso:
+        return None
+    d = _dt.date.fromisoformat(iso[:10])
+    d = d.replace(day=1) if code == "M" else d - _dt.timedelta(days=d.weekday())
+    return float((d - _dt.date(1970, 1, 1)).days * 86400000)
+
+
+def period_starts(code: str, back: int, chart_bars: List[Mapping[str, Any]], chart_tf: Any,
+                  frame: Optional[Mapping[str, Any]] = None) -> List[Any]:
+    """⭐⭐ (2026-12-22, dev ask multi_timeframe-D004) THE START OF THE WEEK OR MONTH A CLOSE IS OF (``bar.tf('W', 'time', k)``):
+    the close's own read, on the same rows with each row's prices replaced by the start of its period, so it is placed, moved
+    back and blanked exactly as the close is (``scriptColumns.js::periodStarts``, the twin). ``frame``: the symbol's daily
+    bars, below a day; without them no bar has a date."""
+    from api.services import ast_interpret
+
+    def dated(rows: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+        out = []
+        for r in rows:
+            at = period_start_ms(ast_interpret._iso_day(r.get("t")), code)
+            out.append({**r, "o": at, "h": at, "l": at, "c": at})
+        return out
+    if ast_interpret.is_below_a_day(chart_tf):
+        if not frame or not frame.get("bars"):
+            return [None] * len(chart_bars)
+        return weeks_on_days(code, "close", back, dated(frame["bars"]), chart_bars, chart_tf, frame.get("newestFinal") is True)
+    own = own_timeframe_read(code, chart_tf)
+    col = ast_interpret.interpret(read_tree("", "" if own else code, "close", back), dated(chart_bars), opts={"tf": chart_tf})
+    return [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None for v in col]
+
+
+def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> List[Any]:
+    """⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's real chart: community 284 on AMD daily read the week holding the bar) a
+    Deepvue weekly or monthly read of the chart's symbol, one value per DAILY row: the rows grouped into weeks or months as
+    the resamplers bucket them (``ast_interpret._tf_bucket``), the read computed on those periods (a past one complete, the
+    forming one so far), each day its own period's value (``scriptColumns.js::periodsInside``, the twin)."""
+    from api.services import ast_interpret
+    periods: List[Dict[str, Any]] = []
+    period_of: List[Optional[int]] = []
+    last_key: Any = object()
+    for row in rows:
+        iso = ast_interpret._iso_day(row.get("t"))
+        if iso is None:
+            # (2026-12-21) a row whose day cannot be read is in no period: no value (``periodsInside``, the twin, skips it)
+            period_of.append(None)
+            continue
+        key = ast_interpret._tf_bucket(iso, code)
+        if not periods or key != last_key:
+            periods.append({"t": row.get("t"), "o": row.get("o"), "h": row.get("h"), "l": row.get("l"), "c": row.get("c"), "v": 0})
+            last_key = key
+        p = periods[-1]
+        h, lo, c, v = row.get("h"), row.get("l"), row.get("c"), row.get("v")
+        if isinstance(h, (int, float)) and math.isfinite(h):
+            p["h"] = h if not (isinstance(p["h"], (int, float)) and math.isfinite(p["h"])) else max(p["h"], h)
+        if isinstance(lo, (int, float)) and math.isfinite(lo):
+            p["l"] = lo if not (isinstance(p["l"], (int, float)) and math.isfinite(p["l"])) else min(p["l"], lo)
+        if isinstance(c, (int, float)) and math.isfinite(c):
+            p["c"] = c
+        if isinstance(v, (int, float)) and math.isfinite(v):
+            p["v"] += v
+        period_of.append(len(periods) - 1)
+    if not periods:
+        return []
+    col = ast_interpret.interpret(read_tree("", "", field, 0), periods, opts={"tf": code})
+    out: List[Any] = []
+    for k in period_of:
+        v = col[k] if k is not None and k < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
+def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                   chart_tf: Any, newest_final: bool, today: Optional[Sequence[Optional[Mapping[str, Any]]]] = None
+                   ) -> List[Any]:
+    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``). ``today``: one
+    day-so-far row per chart bar (``alert_daily_supply.running_rows``), so each of today's bars reads its period through
+    ITSELF and never a later bar (``ast_interpret.today_values``)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    per_day = periods_on_rows(code, field, rows)
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    out = [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    if today is not None and len(today) == len(out):
+        vals = ast_interpret.today_values(("periods", code, field), rows, today,
+                                          lambda rs: (periods_on_rows(code, field, rs) or [None])[-1])
+        out = list(vals)                                   # every bar its own day so far, or no value
     return out
 
 
@@ -453,6 +617,26 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
+def _table_blanks(drawings: Any) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+    try:
+        from api.services import door_table_blanks
+        return door_table_blanks.blanks(drawings)
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
+def _placed(drawings: Any, bars: int, dropped: Any) -> Dict[str, Any]:
+    """(2026-12-22) ``{"placed": where the run's boxes and lines start}`` for a picture build's compare
+    (`door_picture_facts.placed`); {} when there is nothing to keep, or the switch is off."""
+    try:
+        from api.services import door_picture_facts
+        spots = door_picture_facts.placed(drawings, bars, dropped)
+        return {"placed": spots} if spots else {}
+    except Exception:                                  # noqa: BLE001 -- nothing is kept
+        return {}
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -543,47 +727,119 @@ def dv_aliases(source: Any) -> List[str]:
     return names
 
 
+#: ⭐⭐ (2026-12-22) the table a port was made with, in its own header line (``deepvueReads.js::portReadsOf``, the twin)
+_DV_READS_RX = re.compile(r"^var __dvH = \{[^\n]*? reads: (\{[^{}\n]*\}) \};$", re.M)
+
+
+def port_reads(definition: Mapping[str, Any]) -> Dict[str, str]:
+    """``{Deepvue spelling: UCT data read}`` of a ported Deepvue program (``ADV-NYSE`` -> ``NYSE:ADV``); ``{}`` for any
+    other document."""
+    source = (definition.get("compute") or {}).get("source")
+    m = _DV_READS_RX.search(source) if isinstance(source, str) and "indicator(deepvue(" in source else None
+    try:
+        return dict(json.loads(m.group(1))) if m else {}
+    except ValueError:
+        return {}
+
+
+def uct_read_of(table: Mapping[str, str], value: Any) -> Optional[str]:
+    """The UCT read ``value`` names in ``table`` (a Deepvue spelling, or a read's own id), or None."""
+    t = value.strip().upper() if isinstance(value, str) else ""
+    return table.get(t) or (t if t in table.values() else None)
+
+
+def data_field_key(read_id: str, field: str) -> str:
+    """The key a run is handed one field of a data read under (``deepvueReads.js::dataFieldKey``)."""
+    return read_id if field == "close" else f"{read_id}|{field}"
+
+
+def breadth_note(ids: Sequence[str]) -> Optional[str]:
+    """What the member reads of a port's breadth reads (``deepvueReads.js::breadthNote``, the twin), or None for none."""
+    from api.services import data_registry
+    table = data_registry.deepvue_reads()
+    read = [i for i in dict.fromkeys(ids or []) if i in table["reads"].values()]
+    if not read:
+        return None
+    listed = list(dict.fromkeys(table["listed"][i.split(":")[0]] for i in read))
+    return table["note"].replace("{reads}", ", ".join(read)).replace("{listed}", " and ".join(listed))
+
+
+def _named_defaults(body: str, table: Mapping[str, str]) -> str:
+    """The program with each symbol setting's breadth default (``default: 'ADV-NYSE'``) written as the read it is,
+    ``default: ("NYSE:ADV")``. In brackets because it is no ticker: the lane's readers of a program's text take a quoted
+    default of a symbol setting for another symbol's bars (``script_js_conversation.symbol_setting_defaults``)."""
+    from api.services import script_js_conversation as sjs
+
+    def setting(m: "re.Match[str]") -> str:
+        def default(d: "re.Match[str]") -> str:
+            read = uct_read_of(table, d.group(1))
+            return f"default: ({json.dumps(read)})" if read else d.group(0)
+        return sjs._DEFAULT_RX.sub(default, m.group(0), count=1)
+    return sjs._SYMBOL_SETTING_RX.sub(setting, body)
+
+
 def port_deepvue(source: str) -> Dict[str, Any]:
     """⭐⭐⭐ (2026-12-19) A Deepvue program as a UCT program that runs IT, with no model: ``{"source", "notes"}``. The
     program is kept verbatim (its container becomes ``globalThis.__dvDef``, a global, so a container set inside a
     wrapping function, or named again by the program, is the same one) behind one ``indicator(deepvue(...))`` call
     whose header (``__dvHeaderText``, computed in the sandbox from the program's own definition) declares its name, pane,
-    timeframes, symbols, settings and outputs. ``notes`` name what has no counterpart yet. Raises ``ScriptRefused``."""
+    timeframes, symbols, settings and outputs. ``notes`` name what has no counterpart yet. Raises ``ScriptRefused``.
+    ⭐⭐ (2026-12-22) Market breadth it names as a symbol (``ADV-NYSE``) is the UCT data read that serves it
+    (``deepvueReads.json``): declared in ``data``, its setting's default spelled as that read, and said in ``notes`` first."""
     import quickjs
     if not is_deepvue_program(source):
         raise ScriptRefused(GUARD_RUN, "this is not one Deepvue program (one globalThis.indicator = {...})")
     m = _DV_CONTAINER_RX.search(source)
     body = _DV_SELF_RX.sub("globalThis.__dvDef", source[:m.start()] + "globalThis.__dvDef =" + source[m.end():])
+    from api.services import data_registry
+    table = data_registry.deepvue_reads()
+    body = _named_defaults(body, table["reads"])
     ctx = quickjs.Context()
     ctx.set_memory_limit(MEMORY_BYTES)
     ctx.set_time_limit(TIME_LIMIT_S)
     try:
         ctx.eval(prelude())
+        ctx.eval(f"__dvReads = {json.dumps(table['reads'])};")
         ctx.eval(body)
         got = json.loads(ctx.eval("__dvHeaderText(globalThis.__dvDef)"))
     except quickjs.JSException as exc:
         raise ScriptRefused(GUARD_RUN, f"the Deepvue program could not be read: {str(exc)[:240]}") from exc
     ported = (DV_PORT_BANNER + "var __dvH = " + got["text"] + ";\n\n" + body.rstrip() + "\n\n"
               + "indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));\n")
-    return {"source": ported, "notes": [str(n) for n in got.get("notes") or []]}
+    said = breadth_note(got.get("data") or [])
+    return {"source": ported, "notes": ([said, table["intraday"]] if said else []) + [str(n) for n in got.get("notes") or []]}
+
+
+def chart_ticker(sym: Any) -> str:
+    """⭐⭐ (2026-12-21) The symbol a run is for, as the script reads it (``bar.ticker``): the text, trimmed, upper case; ''
+    for anything that is not text. The twin of the chart's ``packBars.js::scriptTicker``."""
+    return sym.strip().upper() if isinstance(sym, str) else ""
 
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False) -> Dict[str, Any]:
+        raw_drawings: bool = False, ticker: Optional[str] = None, max_bars: Optional[int] = None,
+        time_limit_s: Optional[float] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
+    ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
     reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
     those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
     its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
-    computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
+    computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
+    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. ``max_bars`` (2026-12-22,
+    `door_chart_depth`): a run as deep as a member's chart loads, past ``MAX_BARS``, given the memory the chart's worker
+    gives a run that long (`scriptLimits.js::limitsFor`); ``time_limit_s``: a shorter clock for it. Without them nothing
+    changes. Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
-    rows = list(bars or [])[-MAX_BARS:]
+    rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]
+    memory = MEMORY_BYTES + 8192 * max(0, len(rows) - MAX_BARS)
+    clock = time_limit_s if time_limit_s and 0 < time_limit_s < TIME_LIMIT_S else TIME_LIMIT_S
     supplied = None
     allowed: List[str] = []
     if reads is not None and callable(reads.get("read")):
@@ -605,20 +861,21 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
             raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
                                 str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
-        data[key] = {"v": ans["v"]}
+        data[key] = {"v": ans["v"], **({"ends": ans["ends"]} if isinstance(ans.get("ends"), list) else {})}
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
                "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
-               **({"reads": supplied} if supplied is not None else {})}
+               **({"reads": supplied} if supplied is not None else {}),
+               **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
             for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
                 if key not in data:
                     supply(key)
         ctx = quickjs.Context()
-        ctx.set_memory_limit(MEMORY_BYTES)
-        ctx.set_time_limit(TIME_LIMIT_S)
+        ctx.set_memory_limit(memory)
+        ctx.set_time_limit(clock)
         failure = None
         out = None
         try:
@@ -682,11 +939,16 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "trades": book if isinstance(book, dict) else None,
+            # (2026-12-22) by kind, the drawings missing because the newest `maxDrawings` of that kind took their place
+            # (`jsRun.js`'s own field, the same prelude): {} when none
+            "dropped": {str(k): int(v) for k, v in (parsed.get("dropped") or {}).items()},
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
+                         "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
+                         **_placed(drawings, len(rows), parsed.get("dropped")),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

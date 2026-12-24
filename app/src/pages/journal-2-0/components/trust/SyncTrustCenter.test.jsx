@@ -104,10 +104,10 @@ describe('SyncTrustCenter', () => {
     expect(screen.queryByText(/20m/i)).toBeNull()
   })
 
-  it('hides entirely for a manual account (renders one muted line, no health panel)', () => {
+  it('hides entirely for a manual account', () => {
     selected = { accountId: 'm1', account: { id: 'm1', name: 'Manual', balanceSource: 'manual' }, accounts: [] }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/Manual account/i)).toBeInTheDocument()
+    const { container } = render(<SyncTrustCenter />)
+    expect(container).toBeEmptyDOMElement()
     // No health panel / brokerage badge.
     expect(screen.queryByLabelText(/Sync Trust/i)).toBeNull()
     expect(screen.queryByText('Robinhood')).toBeNull()

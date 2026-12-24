@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (858)
+## Member session reads (868)
 
 ### Limits
 
@@ -183,6 +183,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/analyst-actions` | paid | research | date, full=0, limit |
 | GET | `/api/analyst/{sym}` | paid | research | {sym}, debug=0 |
 | GET | `/api/app/device-login` | member | auth |  |
+| GET | `/api/app/live-activity/available` | member | auth |  |
 | GET | `/api/app/push/available` | member | auth |  |
 | GET | `/api/app/push/config` | paid | auth |  |
 | GET | `/api/app/push/prefs` | paid | auth |  |
@@ -427,7 +428,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/intradaypack/{date}/delta` | member | market-data | {date} |
 | GET | `/api/intradaypack/{date}/{idx}` | member | market-data | {date}, {idx} |
 | GET | `/api/j2/accounts` | member | member-workspace |  |
-| GET | `/api/j2/accounts/comparison` | member | member-workspace | date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/accounts/comparison` | member | member-workspace | date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/accounts/{account_id}` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/chat/messages` | member | member-workspace | {account_id}, limit=50, before_id |
 | GET | `/api/j2/accounts/{account_id}/coach/chat/status` | member | member-workspace | {account_id} |
@@ -442,16 +443,16 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews/{review_id}` | member | member-workspace | {account_id}, {review_id} |
 | GET | `/api/j2/accounts/{account_id}/discipline/state` | member | member-workspace | {account_id} |
-| GET | `/api/j2/accounts/{account_id}/goal-progress` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/accounts/{account_id}/goal-progress` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/accounts/{account_id}/nudges` | member | member-workspace | {account_id} |
-| GET | `/api/j2/accounts/{account_id}/playbook` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/accounts/{account_id}/playbook` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/accounts/{account_id}/rules` | member | member-workspace | {account_id}, status=active |
 | GET | `/api/j2/accounts/{account_id}/settings` | member | member-workspace | {account_id} |
-| GET | `/api/j2/accounts/{account_id}/setup-stats` | member | member-workspace | {account_id}, setup (required), date_from, date_to, symbol, sides, setups, tags, limit, offset |
-| GET | `/api/j2/accounts/{account_id}/verdict-scorecard` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/accounts/{account_id}/setup-stats` | member | member-workspace | {account_id}, setup (required), date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
+| GET | `/api/j2/accounts/{account_id}/verdict-scorecard` | member | member-workspace | {account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/ai-actions` | member | member-workspace | noteId |
 | GET | `/api/j2/ai-actions/{set_id}` | member | member-workspace | {set_id} |
-| GET | `/api/j2/analytics` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/analytics` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/attachments/{user_id}/{date}/{filename}` | member | member-workspace | {user_id}, {date}, {filename} |
 | GET | `/api/j2/broker/dup-flags` | member | member-workspace |  |
 | GET | `/api/j2/broker/equity-curve` | member | member-workspace | days=365 |
@@ -461,8 +462,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/broker/sync-log` | member | member-workspace | account_id, limit=50 |
 | GET | `/api/j2/broker/trust` | member | member-workspace |  |
 | GET | `/api/j2/broker/unreviewed` | member | member-workspace |  |
-| GET | `/api/j2/calendar` | member | member-workspace | view=month, year, month, week, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, limit, offset |
-| GET | `/api/j2/calendar/day/{date}` | member | member-workspace | {date}, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/calendar` | member | member-workspace | view=month, year, month, week, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
+| GET | `/api/j2/calendar/day/{date}` | member | member-workspace | {date}, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/chart-plan/benchmarks` | paid | member-workspace | symbol |
 | GET | `/api/j2/community/positions` | member | member-workspace |  |
 | GET | `/api/j2/community/traders` | member | member-workspace |  |
@@ -484,7 +485,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/journal-styles/{style_id}` | paid | member-workspace | {style_id} |
 | GET | `/api/j2/journal-styles/{style_id}/used-in` | paid | member-workspace | {style_id} |
 | GET | `/api/j2/link-preview` | member | member-workspace | url (required) |
-| GET | `/api/j2/metrics` | member | member-workspace | keys, kpi, account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/metrics` | member | member-workspace | keys, kpi, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/metrics/registry` | member | member-workspace |  |
 | GET | `/api/j2/my-playbook` | paid | member-workspace | accountId |
 | GET | `/api/j2/note-folders` | member | member-workspace |  |
@@ -542,7 +543,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/notes/{note_id}/versions` | member | member-workspace | {note_id} |
 | GET | `/api/j2/notes/{note_id}/versions/{version_id}` | member | member-workspace | {note_id}, {version_id} |
 | GET | `/api/j2/onboarding/sample-notebook` | member | member-workspace |  |
-| GET | `/api/j2/options` | member | member-workspace | account_id, status, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/options` | member | member-workspace | account_id, status, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/options/{strategy_id}` | member | member-workspace | {strategy_id} |
 | GET | `/api/j2/plan-grades/discipline` | paid | member-workspace | accountId |
 | GET | `/api/j2/plan-grades/status` | paid | member-workspace | ids |
@@ -597,9 +598,9 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/trader-blocks/review/{trade_key}` | paid | member-workspace | {trade_key} |
 | GET | `/api/j2/trader-blocks/rules/{rule_id}/before-after` | paid | member-workspace | {rule_id} |
 | GET | `/api/j2/trader-blocks/rules/{rule_id}/versions` | paid | member-workspace | {rule_id} |
-| GET | `/api/j2/trades` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/trades` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/attachments/{user_id_param}/{ref_dir}/{filename}` | member | member-workspace | {user_id_param}, {ref_dir}, {filename} |
-| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset |
+| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/{trade_id}` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/adherence` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/attachments` | member | member-workspace | {trade_id} |
@@ -643,6 +644,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/me/drafts/{kind}/{key}` | member | member-workspace | {kind}, {key} |
 | GET | `/api/me/places` | member | member-workspace | device_id |
 | GET | `/api/me/places/settings` | member | member-workspace |  |
+| GET | `/api/me/send-to-phone` | member | member-workspace |  |
+| GET | `/api/me/ticker-context/{sym}` | member | member-workspace | {sym} |
 | GET | `/api/member-series` | member | member-workspace |  |
 | GET | `/api/member/interest` | paid | member-workspace |  |
 | GET | `/api/model-examples` | paid | screener | setup_type, grade, example_type, limit=20 |
@@ -667,6 +670,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/nhnl/live` | paid | market-analytics | limit=100, min_price=0.0, min_count=1, group, value, etf, watchlist |
 | GET | `/api/nhnl/series` | paid | market-analytics |  |
 | GET | `/api/nhnl/status` | paid | market-analytics |  |
+| GET | `/api/notifications/kinds` | paid | member-workspace |  |
 | GET | `/api/oi-snapshot/history` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), days=30 |
 | GET | `/api/oi-snapshot/lookup` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), snap_date |
 | GET | `/api/oi-snapshot/lookup-asof` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), on_or_before (required) |
@@ -800,10 +804,13 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/research/setup-history/{ticker}` | paid | research | {ticker} |
 | GET | `/api/research/short-data/{ticker}` | paid | research | {ticker} |
 | GET | `/api/research/short-interest-list` | paid | research | rank, limit |
+| GET | `/api/research/since` | paid | research | symbols (required), span=day |
 | GET | `/api/research/stock-stats/{ticker}` | paid | research | {ticker} |
+| GET | `/api/research/table-test/{key}` | paid | research | {key} |
 | GET | `/api/research/treasury-auctions` | paid | research |  |
 | GET | `/api/research/treasury-yields` | paid | research |  |
 | GET | `/api/research/volume-footprint/{ticker}` | paid | research | {ticker} |
+| GET | `/api/research/what-if` | paid | research-studies | symbols (required) |
 | GET | `/api/risk-summary` | paid | member-workspace |  |
 | GET | `/api/rs-rankings` | paid | market-analytics |  |
 | GET | `/api/rs-rankings/{ticker}` | paid | market-analytics | {ticker} |
@@ -850,6 +857,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/screener/compile` | paid | screener |  |
 | GET | `/api/screener/fields` | paid | screener | options=0 |
 | GET | `/api/screener/grammar` | paid | screener |  |
+| GET | `/api/screener/history` | paid | screener |  |
+| GET | `/api/screener/history/{column}` | paid | screener | {column}, symbols (required), span=5Y, group |
 | GET | `/api/screener/layout-gallery` | paid | screener |  |
 | GET | `/api/screener/meta` | paid | screener |  |
 | GET | `/api/screener/methodology` | paid | screener | column |
@@ -922,6 +931,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/transcripts/{symbol}` | paid | ai | {symbol} |
 | GET | `/api/tweets/feed` | member | research | hours=12, limit=50, official=False |
 | GET | `/api/tweets/has-tweets-batch` | member | research | tickers (required), hours=24 |
+| GET | `/api/tweets/popular/{sym}` | member | research | {sym} |
 | GET | `/api/tweets/tape` | member | research | hours=12, limit=15 |
 | GET | `/api/tweets/ticker/{sym}` | member | research | {sym}, hours=24 |
 | GET | `/api/uct20/backtest` | paid | market-analytics |  |
@@ -975,7 +985,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/voice/usage` | member | voice |  |
 | GET | `/api/volume-scan/live` | paid | market-analytics | limit=100, min_price=1.0, max_price=20000.0, min_liq=100000.0, min_rvol=2.0, min_move=0.25, min_dollar, min_burst=3.0, syms, show_all=False |
 | GET | `/api/volume-scan/status` | paid | market-analytics |  |
-| GET | `/api/watchlist-alerts` | member | member-workspace | active_only=True |
+| GET | `/api/watchlist-alerts` | member | member-workspace | active_only=True, include_moves=False |
 | GET | `/api/watchlist/dates` | member | member-workspace |  |
 | GET | `/api/watchlist/load/{day}` | member | member-workspace | {day} |
 | GET | `/api/watchlists` | member | member-workspace | include_items=True, include_prebuilt=True |

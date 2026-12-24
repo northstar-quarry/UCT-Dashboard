@@ -269,6 +269,11 @@ class FakeState:
     def get_ref(self, name):
         return self.refs[name]
 
+    def put_digests(self, folder, days, log=None):
+        """The day digests sent (day_digest.py); kept apart from `log`, which the rails read as the write order."""
+        self.digests_sent = list(days)
+        return len(days)
+
     packs = ()
 
     def pack_keys(self):
@@ -333,6 +338,13 @@ def test_under_the_lease_the_pc_shares_its_references_and_records_the_ledger_aft
     pub = next(c for c in calls if any(x.endswith("publish.py") for x in c))
     assert pub[pub.index("--lease-holder") + 1] == "pc:test", "publish.py renews before packs and indexes"
     assert (root / "ref" / "splits.json").read_bytes() == st.refs["splits.json"], "publishes the R2 copy"
+    # (review of #6233, F5) the identity inputs the cloud writer applies: shared, and the ones this publish reads
+    assert "put_ref:identity.json" in st.log and pub[pub.index("--liquid-ref") + 1] == str(root / "ref" / "identity.json")
+    assert (root / "ref" / "identity.json").read_bytes() == st.refs["identity.json"]
+    # the arbiter's day digests (day_digest.py): built with the days, sent after the ledger for the days folded
+    build = next(c for c in calls if any(x.endswith("build.py") for x in c))
+    assert "--digests" in build
+    assert st.digests_sent == build[build.index("--days") + 1].split(",")
     assert st.docs["ledger.json"] == json.loads((root / "packs-7" / "ledger.json").read_text())
 
 
@@ -363,3 +375,27 @@ def test_a_lease_lost_during_the_publish_means_no_ledger_is_recorded(tmp_path):
     assert _go(root, st, calls) == D.EXIT_FAILED
     assert "put_json:ledger.json" not in st.log, "recorded the ledger on a lapsed lease"
     assert not (root / "daily-state.json").exists() or "2026-11-16" not in (root / "daily-state.json").read_text()
+
+def test_a_run_drops_the_backups_older_than_the_keep_days_and_keeps_the_newer_ones(tmp_path):
+    """(2026-12-22) Each backup is ~1.5-1.8 GB on the production PC and a run makes one three times a day. A backup
+    older than BACKUP_KEEP_DAYS goes when the next one is made; a newer one and the run's own stay."""
+    import os, time
+    assert D.BACKUP_KEEP_DAYS == 2
+    root = _world(tmp_path, ["2025-03-03", "2026-11-13"], ["2025-03-03", "2026-11-13"], published="2026-11-13")
+    for rel in D.touched_packs(["2025-03-03"]):
+        (root / "packs-7" / "packs" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / "packs-7" / "packs" / rel).write_bytes(b"pack")
+    old, fresh = root / "backup-20200101-0000", root / "backup-20200102-0000"
+    for b, age_days in ((old, D.BACKUP_KEEP_DAYS + 1), (fresh, D.BACKUP_KEEP_DAYS - 1)):
+        b.mkdir()
+        (b / "ledger.json").write_text("{}")
+        t = time.time() - age_days * 86400
+        os.utime(b, (t, t))
+    calls = []
+    code = D.run(root, "packs-7", "bkt", "hist/", runner=_runner(calls), today=dt.date(2026, 11, 17),
+                 read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": MON_EVENING}}}}, log=lambda *_: None,
+                 refold=D.expand_days("2025-03-03"))
+    assert code == D.EXIT_OK
+    assert not old.exists() and fresh.exists()
+    made = [b for b in root.glob("backup-*") if b not in (old, fresh)]
+    assert len(made) == 1 and (made[0] / "ledger.json").exists()

@@ -1,0 +1,166 @@
+// The Screener workspace's boards for one page (boardModel.js holds the rules). Read once from the
+// member's preferences when they have answered, kept in React state, and written back 500 ms after
+// the last change (a drag fires many). Nothing is written before the preferences were read, and
+// nothing at all when the read failed: boards drawn from defaults must never replace stored ones.
+// The Journal's hook (journal-2-0/board/useJournalBoards.js) is the pattern.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import usePreferences from '../../../hooks/usePreferences'
+import { BOARD_PREF, BOARD_PREF_TABLET } from '../focus/board/boardModel'
+import { SCREENER_CHART_PREF } from '../focus/screenerChartPrefs'
+import * as model from './boardModel'
+// Imported by name so the server's preference-key rail can read which keys this file writes
+// (tests/test_preference_key_validation.py).
+import { WORKSPACE_PREF, WORKSPACE_PREF_PHONE, WORKSPACE_PREF_TABLET } from './boardModel'
+import { carryOver } from './carryOver'
+import { presetsFor } from './presets'
+import { typesFor } from './widgetTypes'
+
+export const SAVE_MS = 500
+export const UNDO_DEPTH = 30
+const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
+
+// `tier` is 'tablet', 'phone' or null, fixed for the life of the component that calls this.
+export default function useScreenerWorkspace(tier = null) {
+  const { prefs, setPref, loading, readFailed } = usePreferences()
+  const tablet = tier === 'tablet', phone = tier === 'phone'
+  const ctx = useMemo(() => ({ presets: presetsFor(tier), types: typesFor(tier), tier }), [tier])
+  const read = p => {
+    const stored = phone ? p?.[WORKSPACE_PREF_PHONE] : tablet ? p?.[WORKSPACE_PREF_TABLET] : p?.[WORKSPACE_PREF]
+    // The page before this one had no board on a phone, so there is nothing to bring across.
+    return stored || phone ? model.sanitize(stored, ctx)
+      : carryOver({ board: tablet ? p?.[BOARD_PREF_TABLET] : p?.[BOARD_PREF], chart: p?.[SCREENER_CHART_PREF] }, ctx)
+  }
+  const [ready] = useState(() => !loading && !readFailed)
+  const [state, setState] = useState(() => read(ready ? prefs : null))
+  const [undoCount, setUndoCount] = useState(0)
+  const [answered, setAnswered] = useState(ready)
+  // 'saved' | 'saving' | 'failed' | 'too-big' | 'unread' (the preferences could not be read, so nothing is saved)
+  const [save, setSave] = useState('saved')
+  const stateRef = useRef(state)
+  const undoRef = useRef([])
+  const hydrated = useRef(ready)
+  const timer = useRef(null)
+  const dirty = useRef(false)
+  const writeRef = useRef(null)
+  const writes = useRef(0)
+  useEffect(() => {
+    writeRef.current = () => {
+      // `hydrated` is never set when the read failed, so this one guard covers both.
+      if (!dirty.current || !hydrated.current) return
+      const out = model.serialize(stateRef.current, ctx)
+      if (out === null) { setSave('too-big'); return }
+      dirty.current = false
+      // A call for each key, written out, so the server's preference-key rail can read them.
+      const sent = phone ? setPref(WORKSPACE_PREF_PHONE, out) : tablet ? setPref(WORKSPACE_PREF_TABLET, out) : setPref(WORKSPACE_PREF, out)
+      const mine = ++writes.current
+      // Said as saved only when the server has it. A later write holds everything an earlier one did, so the
+      // last one answers for both; a change still waiting for its turn keeps "saving".
+      const answer = ok => {
+        if (mine !== writes.current) return
+        if (!ok) { dirty.current = true; setSave('failed') } else if (!dirty.current) setSave('saved')
+      }
+      Promise.resolve(sent).then(ok => answer(ok !== false), () => answer(false))
+    }
+  })
+  const arm = useCallback(() => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => writeRef.current?.(), SAVE_MS)
+  }, [])
+  useEffect(() => {
+    if (hydrated.current || loading || readFailed) return
+    hydrated.current = true
+    // What was stored ALWAYS wins over anything done to the stand-in boards before it arrived: a
+    // change to the defaults must never be written over a member's own boards.
+    dirty.current = false
+    clearTimeout(timer.current)
+    undoRef.current = []
+    const next = read(prefs)
+    stateRef.current = next
+    // Once per mount, when an external store (the preferences) answers.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setUndoCount(0)
+    setAnswered(true)
+    setSave('saved')
+    setState(next)
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [loading, readFailed]) // eslint-disable-line react-hooks/exhaustive-deps -- `prefs` is read at the one moment it answers
+  // Leaving the page, or hiding it, inside the 500 ms saves at once (as the Charts board does).
+  useEffect(() => {
+    const flush = () => { clearTimeout(timer.current); writeRef.current?.() }
+    const onHide = () => { if (document.visibilityState === 'hidden') flush() }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onHide)
+      flush()
+    }
+  }, [])
+
+  const commit = useCallback((next) => {
+    stateRef.current = next
+    setState(next)
+    dirty.current = true
+    setSave('saving')
+    arm()
+  }, [arm])
+  // `remember: false` is for a change Undo should not walk back through (which board is open).
+  const apply = useCallback((fn, args, remember = true) => {
+    const prev = stateRef.current
+    const next = fn(prev, ...args)
+    if (next === prev) return false
+    if (remember) {
+      undoRef.current = [...undoRef.current.slice(-(UNDO_DEPTH - 1)), prev]
+      setUndoCount(undoRef.current.length)
+    }
+    commit(next)
+    return true
+  }, [commit])
+  const undo = useCallback(() => {
+    const prev = undoRef.current.pop()
+    if (!prev) return false
+    setUndoCount(undoRef.current.length)
+    commit(model.undoTo(prev, stateRef.current))
+    return true
+  }, [commit])
+
+  const { types } = ctx
+  const api = useMemo(() => ({
+    pickBoard: id => apply(model.pickBoard, [id], false),
+    addWidget: (type, extra, chosen) => apply(model.addWidget, [type, seed(), types, extra, chosen]),
+    removeWidget: id => apply(model.removeWidget, [id]),
+    // Both answer where the widget went (`widget:tab`, or its new id), or null when it stayed: a list keeps its stock.
+    tabInto: (id, into) => {
+      if (!apply(model.tabInto, [id, into, seed()])) return null
+      const host = model.currentBoard(stateRef.current).widgets.find(w => w.id === into)
+      return `${into}:${host.wtabs[host.activeWtab - 1].id}`
+    },
+    untab: (id, tabId, chosen) => (apply(model.untab, [id, tabId, seed(), types, chosen]) ? model.currentBoard(stateRef.current).widgets.at(-1).id : null),
+    replaceWidget: (id, next) => apply(model.replaceWidget, [id, next, types], model.isBoardEdit(stateRef.current, id, next)),
+    // A widget writing its own state (its open screen, its timeframe) is not an edit to undo.
+    setOpts: (id, opts) => apply(model.setWidget, [id, { opts }, types], false),
+    setWidget: (id, patch) => apply(model.setWidget, [id, patch, types]),
+    moveInColumn: (id, by) => apply(model.moveInColumn, [id, by]),
+    dropWidget: (id, rect) => apply(model.dropWidget, [id, rect, types]),
+    acceptBoxes: boxes => apply(model.acceptBoxes, [boxes, types]),
+    tidyBoard: () => apply(model.tidyBoard, []),
+    // Answers the board it made (null: the list is full), so the page can ask for its name.
+    addBoard: name => (apply(model.addBoard, [name, seed()]) ? stateRef.current.boards.at(-1) : null),
+    addPresetBoard: preset => apply(model.addPresetBoard, [preset, seed(), types]),
+    duplicateBoard: id => apply(model.duplicateBoard, [id, seed()]),
+    renameBoard: (id, name) => apply(model.renameBoard, [id, name]),
+    deleteBoard: id => apply(model.deleteBoard, [id, Date.now()]),
+    restoreBoard: id => apply(model.restoreBoard, [id, types]),
+    moveBoard: (id, to) => apply(model.moveBoard, [id, to]),
+    resetBoard: id => apply(model.resetBoard, [id, ctx.presets, types]),
+    clearBoard: id => apply(model.clearBoard, [id]),
+    setSetting: (key, value) => apply(model.setSetting, [key, value], false),
+    undo,
+    saveNow: () => { setSave('saving'); clearTimeout(timer.current); writeRef.current?.() },
+  }), [apply, undo, ctx, types])
+
+  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), deleted: model.deletedBoards(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
+    // the member's own boards are still being read: a page draws no board yet (the default ones would flash, and scan)
+    waiting: !answered && !readFailed }), [state, undoCount, save, readFailed, answered])
+  return [workspace, api]
+}

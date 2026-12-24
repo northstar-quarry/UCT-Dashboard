@@ -710,6 +710,7 @@ SCREENER_FLAGS = {
     "SCREENER_SCAN_BOARD_ENABLED": False,     # enablement: the Screener as a customizable widget board (desktop)
     "SCREENER_LAYOUT_GALLERY_ENABLED": False,  # enablement: sharing scan-board layouts with the community
     "SCREENER_SCAN_BOARD_TABLET_ENABLED": False,  # enablement: the scan board on tablets (needs the board flag too)
+    "SCREENER_WORKSPACE_ENABLED": False,      # enablement: the Screener as a Charts-style workspace of boards
 }
 
 
@@ -897,6 +898,10 @@ def _access_payload(user: dict, plan: str) -> dict:
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
         "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
+        # Should the phone app show this account its first-run cards (lane R2, components/mobile/AppOnboarding.jsx)?
+        # Only a NEW member's account, once: never a returning member, the App Review demo account or a synthetic one.
+        # Here, so login, the second factor and signup carry it as /me does (AuthContext applies all four alike).
+        "onboarding": _onboarding_due(user),
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -1071,6 +1076,8 @@ def _access_payload(user: dict, plan: str) -> dict:
         # (`rollout_gate.pine_runtime_cohort_enabled_for`, which reads nothing
         # unless the stage IS `cohort`).
         **_pine_runtime_pane_flag(user.get("role"), user.get("id")),
+        # PINE_TV_START (off / admins / all): a script run from TradingView's first bar on an intraday chart
+        **_pine_tv_start_flag(user.get("role")),
         **_lane_r_client_flags(),
         # ── Auto Structures (AUTO_STRUCTURES_ENABLED, dark) ─────────────────
         # `auto_structures_enabled` ONLY for an admin while on. A PAID member gets
@@ -1127,6 +1134,16 @@ def _pine_runtime_pane_flag(role, user_id=None) -> dict:
         return {"pine_runtime_pane_enabled": bool(runtime_definitions.pane_permitted(role, user_id))}
     except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
         return {"pine_runtime_pane_enabled": False}
+
+
+def _pine_tv_start_flag(role) -> dict:
+    """`PINE_TV_START` for THIS member, the runtime pane's own delivery: always a boolean, read per request, latched by
+    the tab (`app/src/lib/runtimePanePermission.js`). NEVER RAISES: an unreadable switch is an OFF switch."""
+    try:
+        from api.services import runtime_definitions
+        return {"pine_tv_start_enabled": bool(runtime_definitions.tv_start_permitted(role))}
+    except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
+        return {"pine_tv_start_enabled": False}
 
 
 # Lane R client-only surfaces: no route reads these flags, so the auth payload IS the
@@ -1370,7 +1387,58 @@ def me(response: Response, user: dict = Depends(get_current_user)):
         # the phone app's minimum supported version + store links (api/services/app_config.py;
         # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
         "app": app_config.public_config(),
+        # May the phone app ask this account for a store rating (lib/reviewPrompt.js, uct-ios bridge v8
+        # `store-review`)? Never the App Review demo account or a synthetic one: a member is never asked inside
+        # Apple's or Google's review, and automation never "rates" the app.
+        "store_review_ok": _store_review_ok(user),
     }
+
+
+#: The phone app's first-run cards are offered to accounts created on or after this UTC day (the day they shipped), so
+#: a member who was already here is never stopped by them. ⛔ Moving it earlier offers them to existing members.
+ONBOARDING_SINCE = "2026-12-22"
+#: The member's own record that the cards were finished or skipped (written by the app through POST /preferences).
+ONBOARDING_PREF = "app_onboarding"
+
+
+def _onboarding_due(user: dict) -> bool:
+    """True only for a NEW member's account (created on or after ONBOARDING_SINCE) that has not finished or skipped the
+    cards, and never for the accounts session_guard exempts (the App Review demo account, `@uctintelligence.internal`).
+    False on any doubt: a failed read means no cards, never a member stopped at the door. One indexed read, and only
+    for a non-exempt account (/me is on the hot path)."""
+    if not _store_review_ok(user):   # the same exemption, decided in one place (it is False on any doubt too)
+        return False
+    try:
+        from api.services.auth_db import get_connection
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT u.created_at AS created_at, "
+                "(SELECT pref_value FROM user_preferences p WHERE p.user_id = u.id AND p.pref_key = ?) AS done "
+                "FROM users u WHERE u.id = ?",
+                (ONBOARDING_PREF, (user or {}).get("id")),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or row["done"] or not row["created_at"]:
+            return False
+        # SQLite CURRENT_TIMESTAMP is 'YYYY-MM-DD HH:MM:SS' (UTC); an ISO value compares the same on its date part.
+        return str(row["created_at"])[:10] >= ONBOARDING_SINCE
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _store_review_ok(user: dict) -> bool:
+    """False for the accounts session_guard exempts (APP_REVIEW_EMAIL and `@uctintelligence.internal`), and on any
+    doubt: the guard is imported lazily (the auth read path never imports it, auth_db.py) and a failure means no ask."""
+    email = (user or {}).get("email")
+    if not email:
+        return False
+    try:
+        from api.services.session_guard import is_exempt
+        return not is_exempt(email)
+    except Exception:
+        return False
 
 
 class UpdateProfileRequest(BaseModel):
@@ -2188,6 +2256,45 @@ DELETED_WITH_THE_ACCOUNT_ROW = (
 )
 
 
+#: How deep `_delete_dependents` follows a chain of foreign keys below a member's own row.
+_DEPENDENT_DEPTH = 4
+
+
+def _delete_dependents(conn, fks: dict, parent: str, parent_where: str, user_id: str,
+                       depth: int = 0, seen: frozenset = frozenset()) -> None:
+    """Delete (or, for ON DELETE SET NULL, detach) the rows that hang off `parent`'s rows selected by
+    `parent_where`, through each table's own declared foreign key, deepest first.
+
+    ⛔ WHY (Lane X, 2026-12-21). The cascade below runs with `PRAGMA foreign_keys=OFF`, and with it off
+    SQLite fires NO `ON DELETE CASCADE`. A table that carries no member id and hangs off a member's row
+    (`voice_transcripts` off `voice_sessions`: every word the member said to the voice assistant and every
+    reply) was therefore left behind, orphaned, by every account deletion, unless someone remembered to add
+    it to the hand-typed orphan sweep. This reads the same PRAGMA the walk reads, so a new table that
+    declares the key is covered the day it lands. `fks` is every table's `PRAGMA foreign_key_list`, read once
+    by the caller. `parent_where` always holds exactly one `?`: the member."""
+    if depth >= _DEPENDENT_DEPTH:
+        return
+    for child, keys in fks.items():
+        if child in ("users", parent):
+            continue
+        for fk in keys:
+            if fk[2] != parent or (child, fk[3]) in seen:
+                continue
+            to_col = fk[4]
+            if not to_col:          # a key declared without a column references the parent's primary key
+                pk = [c[1] for c in conn.execute(f'PRAGMA table_info("{parent}")').fetchall() if c[5]]
+                if len(pk) != 1:
+                    continue
+                to_col = pk[0]
+            where = f'"{fk[3]}" IN (SELECT "{to_col}" FROM "{parent}" WHERE {parent_where})'
+            action = (fk[6] or "").upper()
+            if action == "CASCADE":
+                _delete_dependents(conn, fks, child, where, user_id, depth + 1, seen | {(child, fk[3])})
+                conn.execute(f'DELETE FROM "{child}" WHERE {where}', (user_id,))
+            elif action == "SET NULL":
+                conn.execute(f'UPDATE "{child}" SET "{fk[3]}" = NULL WHERE {where}', (user_id,))
+
+
 def _cascade_delete_user(conn, user_id: str) -> None:
     """Delete a user and EVERY row referencing them, across all tables that
     declare an actual foreign key to users(id).
@@ -2224,12 +2331,14 @@ def _cascade_delete_user(conn, user_id: str) -> None:
     try:
         tables = [r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        fks = {t: conn.execute(f'PRAGMA foreign_key_list("{t}")').fetchall() for t in tables}
         for t in tables:
             if t == "users":
                 continue
-            ref_cols = {fk[3] for fk in conn.execute(f'PRAGMA foreign_key_list("{t}")').fetchall()
-                        if fk[2] == "users"}
+            ref_cols = {fk[3] for fk in fks[t] if fk[2] == "users"}
             for col in ref_cols:
+                # What hangs off these rows by a declared key goes first, while the rows that name it exist.
+                _delete_dependents(conn, fks, t, f'"{col}" = ?', user_id)
                 conn.execute(f'DELETE FROM "{t}" WHERE "{col}" = ?', (user_id,))
         # Grandchildren that reference tickets/watchlists (not users) — now orphaned.
         for orphan_sql in (
@@ -3420,6 +3529,9 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    # The chart(s) the member chose as their main chart, newest first (ownChartSettings.js), written by the chart menu's
+    # "Use as my main chart". Added in the same commit as its writer (2026-12-22): an unlisted key answers 400.
+    "charts_default_chart_widget": _PREF_OPAQUE,
     "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
@@ -3472,6 +3584,9 @@ _PREFERENCE_KEYS = {
     # same commit as its writer, because an unlisted key answers 400 and the list would
     # reopen on every visit (the wave-8 `notebook_tour` defect recorded just below).
     "notebook_getting_started": _PREF_OPAQUE,
+    # Lane R2: the phone app's first-run cards, finished or skipped ("done"; components/mobile/AppOnboarding.jsx).
+    # /me's `onboarding` reads it (ONBOARDING_PREF above), so a write here ends the offer on every device.
+    "app_onboarding": _PREF_OPAQUE,
     # S13 (audit 2026-11-05): the one-time Notebook tips a member has seen, {v, seen: [ids]} (lib/notebookTips.js).
     # Tier 2 fix round 1 (review minors 5 and 7): a real schema (known ids only, bounded), MERGED on write.
     "notebook_tips": "notebook_tips",
@@ -3512,6 +3627,9 @@ _PREFERENCE_KEYS = {
     # `test_every_key_the_client_writes_is_still_accepted` the moment its own
     # red (a prose match in a test file) was cleared — the rail was right and
     # nobody could read it. Run that rail before landing any `setPref(` call.
+    # The charts on a member's Journal boards: {board widget id: {opts, sym}} (`board/chartPrefs.js`, written by
+    # `JournalChart.jsx` through setPrefMerged). Added in the same change as its writer, so a save never answers 400.
+    "journal_chart_widgets": _PREF_OPAQUE,
     "screener_chart_widget": _PREF_OPAQUE,   # the screener's /charts Chart widget (screenerChartPrefs.js)
     "screener_column_presets": _PREF_OPAQUE,
     "screener_favorite_screens": _PREF_OPAQUE,
@@ -3521,6 +3639,10 @@ _PREFERENCE_KEYS = {
     # read-modify-write through `setPrefMerged`). Ids only, at most three controls on five
     # screens. Added in the same commit as its writer, so a choice never answers 400.
     "screener_rs_controls": _PREF_OPAQUE,
+    # Lane RC (2026-12-23): the member's recent search picks, so they follow the member to every device
+    # (`app/src/lib/searchRecentsSync.js`, shown by the command palette and the phone chart's symbol sheet).
+    # Named schema: a JSON list of at most 20 distinct safe symbols, newest first (`_validate_search_recents`).
+    "search_recents": "search_recents",
     # RS screens (unit U5): "1" once the member dismissed the first-visit line above an RS
     # screen's list (`focus/rsScreens.js` RS_NOTE_PREF). Added in the same commit as its writer.
     "screener_rs_note_seen": _PREF_OPAQUE,
@@ -3530,6 +3652,13 @@ _PREFERENCE_KEYS = {
     # the same change as its writer, so a saved layout never answers 400.
     "screener_scan_board": _PREF_OPAQUE,
     "screener_scan_board_tablet": _PREF_OPAQUE,
+    # The Screener workspace (2026-12-22, SCREENER_WORKSPACE_ENABLED): a member's boards (which widgets,
+    # where, with what screens and settings), written by screener/workspace/useScreenerWorkspace.js; a
+    # tablet and a phone keep their own. Named schema: the SHAPE and the sizes are checked
+    # (`_validate_screener_workspace`), never the widget types or what their options mean.
+    "screener_workspace": "screener_workspace",
+    "screener_workspace_tablet": "screener_workspace",
+    "screener_workspace_phone": "screener_workspace",
     # Written server-side by `ticker_tag_service.set_shared_tag_colors`, not
     # through this endpoint — listed so a client that ever writes it directly
     # is not refused for a key the product already owns.
@@ -3576,6 +3705,11 @@ _PREFERENCE_KEYS = {
     "theme_tracker_settings": _PREF_OPAQUE,
     "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
+    # Top-tier audit round 2, Lane A (2026-12-22): the member's up/down colours, a colour-blind option
+    # (`app/src/lib/displayPrefs.js` UPDOWN_PALETTES, Settings > Appearance). Closed value: one of the palette ids.
+    "updown_colors": "updown_colors",
+    # Lane A (2026-12-22): privacy mode, hide the member's own money on screen (`app/src/lib/privacyMode.js`).
+    "privacy_mode": "privacy_mode",
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
     # workspace document (`localStorage['uct.watchlist.cols']` stays the widget's own copy). The
@@ -3689,7 +3823,9 @@ def _validate_joystick_hub(raw: str) -> None:
 #   • Only NEW writes are checked; a value already stored is never touched or re-validated.
 #   • LEGACY values that Settings once offered are still accepted (an old preferences backup
 #     restores them; Layout.jsx renders them as the default theme).
-_APP_THEME_BASE = ("dark", "oled", "light")
+#: AppThemePicker.jsx's base cards. "auto" = System (follows the device: Light or OLED Black; 0c7ea9f332,
+#: 2026-12-22): a NEW value, never the retired "system" below, which keeps resolving as before.
+_APP_THEME_BASE = ("dark", "oled", "light", "auto")
 #: `app/src/styles/appThemes.js` APP_THEMES ids, stored as "uct:<id>".
 _APP_THEME_CATALOG = ("slate", "graphite", "carbon", "navy", "forest", "espresso", "plum", "nord",
                       "gunmetal", "bordeaux", "storm", "umber", "paper", "cream", "coolgray",
@@ -3715,6 +3851,9 @@ _CLOSED_VALUES = {
     "default_chart_tf": frozenset(_CHART_TF_CODES),
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
+    # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
+    "updown_colors": frozenset(("green-red", "blue-orange", "red-green")),
+    "privacy_mode": frozenset(("on", "off")),
 }
 
 
@@ -3868,6 +4007,51 @@ def _validate_journal_boards(raw) -> None:
         raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
 
 
+# ── screener_workspace (Screener workspace) ───────────────────────────────────────
+# The rule and its ceilings live in `api/services/screener/workspace_prefs.py`; this is the door.
+def _validate_screener_workspace(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a workspace the client could
+    have saved (`workspace_prefs.check`)."""
+    from api.services.screener import workspace_prefs
+
+    try:
+        workspace_prefs.check(raw)
+    except workspace_prefs.WorkspaceRefused:
+        raise HTTPException(status_code=400, detail=workspace_prefs.REFUSAL)
+
+
+# ── search_recents (Lane RC, recents that follow the member) ─────────────────────
+# The client's rule, pinned equal to `app/src/lib/searchRecentsSync.js` (SEARCH_RECENTS_MAX, SEARCH_RECENT_SYMBOL)
+# by `tests/test_search_recents_pref.py`, which READS the JS constants: a list the client keeps is never a 400,
+# and a crafted value cannot grow the member's preferences without bound or carry anything but symbols.
+_SEARCH_RECENTS_MAX = 20
+_SEARCH_RECENTS_MAX_BYTES = 1024
+_SEARCH_RECENT_SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-^=:/_!]{0,23}$")
+_SEARCH_RECENTS_REFUSAL = "Those recent searches could not be saved."
+
+
+def _validate_search_recents(raw) -> None:
+    """Raise HTTPException(400) unless `raw` is "" (cleared) or a JSON list of at most _SEARCH_RECENTS_MAX
+    distinct symbols, each matching _SEARCH_RECENT_SYMBOL, in at most _SEARCH_RECENTS_MAX_BYTES."""
+    if raw == "" or raw is None:
+        return
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > _SEARCH_RECENTS_MAX_BYTES:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " The list is too large.")
+    try:
+        items = json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if len(items) > _SEARCH_RECENTS_MAX:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + f" At most {_SEARCH_RECENTS_MAX} symbols.")
+    for s in items:
+        if not isinstance(s, str) or not _SEARCH_RECENT_SYMBOL.fullmatch(s):
+            raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " Each entry must be a symbol.")
+    if len(set(items)) != len(items):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " A symbol is listed twice.")
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -3985,6 +4169,10 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_page_layout(value)
     elif schema == "journal_boards":
         _validate_journal_boards(value)
+    elif schema == "screener_workspace":
+        _validate_screener_workspace(value)
+    elif schema == "search_recents":
+        _validate_search_recents(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":

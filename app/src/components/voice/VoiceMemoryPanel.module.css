@@ -7,7 +7,7 @@
 .title { color: var(--accent); font-size: 15px; font-weight: 600; margin: 0; }
 .subtitle { font-size: 12px; opacity: 0.75; margin: 0 0 6px 0; }
 .subhead { color: var(--accent); font-size: 13px; font-weight: 600; margin: 18px 0 6px 0; opacity: 0.85; }
-.error { color: var(--loss); font-size: 12px; }
+.error { color: var(--error); font-size: 12px; }
 
 .addRow { display: flex; gap: 8px; align-items: stretch; }
 .input {
@@ -25,6 +25,15 @@
   padding: 6px 14px; cursor: pointer; font-weight: 600;
 }
 .addBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* QA pass 4 (2026-12-21): the fact field, its category and "Add" did not fit a phone row (a text field does not shrink
+   below its own width), so Settings > Compass panned 94 px sideways at 375 and 79 px at 390, measured live. The field
+   may shrink, and on a phone it takes the first line while the category and Add share the second. */
+.input { min-width: 0; }
+@media (max-width: 640px) {
+  .addRow { flex-wrap: wrap; }
+  .input { flex: 1 1 100%; }
+  .select { flex: 1 1 0; min-width: 0; }
+}
 
 .factsList { display: flex; flex-direction: column; gap: 4px; }
 .factRow {
@@ -39,7 +48,7 @@
 }
 .factText { flex: 1; font-size: 13px; }
 .deleteBtn {
-  background: transparent; border: none; color: var(--loss); cursor: pointer;
+  background: transparent; border: none; color: var(--error); cursor: pointer;
   font-size: 16px; padding: 2px 6px; opacity: 0.6;
 }
 .deleteBtn:hover { opacity: 1; }

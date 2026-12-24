@@ -208,29 +208,72 @@ def _reset_token_cache_for_tests() -> None:
 # ── message ─────────────────────────────────────────────────────────────────────────────────────
 
 def build_message(token: str, title: str, body: str, *, url=None, category: str = "general",
-                  tag=None, ttl_seconds: int = 3600, high_priority: bool = True) -> dict:
-    """The FCM v1 `message` (the caller wraps it as {"message": ...}). Truncated, never refused."""
+                  tag=None, ttl_seconds: int = 3600, high_priority: bool = True,
+                  actions: Optional[dict] = None, channel: Optional[str] = None,
+                  image: Optional[str] = None, group: Optional[str] = None) -> dict:
+    """The FCM v1 `message` (the caller wraps it as {"message": ...}). Truncated, never refused.
+
+    `image` (lane RN, `push_media.for_push`): the signed https URL of the alert's small chart. A data-only message
+    carries it as `data.image` (the app downloads it within its time budget and draws BigPictureStyle, else the
+    words); a message Android draws itself gets `android.notification.image` (Android's own BigPicture).
+    `group` (lane RN): `data.group`, the stack the app files the notification in (`sym:NVDA`; else the category).
+    An older binary ignores both keys.
+
+    `channel`: the Android notification channel when it is not the category's own. The app creates one channel per
+    member category and nothing else (uct-ios UCTChannels), so a notification that is not one of those categories
+    (Send to my phone) names the existing channel it rides on; `data.kind` still says what it is.
+
+    `actions` (lane N, `app_alert_actions.describe`) makes it a DATA-ONLY message: no `notification` block at all,
+    and the words, the channel, the tag and the buttons' ids ride in `data` for the app to draw (uct-ios
+    UCTMessagingService). Android draws a `notification` block itself whenever the app is in the background, and
+    what it draws cannot carry buttons. ⛔ The caller passes `actions` ONLY for a phone whose binary draws data
+    messages (`app_alert_actions.device_draws_buttons`): an older binary would show nothing for one.
+    """
     from api.services import apns
     path = apns.safe_path(url)
     kind = str(category)[:64]
     note = {"title": str(title or "UCT alert")[:120], "body": str(body or "")[:400]}
-    android_note: dict = {"channel_id": kind}
+    acts = None
+    if actions:
+        from api.services import app_alert_actions
+        acts = app_alert_actions.clean(actions)
     android: dict = {"priority": "HIGH" if high_priority else "NORMAL",
-                     "ttl": f"{max(0, int(ttl_seconds))}s", "notification": android_note}
-    if tag:
-        t = str(tag)[:64]
+                     "ttl": f"{max(0, int(ttl_seconds))}s"}
+    data: dict = {"url": path, "kind": kind,
+                  "uct": json.dumps({"v": 1, "kind": kind, "url": path}, separators=(",", ":"))}
+    t = str(tag)[:64] if tag else None
+    if t:
         android["collapse_key"] = t
-        android_note["tag"] = t
-    msg = {
-        "token": token,
-        "notification": note,
-        "data": {"url": path, "kind": kind,
-                 "uct": json.dumps({"v": 1, "kind": kind, "url": path}, separators=(",", ":"))},
-        "android": android,
-    }
+    msg: dict = {"token": token, "data": data, "android": android}
+    img = image if isinstance(image, str) and image.startswith("https://") and len(image) <= apns.MAX_MEDIA_CHARS \
+        else None
+    if acts:
+        # FCM data values are strings. The app reads these flat keys (uct-ios UCTAlertActions.java).
+        if img:
+            data["image"] = img
+        if group:
+            data["group"] = str(group)[:64]
+        data["title"] = note["title"]
+        data["body"] = note["body"]
+        data["category"] = acts["category"]
+        if t:
+            data["tag"] = t
+        for key in ("alert", "chart", "snooze"):
+            if acts.get(key):
+                data[key] = str(acts[key])
+    else:
+        android_note: dict = {"channel_id": str(channel)[:64] if channel else kind}
+        if t:
+            android_note["tag"] = t
+        if img:
+            android_note["image"] = img
+        android["notification"] = android_note
+        msg["notification"] = note
     while len(json.dumps(msg, separators=(",", ":")).encode("utf-8")) - len(token) > MAX_PAYLOAD_BYTES \
             and note["body"]:
         note["body"] = note["body"][: len(note["body"]) // 2]
+        if acts:
+            data["body"] = note["body"]
     return msg
 
 

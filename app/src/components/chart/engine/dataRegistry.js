@@ -14,6 +14,7 @@ import REGISTRY from '../builder/authoring/dataRegistry.json'
 import CROSS from '../builder/authoring/crossContext.json'
 import READS from './ast/formulaDataReads.json'
 import READS_UCT from './ast/formulaDataReadsUct.json'
+import { DEEPVUE_READS } from './jsLane/deepvueReads.js'
 
 export const DATA_REGISTRY = REGISTRY
 export const REGISTRY_CODES = Object.freeze({
@@ -88,12 +89,19 @@ export function indexSentence(ticker) {
   return fmt(registrySource('index').refusal, { symbol: t, name: row.name, dataRead, standIn })
 }
 
+/** (2026-12-22) a name of market breadth ('ADV-NYSE') is no listing: the UCT data read that serves it, or ''. */
+export function breadthReadSentence(ticker) {
+  const id = DEEPVUE_READS[String(ticker || '').trim().toUpperCase()]
+  return id ? `UCT serves ${String(ticker).trim()} as its own daily count with bar.data('${id}') (daily charts).` : ''
+}
+
 /** `bar.symbol(ticker)` on a chart of `chartTf` (null: not known yet). `noIntraday`: the symbols PROVEN to have no
  *  intraday bars, or null when unknown (then nothing is refused for it). */
 export function checkSymbol(ticker, chartTf = null, noIntraday = null) {
   const t = String(ticker || '') // ⛔ never trimmed or upper-cased here: a lower-case spelling is no listing (the old guard's rule)
   if (!TICKER_RE.test(t)) {
-    return verdict('bar.symbol', t, 'bars.other_symbol', C.UNSERVABLE, fmt(registrySource('bars.other_symbol').refusal, { symbol: t }))
+    return verdict('bar.symbol', t, 'bars.other_symbol', C.UNSERVABLE,
+      [fmt(registrySource('bars.other_symbol').refusal, { symbol: t }), breadthReadSentence(t)].filter(Boolean).join(' '))
   }
   if (AMBIGUOUS.has(t)) {
     const sentence = indexSentence(t) || `${t} also names a market index, commodity or breadth series outside the bar `

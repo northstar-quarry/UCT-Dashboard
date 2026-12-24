@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-12) the door's check reads the figures only the chart reads, as the chart places them.",
+ "about": "(2026-12-12) the door's check reads the figures only the chart reads, as the chart places them. (2026-12-21) A figure the document says the symbol lacks is checked as nothing only where the server is seen to hold that figure.",
  "mutants": [
   {
    "id": "DE-1",
@@ -55,6 +55,60 @@
    "to": "    if False:\n",
    "rail": "python -m pytest tests/test_door_chart_reads.py -q -p no:cacheprovider -k \"test_ONLY_the\"",
    "expectRed": "test_ONLY_the"
+  },
+  {
+   "id": "DE-7",
+   "mutant": "a figure the ready document says the symbol lacks is skipped again, not checked as nothing",
+   "file": "api/services/door_chart_reads.py",
+   "from": "        return HeldNone([None] * len(bars))\n",
+   "to": "        raise NotSupplied(\"the field is not held\")\n",
+   "rail": "python -m pytest tests/test_door_chart_reads_held_none.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+   "expectRed": "test_THE_CASE"
+  },
+  {
+   "id": "DE-8",
+   "mutant": "a column the document answers with nothing is counted as a read the check failed to hold",
+   "file": "api/services/door_self_verify.py",
+   "from": "if _all_empty(col) and not isinstance(col, der.HeldNone):",
+   "to": "if _all_empty(col):",
+   "rail": "python -m pytest tests/test_door_chart_reads_held_none.py -q -p no:cacheprovider -k \"test_the_check_counts\"",
+   "expectRed": "test_the_check_counts"
+  },
+  {
+   "id": "DE-9",
+   "mutant": "a stored figure's none is the symbol's own on a server that holds the figure for nobody",
+   "file": "api/services/door_chart_reads.py",
+   "from": "        if not symbols_own_none(field) and not held_for_some_symbol(",
+   "to": "        if False and not symbols_own_none(field) and not held_for_some_symbol(",
+   "rail": "python -m pytest tests/test_door_chart_reads_none_is_the_symbols.py -q -p no:cacheprovider -k \"test_THE_CASE or test_THE_FINDING\"",
+   "expectRed": "test_THE_CASE"
+  },
+  {
+   "id": "DE-10",
+   "mutant": "the symbol's own copy proves the server holds the figure",
+   "file": "api/services/door_chart_reads.py",
+   "from": " or str(doc.get(\"symbol\") or \"\").strip().upper() == own:",
+   "to": " or False:",
+   "rail": "python -m pytest tests/test_door_chart_reads_none_is_the_symbols.py -q -p no:cacheprovider -k \"test_the_symbols_own_copy\"",
+   "expectRed": "test_the_symbols_own_copy"
+  },
+  {
+   "id": "DE-11",
+   "mutant": "a copy that holds the figure in a state that is not ok is proof",
+   "file": "api/services/door_chart_reads.py",
+   "from": "if isinstance(f, Mapping) and f.get(\"state\") == \"ok\" and f.get(\"points\"):",
+   "to": "if isinstance(f, Mapping) and f.get(\"points\"):",
+   "rail": "python -m pytest tests/test_door_chart_reads_none_is_the_symbols.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+   "expectRed": "test_THE_CASE"
+  },
+  {
+   "id": "DE-12",
+   "mutant": "a current level with nothing computed waits for another symbol's copy",
+   "file": "api/services/door_chart_reads.py",
+   "from": "or (field.get(\"current\") is True and field.get(\"state\") == \"none\"))",
+   "to": "or False)",
+   "rail": "python -m pytest tests/test_door_chart_reads_none_is_the_symbols.py -q -p no:cacheprovider -k \"test_CONTROL_a_current_level\"",
+   "expectRed": "test_CONTROL_a_current_level"
   }
  ]
 }

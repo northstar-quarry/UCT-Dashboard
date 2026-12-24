@@ -1482,6 +1482,23 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     <MemoryRouter initialEntries={['/journal/notebook?note=here']}>{el}<Where /></MemoryRouter>
   )
 
+  it('on a board a drilled trade is one aligned line: name, short day, dollars, R and the way to its chart', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'NVDA', side: 'Long', day: '2026-10-20', net: 50, r: 1.2, setup: 'VCP' }, { id: 't-2', symbol: 'SHOP', side: 'Short', day: '2026-10-21', net: null, r: null }])
+    const onClose = vi.fn()
+    render(inRouter(<DrillPanel params={P({ sourceKey: 'closed_trades', view: 'list' })} cell={{}} what="this" opener={null} onClose={onClose} board />))
+    await act(async () => {})
+    const [a, b] = within(screen.getByTestId('built-drill-rows')).getAllByRole('listitem')
+    expect(a.textContent).toContain('NVDA')
+    expect(a.textContent).toContain('+$50.00')
+    expect(a.textContent).toContain('+1.2R')
+    expect(a.textContent).not.toContain('2026-10-20')              // the day as a person writes it
+    expect(a.children).toHaveLength(b.children.length)             // a missing figure keeps its column
+    expect(b.textContent).toContain('no data')
+    expect(within(a).getByRole('link', { name: 'Open NVDA on Charts' })).toHaveAttribute('href', '/charts?sym=NVDA')
+    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('a drilled trade or position opens its symbol on Charts; an options row and an odd symbol do not', async () => {
     drillAnswer([{ id: 't-1', symbol: 'NVDA', side: 'Long', day: '2026-10-20', net: 50 }, { id: 't-2', symbol: 'not a ticker', day: '2026-10-21', net: 1 }])
     const { onClose } = await openDrill('closed_trades', inRouter)

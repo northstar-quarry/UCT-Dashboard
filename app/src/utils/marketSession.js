@@ -15,6 +15,7 @@ import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
 import { serverNow } from '../lib/serverClock'
+import { rolloutBucket, rolloutOverride } from '../lib/persistence/rolloutBucket'
 
 const _pad = (n) => String(n).padStart(2, '0')
 
@@ -42,6 +43,19 @@ function _isNonTradingDayET(d) {
 export function isTradingSessionTodayET() {
   try { return !_isNonTradingDayET(etWallDate(serverNow())) }
   catch { return false }
+}
+
+// ⭐⭐ (2026-12-22) THE ONE SESSION-DAY RULE FOR A CHART'S DAILY SLOTS. Is ISO date `iso` a session of a series whose sessions
+// fall on `weekdays` (getUTCDay numbers; default Monday to Friday)? A weekday of the set that is not an NYSE full holiday.
+// StockChart's future axis (`buildFutureWhitespace`) and the drawing clock (`engine/objectRenderState.js`, `bar_index + N`)
+// both ask THIS, so a drawing projected N bars ahead stands in the axis's Nth slot. They kept two calendars until
+// 2026-12-22 (the clock skipped weekends only): a label at bar +6 from Monday 12-21 stood in the axis's 5th slot, because
+// the axis skips Christmas. Rail: engine/__tests__/oneSessionCalendar.test.js.
+export const WEEKDAY_SESSIONS = Object.freeze(new Set([1, 2, 3, 4, 5]))
+export function isSessionDayISO(iso, weekdays = WEEKDAY_SESSIONS) {
+  const s = String(iso).slice(0, 10)
+  const dow = new Date(`${s}T12:00:00Z`).getUTCDay()
+  return weekdays.has(dow) && !isHolidayISO(s)
 }
 
 // True iff the ISO date 'YYYY-MM-DD' is an NYSE FULL-holiday closure (weekday market closure).
@@ -374,15 +388,10 @@ function _etDateOfUnix(unixSec) {
 // and all weekend. Per browser, 'uct.intradayComplete.enabled' = '0' still opts out.
 export const INTRADAY_COMPLETENESS_PCT = 100
 export function _intradayCompletenessOn() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayComplete.enabled') : null
-    if (ls === '1') return true     // explicit opt-in (canary)
-    if (ls === '0') return false    // explicit opt-out
-    let b = localStorage.getItem('uct.intradayComplete.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayComplete.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_COMPLETENESS_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayComplete.enabled')
+  if (ls === '1') return true     // explicit opt-in (canary)
+  if (ls === '0') return false    // explicit opt-out
+  return rolloutBucket('uct.intradayComplete.bucket') < INTRADAY_COMPLETENESS_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayComplete = (on) => {

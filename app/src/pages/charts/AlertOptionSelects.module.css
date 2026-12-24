@@ -1,0 +1,20 @@
+/* The desktop alert options (kind, goes off, expires): three small dropdowns that inherit the host's colours. */
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+.field { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 6.5em; }
+.label { font-size: 0.72em; color: var(--alerts-chrome, var(--text-muted, #9a9890)); }
+.select {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--alerts-divider, var(--border, #2a3340));
+  border-radius: var(--radius-md, 6px);
+  background: var(--alerts-track, var(--bg, #121316));
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.select:focus-visible { outline: none; border-color: var(--alerts-accent, var(--ut-gold, #c9a84c)); }
+/* Touch tier (the iPad app shows /charts at 1024): a finger-sized control, and 16px so iOS does not zoom on focus. */
+@media (max-width: 1024px) {
+  .select { min-height: var(--tap-min, 44px); font-size: 16px; }
+}

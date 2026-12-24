@@ -12,7 +12,7 @@
 // needs the chart plan AND the Setups board. With a gate off, the tip is never shown and never recorded.
 // ⛔ PURE AND SMALL: no React. It runs on the editor's update path (NotebookTipSlot.jsx), which is the typing path.
 import { parsePref } from '../../../hooks/usePreferences'
-import { findTickerRanges } from './tickerChip'
+import { findTickerRanges } from './tickerRanges'
 import { widgetsWaveOn } from './notebookWidgetsFlags'
 import { chartPlanEnabled } from './widgetEmbedCore'
 import { setupsBoardEnabled } from './setupsBoardLink'

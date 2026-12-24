@@ -3,6 +3,7 @@ import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { MOBILE_MENU_TYPES, labelMap, catalogMeta } from '../../../widgets/registry'
+import LockScreenWatchRow from './LockScreenWatchRow'
 import styles from './MobileCharts.module.css'
 
 const MENU_LABEL = labelMap('menu')
@@ -29,6 +30,8 @@ export default function MobileMoreSheet({
   onOpenCompare,           // P14b — the desktop Tools → Compare Symbols panel (row hidden when absent)
   onOpenVersionHistory,    // P14b — the board's version history (row hidden when absent / store dark)
   onOpenCompany,           // the desktop Company panel, full screen: earnings, financials, news (row hidden when absent)
+  onOpenReplay,            // ROUND-3 #7 (lane CH): bar replay, the desktop toolbar's Replay (row hidden when absent)
+  replayActive = false,    // a replay is running: the row says so
   className = '',
 }) {
   const { isFlagged, toggle: toggleFlag } = useFlagged()
@@ -52,6 +55,9 @@ export default function MobileMoreSheet({
           <span className={styles.rowLabel}>Set price alert…</span>
           <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
         </button>
+        {/* The phone app only (capability `live-activity`): keep this ticker on the Lock Screen. Renders nothing in a
+            browser, the desktop app, an older phone app, or for a symbol that cannot be watched. */}
+        <LockScreenWatchRow sym={sym} onDone={onClose} />
         {onDrawOnChart && (
           <button type="button" className={styles.row} onClick={() => { onClose(); onDrawOnChart() }}>
             <span className={styles.rowIcon}><UIcon name="edit" size={17} gold={false} /></span>
@@ -124,6 +130,15 @@ export default function MobileMoreSheet({
             onClick={() => { haptics.tap(); onClose(); onOpenCompare() }}>
             <span className={styles.rowIcon}><UIcon name="graph" size={17} gold={false} /></span>
             <span className={styles.rowLabel}>Compare symbols</span>
+            <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
+          </button>
+        )}
+        {onOpenReplay && (
+          <button type="button" className={styles.row} aria-label="Bar replay" data-testid="mobile-open-replay"
+            onClick={() => { haptics.tap(); onClose(); onOpenReplay() }}>
+            <span className={styles.rowIcon}><UIcon name="play" size={16} gold={false} /></span>
+            <span className={styles.rowLabel}>Bar replay</span>
+            {replayActive && <span className={styles.rowSub}>on</span>}
             <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
           </button>
         )}

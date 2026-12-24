@@ -259,7 +259,8 @@ FAMILIES: dict[str, Family] = {
         "EVST, a member's own historical event study and its series menu: every new spec computes over "
         "the whole stored history (on a two-worker pool, held per spec per evening), so it gets a "
         "TIGHTER bucket than the research reads its prefix sits under (longest prefix wins).",
-        ("/api/research/event-study",),
+        # DROP reads up to 40 whole price histories on a first ask: the same tighter bucket.
+        ("/api/research/event-study", "/api/research/what-if"),
     ),
     "screener": Family(
         TIER_STANDARD,
@@ -294,6 +295,8 @@ FAMILIES: dict[str, Family] = {
         "alerts, the hub, the chart workspace (autosave is debounced).",
         ("/api/j2", "/api/watchlists", "/api/watchlist", "/api/watchlist-alerts",
          "/api/watchlist-performance", "/api/ticker-tags", "/api/alerts", "/api/hub",
+         # Which phone notifications the member wants: one read per Settings open, one write per switch.
+         "/api/notifications",
          "/api/upb", "/api/member", "/api/portfolio", "/api/risk-summary",
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",
@@ -303,10 +306,15 @@ FAMILIES: dict[str, Family] = {
          # Lane Y4 (D5): the member's last places. One write per settled navigation (debounced 2 s,
          # plus one on hide), one read per Today open, and the Settings switch.
          "/api/me/places",
+         # Lane P (X8): Send to my phone. One status read per page that draws the control (cached for the page's
+         # life) and one POST per press; the route adds its own per-member burst (6 a minute, 40 an hour).
+         "/api/me/send-to-phone",
          # Lane X13 (#5662/#5667): the member's server drafts, one row per device. The client mirrors its local crash
          # draft (lib/serverDrafts.js: fire-and-forget, only once a draft outlives the editor's save window), one read
          # per note open, one DELETE when a save settles it: the note autosave's own cadence.
          "/api/me/drafts",
+         # "Your context" on the stock page (member_ticker_context.py): one read per symbol the member opens.
+         "/api/me/ticker-context",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",

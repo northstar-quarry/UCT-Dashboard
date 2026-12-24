@@ -19,6 +19,8 @@ export const PLACES_SETTINGS_URL = '/api/me/places/settings'
 export const PLACE_DEVICE_KEY = 'uct.placeDevice'
 /** The newest place the member dismissed on Today, per device (the card returns when a newer one exists). */
 export const PICKUP_DISMISSED_KEY = 'uct.pickup.dismissedAt'
+/** How many rows the Today card had the last time this device drew it (0 to 3): the room it keeps while it loads. */
+export const PICKUP_ROWS_KEY = 'uct.pickup.rows'
 export const RECORD_DEBOUNCE_MS = 2000
 /** The same place again is re-sent at most this often (it refreshes the place's time on the server). */
 export const RESEND_SAME_MS = 5 * 60 * 1000
@@ -109,6 +111,40 @@ function cleanTitle(t) {
   return String(t || '').replace(BRAND_SUFFIX, '').replace(/\s+/g, ' ').trim().slice(0, 80)
 }
 
+/**
+ * The page's own name out of a document title, or '' when the title does not name a page. The app names a page
+ * "<page> — UCT Intelligence" (surfaces/pageTitle.js, and the pages that title themselves). A title that does not END
+ * with the product name was never set by a page: it is index.html's own (before launch "UCT Intelligence: Coming
+ * soon", which Today then offered on the member's other devices, QA pass 4), and it is not a place's name. Pure.
+ */
+export function ownPageTitle(docTitle) {
+  const t = String(docTitle || '')
+  return BRAND_SUFFIX.test(t) ? cleanTitle(t) : ''
+}
+
+/** What a place is called when no title names it: "/portfolio-heat" -> "Portfolio heat". Never a raw path. Pure. */
+export function pathLabel(url) {
+  const seg = String(url || '').split(/[?#]/)[0].split('/').filter(Boolean).pop() || ''
+  let s = seg
+  try { s = decodeURIComponent(seg) } catch { /* a stray % sign: the segment as written */ }
+  s = s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return s ? s[0].toUpperCase() + s.slice(1) : ''
+}
+
+/**
+ * The words Today shows for a STORED place. Its title, unless that is the site's own name and not a page's (a place
+ * recorded before its page had a title), then the page's name: `nameForPath(pathname)` when the caller has one
+ * (surfaces/pageTitle `titleForPath`), else the path's own words. Pure.
+ */
+export function placeTitle(place, nameForPath) {
+  const t = String(place?.title || '').replace(/\s+/g, ' ').trim()
+  if (t && !/^UCT Intelligence\b/i.test(t) && !t.startsWith('/')) return t
+  const pathname = String(place?.url || '').split(/[?#]/)[0]
+  let named = ''
+  try { named = nameForPath ? cleanTitle(nameForPath(pathname) || '') : '' } catch { named = '' }
+  return named || pathLabel(pathname) || t
+}
+
 const sentence = (s) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
   return t ? t[0].toUpperCase() + t.slice(1) : ''
@@ -130,10 +166,24 @@ export function placeFor(loc, d, docTitle = '') {
     }
   }
   const anchor = mine?.anchor ? String(mine.anchor) : String(loc?.hash || '').replace(/^#/, '')
-  const base = mine?.title || cleanTitle(docTitle)
+  // only a title a PAGE set (ownPageTitle): never index.html's own, whatever it says this month
+  const base = mine?.title || ownPageTitle(docTitle)
   let title = base
-  if (pathname === WIRE_PATH && mine?.anchorLabel) title = `${base || 'Morning Wire'}, ${sentence(mine.anchorLabel)}`
-  return { url: `${pathname}${loc?.search || ''}${anchor ? `#${anchor}` : ''}`, title: title || pathname }
+  if (pathname === WIRE_PATH && mine?.anchorLabel) title = wireSectionTitle(mine.anchorLabel, base || 'Morning Wire')
+  return { url: `${pathname}${loc?.search || ''}${anchor ? `#${anchor}` : ''}`, title: title || pathLabel(pathname) || pathname }
+}
+
+/**
+ * The place ON SCREEN now: `placeFor`, with the Morning Wire's section read from the page (the section a reader has
+ * scrolled to is the place, and it is in no URL). One reading for the recorder and for "Send to my phone".
+ */
+export function placeOnScreen(loc, d, docTitle = typeof document !== 'undefined' ? document.title : '') {
+  let detail = d
+  if (loc?.pathname === WIRE_PATH) {
+    const s = wireSectionOnScreen()
+    if (s) detail = { path: WIRE_PATH, anchor: s.anchor, anchorLabel: s.label }
+  }
+  return placeFor(loc, detail, docTitle)
 }
 
 /** The Wire section on screen: the last segment heading above 35% of the viewport, as `{ anchor, label }`. */
@@ -148,10 +198,18 @@ export function wireSectionOnScreen(doc = typeof document !== 'undefined' ? docu
     else break
   }
   if (!best) return null
-  const label = Array.from(best.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim()
-    || best.textContent || ''
-  return { anchor: best.id.slice(WIRE_SECTION_PREFIX.length), label: label.replace(/[^\p{L}\p{N}&' -]+/gu, ' ').trim() }
+  return { anchor: best.id.slice(WIRE_SECTION_PREFIX.length), label: wireSectionLabel(best) }
 }
+
+/** A Wire segment title's own words ("TOP PICKS"), without the controls injected into it. */
+export function wireSectionLabel(el) {
+  const label = Array.from(el?.childNodes || []).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim()
+    || el?.textContent || ''
+  return label.replace(/[^\p{L}\p{N}&' -]+/gu, ' ').trim()
+}
+
+/** "TOP PICKS" -> "Morning Wire, Top picks": a Wire section's title as a place. Pure. */
+export const wireSectionTitle = (label, base = 'Morning Wire') => (label ? `${base}, ${sentence(label)}` : base)
 
 /** Should this place go to the server now? (a new place, or the same one after RESEND_SAME_MS). Pure. */
 export function shouldSend(place, last, now) {

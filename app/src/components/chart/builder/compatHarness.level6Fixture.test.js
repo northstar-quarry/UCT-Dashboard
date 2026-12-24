@@ -27,13 +27,13 @@
 // would be caught here, not merely assumed clean.
 
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
+import { holdJsonFile } from './testing/compatHarnessFixtureFile.js'
 
 const ROOT = path.resolve(process.cwd(), '..')
 const rel = (p) => path.join(ROOT, p)
@@ -126,8 +126,7 @@ describe('compat harness Lane 2, Level 6 — complex composite + save/reopen fid
     expect(scanRow).toBeTruthy()
   })
 
-  it('writes the Section-3 compat_harness result for Level 6', () => {
-    fs.mkdirSync(rel(RESULTS_DIR), { recursive: true })
+  it('holds the committed Section-3 compat_harness result for Level 6', () => {
     const doc = buildComposite()
     const roundTripped = JSON.parse(JSON.stringify(doc))
     const roundTripClean = JSON.stringify(roundTripped) === JSON.stringify(doc)
@@ -186,10 +185,7 @@ describe('compat harness Lane 2, Level 6 — complex composite + save/reopen fid
       ],
       harness_version: 'compat-harness-v1',
     }
-    fs.writeFileSync(
-      path.join(rel(RESULTS_DIR), 'level6_composite_save_reopen.json'),
-      JSON.stringify(result, null, 2) + '\n', 'utf8',
-    )
+    holdJsonFile(path.join(rel(RESULTS_DIR), 'level6_composite_save_reopen.json'), result)
     expect(result.id).toBe('visual_fixture/level6_composite_save_reopen')
   })
 })

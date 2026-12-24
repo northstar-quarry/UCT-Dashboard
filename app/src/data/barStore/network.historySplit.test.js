@@ -77,6 +77,37 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     expect(new Date(s.bars[0].t * 1000).toISOString().slice(0, 10)).toBe(weekdays(3000, '2026-11-09')[0])
   })
 
+  // ⛔⛔ (2026-12-22, seen in a browser: a multi-chart cell whose script needs older bars never got them) the rows land, the
+  // chart draws them and asks deeper before the request that brought them has settled
+  it('a deeper ask made as the rows land (before that request settles) still gets the history, once', async () => {
+    const w = world()
+    let asked = 0
+    w.registry.subscribe(w.key, () => {
+      if (asked || !w.registry.getSnapshot(w.key).bars.length) return
+      asked++
+      Promise.resolve().then(() => { asked++; w.net.fetchOnce(w.key, { depth: w.depth }) })   // (React's redraw: a microtask)
+    })
+    w.net.fetchOnce(w.key, { depth: FIRST_PAINT_BARS })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(asked).toBe(2)
+    expect(tailBars(w), 'it joined the first request').toEqual([FIRST_PAINT_BARS])
+    expect(histCalls(w)).toHaveLength(1)
+    expect(w.registry.getSnapshot(w.key).depth).toBe(3000)
+  })
+
+  it('CONTROL the same ask for no more than it holds asks for no history', async () => {
+    const w = world()
+    let asked = 0
+    w.registry.subscribe(w.key, () => {
+      if (asked || !w.registry.getSnapshot(w.key).bars.length) return
+      asked++
+      Promise.resolve().then(() => w.net.fetchOnce(w.key, { depth: FIRST_PAINT_BARS }))
+    })
+    w.net.fetchOnce(w.key, { depth: FIRST_PAINT_BARS })
+    await vi.advanceTimersByTimeAsync(50)
+    expect([asked, histCalls(w).length]).toEqual([1, 0])
+  })
+
   // ⭐ (2026-11-27, #2934, the owner's repro: a daily chart zoomed out to ~1,000 bars, a cold ticker typed) the tail's first
   // page alone covers that view (its 1,000 bars plus the lookback, paintLog.viewNeed), so the chart paints ONCE on it and
   // the deep history lands behind the left edge. A 600-row tail painted short and the history then filled the screen in.

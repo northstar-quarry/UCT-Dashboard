@@ -28,7 +28,10 @@ copy it back into `worker.js` in the same change.
 | tier network error, times out (8 s), 502/504, or any non-deliberate 5xx | falls back to `WEB_ORIGIN` |
 | tier DELIBERATE 503 + Retry-After (`X-Bars-Shed: warming`/`warm-shed`, or a `warming` body) | passes to the browser, `X-Bars-Edge: tier` |
 | a GET/HEAD the tier has not answered within 1.2 s (`BARS_HEDGE_MS`) | also asked of web; the first good answer is served (`X-Bars-Edge: web-hedge`). ⛔ `/api/bars/<symbol>` waits 2.5 s instead (see below) |
-| a GET/HEAD after web answered for a failing or out-waited tier (the CIRCUIT BREAKER, 2026-11-21) | straight to web for 20 s in that isolate (`BARS_BREAKER_MS`, `X-Bars-Edge: web-breaker`); a web failure still tries the tier. A tier restart (~11 s: a volume cannot be mounted twice) then costs one hedge, not one per read |
+| a GET/HEAD after web answered for a failing or out-waited tier (the CIRCUIT BREAKER, 2026-11-21) | straight to web for 5 s in that isolate (`BARS_BREAKER_MS`, `X-Bars-Edge: web-breaker`; 20 s until 2026-12-22, when the open windows were the amplifier that filled web during a bars-api restart); a web failure still tries the tier. A tier restart (~11-15 s: a volume cannot be mounted twice) then costs a few hedges per isolate, not one per read |
+| web answers a 5xx (its `X-Bars-Shed: web-busy` 503 included, 2026-12-22) | a web FAILURE, never a win: the race keeps waiting for the tier; web's 5xx reaches the browser only when the tier failed too, and it never opens the breaker |
+| web has not answered within 8 s (`BARS_WEB_TIMEOUT_MS`, 2026-12-22) | the web leg is aborted (a failure); with the tier failed too the browser gets a retryable 503 (`X-Bars-Shed: edge-timeout`, `Retry-After: 2`, `X-Bars-Edge: web-timeout`), never a 20-48 s wait. A web leg that failed under an open breaker is never asked again for the same read (the tier alone answers; a tier win closes the breaker), and tier + web both unreachable is a 503 `edge-unreachable`, not a Worker exception |
+| a GET/HEAD for a symbol shaped like a currency pair (`isPairShaped`: BTCUSD, 2026-12-23) | web, at once (`X-Bars-Edge: web-handoff`): the tier only ever answers a pair "ask web", and asking it first cost ~70 ms |
 | a GET/HEAD while the breaker is open and web has not answered within 400 ms (`BARS_BREAKER_PROBE_MS`, 2026-12-01) | also asked of the tier; the first real answer (< 500) is served. A tier that answers first CLOSES the breaker (`X-Bars-Edge: tier-probe`): a deploy that restarts web and bars-api together no longer pins 20 s of reads on a booting web leader (measured 2026-12-01: 3-11 s `web-breaker` reads while the restarted tier answered in 90-300 ms) |
 | `/api/bars/<symbol>` (carries `history_rev`) | hedged only at **2.5 s** (`BARS_HISTORY_REV_HEDGE_MS`, ~2.9x the tier's measured p99 of 868 ms through the edge, 2026-11-21), so a normal read never leaves the tier; a FAILURE or that long hedge opens a breaker window these reads honour, a window opened by a short-hedge win does not. `history_rev` is comparable only within one store, and web's and bars-api's differ for every series measured (70/70), so a web answer re-points the browser at web's history and it then refuses the tier's. A 10-20 s bars-api swap costs at most 2.5 s on the first read per isolate. `/api/bars-history` keeps the 1.2 s hedge |
 
@@ -231,6 +234,25 @@ then indexes), (2) bind the bucket to this Worker as `HISTORY`, (3) add the Work
 files in the dashboard editor). Until step 3 the path never reaches this Worker; until step 2 it
 answers 503. Then a browser opts in with `localStorage['uct.historyLake']='1'`
 (`app/src/data/barStore/historyFeed.js`) until the default changes.
+
+## The day snapshot: `/api/hist/live1m/v1/<date>/snap-<SSSS>-<id>.bin` (live1m.js, 2026-12-21)
+
+The universe minute frames (`live1m.js`: a minute file a minute, `today.bin` the day so far) made a page opened
+mid-session read the whole day before any device copy was current (62 MB at 14:30 ET). The publisher also writes the
+day **symbol-major** (`api/services/minute_snapshot.py`): the frame chain, and every symbol's rows in 256 shards,
+each gzip on its own, in an object written **once** under a new name each time (`head.json` names the newest:
+`snap`). Two ways to read it, both behind the same entitlement as every live1m path:
+
+| ask | answer |
+|---|---|
+| `GET .../snap-<SSSS>-<id>.bin` | the whole object as stored (it is not gzip as a whole), `immutable`; the data center keeps a copy for an hour after one R2 read (`X-Bars-Edge: live1m` / `live1m-edge`) |
+| `GET .../snap-<SSSS>-<id>.bin?parts=<offset>:<length>,...` | those byte ranges, read from R2 and joined in the order asked (`X-Bars-Edge: live1m-parts`), not kept. At most 40 ranges, 1 MB each, 4 MB together (ranges that touch are ONE R2 read, and at most 6 reads are in flight); a list that is not one is a 400 before R2 is asked, a range R2 answers short is a 416 (never joined), a missing object a 404 |
+
+A device reads the chain and the shards its charts need in one `?parts=` request (a few hundred KB) and streams the
+whole object behind it (`app/src/lib/minuteFrames/consumer.js`). No new route, cookie scope or binding: the path is
+under `/api/hist/*` and the object is in the `LIVE1M` bucket. **Turn-on:** `npx wrangler@4.166.0 deploy` from here;
+until then the path is a 404 and devices read `today.bin` as before. **Undo:** `rollback`, or
+`MINUTE_FRAMES_SNAPSHOT=0` on stream-ingest (no head names a snapshot, nothing asks for one).
 
 ## First-frame seed: `/api/seed/*` (seed.js, not live until its route exists)
 

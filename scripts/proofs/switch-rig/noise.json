@@ -1,0 +1,39 @@
+{
+ "device": {
+  "slow": {
+   "at": "2026-12-22",
+   "minutes": 12,
+   "pairs": 8,
+   "run": "50941088359",
+   "sd": {
+    "all|staged": 5.523,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.791,
+    "arrow|le60": 8.11,
+    "arrow|p50": 20.437,
+    "arrow|p90": 87.656,
+    "click|le60": 3.253,
+    "click|p50": 5.12,
+    "click|p90": 114.952,
+    "typed|le60": 9.367,
+    "typed|p50": 45.848,
+    "typed|p90": 158.5
+   },
+   "slot2MinusSlot1": {
+    "all|staged": -0.5,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.125,
+    "arrow|le60": -3.853,
+    "arrow|p50": -5.125,
+    "arrow|p90": -5.125,
+    "click|le60": -1.583,
+    "click|p50": -0.062,
+    "click|p90": -21.213,
+    "typed|le60": -1.883,
+    "typed|p50": 26.812,
+    "typed|p90": 42.525
+   }
+  }
+ },
+ "what": "sd_d per metric: the rms difference between the two sides of a same-build pair on one runner (verdict.py --aa). verdict.py reads it as the A/B tolerance: 1.645 * sd_d / sqrt(valid pairs). Measure again after any change of runner image, Chrome pin or rig."
+}

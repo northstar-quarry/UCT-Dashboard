@@ -1,4 +1,4 @@
-import { mergeMonotonic } from './barsMerge'
+import { mergeMonotonic, seriesStartStamp, keepServerStamp } from './barsMerge'
 import { serverStampNow } from '../lib/serverClock'
 import { BAR_BUDGET_DESKTOP, barBudget, registerBarHolder, isDailyTf } from '../lib/barBudget'
 // Synchronous in-memory LRU cache of chart bars, keyed by `${SYM}_${TF}`.
@@ -101,15 +101,20 @@ export function memPut(sym, tf, bars, { savedAt, meta } = {}) {
 // an equal tail (see mergeMonotonic `curIsNewer`).
 export function memPutMonotonic(sym, tf, bars, { savedAt, delta = false, startedAt = null, meta = null } = {}) {
   if (!sym || !tf || !bars?.length) return null
-  const cur = _map.get(_key(sym, tf))
+  const held = _map.get(_key(sym, tf))
+  // (2026-12-22) a record written under another series-start statement, or under none, is not a base for this write
+  // (barsMerge `seriesStartStamp`, barsIDB's stamp rule): it is replaced, never merged, so the rows a reused ticker's
+  // entry dropped do not stay in memory under the new write. Two writes with no statement: exactly as before.
+  const cur = held && seriesStartStamp(held.meta) !== seriesStartStamp(meta) ? null : held
   const curIsNewer = Number.isFinite(startedAt) && Number.isFinite(cur?.savedAt) && cur.savedAt > startedAt
   const next = mergeMonotonic(cur?.bars ?? null, bars, { delta, curIsNewer })
-  if (next && next === cur?.bars && meta) cur.meta = meta   // same rows, newer provenance
+  if (next && next === cur?.bars && meta) cur.meta = keepServerStamp(meta, cur.meta)   // same rows, newer provenance (its savedAt: the held one's)
   if (!next?.length || next === cur?.bars) return next ?? null
   // The stamp follows the source that supplied the tail BAR: the incoming set's own
   // (`savedAt`, or now when it is fresh from the server), else the held entry's.
   const incomingWins = next[next.length - 1] === bars[bars.length - 1]
-  memPut(sym, tf, next, { ...(incomingWins ? (savedAt === undefined ? {} : { savedAt }) : { savedAt: cur?.savedAt ?? null }), meta })
+  // ...and the meta's `serverStamped` follows the stamp (barsMerge keepServerStamp): the held entry's when its savedAt is kept
+  memPut(sym, tf, next, { ...(incomingWins ? (savedAt === undefined ? {} : { savedAt }) : { savedAt: cur?.savedAt ?? null }), meta: incomingWins ? meta : keepServerStamp(meta, cur?.meta) })
   return next
 }
 

@@ -214,6 +214,37 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // ⭐ W3N-D1d (#4949, 2026-12-12) re-pinned 1 row, lane `null` -> `runtime`: `vw-rt5-arm-draw-block-history-rddt-1d-2026-10-03`,
 // refused for its block local's `bx[1]` before; it is served as the value one RUN of the block back and all 4 of the
 // capture's items agree (`vendorHarness.coverageAudit.test.js`). Populations re-derived (`capability_admission.populations_of`).
+// ⭐ CALL-RUN (engine 120, pine/call-run-comma-line) re-pinned 1 capture row (and its `admittedGraded` row), lane `null` ->
+// `runtime`: nonlinear-regression-zero-lag-moving-average-loxx-rddt-1d-2026-11-14. Its plots sit on comma lines of whole
+// calls, which the host walk read by their first word, so the two lanes disagreed on what the script draws and the run
+// was declined (`runtime:output-map`). Read as its statements, the door builds it on the runtime lane, and the vendor
+// harness run on that branch grades it runtime-on MATCH (all 5 items, 666 bars). And 1 `admittedUngraded` row, lane
+// `null` (`pine:statement`) -> `host`: committed:atr-trailing-stoploss-strategy__oayb1wVXkZ, whose `x = f(…), g(…)` line
+// is two statements. Populations re-derived (`capability_admission.populations_of`).
+// ⭐ OUTPUT DRAW ARGUMENTS (engine 122, then engine 125): opening-range-initial-balance-opening-price (RDDT and SPY, two
+// dates each) is on lane `runtime`. Seven of its markers are written with `show_last = 1`. At engine 122 the per-bar lane
+// withheld those rows by name, its document no longer drew what the host one drew, and the cost route kept the host
+// answer (`costRoute.js::sameDrawnSurface`): the 4 rows were re-pinned `runtime` -> `host`. At engine 125 both lanes
+// carry the window (`plots[].showLast`, `builder/memberPane/outputDrawArgs.js` withholds only a window it cannot read),
+// the two documents draw the same rows again, and the 4 rows are back on `runtime`. Each marker is drawn on the last
+// bar only, as TradingView draws it.
+// ⭐ CONSTANT-ONLY (engine 122, pine/constant-only-asks-runtime) re-pinned 12 capture rows, lane `null` ->
+// `runtime`: syminfo-mincontract (AAPL, RDDT, SPY), syminfo-roster (AAPL, BITSTAMP:BTCUSD, BRK.B, F, SPY), vw-cs1-palette
+// v1 and v2 (RDDT), vw-input-time-forms ms and str (SPY). Every plot of these probes is one number on every bar, so the
+// host lane offered no row and the door said "declares nothing a chart can draw" without asking the per-bar lane, which
+// draws a constant (`paneGate.js::runtimeConstantOf`). Graded runtime-on with the vendor harness on that branch: 5 MATCH
+// (syminfo-mincontract RDDT, both palettes, both time forms: every plot, every bar), 7 INCONCLUSIVE (the run starts
+// after those captures' first bar, `runtime:history-start`, so nothing is compared), 0 DIVERGE: no REACH stop. The
+// rows' `runtimeOn` / `production` stay the committed snapshots' (the train regrades those). And 2 `admittedUngraded`
+// rows: builtin:chop-zone__Chop1Zone, lane `null` -> `runtime`; committed:camarilla-screener__UsBJPF3MkA stays `null`
+// and now records the lane's decline (`runtime:request`). Populations re-derived (`capability_admission.populations_of`).
+// ⭐ RUN FILLS (engine 129, pine/biggest-causes-129) re-pinned 5 capture rows and their 3 `admittedGraded` rows, lane `host`
+// -> `runtime`: atr-trailing-stop-by-ceyhun (RDDT, SPY), keltner-center-of-gravity-channel (RDDT, SPY) and
+// support-and-resistance-5f95e90f (RDDT). The cost route kept each on the host lane because the run drew none of its bands;
+// it draws them now (`runFills.js`), so the two pictures are the same and the script moves. Graded on the runtime lane with
+// the vendor harness on that branch: 5 of 5 MATCH, the values of the bands' hidden edges included (`bandEdges`). The
+// `runtimeOn` / `production` fields stay the committed snapshots' (the train regrades those). Populations re-derived
+// (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the

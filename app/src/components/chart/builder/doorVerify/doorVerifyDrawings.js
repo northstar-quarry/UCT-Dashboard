@@ -24,7 +24,7 @@
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
 import { answer as engineAnswer, checkedOf, columnsFrom, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
-import { dailyReadNeeds, dailyReadSupplyFor } from '../../engine/dailyReadSupply.js'
+import { dailyReadNeeds, dailyReadSupplyFor, scriptIntrabarNeeds, scriptIntrabarSupplyFor } from '../../engine/dailyReadSupply.js'
 import { frameKey } from '../../engine/mtfProjection.js'
 import { SOURCE_STATUS } from '../../engine/secondaryBars.js'
 import { isBelowADay } from '../../engine/ast/interpret.js'
@@ -53,7 +53,9 @@ function whereOf(req) {
     // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, the server's own
     // `bars_window` values, as the chart reads them (`/api/pine/history-window`)
     ...(Number.isInteger(req.strategyWindowBars) ? { historyWindowBars: req.strategyWindowBars } : {}),
-    ...(Number.isInteger(req.listingDepthBars) ? { listingDepthBars: req.listingDepthBars } : {}) }
+    ...(Number.isInteger(req.listingDepthBars) ? { listingDepthBars: req.listingDepthBars } : {}),
+    // ⭐⭐ (2026-12-21) the server's word that the member's DAILY chart of this symbol does not start at its listing
+    ...(req.chartFromListing === false ? { fromListing: false } : {}) }
 }
 
 const FAMILIES = ['label', 'line', 'box', 'table']
@@ -111,7 +113,13 @@ function textsOf(def, bars, where, supply) {
  *  does (`engine/listingSeed.js::historyFromListingOf`, the chart's own rule: intraday history is capped, and a weekly or monthly
  *  start is not verified). ⚰️ This check said yes on every timeframe, so a script the bar-by-bar lane refuses on every 5-minute
  *  chart (`runtime:history-start`) was run here from its first bar and reported as drawn. */
-const chartReachesListing = (tf) => tf === 'D'
+// ⭐⭐ (2026-12-21, set d pine_edit-D004 on JPM 1D) …AND NOT EVERY DAILY CHART DOES. A daily chart starts at the listing only
+// when its first bar is the symbol's first trading day (`historyFromListingOf`: exact), which a long-listed name's never is.
+// ⚰️ This check said yes on every daily chart, so a bar-by-bar script the member's chart refused whole was run here from
+// its first bar and passed. A run that rested on that start says so (`fromListing`), the server answers whether the
+// member's chart has it (`listing_history.chart_from_listing`), and where it does not (`chartFromListing: false`) the
+// script is run as that chart runs it. Unsaid, a daily chart is taken to reach the listing, as before.
+const chartReachesListing = (where) => !!where && where.tf === 'D' && where.fromListing !== false
 
 /** What the host object program leaves on the chart after the last bar: `{live: {family: count}}`, `{live: null,
  *  notChecked}` where none is known for want of data, or `{live: null}` when it could not run. */
@@ -120,7 +128,7 @@ function liveOf(def, bars, where, supply) {
     const host = hostObjectRun(def, bars, drawingReaderOpts(def, where, supply))
     if (!host || !host.run || !Array.isArray(host.run.live)) return { live: null }
     // (2026-12-12) on a chart that can never start at the listing the chart withholds them too: none is drawn, and that is known
-    const why = host.run.live.length || !chartReachesListing(where.tf) ? null : unknownHere(host.run)
+    const why = host.run.live.length || !chartReachesListing(where) ? null : unknownHere(host.run)
     if (why) return { live: null, notChecked: why }
     const live = { label: 0, line: 0, box: 0, table: 0, other: 0 }
     for (const o of host.run.live) live[FAMILIES.includes(o && o.family) ? o.family : 'other'] += 1
@@ -181,7 +189,7 @@ export function placedOf(def, bars, where, max, supply = {}) {
 export function drawingsOf(source, bars, where = {}, supply = {}) {
   try {
     const pane = memberPaneDefinition({ source, id: DOOR_VERIFY_ID, name: 'script' })
-    const def = definitionOnChart(pane, chartReachesListing(where.tf))
+    const def = definitionOnChart(pane, chartReachesListing(where))
     if (!def) return null
     const ops = def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
     return {
@@ -223,13 +231,13 @@ function supplyOf(req) {
 /** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
  *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it
  *  (a host-lane run never needs it), and a carried-forward `var` then refuses `runtime:history-start`. */
-function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, listingDepthBars }, supply = {}) {
+function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, listingDepthBars, fromListing }, supply = {}) {
   let out
   try {
     // ⭐⭐ a strategy document is handed the chart's window, and only a strategy (`binder.js`, `isStrategyWindowDefinition`):
     // ⚰️ without it every Pine strategy was told "the chart refuses to draw it" where the member's chart draws it
     const window = isStrategyWindowDefinition(def) ? { historyWindowBars, listingDepthBars } : {}
-    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: chartReachesListing(tf), ...window, ...supply })
+    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: chartReachesListing({ tf, fromListing }), ...window, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -248,7 +256,7 @@ export function runtimeAnswer(req) {
     const where = whereOf(req)
     const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
     // ⭐⭐ (2026-12-12) the lane is the chart's choice: off the listing a costly script is drawn by its ordinary form
-    const def = definitionOnChart(pane, chartReachesListing(where.tf))
+    const def = definitionOnChart(pane, chartReachesListing(where))
     if (!def) return { ok: false, skip: 'pine-refused' }
     // ⭐⭐ (2026-12-11) a runtime-lane script reading another symbol names the keys it needs, as the host lane's skip
     // does (`suppliedAnswer`), and runs with the server's supply: without it every such script ran with no bars there
@@ -266,7 +274,9 @@ export function runtimeAnswer(req) {
       prefix = p.skip ? null : p.columns
     }
     const ran = def.compute.kind === 'runtime'
-    return { ok: true, ...(ran ? { lane: 'runtime' } : {}), meta: metaOf(def), columns: full.columns, prefix, ms,
+    // (2026-12-21) a run that started at these bars' first bar AS the symbol's listing: true only of a chart that starts there
+    const rested = ran && def.meta && def.meta.runtimeHistory === 'listing' && chartReachesListing(where)
+    return { ok: true, ...(ran ? { lane: 'runtime' } : {}), ...(rested ? { fromListing: true } : {}), meta: metaOf(def), columns: full.columns, prefix, ms,
       drawings: ran ? { withheld: withheldOf(def) } : drawingsOf(req.source, bars, where, supply) }
   } catch (err) {
     return { ok: false, skip: 'runtime-threw', why: String((err && err.message) || err).slice(0, 200) }
@@ -306,7 +316,8 @@ function definitionOf(req, where) {
 // chart fetches the symbol's DAILY bars beside its own (`dailyReadSupply.js`); this check had none, so every such build was
 // skipped (`daily-read:no-daily-bars`), unsaid. The symbols are named to the server (`dailyNeeds`), it sends their daily
 // bars (`dailyBars`), and the chart's own supply places them: the last FINISHED day on each bar.
-const dailyNeedsOf = (def, where) => (isBelowADay(where.tf) ? dailyReadNeeds(def, where.sym) : [])
+// (2026-12-22) and a month read on a weekly chart, on the days inside each week (`scriptIntrabarNeeds`).
+const dailyNeedsOf = (def, where) => (isBelowADay(where.tf) ? dailyReadNeeds(def, where.sym) : scriptIntrabarNeeds(def, where.sym, where.tf))
 const dailyBarsOf = (req) => (req && req.dailyBars && typeof req.dailyBars === 'object' ? req.dailyBars : null)
 
 function dailyFrameOf(def, where, req) {
@@ -314,6 +325,10 @@ function dailyFrameOf(def, where, req) {
   if (!sent || !dailyNeedsOf(def, where).length) return {}
   const frames = new Map(Object.entries(sent).map(([k, bars]) => [frameKey('D', k),
     { status: SOURCE_STATUS.AVAILABLE, bars, newestBarIsForming: req.dailyNewestFinal !== true }]))
+  if (!isBelowADay(where.tf)) {
+    const intra = scriptIntrabarSupplyFor(def, frames, where.sym, where.tf)
+    return intra && !intra.pending ? { intrabarDays: intra.bars, intrabarSymbols: intra.symbols } : {}
+  }
   const daily = dailyReadSupplyFor(def, frames, where.sym, where.tf, {}, { symbol: symbolOf(where) })
   return daily && daily.frame ? { dailyFrame: daily.frame } : {}
 }
@@ -354,6 +369,13 @@ export function suppliedAnswer(req, out) {
   } catch {
     return null
   }
+}
+
+/** (2026-12-22) A month read on a weekly chart answers without the days inside its weeks too (the weeks are grouped), so
+ *  nothing fails: the days are asked for all the same, and the build is checked on what the member's chart draws. */
+function monthsOnDaysAnswer(req, out) {
+  if (!out || out.ok !== true || !req || req.lane !== 'formula' || req.tf !== 'W') return null
+  return suppliedAnswer(req, { ok: false, skip: 'daily-read:no-daily-bars' })
 }
 
 /** ⭐⭐ (2026-12-11, gallery market-direction-ftd) WHAT THE CHART DOES NOT DRAW IS A FACT ABOUT THE SCRIPT, NOT ABOUT A RUN:
@@ -471,6 +493,8 @@ function answerOf(req) {
     if (supplied) return withheldOnSkip(req, supplied)
   }
   if (out && out.ok === false) return withheldOnSkip(req, out)
+  const months = monthsOnDaysAnswer(req, out)
+  if (months) return months.ok === true ? months : withheldOnSkip(req, months)
   try {
     if (!out || out.ok !== true || !req || (req.lane !== 'pine' && req.lane !== 'formula')) return out
     const bars = Array.isArray(req.bars) ? req.bars : []

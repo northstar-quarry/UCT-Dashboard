@@ -36,6 +36,9 @@ export function chartWantsOrdinaryForm(ctx) {
   const tf = ctx.tf === undefined || ctx.tf === null ? '' : String(ctx.tf)
   if (!tf) return false
   return tf !== 'D' || (Array.isArray(ctx.bars) && ctx.bars.length >= fullBarsFor('D'))
+    // ⭐⭐ (2026-12-21) …or the listing is known to be out of this chart's reach (`listingSeed.js::listingOutOfReachOf`):
+    // ⚰️ a daily chart whose whole history is shorter than that (most are) and starts after the listing never asked
+    || ctx.listingOutOfReach === true
 }
 
 const _drawn = new WeakMap()              // the saved document -> ordinary definition -> the one the chart draws
@@ -47,13 +50,22 @@ const pictureOf = (def) => JSON.stringify([
   (def.paints || []).map((p) => [p.kind, p.line ?? null]),
   def.placement || null,
 ])
-/** The ordinary definition in a door answer (the document itself, or the one a costly script was moved from). */
+// ⭐⭐ (2026-12-21) a DRAWING form (`memberPaneDefinition.js::withDrawingForm`): the script's drawings as the host lane
+// draws them, without the plots that read a drawing back, each named in its notes. It is NOT the same picture as the run
+// (those plots are missing, and said), so it is known by what the door handed it as, never by comparing pictures.
+const _drawingForms = new WeakSet()
+/** The ordinary definition in a door answer (the document itself, the one a costly script was moved from, or the
+ *  drawing form of a script whose plots read its drawings back). */
 function ordinaryOf(built) {
   if (!built || built.ok !== true) return null
   const own = built.definition
   if (own && own.compute && own.compute.kind === 'ast') return own
   const from = built.costRoute && built.costRoute.ordinary
-  return from && from.compute && from.compute.kind === 'ast' ? from : null
+  if (from && from.compute && from.compute.kind === 'ast') return from
+  const drawn = built.drawingForm && built.drawingForm.ordinary
+  if (!drawn || !drawn.compute || drawn.compute.kind !== 'ast') return null
+  _drawingForms.add(drawn)
+  return drawn
 }
 
 /** ⭐ What a chart draws for a door answer just built: its document, or, where the chart cannot start at the listing and the
@@ -139,9 +151,12 @@ function drawnAs(def, form) {
   if (!by) { by = new WeakMap(); _drawn.set(def, by) }
   if (by.has(form)) return by.get(form)
   const same = pictureOf(def) === pictureOf(form)
+  // (a drawing form is known by the door's word, never by its picture: its withheld plots are named in its notes)
+  const drawn = same || _drawingForms.has(form)
   const labels = new Map((def.plots || []).filter((p) => isObj(p) && p.label).map((p) => [p.key, p.label]))
-  const plots = (form.plots || []).map((p) => (isObj(p) && byName(form, p) && labels.has(p.key) ? { ...p, label: labels.get(p.key) } : p))
-  const out = same ? { ...form, plots, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
+  const plots = !same ? (form.plots || [])
+    : (form.plots || []).map((p) => (isObj(p) && byName(form, p) && labels.has(p.key) ? { ...p, label: labels.get(p.key) } : p))
+  const out = drawn ? { ...form, plots, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
     meta: { ...form.meta, ...(def.meta && def.meta.name ? { name: def.meta.name } : {}),
       ...(def.meta && def.meta.shortName ? { shortName: def.meta.shortName } : {}) } } : null
   by.set(form, out)
@@ -178,6 +193,50 @@ function installed(registry, form) {
   return _installed.get(form)
 }
 
+/** The ordinary form, installed, where it is built and exists; else the document itself. */
+const formOr = (registry, form, def) => (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+
+// ─── HISTORY PARITY: THE RUN FIRST, WHERE THE CHART HOLDS TRADINGVIEW'S FIRST BAR (`tvRunWindow.js`) ─────────────────
+// There the saved document runs from TradingView's own first bar, so the run is the picture and the ordinary form is not
+// asked. ⛔ A CHANGE NEVER TAKES AWAY WHAT A MEMBER SEES: a document whose run stops there all the same (a size limit, a
+// request it cannot be handed) is answered by its ordinary form, as before; asked once per document, settings and start.
+const _stopped = new WeakMap()             // the saved document -> the runs of it that stopped
+const _tvViews = new WeakMap()             // registry -> start -> its view
+const TV_VIEWS = 32
+function tvView(registry, start) {
+  let byStart = _tvViews.get(registry)
+  if (!byStart) { byStart = new Map(); _tvViews.set(registry, byStart) }
+  if (byStart.has(start)) return byStart.get(start)
+  const runKey = (inputs) => `${start}|${JSON.stringify(inputs || {})}`
+  const stopped = (def, inputs) => !!(_stopped.get(def) && _stopped.get(def).has(runKey(inputs)))
+  const formFor = (id, inputs) => {
+    const def = registry.getDefinition(id)
+    if (!isRunFromListing(def) || !stopped(def, inputs)) return def
+    const form = ordinaryFormOf(def, inputs)
+    return formOr(registry, form, def)
+  }
+  const view = {
+    ...registry,
+    getDefinition: (id) => formFor(id, null),
+    definitionFor: (inst) => formFor(inst.defId, inst.inputs),
+    computeFor: (def, bars, inputs, c) => {
+      if (!isRunFromListing(def)) return registry.computeFor(def, bars, inputs, c)
+      if (stopped(def, inputs) && ordinaryFormOf(def, inputs) === ORDINARY_PENDING) return {}
+      const cols = registry.computeFor(def, bars, inputs, c)
+      const stop = typeof registry.runtimeRunStopOf === 'function' ? registry.runtimeRunStopOf(def, cols) : null
+      if (stop && stop.waiting !== true && !stopped(def, inputs)) {
+        if (!_stopped.has(def)) _stopped.set(def, new Set())
+        _stopped.get(def).add(runKey(inputs))
+        if (ordinaryFormOf(def, inputs) !== null) _landed()
+      }
+      return cols
+    },
+  }
+  byStart.set(start, view)
+  if (byStart.size > TV_VIEWS) byStart.delete(byStart.keys().next().value)
+  return view
+}
+
 const _forms = new WeakMap()
 /**
  * The registry one chart reads: the page's own where the run can draw (or nothing is registered), else the same one with
@@ -185,13 +244,14 @@ const _forms = new WeakMap()
  */
 export function registryForChart(registry, ctx) {
   if (!registry || typeof registry.getDefinition !== 'function' || !_builder || !chartWantsOrdinaryForm(ctx)) return registry
+  if (ctx.tvRunStart && ctx.tvRunStart.proven === true) return tvView(registry, `${ctx.sym}|${ctx.tf}|${ctx.tvRunStart.t}`)
   let view = _forms.get(registry)
   if (!view) {
     const real = (id) => registry.getDefinition(id)
     const formFor = (id, inputs) => {
       const def = real(id)
       const form = ordinaryFormOf(def, inputs)
-      return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+      return formOr(registry, form, def)
     }
     view = {
       ...registry,

@@ -100,6 +100,60 @@
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/doorVerify/__tests__/doorVerifyMarkerMeta.test.js",
       "expectRed": "doorVerifyMarkerMeta"
+    },
+    {
+      "id": "LL-12",
+      "mutant": "one output's texts, which the chart sets apart, are said again",
+      "file": "api/services/door_self_verify.py",
+      "from": "if ki == kj and chart_sets_mark_text_apart(si):",
+      "to": "if False:",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py -q -p no:cacheprovider -k \"test_two_results\"",
+      "expectRed": "test_two_results"
+    },
+    {
+      "id": "LL-13",
+      "mutant": "the library's own shapes are taken as set apart",
+      "file": "api/services/door_self_verify.py",
+      "from": "return isinstance(shape, str) and bool(shape) and shape not in LIBRARY_MARK_SHAPES and shape not in BUBBLE_MARK_SHAPES",
+      "to": "return True",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py -q -p no:cacheprovider -k \"test_CONTROL_the_librarys\"",
+      "expectRed": "test_CONTROL_the_librarys"
+    },
+    {
+      "id": "LL-14",
+      "mutant": "the texts of two outputs are taken as set apart",
+      "file": "api/services/door_self_verify.py",
+      "from": "if ki == kj and chart_sets_mark_text_apart(si):",
+      "to": "if chart_sets_mark_text_apart(si):",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py -q -p no:cacheprovider -k \"test_CONTROL_the_texts_of_two_outputs\"",
+      "expectRed": "test_CONTROL_the_texts_of_two_outputs"
+    },
+    {
+      "id": "LL-15",
+      "mutant": "a run too dense for the rows is never said",
+      "file": "api/services/door_self_verify.py",
+      "from": "hit.update((last[0], i))",
+      "to": "pass",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py -q -p no:cacheprovider -k \"test_CONTROL_a_run_too_dense\"",
+      "expectRed": "test_CONTROL_a_run_too_dense"
+    },
+    {
+      "id": "LL-16",
+      "mutant": "the door counts more rows than the chart has",
+      "file": "api/services/door_self_verify.py",
+      "from": "MARK_TEXT_ROWS_OUT = 3",
+      "to": "MARK_TEXT_ROWS_OUT = 5",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py -q -p no:cacheprovider -k \"test_THE_CHARTS_OWN_NUMBERS\"",
+      "expectRed": "test_THE_CHARTS_OWN_NUMBERS"
+    },
+    {
+      "id": "LL-17",
+      "mutant": "the door is not told a labelled mark's shape",
+      "file": "app/src/components/chart/engine/doorVerify/doorVerifyEntry.js",
+      "from": "out.shape = mk.shape",
+      "to": "out.shapeX = mk.shape",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/doorVerify/__tests__/doorVerifyMarkerMeta.test.js",
+      "expectRed": "a labelled mark carries its shape"
     }
   ]
 }

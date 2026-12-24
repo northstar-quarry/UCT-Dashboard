@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "WINDOW-HELD COLOUR FUNCTION (2026-12-21): a function whose parameter sizes a window is held until a call fixes it (`simpleSpecialisation`). Asked whether a call to it is a colour, the per-bar lane looked only at a definition held for an untyped colour parameter; a window hold answered no and the plot it colours was withheld (\"not an expression this lane reads as a colour\"). `pineRuntimeFrontend.js::colourSpecialisedColour` now asks the copy the call compiles. Each rule broken once must turn its rail red. The question compiles the copy but is not a call: it leaves the served-call counts and the refusal named for a call alone (`simpleSpecialisation`'s `asked`).",
+ "mutants": [
+  {
+   "id": "WC-1",
+   "mutant": "a definition held for a window is not asked (the plot it colours is withheld again)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const heldWindow = held.guard === 'runtime:history-dynamic-offset'",
+   "to": "const heldWindow = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/windowHeldColourFunction.test.js",
+   "expectRed": "a constant row: green where the close is above the prior three-bar high, red elsewhere"
+  },
+  {
+   "id": "WC-2",
+   "mutant": "a window copy is a colour whatever it returns (the copy's own verdict is not read)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      const rec = idx === null ? null : functions[idx]\n      return !!(rec && rec.colour === true && !rec.valueless)\n    } catch {",
+   "to": "      const rec = idx === null ? null : functions[idx]\n      return !!(rec && !rec.valueless)\n    } catch {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/windowHeldColourFunction.test.js",
+   "expectRed": "a window function that returns a NUMBER is not a colour"
+  },
+  {
+   "id": "WC-3",
+   "mutant": "asking whether a call's copy is a colour counts as a call served (every specialised call is counted twice)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (asked) return rec.index",
+   "to": "        if (asked && rec.index < 0) return rec.index",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/simpleArgWindow.test.js",
+   "expectRed": "runs a 5-bar window"
+  }
+ ]
+}

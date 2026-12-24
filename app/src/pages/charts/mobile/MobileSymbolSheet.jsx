@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
@@ -9,11 +9,25 @@ import { buildingRatio, ratioRows, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS
 import { isRatioSymbol } from '../../../lib/ratioSymbol'
 import uctMark from '../../../components/intro/assets/compass-mark.webp'
 import { listRecents } from './mobileRecents'
+import { SearchRecentsSync } from '../../../lib/searchRecentsSync'
+import useUserTickerSet from '../../../hooks/useUserTickerSet'
+import { localMatches, mergeResults, rememberNames, knownName } from './searchLocal'
+import useRowQuotes from './useRowQuotes'
+import { pairPriceDigits } from '../../../lib/cryptoPairs'
+import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../../../lib/presentation/quoteFormat'
 import styles from './MobileCharts.module.css'
+import qs from './MobileSymbolSheet.module.css'
+
+const ROW_TONE = { up: qs.up, down: qs.down, flat: '', none: '' }
+
+// The Popular list's names, so a local match from it (or from the member's own lists) carries one before the server answers.
+rememberNames(POPULAR_RESULTS)
 
 // Same shape the desktop dropdown accepts as a typeable ticker (SymbolSearch's
 // "Go to X" fallback): letters, digits, dot, hyphen — never spaces.
 const TICKERISH = /^[A-Z][A-Z0-9.-]{0,9}$/
+// The Recent rows the sheet shows (the list itself keeps more: mobileRecents CAP).
+const SHEET_RECENTS = 12
 
 /* Full-screen symbol search — the phone door onto /api/ticker-search. Opens
  * with the keyboard up (16px input so iOS never zooms), shows Recents +
@@ -114,6 +128,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
         // Belt and braces, mirroring the desktop: an older backend that ignores
         // `type` must not make the chip look broken.
         if (typeParam && arr.some((x) => x.type)) arr = arr.filter((x) => x.type === typeParam)
+        rememberNames(arr)
         put(arr)
       } catch { /* aborted / offline — keep whatever is showing */ }
     }, 150)
@@ -141,8 +156,43 @@ function SearchBody({ onClose, onPick, economic = false }) {
     setQuery(op.wrap ? (buildingRatio(t) ? `1/(${t})` : `1/${t}`) : query + op.put)
     inputRef.current?.focus()
   }
-  const exactShown = results.some((r) => r.ticker === q || shownTicker(r) === q)
-  const recents = q ? [] : listRecents()
+  /* ⭐ Top-tier audit #9: INSTANT LOCAL MATCHES. The member's recents, their lists' symbols (watchlists + Flagged) and
+     Popular are matched in the same frame as the keystroke; the server's ranked answer joins under them when it lands
+     (searchLocal.mergeResults: rows on screen keep their places). Only on the All chip and outside a ratio being
+     built: the other chips are their own closed lists or a filtered server search. */
+  const held = useUserTickerSet()
+  const localOn = chip === 'all' && !buildingRatio(query)
+  const local = useMemo(
+    () => (q && localOn ? localMatches(q, { recents: listRecents(), held, popular: POPULAR_RESULTS }) : []),
+    [q, localOn, held])
+  const shownRows = q && localOn ? mergeResults(q, local, results) : results
+  const exactShown = shownRows.some((r) => r.ticker === q || shownTicker(r) === q)
+  // Lane RC: the list follows the member across devices (lib/searchRecentsSync.js); a synced list re-renders the sheet.
+  const [, setSyncTick] = useState(0)
+  const onRecentsSynced = useCallback(() => setSyncTick((n) => n + 1), [])
+  const recents = q ? [] : listRecents().slice(0, SHEET_RECENTS)
+  const browseRows = q ? [] : (chip === 'all' ? POPULAR_RESULTS : [])
+  /* ⭐ Top-tier audit #9: PRICE AND DAY CHANGE ON EVERY RESULT ROW, for the rows on screen (useRowQuotes: the shared
+     REST quote store, never the stream). A row whose quote is not known yet shows its reserved slot empty: no
+     placeholder, no row that grows when the number lands. */
+  const quoteOf = useRowQuotes(q
+    ? shownRows.filter((r) => !r.economic && !isBreadthRow(r)).map((r) => r.leg || r.ticker)
+    : [...recents, ...browseRows.filter((r) => !isBreadthRow(r)).map((r) => r.ticker)])
+  const quoteCell = (r) => {
+    if (r.economic || isBreadthRow(r)) return null
+    const qt = quoteOf(r.leg || r.ticker)
+    // lib/presentation/quoteFormat: "5.12" (was "5.1200"), "0.0045", "+1.23%"; a quote with no change figure leaves the
+    // slot blank (it read a green "+0.00%": `Number(null)` is 0), and an unchanged one is grey.
+    const px = quoteNumber(qt?.price)
+    const has = px != null && px > 0
+    const chg = has ? qt?.change_pct : null
+    return (
+      <span className={qs.quote} data-row-quote="">
+        <span className={qs.price}>{has ? quotePrice(px, { decimals: pairPriceDigits(r.leg || r.ticker, px) }) : ''}</span>
+        <span className={`${qs.chg} ${ROW_TONE[quoteTone(chg)]}`}>{quotePercent(chg, { absent: '' })}</span>
+      </span>
+    )
+  }
 
   /* ⛔ THE ROW NOW SAYS WHAT THE SYMBOL IS. It used to render a logo, a ticker
      and a name and drop everything else the endpoint returned — so a DELISTED
@@ -180,12 +230,14 @@ function SearchBody({ onClose, onPick, economic = false }) {
             <span className={`${styles.symBadge} ${styles[`symBadge_${badge.kind}`] || ''}`}>{badge.text}</span>
           )}
         </span>
+        {quoteCell(r)}
       </button>
     )
   }
 
   return (
     <>
+      <SearchRecentsSync recents={recents} onRecents={onRecentsSynced} />
       <div className={styles.searchHead}>
         <div className={styles.searchInputWrap}>
           <UIcon name="search" size={16} gold={false} />
@@ -199,7 +251,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
                 // Follow the visual order: the "Go to X" row leads when the exact
                 // ticker isn't in the ranked results; otherwise the top result
                 // (the backend ranks exact matches first).
-                const target = (!exactShown && goTo) ? q : results[0]?.ticker
+                const target = (!exactShown && goTo) ? q : shownRows[0]?.ticker
                 if (target) commit(target)
               }
               if (e.key === 'Escape') onClose()
@@ -247,8 +299,8 @@ function SearchBody({ onClose, onPick, economic = false }) {
                 <span className={styles.resultName}>Go to {q}</span>
               </button>
             )}
-            {results.map((r) => row(r))}
-            {results.length === 0 && !goTo && (
+            {shownRows.map((r) => row(r))}
+            {shownRows.length === 0 && !goTo && (
               <div className={styles.emptyHint}>No matches.</div>
             )}
           </>
@@ -257,7 +309,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
             {recents.length > 0 && (
               <>
                 <div className={styles.sectionLabel}>Recent</div>
-                {recents.map((sy) => row({ ticker: sy }, 'r-'))}
+                {recents.map((sy) => row({ ticker: sy, name: knownName(sy) }, 'r-'))}
               </>
             )}
             <div className={styles.sectionLabel}>{chip === 'economic' && econ ? 'Economic series' : 'Popular'}</div>

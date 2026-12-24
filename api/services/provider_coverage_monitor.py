@@ -114,8 +114,22 @@ _ANALYST_ACTIONS_SUBSAMPLE = int(os.environ.get("PROVIDER_COVERAGE_ANALYST_SUBSA
 # not (see module docstring).
 _DROP_ABS_PP = 0.30
 _DROP_REL_FACTOR = 0.5
+# Expected-move coverage is judged on at least this many reporters. The newest upcoming date often has one or two
+# (its other reporters are not announced yet), and one unpriced name of two read "50% (drop)": of 949 readings to
+# 2026-12-23, 671 were of 1-2 names, and they held every one of the 305 zeros.
+_EM_MIN_SAMPLE = 8
 _BASELINE_WINDOW = 20        # trailing non-null readings used for the median
 _HISTORY_RETENTION_DAYS = 30
+
+# A per-ticker field is read on 25 names, about half of them redrawn at random, so one reading moves by several
+# points around the true rate: ticker_name really sits near 92% against a 95% floor, and its single readings ran
+# 84..100%, crossing the floor both ways all day (~120 alerts in 48 h, 2026-12-22). The FLOOR is therefore judged
+# on the sample-weighted rate of the last few readings; `blank`, `drop` and a reading more than _FLOOR_FAR_PP under
+# the floor stay on the single reading, so an outage still alerts on its first cycle.
+_FLOOR_POOL = 12
+_FLOOR_FAR_PP = 0.15
+_SAMPLED_FIELDS = frozenset({"price_target", "consensus", "beat_history", "ticker_name", "ticker_industry",
+                             "transcript", "analyst_actions"})
 
 # Always-audited liquid names — a degradation on these is impossible to miss.
 _PRIORITY = (
@@ -214,7 +228,7 @@ _FIELD_SPECS: dict[str, dict] = {
     # back. Not Finnhub-touching for attribution purposes: a throttled Finnhub
     # still leaves FMP and Finviz, so a 0% here is a WIRE fault, not a budget one.
     "calendar_forward_multisource": {"floor": 1.0, "finnhub_touching": False, "heal": None},
-    "enrichment_with_em":    {"floor": None, "finnhub_touching": True,  "heal": None},
+    "enrichment_with_em":    {"floor": None, "finnhub_touching": True,  "heal": None, "min_sample": _EM_MIN_SAMPLE},
     "implied_fiscal_year":   {"floor": 0.90, "finnhub_touching": False, "heal": None},
     "market_cap":            {"floor": 0.70, "finnhub_touching": False, "heal": None},
     "avg_vol":               {"floor": 0.70, "finnhub_touching": False, "heal": None},
@@ -262,6 +276,25 @@ def _recent_baseline(field: str, k: int | None = None) -> float | None:
     if len(vals) % 2:
         return vals[mid]
     return (vals[mid - 1] + vals[mid]) / 2.0
+
+
+def _pooled_rate(field: str, observed: float | None, sample: int) -> float | None:
+    """This reading and up to `_FLOOR_POOL - 1` before it, weighted by sample. None = this cycle measured nothing.
+    An outage-level reading (more than _FLOOR_FAR_PP under the floor) ends the pool: it was judged on its own, and
+    counting it would keep a healed field in defect, so its next real breach would be silent."""
+    if observed is None or sample <= 0:
+        return None
+    try:
+        with _connect_history() as conn:
+            rows = conn.execute(
+                "SELECT observed, sample FROM coverage_history WHERE field = ? AND observed IS NOT NULL "
+                "AND sample > 0 ORDER BY ts DESC LIMIT ?", (field, _FLOOR_POOL - 1)).fetchall()
+    except Exception:  # pragma: no cover - no history: the reading speaks for itself
+        rows = []
+    far = (_FIELD_SPECS[field]["floor"] or 0.0) - _FLOOR_FAR_PP
+    healthy = next((i for i, (o, _n) in enumerate(rows) if o < far), len(rows))
+    rows = [(observed, sample), *rows[:healthy]]
+    return sum(o * n for o, n in rows) / sum(n for _o, n in rows)
 
 
 def _load_prev_defect_fields() -> set[str]:
@@ -313,7 +346,8 @@ def _prune_history() -> None:
 
 # ── Defect classification (pure — the primary unit-test surface) ──────────────
 def _evaluate_field(field: str, observed: float | None, sample: int,
-                     baseline: float | None, provider_moved: bool) -> dict | None:
+                     baseline: float | None, provider_moved: bool,
+                     pooled: float | None = None) -> dict | None:
     """Decide whether `field`'s reading this cycle is a defect.
 
     `observed`/`sample` of (None, 0) means "not measured" — NEVER treated as
@@ -326,11 +360,17 @@ def _evaluate_field(field: str, observed: float | None, sample: int,
     if observed is None or sample <= 0:
         return None
     spec = _FIELD_SPECS[field]
+    if sample < spec.get("min_sample", 1):
+        return None                                     # too few to judge: neither a blank nor a drop
 
+    # the floor's reading: pooled where the caller has one, the single reading otherwise (see _FLOOR_POOL)
+    floor_rate = observed
+    if pooled is not None and spec["floor"] is not None and observed >= spec["floor"] - _FLOOR_FAR_PP:
+        floor_rate = pooled
     kind = None
     if observed == 0.0:
         kind = "blank"
-    elif spec["floor"] is not None and observed < spec["floor"]:
+    elif spec["floor"] is not None and floor_rate < spec["floor"]:
         kind = "floor_breach"
     elif (baseline is not None
           and (baseline - observed) >= _DROP_ABS_PP
@@ -343,7 +383,7 @@ def _evaluate_field(field: str, observed: float | None, sample: int,
     provider = "provider_throttled" if provider_moved else "data_missing"
     return {
         "field": field,
-        "observed": round(observed, 4),
+        "observed": round(floor_rate if kind == "floor_breach" else observed, 4),
         "floor": spec["floor"],
         "sample": sample,
         "provider": provider,
@@ -407,6 +447,11 @@ def _sample_tickers(n: int) -> list[str]:
         warm = []
         prefix = "earnings_intel_"
         for k in cache.keys_with_prefix(prefix):
+            # ⛔ `earnings_intel_v18::AMD` is ANOTHER family (earnings_intel._KIND) under the same prefix. Read as a
+            # ticker it was "V18::AMD", which no vendor knows, so every such pick counted as a missing name, industry
+            # and target: the standing "ticker_name 93%" breach of 2026-12-22 was this sampler.
+            if "::" in k:
+                continue
             t = k[len(prefix):].upper()
             if t and t not in have:
                 warm.append(t)
@@ -563,8 +608,8 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
 
     Reads two ALREADY-COMPUTED things and nothing else — `_days_for_date` (a
     pure cache lookup, same idiom as `_calendar_hour_rate`) for the denominator,
-    and `calendar._LAST_LIVE_COVERAGE`, the report the merge itself writes, for
-    the numerator. No network, and it never triggers a calendar build.
+    and `calendar.live_coverage_report()`, the report the merge itself writes
+    (kept across a restart with the week it measured), for the numerator. No network, and it never triggers a calendar build.
 
     Splitting them that way is deliberate: the denominator does NOT come from
     the merge's own report, so **the merge being unwired reads as 0%**
@@ -580,7 +625,7 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
         today = datetime.now(_ET).date()
     try:
         week = _cal._week_dates()
-        report = (_cal._LAST_LIVE_COVERAGE or {}).get("days") or {}
+        report = _cal.live_coverage_report().get("days") or {}
     except Exception:  # pragma: no cover — never break the cycle on this
         return {"observed": None, "sample": 0}
 
@@ -608,8 +653,9 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
 
 def _enrichment_with_em_rate() -> dict:
     """Reads the already-published `_ENRICH_STATS` telemetry (via the public
-    `calendar_enrichment_status`) for the most recent date with `total > 0` —
-    never triggers a fresh enrichment build.
+    `calendar_enrichment_status`): the newest upcoming date, joined by the next
+    ones until `_EM_MIN_SAMPLE` reporters were asked about — never triggers a
+    fresh enrichment build.
 
     REFUSALS LEAVE THE DENOMINATOR. `implied_move`'s vocabulary separates
     `refused` ("we could not price this" — no ATM strike, no quoted straddle,
@@ -639,6 +685,7 @@ def _enrichment_with_em_rate() -> dict:
     except Exception:
         return {"observed": None, "sample": 0}
     dates = status.get("dates") or {}
+    priced = asked = 0                                  # newest date first, until enough names were asked about
     for ds in sorted(dates, reverse=True):
         d = dates[ds] or {}
         # ⭐ Expected move is FORWARD-ONLY — it is the implied move BEFORE a
@@ -661,10 +708,11 @@ def _enrichment_with_em_rate() -> dict:
             # which would silently switch the field off.
             refused = int(d.get("em_refused") or 0)
             attempted = max(0, total - refused)
-            if attempted <= 0:
-                return {"observed": None, "sample": 0}
-            return {"observed": with_em / attempted, "sample": attempted}
-    return {"observed": None, "sample": 0}
+            priced += min(with_em, attempted)
+            asked += attempted
+            if asked >= _EM_MIN_SAMPLE:
+                break
+    return {"observed": (priced / asked) if asked else None, "sample": asked}
 
 
 def _implied_fiscal_rate(window_days: int = 21) -> dict:
@@ -735,6 +783,7 @@ def _alert(defects: list[dict]) -> None:
             "provider_coverage_regression", "critical",
             f"Provider coverage monitor: {len(defects)} field(s) newly breached — {summary}",
             {"defects": defects[:15]},
+            discord=False,   # the embed below is this alert's one Discord post (it went out twice until 2026-12-22)
         )
     except Exception:  # pragma: no cover
         pass
@@ -795,7 +844,8 @@ def run_cycle(now=None) -> dict:
         baseline = _recent_baseline(field)
         provider_moved = bool(spec["finnhub_touching"] and "finnhub" in moved)
 
-        defect = _evaluate_field(field, observed, sample, baseline, provider_moved)
+        pooled = _pooled_rate(field, observed, sample) if field in _SAMPLED_FIELDS else None
+        defect = _evaluate_field(field, observed, sample, baseline, provider_moved, pooled)
         _record_history(field, observed, sample, ts)  # AFTER baseline lookup
         fields_state[field] = {"observed": observed, "sample": sample, "floor": spec["floor"]}
 

@@ -75,9 +75,18 @@ describe('0H Pine silent drops', () => {
     expect(inspectSource(H + 'plot(request.security(syminfo.tickerid, timeframe.period, close, gaps=barmerge.gaps_on))').ok).toBe(true)
   })
   it('UNSUPPORTED — ASKED calc_bars_count=100; CLAIMED ok (computed on all history); DID refuse naming it', () => {
-    const r = inspectSource(H + 'plot(request.security(syminfo.tickerid, "W", close, calc_bars_count=100))')
+    // (engine 138: above the chart's own period it changes nothing, `hist-check-75`, and is read past; at the chart's own it cuts
+    // the whole script, `hist-check-62`, and is refused)
+    const r = inspectSource(H + 'plot(request.security(syminfo.tickerid, timeframe.period, close, calc_bars_count=100))')
     expect(r.ok).toBe(false)
     expect(r.refusal.message).toMatch(/calc_bars_count/)
+  })
+  it('VALUE — calc_bars_count on a week changes no served value (`hist-check-75`)', () => {
+    const [a, b] = ['', ', calc_bars_count=100'].map((x) => inspectSource(`${H}plot(request.security(syminfo.tickerid, "W", close${x}))`))
+    expect([a.ok, b.ok]).toEqual([true, true])
+    const formula = (r) => (r.translation || r).outputs.map((o) => o.formula)
+    expect(formula(b)).toEqual(formula(a))
+    expect(formula(b)[0]).toBeTruthy()
   })
   it('VALUE — ignore_invalid_symbol=true changes no served value (classified INFO, stays translated)', () => {
     expect(inspectSource(H + 'plot(request.security("NASDAQ:QQQ", "D", close, ignore_invalid_symbol=true))').ok).toBe(true)
@@ -93,20 +102,32 @@ describe('0H Pine silent drops', () => {
   it('EXACT — indicator(timeframe="") is the chart\'s own timeframe', () => {
     expect(verdict('//@version=5\nindicator("p", timeframe="")\nplot(ta.sma(close, 10))')).toBe(OUTCOME.EXACT)
   })
-  it('DISCLOSED (presentation) — ASKED plot(show_last=10, trackprice=true); CLAIMED ok, nothing said; DID disclose both', () => {
+  // (pine/show-last-drawn) FLIPPED DELIBERATELY for one argument: a plot's `show_last` IS carried now (the row draws
+  // its last bars only, `engine/__tests__/showLastDrawn.test.js`), so there is no difference left to disclose for it.
+  // `trackprice` still is.
+  it('DISCLOSED (presentation) — ASKED plot(show_last=10, trackprice=true); DID carry the window and disclose the price line', () => {
     const r = inspectSource(H + 'plot(close, trackprice=true, show_last=10)')
     expect(r.ok).toBe(true)
     expect(r.outcome.verdict).toBe(OUTCOME.DISCLOSED)
     const text = r.outcome.presentation.map((n) => n.note).join(' ')
-    expect(text).toMatch(/show_last/)
+    expect(text).not.toMatch(/show_last/)
     expect(text).toMatch(/trackprice/)
     expect(r.outcome.semantic).toHaveLength(0)
   })
   it('DISCLOSED (presentation) — ASKED indicator(format=, precision=, scale=); CLAIMED nothing; DID disclose each', () => {
-    const r = inspectSource('//@version=5\nindicator("p", format=format.percent, precision=1, scale=scale.left)\nplot(close)')
+    const r = inspectSource('//@version=5\nindicator("p", format=format.volume, precision=1, scale=scale.left)\nplot(close)')
     expect(r.outcome.verdict).toBe(OUTCOME.DISCLOSED)
     const text = r.outcome.presentation.map((n) => n.note).join(' ')
     for (const a of ['format', 'precision', 'scale']) expect(text).toContain(`\`${a} =\``)
+  })
+  // (2026-12-21) FLIPPED DELIBERATELY for one constant: `format = format.percent` IS carried now (the plots read as a
+  // percent, `memberPane/declaredFormat.js`), so there is no difference left to disclose for it. The other two still are.
+  it('CARRIED (presentation) — ASKED indicator(format=format.percent); DID carry it, and discloses the rest', () => {
+    const r = inspectSource('//@version=5\nindicator("p", format=format.percent, precision=1, scale=scale.left)\nplot(close)')
+    expect(r.presentation.format).toBe('percent')
+    const text = r.outcome.presentation.map((n) => n.note).join(' ')
+    expect(text).not.toContain('`format =`')
+    for (const a of ['precision', 'scale']) expect(text).toContain(`\`${a} =\``)
   })
   // ⭐⭐ ENGINE 55 — FLIPPED DELIBERATELY. The weekly look-ahead-off request was `tf` plus a
   // disclosed one-bar step-back (`htfLookaheadOffStepBacks`); it is now `tf_merge`,

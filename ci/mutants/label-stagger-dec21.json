@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-21) A JavaScript indicator's labels at one bar and nearly one price are set one above the other; a label that overlaps nothing does not move. The words beside two marks on neighbouring bars stand a row apart.",
+  "mutants": [
+    {
+      "id": "LG-1",
+      "mutant": "labels at one price lie on each other again",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "if (i !== j && across(now[order[a]], now[order[b]])) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "two at nearly one price"
+    },
+    {
+      "id": "LG-2",
+      "mutant": "a label near another, not on it, is moved",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "now[order[b]].y0 < now[order[a]].y1; b += 1",
+      "to": "now[order[b]].y0 < now[order[a]].y1 + 8; b += 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "labels that overlap nothing do not move at all"
+    },
+    {
+      "id": "LG-3",
+      "mutant": "labels side by side are stacked",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "const across = (a, b) => a.x0 < b.x1 && a.x1 > b.x0",
+      "to": "const across = () => true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "labels side by side are not a pile"
+    },
+    {
+      "id": "LG-4",
+      "mutant": "the painter does not move them",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "const stagger = (staggers && staggers.get(lb)) || 0",
+      "to": "const stagger = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "two levels at nearly one price"
+    },
+    {
+      "id": "LG-5",
+      "mutant": "a Pine script's labels are moved too",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "const staggers = !state.labelSpacing ? null :",
+      "to": "const staggers = false ? null :",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "a Pine script"
+    },
+    {
+      "id": "LG-6",
+      "mutant": "every label of thousands is set apart on each paint",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "const first = Math.max(0, n - cap)",
+      "to": "const first = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "thousands of labels"
+    },
+    {
+      "id": "LG-7",
+      "mutant": "a deep pile is spread far from its prices",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "if (tops.some((t, k) => Math.abs(t - wanted[k]) > MOST_PX)) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "a pile too deep"
+    },
+    {
+      "id": "LG-8",
+      "mutant": "labels over a candle are spread into its body",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "const away = members.every((i) => boxes[i].away === -1) ? -1 : members.every((i) => boxes[i].away === 1) ? 1 : 0",
+      "to": "const away = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "over a candle"
+    },
+    {
+      "id": "LG-9",
+      "mutant": "every label is measured twice on each paint",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "near[b].y - near[a].y < near[a].tall + near[b].tall; b += 1",
+      "to": "true; b += 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "are not measured again"
+    },
+    {
+      "id": "LG-10",
+      "mutant": "the order of prices is lost in a pile",
+      "file": "app/src/components/chart/engine/objectLabelStagger.js",
+      "from": "members.sort((a, b) => (boxes[a].y0 + boxes[a].y1) - (boxes[b].y0 + boxes[b].y1) || a - b)",
+      "to": "members.sort((a, b) => b - a)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+      "expectRed": "the order of their prices is kept"
+    },
+    {
+      "id": "MT-1",
+      "mutant": "mark texts lie on each other again",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "from": "const out = mt && Number.isFinite(mt.width) ? rows.offset(mt.width, x, base, under) : 0",
+      "to": "const out = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "the results of two exits on neighbouring bars"
+    },
+    {
+      "id": "MT-2",
+      "mutant": "a text near another, not on it, is moved",
+      "file": "app/src/components/chart/engine/markerTextRows.js",
+      "from": "p.y0 < b.y1 && p.y1 > b.y0)",
+      "to": "p.y0 < b.y1 + 40 && p.y1 + 40 > b.y0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "at bars of different heights"
+    },
+    {
+      "id": "MT-3",
+      "mutant": "texts side by side are stacked",
+      "file": "app/src/components/chart/engine/markerTextRows.js",
+      "from": "p.x0 < b.x1 && p.x1 > b.x0 && ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "texts that overlap nothing do not move"
+    },
+    {
+      "id": "MT-4",
+      "mutant": "a dense run climbs without end",
+      "file": "app/src/components/chart/engine/markerTextRows.js",
+      "from": "if (rows > MAX_ROWS_OUT) rows = 0",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "it goes no further than a few rows"
+    },
+    {
+      "id": "MT-5",
+      "mutant": "a text moves toward its bar",
+      "file": "app/src/components/chart/engine/markerTextRows.js",
+      "from": "return rows ? (under ? 1 : -1) * rows * TEXT_ROW_PX : 0",
+      "to": "return rows ? (under ? -1 : 1) * rows * TEXT_ROW_PX : 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "and under the bars, a row lower"
+    },
+    {
+      "id": "MT-6",
+      "mutant": "every text ever written is scanned for each mark",
+      "file": "app/src/components/chart/engine/markerTextRows.js",
+      "from": "if (placed.length > KEPT) placed.shift()",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "thousands of marks"
+    }
+  ]
+}

@@ -38,6 +38,7 @@ export default function CalendarHeader({
   basis,
   showBasisToggle = false,
   onBasisChange,
+  tools = null,
 }) {
   const periodLabel =
     view === 'year' ? String(year) :
@@ -96,10 +97,11 @@ export default function CalendarHeader({
           <span className={styles.modeLabel}>Color by</span>
           <ChoiceMenu ariaLabel="Color by" value={mode} options={MODES} onChange={onModeChange} />
         </div>
+        {tools}
       </div>
 
       <div className={styles.totalsRow}>
-        <Stat label="Net P&L" value={fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} />
+        <Stat label="Net P&L" value={fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} money />
         <Stat label="Trades" value={totals?.tradeCount ?? 0} />
         <Stat label="Winners" value={totals?.winners ?? 0} />
         <Stat label="Losers" value={totals?.losers ?? 0} />
@@ -110,12 +112,13 @@ export default function CalendarHeader({
   )
 }
 
-function Stat({ label, value, positive, negative }) {
+function Stat({ label, value, positive, negative, money = false }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
       <span
         className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}
+        data-private={money || undefined}
       >
         {value}
       </span>

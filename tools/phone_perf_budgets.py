@@ -8,7 +8,13 @@ budget (CLAUDE.md, "First-open bytes are a budget").
    downloads, from Vite's build manifest (`build.manifest: true`):
      * `entry`: the static import closure of index.html (every page pays it);
      * each route: the static import closure of the route's lazy root(s) MINUS the entry
-       closure (what tapping into that route adds).
+       closure (what tapping into that route adds);
+     * `always_mounted`: the static closure of the lazy chunks the app SHELL mounts on every
+       page (the voice layer, the command palette, the bar-pack client...) MINUS the entry
+       closure. They are neither the entry nor a route, so until 2026-12-22 no line counted
+       them: the voice layer came to carry the chart engine through one hook, 759 KB compressed
+       on every page, and nothing moved (QA pass 4, #5818). Only what such a chunk imports
+       STATICALLY counts; what it lazy-loads later is on demand, which is the fix, not the cost.
    The chunk list is derived from the import graph on every run, never typed
    (`tools/notebook_perf_budgets.py` owns that walk; this file reuses it). A root the manifest
    does not know is exit 3: a budget that measured nothing did not pass.
@@ -19,6 +25,12 @@ budget (CLAUDE.md, "First-open bytes are a budget").
    subtracted), three rounds, median reported. On a shared CI runner this is a SMOKE with a wide
    line, not a speed proof: it catches a route that started loading something huge or stalls,
    never a 10 ms change. Real phone numbers come from the perf beacon (`client: ios`).
+
+3. FIRST TAB TAP (`--base URL --auth`, ADVISORY, no budget line): the way a member meets the tab bar. A fresh page
+   on /today (the phone home), 3 s to read it, then each tab button is pressed like a finger does it (pointerdown +
+   touchstart, ~90 ms, click) and timed from the click to the end of DOM activity, like 2. It also records whether
+   the page's empty loading box (`#main-content [aria-busy="true"]`, the route Suspense fallback) appeared: the
+   "empty box" of ROUND-3's device check 5. One fresh page per tab, so each tap is that tab's FIRST.
 
 Exit: 0 within budget, 1 over budget (named, with both numbers), 3 unevaluable.
 """
@@ -89,6 +101,17 @@ def measure_bytes(budgets: dict, dist: Path) -> dict:
     entry_keys = set(nb.static_closure(manifest, [nb.ENTRY]))
     raw, gz = js_gz(manifest, dist, entry_keys)
     out = {"entry": {"raw": raw, "gz": gz}, "routes": {}}
+    am = budgets.get("always_mounted")
+    if am is not None:
+        roots = resolve_roots(manifest, am.get("roots") or [])
+        if not roots:
+            raise nb.Unevaluable("always_mounted has no roots: a budget that measured nothing did not pass")
+        keys = set(nb.static_closure(manifest, roots)) - entry_keys
+        a_raw, a_gz = js_gz(manifest, dist, keys)
+        per_root = sorted(((js_gz(manifest, dist, set(nb.static_closure(manifest, [r])) - entry_keys)[1], r) for r in roots),
+                          reverse=True)
+        out["always_mounted"] = {"raw": a_raw, "gz": a_gz, "chunks": len(keys), "roots": len(roots),
+                                 "largest": [[g, r] for g, r in per_root[:3]]}
     for route, spec in budgets.get("routes", {}).items():
         keys = set(nb.static_closure(manifest, resolve_roots(manifest, spec["roots"]))) - entry_keys
         r_raw, r_gz = js_gz(manifest, dist, keys)
@@ -103,6 +126,15 @@ def check_bytes(budgets: dict, measured: dict) -> list[str]:
         raise nb.Unevaluable("budget file has no entry.max_gz")
     if measured["entry"]["gz"] > e["max_gz"]:
         breaches.append(f"entry: {measured['entry']['gz']:,} B gz > max {e['max_gz']:,} B")
+    am = budgets.get("always_mounted")
+    if am is None or "max_gz" not in am:
+        raise nb.Unevaluable("budget file has no always_mounted.max_gz (the lazy chunks the shell mounts on every page)")
+    have_am = measured.get("always_mounted")
+    if have_am is None:
+        breaches.append("always mounted: not measured")
+    elif have_am["gz"] > am["max_gz"]:
+        top = ", ".join(f"{r} {g:,} B" for g, r in have_am["largest"])
+        breaches.append(f"always mounted: {have_am['gz']:,} B gz > max {am['max_gz']:,} B (largest: {top})")
     for route, spec in budgets.get("routes", {}).items():
         have = measured["routes"].get(route)
         if have is None:
@@ -169,6 +201,73 @@ def measure_switches(budgets: dict, base: str, auth: bool, storage_state: str | 
             "problems": problems}
 
 
+TAP_JS = r"""
+async ([sel, prefix, quiet, maxWait, holdMs]) => {
+  const btn = document.querySelector(sel);
+  if (!btn) return { absent: true };
+  let blank = false;
+  const isBlank = () => !!document.querySelector('#main-content [aria-busy="true"]');
+  let last = performance.now();
+  const mo = new MutationObserver(() => { last = performance.now(); if (!blank && isBlank()) blank = true; });
+  mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  const opts = { bubbles: true, cancelable: true, composed: true };
+  try { btn.dispatchEvent(new PointerEvent('pointerdown', { ...opts, pointerType: 'touch', isPrimary: true })); } catch (e) {}
+  try { btn.dispatchEvent(new TouchEvent('touchstart', opts)); } catch (e) { btn.dispatchEvent(new Event('touchstart', opts)); }
+  await new Promise((r) => setTimeout(r, holdMs));
+  const t0 = performance.now();
+  last = t0;
+  btn.click();
+  const here = () => location.pathname === prefix || location.pathname.startsWith(prefix + '/');
+  await new Promise((resolve) => {
+    const tick = () => {
+      const now = performance.now();
+      if ((now - last >= quiet && here()) || now - t0 > maxWait) return resolve();
+      setTimeout(tick, 50);
+    };
+    setTimeout(tick, 50);
+  });
+  mo.disconnect();
+  return { ms: Math.round(last - t0), blank, path: location.pathname, timedOut: performance.now() - t0 > maxWait };
+}
+"""
+
+TAP_TABS = [("charts", "/charts"), ("journal", "/journal"), ("community", "/community"), ("flow", "/options-flow")]
+TAP_HOME = "/today"
+TAP_HOLD_MS = 90
+TAP_READ_MS = 3000
+
+
+def measure_tab_taps(base: str, auth: bool, storage_state: str | None) -> dict:
+    """Section 3 of the module doc: each tab's FIRST tap from a fresh /today page. Advisory: printed and written to
+    the JSON, never a breach (a shared runner's milliseconds are a reading, not a gate)."""
+    from playwright.sync_api import sync_playwright
+
+    ma = _load("mobile_audit")
+    taps: dict[str, dict] = {}
+    with sync_playwright() as p:
+        browser = p.webkit.launch()
+        vp = ma.VIEWPORTS["phone390"]
+        ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]},
+                                  device_scale_factor=3, is_mobile=True, has_touch=True,
+                                  user_agent=ma.IPHONE_UA, reduced_motion="reduce",
+                                  storage_state=storage_state or None)
+        first = True
+        for key, prefix in TAP_TABS:
+            page = ctx.new_page()
+            if first and auth and not storage_state:
+                ma.do_login(page, base)
+            page.goto(base + TAP_HOME, wait_until="domcontentloaded", timeout=30000)
+            if first:
+                ma._dismiss_intro(page)
+                first = False
+            page.wait_for_timeout(TAP_READ_MS)
+            sel = f'[data-app-tabbar] [data-tab="{key}"]'
+            taps[key] = page.evaluate(TAP_JS, [sel, prefix, QUIET_MS, MAX_WAIT_MS, TAP_HOLD_MS])
+            page.close()
+        browser.close()
+    return taps
+
+
 def check_switches(budgets: dict, measured: dict) -> list[str]:
     sw = budgets["switch"]
     line = sw["max_ms"]
@@ -189,6 +288,7 @@ def main(argv=None) -> int:
     ap.add_argument("--storage-state")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--json", help="write the measurements here")
+    ap.add_argument("--no-taps", action="store_true", help="skip the advisory first-tab-tap reading (section 3)")
     args = ap.parse_args(argv)
     if not args.dist and not args.base:
         ap.error("give --dist, --base or both")
@@ -200,6 +300,9 @@ def main(argv=None) -> int:
             breaches += check_bytes(budgets, out["bytes"])
             e = out["bytes"]["entry"]
             print(f"entry: {e['gz']:,} B gz ({e['raw']:,} raw) / max {budgets['entry']['max_gz']:,}")
+            a = out["bytes"]["always_mounted"]
+            print(f"always mounted: +{a['gz']:,} B gz ({a['roots']} roots, {a['chunks']} chunks) / max "
+                  f"{budgets['always_mounted']['max_gz']:,}")
             for r, m in out["bytes"]["routes"].items():
                 mx = budgets["routes"][r].get("max_gz")
                 print(f"  {r:16} +{m['gz']:,} B gz ({m['chunks']} chunks) / max {mx:,}" if mx else
@@ -210,6 +313,16 @@ def main(argv=None) -> int:
             breaches += check_switches(budgets, out["switch"])
             for r, ms in out["switch"]["median"].items():
                 print(f"  switch -> {r:16} median {ms} ms  {out['switch']['samples'][r]}")
+            if not args.no_taps:
+                try:
+                    out["tab_taps"] = measure_tab_taps(args.base.rstrip("/"), args.auth, args.storage_state)
+                except Exception as e:  # noqa: BLE001 — advisory: a failed reading is reported, never a breach
+                    out["tab_taps"] = {"error": str(e)}
+                    print(f"  first tab tap: not measured ({e})")
+                for k, t in out["tab_taps"].items():
+                    if isinstance(t, dict) and not t.get("absent"):
+                        print(f"  first tap -> {k:10} {t.get('ms')} ms  empty box: {'YES' if t.get('blank') else 'no'}"
+                              f"{'  (timed out)' if t.get('timedOut') else ''}")
     except nb.Unevaluable as e:
         print(f"UNEVALUABLE: {e}", file=sys.stderr)
         return 3

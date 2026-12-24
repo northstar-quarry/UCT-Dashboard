@@ -144,9 +144,9 @@ def test_AT_THE_DOOR_a_built_formula_answer_says_it_and_its_turn_was_told(conv, 
 def test_the_js_contract_says_a_period_return_starts_at_the_prior_periods_last_close():
     c = sjs.contract()
     rule = next(line for line in c.splitlines() if line.startswith("14. "))
-    for piece in ("PRIOR period's LAST close", "THIS period's LAST close", "first close", "periodReturn('M')"):
+    for piece in ("PRIOR period's LAST close", "THIS period's LAST close", "first close", "periodReturn('M', k)", "timeframes: ['D']"):
         assert piece in rule, piece
-    assert "`periodReturn(unit)`" in c
+    assert "`periodReturn(unit, k)`" in c
 
 
 def test_every_helper_the_contract_names_is_the_preludes_and_no_other():
@@ -159,7 +159,7 @@ def test_every_helper_the_contract_names_is_the_preludes_and_no_other():
     # (2026-12-16) a `guide` entry (a ranked table over symbols) names no helper of its own: it is no helper to find
     gated = {k for k, g in sjs._helper_doc()["gated"].items() if "." not in k and not g.get("guide")}
     assert gated and not gated & named
-    named |= {k for k in gated if k not in ("linefill", "polyline")}          # those two are bar.*, not bar.ta.*
+    named |= {k for k in gated if k not in ("linefill", "polyline", "ticker", "fmt")}   # those are bar.*, not bar.ta.*
     src = ("indicator({ outputs: { x: { type: 'value' } }, compute(bar) { if (bar.isLast) bar.table('n', 'top_right', "
            "Object.getOwnPropertyNames(bar.ta).filter((k) => typeof bar.ta[k] === 'function').map((k) => [k])); "
            "return { x: 1 } } })")

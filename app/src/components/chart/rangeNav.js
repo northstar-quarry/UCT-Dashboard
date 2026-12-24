@@ -12,6 +12,9 @@
 //      press is ignored;
 //   3. a pending press's stall timer applies only while that press is still the pending one.
 
+import { lastCandlePos } from './rightMargin'
+import { MIN_BAR_SPACING } from './zoomOutLimit'
+
 /**
  * ⭐⭐ (2026-12-10, the ticker sweep: 'Origin' pressed on an intraday chart did nothing for 6 s, FTS 60m, POWI 15m, KR, NWSA,
  * FISV, AOMN) IS AN INTRADAY CHART'S HISTORY ALL HERE, so that Origin frames its first bar now? On the bar store a press
@@ -53,9 +56,42 @@ export function wholeAsDrawn({ storeComplete = false, storeFirstMs = null, chart
   return !!storeComplete && Number.isFinite(storeFirstMs) && Number.isFinite(chartFirstMs) && storeFirstMs === chartFirstMs
 }
 
+/**
+ * ⭐ (2026-12-19, the sweep's Origin rows 12-10..12-18: 13 weekly and 2 daily presses moved nothing in 5 s, the view already
+ * holding every bar) IS THE STORE'S HISTORY WHOLE, by any of its own proofs? `complete`: barStore historyComplete (a sealed
+ * deep join, or a lake load that took every older piece). `wholeSeries`: holdsWholeSeries (the server's stated series start,
+ * `wholeFrom`, reached by the rows held). `deviceWhole`: persist.deviceWhole (the device copy IS the whole served series: the
+ * network skips the deep join for it, so `complete` never comes). Each is read against the entry as it is now; any one is
+ * proof. None (unknown) is not.
+ */
+export const wholeProof = ({ complete = false, wholeSeries = false, deviceWhole = false } = {}) =>
+  complete === true || wholeSeries === true || deviceWhole === true
+
 /** (2026-12-10) The older windows one Origin press on an intraday chart asks for (a lake window is 6,000 rows, a view's left
  *  half and its lookback seldom over 4,000). */
 export const ORIGIN_OLDER_READS = 3
 
 /** May a pending press's stall timer apply it? Only while that very press is still the pending one. */
 export const stallStillOurs = (pendingNow, nav) => !!nav && pendingNow === nav
+
+/**
+ * ⭐ (2026-12-23, 1Y on a 1-minute coin: a blank chart, two candles at the far left edge) THE FRAME A RANGE PRESS SETS, never
+ * wider than the axis holds. A year of 1-minute coin bars is 525,600; an axis 1,000 px wide holds 10,000 (MIN_BAR_SPACING).
+ * The library narrows such a range by its LEFT edge and keeps the right one, and the right margin is a share of the span
+ * asked (5% of 525,600 = 26,000 empty slots): more margin than the whole axis, so every candle was pushed off the left.
+ * A span the axis cannot hold is framed as the most it can: the bars held (`lastIdx`) up to the axis's room, the newest
+ * candle at its usual margin. A span that fits is framed as before, blank before a young listing's first bar included.
+ */
+export function rangeFrame({ lastIdx, windowBars, plotWidthPx, gapBars = null, unknownGapBars = 3 } = {}) {
+  const pos = lastCandlePos(plotWidthPx)
+  const most = plotWidthPx > 0 ? plotWidthPx / MIN_BAR_SPACING - 1 : Infinity
+  const room = gapBars != null ? most - gapBars : most * pos
+  const hist = windowBars > room ? Math.max(1, Math.min(room, lastIdx)) : windowBars
+  const to = gapBars != null ? lastIdx + gapBars : hist > 0 ? lastIdx - hist + hist / pos : lastIdx + unknownGapBars
+  return { from: lastIdx - hist, to }
+}
+
+/** The widest saved view a real axis can have held (6,000 px at the zoom floor). A wider one was saved by a range press
+ *  before rangeFrame clamped it, and opens the chart blank: its time half is not restored (StockChart's view lock). */
+export const MAX_LOCK_BARS = 6000 / MIN_BAR_SPACING
+export const lockWidthOk = (width) => typeof width === 'number' && width > 0 && width <= MAX_LOCK_BARS

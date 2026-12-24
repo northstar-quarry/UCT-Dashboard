@@ -16,6 +16,12 @@ from api.services import web_follower_proxy as wfp
 SECRET = "test-push-secret"
 
 
+def _direct_ask():
+    """A request straight to this process, with no web-front build stamp (`health` reads the asker's headers since #5921)."""
+    from starlette.requests import Request
+    return Request({"type": "http", "method": "GET", "path": "/api/health", "headers": []})
+
+
 @pytest.fixture
 def secret(monkeypatch):
     monkeypatch.setenv("PUSH_SECRET", SECRET)
@@ -37,10 +43,10 @@ def test_a_followers_health_reads_the_wire_date_from_the_volume_copy(tmp_path, m
     monkeypatch.setattr(engine, "PERSISTENT_WIRE_DATA_FILE", str(p))
     monkeypatch.setattr(m, "_VOLUME_WIRE_DATE", {"mtime": None, "date": None})
     monkeypatch.setattr(cache, "get", lambda k, *a, **kw: None if k == "wire_data" else None)
-    assert m.health()["wire_date"] == "2026-11-30"
+    assert m.health(_direct_ask())["wire_date"] == "2026-11-30"
     p.write_text(json.dumps({"date": "2026-12-01"}), encoding="utf-8")
     os.utime(p, (time.time() + 5, time.time() + 5))
-    assert m.health()["wire_date"] == "2026-12-01"            # re-read when the push rewrites it
+    assert m.health(_direct_ask())["wire_date"] == "2026-12-01"            # re-read when the push rewrites it
 
 
 def test_the_leaders_cached_wire_wins_and_a_missing_file_is_none(tmp_path, monkeypatch):
@@ -50,9 +56,9 @@ def test_the_leaders_cached_wire_wins_and_a_missing_file_is_none(tmp_path, monke
     monkeypatch.setattr(engine, "PERSISTENT_WIRE_DATA_FILE", str(tmp_path / "absent.json"))
     monkeypatch.setattr(m, "_VOLUME_WIRE_DATE", {"mtime": None, "date": None})
     monkeypatch.setattr(cache, "get", lambda k, *a, **kw: {"date": "2026-11-29"} if k == "wire_data" else None)
-    assert m.health()["wire_date"] == "2026-11-29"
+    assert m.health(_direct_ask())["wire_date"] == "2026-11-29"
     monkeypatch.setattr(cache, "get", lambda k, *a, **kw: None)
-    assert m.health()["wire_date"] is None
+    assert m.health(_direct_ask())["wire_date"] is None
 
 
 # ── the audit of the next most-requested GETs ────────────────────────────────────────────────────────────────────
@@ -228,12 +234,12 @@ def test_f1_f2_n1_a_followers_health_answer(fresh_leader_state, tmp_path, monkey
     monkeypatch.setattr(cache, "get", lambda k, *a, **kw: {"date": "2026-11-27"} if k == "wire_data" else None)
     wf.LEADER_STATE.update(last_ok_mono=time.monotonic(), rtt_ms=4.2, body={"boot": {"b": 1}, "bg_lane": {"l": 2}},
                            body_mono=time.monotonic())
-    h = m.health()
+    h = m.health(_direct_ask())
     assert h["wire_date"] == "2026-11-30"                        # N1: the newer of the cached and the volume dates
     assert h["leader"]["ok"] is True and h["leader"]["rtt_ms"] == 4.2
     assert h["boot"] == {"b": 1} and h["bg_lane"] == {"l": 2} and "leader_values_age_s" in h
     wf.LEADER_STATE["last_ok_mono"] = time.monotonic() - 60
-    assert m.health()["leader"]["ok"] is False                   # a dead leader shows, though health stays 200
+    assert m.health(_direct_ask())["leader"]["ok"] is False                   # a dead leader shows, though health stays 200
 
 
 def test_f1_the_leader_answers_health_with_leader_1(monkeypatch):

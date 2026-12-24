@@ -1424,3 +1424,56 @@ the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on 
 (+4 B; master read 2,356,137 B, so about +92 B). Raised by the owner's standing approval of budget raises, given
 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
 raise, about 4 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-22: +4,096 B for the member door's sheet cycle (B1), owner standing approval
+
+The member door (`memberPane/memberPaneDefinition.js`) imported `buildDefinition` back through the `BuilderSheet`
+barrel, and the sheet imports the door through the member pane: a cycle. So did the authoring model (`authoring/model.js`,
+`applyPatch.js`, `conversationSave.js`, `builtinCopy.js`). A cycle let module order decide whether `buildDefinition` was
+a function yet when the door ran, and pine heavy's stockChartWiring B1 went red on some CI runs and green on others.
+Each module now imports the module that defines the name (`buildDefinition.js`, the new `documentParts.js`), and no
+module the sheet reaches imports the sheet (`memberPane/memberDoorNoSheetCycle.test.js`).
+
+No first-open code changed. Cutting the door loose from the sheet re-cut Rollup's shared chunks, as it did on #2254:
+`fontFamilies` left the list, `coarsePointer` and `captureSafety` split out, the main chunk grew 1,632 B, `tiptap`
+874 B and `TickerPopup` 745 B. In total that is +3,462 B, measured with `tools/notebook_perf_budgets.py --dist` on
+clean local builds (master at 4174b9070b): master 2,360,223 B (98 B of headroom), the change 2,363,685 B. The same cut drops the whole sheet
+(4 to 6 MB) from 146 lazy chunks: the door, the formulas page's Pine names, and the Pine export check. Raised by the
+owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"):
+max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, 732 B of headroom), listed in `owner_raises`.
+
+## 2026-12-22: the ticker popup and the bars stack left first open, and the line came DOWN by 71,666 B
+
+One static import, `NoteVideoRails.jsx` -> `TickerPopup.jsx`, put the ticker popup and everything behind it
+(`utils/prefetchBars`, `barsWarm`, `barsIDB` and its chunk helpers, `barsMemCache`, `marketSession`,
+`lib/todayPackClient`, `hooks/useTickerMeta`) on every Notebook first open, for the "Tickers covered" chips that only a
+note about a Desk session draws. First open read 2,363,744 B on master at 3c38e19d (CI) and
+**2,272,751 B** after the change on the same tree: **-90,993 B**.
+
+| Moved | How it loads now | Rail |
+|---|---|---|
+| `TickerPopup` and the bars stack | `TickerPopupDoor.jsx`, one dynamic import through `lazyDoor`: warmed once the editor is idle, and at once when a video note's rail mounts (its data is still on its way then). Until it lands a placeholder draws the same trigger; a press on it is carried out when the popup lands. A failed load never reloads the page | `src/__tests__/notebookFirstOpenExcludesBars.test.js` (the static graph from this budget's own roots), `TickerPopupDoor.test.jsx` |
+
+`TickerPopup.module.css` stays a static import of the door on purpose: loaded with the chunk it would come after the
+rail's stylesheet and recolour the chips.
+
+`notebook_first_open.max` goes from 2,364,417 to **2,292,751 B**, the new reading plus 20,000 B. The rule is still
+floor(baseline * 1.05) plus `owner_raises`, so the raises pay for it:
+
+| Raise | Was | Now |
+|---|---|---|
+| the minute-aligned market-open timer, #2874 | 1,024 B | withdrawn |
+| the board keep-alive layer mode, #2901 | 2,048 B | withdrawn |
+| the double-buffered next row, #2918 | 2,048 B | withdrawn |
+| a symbol's first paint holds its rows, #2934 | 4,096 B | withdrawn |
+| the chart-speed queue (2026-11-28) | 8,192 B | withdrawn |
+| the chart key-task cuts, #2971 and #2972 | 2,048 B | withdrawn |
+| search local suggestions, #3159 | 4,096 B | withdrawn |
+| the 2026-11-30 chart-speed fixes | 8,192 B | withdrawn |
+| master and #3513 (2026-12-01) | 16,384 B | withdrawn |
+| the bar store's record layouts, #3730 and #3740 | 16,384 B | withdrawn |
+| the 2026-12-10 chart-speed merges | 4,096 B | withdrawn |
+| the satin compass logo, #5224 | 8,192 B | 5,134 B |
+
+The first eleven paid for chart, bar-store and market-clock growth (what is still on first open is inside the new reading); the
+last had more headroom than its own overage (4,159 B).

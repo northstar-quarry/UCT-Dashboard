@@ -8,6 +8,9 @@ The rules, each held by `tests/test_screener_layout_gallery.py`:
   * WHAT LEAVES IS THE ARRANGEMENT AND A NAME, NOTHING ELSE. A shared layout is the widgets
     (type + box, and the results widget's row style) plus the name the author typed. Never a
     screen, a filter, a switch, a ticker or anything else from the author's board.
+  * TWO KINDS IN ONE GALLERY. Above is the scan board's layout (v1). The boards that follow it (v2) are read and
+    checked by `screener/shared_boards.py`: which widgets, where, and their settings, never a screen or a filter.
+    A page asks for them by name (`list_for(boards=True)`); the scan board's page cannot draw one and never sees one.
   * THE SERVER REFUSES, IT NEVER REPAIRS. The client (`boardModel.js`) repairs what it reads
     from its own preferences; what one member publishes for every other member to load is
     refused whole when any part of it is not a real board. The grid and the widget minimums
@@ -37,6 +40,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services import auth_db
+from api.services.screener import shared_boards
 
 # ── the board's facts (mirrors app/src/pages/screener/focus/board/boardModel.js) ─────────
 COLS = 24
@@ -65,12 +69,12 @@ REPORT_REASONS = ("name", "broken", "other")
 ADMIN_ACTIONS = ("approve", "decline", "hide", "unhide", "dismiss")
 STATUSES = ("pending", "approved", "declined")
 
-S_NAME_MISSING = "Give the layout a name."
+S_NAME_MISSING = "Give it a name."
 S_NAME_LONG = f"Keep the name to {MAX_NAME} characters or fewer."
 S_NAME_CHARACTER = "That name has a character that can't be used. Use letters, numbers and spaces."
-S_NAME_URL = "A layout name can't contain a web address."
-S_NAME_EMAIL = "A layout name can't contain an email address."
-S_NAME_HANDLE = "A layout name can't contain an @ name."
+S_NAME_URL = "A name can't contain a web address."
+S_NAME_EMAIL = "A name can't contain an email address."
+S_NAME_HANDLE = "A name can't contain an @ name."
 S_LAYOUT_UNREADABLE = "That layout can't be read."
 S_LAYOUT_COUNT = f"A layout needs between 1 and {len(WIDGETS)} widgets."
 S_LAYOUT_TYPE = "That layout has a widget this board doesn't have."
@@ -80,9 +84,10 @@ S_LAYOUT_SMALL = "A widget is smaller than its minimum size."
 S_LAYOUT_OUTSIDE = "A widget is outside the board."
 S_LAYOUT_OVERLAP = "Two widgets overlap."
 S_LAYOUT_ROWS = "Pick a row style the board has."
-S_CAP = f"You can share up to {MAX_MINE} layouts. Remove one first."
-S_ROWS_CAP = "You have a lot of declined layouts. Remove some first."
-S_DUPLICATE = "You already shared a layout with that name."
+# The sentences a member of either page can meet: the older one shares "layouts", the boards "boards".
+S_CAP = f"You can share up to {MAX_MINE} at a time. Remove one first."
+S_ROWS_CAP = "You have a lot that were not approved. Remove some first."
+S_DUPLICATE = "You already shared one with that name."
 S_REPORT_REASON = "Pick a reason for the report."
 S_REPORT_OWN = "You can't report your own layout. Remove it instead."
 S_ADMIN_ACTION = "Pick an action: approve, decline, hide, unhide or dismiss."
@@ -207,9 +212,15 @@ def _overlaps(a: dict, b: dict) -> bool:
 
 
 def validate_layout(raw: Any) -> dict[str, Any]:
-    """`{"widgets": [...]}` in its canonical stored shape, or a `LayoutError`. Every widget is
+    """A layout in its canonical stored shape, or a `LayoutError`. A board (v2) is `shared_boards.validate`'s; for the scan
+    board's `{"widgets": [...]}` every widget is
     `{id: type, type, x, y, w, h}` (+ `opts: {rows}` on the results widget); any other key the
     caller sent is dropped, and anything that is not a real board is refused."""
+    if shared_boards.is_shared_board(raw):
+        try:
+            return shared_boards.validate(raw)
+        except shared_boards.BoardRefused as e:
+            raise LayoutError(str(e)) from e
     if not isinstance(raw, dict) or not isinstance(raw.get("widgets"), list):
         raise LayoutError(S_LAYOUT_UNREADABLE)
     listed = raw["widgets"]
@@ -306,12 +317,19 @@ def _one(conn: sqlite3.Connection, gallery_id: str, viewer_id: str) -> sqlite3.R
     return conn.execute(_SELECT + " WHERE g.id = ?", (viewer_id, gallery_id)).fetchone()
 
 
-def list_for(user_id: str, *, is_admin: bool = False, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """`{items, mine, limits}` and, for an admin only, `queue`."""
+#: A stored board, by how its text starts (`publish` writes the canonical shape, `v` first).
+_IS_BOARD = f"g.layout_json LIKE '{{\"v\":{shared_boards.VERSION},%'"
+
+
+def list_for(user_id: str, *, is_admin: bool = False, boards: bool = False,
+             conn: sqlite3.Connection | None = None) -> dict[str, Any]:
+    """`{items, mine, limits}` and, for an admin only, `queue`. `boards`: the caller can draw both kinds; without it only
+    the scan board's layouts are listed."""
     conn, owned = _open(conn)
     try:
         def rows(where: str, order: str, limit: int, *params: Any) -> list[dict[str, Any]]:
-            sql = f"{_SELECT} WHERE {where} ORDER BY {order} LIMIT {int(limit)}"
+            kinds = "" if boards else f" AND NOT ({_IS_BOARD})"
+            sql = f"{_SELECT} WHERE {where}{kinds} ORDER BY {order} LIMIT {int(limit)}"
             return [_item(r, user_id, is_admin) for r in conn.execute(sql, (user_id, *params)).fetchall()]
 
         out: dict[str, Any] = {

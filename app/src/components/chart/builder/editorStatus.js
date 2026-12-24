@@ -86,8 +86,12 @@ export const FAMILIES = Object.freeze([
     id: 'block',
     exact: ['pine:block'],
     label: 'Code that does not run on every bar',
-    why: 'On a chart where this code skips a bar and then runs again, TradingView\'s value depends on '
-      + 'history we do not keep, so that value is withheld on that chart.',
+    // ENGINE 133: the bar-by-bar lane counts such a call over its own runs, and the member door moves the script there
+    // (`memberPane/memberPaneDefinition.js::routeByCost`, `routeByCost.test.js`); a chart that does not start at the
+    // symbol's first bar still draws the formula form, which withholds the value (`pine:block`).
+    why: 'On a chart where this code skips a bar and then runs again, TradingView counts its calculations only '
+      + 'over the bars the code ran on. UCT keeps that count only when it draws the script bar by bar from the '
+      + 'symbol\'s first bar, and this chart was not drawn that way, so the value is withheld on this chart.',
   },
   {
     id: 'period',
@@ -227,7 +231,9 @@ export const FAMILIES = Object.freeze([
       // a `plotarrow` (TradingView's up and down arrows) is not drawn as a line of its value: withheld by name
       'pine:plotarrow-not-drawn',
       // e96: a candle or bar the one candle rule withholds (never four lines in its place), by name
-      'pine:candle-not-drawn'],
+      'pine:candle-not-drawn',
+      // engine 122: a draw argument that withholds its row (`show_last`) on a call no row can be matched to
+      'runtime:output-argument'],
     prefix: ['pine:offset-negative', 'paint:', 'runtime:fill-', 'format:'],
     label: 'How it is drawn',
     why: 'The value is computed, but this way of drawing it is not supported yet, so it is not drawn '
@@ -400,6 +406,12 @@ function periodReadItems(pane) {
 function chartDoorRefusals(pane) {
   if (!pane || pane.ok !== false) return []
   const t = isObj(pane.translation) ? pane.translation : null
+  // ⭐⭐ ENGINE 130: where the bar-by-bar lane's reason is the one that would have to change (`decisiveReason.js`),
+  // it is the item: the formula lane's own lines name walls that lane has and the other does not.
+  if (isObj(pane.decisive) && pane.decisive.replaces) {
+    return [item({ severity: SEVERITY.WITHHELD, kind: 'chart', name: 'On a chart', guard: pane.decisive.guard,
+      reason: pane.reason, line: pane.decisive.line })]
+  }
   const items = []
   const carried = new Set()
   const outs = (t && Array.isArray(t.outputs)) ? t.outputs : []
@@ -540,7 +552,10 @@ function runtimeUndrawn(pane) {
   for (const [kind, phrase] of Object.entries(RUNTIME_UNDRAWN_PHRASES)) {
     if (!said.note.includes(phrase)) continue
     const lines = new Set()
-    if (kind === 'fill' || kind === 'hline') {
+    // (engine 129) a solid fill is drawn or named on its own line: the note says which lines it speaks of
+    if (kind === 'fill' && Array.isArray(said.fillLines) && said.fillLines.length) {
+      for (const line of said.fillLines) lines.add(line)
+    } else if (kind === 'fill' || kind === 'hline') {
       for (const n of tNotes) {
         if (n && n.code === 'pine:chart-only' && typeof n.message === 'string' && n.message.startsWith('`' + kind + '`') && isInt(n.line)) lines.add(n.line)
       }
@@ -578,6 +593,8 @@ function chartDoorUndrawn(pane, taken = []) {
     const kind = DOOR_UNDRAWN_CALLS.find((k) => n.message.startsWith('`' + k + '` is not drawn'))
     if (!kind) continue
     const line = isInt(n.line) ? n.line : null
+    // (engine 129) a run answers for its own fills: drawn, or named by the document itself
+    if (kind === 'fill' && Array.isArray(pane.fillLinesAnswered) && pane.fillLinesAnswered.includes(line)) continue
     if (taken.some((x) => x.name === '`' + kind + '`' && x.line === line)) continue
     out.push(item({
       severity: SEVERITY.WITHHELD, kind: 'undrawn', name: '`' + kind + '`', guard: n.code,
@@ -630,7 +647,7 @@ export function statusItems(report, pane = null) {
       // ⭐ e96: a note the door marks WITHHELD (a level drawn with a style TradingView's default for which is not
       // captured, or not drawn: `memberPaneDefinition.js::levelNotesOf`) is a withheld part, by its guard
       if (typeof n.withheld === 'string' && n.withheld) {
-        items.push(item({ severity: SEVERITY.WITHHELD, kind: 'part', name: noteHeading(n.name), guard: n.withheld, reason: n.note }))
+        items.push(item({ severity: SEVERITY.WITHHELD, kind: 'part', name: noteHeading(n.name), guard: n.withheld, reason: n.note, line: isInt(n.line) ? n.line : null }))
         continue
       }
       items.push(item({ severity: SEVERITY.NOTE, kind: 'pane-note', name: noteHeading(n.name), guard: null, reason: n.note }))

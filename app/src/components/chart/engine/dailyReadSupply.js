@@ -22,7 +22,7 @@
 // for them; the arm it does pick is asked the same question the compute will answer. `inputs` omitted: the saved
 // document (every arm), as before.
 
-import { treeReadsDaily, dailyReadSymbols, isBelowADay } from './ast/interpret'
+import { treeReadsDaily, dailyReadSymbols, monthReadSymbols, isBelowADay } from './ast/interpret'
 import { projectFrameColumns, frameKey, frameBarsUsable } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
 import { boundDocument } from './knobBind'
@@ -32,12 +32,15 @@ import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows, scriptDataReadsOf } from './otherSymbols'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 // ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
-import { scriptReadTrees, scriptReadsOf } from './jsLane/scriptReads.js'
+import { scriptReadTrees, scriptReadsOf, scriptDocumentAt } from './jsLane/scriptReads.js'
+import { portReadsOf } from './jsLane/deepvueReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
 function boundAt(def, inputs) {
   if (inputs === undefined || inputs === null) return def
+  // (2026-12-22) a ported Deepvue program's symbol setting may name market breadth, whose daily bars are then needed here
+  if (portReadsOf(def)) return scriptDocumentAt(def, inputs)
   return boundDocument(def, bindConstsFor({ inputs }))
 }
 
@@ -137,23 +140,45 @@ const usableEntry = (entry) => !!entry && entry.status === SOURCE_STATUS.AVAILAB
 /** ⭐⭐ (2026-12-13, set d multi_timeframe-D007) `bar.intrabars('D')` ON A WEEKLY OR MONTHLY CHART: a JavaScript indicator
  *  declaring the timeframe 'D' there reads the days INSIDE each bar, so it needs the chart symbol's daily bars (fetched
  *  by `useCalcFrames` on the same window ladder, `frameKey('D', sym)`). `[]` for any other document or chart. */
-export function scriptIntrabarNeeds(def, sym, chartTf) {
+export function scriptIntrabarNeeds(def, sym, chartTf, inputs) {
   if (!sym || (chartTf !== 'W' && chartTf !== 'M')) return []
   const c = def && def.compute
-  if (!c || c.kind !== 'script' || !Array.isArray(c.timeframes)) return []
-  return c.timeframes.some((t) => String(t).trim().toUpperCase() === 'D') ? [String(sym).toUpperCase()] : []
+  const own = String(sym).toUpperCase()
+  if (c && c.kind !== 'script') {
+    // (2026-12-22) a formula's `tf(x, 'M')` is the calendar month on a weekly chart too (`interpret.js::interpretMonthsOnDays`)
+    const whos = chartTf === 'W' ? [...new Set(treesOf(boundAt(def, inputs)).flatMap(monthReadSymbols))].sort() : []
+    return whos.length ? [...new Set([own, ...whos.filter((s) => s && !isPlacedDataRead(s))])] : []
+  }
+  if (!c || !Array.isArray(c.timeframes)) return []
+  // ⭐⭐ (2026-12-22, set x X051) A MONTHLY READ ON A WEEKLY CHART is computed on days too (`scriptColumns.js::monthsOnDays`): a
+  // week does not end when its month does. The other symbols a script declares are read by month the same way, so theirs too
+  if (chartTf === 'W' && c.timeframes.some((t) => String(t).trim().toUpperCase() === 'M')) {
+    const others = scriptReadsOf(scriptDocumentAt(def, inputs || {})).symbols.filter((s) => !isPlacedDataRead(s))
+    return [...new Set([own, ...others])]
+  }
+  return c.timeframes.some((t) => String(t).trim().toUpperCase() === 'D') ? [own] : []
 }
 
 /** The daily bars `bar.intrabars('D')` reads on this chart: `{bars, sig}`, `{pending: true}` while they load, or null when
  *  the document reads none here. Bars the store does not hold (no data, an error, denied) are handed as none: each bar
  *  then reads an empty list, never a wait that does not end. */
-export function scriptIntrabarSupplyFor(def, frames, sym, chartTf) {
-  const needs = scriptIntrabarNeeds(def, sym, chartTf)
+export function scriptIntrabarSupplyFor(def, frames, sym, chartTf, inputs) {
+  const needs = scriptIntrabarNeeds(def, sym, chartTf, inputs)
   if (!needs.length) return null
-  const own = frames && typeof frames.get === 'function' ? frames.get(frameKey('D', needs[0])) : null
-  if (usableEntry(own)) return { bars: own.bars, sig: `${needs[0]}#${serialOf(own.bars)}` }
-  if (!own || own.status === SOURCE_STATUS.LOADING || own.status === SOURCE_STATUS.AVAILABLE) return { pending: true }
-  return { bars: [], sig: `${needs[0]}#none:${own.status}` }
+  const entryOf = (s) => (frames && typeof frames.get === 'function' ? frames.get(frameKey('D', s)) : null)
+  const waits = (e) => !usableEntry(e) && (!e || e.status === SOURCE_STATUS.LOADING || e.status === SOURCE_STATUS.AVAILABLE)
+  if (needs.some((s) => waits(entryOf(s)))) return { pending: true }
+  const own = entryOf(needs[0])
+  // (2026-12-22) `symbols`: the days of each other symbol a monthly read on a weekly chart names, where they are held
+  // (the chart's own symbol, read by its name, is its own days)
+  const symbols = usableEntry(own) ? { [needs[0]]: own.bars } : {}
+  for (const s of needs.slice(1)) {
+    const e = entryOf(s)
+    const rows = usableEntry(e) ? freshDailySeries(s, e, usableEntry(own) ? own : e, sym) : null
+    if (rows) symbols[s] = rows
+  }
+  return { bars: usableEntry(own) ? own.bars : [], ...(chartTf === 'W' ? { symbols } : {}),
+    sig: needs.map((s) => `${s}#${usableEntry(entryOf(s)) ? serialOf(entryOf(s).bars) : `none:${entryOf(s).status}`}`).join(',') }
 }
 
 /**

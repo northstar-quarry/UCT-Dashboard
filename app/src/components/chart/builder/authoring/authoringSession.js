@@ -18,7 +18,7 @@
 // but the session the store already holds.
 
 import { newAuthoringState, applyTurn, undo as undoState, undoTo as undoToState, readback, isDirty } from './index'
-import { openAuthoringState, HISTORY_MAX } from './authoringState'
+import { openAuthoringState, HISTORY_MAX, scriptTakesBench, steppedAside } from './authoringState'
 import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
 import { parseFormula, withoutGuardIds } from '../../engine/ast/parse'
 import { converseTurn, STOPPED_GATE, distinctNotUnderstood } from './converseClient'
@@ -41,8 +41,9 @@ import { renamePatch, withMemberName } from './memberNamePatch'
 import PATCH_SCHEMA from './patchSchema.json'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
-import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
+import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry, currentScriptOf } from './workingScript'
 import { presetAskOf } from './stylePresets'
+import { saidOfTables } from './tablePlace'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
 const TYPE_WORDS = Object.freeze({
@@ -258,13 +259,21 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     let back = null
     let went = 0
     let list = transcript
+    let spent = false                              // asked to go back further than this script has versions
     for (let k = 0; k < steps; k += 1) {
       const e = scriptUndoEntry(list)
       if (!e) break
-      if (!e.wentBack) { if (!back) back = e; break }
+      if (!e.wentBack) { spent = true; if (!back) back = e; break }
       back = e
       went += 1
       list = [...list, e]
+    }
+    // ⭐⭐ (2026-12-22) THE VERSION BEFORE A SCRIPT THAT TOOK THE FORMULA'S PLACE IS THE FORMULA (`modelTurn`,
+    // `authoringState.scriptTakesBench`): a typed "undo" with no earlier script to go back to puts it back on the bench,
+    // as the Undo button does. ⚰️ Without this it was answered "there is no earlier version of this script".
+    if (spent && originalBehind(before, transcript)) {
+      const out = undoTurn(before, gateCtx)
+      return { ok: true, state: out.state, changed: true, entries: [out.entry] }
     }
     if (back && back.wentBack && steps > 1) {
       const line = went < steps ? `Went back ${went} change${went === 1 ? '' : 's'}; there is no earlier version of this script.`
@@ -286,6 +295,23 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
   return renameTurn(before, soleName, { gateCtx, memberWords: words })
+}
+
+/** Is the working script one that took a formula's place on the bench, with that formula one Undo away? Read off the
+ *  bench (`steppedAside`), not the script's mark: an edit of the rewrite is an ordinary script answer. */
+export function originalBehind(state, transcript) {
+  return !!(currentScriptOf(transcript) && steppedAside(state))
+}
+
+/** Said when an Undo puts back the formula a script had taken the place of. */
+export const ORIGINAL_BACK_LINE = 'Undid the last change: your original indicator is back on the chart, and the script that took its place is no longer drawn.'
+/** What takes the bench when a script the door wrote in the formula's place ran here (`scriptTakesBench`), else null:
+ *  only a `replaces_bench` script that RAN (a definition came of it), over a formula that is still the one asked about. */
+export function benchAfterScript(before, now, settled) {
+  const js = settled && settled.entry && settled.entry.jsScript
+  if (!settled || !settled.definition || !js || js.replacesBench !== true || js.runs !== true) return null
+  if (!now || !now.working || !before || now.revision !== before.revision) return null
+  return scriptTakesBench(now)
 }
 
 /** Said when a look was applied (the preset's own name, as the member would say it). */
@@ -766,7 +792,14 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true })
+    // ⭐⭐ (2026-12-22, rig idea M009) THE BENCH WRITTEN AGAIN AS A SCRIPT TAKES THE FORMULA'S PLACE (`replaces_bench`,
+    // `definition_conversation._bench_rewrite_answer`). ⚰️ The flag only chose what later follow-ups edit, so the formula
+    // went on drawing beside the script written to replace it: the old stop beside the new one. A script that ran here
+    // is now the one indicator on the bench (one Undo step; the formula is the step before). One the sandbox refused
+    // changes nothing: the formula stays and is still drawn.
+    const taken = benchAfterScript(before, current(), settled)
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) },
+      { script: true, ...(taken ? { state: taken, changed: true, tookBench: true } : {}) })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
@@ -913,7 +946,8 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       // (a read-back like "1 when (the 10-bar exponential average ...) and 0 otherwise" is true
       // and hard to read). ⛔ Its own field, NOT `reply`: `snippetOf` reads `reply`, and what is
       // sent back to the model as context must not change.
-      ...(saidOf(turn.reply) ? { said: saidOf(turn.reply) } : {}),
+      // (2026-12-22) less a corner the table did not get (`tablePlace.saidOfTables`)
+      ...(saidOf(turn.reply) ? { said: saidOf(saidOfTables(turn.reply, result.changes)) } : {}),
       // ⭐ 2026-11-21: the door's own notes and the assistant's stated assumptions, each under its own label
       ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}),
       // ⭐ G5 (2026-12-01, into the dock): each choice the door made for the member, as the request that changes it
@@ -1002,6 +1036,8 @@ export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (keepFirstBuild && cur.working && !next.working) {
     return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
   }
+  // (2026-12-22) a formula back after a script had taken its place (`scriptTakesBench`): said as what it is
+  if (!cur.working && next.working) return { state: next, entry: { role: 'uct', kind: 'undo', lines: [ORIGINAL_BACK_LINE] } }
   return { state: next, entry: { role: 'uct', kind: 'undo', lines: next.working
     ? [undoneSentence('Undid the last change', cur, next, gateCtx)]
     : ['Undid the last change. The chart preview is cleared.'] } }

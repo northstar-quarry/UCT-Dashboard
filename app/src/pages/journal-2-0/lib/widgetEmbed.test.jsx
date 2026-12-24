@@ -480,8 +480,8 @@ describe('WidgetEmbedView draw mode', () => {
   it('Draw collapses the toolbar to the lone Done button (the chart drawing toolbar owns the top strip)', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} />)
     await screen.findByTestId('chart-embed-stub')
-    // Full toolbar before drawing: the timeframe and More in the row, the rest under More.
-    expect(screen.getByLabelText('Embed timeframe')).toBeTruthy()
+    // Full toolbar before drawing: Plan's row and More; the timeframes are in the chart's own header.
+    expect(screen.getByText('Snapshot')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', MORE))
     expect(screen.getByRole('menuitem', { name: 'Remove embed' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
@@ -496,7 +496,7 @@ describe('WidgetEmbedView draw mode', () => {
     expect(screen.queryByText('Re-capture')).toBeNull()
     expect(screen.queryByText('Live')).toBeNull()
     expect(screen.queryByText('Half')).toBeNull()
-    expect(screen.queryByLabelText('Embed timeframe')).toBeNull()
+    expect(screen.queryByText('Snapshot')).toBeNull()
 
     fireEvent.click(screen.getByText('Done'))
     expect(screen.getByText('Draw')).toBeTruthy()
@@ -771,60 +771,6 @@ describe('buildWidgetEmbedAttrs — drawings ride the chart capture', () => {
   })
 })
 
-// ── stampChartSettings — the ONE stamp every typed insert path reads ──
-// SlashMenu's /chart, /mtf and /compare commands freeze
-// editor.storage.uctJournalWidgets.chartSettings into the embed. The stamp
-// must carry the user's RESOLVED own chart (workspace widget settings — MAs,
-// legend, colors), never the bare chart_settings seed: the seed is only what
-// an untouched widget starts from, and stamping it is how journal charts
-// rendered "defaults" beside a customized /charts board.
-describe('stampChartSettings', () => {
-  it('stamps the resolved own-chart blob (widget settings beat the seed), merged over defaults', async () => {
-    const { stampChartSettings } = await import('./widgetEmbedCore')
-    const editor = { storage: {} }
-    await stampChartSettings(editor, {
-      chart_settings: { background: '#111111' },
-      charts_workspace_layout: {
-        widgets: [{ id: 'w1', type: 'chart', opts: { settings: { background: '#abc123' } } }],
-      },
-    })
-    const stamped = editor.storage.uctJournalWidgets.chartSettings
-    expect(stamped.background).toBe('#abc123')
-    expect(stamped.header).toBeTruthy() // merged, not the raw fragment
-  })
-
-  it('preserves other uctJournalWidgets storage keys (crosshair bus, shareView…)', async () => {
-    const { stampChartSettings } = await import('./widgetEmbedCore')
-    const bus = { emit: () => {} }
-    const editor = { storage: { uctJournalWidgets: { crosshairBus: bus } } }
-    await stampChartSettings(editor, { chart_settings: { background: '#222222' } })
-    expect(editor.storage.uctJournalWidgets.crosshairBus).toBe(bus)
-    expect(editor.storage.uctJournalWidgets.chartSettings.background).toBe('#222222')
-  })
-
-  it('never throws — null editor, broken storage, absent prefs', async () => {
-    const { stampChartSettings } = await import('./widgetEmbedCore')
-    expect(() => stampChartSettings(null, {})).not.toThrow()
-    const hostile = {}
-    Object.defineProperty(hostile, 'storage', { get() { throw new Error('not ready') } })
-    expect(() => stampChartSettings(hostile, {})).not.toThrow()
-    expect(() => stampChartSettings({ storage: {} })).not.toThrow()
-  })
-
-  // ⭐ The settings module loads lazily (it carries the whole Pine engine), so
-  // the FIRST stamps of a fresh module resolve asynchronously. A stamp that
-  // resolves late must never overwrite a NEWER prefs stamp.
-  it('the newest prefs win when two stamps wait on the lazy settings load', async () => {
-    vi.resetModules()
-    const { stampChartSettings } = await import('./widgetEmbedCore')
-    const editor = { storage: {} }
-    const older = stampChartSettings(editor, { chart_settings: { background: '#000001' } })
-    const newer = stampChartSettings(editor, { chart_settings: { background: '#000002' } })
-    await Promise.all([older, newer])
-    expect(editor.storage.uctJournalWidgets.chartSettings.background).toBe('#000002')
-  })
-})
-
 // ── "Sync from my chart" — the heal-and-refresh door (chart-parity round) ──
 // Sync re-freezes params.settings from the STAMPED editor-storage blob (the
 // exact blob slash/palette inserts freeze — one authority, no per-embed
@@ -832,7 +778,7 @@ describe('stampChartSettings', () => {
 // MERGES the symbol's /charts drawings into the embed's annotations by id —
 // marks the user drew ON the embed survive (review finding: wholesale replace
 // destroyed them and the archive together, reported as success).
-describe('WidgetEmbedView — Sync from my chart', () => {
+describe('WidgetEmbedView — Sync drawings from my chart', () => {
   const RESOLVED = { background: '#abc123', header: { showMarketCap: true } }
   const makeEditor = (stamp = RESOLVED) => ({
     isEditable: true,
@@ -859,7 +805,7 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     drawingsStore._reset()
   })
 
-  it('re-freezes settings from the STAMPED blob, merges drawings, clears the stale archive', async () => {
+  it('merges the Charts-page drawings, clears the stale archive, and never touches settings (they are the main chart\'s)', async () => {
     localStorage.setItem('uct-chart-drawings', JSON.stringify({ NVDA: [{ id: 'store-line', type: 'horizontal', points: [{ price: 5 }] }] }))
     const updateAttributes = vi.fn()
     const attrs = { ...liveChartAttrs(), annotations: [{ id: 'embed-mark', type: 'text', points: [{ price: 9 }] }], fallback: { url: '/api/old.png', w: 800, h: 400 } }
@@ -867,12 +813,10 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
 
-    pickMore('Sync')
-    const call = updateAttributes.mock.calls.find(([a]) => a?.params?.settings)
-    expect(call).toBeTruthy()
-    const [patch] = call
-    expect(patch.params.settings).toEqual(RESOLVED)            // the stamped blob, verbatim
-    expect(patch.params.symbol).toBe('NVDA')                   // rest of params untouched
+    pickMore('Sync drawings')
+    expect(updateAttributes).toHaveBeenCalledTimes(1)
+    const [patch] = updateAttributes.mock.calls[0]
+    expect(patch).not.toHaveProperty('params')
     const ids = patch.annotations.map((d) => d.id).sort()
     expect(ids).toEqual(['embed-mark', 'store-line'])          // MERGED, never replaced
     expect(patch.fallback).toBeNull()                          // stale archive cleared for re-freeze
@@ -883,27 +827,19 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     const attrs = { ...liveChartAttrs(), annotations: [{ id: 'embed-mark', type: 'text', points: [{ price: 9 }] }] }
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
-    pickMore('Sync')
-    const [patch] = updateAttributes.mock.calls.find(([a]) => a?.params?.settings)
-    expect(patch.annotations).toEqual([expect.objectContaining({ id: 'embed-mark' })])
-  })
-
-  it('no stamped blob yet (prefs still loading) → Sync no-ops instead of freezing defaults', async () => {
-    const updateAttributes = vi.fn()
-    render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={updateAttributes} editor={makeEditor(null)} />)
-    await screen.findByTestId('chart-embed-stub')
-    pickMore('Sync')
-    expect(updateAttributes).not.toHaveBeenCalled()
+    pickMore('Sync drawings')
+    expect(updateAttributes).not.toHaveBeenCalled()            // nothing to copy: the marks and the image stay
+    expect(screen.getByText('no drawings on this ticker on your Charts page')).toBeTruthy()
   })
 
   it('renders on chart embeds only — a NON-chart embed on the live render path gets no Sync', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
     fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Sync' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Sync drawings' })).toBeTruthy()
     closeMore()
     fireEvent.click(screen.getByText('Draw'))
-    expect(screen.queryByRole('menuitem', { name: 'Sync' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
     fireEvent.click(screen.getByText('Done'))
 
     // The control must actually REACH decision.kind==='live' or the widgetId
@@ -920,7 +856,7 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     const [, breadthMore] = screen.getAllByRole('button', MORE)
     fireEvent.click(breadthMore)
     expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Sync' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
   })
 })
 
@@ -928,37 +864,35 @@ describe('WidgetEmbedView — Sync from my chart', () => {
 // The slash commands and the widget palette must share one node builder, or
 // the insert payload becomes the next "one grammar, four hand-written copies".
 describe('chartInsertNodes', () => {
-  const SETTINGS = { background: '#abc123' }
-
-  it('chart: one node carrying symbol/tf/day/settings', async () => {
+  it('chart: one node carrying symbol/tf/day, and no settings (the look is the main chart\'s)', async () => {
     const { chartInsertNodes } = await import('./widgetEmbedCore')
-    const nodes = chartInsertNodes('chart', { symbol: 'AMD', tf: '15', day: '2026-03-13' }, SETTINGS)
+    const nodes = chartInsertNodes('chart', { symbol: 'AMD', tf: '15', day: '2026-03-13' })
     expect(nodes).toHaveLength(1)
     expect(nodes[0].type).toBe('widgetEmbed')
     expect(nodes[0].attrs.params).toMatchObject({ symbol: 'AMD', tf: '15', to: '2026-03-13' })
-    expect(nodes[0].attrs.params.settings).toEqual(SETTINGS)
+    expect(nodes[0].attrs.params.settings).toBeUndefined()
   })
 
   it('chart with no day stamps the insert moment (frozen means anchored)', async () => {
     const { chartInsertNodes } = await import('./widgetEmbedCore')
-    const [node] = chartInsertNodes('chart', { symbol: 'AMD', tf: 'D', day: null }, null)
+    const [node] = chartInsertNodes('chart', { symbol: 'AMD', tf: 'D', day: null })
     expect(Math.abs(Date.now() / 1000 - Number(node.attrs.params.to))).toBeLessThan(60)
   })
 
   it('mtf: three nodes, top-down D/60/15, all anchored at the day', async () => {
     const { chartInsertNodes } = await import('./widgetEmbedCore')
-    const nodes = chartInsertNodes('mtf', { symbol: 'NVDA', day: '2026-03-13' }, SETTINGS)
+    const nodes = chartInsertNodes('mtf', { symbol: 'NVDA', day: '2026-03-13' })
     expect(nodes.map((n) => n.attrs.params.tf)).toEqual(['D', '60', '15'])
     nodes.forEach((n) => {
       expect(n.attrs.params.symbol).toBe('NVDA')
       expect(n.attrs.params.to).toBe('2026-03-13')
-      expect(n.attrs.params.settings).toEqual(SETTINGS)
+      expect(n.attrs.params.settings).toBeUndefined()
     })
   })
 
   it('compare: half-width before/after pair — before anchored, after explicitly rolling', async () => {
     const { chartInsertNodes } = await import('./widgetEmbedCore')
-    const [before, after] = chartInsertNodes('compare', { symbol: 'AMD', tf: 'D', day: '2026-03-13' }, null)
+    const [before, after] = chartInsertNodes('compare', { symbol: 'AMD', tf: 'D', day: '2026-03-13' })
     expect(before.attrs.params.to).toBe('2026-03-13')
     expect(before.attrs.layout.width).toBe('half')
     expect(before.attrs.caption).toBe('before · 2026-03-13')
@@ -972,8 +906,8 @@ describe('chartInsertNodes', () => {
 describe('chartInsertNodes fails CLOSED on an unknown kind', () => {
   it('returns [] for a kind it has no builder for — never a mislabeled chart node', async () => {
     const { chartInsertNodes } = await import('./widgetEmbedCore')
-    expect(chartInsertNodes('news', { symbol: 'AMD', tf: 'D' }, null)).toEqual([])
-    expect(chartInsertNodes(undefined, { symbol: 'AMD', tf: 'D' }, null)).toEqual([])
+    expect(chartInsertNodes('news', { symbol: 'AMD', tf: 'D' })).toEqual([])
+    expect(chartInsertNodes(undefined, { symbol: 'AMD', tf: 'D' })).toEqual([])
   })
 })
 

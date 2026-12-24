@@ -94,6 +94,7 @@
 // offset re-keys every data point; plotStyle swaps the LWC series type).
 // Showing them inert is honest; showing them live would silently do nothing.
 
+import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, uctReadOf } from './engine/jsLane/deepvueReads.js'
 import { isInstanceTombstone } from './chartDefaults'
 import { ENGINE_OWNED } from './engine/flipState'
 import {
@@ -126,6 +127,7 @@ import { instanceLabel } from './engine/sourceRef'
 import { disambiguateLabels } from './engine/readout'
 import { namesItselfSemantically } from './engine/semanticName'
 import { pineFieldPresentation, inPineOrder } from './engine/pinePresentation.js'
+import { drawnNameOfPlot } from './builder/authoring/drawnPlotName.js'
 
 /** The two moving averages a member can pick, in the words a trader uses.
  *
@@ -326,6 +328,8 @@ export const TEXT_INPUT_FALLBACK_HINT = 'Not a valid value'
 export function textInputCommit(field, raw) {
   let value = typeof raw === 'string' ? raw.trim() : (raw == null ? '' : String(raw).trim())
   if (field && field.case === 'upper') value = value.toUpperCase()
+  // (2026-12-22) a ported Deepvue program's symbol box keeps the name of what is really read: 'ADV-NYSE' becomes 'NYSE:ADV'
+  if (field && field.pattern === DEEPVUE_SYMBOL_PATTERN) value = uctReadOf(DEEPVUE_READS, value) || value
   const errors = []
   const spec = { type: 'string' }
   for (const k of ['pattern', 'maxLength']) if (field && field[k] !== undefined) spec[k] = field[k]
@@ -550,7 +554,7 @@ export function fieldsFromDefinition(def, opts = {}) {
   // ⭐ A PINE DOCUMENT'S SETTINGS AS TRADINGVIEW LAYS THEM OUT (`engine/pinePresentation.js`, read off the
   // installed document, never stored): the script's source order, its titles where ours are column keys,
   // and a 0/1 number that is a Pine `bool` as a switch reading and writing 1 / 0
-  const pres = pineFieldPresentation(def)
+  const pres = pineFieldPresentation(def, drawnNameOfPlot)
   if (!pres.order.size && !pres.extra.size) return fields
   return inPineOrder(fields.map((f) => {
     const x = pres.extra.get(f.key)
@@ -707,7 +711,7 @@ export function fieldsForInstance(def, instance, opts = {}) {
     if (Object.prototype.hasOwnProperty.call(stored, d.key)) values[d.key] = stored[d.key]
   }
 
-  const pres = pineFieldPresentation(def)
+  const pres = pineFieldPresentation(def, drawnNameOfPlot)
   const all = fieldsFromDefinition(def, { declared: opts && opts.declared }).map((f) => {
     const d = byKey.get(f.key) || {}
     const x = pres.extra.get(f.key) || {}

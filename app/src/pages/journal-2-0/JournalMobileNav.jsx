@@ -22,9 +22,8 @@ import UIcon from '../../components/ui/UIcon'
 import { useIsPaid } from '../../context/AuthContext'
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
-import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
 import styles from './JournalMobileNav.module.css'
-import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
+import { canSellOnWeb } from '../../lib/billingMode'
 
 // Same 6 surfaces + icons as JournalLayout's PRIMARY_NAV. Kept as its own list
 // (not imported) so the mobile treatment can diverge (icon-over-label) without
@@ -41,7 +40,7 @@ const MOBILE_NAV = [
 /** `compact`: the phone Notebook (Tier 2): labels only, 44 px, with room at the end for the folded tools ⋯. */
 export default function JournalMobileNav({ compact = false } = {}) {
   const isPaid = useIsPaid()
-  const nav = withBoards(MOBILE_NAV, useJournalWorkspace())
+  const nav = MOBILE_NAV
 
   // Wave 13 (13Q-4): the same roving-tabindex treatment as the desktop rail
   // in JournalLayout.jsx (one Tab stop, Arrow/Home/End move focus) — this
@@ -60,6 +59,8 @@ export default function JournalMobileNav({ compact = false } = {}) {
     >
       {nav.map((item) => {
         const locked = item.paidOnly && !isPaid
+        // in the phone apps a locked surface is left out (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+        if (locked && !canSellOnWeb()) return null
         if (locked) {
           // Compass while unpaid — a present-but-disabled teaser (never hidden),
           // mirroring the desktop rail's lock treatment (spec §61).
@@ -70,7 +71,7 @@ export default function JournalMobileNav({ compact = false } = {}) {
               disabled
               className={`${styles.item} ${styles.itemLocked}`}
               data-locked="true"
-              title={canSellOnWeb() ? 'Compass — upgrade to unlock AI coaching' : `Compass — ${NOT_IN_PLAN}`}
+              title="Compass — upgrade to unlock AI coaching"
               {...mobileNavItemProps(item.to, { disabled: true })}
             >
               <span className={styles.icon} aria-hidden="true">

@@ -6,7 +6,9 @@ that program as written and NO model call (`script_conversation.pasted_pine_turn
 URL before the route runs, so a member who chose "Not now" read "could not answer (428)" for a paste that would never
 have reached a model (live check 2026-12-20, the owner's Deepvue ATR% cloud).
 
-`open_paste` serves ONLY those three no-call answers, from `/open-paste`, which is not on the consent list. Anything else
+`open_paste` serves ONLY those three no-call answers, from `/open-paste`, which is not on the consent list. ⭐⭐ (2026-12-22)
+It is also the ONLY thing `/converse` does with a JavaScript paste longer than a writer is handed
+(`definition_conversation._long_paste_turn`): opened as written here, or refused in plain words, never sent to a model. Anything else
 (words with the code, a paste the first look refuses, chat) is None: the browser then tells the member that AI features
 are off, exactly as before. ⛔ NOTHING HERE MAY REACH A MODEL: `tests/test_paste_open.py` runs every branch with every
 model client made to raise, and holds this module's imports to the three no-call functions.
@@ -33,10 +35,11 @@ def open_paste(message: Any, *, view: Any = None, accepts: Any = None,
         if not isinstance(message, str) or not message.strip():
             return None
         words = message.strip()
-        if len(words) > code_paste.import_max_chars():
-            return None
+        if len(words) > code_paste.js_max_chars():
+            return None                         # (longer than any paste may be: not read at all)
         kind = code_paste.kind_of(words)
-        if kind is None:
+        # (2026-12-22) each kind meets ITS OWN cap: Pine the script limit, JavaScript the JavaScript engine's
+        if kind is None or len(words) > code_paste.paste_max_chars(kind):
             return None
         revision = _revision(view)
         from api.services.definition_conversation import PATCH_CONTRACT     # the door's one contract, never restated

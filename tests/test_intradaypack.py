@@ -44,7 +44,8 @@ def test_build_encodes_intraday_and_derives_newest_session(monkeypatch):
     monkeypatch.setattr(ip, "_last_complete_session_ymd", lambda *a, **k: 20260818)
     monkeypatch.setattr(ip, "MIN_TICKERS", 1)
     monkeypatch.setattr(ip, "MIN_BARS", 1)
-    built = ip.build(num_shards=4, tickers=[f"T{i:03d}" for i in range(120)], date="2026-08-18")
+    built = ip.build(num_shards=4, tickers=[f"T{i:03d}" for i in range(120)], date="2026-08-18",
+                     proven=lambda sym, tf: True)
     m = built["manifest"]
     assert m["kind"] == "intraday"
     assert m["tfs"] == list(ip._TFS)
@@ -65,6 +66,8 @@ def test_build_refuses_below_floor(monkeypatch):
 
 # ── trigger ──────────────────────────────────────────────────────────────────
 def test_should_build_after_close_new_session(monkeypatch):
+    # (2026-12-22) a closed session is built once the seed's night pass has published it (test_intradaypack_frozen_session)
+    monkeypatch.setattr(ip, "_pass_published", lambda sess: True)
     monkeypatch.setattr(ip, "_read_marker", lambda: (20260817, 1.0))
     assert ip._should_build_now(_et(2026, 8, 18, 17, 0)) is True   # Tue closed → new session
     monkeypatch.setattr(ip, "_read_marker", lambda: (20260818, 1.0))
@@ -75,6 +78,7 @@ def test_builds_mid_session_covering_prior_closed_session(monkeypatch):
     # The builder now runs DURING RTH too — build() drops today's partials, so the pack is
     # closed-only whenever it builds. At RTH Tue 8/18 13:00 the last CLOSED session is Mon
     # 8/17: a stale marker triggers a build covering up to Monday (today rides live).
+    monkeypatch.setattr(ip, "_pass_published", lambda sess: False)   # no pass came for Monday: the morning fallback
     monkeypatch.setattr(ip, "_read_marker", lambda: (20260101, 0.0))
     assert ip._should_build_now(_et(2026, 8, 18, 13, 0)) is True
     # ...but not once the marker already covers the last closed session at comprehensive coverage.
@@ -101,6 +105,8 @@ def test_build_drops_todays_partial_bars(monkeypatch):
 
 def test_same_session_rebuild_when_5m_coverage_improves(monkeypatch):
     monkeypatch.setattr(ip, "_read_marker", lambda: (20260818, 0.50))
+    # (2026-12-22) a pack this code built (its state file), not one from before the gate (never rebuilt)
+    monkeypatch.setattr(ip, "_marker_state", lambda sess: {"final": True, "revision": 0, "legacy": False})
     monkeypatch.setattr(ip, "_coverage_ratio", lambda *a, **k: 0.80)
     assert ip._should_build_now(_et(2026, 8, 18, 18, 0)) is True
     monkeypatch.setattr(ip, "_coverage_ratio", lambda *a, **k: 0.51)   # < +0.03
@@ -130,6 +136,6 @@ def test_manifest_sample_is_sorted_and_names_only_built_5m_series(monkeypatch):
     monkeypatch.setattr(ip, "MIN_TICKERS", 1)
     monkeypatch.setattr(ip, "MIN_BARS", 1)
     universe = [f"T{i:03d}" for i in range(89, -1, -1)] + ["NO5A", "A00"]   # out of order on purpose
-    m = ip.build(num_shards=4, tickers=universe, date="2026-08-18")["manifest"]
+    m = ip.build(num_shards=4, tickers=universe, date="2026-08-18", proven=lambda sym, tf: True)["manifest"]
     assert m["sample"] == sorted([f"T{i:03d}" for i in range(90)] + ["A00"])[: ip.PRESENCE_SAMPLE]
     assert "NO5A" not in m["sample"]

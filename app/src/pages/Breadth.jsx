@@ -2,11 +2,13 @@ import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, Sus
 import { lazyDeferrable } from '../utils/lazyWithRetry'
 import { useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
+import useIdleWhen from '../hooks/useIdleWhen'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
 import PositioningTab from './positioning/PositioningTab'
 import BreadthCharts from './BreadthCharts'
 import TickerPopup from '../components/TickerPopup'
+import PullToRefresh from '../components/PullToRefresh'
 import { SkeletonTileContent } from '../components/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { formatETFull } from '../utils/timeAgo'
@@ -995,12 +997,20 @@ export default function Breadth() {
       })
       .catch(() => {})
   }, [liveBreadth])
-  useEffect(() => {
-    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500))
-    const cancel = window.cancelIdleCallback || clearTimeout
-    const id = idle(preloadDrillModal)
-    return () => cancel(id)
-  }, [])
+  // ⭐ (2026-12-21, phone speed pass) …ONCE THIS PAGE'S OWN SHEET IS IN. A page still waiting on its rows is "idle" to
+  // the browser, so this used to fire at once, and the window's code (the charts workspace: about 2.5 MB compressed)
+  // downloaded and compiled beside the page's own first content on a phone (speed rule 4: background work never
+  // competes with the first paint). A hover or a tap on a cell still starts it at once (prefetchCell above).
+  // ⚰️ (2026-12-22, tried for one deploy and taken back) HOLDING THE HEAD START BACK ON A PHONE COST THE FIRST CELL TAP.
+  // #5865 made the phone layout wait 4 s after the sheet, then for an idle moment. Measured on that build (2c8cca5903,
+  // Chromium phone profile, 4x CPU + Fast 4G, interleaved): the page was interactive as soon as it was usable (4.9 s,
+  // where the head start had left a 1.5 s gap), but the scan window opened 1.3 s later for a cell tapped as soon as the
+  // Monitor tab drew (5.9 s against 4.5 s) and 2.1 s later for one tapped 3 s after (3.5 s against 1.4 s). The rule it
+  // shipped under was "keep it only if the first tap is not visibly slower". It is, so the head start is back for every
+  // layout (numbers and method: the pull request that took it back). A later try should start it when the
+  // Monitor tab is chosen (a phone lands on Today, which has no cells), and be measured the same way before it ships.
+  const sheetIn = data !== undefined
+  useIdleWhen(sheetIn, preloadDrillModal)
   // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
   // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
   useEffect(() => {
@@ -1197,6 +1207,12 @@ export default function Breadth() {
     grid.refresh?.()
     setTimeout(() => setRefreshing(false), 700)
   }, [mutate, grid])
+  // Pull to refresh on the phone's landing tab (Daily; lane A1): the same revalidation, as a promise, so the spinner
+  // stays until the breadth reads are back. Data only, never a page reload.
+  const onPullRefresh = useCallback(() => Promise.all([
+    mutate((k) => typeof k === 'string' && k.startsWith('/api/breadth-monitor')),
+    Promise.resolve(grid.refresh?.()),
+  ]).catch(() => { /* the page keeps what it had */ }), [mutate, grid])
 
   const lastUpdated = storedRows[0]?._created_at
     ? formatETFull(storedRows[0]._created_at + 'Z')
@@ -1385,6 +1401,7 @@ export default function Breadth() {
                        right={<div ref={setTodaySlot} className={styles.todaySlot} data-testid="today-slot" />}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
+        <PullToRefresh onRefresh={onPullRefresh}>
         <TodayTabBody className={styles.overviewBody}>
           {errorBanner}
           {noRows && isLoading && !error
@@ -1396,6 +1413,7 @@ export default function Breadth() {
                         hdr={{ btn: styles.hdrBtn, primary: styles.hdrBtnPrimary, open: styles.hdrBtnOpen, chevron: styles.hdrChevron }} />
             )}
         </TodayTabBody>
+        </PullToRefresh>
         {drillWindow}
       </div>
     )

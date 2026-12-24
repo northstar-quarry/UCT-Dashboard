@@ -427,6 +427,92 @@ def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> 
             if path.stat().st_mtime >= since}
 
 
+#: An earlier holder the events cannot name (identity.py, DARK / HOLDER): "dry" (the default: the symbols are
+#: printed, nothing changes) | "1" (their indexes start at the current listing) | "0" (not looked at).
+PROVEN_ENV = "LAKE_IDENTITY_PROVEN"
+
+
+#: THE LIQUID-NAME RULE lives in identity.py (LIQUID_TOP, liquid_symbols, unreviewed_liquid_cuts) because BOTH writers
+#: and the table apply it. Under LAKE_IDENTITY_PROVEN=1 an unreviewed HOLDER / DARK cut of a liquid symbol is SKIPPED
+#: (review of #6233, F7: refusing the whole publish stopped every new day for one unreviewed name) and named on one line.
+LIQUID_TOP = identity.LIQUID_TOP
+LIQUID_DAYS = identity.LIQUID_DAYS
+
+#: (review of #6233, F5) THE PC'S IDENTITY INPUTS, the reference cloud_daily.py applies: {"mode": ..., "liquid":
+#: {symbol: rank} | null}. daily.py writes it to ref/ and lake_state (`state/identity.json`), and passes it here as
+#: --liquid-ref, so the two writers cut the same symbols. The holder and keep files come from the repo in both.
+IDENTITY_REF = "identity.json"
+
+
+def proven_mode(mode) -> str:
+    return str(mode or "dry").strip().lower()
+
+
+def identity_ref(mode, liquid: Optional[Dict[str, int]], inputs: Optional[Dict[str, Optional[str]]] = None) -> bytes:
+    """The identity reference's bytes (sorted: the same inputs give the same bytes, so its sha never churns). `inputs`
+    (default identity.inputs_sha256()): the holder and keep files the PC's plan read, so the cloud writer applies the
+    proven plan only from the same ones."""
+    return json.dumps({"mode": proven_mode(mode), "liquid": liquid,
+                       "inputs": identity.inputs_sha256() if inputs is None else inputs}, sort_keys=True).encode()
+
+
+def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:
+    """identity.liquid_symbols, failing as a BuildError."""
+    try:
+        return identity.liquid_symbols(raw_dir, top, days)
+    except identity.LiquidError as e:
+        raise BuildError(str(e)) from None
+
+
+def skip_unreviewed_liquid_cuts(plans: Dict[str, dict], base: Dict[str, dict], liquid: Dict[str, int],
+                                keep: Dict[str, dict], runs: Dict[str, dict], say=print) -> Dict[str, dict]:
+    """`plans` less the HOLDER / DARK cuts of liquid symbols with no reviewed verdict OF THEIR GAP: those symbols keep
+    the events' plan (`base`, usually nothing: their whole history), named on ONE line. The rest publishes."""
+    skip = identity.unreviewed_liquid_cuts(plans, liquid, keep, runs)
+    if not skip:
+        return plans
+    say(f"identity: {len(skip)} unreviewed cut(s) of liquid symbols (top {LIQUID_TOP} by dollar volume) SKIPPED, "
+        "history kept until a verdict of their gap is in tools/history_lake/same_company_keep.json: "
+        + " ".join(f"{t}(#{liquid[t]})" for t in skip))
+    out = {t: p for t, p in plans.items() if t not in skip}
+    out.update({t: base[t] for t in skip if t in base})
+    return out
+
+
+def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print,
+                 liquid: Optional[Dict[str, int]] = None) -> Dict[str, dict]:
+    """The identity plans a lake writer applies (publish.py AND cloud_daily.py: one function, so they agree). The
+    events' own cuts and stitches always; the cuts only DARK or HOLDER prove (identity.py) under `mode` "1", less the
+    unreviewed liquid ones (`skip_unreviewed_liquid_cuts`; `liquid` is required then: none raises). Under "dry" (and
+    anything unknown) they are listed on ONE line, `identity (dry): ...`, each with the day its series would start,
+    and left out."""
+    mode = proven_mode(mode)
+    if mode == "1" and liquid is None:
+        raise BuildError(f"{PROVEN_ENV}=1 needs the liquid ranking (--liquid-raw or --liquid-ref)")
+    base = identity.plan(records, have=indexes.keys())
+    if mode == "0":
+        return base
+    try:
+        runs = identity.current_runs(indexes, records)
+        keep = identity.load_keep()
+        full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(), runs=runs,
+                             keep=keep, dark=identity.dark_symbols(indexes, records, runs=runs))
+    except Exception as e:  # noqa: BLE001 - the daily publish never fails on the new proofs: the events' plan stands
+        say(f"identity: the earlier-holder proofs could not be computed ({type(e).__name__}: {e}); "
+            "only the cuts the events prove are applied")
+        return base
+    more = {t: p for t, p in full.items() if p.get("proof")}
+    n_dark = sum(1 for p in more.values() if p["proof"] == "dark")
+    label = "identity" if mode == "1" else "identity (dry)"
+    names = " ".join(t + "@" + p["since"] for t, p in more.items())
+    say(f"{label}: {len(more)} symbols held by an earlier company the events cannot name "
+        f"({len(more) - n_dark} a prior-holder record names another company, {n_dark} no record can say and dark "
+        f"{identity.DARK_DAYS} days before the run)" + (": " + names if names else ""))
+    if mode != "1":
+        return base
+    return skip_unreviewed_liquid_cuts(full, base, liquid, keep, runs, say=say)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--from", dest="roots", action="append", default=[], type=Path, required=True)
@@ -437,6 +523,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--ticker-events", type=Path,
                     help="ref/ticker_events.jsonl: cut reused tickers, stitch renamed companies (identity.py)")
     ap.add_argument("--no-check", action="store_true", help="skip reading every piece header")
+    ap.add_argument("--liquid-raw", type=Path, default=None,
+                    help="the vendor minute files (raw/): ranks symbols for the liquid-name rule; needed when "
+                         f"{PROVEN_ENV}=1 (or --liquid-ref)")
+    ap.add_argument("--liquid-ref", type=Path, default=None,
+                    help=f"the identity reference daily.py wrote ({IDENTITY_REF}): its liquid ranking, the one the "
+                         "cloud writer applies too")
     ap.add_argument("--check-since", type=float, default=None,
                     help="epoch seconds: check only the packs written at or after this (the rest were checked when written)")
     ap.add_argument("--upload", action="store_true")
@@ -477,20 +569,29 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{stamp_indexes(indexes, rows, args.as_of):,} symbols with splits")
         if args.ticker_events:
             # after the splits: the split tables follow the same windows as the pieces
-            plans = identity.plan(identity.load_records(args.ticker_events), have=indexes.keys())
+            mode = os.environ.get(PROVEN_ENV)
+            liquid = None
+            if proven_mode(mode) == "1":
+                if args.liquid_ref is not None:
+                    liquid = json.loads(args.liquid_ref.read_text(encoding="utf-8")).get("liquid")
+                elif args.liquid_raw is not None:
+                    liquid = liquid_symbols(args.liquid_raw)
+            plans = proven_plans(indexes, identity.load_records(args.ticker_events), mode, liquid=liquid)
             st = identity.apply(indexes, plans)
             print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched "
                   f"({st['entries_added']:,} entries added, {st['entries_dropped']:,} dropped)")
+        if args.upload:
+            if not args.bucket:
+                raise BuildError("--upload needs --bucket")
+            client = client or s3_client_from_env()
+            # BEFORE anything is written (2026-12-23: the refused QQQ run had already written its cut indexes to
+            # --out). The packs read from the bucket's trailers count as read: every index names them
+            refuse_lost_history(client, args.bucket, args.prefix, list(packs) + [(s, p) for s, p, _e in remote], indexes)
         if args.out:
             print(f"{write_indexes(indexes, args.out):,} indexes written")
         if args.explode:
             print(f"{explode(packs, indexes, args.explode):,} pieces exploded")
         if args.upload:
-            if not args.bucket:
-                raise BuildError("--upload needs --bucket")
-            client = client or s3_client_from_env()
-            # the packs read from the bucket's trailers count as read: every index names them
-            refuse_lost_history(client, args.bucket, args.prefix, list(packs) + [(s, p) for s, p, _e in remote], indexes)
 
             def put_file(key, path, ctype):
                 client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})

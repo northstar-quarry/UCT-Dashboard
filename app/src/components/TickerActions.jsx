@@ -1,6 +1,7 @@
 // TickerActions — universal context menu for any ticker symbol.
 // Right-click (desktop) or long-press (touch) → color tagging, flag toggle,
 // add to watchlist, set price alert. On touch it renders as a bottom-sheet.
+import { light as hapticLight } from './mobile/haptics'
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
@@ -15,6 +16,7 @@ import { LONG_PRESS_MS } from './mobile/useLongPress'
 import { haptic } from '../lib/nativeBridge'
 import UIcon from './ui/UIcon'
 import CompareSymbolSearch from './CompareSymbolSearchLazy'   // (2026-11-29, first-open bytes: its own chunk)
+import SendToPhone from './SendToPhone'
 import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
 // ⛔ `buildWidgetEmbedAttrs` / `sendCaptureToJournal` are LAZY (see the loader's
 // header): a static import here put the whole Pine chart engine in the entry chunk.
@@ -22,6 +24,8 @@ import { loadJournalCapture, peekJournalCapture } from './journalCaptureLoader'
 import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
+import { notePositiveMoment } from '../lib/reviewMoments'
+import { chartsLinkPath } from '../lib/chartDeepLink'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -84,12 +88,13 @@ export function useTickerActions() {
     if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null }
   }
 
-  function openMenu(e, sym) {
+  // `section: 'list'` opens the menu on its list picker (the stock page's own Add to list button, Lane R1 #3).
+  function openMenu(e, sym, { section = null } = {}) {
     e.preventDefault?.()
     e.stopPropagation?.()
     const x = Math.min(e.clientX ?? 0, window.innerWidth - 220)
     const y = Math.min(e.clientY ?? 0, window.innerHeight - 350)
-    setMenu({ sym: String(sym).toUpperCase(), x, y })
+    setMenu({ sym: String(sym).toUpperCase(), x, y, ...(section ? { section } : {}) })
   }
 
   function closeMenu() { setMenu(null) }
@@ -113,8 +118,7 @@ export function useTickerActions() {
         if (onRest) restTimer.current = setTimeout(() => { restTimer.current = null; onRest() }, FINGER_REST_MS)
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           openMenu({ clientX: e.clientX, clientY: e.clientY }, sym)
         }, LONG_PRESS_MS)
@@ -151,7 +155,9 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
-  const [showAddList, setShowAddList] = useState(false)
+  const [showAddListState, setShowAddList] = useState(false)
+  // Opened on the list picker (`openMenu(e, sym, { section: 'list' })`): it is open from the menu's first frame.
+  const showAddList = showAddListState || menu?.section === 'list'
   const [newListName, setNewListName] = useState('')
   const [creating, setCreating] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
@@ -229,6 +235,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
     })
     // (2026-11-28) the added row in every cached read at once, from the server's answer (lib/watchlistCache)
     try { if (r && r.ok) { const item = await r.clone().json(); if (item && item.id) addItemInCaches(listId, item) } } catch { /* the revalidation reads it */ }
+    if (r && r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     if (effMutate) effMutate()
     setShowAddList(false)
     onClose()
@@ -296,6 +303,16 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
 
   const body = (
     <>
+      {/* Open chart (lane M2): FIRST, so every long-press / right-click menu on a ticker reaches its chart.
+          `/charts?sym=` is the app's one chart deep link (lib/chartDeepLink.js): on touch /charts IS the phone
+          chart shell, on desktop the workspace; already on /charts, the workspace reads the link again and
+          points group A at the symbol. Rail: TickerActions.openChart.test.jsx. */}
+        <button
+          className={styles.item}
+          onClick={() => { navigate(chartsLinkPath({ symbol: sym })); onClose() }}
+        >
+          <UIcon name="equity" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Open chart
+        </button>
       {/* Full Research / Ask AI — the shared door into the canonical /research/:sym
           environment (ticker_explain.py), matching TickerPopup's goToResearch/
           goToAskAi exactly. This used to deep-link "Ask AI" to the separate,
@@ -441,6 +458,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
                   const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
                   setAlertRefused(refused)
                   if (refused) return
+                  haptic('success')   // Lane AL (round 3, #3): a saved alert is felt in the phone apps (bridge); a no-op elsewhere
                   setAlertPrice(''); setShowAlert(false); onClose()
                 }}
               >Set</button>
@@ -454,6 +472,11 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
             ))}
           </div>
         )}
+
+        {/* Send to my phone (Lane P, X8): this ticker's hub on the member's own phone. Draws nothing on a phone, or
+            until a phone is connected. LAST, so its arrival (a lazy chunk, one status read) moves no other row. */}
+        <SendToPhone ticker={sym} className={styles.item} label={`Send ${sym} to my phone`} iconSize={13}
+          iconStyle={{ verticalAlign: '-2px', marginRight: 5 }} onSent={onClose} />
     </>
   )
 

@@ -20,23 +20,33 @@ import NotebookHubSection from '../hub/sections/NotebookHubSection'
 import HomeHubSection from '../hub/sections/HomeHubSection'
 import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
-import MoreSheet from './mobile/MoreSheet'
+// Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
+// It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
+// warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
+// tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
+import { DoorBoundary, DoorBody } from './lazyDoor'
+import { moreDoor, warmMore } from './mobile/moreSheetDoor'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
+import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['theme']
+// `theme_choice` is not stored: usePreferences derives it from `theme` for a member on System (lib/theme/systemTheme.js).
+const PREF_KEYS = ['theme', 'theme_choice']
 import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
-import { syncStatusBar } from '../lib/statusBar'
-import { hasNativeCapability } from '../lib/nativeBridge'
+import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
+import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
+import AppOnboardingGate from './mobile/AppOnboardingGate'
+import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
+import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
 // carries neither (ContinuityHost.jsx)
 const ContinuityHost = lazy(() => import('./ContinuityHost'))
@@ -53,6 +63,15 @@ const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ defa
 // The page's one general toast (lib/appToast.js): lib/ code with no screen of its own says a sentence through it.
 const AppToast = lazy(() => import('./AppToast').catch(() => ({ default: () => null })))
 const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
+// The phone app's lock-screen watch (uct-ios lane L): keeps a running watch fed while the app is open. Fetched only
+// in a shell with the `live-activity` capability; off first load.
+const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
+// The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
+const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
+// The phone app's offline pages (uct-ios bridge v11, lib/offlineSnapshot.js): only in a shell with `offline-snapshot`.
+const OfflineSnapshotWriter = lazy(() => import('./mobile/OfflineSnapshotWriter').catch(() => ({ default: () => null })))
+// Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
+const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -106,10 +125,11 @@ export default function Layout({ children }) {
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname, hash, key: locationKey } = useLocation()
+  const { pathname, search, hash, key: locationKey } = useLocation()
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
+  const onScreenerBoards = useScreenerWorkspaceFlag() && /^\/screener(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -131,12 +151,15 @@ export default function Layout({ children }) {
   // BASE (oled/light) on data-theme so un-overridden tokens stay legible, then
   // write the theme's tokens as inline custom properties on <html>. Any other
   // value clears those inline props and uses the plain base theme.
+  //
+  // ⭐ System (stored 'auto', owner approved 2026-12-22): `prefs.theme` arrives here ALREADY RESOLVED to 'light' / 'oled'
+  // and changes live with the device (hooks/usePreferences + lib/theme/systemTheme.js); `theme_choice` is 'auto'.
   useEffect(() => {
     const el = document.documentElement
     const t = prefs.theme
     // Cache the resolved theme so the next load paints it BEFORE React mounts (the
     // inline script in index.html) — no OLED-black flash for a Graphite/uct: user.
-    writeThemeCache(t)
+    writeThemeCache(prefs.theme_choice ?? t)
     if (isUctTheme(t)) {
       const theme = APP_THEME_BY_ID[uctThemeId(t)]
       if (theme) { applyAppTheme(el, theme); return }
@@ -148,11 +171,12 @@ export default function Layout({ children }) {
     // tokens.css :root ramp (data-theme "dark" has no override block, so :root
     // shows through). 'light' is the other explicit base.
     el.dataset.theme = t === 'light' ? 'light' : t === 'oled' ? 'oled' : 'dark'
-  }, [prefs.theme])
+  }, [prefs.theme, prefs.theme_choice])
 
   // iOS app program PR-11: the status bar's text follows the theme (dark text on a light theme).
   // Runs after the theme effect above; a no-op outside a shell with `status-bar`.
-  useEffect(() => { syncStatusBar(document.documentElement) }, [prefs.theme])
+  // ...and so does <meta name="theme-color"> (the browser's and Android's bars), from the applied theme's own --bg.
+  useEffect(() => { syncStatusBar(document.documentElement); syncThemeColor(document.documentElement) }, [prefs.theme])
 
   // Smooth theme transitions
   useEffect(() => {
@@ -165,7 +189,10 @@ export default function Layout({ children }) {
   // mobile More sheet (a transient menu) closes on a change of page (adjusted in render)
   const [morePageKey, setMorePageKey] = useState(pageKey)
   if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
-  const openMore = () => setMoreOpen(true)
+  const openMore = () => { warmMore(); setMoreOpen(true) }
+  // A chunk that failed to load (offline) is tried again on the next opening: closed and never loaded, the door is not
+  // rendered at all, so each opening mounts a fresh boundary, and reset() gives it a fresh lazy.
+  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreOpen((v) => !v) }
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
   // slice) open the SAME palette the Ctrl/Cmd+K hotkey does — CommandPalette
@@ -180,8 +207,8 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
-  // Desktop keeps the "?" off Charts and Breadth (their own corners); touch mounts it everywhere (see the mount).
-  const feedbackOffHere = !isTouch && (onCharts || onBreadth)
+  // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
+  const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
@@ -193,35 +220,56 @@ export default function Layout({ children }) {
   // iOS app program (2026-12-19, mobile plan §2.2): Back (the top bar's chevron, the edge swipe, the browser's own)
   // returns to where the member was in the list, not its top. Each history entry's scroll is remembered as it moves;
   // a POP restores it once the page has grown tall enough to hold it (a list still loading is retried for ~1 s).
+  // Top-tier audit #3: the same numbers outlive the page (lib/scrollMemo.js), so a reload or a cold start after the OS
+  // killed the app lands where the member was; they reach storage when the page hides or the entry changes.
   const scrollMemoRef = useRef(new Map())
+  const placeRef = useRef('')
+  placeRef.current = pathname + search
   useEffect(() => {
     const el = mainRef.current
     if (!el || !locationKey) return undefined
     const memo = scrollMemoRef.current
+    const place = placeRef.current
     const onScroll = () => {
       memo.delete(locationKey)
       memo.set(locationKey, el.scrollTop)
       if (memo.size > 60) memo.delete(memo.keys().next().value)
+      rememberScroll(locationKey, place, el.scrollTop)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    return () => { el.removeEventListener('scroll', onScroll); flushScrollMemo() }
   }, [locationKey])
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState !== 'visible') flushScrollMemo() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flushScrollMemo)
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flushScrollMemo) }
+  }, [])
+  // Top-tier audit #11: a tap on the iOS status bar scrolls the top-most scroller (an open sheet's body, else <main>) to
+  // its top, and stops a restore still retrying (lib/statusBarTap.js). A no-op outside the iOS app (bridge v9+).
+  useEffect(() => wireStatusBarTap(() => mainRef.current), [])
+  // The page this document opened on (a reload, or the shell reopening the last page): its saved place, given up to
+  // ~4 s for the content to arrive, and dropped the moment the member touches or scrolls.
+  useLayoutEffect(() => {
+    const el = mainRef.current
+    if (!el || hash) return undefined
+    const saved = savedScroll(locationKey, pathname + search)
+    if (!(saved > 0)) return undefined
+    const first = pageKey
+    return restoreScroll(el, saved, { frames: 240, alive: () => scrolledPageRef.current === first })
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (scrolledPageRef.current === pageKey) return
     scrolledPageRef.current = pageKey
     if (hash) return
     const el = mainRef.current
     if (!el) return
-    const saved = navigationType === 'POP' ? scrollMemoRef.current.get(locationKey) : undefined
+    const saved = navigationType === 'POP'
+      ? (scrollMemoRef.current.get(locationKey) ?? savedScroll(locationKey, pathname + search, { keyOnly: true }))
+      : undefined
     el.scrollTop = 0
-    if (!(saved > 0) || typeof requestAnimationFrame !== 'function') return
-    let frames = 0
-    const restore = () => {
-      if (scrolledPageRef.current !== pageKey) return
-      el.scrollTop = saved
-      if (Math.abs(el.scrollTop - saved) > 2 && ++frames < 60) requestAnimationFrame(restore)
-    }
-    restore()
+    if (!(saved > 0)) return
+    restoreScroll(el, saved, { frames: 60, alive: () => scrolledPageRef.current === pageKey })
   }, [pageKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const skipToMain = (e) => {
     e.preventDefault()
@@ -253,6 +301,7 @@ export default function Layout({ children }) {
               door per screen. The phone chart shell, which hides both bars, keeps its own Menu trigger in the
               symbol strip via MoreSheetContext. */}
           <MobileNav onOpenPalette={openPalette} />
+          {isTouch && <Suspense fallback={null}><ConnectionBanner /></Suspense>}
           {/* HubProvider wraps <main> (not just HubRoot): Phase 3 section
               controllers call useHubMode()/useHubCursor() from INSIDE the
               pages <main> renders, and the hub cannot own an index into a
@@ -344,13 +393,23 @@ export default function Layout({ children }) {
           </HubProvider>
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
-          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
-          <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+          <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
+          {(moreOpen || moreDoor.loaded()) && (
+            <DoorBoundary door={moreDoor} fallback={() => null}>
+              <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
+            </DoorBoundary>
+          )}
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
           <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
+          {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
+          {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
+          {hasNativeCapability('offline-snapshot') && <Suspense fallback={null}><OfflineSnapshotWriter /></Suspense>}
+          {/* parity:exempt the phone apps' first-run cards (notifications, Face ID, a phone's first open); the browser and
+              the desktop app start from the site's own sign-up and Getting started (lane R2) */}
+          {isMobileApp() && <AppOnboardingGate />}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

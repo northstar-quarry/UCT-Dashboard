@@ -5,7 +5,8 @@ import { useAuth } from '../../../context/AuthContext'
 import BrokerImportingBanner from './BrokerImportingBanner'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import styles from './BrokerConnectionsCard.module.css'
-import { PurchaseSurface } from '../../../lib/billingMode'
+import ConfirmModal from './ConfirmModal'
+import { PurchaseSurface, canSellOnWeb } from '../../../lib/billingMode'
 
 /**
  * Brokerage Connections (SnapTrade) — Settings panel.
@@ -21,6 +22,10 @@ export default function BrokerConnectionsCard() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [showConsent, setShowConsent] = useState(false)
+  // Disconnect asks in the page (ConfirmModal), never a native window.confirm: the phone shells cannot show one,
+  // and the destructive half (also delete what was imported) is a separate, unticked choice inside the same dialog.
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const [purgeTrades, setPurgeTrades] = useState(false)
   const [consentChecked, setConsentChecked] = useState(false)
   const [error, setError] = useState(null)
   const [dupFlags, setDupFlags] = useState(null)   // null = not loaded
@@ -208,15 +213,6 @@ export default function BrokerConnectionsCard() {
   }
 
   const disconnect = async () => {
-    if (!window.confirm(
-      'Disconnect all brokerages? The live connection is removed.\n\n' +
-      'Click OK to keep your imported trades in the journal, or Cancel to abort.'
-    )) return
-    // Second, explicit opt-in for the destructive option.
-    const purgeTrades = window.confirm(
-      'Also DELETE all broker-imported trades and positions?\n\n' +
-      'OK = delete imported data too · Cancel = keep imported trades (recommended).'
-    )
     setBusy(true)
     await fetch('/api/j2/broker/connections', {
       method: 'DELETE',
@@ -235,6 +231,8 @@ export default function BrokerConnectionsCard() {
     return <TileCard icon="link" title="Brokerage Connections"><div className={styles.muted}>Loading…</div></TileCard>
   }
 
+  // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+  if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
     return (
       <TileCard icon="link" title="Brokerage Connections">
@@ -403,7 +401,8 @@ export default function BrokerConnectionsCard() {
               <button className="btn btn-ghost" disabled={busy} onClick={() => setShowConsent(true)}>
                 Connect another
               </button>
-              <button className="btn btn-danger" disabled={busy} onClick={disconnect}>
+              <button className="btn btn-danger" disabled={busy}
+                      onClick={() => { setPurgeTrades(false); setConfirmDisconnect(true) }}>
                 Disconnect
               </button>
             </div>
@@ -465,6 +464,24 @@ export default function BrokerConnectionsCard() {
           </>
         )}
       </div>
+      {confirmDisconnect && (
+        <ConfirmModal
+          title="Disconnect all brokerages?"
+          body={
+            <>
+              <p>The live connection is removed. Your imported trades stay in the journal unless you choose otherwise below.</p>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 12 }}>
+                <input type="checkbox" checked={purgeTrades} onChange={(e) => setPurgeTrades(e.target.checked)} />
+                <span>Also delete all broker-imported trades and positions (cannot be undone)</span>
+              </label>
+            </>
+          }
+          confirmLabel={purgeTrades ? 'Disconnect and delete' : 'Disconnect'}
+          tone="danger"
+          onConfirm={disconnect}
+          onClose={() => setConfirmDisconnect(false)}
+        />
+      )}
     </TileCard>
   )
 }

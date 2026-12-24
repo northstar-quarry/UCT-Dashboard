@@ -311,6 +311,20 @@ EXEMPT_TOOLS: dict[str, str] = {
         "unconditionally (conftest.py), so the default run would report 0 rows from a sandbox "
         "and the owner would believe the leaked-key rows were converted. It never creates a "
         "DB (sqlite `mode=ro`/`mode=rw` URIs) and dry-run is the default."),
+    "erasure_backfill.py": (
+        "RUNS ON THE PRODUCTION WEB POD, AND PINS ITSELF EVERYWHERE ELSE (the store_restore.py shape, the other "
+        "way round): its job is to count, and with --apply to finish deleting, a deleted account's rows in the "
+        "LIVE stores (`railway ssh --service web`, /opt/venv/bin/python tools/erasure_backfill.py), so a "
+        "module-level pin is wrong there. Its main() imports conftest BEFORE its first api.* import whenever "
+        "none of Railway's identity variables is set, so on a developer's machine it can only ever see the "
+        "sandbox; tests/test_erasure_backfill.py holds that order and that variable list. (Lane X, 2026-12-22.)"),
+    "derived_bar_repair.py": (
+        "RUNS ON THE WORKER, AND PINS ITSELF EVERYWHERE ELSE (the erasure_backfill.py shape): its dry run reads, "
+        "and a reviewed --apply / --undo writes, the worker's LIVE /data/bars.db (`railway ssh -s worker`, "
+        "/opt/venv/bin/python tools/derived_bar_repair.py), and its night guard reads the live seed and intraday-pack "
+        "markers in /data, so a module-level pin would scan an empty sandbox there and report 0 rows to fix. Its "
+        "main() imports conftest BEFORE its first api.* import whenever none of Railway's identity variables is set; "
+        "tests/test_derived_bar_repair.py holds that order and that variable list. (PR #6052, 2026-12-23.)"),
     "store_restore.py": (
         "Already carries its OWN conditional census guard (`if not args.restore: import "
         "conftest`) that deliberately SKIPS the sandbox during a REAL `--restore --to PATH` "

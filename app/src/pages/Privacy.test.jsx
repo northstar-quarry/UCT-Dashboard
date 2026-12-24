@@ -114,7 +114,11 @@ test('never claims activity data is anonymous — page views are stored per acco
 
 test('states how long deleted data can survive in backups', () => {
   renderWithProviders(<Privacy />)
-  expect(screen.getByText(/can remain in those\s+copies for up to 7 days/)).toBeInTheDocument()
+  // 14 since PR #5762 (the backups keep 14 days: store_backup.RETAIN, J2_ATTACHMENT_BACKUP_RETAIN_DAYS); this
+  // line still said 7 and was red on master. DeleteAccountInfo.test.jsx holds the number to the code.
+  expect(screen.getByText(/can remain in those\s+copies for up to 14 days/)).toBeInTheDocument()
+  expect(screen.getByText(/a backup that is restored deletes deleted accounts again before it is used/))
+    .toBeInTheDocument()
 })
 
 test('covers the Browser Capture extension — the Chrome Web Store listing points here', () => {
@@ -136,4 +140,32 @@ test('says AI features ask first, and where to turn them off (App Store 5.1.2(i)
   const text = container.textContent.replace(/\s+/g, ' ')
   expect(text).toMatch(/until you say yes: the first time you use an AI or voice feature/)
   expect(text).toContain(`Settings > Privacy & data > ${TITLE}`)
+})
+
+test('covers desktop crash reports: what a minidump holds, that Sentry gets it, and the opt-out (uct-desktop 0.1.24)', () => {
+  // uct-desktop src/main/crash-reports.ts: Electron's crashReporter uploads the Crashpad minidump to the website's
+  // Sentry project with only release, environment and client=desktop of ours; "Send crash reports" (Help menu and
+  // tray, menu.ts::crashReportsItem) turns it off, and the dumps then stay on the PC.
+  const { container } = renderWithProviders(<Privacy />)
+  const text = container.textContent.replace(/\s+/g, ' ')
+  expect(screen.getByRole('heading', { name: 'Desktop App Crash Reports' })).toBeInTheDocument()
+  expect(text).toMatch(/the app sends a crash report to Sentry/)
+  expect(text).toMatch(/the crashed process's thread stacks/)
+  expect(text).toMatch(/it can contain fragments of what that process was handling/)
+  expect(text).toMatch(/turn off Send crash reports in the app's Help menu or its tray menu/)
+  expect(text).toMatch(/Sentry — error monitoring: crash reports from the iPhone, iPad and Android apps and the desktop app/)
+})
+
+test('covers desktop health events: exactly the fields the app sends, the hashed install ID and the 90 days', () => {
+  // uct-desktop src/main/telemetry.ts QueuedEvent = { event, shell_version, os, error_code?, install, ts }, POSTed to
+  // /api/desktop/event with credentials 'omit'; api/services/desktop_events.py stores the install id only as a salted
+  // hash (install_hash) and prunes rows after RETENTION_DAYS = 90. Its only off switch is the server's kill switch:
+  // the member's "Send crash reports" toggle gates crash uploads only (index.ts crashUploads).
+  const { container } = renderWithProviders(<Privacy />)
+  const text = container.textContent.replace(/\s+/g, ' ')
+  expect(screen.getByRole('heading', { name: 'Desktop App Health Events' })).toBeInTheDocument()
+  expect(text).toMatch(/Each event holds only the event's name, an error code from a fixed list where there is one \(such as the kind of network error\), the app version, your operating system and its version number, the time, and a random install ID created by the app/)
+  expect(text).toMatch(/We store the install ID only in scrambled \(hashed\) form/)
+  expect(text).toMatch(/we delete these events after 90 days/)
+  expect(text).toMatch(/Turning off Send crash reports does not stop these events/)
 })

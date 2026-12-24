@@ -54,7 +54,9 @@ import styles from './MultiChartGrid.module.css'
 // chart (owner 2026-12-05, 1a). ChartsWorkspace hands it; a host without a board (the screener) hands
 // null, and there the grid has no settings dialog and no gear. `mainChartSource`: the main chart's raw
 // settings blob from the board in memory (undefined = cells and the dialog read it from prefs).
-export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined, groupSlot = null, merged = true, gap = 6 }) {
+// For a host whose board has other charts beside this grid (the Screener's): `onCellPress(sym)`, the chart the member
+// presses; `keysHere()`, whether the keyboard is this grid's now. Both must stay the same function.
+export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined, onCellPress = null, keysHere = null, groupSlot = null, merged = true, gap = 6 }) {
   const { chartsTheme, chartApiById } = useWorkspace()
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
@@ -169,7 +171,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
       if (!(e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'Backslash')) return
       const t = e.target
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-      if (typeof mc.enterGrid !== 'function') return
+      if (typeof mc.enterGrid !== 'function' || (keysHere && !keysHere())) return
       e.preventDefault()
       const i = LAYOUTS.findIndex(l => l.id === state.layout)
       const next = LAYOUTS[(i + 1) % LAYOUTS.length]
@@ -177,7 +179,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.layout, mc])
+  }, [state.layout, mc, keysHere])
 
   // ── Active-cell tracking (hover-sticky, seeded to cell 0, focus-aware) ──
   const activeCellRef = useRef(0)
@@ -192,8 +194,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     if (activeCellRef.current >= cells.length) setActive(0)
   }, [cells.length, setActive])
   const isActiveFns = useMemo(
-    () => cells.map((_, i) => () => activeCellRef.current === i),
-    [cells.length],   // eslint-disable-line react-hooks/exhaustive-deps
+    () => cells.map((_, i) => () => activeCellRef.current === i && (!keysHere || keysHere())),
+    [cells.length, keysHere],   // eslint-disable-line react-hooks/exhaustive-deps
   )
   const inGroupMode = state.groupsMode
   // ⭐ UCT Agent: the chart the member last CLICKED ("this chart") — never the hover-sticky active cell, which moves as
@@ -625,7 +627,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
               className={`${styles.cellOuter} ${activeIdx === i ? styles.cellActive : ''} ${maxId === cell.id ? styles.cellMaximized : ''} ${maxId && maxId !== cell.id ? styles.cellHiddenBehindMax : ''}`}
               onPointerEnter={() => setActive(i)}
               onFocusCapture={() => setActive(i)}
-              onPointerDownCapture={() => { clickedIdRef.current = cell.id }}
+              onPointerDownCapture={() => { clickedIdRef.current = cell.id; if (cell.sym) onCellPress?.(cell.sym) }}
             >
               <GridChartCell
                 cell={drawnCell(cell, loadSym)}

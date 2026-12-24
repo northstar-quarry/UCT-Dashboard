@@ -1,4 +1,4 @@
-import { measuresOf, countText, ADD_STOPS_HREF } from './builtModel'
+import { measuresOf, countText, ADD_STOPS_HREF, SMALL_SAMPLE } from './builtModel'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
@@ -12,6 +12,17 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 export function HintLink({ hint }) {
   if (!hint) return null
   return <a className={`${s.link} ${styles.hint}`} href={ADD_STOPS_HREF}>{hint}</a>
+}
+
+/** "Small sample" beside a figure: the words, or on a board a small ring whose meaning is said once under the view
+ *  (`SmallKey`, in the widget's foot line), so the same two words are not repeated down a whole column. */
+export function Small({ board = false }) {
+  return board
+    ? <span className={styles.ring} title="Small sample"><span className={styles.altCaption}>{`, ${SMALL_SAMPLE}`}</span></span>
+    : <span className={styles.badge}>{SMALL_SAMPLE}</span>
+}
+export function SmallKey() {
+  return <p className={`${styles.caption} ${styles.ringKey}`} data-testid="small-key"><span className={styles.ring} aria-hidden="true" />Small sample</p>
 }
 
 /** The count line under one total figure (Number, Compare, Progress). */

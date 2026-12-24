@@ -64,8 +64,14 @@ class WritePhases:
             return None
 
     def mark(self, name: str) -> None:
+        """The phase `name` ended now. A name marked again (a batch's next group, `put_bars_many`) adds to its phase."""
         now, cpu = self._clock(), self._safe_cpu()
-        self._parts.append((name, now - self._last, cpu - self._clast))
+        for i, (n, d, c) in enumerate(self._parts):
+            if n == name:
+                self._parts[i] = (n, d + now - self._last, c + cpu - self._clast)
+                break
+        else:
+            self._parts.append((name, now - self._last, cpu - self._clast))
         self._last, self._clast = now, cpu
         if name == "lock":                               # the split covers the hold, not the wait for it
             self._u0, self._ut0 = self._safe_usage(), now
@@ -3234,12 +3240,43 @@ def get_first_ts(ticker: str, tf: str) -> int | None:
     this series actually reach?". A row COUNT cannot answer that — see
     `deep_history_warm._already_deep`, where a count-based depth test silently
     stopped working once Massive's own 2003-09-10 floor grew past the threshold.
+    ⚠️ The key AS STORED, another company's rows under a reused symbol included (`bars_series_start`): the store's
+    own bookkeeping (stamps, heals, audits) reads this. The first ROWS a chart may draw are `get_bars_first`'s.
     """
     row = _conn().execute(
         "SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?",
         (ticker.upper(), tf),
     ).fetchone()
     return row[0] if row and row[0] is not None else None
+
+
+def get_first_served_ts(ticker: str, tf: str) -> int | None:
+    """The smallest key the read door SERVES for (ticker, tf): `get_first_ts`, but never a row before the symbol's
+    current company (`_series_floor`). What the server may state as the first row it holds of the series
+    (`held_from`, `series_from`): a key no served row can reach proves nothing to a client and never can."""
+    floor = _series_floor(ticker, tf)
+    if not floor:
+        return get_first_ts(ticker, tf)
+    row = _conn().execute(
+        "SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        (ticker.upper(), tf, floor),
+    ).fetchone()
+    return row[0] if row and row[0] is not None else None
+
+
+def _series_floor(ticker: str, tf: str) -> int:
+    """The smallest key `get_bars_first` / `get_first_served_ts` may return: the first day of the symbol's current company for an intraday
+    series another company's rows sit under (`bars_series_start.cut_key`: the read door's own rule, for the one
+    read that asks for the OLDEST rows and so cannot be cut after the read), else 0. Rows as stored (0) inside
+    `bars_corrections.raw_reads()`."""
+    try:
+        from api.services import bars_corrections as _cor
+        from api.services import bars_series_start as _start
+        if _cor._raw.get():
+            return 0
+        return int(_start.cut_key(ticker, tf) or 0)
+    except Exception:  # noqa: BLE001 - the stored rows still read
+        return 0
 
 
 def get_count(ticker: str, tf: str) -> int:
@@ -3358,9 +3395,14 @@ def _door(ticker: str, tf: str, rows):
     compare-and-set, the ONE applier the serve path also runs), so every reader of the store API -- the chart, RS
     Rating, the screener, the alert evaluator -- reads one authority. A read-modify-write caller (split repair, the
     audits) reads inside `bars_corrections.raw_reads()` and gets the rows exactly as stored, so a correction is never
-    written into a row. Never raises; intraday rows pass untouched."""
-    if not rows or tf not in ("D", "W", "M"):
+    written into a row. Never raises.
+    INTRADAY rows (2026-12-22): the rows keyed before the symbol's current company (`bars_series_start.clip`: another
+    company's bars under a reused symbol) are not read; every other intraday row passes untouched."""
+    if not rows:
         return rows
+    if tf not in ("D", "W", "M"):
+        from api.services import bars_series_start as _start
+        return _start.clip(ticker, tf, rows)
     try:
         from api.services import bars_corrections as _cor
         return _cor.apply_rows(ticker, tf, rows)
@@ -3413,7 +3455,8 @@ _PACK_INV = 2.0 ** -52
 _PACK_PRICES = ("o", "h", "l", "c")
 
 
-def _packed_sql() -> str:
+def _packed_sql(source: str = "WHERE ticker=? AND tf=? ORDER BY ts DESC LIMIT ?") -> str:
+    """`source`: which of the series' rows (its parameters follow the chunk size)."""
     scale, limit = str(_PACK_SCALE), str(1 << 53)
     whole = ", ".join(f"CAST({x} AS INTEGER) AS {x}_a" for x in _PACK_PRICES)
     frac = ", ".join(f"({x} - {x}_a) * {scale} AS {x}_p" for x in _PACK_PRICES)
@@ -3429,11 +3472,13 @@ def _packed_sql() -> str:
         f" min(({exact}) AND typeof(v) IN ('integer', 'null')), count(*) "
         f"FROM (SELECT *, {rest} FROM (SELECT *, {mid} FROM (SELECT *, {frac} FROM ("
         f"SELECT ts, o, h, l, c, v, {whole}, (row_number() OVER (ORDER BY ts DESC) - 1) / ? AS g FROM ("
-        "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts DESC LIMIT ?))))) GROUP BY g"
+        f"SELECT ts, o, h, l, c, v FROM ohlcv {source}))))) GROUP BY g"
     )
 
 
 _PACKED_SQL = _packed_sql()
+_PACKED_SINCE_SQL = _packed_sql("WHERE ticker=? AND tf=? AND ts>?")
+_PACKED_BEFORE_SQL = _packed_sql("WHERE ticker=? AND tf=? AND ts<=? ORDER BY ts DESC LIMIT ?")
 #: Rows per result row of the packed read. Parsing one chunk holds the GIL for well under a
 #: millisecond; one string for a whole 5,000-bar series held it for several.
 _PACK_CHUNK_ROWS = 512
@@ -3579,35 +3624,62 @@ def get_bars_fast(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     return _door(ticker, tf, _get_bars_rows(ticker, tf, max_bars))
 
 
+def _rows_watched(rows_sql: str, packed_sql: str, params: tuple) -> list[tuple]:
+    """The rows of `rows_sql` exactly as stored, read as `get_bars` reads them: row by row while they come at once, in
+    chunks from the moment they do not (THE STORE'S READER NOTICES A CONVOY AND LEAVES IT, above).
+
+    ⚰️ 2026-12-23: of 91 stack reports taken while web's event loop was held, `get_bars_since` was in most of them, in up
+    to five threads at once (the tail heals, the returns warm, the bars API's own contract check), each a row at a time."""
+    cur = _conn().execute(rows_sql, params)
+    if not _packed_default_on():
+        return cur.fetchall()
+    try:
+        rows = _rows_while_fast(cur)
+    except AttributeError:                    # a stand-in connection without `fetchmany`: its rows, its way
+        return cur.fetchall()
+    if rows is not None:
+        return rows
+    try:
+        cur.close()
+    except Exception:                         # noqa: BLE001 - nothing depends on the abandoned cursor
+        pass
+    if packed_reads_proven():
+        try:
+            packed = _unpack(_conn().execute(packed_sql, (_PACK_CHUNK_ROWS, *params)))
+        except sqlite3.OperationalError:
+            packed = None
+        if packed is not None:
+            return packed
+    return _conn().execute(rows_sql, params).fetchall()
+
+
 def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tuple]:
     """Up to max_bars rows with ts <= to_key, oldest-first — the pre-cutoff window used
     by replay mode. Uses the (ticker, tf, ts DESC) index, so it's a fast index seek even
     for a deep window. (ts is YYYYMMDD for D/W/M, unix seconds for intraday.) D/W/M rows pass the read door."""
-    return _door(ticker, tf, _conn().execute(
+    return _door(ticker, tf, _rows_watched(
         """SELECT ts,o,h,l,c,v FROM (
                SELECT ts,o,h,l,c,v FROM ohlcv
                WHERE ticker=? AND tf=? AND ts<=?
                ORDER BY ts DESC LIMIT ?
            ) ORDER BY ts ASC""",
-        (ticker.upper(), tf, int(to_key), max_bars),
-    ).fetchall())
+        _PACKED_BEFORE_SQL, (ticker.upper(), tf, int(to_key), max_bars)))
 
 
 def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     """The series' FIRST max_bars rows held, oldest-first (a past-date window before its first bar: the earliest bars
     the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door."""
     return _door(ticker, tf, _conn().execute(
-        "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts ASC LIMIT ?",
-        (ticker.upper(), tf, int(max_bars)),
+        "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? ORDER BY ts ASC LIMIT ?",
+        (ticker.upper(), tf, _series_floor(ticker, tf), int(max_bars)),
     ).fetchall())
 
 
 def get_bars_since(ticker: str, tf: str, since_ts: int) -> list[tuple]:
     """Return bars with ts > since_ts, oldest-first (for browser delta sync). D/W/M rows pass the read door."""
-    return _door(ticker, tf, _conn().execute(
+    return _door(ticker, tf, _rows_watched(
         "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>? ORDER BY ts ASC",
-        (ticker.upper(), tf, since_ts),
-    ).fetchall())
+        _PACKED_SINCE_SQL, (ticker.upper(), tf, since_ts)))
 
 
 def max_daily_volume_in_range(from_ymd: int, to_ymd: int, min_sessions: int = 2) -> dict:
@@ -3638,6 +3710,44 @@ def daily_volume_stats_in_range(from_ymd: int, to_ymd: int) -> dict:
     return {str(r[0]).upper(): (int(r[1] or 0), int(r[2])) for r in rows}
 
 
+_NEAR_ROWS_SQL = "SELECT ticker, ts, c FROM ohlcv WHERE tf='D' AND ts<=? AND ts>=? AND c>0"
+
+
+def _near_date_sql() -> str:
+    """`_NEAR_ROWS_SQL` reduced inside sqlite to each ticker's newest row (the bare `c` beside MAX(ts) is that row's), its
+    close in the three integers of THE SAME ROWS IN A FEW STEPS. LIMIT -1 keeps the inner statement a unit, so it is
+    planned exactly as it is alone (the by-date index), never as a walk of every ticker for the GROUP BY."""
+    scale, limit = str(_PACK_SCALE), str(1 << 53)
+    return (
+        "SELECT json_group_array(json_array(ticker, ts, a, b, CAST(q AS INTEGER))),"
+        f" min(typeof(c) = 'real' AND c < {limit} AND q = CAST(q AS INTEGER)), count(*) "
+        f"FROM (SELECT *, (p - b) * {scale} AS q FROM (SELECT *, CAST(p AS INTEGER) AS b FROM ("
+        f"SELECT *, (c - a) * {scale} AS p FROM ("
+        "SELECT ticker, ts, c, CAST(c AS INTEGER) AS a, (row_number() OVER () - 1) / ? AS g FROM ("
+        f"SELECT ticker, MAX(ts) AS ts, c FROM ({_NEAR_ROWS_SQL} LIMIT -1) GROUP BY ticker))))) GROUP BY g"
+    )
+
+
+_NEAR_SQL = _near_date_sql()
+
+
+def _near_date_rows(to_ymd: int, from_ymd: int):
+    """(ticker, ts, close) rows for `closes_near_date`: one per ticker in a few steps when that is exact, else every row.
+    The window holds about 70,000 rows, so a row-by-row read on a busy pod gave the GIL up 70,000 times."""
+    if _packed_default_on() and packed_reads_proven():
+        try:
+            out = []
+            for text, exact, _n in _conn().execute(_NEAR_SQL, (_PACK_CHUNK_ROWS, to_ymd, from_ymd)):
+                if exact != 1:
+                    break
+                out.extend((t, ts, a + (b + q * _PACK_INV) * _PACK_INV) for t, ts, a, b, q in json.loads(text))
+            else:
+                return out
+        except sqlite3.OperationalError:
+            pass
+    return _conn().execute(_NEAR_ROWS_SQL, (to_ymd, from_ymd)).fetchall()
+
+
 def closes_near_date(to_ymd: int, from_ymd: int) -> dict:
     """{TICKER: most-recent daily close with from_ymd <= ts <= to_ymd} — each ticker's close
     on the nearest trading day on/before `to_ymd` within the window (one scan handles
@@ -3648,10 +3758,7 @@ def closes_near_date(to_ymd: int, from_ymd: int) -> dict:
     (fast even cold); WITHOUT it, a full scan of the daily partition — so the caller must
     ensure the index first. ⚠️ SURVIVORSHIP-BIASED: only names still in the warmed universe
     are present; companies delisted before now are absent."""
-    rows = _conn().execute(
-        "SELECT ticker, ts, c FROM ohlcv WHERE tf='D' AND ts<=? AND ts>=? AND c>0",
-        (int(to_ymd), int(from_ymd)),
-    ).fetchall()
+    rows = _near_date_rows(int(to_ymd), int(from_ymd))
     out: dict[str, float] = {}
     best: dict[str, int] = {}
     for t, ts, c in rows:
@@ -4386,22 +4493,53 @@ PREFETCH_TIMEOUT_S = float(os.environ.get("BARS_WRITE_PREFETCH_TIMEOUT_S", "3.0"
 #: warm. Measured on a sorted-built copy of the same shape (4,000 series, page-level read trace, 45 rounds of one new
 #: 5m key a series): the INSERT read 72,158 pages the tail prefetch never touched; with the reads below, 359.
 #: So for a series whose write ADDS a key past its stored tail, the prefetch also walks PREFETCH_NEIGHBOUR_ROWS keys
-#: back from the tail and as many past the series (two PK range seeks, `_NEIGHBOUR_SQL`): about two leaves on each
+#: back from the tail and as many past the series (PK range seeks, `_neighbour_sql`): about two leaves on each
 #: side, the pages a split rebalances with. A push that only replaces keys reads nothing more. 0 switches it off.
+#: ⛔ THE READ PAST THE SERIES STARTS PAST IT (2026-12-21). It was one row-value range,
+#: `WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?`, whose plan line reads `SEARCH ... ((ticker,tf)>(?,?))`.
+#: SQLite seeks a row-value range INCLUSIVELY (OP_SeekGE, to the first key of the series being written) and tests the
+#: comparison on each row it then steps over, so the statement walked that WHOLE series before the first row it
+#: wanted: 6,007 VM steps for a 300-row series, 303,003 for a 30,000-row one, the same 128 rows counted. On bars-api's
+#: own store (read-only, SQLite 3.46.1): AAPL 5m, 73,386 rows: ~662,400 steps and 4.5 MB asked for; ZTS 5m, 17,075
+#: rows: ~155,400 steps and 1.0 MB; the statement below: ~1,700 steps and 33-49 KB for either. The 12-18
+#: rail bounded the steps by a share of the TABLE, with a series 0.17% of it, so it could not see a walk of the series.
+#: bars-api, 2026-12-21 23:52Z (per-thread /proc io, a 230-row post-market push): the 8 prefetch threads asked for
+#: 11-86 MB each in 8 s (up to 21,034 page reads a thread), the volume's readahead (64 MB windows) made 60-70 MB/s of it,
+#: the whole read cap, and the container's file pages (1.8 GB) turned over about every 30 s (137k stolen, 154k
+#: refaulted in 10 s): every tail page was cold again by the next minute, for the push and for members' reads alike.
+#: In the regular session `prefetch=3000ms` (the timeout) stood on every logged write of >= 1,000 rows (259 of tf=5, 89
+#: of tf=1): 6 s of each minute-roll push before either lock, slow pushes p50 6.9-9.7 s an hour and ~70 an hour, against
+#: p50 1.1-1.5 s and ~10 an hour on 12-17, the last session before this read shipped (#5337).
+#: Now two scalar ranges, each a seek to its own first row: the rest of the ticker (`ticker = ? AND tf > ?`), then the
+#: tickers after it (`ticker > ?`), `rows` in all. The same rows are counted (rail: equal to the row-value form on
+#: random stores, both layouts) and the work no longer grows with the series (rail: VM steps).
 PREFETCH_NEIGHBOUR_ROWS = int(os.environ.get("BARS_WRITE_PREFETCH_NEIGHBOUR_ROWS", "128") or 0)
 _prefetch_pool: list = [None]
 _prefetch_pool_lock = threading.Lock()
 _prefetch_stats = {"writes": 0, "series": 0, "ms_total": 0.0, "ms_max": 0.0, "timeouts": 0, "errors": 0,
-                   "neighbour_series": 0}
+                   "neighbour_series": 0, "skipped_lagging": 0}
+#: ⭐ A WRITE NEVER WAITS BEHIND A PREFETCH THAT ALREADY RAN OUT OF TIME (2026-12-21). A slice still reading at
+#: PREFETCH_TIMEOUT_S goes on reading (a pool thread is not interrupted), and the next write's slices queued behind it:
+#: that write waited its own full timeout for reads that had not started, then entered the lock as cold as without
+#: them. While any slice of a timed-out prefetch is still running, a write skips the prefetch (`skipped_lagging`)
+#: and goes straight to its lock; the first write after they finish prefetches again.
+_prefetch_lagging: list = []
+_prefetch_tl = threading.local()
 
 
 def _neighbour_sql(n: int) -> str:
-    """For `n` series (VALUES ?), the keys a split of each one's tail leaf rebalances with: PREFETCH_NEIGHBOUR_ROWS
-    back from its newest key, as many after the series. Params: *tickers, tf, rows, tf, rows. Both are PK seeks."""
-    vals = ",".join("(?)" for _ in range(n))
+    """For `n` series, the keys a split of each one's tail leaf rebalances with: PREFETCH_NEIGHBOUR_ROWS back from its
+    newest key, and as many after the series in primary-key order (the rest of its ticker, then the tickers after it).
+    Params: *tickers, tf, rows, tf, rows. Every read is a PK seek that starts at its own first row (block above)."""
+    vals = ",".join(f"(?{i + 1})" for i in range(n))
+    tf_back, rows_back, tf_past, rows_past = (f"?{n + i}" for i in (1, 2, 3, 4))
     return (f"WITH w(t) AS (VALUES {vals}) SELECT w.t, "
-            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf=? ORDER BY ts DESC LIMIT ?)), "
-            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?)) "
+            f"(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf={tf_back} "
+            f"ORDER BY ts DESC LIMIT {rows_back})), "
+            "(SELECT count(*) FROM ("
+            f"SELECT 1 FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf>{tf_past} ORDER BY tf, ts LIMIT {rows_past}) "
+            f"UNION ALL SELECT 1 FROM (SELECT 1 FROM ohlcv WHERE ticker>w.t ORDER BY ticker, tf, ts LIMIT {rows_past}) "
+            f"LIMIT {rows_past})) "
             "FROM w")
 
 
@@ -4446,11 +4584,17 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
     """Read the pages a write of `tickers`' `tf` series will touch, PREFETCH_THREADS slices at once, before the caller
     takes the store write lock (blocks above). `newest`: {TICKER: the newest key the write carries for it}; a series
     it adds a key to also gets its split neighbours read. Returns the milliseconds it took, or None when it did not run
-    (fewer than PREFETCH_MIN_SERIES series, switched off, or in a follower). Never raises."""
+    (fewer than PREFETCH_MIN_SERIES series, switched off, in a follower, or an earlier prefetch that ran out of time
+    is still reading: `_prefetch_lagging`). Never raises."""
     try:
         tickers = sorted({str(t).upper() for t in tickers})
         if PREFETCH_THREADS <= 0 or len(tickers) < PREFETCH_MIN_SERIES or _roles.is_follower():
             return None
+        with _prefetch_pool_lock:
+            _prefetch_lagging[:] = [f for f in _prefetch_lagging if not f.done()]
+            if _prefetch_lagging:                        # an earlier prefetch ran out of time and is still reading
+                _prefetch_stats["skipped_lagging"] += 1
+                return None
         t0 = time.perf_counter()
         k = max(1, min(PREFETCH_THREADS, len(tickers) // max(1, PREFETCH_MIN_SERIES // 2)))
         size = -(-len(tickers) // k)
@@ -4468,6 +4612,8 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
             _prefetch_stats["ms_max"] = max(_prefetch_stats["ms_max"], ms)
             _prefetch_stats["timeouts"] += int(bool(pending))
             _prefetch_stats["errors"] += errors
+            _prefetch_lagging.extend(pending)
+        _prefetch_tl.ms = getattr(_prefetch_tl, "ms", 0.0) + ms
         return ms
     except Exception:  # noqa: BLE001 - a prefetch never stops a write
         return None
@@ -4476,6 +4622,12 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
 def prefetch_stats() -> dict:
     with _prefetch_pool_lock:
         return dict(_prefetch_stats)
+
+
+def prefetch_thread_ms() -> float:
+    """Milliseconds THE CALLING THREAD has waited in `prefetch_write_pages` so far (two readings around a span give the
+    prefetch inside it: `bars_live_store.ingest`)."""
+    return getattr(_prefetch_tl, "ms", 0.0)
 
 
 def _one_writer_yield(c, tf: str, rows: list) -> list:
@@ -4521,8 +4673,99 @@ def _without_same_many(c, tf: str, rows: list) -> list:
         return rows
 
 
+#: ⭐ A LONG BATCH COMMITS IN SLICES OF WHOLE SERIES (2026-12-22). bars-api 16:46:08-16:46:36Z: the catch-up push after a
+#: restart (`bars_live_store._write_rows` -> put_bars_many, ONE transaction for the whole batch) held the store write
+#: lock 28.6 s; requests waited ~30 s behind it. Now the batch is cut into groups of whole tickers (a group: at least one
+#: ticker, at most about MANY_GROUP_ROWS rows); every group is judged and written exactly as the whole batch was (each
+#: judgement reads per ticker: `_one_writer_yield`, `_without_same_many`, `_history_keys`, `bump_series_revs`), and once
+#: a transaction has held the lock MANY_SLICE_S it COMMITS after its current group and gives the lock to a waiting
+#: writer (`between_write_slices`) before the next group opens the next one. So a series is never split across two
+#: transactions (a reader never sees one half-written), every row lands as the one transaction wrote it, and a batch that
+#: is fast (every live push of a quiet disk) is still ONE transaction: the slice costs nothing until the hold is long.
+#: Kill switch: BARS_WRITE_MANY_SLICE_S=0 (one transaction, as before).
+MANY_SLICE_S = float(os.environ.get("BARS_WRITE_MANY_SLICE_S", "0.25") or 0)
+MANY_GROUP_ROWS = max(1, int(os.environ.get("BARS_WRITE_MANY_GROUP_ROWS", "500")))
+#: The most a writer waits between two slices for a thread already waiting for the lock to take it.
+GIVE_WAY_MAX_S = float(os.environ.get("BARS_WRITE_GIVE_WAY_MAX_S", "0.05"))
+
+
+def between_write_slices() -> float:
+    """Between two slices of a long write (the caller does not hold the store write lock): the market-hours rest
+    (`rth_write_budget.market_rest`), then the lock given to a thread already waiting for it (`LeaderOnlyLock.give_way`;
+    nobody waiting: no wait). Returns the seconds it gave way. Never raises."""
+    try:
+        _rth.market_rest()
+    except Exception:  # noqa: BLE001 - a rest never stops the writer
+        pass
+    return _WRITE_LOCK.give_way(GIVE_WAY_MAX_S)
+
+
+def _ticker_groups(rows: list, snapped_rows: list, size: int) -> list:
+    """`rows` and `snapped_rows` ((ticker, tf, ts, ...) tuples) as [(rows, snapped_rows)] groups of WHOLE tickers, in
+    the batch's own order, each of at least one ticker and closed once it holds `size` rows or more."""
+    order: list = []
+    by_t: dict = {}
+    for r in rows:
+        g = by_t.get(r[0])
+        if g is None:
+            g = by_t[r[0]] = ([], [])
+            order.append(r[0])
+        g[0].append(r)
+    for r in snapped_rows:
+        g = by_t.get(r[0])
+        if g is None:
+            g = by_t[r[0]] = ([], [])
+            order.append(r[0])
+        g[1].append(r)
+    groups: list = []
+    cur_r: list = []
+    cur_s: list = []
+    for t in order:
+        gr, gs = by_t[t]
+        cur_r.extend(gr)
+        cur_s.extend(gs)
+        if len(cur_r) + len(cur_s) >= size:
+            groups.append((cur_r, cur_s))
+            cur_r, cur_s = [], []
+    if cur_r or cur_s:
+        groups.append((cur_r, cur_s))
+    return groups
+
+
+def _many_group(c, tf: str, rows: list, snapped_rows: list, ph) -> tuple:
+    """Judge and write ONE group of `put_bars_many` inside the open transaction on `c`: (rows written, snapped rows
+    written, rows that are the stored row itself). The whole batch's own steps, in its own order."""
+    rows = _one_writer_yield(c, tf, rows)
+    if not rows and not snapped_rows:
+        return [], [], 0                                 # the one writer's rows stand
+    _n = len(rows)
+    rows = _without_same_many(c, tf, rows)
+    _same = _n - len(rows)                               # the stored rows themselves: accepted, never rewritten
+    ph.mark("same")
+    if not rows and not snapped_rows:
+        return [], [], _same                             # every row is already stored
+    _kinds: dict = {}
+    _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
+                       _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
+    ph.mark("hist")
+    c.executemany(
+        "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
+        rows,
+    )
+    if snapped_rows:
+        c.executemany(
+            "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
+            snapped_rows,
+        )
+    ph.mark("insert")
+    bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
+                     history=_hist, changed_from=_hist, change_kind=_kinds)
+    ph.mark("bump")
+    return rows, snapped_rows, _same
+
+
 def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
-    """Upsert many tickers' bars of ONE timeframe in a single transaction.
+    """Upsert many tickers' bars of ONE timeframe, every ticker's rows in ONE transaction.
 
     The universe live feed (`bars_live_store`) lands ~10k tickers' newest bucket a
     minute; one `put_bars` per ticker would be ~10k transactions, each taking the
@@ -4531,7 +4774,8 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     `rejected_out` (review of #2738): the tickers the validity gate refused a bar of are
     added to it, so the live store's per-ticker proof skips only those.
     A row that is the stored row itself is not written, moves no revision and is handed to no derive hook
-    (`_without_same_many`, 2026-12-19); it is counted as accepted, as `put_bars` counts it."""
+    (`_without_same_many`, 2026-12-19); it is counted as accepted, as `put_bars` counts it.
+    A batch that holds the lock MANY_SLICE_S commits in slices of whole tickers (the block above)."""
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
@@ -4545,7 +4789,6 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             snapped_rows.append((ticker.upper(), tf, int(b["t"]), *_row_values(b)))
     if not rows and not snapped_rows:
         return 0
-    last_lock_err: sqlite3.OperationalError | None = None
     prime_clock()                                        # the clock's one-time seed read, never under the lock
     # the pages the judgement and the write will touch, read in parallel BEFORE the lock (prefetch_write_pages)
     _newest: dict = {}
@@ -4553,68 +4796,79 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
         if r[2] > _newest.get(r[0], r[2] - 1):
             _newest[r[0]] = r[2]
     _pf_ms = prefetch_write_pages(tf, set(_newest), _newest)
-    for attempt in range(3):
-        c, began = None, False
-        try:
-            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}"
-                              + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None else ""))
-            with _WRITE_LOCK:
-                _ph.mark("lock")
-                c = _conn()
-                began = _begin_immediate(c)              # the judgement and the write: one transaction
-                _ph.mark("begin")
-                rows = _one_writer_yield(c, tf, rows)
-                if not rows and not snapped_rows:
-                    if began:
-                        c.rollback()                     # the one writer's rows stand: release the write lock
-                        _rolled_back(c)
+    slice_s = MANY_SLICE_S
+    groups = (_ticker_groups(rows, snapped_rows, MANY_GROUP_ROWS) if slice_s > 0 and len(rows) + len(snapped_rows)
+              > MANY_GROUP_ROWS else [(rows, snapped_rows)])
+    wrote_rows: list = []
+    wrote_snapped: list = []
+    same = 0
+    done = 0                                             # groups committed so far
+    try:
+        while done < len(groups):
+            if done:
+                between_write_slices()                   # a writer waiting for the lock takes it before the next slice
+            last_lock_err: sqlite3.OperationalError | None = None
+            for attempt in range(3):
+                c, began = None, False
+                try:
+                    _rows_n = sum(len(g[0]) + len(g[1]) for g in groups[done:])
+                    _ph = WritePhases(f"put_bars_many tf={tf} rows={_rows_n}"
+                                      + (f" slice={done}/{len(groups)}" if len(groups) > 1 else "")
+                                      + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None and not done else ""))
+                    with _WRITE_LOCK:
+                        _ph.mark("lock")
+                        t_held = time.perf_counter()
+                        c = _conn()
+                        began = _begin_immediate(c)          # the judgement and the write: one transaction
+                        _ph.mark("begin")
+                        k, t_rows, t_snapped, t_same = done, [], [], 0
+                        while k < len(groups):
+                            g_rows, g_snapped, g_same = _many_group(c, tf, groups[k][0], groups[k][1], _ph)
+                            t_rows.extend(g_rows)
+                            t_snapped.extend(g_snapped)
+                            t_same += g_same
+                            k += 1
+                            # a caller's open transaction (`began` False) is never cut: it is the caller's to commit
+                            if began and k < len(groups) and time.perf_counter() - t_held >= slice_s:
+                                break
+                        if not t_rows and not t_snapped:
+                            if began:
+                                c.rollback()                 # nothing to write in this slice: release the write lock
+                                _rolled_back(c)
+                        else:
+                            c.commit()
+                            _committed(c)
+                            _ph.mark("commit")
                     _ph.done()
-                    return 0
-                _n = len(rows)
-                rows = _without_same_many(c, tf, rows)
-                _same = _n - len(rows)                   # the stored rows themselves: accepted, never rewritten
-                _ph.mark("same")
-                if not rows and not snapped_rows:
+                    if t_rows or t_snapped:
+                        _track({(r[0], tf) for r in t_rows} | {(r[0], tf) for r in t_snapped})
+                    wrote_rows.extend(t_rows)
+                    wrote_snapped.extend(t_snapped)
+                    same += t_same
+                    done = k
+                    last_lock_err = None
+                    break
+                except sqlite3.OperationalError as e:
                     if began:
-                        c.rollback()                     # every row is already stored: release the write lock
-                        _rolled_back(c)
-                    _ph.done()
-                    return _same
-                _kinds: dict = {}
-                _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
-                                   _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
-                _ph.mark("hist")
-                c.executemany(
-                    "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
-                    rows,
-                )
-                if snapped_rows:
-                    c.executemany(
-                        "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
-                        snapped_rows,
-                    )
-                _ph.mark("insert")
-                bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
-                                 history=_hist, changed_from=_hist, change_kind=_kinds)
-                _ph.mark("bump")
-                c.commit()
-                _committed(c)
-                _ph.mark("commit")
-            _ph.done()
-            _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
-            if tf in _DERIVE_BASE_TFS:
-                _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
-            return len(rows) + len(snapped_rows) + _same
-        except sqlite3.OperationalError as e:
-            if began:
-                _rollback_quietly(c)
-            if "locked" not in str(e).lower():
-                raise
-            last_lock_err = e
-            time.sleep(0.05 * (attempt + 1))
-    if last_lock_err is not None:
-        raise last_lock_err
-    return 0
+                        _rollback_quietly(c)
+                    if "locked" not in str(e).lower():
+                        raise
+                    last_lock_err = e
+                    time.sleep(0.05 * (attempt + 1))
+            if last_lock_err is not None:
+                raise last_lock_err
+    except BaseException:
+        # ⛔ (review of #6038, M2) a later slice failed: the slices already COMMITTED still get their derive hook, or
+        # their 15m/30m/60m stay stale (a re-push finds the rows stored and hands them to no hook), then the error
+        if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
+            try:
+                _rederive_above_many(tf, wrote_rows + wrote_snapped)
+            except Exception as e:  # noqa: BLE001 - the write's own error is the one raised
+                _logger.warning(f"[sqlite] put_bars_many tf={tf}: derive hook after a failed slice: {e}")
+        raise
+    if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
+        _rederive_above_many(tf, wrote_rows + wrote_snapped)   # put_bars' own hook, for the whole batch at once
+    return len(wrote_rows) + len(wrote_snapped) + same
 
 
 # ── PROVIDER CHECK INSTANT OF A WRITE (bar contract, review #1098 F2) ────────────

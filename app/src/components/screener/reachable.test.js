@@ -679,6 +679,10 @@ const AWAITING_A_DECISION = {
     + 'report); a no-op with no imports otherwise. Tooling.',
   'app/src/agent/ledger/__gen__/accountingShapes.js':
     'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
+  'app/src/components/chart/engine/chartAcceptance.js':
+    'NOT AN ORPHAN — the chart acceptance check (plan Pillar 7b C4, 6a12cb17c1): a pure function the eval rig runs per view, '
+    + 'imported only by its own chartAcceptance.test.js and deepvueScorecard.measure.test.js (run by tools/deepvue_scorecard.py). '
+    + 'No vitest import, so not a test helper for testing/; measurement tooling until the rig or the chart calls it. Tooling.',
   'app/src/components/chart/engine/ast/censusCause.js':
     'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
     + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',
@@ -913,16 +917,6 @@ const AWAITING_A_DECISION = {
     'Reference in-memory sink of the rollup contract; data/deviceStore/live.js is the sink the app runs.',
   'app/src/lib/minuteFrames/index.js':
     'Main-thread lazy loader of the consumer; the device store runs the consumer in its worker instead.',
-  // ── HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02) ──
-  // `tvRunStart` (e14e559c31, 2026-11-27) answers on which bar TradingView's run of a Pine script starts. Its
-  // commit says "No served value changes: nothing calls it yet", and docs/pine/HISTORY-PARITY.md section 8 puts
-  // the call site in PHASE 2 (the binder computes `ctx.tvRunStart`, the runtime lane slices the run with
-  // `computeTvRunWindow`). Phase 2 is open as #2944, NUMBER PENDING: it changes which bars a run sees, so it is
-  // not wired here to green this rail. Its rails (`__tests__/tvRunStart.test.js`) and 18 mutants
-  // (ci/mutants/hp1-tv-run-start.json) hold it meanwhile. Expiry: #2944 lands (entry goes in that commit), or
-  // phase 2 is abandoned and the module goes with it.
-  'app/src/components/chart/engine/tvRunStart.js':
-    'History parity phase 1: TradingView\'s first bar of a Pine run. Pure; wired by phase 2 (#2944, number pending).',
   // ── DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07) ──
   // #4219 / 47ef7e39ce: the Create Indicator door checks a build with the browser's own engine by running
   // `app/dist-server/door-verify.mjs` as a short-lived `node` (api/services/door_verify_engine.py). That bundle is
@@ -1047,7 +1041,6 @@ const PARKING_EXPIRES = {
   'TEST HELPERS OUTSIDE A TEST-INFRA PATH (2026-11-17)': '2026-12-31',
   'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2026-12-31',
   'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
-  'HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02)': '2026-12-31',
   'PINE TRANSLATE PROOF BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-12)': '2026-12-31',
   'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2026-12-31',
   'BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03)': '2026-12-31',

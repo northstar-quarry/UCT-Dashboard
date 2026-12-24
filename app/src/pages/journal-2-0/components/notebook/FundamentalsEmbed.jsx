@@ -21,8 +21,7 @@ export default function FundamentalsEmbed({ attrs, height = 320 }) {
     symbol: params.symbol,
     data: params.data || null,
     company: params.company || null,
-    settings: params.settings || null,
-  }), [params.symbol, params.data, params.company, params.settings])
+  }), [params.symbol, params.data, params.company])
   const opts = useMemo(() => ({ view: params.view }), [params.view])
   return (
     // Wave 8 (8A): a figure named by the embed's own caption -- the same

@@ -150,10 +150,9 @@ def flat(row: tuple) -> bool:
 
 
 def _equals(a: Dict[str, tuple], row: tuple) -> frozenset:
-    """The tickers of grouped answer `a` whose bar equals the stored row (daily_tail_proof.same_bar)."""
+    """The tickers of grouped answer `a` whose bar equals the stored row (daily_tail_proof.same_bars)."""
     from api.services import daily_tail_proof as dtp
-    y = dict(zip("ohlcv", row[1:6]))
-    return frozenset(t for t, b in a.items() if dtp.same_bar(b, y))
+    return frozenset(dtp.same_bars(a, dict(zip("ohlcv", row[1:6]))))
 
 
 def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]], stored: Callable[[int], Dict[str, tuple]],
@@ -251,7 +250,7 @@ def remove(sym: str, night: int, rows: Dict[int, tuple], plan: Dict[str, list]) 
                                         "l IS ? AND c IS ? AND v IS ?", (sym, tf, int(k), *r[1:6]))
                         post = (None,) * 5
                     else:
-                        post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                        post = tuple(bs.stored_image(p))     # (2026-12-22) at the store's grain, as the doors store it
                         cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND "
                                         "o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
                                         (*post, sym, tf, int(k), *r[1:6]))

@@ -17,6 +17,8 @@
 //   4. One consolidated reply: a note that repeats or contradicts the reply is dropped.
 
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
+import { FAILURE_WORDS, accessState, retryCannotHelp } from '../authoring/failureWords'
+import { busyWords } from './busyWords'
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 
@@ -237,7 +239,8 @@ export function rephrasings(words) {
 }
 
 /** The door's sentence without its closing "Ask again ...": the button under it says that. */
-const withoutAskAgain = (s) => clean(s).replace(/\s*(?:Ask again\b|Asking again\b|Try (?:it )?again\b)[^.]*\.?$/i, '').trim()
+// (2026-12-21) …but "Asking again will not help until it is served" is the door saying a retry cannot work, and is kept
+const withoutAskAgain = (s) => clean(s).replace(/\s*(?:Ask again\b|Asking again\b(?! will not help)|Try (?:it )?again\b)[^.]*\.?$/i, '').trim()
 
 /** The first parts of a request that NAMES several, as asks of their own; [] for a request with one part. */
 function partsOf(words) {
@@ -254,10 +257,11 @@ function partsOf(words) {
  * @param {string[]} [p.lines]     what the pipeline would have said
  * @param {string} [p.words]       the member's request
  * @param {string} [p.kind]        the entry kind (`refusal` | `unsupported` | `stopped`)
+ * @param {number|null} [p.stoppedLeftS]  on a `rate:busy` answer: seconds a request given up here may still run (`stoppedTurn.js`)
  * @returns {{text: string, steps: {label: string, message?: string, action?: string}[], tone: 'cant'|'retry'|'quiet'}}
  *   ⛔ `steps` is never empty for a refusal: there is always a next step.
  */
-export function friendlyRefusal({ gate = null, reason = '', lines = [], words = '', kind = 'refusal' } = {}) {
+export function friendlyRefusal({ gate = null, reason = '', lines = [], words = '', kind = 'refusal', stoppedLeftS = null } = {}) {
   const g = String(gate || '')
   const first = plainText((Array.isArray(lines) && lines[0]) || reason)
   if (kind === 'stopped') {
@@ -286,16 +290,33 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
       steps: steps.slice(0, 3) }
   }
   if (g === 'cost:user') {
-    return { tone: 'cant', text: 'Today’s assistant allowance is used up. It renews each day, and nothing on your chart changed.',
+    return { tone: 'cant', text: FAILURE_WORDS.allowance,
       steps: [{ label: 'Browse UCT’s built-in indicators', action: 'library' }, { label: 'Write the formula yourself', action: 'formula' }] }
   }
   // ⭐⭐ (2026-12-12) EVERY FAILED BUILD CAN BE SENT AGAIN IN ONE PRESS, and one that ran out of time says so: a turn that worked
   // for 90 seconds was told as "briefly unavailable"
   const again = words ? [{ label: 'Try again', message: words }] : []
+  // ⭐⭐ (2026-12-21, member-experience audit item 8) THE STATES THAT ARE NOT ABOUT THE BUILD (`failureWords.accessState`):
+  // a lost connection is named (it read "The assistant is briefly unavailable") and can be sent again once it is back;
+  // no plan, no access and a session that ended were given a "Try again" that could never work, and now offer what can.
+  const access = accessState(g)
+  if (access) {
+    const text = FAILURE_WORDS[access.state]
+    if (access.retry) return { tone: 'retry', text, steps: again }
+    if (access.state === 'signedOut') return { tone: 'cant', text, steps: [{ label: 'Put my words back in the box', action: 'describe', words }] }
+    return { tone: 'cant', text, steps: [{ label: 'Browse UCT’s built-in indicators', action: 'library' }] }
+  }
   if (g === 'internal:timeout') return { tone: 'retry', text: withoutAskAgain(first) || 'I ran out of time on that one, so nothing changed.', steps: [...again, ...partsOf(words)] }
-  if (g === 'network' || g === 'model:transport' || g === 'model:unavailable' || /^http:(0|5\d\d)$/.test(g) || /^internal:/.test(g)) {
-    return { tone: 'retry', text: 'The assistant is briefly unavailable, so nothing on your chart changed.',
+  if (g === 'model:transport' || g === 'model:unavailable' || /^http:(0|5\d\d)$/.test(g) || /^internal:/.test(g)) {
+    return { tone: 'retry', text: FAILURE_WORDS.unavailable,
       steps: [...again, { label: 'Browse UCT’s built-in indicators', action: 'library' }] }
+  }
+  // ⭐⭐ (2026-12-22) ONE REQUEST AT A TIME, SAID AS WHAT IT IS (`busyWords.js`): it read "You're sending requests faster than
+  // the UCT Agent can take them. Wait a minute, then" (the closing words cut), most often just after a Stop, when the
+  // stopped request is still finishing on the door. The same words can be sent again in one press.
+  if (g === 'rate:busy') {
+    return { tone: 'retry', text: busyWords(stoppedLeftS),
+      steps: again.length ? again : [{ label: 'Describe it a different way', action: 'describe', words }] }
   }
   if (g === 'http:429') {
     return { tone: 'retry', text: first || 'You’ve sent a lot of requests this hour. Try again in a few minutes.',
@@ -306,8 +327,11 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
     // ⭐⭐ (2026-12-12) in the door's own words when it has them (`first`, always a member's sentence), never a canned "one part at
     // a time" over a request that has one part; a smaller ask is offered only where the request itself names parts
     // (a refusal with no gate is this window's own builder speaking of keys and columns: under "Details for support" only)
+    // ⭐⭐ (2026-12-21) where the door itself says asking again will not help (the data is not being served), its sentence
+    // is kept whole (`withoutAskAgain`) and no "Try again" is offered: it was cut off the reply and the button was shown under it
+    const stuck = Boolean(g) && retryCannotHelp(first)
     return { tone: 'retry', text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time, so nothing changed.',
-      steps: [...(g === 'converse:too-large' ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
+      steps: [...(g === 'converse:too-large' || stuck ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
   }
   // unsupported (a symbol, a timeframe, data a formula cannot read): the door's own sentence, made plain
   // ⭐⭐ (2026-12-19, dev asks L028, L032, M011, M013, M016: nine grader notes) A DECLINE THAT OFFERS THE NEAREST BUILD LETS THE

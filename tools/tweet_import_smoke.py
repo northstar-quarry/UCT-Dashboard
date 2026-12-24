@@ -38,7 +38,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -392,26 +392,33 @@ class StubState:
 
 
 def stub_post(tweet: dict) -> dict:
+    """One post as SocialData answers it (api/services/socialdata.py turns it into our shape)."""
     ts = time.gmtime(tweet["created_at"])
-    return {"id": tweet["id"], "text": tweet["text"], "url": tweet["url"],
-            "createdAt": time.strftime("%a %b %d %H:%M:%S +0000 %Y", ts),
-            "author": {"userName": tweet["author_handle"], "name": tweet["author_name"],
-                       "profilePicture": SMOKE_AVATAR}}
+    return {"id_str": tweet["id"], "full_text": tweet["text"],
+            "tweet_created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", ts),
+            "user": {"screen_name": tweet["author_handle"], "name": tweet["author_name"],
+                     "profile_image_url_https": SMOKE_AVATAR}}
 
 
 def start_stub(state: StubState) -> tuple[ThreadingHTTPServer, int]:
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802
-            url = urlsplit(self.path)
-            if url.path != "/twitter/tweets":
-                self.send_response(404)
-                self.end_headers()
+        def do_GET(self):  # noqa: N802 - one post by its id: a 404 is the proof that it is gone
+            tid = urlsplit(self.path).path.rsplit("/", 1)[-1]
+            there = tid in state.known and tid not in state.gone
+            self._answer(200 if there else 404, state.known[tid] if there else {"status": "error"})
+
+        def do_POST(self):  # noqa: N802 - the batch lookup, by ids only
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            if urlsplit(self.path).path != "/twitter/tweets-by-ids":
+                self._answer(404, {"status": "error"})
                 return
-            ids = (parse_qs(url.query).get("tweet_ids") or [""])[0].split(",")
+            ids = [str(i) for i in body.get("ids") or []]
             state.calls.append(ids)
-            tweets = [state.known[i] for i in ids if i in state.known and i not in state.gone]
-            body = json.dumps({"status": "success", "tweets": tweets}).encode()
-            self.send_response(200)
+            self._answer(200, {"tweets": [state.known[i] for i in ids if i in state.known and i not in state.gone]})
+
+        def _answer(self, status, payload):
+            body = json.dumps(payload).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(body)
@@ -1391,7 +1398,8 @@ def build_env(sandbox: Path, tmp: Path, pins: dict, stub_port: int, flag_on: boo
     env.update({
         "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp),
         "PYTHONUNBUFFERED": "1", "COMING_SOON_MODE": "0",
-        "TWITTERAPI_IO_BASE_URL": f"http://127.0.0.1:{stub_port}", "TWITTERAPI_IO_API_KEY": "stub-key-not-real",
+        "SOCIALDATA_BASE_URL": f"http://127.0.0.1:{stub_port}", "SOCIALDATA_API_KEY": "stub-key-not-real",
+        "SOCIALDATA_OFF": "", "SOCIALDATA_PIECES": "capture,cleanup",     # only the stub is ever asked
         "NOTEBOOK_CONFLICT_UX_ON": "1", "NOTEBOOK_OFFLINE_READ_ON": "1", "NOTEBOOK_ATTACHMENTS_ON": "1",
         "SMOKE_AUTH_DB": str(sandbox / "auth.db"), "SMOKE_T0": str(t0),
         "SMOKE_DENIED_LOG": str(run / "outbound-denied.jsonl"), "SMOKE_FETCH_TRACE": str(run / "fetch-bars.jsonl"),

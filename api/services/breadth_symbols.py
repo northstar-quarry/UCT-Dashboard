@@ -1019,6 +1019,11 @@ def _build_breadth_series(sym: str, metric: str,
             _fill_derived_gaps(metric, closes_by_date, ohlc_map)
         except Exception as e:
             _log.warning("[breadth_symbols] derived fill failed %s: %s", metric, e)
+    elif universe != DEFAULT_UNIVERSE and metric in _RATIO_WINDOW:
+        try:
+            _fill_library_ratio_gaps(metric, universe, closes_by_date, ohlc_map)
+        except Exception as e:
+            _log.warning("[breadth_symbols] ratio fill failed %s %s: %s", universe, metric, e)
 
     # ⭐ New highs / lows on the INTRADAY basis (`breadth_nhnl_intraday`) for every session that
     # series covers — including the collector-owned and provisional UCT sessions the store
@@ -1271,6 +1276,34 @@ def _fill_derived_gaps(metric: str, closes_by_date: dict, ohlc_map: dict) -> Non
             if v is not None:
                 closes_by_date[d] = v
                 ohlc_map.pop(d, None)
+
+
+def _fill_library_ratio_gaps(metric: str, universe: str, closes_by_date: dict, ohlc_map: dict) -> None:
+    """Fill a US / NYSE / Nasdaq 5/10-day ratio's missing sessions INSIDE its stored history, in place.
+
+    2026-12-03 was missing from US:R5 and US:R10 while that day's up-4% and down-4% counts were stored: the ratio is
+    only their sum over the window. Measured on production 2026-12-23: this derivation equals every stored ratio of
+    the three universes (28,871 of 28,871). ⛔ A FULL window of stored counts or nothing, and never past either end of
+    the stored series: a blank here is a day the producer skipped, not one it has yet to reach."""
+    from api.services import breadth_daily_ohlc as store
+    from api.services import breadth_monitor as bm
+    if not closes_by_date:
+        return
+    first, last = min(closes_by_date), max(closes_by_date)
+    up = {d: _finite(r.get("c")) for d, r in (store.history("up_4pct_today", universe=universe) or {}).items()}
+    dn = {d: _finite(r.get("c")) for d, r in (store.history("down_4pct_today", universe=universe) or {}).items()}
+    cal = sorted(set(up) | set(dn))
+    n = _RATIO_WINDOW[metric]
+    for i, d in enumerate(cal):
+        if not (first < d < last) or d in closes_by_date or i < n - 1:
+            continue
+        win = [{"u": up.get(x), "d": dn.get(x)} for x in cal[i - n + 1:i + 1]]
+        if any(w["u"] is None or w["d"] is None for w in win):
+            continue
+        v = bm._ratio(win, "u", "d")
+        if v is not None:
+            closes_by_date[d] = v
+            ohlc_map.pop(d, None)
 
 
 # ⭐ (2026-10-11) A BUILD THAT FAILED TO READ, OR CAME BACK MUCH SHORTER, IS NOT CACHED.
@@ -2107,8 +2140,24 @@ def _exchange_availability(uid: str):
 
 
 def display_floor(uid: str):
-    ex = _exchange_availability(uid)
-    return ex["floor"] if ex is not None else None
+    """The floor `_exchange_availability(uid)` would report, WITHOUT reading a row: that floor is the
+    constant `START[uid]` whatever rows exist (the dates it walks feed only first/last/rows, never the floor).
+
+    ⛔ NEVER READ THE HISTORY HERE (Lane Y2, 2026-12-22). `library_rows()` asks this once per metric of
+    every published universe, and `/api/ticker-search` (every keystroke), `/api/breadth-symbols` and the
+    indicator catalogue build those rows. Reading `universe_dates` -> `_rows` here walked the exchange
+    authority's SQLite slice (cold after every deploy, ~9 s per metric) and sorted every session date,
+    per metric, per request: in the market-hours cold boots of 2026-12-22 it was the largest single
+    leaf in the leader's busy AnyIO threads (534 of 4,389 samples under ticker_search alone, 703 in all)
+    while the pool sat at 64/64 with hundreds of requests waiting.
+    Rail: tests/test_breadth_display_floor_reads_no_rows.py."""
+    try:
+        from api.services import breadth_exchange_authority as _ea
+    except Exception:
+        return None
+    if uid not in _ea.UNIVERSES or _ea.mode() != "v1":
+        return None
+    return _ea.START[uid]
 
 
 def availability() -> dict:

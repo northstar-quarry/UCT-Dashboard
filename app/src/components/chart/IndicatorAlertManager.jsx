@@ -38,6 +38,7 @@ import AlertStateLine, { alertNeedsAttention } from './alertState'
 import { formatET } from '../../utils/timeAgo'
 import UIcon from '../ui/UIcon'
 import styles from './IndicatorAlertManager.module.css'
+import { stillWatchingWords } from './alertStillWatching'
 
 /** Alerts grouped by symbol.
  *
@@ -72,7 +73,7 @@ export function groupBySymbol(alerts) {
  *  that fires come from the same field; the raw address is the fallback for a
  *  row served before that shipped. ⛔ No second parameter table here — that twin
  *  is what `list_for_user` was written to retire. */
-function headline(a) {
+export function headline(a) {
   const label = a.instance_label || a.indicator
   const thr = a.threshold !== null && a.threshold !== undefined ? ` @ ${a.threshold}` : ''
   return `${label} ${a.condition}${thr} · ${a.tf}`
@@ -143,9 +144,10 @@ export default function IndicatorAlertManager() {
                           One chart only
                         </span>
                       )}
+                      {/* (2026-12-22) a working alert: plain text, never the red of one that cannot fire */}
                       {a.instance_missing && (
-                        <span className={styles.cannotFire}>
-                          The chart indicator this alert was armed from was removed
+                        <span className={styles.stillWatching} data-testid="alert-still-watching">
+                          {stillWatchingWords()}
                         </span>
                       )}
                       {/* ⭐ THE SWEEP'S OWN DIAGNOSIS — the SAME component the

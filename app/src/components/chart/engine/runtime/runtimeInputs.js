@@ -63,7 +63,7 @@ import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, bound
 import { KEY_RE } from '../ast/parse.js'
 import { pineColourHex } from '../pinePalette.js'
 import { isSessionString, TIME_INPUT_MAX_ABS_MS } from '../defSchema.js'
-import { instantField } from './clockFns.js'
+import { dateStringMs, instantField, zoneMinutes } from './clockFns.js'
 
 /** The bar series a member may pick for a source input. */
 export const RUNTIME_SOURCES = Object.freeze(new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3',
@@ -315,23 +315,6 @@ export function pickOf(node) {
  *  validator, the run and this module answer one question). */
 export { isSessionString }
 
-const MONTHS = Object.freeze(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct',
-  'nov', 'dec'])
-
-/** A zone written after a date: `Z`/`UTC`/`GMT`/`UT`, `±hhmm`, `±hh:mm`, `±h`, optionally
- *  prefixed `GMT`/`UTC` (`GMT+10`, `UTC-5`). Minutes EAST of UTC, or null. */
-function zoneMinutes(z) {
-  if (z === undefined || z === null || z === '') return 0
-  const t = String(z).trim()
-  if (/^(?:Z|UTC|GMT|UT)$/i.test(t)) return 0
-  const m = /^(?:(?:GMT|UTC)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(t)
-  if (!m) return null
-  const h = Number(m[2])
-  const mi = m[3] ? Number(m[3]) : 0
-  if (h > 14 || mi > 59) return null
-  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)
-}
-
 function utcMs(y, mo, d, h, mi, sec, zone) {
   if (zone === null) return null
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59) return null
@@ -341,27 +324,8 @@ function utcMs(y, mo, d, h, mi, sec, zone) {
   return ms - zone * 60000
 }
 
-/** ⭐ `timestamp(dateString)` — UNIX milliseconds, or null for a string this cannot read
- *  EXACTLY. The reference (v6): the string is IETF RFC 2822 or ISO 8601 ("DD MMM YYYY
- *  hh:mm:ss ±hhmm" or "YYYY-MM-DDThh:mm:ss±hh:mm"); no time means 00:00; **no zone means
- *  GMT+0** — unlike every other `timestamp` form, which reads the exchange's zone.
- *  ⚠️ `GMT+10` / `UTC-5` after the date is not RFC 2822 grammar; TradingView compiles it
- *  (the corpus writes it) and it is read here as an offset EAST of UTC — NEEDS CAPTURE. */
-export function timestampOfDateString(str) {
-  if (typeof str !== 'string') return null
-  const s = str.trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(s)
-  if (m) {
-    return utcMs(+m[1], +m[2], +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0, m[6] ? +m[6] : 0, zoneMinutes(m[7]))
-  }
-  m = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(.+))?$/.exec(s)
-  if (m) {
-    const mo = MONTHS.indexOf(m[2].toLowerCase())
-    if (mo < 0) return null
-    return utcMs(+m[3], mo + 1, +m[1], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0, m[6] ? +m[6] : 0, zoneMinutes(m[7]))
-  }
-  return null
-}
+/** ⭐ `timestamp(dateString)` as UNIX milliseconds, or null: the run's own reader (`clockFns.js::dateStringMs`). */
+export const timestampOfDateString = dateStringMs
 
 /** ⭐ A time input's DEFAULT as UNIX milliseconds (`{ ms }`), or `{ skip }` saying why not.
  *  Pine requires a `const int`: a literal, a `timestamp("…")` over a const date string, or a
@@ -400,6 +364,7 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
  *  ⛔ An ISO `Z` suffix is a TradingView COMPILE ERROR and refuses with that witness (`TIME_ISO_Z_SKIP`); every
  *  other spelling (a named zone, a weekday, a space-separated ISO time with an offset) refuses by name. */
 const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
+const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
@@ -411,6 +376,11 @@ export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
   // ISO `T` with a `±hh:mm` offset, with or without seconds (the spellings capture); ⛔ never `Z` (a compile error)
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?[+-]\d{2}:\d{2}$/,
+  // ⭐⭐ ENGINE 141 (`hist-check-64`): ISO with `+0000`, or with a space and a `GMT` / `UTC` offset
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})? ?\+0000$/,
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? (?:GMT|UTC)[+-]\d{1,2}$/,
+  // … and a month in full, in capitals or first, an hour of one digit, `UTC` alone or with an offset
+  new RegExp(`^(?:\\d{1,2} ${MONTH_WORD}|${MONTH_WORD} \\d{1,2}) \\d{4} \\d{1,2}:\\d{2}(?::\\d{2})? (?:[+-]\\d{3,4}|(?:GMT|UTC)[+-]\\d{1,2}|UTC)$`),
 ])
 /** Is `text` a date-string default written in a witnessed form? */
 export const witnessedTimeDefault = (text) => typeof text === 'string' && WITNESSED_TIME_DEFAULTS.some((re) => re.test(text))
@@ -420,7 +390,7 @@ const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1,
   + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`, and by the spellings capture: '
   + '`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`); the captured forms are '
   + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"D MMM YYYY hh:mm[:ss] ±hhmm"`, `"D MMM YYYY hh:mm[:ss] GMT±h"`, '
-  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"` and `"YYYY-MM-DDThh:mm[:ss]±hh:mm"`'
+  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"`, `"YYYY-MM-DDThh:mm[:ss]±hh:mm"` and those of `hist-check-64`'
 /** Why an ISO default with a `Z` suffix is refused: TradingView does not compile it. */
 export const TIME_ISO_Z_SKIP = 'its default ends in `Z`, which TradingView does not compile ("timestamp(s): unrecognized '
   + 'datetime format"; RULING-0927 r3 follow-up, the spellings capture: `docs/pine/evidence/2026-12-10-ruling-0927-spellings/batch-results/'

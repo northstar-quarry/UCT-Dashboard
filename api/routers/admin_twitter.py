@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Path
 
 from api.middleware.auth_middleware import require_admin
-from api.services import tweet_store, twitterapi_io, tweet_poller
+from api.services import socialdata, tweet_store, twitterapi_io, tweet_poller
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin-twitter"])
@@ -65,7 +65,7 @@ def add_account(body: dict = Body(...), user=Depends(require_admin)):
     if not handle or not handle.replace("_", "").isalnum() or len(handle) > 32:
         raise HTTPException(400, "invalid handle")
 
-    # Validate handle exists by calling TwitterAPI.io once
+    # Validate handle exists by reading it once
     try:
         tweets = twitterapi_io.get_user_last_tweets(handle)
     except twitterapi_io.TwitterApiError as e:
@@ -143,6 +143,19 @@ def twitter_poll_shadow(hours: int = 24, user=Depends(require_admin)):
     }
 
 
+@router.get("/twitter-scorecard")
+def twitter_scorecard(days: int = 7, user=Depends(require_admin)):
+    """Per account: first on a story, ahead of Trade Exchange, or posting what nobody else carries. Read-only."""
+    from api.services import tweet_scorecard
+    return tweet_scorecard.scorecard(days)
+
+
+@router.get("/twitter-suggested")
+def twitter_suggested(user=Depends(require_admin)):
+    """Accounts we do not follow whose posts explained moves in several stocks. Read-only, from searches already paid for."""
+    return {"accounts": tweet_store.suggested_accounts()}
+
+
 @router.get("/twitter-stats")
 def twitter_stats(user=Depends(require_admin)):
     _maybe_auto_refresh_if_stale()
@@ -162,8 +175,8 @@ def twitter_stats(user=Depends(require_admin)):
         })
         total_billed += state.get("total_tweets_seen", 0)
 
-    # $0.15 per 1,000 tweets per TwitterAPI.io pricing (2026-05-25)
-    mtd_cost = round(total_billed * 0.00015, 2)
+    # SocialData bills $0.0002 a tweet (TwitterAPI.io, shut down 2026-12-19, was $0.00015).
+    mtd_cost = round(total_billed * socialdata.USD_PER_ITEM, 2)
 
     return {
         "total_tweets": total,

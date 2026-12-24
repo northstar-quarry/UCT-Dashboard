@@ -6,7 +6,7 @@
 // hydrated from prefs (a stale save from before a cap downgrade must degrade
 // gracefully instead of mounting more charts than the cap allows).
 
-import { CHART_TYPE_OPTIONS } from '../../../components/chart/chartDefaults'
+import { CHART_TYPE_OPTIONS } from '../../../components/chart/chartDefaultValues'
 import { normalisePresentation } from '../presentation/devicePresentation'
 import { sanitizeSrc, SORTS } from './pageSources'
 

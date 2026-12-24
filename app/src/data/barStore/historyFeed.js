@@ -14,11 +14,11 @@
 // 36,676 symbols) and the member's entitlement cookie on Path=/api/hist (#1635) are live. Per browser,
 // `localStorage['uct.historyLake']` = '0' turns it off and '1' forces it on. A store built directly
 // (createBarStore, every suite) keeps the old default, OFF unless '1': a suite asks for the lake by name.
-import { createHistorySource, periodsFor, seriesFor } from '../historyLake/source'
+import { createHistorySource, periodsFor, seriesFor, rollBaseFor } from '../historyLake/source'
 import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
-import { etMidnightEpoch } from '../historyLake/adjust'
-import { serverPrice, serverVolume } from '../deviceStore/price'
+import { etMidnightEpoch, ROLL_BASE } from '../historyLake/adjust'
+import { serverPrice, truthPrice, serverVolume } from '../deviceStore/price'
 
 // (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HISTORY_LAKE_KEY, historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
@@ -33,10 +33,17 @@ import { historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
  * other device source already takes the server's grain at its boundary (deviceStore/live.js, barStore/minuteFeed.js):
  * the lake's rows take it here, through the same mirror of bars_fetch._px / _safe_volume (deviceStore/price.js). The
  * columns themselves stay the Python reference's (historyLake/source.test.js pins them to factors.py).
+ *
+ * ⭐ R5 (2026-12-22, one intraday truth): a raw lake price takes the ARBITER's 4 decimals, decimal half-up on its 1e-6
+ * integer (deviceStore/price.js truthPrice), which is what the vendor's settled bars and so /api/bars carry: Python's
+ * round of the float drew 0.7000 where the server has 0.7001 (the i2 sub-$1 half-ticks). A split-adjusted bar
+ * (before the load's `rawFrom`, historyLake/source.js) keeps the server's rule: how the vendor rounds an adjusted
+ * price was not measured (PR0 compared raw bars), and that path is PR7's.
  */
 export function lakeBar(cols, i) {
+  const px = cols.rawFrom != null && cols.t[i] < cols.rawFrom ? serverPrice : truthPrice   // adjusted: PR7's
   return {
-    t: cols.t[i], o: serverPrice(cols.o[i]), h: serverPrice(cols.h[i]), l: serverPrice(cols.l[i]), c: serverPrice(cols.c[i]),
+    t: cols.t[i], o: px(cols.o[i]), h: px(cols.h[i]), l: px(cols.l[i]), c: px(cols.c[i]),
     v: serverVolume(cols.v[i]),
   }
 }
@@ -67,6 +74,19 @@ export function windowEndOf(toUnix) {
   const next = new Date(`${iso}T12:00:00Z`)
   next.setUTCDate(next.getUTCDate() + 1)
   try { return etMidnightEpoch(next.toISOString().slice(0, 10)) - 1 } catch { return null }   // (a DST day is 23 or 25 h)
+}
+
+/**
+ * (2026-12-22) Does window `key` hold rows keyed AFTER its own cutoff? No window read answers such a row: they are the
+ * series' first rows, landed because the window's date lies before the series starts (network `_beforeStartRows`). The
+ * date box frames them as "the earliest" (StockChart `anchorEarliest`); a REPLAY, which never shows a bar after its
+ * cutoff, reads the window as the empty one it is (useBarSnapshotBars). False for a plain key, or an unreadable window.
+ */
+export function windowHeldPastEnd(key, bars) {
+  const to = parseKey(key)?.window?.to
+  if (to == null || !Array.isArray(bars) || !bars.length) return false
+  const end = windowEndOf(to)
+  return end != null && bars[0].t > end
 }
 
 /**
@@ -105,8 +125,13 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const own = ac ? ac.signal : null
     Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       if (!index || !source.warmPieces || own?.aborted || !windowInLake(index, ls)) return undefined
-      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars),
-        own || wanted ? { ...(own ? { signal: own } : {}), ...(wanted ? { wanted, first: PRIME_PIECES } : {}) } : undefined)
+      const entries = ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars)
+      const opts = own || wanted ? { ...(own ? { signal: own } : {}), ...(wanted ? { wanted, first: PRIME_PIECES } : {}) } : undefined
+      // ⚡ (review of #6030 F2) and the 15m pieces the read of those takes beside them (a split-adjusted 30 / 60 / 60e
+      // volume, historyLake/adjust.js rolledVolumes), so a window's first paint never waits on a cold 15m piece
+      const base = rollBaseFor(index, ls.series, entries)
+      return Promise.all([source.warmPieces(ls.sym, ls.series, entries, opts),
+        base.length ? source.warmPieces(ls.sym, ROLL_BASE, base, opts) : null]).then(() => undefined)
     }).catch(() => {})
   }
   /** `signal` asks `key`'s prime: its abort ends the prime only if it was the last live asker (then the key is forgotten,
@@ -305,13 +330,77 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     if (edgeWarmed.size > EDGE_WARM_MAX_KEYS) edgeWarmed.delete(edgeWarmed.values().next().value)
     return Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       if (!index || signal?.aborted || !windowInLake(index, ls)) return 0
-      return source.warmEdge(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, WINDOW_PRIME_BARS) : depthPieces(index, ls.series, PRIME_PIECES, lakeTargetBars(ls.tf)), { signal })
+      const entries = ls.to != null ? windowPieces(index, ls, WINDOW_PRIME_BARS) : depthPieces(index, ls.series, PRIME_PIECES, lakeTargetBars(ls.tf))
+      const base = rollBaseFor(index, ls.series, entries)          // (and the 15m the read takes beside them: prime's rule)
+      return Promise.all([source.warmEdge(ls.sym, ls.series, entries, { signal }),
+        base.length ? source.warmEdge(ls.sym, ROLL_BASE, base, { signal }) : 0]).then(([a, b]) => a + b)
     }).catch((err) => {
       edgeWarmed.delete(key)
       return err?.status === 401 || err?.status === 403 ? -1 : 0
     })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, raise: () => source.raise?.() }
+  // ⭐ THE EDGE HOLDS A TYPED DATE'S PIECES BEFORE ITS YEAR IS WHOLE (2026-12-22). The date sweeps of 12-20/12-21 (387 scored
+  // jumps on builds holding #5461 and #5524): 68 of the 113 late ones waited on a window's rows that were not on the page at
+  // Enter. The read-ahead starts when the year is whole, ~205 ms before Enter; a piece the edge's data center had never read
+  // took 100-640 ms to its first byte, one it holds ~20 ms (the same pieces asked twice: CPER 5m at 2016-06-14). The month and
+  // the day are typed BEFORE the year, and every window the draft can still become (one a year) already names its pieces:
+  // they are HEADed while the year is typed (no body comes back; edge history.js keeps a piece it validated), so the
+  // read-ahead reads a warm edge. `windowKeys`: windows of ONE symbol and series, the likeliest first. Each piece once a
+  // page, at most EDGE_WARM_WINDOWS_MAX an ask, EDGE_WARM_WINDOWS_PARALLEL at a time. Resolves the pieces asked; never
+  // rejects. A warm given up (`signal`) forgets what it had not finished, so the same draft asks again.
+  // `whole`: ALL OR NOTHING. A draft whose day (or month) is not typed yet names many windows; where their pieces not
+  // asked yet are more than EDGE_WARM_WINDOWS_OPEN_MAX the draft is still too open, and NOTHING is asked (the next key
+  // narrows it). A 15-60m series is a piece a year: all of it fits at the first key; a 1m series waits for the month.
+  const edgeWarmedPieces = new Set()
+  function edgeWarmWindows(windowKeys, { bars = WINDOW_PRIME_BARS, signal, whole = false } = {}) {
+    const list = (windowKeys || []).map(lakeSeriesOfKey).filter((ls) => ls && ls.series && ls.to != null)
+    if (!list.length || !source.warmEdge || signal?.aborted) return Promise.resolve(0)
+    const { sym, series } = list[0]
+    const want = bars > 0 ? bars : WINDOW_PRIME_BARS
+    const cap = whole ? EDGE_WARM_WINDOWS_OPEN_MAX : EDGE_WARM_WINDOWS_MAX
+    const mine = []
+    return Promise.resolve().then(() => source.loadIndex(sym)).then((index) => {
+      if (!index || signal?.aborted) return 0
+      const pick = []
+      const seen = new Set()
+      for (const ls of list) {
+        if (ls.sym !== sym || ls.series !== series || !windowInLake(index, ls)) continue
+        // (the newest piece of a window first: its read's first pass, and the one the date itself falls in)
+        for (const e of windowPieces(index, ls, want).reverse()) {
+          const id = `${sym}|${series}|${e.sym ?? ''}|${e.period}|${e.crc}`
+          if (edgeWarmedPieces.has(id) || seen.has(id)) continue
+          if (pick.length >= cap) { if (whole) return 0; break }
+          seen.add(id); pick.push(e)
+        }
+      }
+      // (and the 15m pieces the reads of those take beside them: prime's rule, each once a page as well)
+      const base = rollBaseFor(index, series, pick).filter((e) => {
+        const id = `${sym}|${ROLL_BASE}|${e.sym ?? ''}|${e.period}|${e.crc}`
+        if (edgeWarmedPieces.has(id) || seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
+      for (const id of seen) { edgeWarmedPieces.add(id); mine.push(id) }
+      while (edgeWarmedPieces.size > EDGE_WARM_MAX_KEYS) edgeWarmedPieces.delete(edgeWarmedPieces.values().next().value)
+      return Promise.all([pick.length ? source.warmEdge(sym, series, pick, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0,
+        base.length ? source.warmEdge(sym, ROLL_BASE, base, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0]).then(([a, b]) => a + b)
+    }).then((n) => { if (signal?.aborted) for (const id of mine) edgeWarmedPieces.delete(id); return n })
+      .catch(() => { for (const id of mine) edgeWarmedPieces.delete(id); return 0 })
+  }
+  /** (2026-12-22, review of #5884 item 3b) The identity plan the symbol's index was published under (`identity`:
+   *  `{ since, cut, stitched }`, tools/history_lake/identity.py `apply`), or null: no plan in it, no index, or not a lake
+   *  key. seriesStart.js `withSeriesFloor` takes a stitched symbol's rows before its own start only from such an index.
+   *  A FAILED index read rejects (TERM-033: it was swallowed into the same null as "no plan"); its one caller,
+   *  `provenLakeFloor`, reads a rejection as unproven and keeps the floor every other source has. */
+  function identityOf(key) {
+    const ls = lakeSeriesOfKey(key)
+    if (!ls || !ls.series) return Promise.resolve(null)
+    return Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
+      const id = index && index.identity
+      return id && typeof id === 'object' ? id : null
+    })
+  }
+  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */
@@ -355,8 +444,16 @@ function depthPieces(index, series, pieces, bars) {
 /** Bars a window's prime and edge warm reach back (its read asks the chart's first-paint count, or a warm's 4,000). */
 export const WINDOW_PRIME_BARS = 4000
 
-/** Keys `edgeWarm` remembers per page. */
+/** Keys `edgeWarm` remembers per page (and the pieces `edgeWarmWindows` does). */
 export const EDGE_WARM_MAX_KEYS = 2000
+/** Pieces one `edgeWarmWindows` ask HEADs at most: two a year of the lake's 24 years (a 1m window's month and the one
+ *  before it, a 5m window's quarter and the one before), every yearly piece of a 15-60m series. */
+export const EDGE_WARM_WINDOWS_MAX = 96
+/** ...and of an ALL OR NOTHING ask (`whole`: a draft whose day is not typed yet): two rounds of them. Every yearly piece
+ *  of a 15-60m series fits (24 years); a 5m or 1m series fits once the month is typed (a piece or two a year). */
+export const EDGE_WARM_WINDOWS_OPEN_MAX = 48
+/** ...and how many of them at a time: one round for a 15-60m series, as a load's own pieces go (source MAX_PARALLEL). */
+export const EDGE_WARM_WINDOWS_PARALLEL = 24
 
 /** Pieces `prime` warms per key: the newest two hold the first lake window of every series (a month
  *  of 1m, a quarter of 5m, a year of 15-60m each, against a ~6,000-bar window). */

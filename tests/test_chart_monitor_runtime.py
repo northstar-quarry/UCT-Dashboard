@@ -502,8 +502,75 @@ def test_an_unverified_that_heals_on_the_third_retry_at_the_open_passes():
 
 
 def test_the_same_answer_mid_session_still_fails_after_one_retry():
-    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 3))
+    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 3, 30))
     assert v.status == C.FAIL and calls == 2
+
+
+class _Clock:
+    """A wall clock and a monotonic one that only `sleep` moves."""
+    def __init__(self, t):
+        self.t, self.slept = t, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
+
+
+class _Landing(FakeEdge):
+    """A 1m tail is proven only once its newest closed minute is `after` seconds old (None = never)."""
+    def __init__(self, clock, syms, after):
+        super().__init__(clock.now())
+        self.clock, self.syms, self.after = clock, set(syms), after
+
+    def get_json(self, path, max_retries=2, deadline=None):
+        self.now = self.clock.now()
+        r = super().get_json(path, max_retries, deadline)
+        sym = urlparse(path).path.rsplit("/", 1)[-1]
+        if sym in self.syms and "tf=1&" in path and (self.after is None or self.clock.now() % 60 < self.after):
+            r["body"]["tail_status"], r["headers"]["retry-after"] = "unverified", "3"
+        return r
+
+
+def _landing_cycle(monkeypatch, start, syms, after, liquid=None, **over):
+    clock = _Clock(start)
+    monkeypatch.setattr(runner.time, "monotonic", clock.now)
+    cyc = runner.run_cycle(_Landing(clock, syms, after), cfg(liquid=liquid or tuple(syms), thin=(), **over),
+                           C.LabelWindow(), now_fn=clock.now, sleep=clock.sleep)
+    return cyc, clock
+
+
+def test_a_quiet_minute_is_judged_once_the_server_has_asked_for_it(monkeypatch):
+    """Asked 2 s after the close; proven 32 s after it (a minute with no trade). All names share ONE wait."""
+    names = tuple(f"Q{i}" for i in range(12))
+    cyc, clock = _landing_cycle(monkeypatch, at(WED, 18, 4, 2), names, 32)
+    assert not cyc.observations["tail_status|1"][0], cyc.observations["tail_status|1"]
+    assert cyc.aborted is None and clock.t - at(WED, 18, 4, 2) < 120
+
+
+def test_a_minute_that_never_lands_still_fails_in_the_same_cycle(monkeypatch):
+    cyc, _ = _landing_cycle(monkeypatch, at(WED, 14, 4, 2), ("SPY",), None)
+    assert cyc.observations["tail_status|1"][0] and "SPY" in cyc.observations["tail_status|1"][1]
+
+
+def test_no_time_left_in_the_cycle_skips_the_check_and_fails_nothing(monkeypatch):
+    cyc, clock = _landing_cycle(monkeypatch, at(WED, 14, 4, 2), ("SPY",), 32, cycle_deadline_s=20)
+    assert "tail_status|1" not in cyc.observations or not cyc.observations["tail_status|1"][0]
+    assert not cyc.observations["http|1"][0]
+
+
+def test_the_landing_window_outlasts_the_servers_own_wait_for_a_quiet_minute():
+    from api.services import bars_fetch as bf
+    assert runner.LANDING_S["1"] >= bf._LIVE_PROOF_BOUNDARY_GRACE_1M_S + 10
+    assert runner.LANDING_OTHER_S >= bf._LIVE_PROOF_BOUNDARY_GRACE_S + 10
+
+
+def test_the_landing_window_follows_the_bucket_not_the_clock_minute():
+    assert runner.closed_bucket_age(at(WED, 14, 4, 2), "1", None) == 2
+    assert runner.closed_bucket_age(at(WED, 14, 4, 2), "15", None) == 242           # 14:00 closed 242 s ago
+    assert runner.closed_bucket_age(at(WED, 4, 0, 30), "1", None) is None           # nothing has closed yet today
 
 
 def test_at_the_open_the_retries_are_bounded_in_count_and_in_time():
@@ -515,5 +582,61 @@ def test_at_the_open_the_retries_are_bounded_in_count_and_in_time():
 
 def test_the_open_window_ends():
     v, calls, _ = _tail_verdict(["unverified", "unverified", "current"],
-                                at(WED, 9, 30) + runner.OPEN_TAIL_WINDOW_S + 60)
+                                at(WED, 9, 30) + runner.OPEN_TAIL_WINDOW_S + 90)
     assert v.status == C.FAIL and calls == 2
+
+
+def _res(sym, name, status, label="15"):
+    from api.services.chart_monitor import checks as C
+    return {"sym": sym, "label": label, "checks": {name: C.Verdict(status, "d")}}
+
+
+def test_only_a_timing_check_failed_by_one_or_two_tickers_is_narrow():
+    from api.services.chart_monitor import checks as C, runner as R
+    two = [_res(s, "freshness", C.FAIL) for s in ("ONON", "SOFI")] + \
+        [_res(f"T{i}", "freshness", C.PASS) for i in range(18)]
+    assert R.narrow_open_s(two) == {"freshness|15": R.NARROW_OPEN_S}
+    assert R.narrow_open_s(two + [_res("AAPL", "freshness", C.FAIL)]) == {}, "a third ticker: the normal rule"
+    assert R.narrow_open_s(two[:1] + two[2:5]) == {}, "one of four is a quarter of the sample"
+    for data_check in ("ohlc", "missing_days", "dup_sorted", "http"):
+        assert R.narrow_open_s([_res("ONON", data_check, C.FAIL)] + two[2:]) == {}, data_check
+
+
+def test_a_narrow_failure_opens_only_after_it_has_lasted():
+    key, wait = "freshness|15", {"freshness|15": 1800}
+    st, opened = {}, []
+    for i in range(9):
+        st, ev = alerting.step(st, {key: (True, "1/20 tickers: ONON")}, i * 300, n_fail=2, min_open_s=wait)
+        opened += [(i * 300, e.kind) for e in ev]
+    assert opened == [(1800, "open")]
+    # ten minutes and gone: nothing is ever posted, the resolve included
+    st, posts = {}, []
+    for i, bad in enumerate((True, True, False, False)):
+        st, ev = alerting.step(st, {key: (bad, "d")}, i * 300, n_fail=2, min_open_s=wait)
+        posts += ev
+    assert posts == []
+    # it widens on the second cycle: opens at once
+    st, _ = alerting.step({}, {key: (True, "d")}, 0, n_fail=2, min_open_s=wait)
+    st, ev = alerting.step(st, {key: (True, "5/20")}, 300, n_fail=2, min_open_s={})
+    assert [e.kind for e in ev] == ["open"]
+
+
+def test_the_narrow_wait_reaches_the_alert_step(tmp_path, monkeypatch):
+    """The wiring: run_cycle names the narrow keys and tick hands them to the hysteresis."""
+    now = at(WED, 14, 3)
+    monkeypatch.setattr(runner, "NARROW_SHARE", 1.0)            # this cfg probes only four tickers
+    c = runner.run_cycle(FakeEdge(now, stale={"SOFI"}), cfg(), C.LabelWindow(), now_fn=lambda: now, sleep=lambda s: None)
+    assert c.min_open_s.get("freshness|1") == runner.NARROW_OPEN_S
+
+    clock, posts = [now], []
+
+    def cycle(*a, **k):
+        return runner.Cycle(at=int(clock[0]), phase="rth", observations={"freshness|15": (True, "1/20 tickers: ONON")},
+                            min_open_s={"freshness|15": runner.NARROW_OPEN_S})
+    monkeypatch.setattr(runner, "run_cycle", cycle)
+    for _ in range(7):
+        runner.tick(cfg(), C.LabelWindow(), FakeEdge(now), post=lambda m: posts.append((clock[0] - now, m)) or True,
+                    heartbeat=lambda c, p: True, state_path=str(tmp_path / "s.json"), now_fn=lambda: clock[0],
+                    sleep=lambda s: None)
+        clock[0] += 300
+    assert [t for t, m in posts if "freshness|15" in m] == [1800]

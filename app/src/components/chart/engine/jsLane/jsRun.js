@@ -10,8 +10,8 @@
 import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
-import { barTimeMs } from './packBars.js'
-import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
+import { barTimeMs, scriptTicker } from './packBars.js'
+import { SCRIPT_MAX_BARS, SCRIPT_MAX_SOURCE_CHARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
@@ -35,9 +35,9 @@ function readKeysOf(reads) {
  *  runs on its newest bars and says so (`scriptWindow.js`). */
 export const MAX_BARS = SCRIPT_MAX_BARS
 /** The longest script accepted. */
-export const MAX_SOURCE_CHARS = 60000
+export const MAX_SOURCE_CHARS = SCRIPT_MAX_SOURCE_CHARS
 
-export { barTimeMs }
+export { barTimeMs, scriptTicker }
 
 export class ScriptLaneError extends Error {
   constructor(code, message, extra) { super(message); this.code = code; if (extra) Object.assign(this, extra) }
@@ -53,12 +53,16 @@ export class ScriptLaneError extends Error {
  *   declaration) and the host's reader of ONE read (`scriptReads.js::readKey`), asked by the script the first time it
  *   reads it. Its time is not counted against the deadline (the formula lane's compute, not the script's); a refusal it
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
- * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
- *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
+ *   `ticker` (2026-12-21): the symbol of the chart this run is for, read by the script as `bar.ticker` (`scriptTicker`);
+ *   absent, `bar.ticker` is ''.
+ * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[], dropped: Record<string, number>}}
+ *   `drawings` (gap #2): the labels, boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}`
+ *   (`prelude.js::__draw`); `dropped` (2026-12-22): by kind, how many are missing because the newest `maxDrawings` of that
+ *   kind took their place (`{line: 120}`; `{}` when none)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
-export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null }, limits = null) {
+export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null, ticker = '' }, limits = null) {
   if (typeof source !== 'string' || source.length > MAX_SOURCE_CHARS) {
     throw new ScriptLaneError('script:too-long', `a script is at most ${MAX_SOURCE_CHARS} characters`)
   }
@@ -84,6 +88,35 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
   const vm = runtime.newContext()
   let readRefusal = null               // the refusal a read answered, raised as itself when the run stops on it
   try {
+    // ⭐⭐ (2026-12-21) A WINDOW'S SUM OF THE CHART'S OWN PRICES, SUMMED HERE. An average of 200 bars summed its window again on
+    // every bar inside the sandbox (an interpreter): four long averages were most of a Deepvue exposure oscillator's two
+    // seconds. The chart's own open, high, low, close, volume and their hl2 / hlc3 / ohlc4 never change during a run (a
+    // built-in cannot be set), so the window sums of one (name, length) are made once, here, IN THE SAME ORDER from the SAME
+    // values the sandbox holds (the run's own JSON of the bars), so every sum is the same double. NaN is "no value" (a
+    // window with a bar that has none). The prelude asks only where this exists ('prelude.js::__total'); the server's own
+    // run (Python's QuickJS) has no such function and sums in the sandbox, as before.
+    let rowsForTotals = null
+    const totalsFn = vm.newFunction('__uctHostTotals', (nameHandle, lenHandle) => {
+      const name = vm.getString(nameHandle), len = vm.getNumber(lenHandle)
+      if (rowsForTotals === null) rowsForTotals = JSON.parse(JSON.stringify(list.map((b) => [b.o, b.h, b.l, b.c, b.v])))
+      const n = rowsForTotals.length, a = new Array(n)
+      for (let j = 0; j < n; j++) {
+        const r = rowsForTotals[j]
+        // (2026-12-22) an average of a missing price is missing, as the sandbox's own ('prelude.js::__run')
+        const gap = (name === 'hl2' || name === 'hlc3' || name === 'ohlc4') && (r[1] === null || r[2] === null || (name !== 'hl2' && r[3] === null) || (name === 'ohlc4' && r[0] === null))
+        a[j] = gap ? null : name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
+          : name === 'hl2' ? (r[1] + r[2]) / 2 : name === 'hlc3' ? (r[1] + r[2] + r[3]) / 3 : (r[0] + r[1] + r[2] + r[3]) / 4
+      }
+      const col = new Float64Array(n).fill(NaN)
+      for (let j = len - 1; j < n; j++) {
+        let s = 0, ok = true
+        for (let k = j - len + 1; k <= j; k++) { const v = a[k]; if (typeof v !== 'number' || !Number.isFinite(v)) { ok = false; break } s += v }
+        if (ok) col[j] = s
+      }
+      return vm.newArrayBuffer(col.buffer)
+    })
+    vm.setProp(vm.global, '__uctHostTotals', totalsFn)
+    totalsFn.dispose()
     if (reads && typeof reads.read === 'function') {
       const allowed = new Set(readKeysOf(reads))
       let calls = 0
@@ -147,9 +180,13 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     step(PRELUDE, 'uct-prelude.js')
     step(source, 'indicator.js')
     const payload = {
-      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),
+      // ⛔⛔ (2026-12-22) `ms` is a time ALREADY read (`packBars`, the worker's rows): it is never read a second time. ⚰️ It was,
+      // and a date of 1970 to March 1973, small as milliseconds, was taken for seconds: those bars said the year 3399 on
+      // the chart only, so "the lowest low of the last 3 years" found one of them (XOM weekly).
+      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.ms !== undefined ? b.ms : barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
+      ...(scriptTicker(ticker) ? { ticker: scriptTicker(ticker) } : {}),
     }
     const json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')
     // ⛔ a refused read stops the run even when the script caught the error it raised: nothing is drawn around a hole
@@ -163,6 +200,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
     // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
     return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+      dropped: parsed.dropped && typeof parsed.dropped === 'object' ? parsed.dropped : {},
       alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
     vm.dispose()

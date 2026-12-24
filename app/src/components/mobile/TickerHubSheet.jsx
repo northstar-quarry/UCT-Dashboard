@@ -1,15 +1,19 @@
-import { useState, lazy, Suspense } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import useMediaQuery from '../../hooks/useMediaQuery'
+import { MQ } from '../../styles/breakpoints'
 import Sheet from './Sheet'
 import { useTickerHub } from './TickerHubContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import useLivePrices from '../../hooks/useLivePrices'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
+import haptics from './haptics'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -19,18 +23,41 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 // The ticker's long-press menu (color tag, flag, add to list, alert, send to note), behind this sheet's visible ⋯ door.
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
+import SendToPhone from '../SendToPhone'
+// quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
+import { quoteChange, quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
-// The SAME chart the /charts workspace renders — identity row, session toggle,
-// market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
-// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
-const ChartPane = lazy(() => import('../chart/pane/ChartPane'))
+// The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
+// (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
+// with the chart exactly as the chart alone was, so none of it lands in the eager entry chunk (this sheet is imported
+// by Layout). Both blocks come from the same module, so the second costs no second request.
+const loadStockPage = () => import('./StockPage')
+const HUB_TONE = { up: styles.up, down: styles.down, flat: styles.flat, none: styles.flat }
+/** "+$1.23 (+0.45%)", or the percent alone when the row has no dollar change, or a no-break space for neither. */
+function hubMove(row) {
+  const pct = quotePercent(row?.change_pct, { absent: '' })
+  const usd = quoteChange(row?.change, { price: row?.price, dollar: true, absent: '' })
+  return pct ? (usd ? `${usd} (${pct})` : pct) : '\u00a0'
+}
+const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
+const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
 
-// The sheet's chart is only 240px tall — `density="compact"` on ChartPane
-// drops the meta row, session toggle, and clock so the canonical timeframe
-// bar + chart still fit. These are the same three codes the retired local
-// TFS row offered.
-const TF_CODES = ['D', 'W', 'M']
+// What the hub's chart draws: `density="compact"` drops the meta row, session toggle and clock (the range tabs under
+// it are the interval control now, so its own timeframe bar is off). `data-ticker-hub-chart` on the wrap scopes the
+// hub-only chart rules (touch floors + the date-axis reserve in StockChart.module.css / ChartsWorkspace.module.css,
+// the day-change text inks), like the TickerPopup's `data-ticker-popup-chart`.
+const HUB_STOCK_CHART_PROPS = Object.freeze({
+  // 240px, or the touch tier's taller box (TickerHubSheet.module.css): the 80px date-axis reserve under the 44px
+  // A/L/% chips comes out of this height, and without the extra 52px the price pane is too short for the legend,
+  // which then collapses to hover-only (measured, WebKit 390/834).
+  height: 'var(--hub-chart-h, 240px)',
+  showDrawingTools: false,
+  hideReplay: true,
+  hidePatterns: true,
+  hideCompare: true,
+  hideCountdown: true,
+})
 
 // Outer gate: only mount the body (and its data hooks) when a ticker is open,
 // so live-price polling / flag state don't run app-wide while the hub is closed.
@@ -42,6 +69,18 @@ export default function TickerHubSheet() {
 
 function TickerHubBody({ sym, onClose }) {
   const navigate = useNavigate()
+  // The iPad two-pane (lane R2): in a landscape tablet window the stock page docks on the right, beside the page that
+  // opened it (Alerts, a list), instead of covering it; another row opens another stock in the same panel. Read in JS
+  // because it decides modal vs modeless, and it follows the window: rotate, or resize a Split View, and the same
+  // open page moves between the panel and the sheet with nothing reloaded.
+  const docked = useMediaQuery(MQ.dockPane)
+  // Docked, the page beside it stays live, so the member can leave it: a different page closes the panel (a sheet
+  // covers the page, so it never sees this).
+  const { pathname } = useLocation()
+  const openedOn = useRef(pathname)
+  useEffect(() => {
+    if (docked && pathname !== openedOn.current) onClose()
+  }, [docked, pathname, onClose])
   const { isFlagged, toggle } = useFlagged()
   const { prices } = useLivePrices([sym])
   const { createAlert, hasAlert } = useWatchlistAlerts()
@@ -69,7 +108,6 @@ function TickerHubBody({ sym, onClose }) {
   }[filingWatchState] || 'Filing watch'
   const { data: tweets } = useTickerTweets(sym, { hours: 24 })
 
-  const [tf, setTf] = useState('D')
   const [alertOpen, setAlertOpen] = useState(false)
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertDir, setAlertDir] = useState('above')
@@ -79,9 +117,26 @@ function TickerHubBody({ sym, onClose }) {
   // A hold on any ticker opens its ticker-actions menu; a tap on a ticker opens this sheet, so this sheet carries that
   // menu's visible door (the SAME menu: TickerActionsMenu, opened through its own openMenu).
   const tickerActions = useTickerActions()
+  // Docked, a second row swaps the stock under an open panel: what was open for the last one (its alert form, the
+  // fundamentals, the compare picker) closes, as it would on a fresh open. Set during render, the React way to reset
+  // state on a prop change, so nothing from the last stock paints for a frame.
+  const [shownSym, setShownSym] = useState(sym)
+  if (shownSym !== sym) {
+    setShownSym(sym)
+    setAlertOpen(false); setAlertRefused(null); setAlertPrice(''); setShowFund(false); setShowCompare(false)
+  }
 
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
+
+  // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
+  // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  // The reader calls `open` (also later: for a hub already on this ticker, or an `auto` whose price never came);
+  // the cleanup, called with no ticker, is this sheet going away.
+  useEffect(() => {
+    takeHubAlert(sym, live?.price, (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) })
+    return takeHubAlert
+  }, [sym, live?.price])
 
   const go = (to) => { onClose(); navigate(to) }
   // Compare — same canonical route + picker as TickerPopup's own goToCompare
@@ -98,6 +153,7 @@ function TickerHubBody({ sym, onClose }) {
     const refused = alertRefusal(await createAlert(sym, p, alertDir))
     setAlertRefused(refused)
     if (refused) return
+    haptics.success()  // Lane AL (round 3, #3): a saved alert is felt, as in the phone alert sheet
     setAlertPrice('')
     setAlertOpen(false)
   }
@@ -110,7 +166,8 @@ function TickerHubBody({ sym, onClose }) {
     // `className`: the panel opens at its FULL height (TickerHubSheet.module.css `.panel`), so
     // content that lands late -- the "Why it's moving" tweets, or nothing at all -- fills or leaves
     // space inside it and never moves the sheet. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`.
-    <Sheet open onClose={onClose} variant="bottom-sheet" title={sym} labelledByTitle className={styles.panel}>
+    <Sheet open onClose={onClose} variant={docked ? 'docked' : 'bottom-sheet'} title={sym} labelledByTitle
+      className={docked ? styles.panelDocked : styles.panel}>
       <div className={styles.body}>
         {/* The quote row is ALWAYS laid out. It used to mount only once the live price
             arrived, and that poll lands after the sheet is up (often after the chart), so
@@ -123,12 +180,12 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.quote} data-hub-quote={live?.price != null ? 'live' : 'pending'}>
           {live?.price != null ? (
             <>
-              <span className={styles.price}>${live.price.toFixed(2)}</span>
-              {live.change_pct != null && (
-                <span className={live.change_pct >= 0 ? styles.up : styles.down}>
-                  {live.change_pct >= 0 ? '+' : ''}{live.change_pct.toFixed(2)}%
-                </span>
-              )}
+              {/* lib/presentation/quoteFormat: "$1,234.56" / "$0.0045" and the day's move, "+$1.23 (+0.45%)" (the
+                  dollars at the price's own precision, Robinhood's line) / "0.00%" (grey), the same text every phone
+                  screen writes for this quote. The change span is always laid out (an unknown change is blank, never a
+                  green "+0.00%"; no dollar figure = the percent alone), so the row keeps one shape. */}
+              <span className={styles.price}>{quotePrice(live.price, { dollar: true })}</span>
+              <span className={HUB_TONE[quoteTone(live.change_pct)]}>{hubMove(live)}</span>
             </>
           ) : (
             <>
@@ -138,39 +195,19 @@ function TickerHubBody({ sym, onClose }) {
           )}
         </div>
 
-        {/* Mini-chart — ChartPane is the SAME chart /charts renders. `density`
-            compact drops the meta row, session toggle and clock so the pane
-            fits in 240px; `tfCodes` locks the bar to the retired TFS row's
-            three codes; `onSymbolChange` is omitted so the identity row is a
-            static label — the sheet's ticker isn't user-retargetable here.
-            `stored={null}` with no `onStore` = the user's own chart everywhere.
-            `data-ticker-hub-chart` scopes the hub-only chart rules (touch floors + the
-            date-axis reserve in StockChart.module.css / ChartsWorkspace.module.css, the
-            day-change text inks), like the TickerPopup's `data-ticker-popup-chart`. */}
-        <div className={styles.chartWrap} data-ticker-hub-chart="">
-          <Suspense fallback={<div className={styles.chartLoading}>Loading chart…</div>}>
-            <ChartPane
-              sym={sym}
-              tf={tf}
-              onTfChange={setTf}
-              stored={null}
-              tfCodes={TF_CODES}
-              density="compact"
-              stockChartProps={{
-                // 240px, or the touch tier's taller box (TickerHubSheet.module.css): the
-                // 80px date-axis reserve under the 44px A/L/% chips comes out of this
-                // height, and without the extra 52px the price pane is too short for the
-                // legend, which then collapses to hover-only (measured, WebKit 390/834).
-                height: 'var(--hub-chart-h, 240px)',
-                showDrawingTools: false,
-                hideReplay: true,
-                hidePatterns: true,
-                hideCompare: true,
-                hideCountdown: true,
-              }}
-            />
-          </Suspense>
-        </div>
+        {/* Session line + chart + range tabs (StockPage.jsx StockChartBlock). Until the chunk lands, the fallback holds
+            the block's own three heights (the session line, the chart box, the 44px tab row), so the action row under
+            it never moves. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`. */}
+        <Suspense fallback={(
+          <>
+            <div className={styles.sessionReserve} aria-hidden="true" />
+            <div className={styles.chartWrap} data-ticker-hub-chart=""><div className={styles.chartLoading}>Loading chart…</div></div>
+            <div className={styles.rangeReserve} aria-hidden="true" />
+          </>
+        )}>
+          <StockChartBlock sym={sym} row={live}
+            chartProps={{ wrapClassName: styles.chartWrap, stockChartProps: HUB_STOCK_CHART_PROPS }} />
+        </Suspense>
 
         {/* Action row */}
         <div className={styles.actions}>
@@ -189,6 +226,12 @@ function TickerHubBody({ sym, onClose }) {
             aria-label={hasAlert(sym) ? 'Alert, alert set' : undefined}
           >
             <span className={styles.aicon} aria-hidden="true"><UIcon name="bell" size={14} /></span>Alert
+          </button>
+          {/* Lane R1 #3: Add to list has its own button (it was only inside the ⋯ menu). It opens the SAME menu
+              (TickerActionsMenu) already on its list picker, so the lists, New list and the cache writes are one. */}
+          <button type="button" className={styles.action} data-testid="hub-add-to-list"
+            onClick={(e) => tickerActions.openMenu(e, sym, { section: 'list' })}>
+            <span className={styles.aicon} aria-hidden="true"><UIcon name="plus" size={14} /></span>Add to list
           </button>
           {/* Dark until S7_FILING_WATCH_ENABLED; gate owned by useFilingWatch. */}
           {filingWatch.enabled && (
@@ -240,6 +283,10 @@ function TickerHubBody({ sym, onClose }) {
             <span className={styles.aicon} aria-hidden="true"><UIcon name="columns" size={14} /></span>Compare
           </button>
           <MoreDoor className={styles.moreDoor} label={sym} onOpen={(e) => tickerActions.openMenu(e, sym)} />
+          {/* Send to my phone (Lane P, X8): this hub on the member's own phone, one more action tile. LAST, so its
+              arrival moves no other tile; it draws nothing on a phone or until a phone is connected. */}
+          <SendToPhone ticker={sym} className={styles.action} iconClassName={styles.aicon} label="To my phone"
+            ariaLabel={`Send ${sym} to my phone`} testId="hub-send-to-phone" />
         </div>
         {tickerActions.menu && <TickerActionsMenu menu={tickerActions.menu} onClose={tickerActions.closeMenu} />}
 
@@ -261,10 +308,9 @@ function TickerHubBody({ sym, onClose }) {
         {/* Inline alert form */}
         {alertOpen && (
           <div className={styles.alertForm}>
-            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}>
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </Select>
+            {/* no side yet ('': an `auto` request whose live price never came) offers "Side" until one is picked */}
+            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}
+              options={[...alertDir ? [] : [{ value: '', label: 'Side' }], { value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }]} />
             <Input aria-label="Alert price"
               className={styles.alertInput}
               type="number"
@@ -277,7 +323,7 @@ function TickerHubBody({ sym, onClose }) {
             <button
               type="button"
               className={styles.alertSet}
-              disabled={!alertPrice || parseFloat(alertPrice) <= 0}
+              disabled={!alertDir || !(parseFloat(alertPrice) > 0)}
               onClick={submitAlert}
             >Set</button>
           </div>
@@ -300,6 +346,12 @@ function TickerHubBody({ sym, onClose }) {
             ))}
           </div>
         )}
+
+        {/* Key stats, About, Earnings, News + Share / Watch on Lock Screen in the phone app (StockPage.jsx). LAST, so
+            whenever it lands it moves nothing above it. */}
+        <Suspense fallback={null}>
+          <StockSections sym={sym} row={live} />
+        </Suspense>
       </div>
     </Sheet>
   )

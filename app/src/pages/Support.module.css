@@ -424,6 +424,9 @@
   .btn, .btnPrimary, .statusPill, .backLink, .btnQuiet, .voteBtn { min-height: var(--tap-min, 44px); }
   .iconBtn, .searchClear, .attachRemove { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
   .faqQ, .diagToggle { min-height: var(--tap-min, 44px); }
+  /* QA L8: the Topic and "Show tickets" dropdown buttons (the house ChoiceMenu, 28px tall) sat under the floor.
+     The class rides the menu's own `btnClassName`; min-height wins over its fixed height. */
+  .choiceBtn { min-height: var(--tap-min, 44px); }
   .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
   .textarea { font-size: 16px; }
 }

@@ -667,6 +667,56 @@ def clip_before_floor(bars: List[dict], tf: str, floor_iso: str = PACK_FLOOR_ISO
     return kept, True
 
 
+# ⭐ (2026-12-21) WHOLE NEEDS A PROOF WHERE THE STORE IS NO DEEPER THAN ONE FIRST-PAINT READ. `daily_full_window` calls a
+# copy whole when the store "holds nothing older" (fewer rows than it was asked for). That is a statement about THIS
+# worker's store, and a store that holds only what one first-paint fetch brought (FIRST_PAINT_READ["D"] rows or fewer)
+# has never been asked for its history: build 20261219T1041Z named LXP (599 rows from 2024-06; the series starts 1993),
+# NATH, PCRX, QRVO, LBRDK, CCO, NWE, BLFS, HTO (599 of 5,124) ... WHOLE: at least 16 of the main D pack's tickers
+# (read 2026-12-21 against /api/bars-history), 13 of them series that had ended. A device then draws the short copy as
+# the whole series and asks no deep join (barStore `wholeFrom`). Two days later this worker's store held their whole
+# history (LXP 8,312 rows), so the next build carries it: by the store's luck, not by a rule.
+# So such a copy is whole only when the stored daily is KNOWN to reach the series' start, by the history route's own
+# rule (routers/bars `_history_known_complete`: the deep graft landed, the deep warm persisted that the series starts
+# there, or the first bar is the listing). Otherwise it is packed PARTIAL (the device joins its history from the
+# server), and the build ASKS FOR ITS HISTORY once its packs are built (`ask_history`: the history route's own deep
+# warm, `bars_fetch.kick_history_deep_warm`: bounded, deduped, never waited on, worker only; it persists the proof
+# when the provider's answer proves the start), so a later build names it whole or holds the deeper series. Nothing
+# else would: the route's own ask is behind BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED and the proof backfill behind
+# HISTORY_PROOF_BACKFILL_ENABLED, both unset in production (read 2026-12-21). A copy deeper than one first-paint read
+# keeps the rule above (a deeper read has landed: 320 main dailies sit at the vendor's floor, unproven and as deep as
+# the server serves them). Counted (`unproven`), each named on a line. The pack's own reads make no provider call.
+# FFSEED_D_WHOLE_PROOF=0 turns it off (read per build).
+def d_whole_proof_enabled() -> bool:
+    return os.environ.get("FFSEED_D_WHOLE_PROOF", "1").strip() != "0"
+
+
+def series_start_proven(sym: str) -> bool:
+    """Is the stored daily of `sym` KNOWN to reach the series' start (the history route's own rule)? Any doubt: no."""
+    try:
+        from api.routers import bars as _r
+        return bool(_r._history_known_complete(str(sym).upper(), "D"))
+    except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+        return False
+
+
+def ask_history(tf: str, stats: Optional[dict]) -> int:
+    """The deep warm asked for each daily `stats` (a D pack's) packed PARTIAL for want of a proven start
+    (`unproven_names`): how many were asked for. The worker only (the store's leader); never raises."""
+    names = (stats or {}).get("unproven_names") or ()
+    if tf != "D" or not names or os.environ.get("WORKER_ENABLED") != "1":
+        return 0
+    asked = 0
+    for s in names:
+        try:
+            from api.services import bars_fetch
+            asked += bool(bars_fetch.kick_history_deep_warm(str(s).upper(), "D"))
+        except Exception:  # noqa: BLE001 - a warm never costs a build
+            pass
+    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, the deep warm asked for %d: %s",
+                len(names), asked, ",".join(sorted(str(s).upper() for s in names)))
+    return asked
+
+
 def daily_is_full(n: int) -> bool:
     """Is a D depth of `n` the full-depth mode (deeper than the chart's first-paint read)?"""
     return int(n) > FIRST_PAINT_READ["D"]
@@ -1066,7 +1116,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              thin: Optional[Callable[[str], bool]] = None,
              tally: Optional[frozenset] = None,
              series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
-             per_symbol: Optional[dict] = None, v1: bool = False) -> Tuple[bytes, dict]:
+             per_symbol: Optional[dict] = None, v1: bool = False,
+             whole_proof: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
     when given) is told what each symbol added to the stats (`_counted`). `v1` (DUAL-PUBLISH, `v1_of`): the format
     version 1 pack, every series clipped at 1970 (V1_FLOOR_ISO) and named partial, exactly as before 2026-12-19.
@@ -1099,7 +1150,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     (2026-12-20) A QUIET SESSION'S 1m (`quiet_1m(symbol, its last row's start)`, the build passes
     `ffseed_onemin.known_quiet`): a 1m symbol whose rows end before the as-of session is packed when the 1m pass proved
     that session had no trade for it and its rows whole through their last day (ffseed_onemin, A QUIET SESSION'S 1m),
-    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`)."""
+    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`).
+
+    (2026-12-21) THE FULL-DEPTH DAILY: a copy no deeper than one first-paint read is WHOLE only when
+    `whole_proof(symbol)` says the stored daily reaches the series' start (see WHOLE NEEDS A PROOF above; default
+    `series_start_proven`, with the default read and gate, unless FFSEED_D_WHOLE_PROOF=0); else PARTIAL, counted
+    `unproven`."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -1109,6 +1165,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              "incomplete": 0, "reach_last": 0}
     if full:
         stats["partial"] = 0
+    if (whole_proof is None and tf == "D" and full and complete is None and read is store_read
+            and d_whole_proof_enabled()):
+        whole_proof = series_start_proven
+    if whole_proof is not None and tf == "D" and full:
+        stats["unproven"] = 0
+        stats["unproven_names"] = []                # WHO, for the deep warm the build asks for (`ask_history`)
     recent = None
     if wm:
         stats["underived"] = 0
@@ -1185,6 +1247,18 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                     continue
             elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
+                if whole and whole_proof is not None and 0 < len(bars) <= FIRST_PAINT_READ["D"]:
+                    try:
+                        proven = bool(whole_proof(sym))
+                    except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                        proven = False
+                    if not proven:
+                        whole = False
+                        stats["unproven"] += 1
+                        stats["unproven_names"].append(str(sym).upper())
+                        log.warning("[ffseed] %s tf=D: %d bars, no deeper than a first-paint read, and the store is not "
+                                    "known to reach the series' start: packed PARTIAL (the device joins its history)",
+                                    sym, len(bars))
             else:
                 bars, every_row = seed_window_all(sym, tf, n, asof_ymd, read=read)
         except OldGridSeries:
@@ -1738,6 +1812,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
         if add:
             packed |= add
         _note_basis(basis, tf, stats)
+        ask_history(tf, stats)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1784,6 +1859,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             if xadd:
                 packed |= xadd
             _note_basis(basis, tf, xstats)
+            ask_history(tf, xstats)
             if xstats["symbols"] > 0:
                 xe = ext_entry(tf, bid, xdata, xstats)
                 xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True)
@@ -2119,6 +2195,14 @@ def _write_delta_base(asof: date, m: dict) -> None:
                     "the session's own build)", asof)
 
 
+def entry_build(m: dict, tf: str, side: str = "tfs") -> str:
+    """The build of `m`'s pack of `tf`: the entry's own `build` where it names one (an evening D publish,
+    ffseed_dfirst), else the manifest's. The device engine reads it the same way (engine.js `_entryAt`)."""
+    e = (m.get(side) or {}).get(tf)
+    own = e.get("build") if isinstance(e, dict) else None
+    return own if isinstance(own, str) and own else m["build"]
+
+
 def attach_delta(tf: str, data: bytes, entry: dict, base_m: Optional[dict], asof_iso: str,
                  upload: Callable[[str, bytes], bool]) -> Optional[dict]:
     """Build, PROVE (ffseed_delta.verify_delta) and upload the delta base -> this build for one
@@ -2127,7 +2211,9 @@ def attach_delta(tf: str, data: bytes, entry: dict, base_m: Optional[dict], asof
     try:
         if not base_m or tf not in (base_m.get("tfs") or {}):
             return None
-        base_build = base_m["build"]
+        # (2026-12-23, ffseed_dfirst) an entry may name its OWN build: the D of an evening publish sits in a manifest of
+        # the build before (`dfirst`). The delta's base is the build of the pack devices hold for THIS timeframe.
+        base_build = entry_build(base_m, tf)
         base = _base_pack(base_m["tfs"][tf], base_build, tf)
         if base is None:
             log.warning("[ffseed] no verified base pack %s/%s: no delta", base_build, tf)
@@ -2217,6 +2303,13 @@ def build_and_publish(**kw) -> dict:
                 break
             if i + 1 < len(cands):
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
+        # (2026-12-23) THE EVENING D's CHAIN (ffseed_dfirst): devices that took the evening D hold its build and take this
+        # delta from it; a device still on the build before takes the evening entry's own delta first (engine.js `_chainStep`).
+        # A same-session REBUILD chains onto the manifest its deltas are from (the recorded one: the evening manifest),
+        # never the session's own earlier build (review of #6190 F1)
+        from api.services import ffseed_dfirst
+        chain_base = first_base or published
+        ffseed_dfirst.chain_onto(tf, entry, v2_view(chain_base) if v2 else chain_base, asof.isoformat())
         _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
@@ -2224,8 +2317,37 @@ def build_and_publish(**kw) -> dict:
         if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
             _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
+    wm_first = kw.pop("wm_first", None)
+    wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
-    m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
+    # every pack of the build is up: a restart from here on publishes THIS manifest, it builds nothing again
+    # (`resume_pending`, from `_nightly`)
+    _write_pending(asof, built)
+    # ⭐ (2026-12-22) D AND ITS W / M IN ONE MANIFEST (ffseed_wm_exceptions.before_publish: a device that took a new D from
+    # a manifest naming no W / M sent every weekly / monthly chart to the server until it read the manifest again). The
+    # packs are up; the manifest waits for the W / M exceptions of this build, devices keeping the build before
+    # meanwhile, ONLY where `wm_first_budget` gives the time (FFSEED_WM_FIRST on, the room before the next session beside
+    # `wm_reserve_s`, what the caller still owes) and for no longer than that budget. Otherwise, and on any failure, the
+    # manifest goes out without them and `wm_step` adds them, as before. The line says which path ran.
+    # `wm_first=False`: never.
+    if wm_first is not False and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
+        budget, why = wm_first_budget(asof, wm_reserve_s)
+        if budget > 0:
+            from api.services import ffseed_wm_exceptions
+            named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
+                                                        deadline=time.monotonic() + budget)
+            why = "" if named else "they could not be built in time or at all: see [ffseed-wm]"
+        log.warning("[ffseed] %s W / M path: %s", built["manifest"]["build"],
+                    "FIRST (named in the build's first manifest)" if not why else f"AFTER the manifest, by wm_step ({why})")
+    # ⛔ THE BUILD DEVICES HOLD IS NEVER PRUNED BY THIS PUBLISH (2026-12-22): a build that died before its manifest left
+    # a folder newer than it, and FFSEED_KEEP counts folders, so the next publish would delete the live build (and the
+    # delta base of the session's later rebuilds with it)
+    # (2026-12-23) ...nor an evening D a base names (ffseed_dfirst.held_builds): this build's D delta and chain are from it
+    from api.services import ffseed_dfirst
+    keep = [b["build"] for b in (first_base, published) if b]
+    keep += sorted(set().union(*(ffseed_dfirst.held_builds(b) for b in (first_base, published) if b)) - set(keep))
+    m = _publish_manifest(built["manifest"], keep)
+    _clear_pending()
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
     # (2026-12-15) the symbols left out as `basis`, for the worker's vendor re-read (FFSEED_BASIS_REREAD; never raises)
@@ -2599,6 +2721,9 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     left out of its timeframe by the build, and a timeframe left too thin is refused alone. A refused
     gated timeframe is then retried on later ticks (`note_refused`, `gated_retry_due`); a `forced`
     rebuild's refusals get fresh retries."""
+    resumed = resume_pending(asof)     # (a restart between the packs and the manifest: published, never built again)
+    if resumed is not None:
+        return _night_done(asof, resumed, forced)
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
@@ -2615,6 +2740,12 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
+    # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
+    # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
+    # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.
+    if not forced:
+        from api.services import ffseed_dfirst
+        ffseed_dfirst.run(asof)
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
@@ -2638,12 +2769,24 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
     from api.services import ffseed_daily_quiet
     ffseed_daily_quiet.before_build(asof)    # (FFSEED_DAILY_QUIET, dry) the vendor's daily proves the D pack's quiet names
-    from api.services import ffseed_parallel
+    # ⛔ LAST, RIGHT BEFORE THE PACKS ARE READ (2026-12-22): the as-of session's daily rows at the vendor's own daily bar,
+    # so the D pack's newest row (and the week / month a device builds from it) is the row the server serves. Every pass
+    # above takes minutes; a read made before them would be that much older than bars-api's.
+    from api.services import ffseed_daily_final
+    ffseed_daily_final.before_build(asof)    # (FFSEED_DAILY_FINAL) one vendor read, proven or nothing written
+    from api.services import ffseed_parallel, ffseed_dfirst
+    ffseed_dfirst.after_its_minute()    # (never the evening D's build id: its keys are immutable at the edge)
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)
+    return _night_done(asof, m, forced)
+
+
+def _night_done(asof: date, m: dict, forced: bool) -> dict:
+    """A night's last steps once its manifest `m` is out: the marker, the lines, the refusals' retries, the 1m retention."""
+    from api.services import ffseed_onemin as onemin
     _write_marker(max(_read_marker(), int(asof.strftime("%Y%m%d"))))
     log.info("[ffseed] published %s as-of %s: %s", m["build"], m["asof"],
-             {tf: (e["symbols"], e["bytes"]) for tf, e in m["tfs"].items()})
+             {tf: (e.get("symbols"), e.get("bytes")) for tf, e in m["tfs"].items()})
     if m.get("refused"):
         log.warning("[ffseed] %s as-of %s REFUSED timeframes (not published): %s", m["build"], m["asof"],
                     {tf: r["reason"] for tf, r in m["refused"].items()})
@@ -2749,7 +2892,153 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
             intraday.eth_catchup(eth_catchup)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
+        return None
+    # (2026-12-22) a thin name's stored 1m read back to the 1m pack's depth, once a symbol, after the night's work
+    # (ffseed_onemin_depth: the next night's pack then covers a 1m view with no network)
+    from api.services import ffseed_onemin_depth as depth_1m
+    deep = depth_1m.due(now)
+    if deep is not None:
+        try:
+            depth_1m.sweep(deep, now=now)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] 1m depth top-up failed (the next tick resumes it)")
     return None
+
+
+# ---- the W / M exceptions before the manifest: the switch, the room, the budget (2026-12-22) -----------------------------
+WM_FIRST_ENV = "FFSEED_WM_FIRST"                 # default on; 0: every build is published first, W / M after (wm_step)
+WM_BUDGET_ENV = "FFSEED_WM_FIRST_BUDGET_S"       # the longest a manifest waits for them (default: `wm_first_budget`)
+#: what the step needs when it has never been measured here (1,869 s on build 20261222T0422Z)
+WM_DEFAULT_S = 35 * 60
+#: left before the next session's 04:00 ET open after the step and everything still owed
+WM_MARGIN_S = 12 * 60
+_WM_SECS_FILE = ".ffseed_wm_secs.json"
+
+
+def wm_first_enabled() -> bool:
+    return os.environ.get(WM_FIRST_ENV, "1").strip() != "0"
+
+
+def note_wm_secs(secs: float, build: Optional[str] = None) -> None:
+    """The W / M exceptions step took `secs` (ffseed_wm_exceptions._packs, either path): kept for `wm_need_s`. Never
+    raises."""
+    try:
+        path = os.path.join(os.environ.get("DATA_DIR", "/data"), _WM_SECS_FILE)
+        with open(path + ".tmp", "w", encoding="ascii") as f:
+            json.dump({"secs": round(float(secs), 1), "build": build, "at": time.time()}, f)
+        os.replace(path + ".tmp", path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def wm_need_s() -> float:
+    """What the W / M exceptions step needs now: the LAST MEASURED one plus a quarter and two minutes (it has grown from
+    ~9 minutes on 12-15 to 31 on 12-22: a constant would be wrong within a week), within 10 to 90 minutes; never
+    measured on this worker: WM_DEFAULT_S."""
+    try:
+        with open(os.path.join(os.environ.get("DATA_DIR", "/data"), _WM_SECS_FILE), encoding="ascii") as f:
+            secs = float(json.load(f)["secs"])
+        return min(90 * 60.0, max(10 * 60.0, secs * 1.25 + 120.0))
+    except Exception:  # noqa: BLE001
+        return float(WM_DEFAULT_S)
+
+
+def wm_first_budget(asof: date, reserve_s: float = 0.0, now: Optional[float] = None) -> Tuple[float, str]:
+    """(the seconds a build's manifest may wait for its W / M exceptions, "") or (0, why it does not wait). It waits only
+    with FFSEED_WM_FIRST on and where `wm_need_s()` fits before the next session's open (`ffseed_intraday.gap_end`)
+    beside `reserve_s` (what the caller still has to publish) and WM_MARGIN_S: the night's build has hours, a late
+    gated retry, a forced rebuild or the pre-open build may have none. The budget is FFSEED_WM_FIRST_BUDGET_S (default
+    twice the need, 45 minutes at least), never past that room."""
+    if not wm_first_enabled():
+        return 0.0, f"{WM_FIRST_ENV}=0"
+    from api.services import ffseed_intraday
+    need = wm_need_s()
+    room = float(ffseed_intraday.gap_end(asof)) - (time.time() if now is None else float(now)) - float(reserve_s) - WM_MARGIN_S
+    if room < need:
+        return 0.0, f"no room before the next session: {room:.0f} s left, {need:.0f} s needed"
+    try:
+        cap = float(os.environ.get(WM_BUDGET_ENV, "") or 0) or max(2 * need, 45 * 60.0)
+    except ValueError:
+        cap = max(2 * need, 45 * 60.0)
+    return min(cap, room), ""
+
+
+# ---- a build whose packs are up and whose manifest is not: published at the restart, never built again -------------------
+_PENDING_FILE = ".ffseed_pending.json"
+PENDING_MAX_S = 6 * 3600
+
+
+def _pending_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _PENDING_FILE)
+
+
+def _write_pending(asof: date, built: dict) -> None:
+    """Never raises (without the record a restart builds again, as before)."""
+    try:
+        st = {"asof": asof.isoformat(), "at": time.time(), "manifest": built["manifest"],
+              "basis": {sym: sorted(tfs) for sym, tfs in (built.get("basis") or {}).items()}}
+        with open(_pending_path() + ".tmp", "w", encoding="ascii") as f:
+            json.dump(st, f, sort_keys=True, separators=(",", ":"))
+        os.replace(_pending_path() + ".tmp", _pending_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed] could not record the built manifest of as-of %s (a restart before its publish builds again)",
+                    asof)
+
+
+def _clear_pending() -> None:
+    try:
+        os.remove(_pending_path())
+    except OSError:
+        pass
+
+
+def resume_pending(asof: date) -> Optional[dict]:
+    """(2026-12-22) THE BUILD A RESTART INTERRUPTED BETWEEN ITS LAST PACK AND ITS MANIFEST (the W / M exceptions now sit
+    there, half an hour): its manifest, published now, or None. Every pack it names was uploaded before the record was
+    written (`build_and_publish`), so nothing is read, built or uploaded again; its W / M follow by `wm_step`. Only for
+    `asof`, a record younger than PENDING_MAX_S, and while what devices hold is an EARLIER session (a rebuild of a
+    published session is never resumed). A record whose build IS the published one (the restart came after the
+    manifest, before the marker) is that manifest: the night's last steps run, nothing is built again."""
+    try:
+        with open(_pending_path(), encoding="ascii") as f:
+            st = json.load(f)
+        m = _manifest_or_none(st.get("manifest"))
+        iso = asof.isoformat()
+        if (m is None or st.get("asof") != iso or m.get("asof") != iso
+                or not 0 <= time.time() - float(st.get("at") or 0) <= PENDING_MAX_S):
+            return None
+    except Exception:  # noqa: BLE001 - no record
+        return None
+    published = _read_published_manifest()
+    if published is not None and published.get("build") == m["build"]:
+        _clear_pending()
+        log.warning("[ffseed] build %s as-of %s was published before the restart: nothing is built again", m["build"], iso)
+        return published
+    if published is not None and str(published.get("asof") or "") >= iso:
+        _clear_pending()
+        return None
+    log.warning("[ffseed] RESUMING build %s as-of %s: its packs were built and uploaded before a restart; its manifest "
+                "is published now (W / M path: AFTER the manifest, by wm_step)", m["build"], iso)
+    m = _publish_manifest(m, [published["build"]] if published else [])
+    _clear_pending()
+    # (the steps `build_and_publish` takes after its manifest: the no-rows proofs' provider asks, the local pack cache,
+    # the `basis` record)
+    _prove_no_rows_after_publish()
+    _prune_cache(m["build"])
+    from api.services import ffseed_basis_reread
+    ffseed_basis_reread.note_build(m["build"], asof, st.get("basis") or None)
+    return m
+
+
+def _wm_dailies(m: dict) -> tuple:
+    """(dailies, dailies_v2) for ffseed_wm_exceptions: the D packs of build `m`, main then ext, one at a time (this
+    worker's local copy, else R2: `_base_pack`), and (DUAL-PUBLISH) the version 2 D packs, where `m` names any."""
+    def dailies(mm: dict = m):
+        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    return dailies, lambda: dailies(v2_view(m))
 
 
 def wm_step(now: Optional[datetime] = None) -> bool:
@@ -2765,16 +3054,11 @@ def wm_step(now: Optional[datetime] = None) -> bool:
             or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
         return False
 
-    def dailies(mm: dict = m):
-        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
-            data = _base_pack(entry, m["build"], name) if entry else None
-            if data is not None:
-                yield data
     from api.services import ffseed_wm_exceptions
     _building.set()                    # (the history pre-warm waits for this too)
     try:
         # DUAL-PUBLISH: the version 2 D packs (the manifest's `v2` entries, where it names any) beside the version 1 ones
-        return "W" in ffseed_wm_exceptions.after_publish(m, dailies, lambda: dailies(v2_view(m)))["tfs"]
+        return "W" in ffseed_wm_exceptions.after_publish(m, *_wm_dailies(m))["tfs"]
     finally:
         _building.clear()
 

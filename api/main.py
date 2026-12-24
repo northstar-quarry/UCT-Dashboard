@@ -380,6 +380,8 @@ from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
+from api.routers import member_ticker_context as member_ticker_context_router  # Lane CTX: "Your context" on the stock page
+from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -2287,6 +2289,11 @@ def _alert_if_nightly_short(stats: dict) -> None:
 # started at or after today's 03:00 ET.
 #: The 03:00 build took 44 minutes on 2026-10-16; three hours covers a slow night.
 NIGHTLY_WATCHDOG_HOUR_ET = 6
+# ⭐ AND ONCE MORE AT 09:25 ET, WHEN IT PAGES (2026-12-22). The 06:00 check is a warning, and
+# `chart_health_alerts` posts only criticals: that day no build saved a row, the resume window
+# closed at 09:20 with every row a session old, and nobody was told. At 06:00 the resume job can
+# still finish the build; at 09:25 nothing will before the open.
+NIGHTLY_LAST_CALL_ET = (9, 25)
 
 
 def _nightly_missing(last, now=None):
@@ -2302,8 +2309,10 @@ def _nightly_missing(last, now=None):
     return f"the newest finished build started {when}"
 
 
-def _check_nightly_finished() -> None:
-    """The watchdog job. Never raises."""
+def _check_nightly_finished(now=None) -> None:
+    """The watchdog job: a warning at 06:00 ET, a page from NIGHTLY_LAST_CALL_ET on. Never raises."""
+    now = now or datetime.now(_ET)
+    last_call = (now.hour, now.minute) >= NIGHTLY_LAST_CALL_ET
     try:
         from api.services.screener import snapshot_builder, snapshot_db
         last = snapshot_db.last_build_run()
@@ -2321,9 +2330,10 @@ def _check_nightly_finished() -> None:
         from api.services import chart_health_alerts
         day = datetime.now(_ET).strftime("%Y-%m-%d")
         chart_health_alerts.emit(
-            f"screener_nightly_missing:{day}", "warning",
+            f"screener_nightly_missing:{day}", "critical" if last_call else "warning",
             f"The screener's 03:00 nightly rebuild has not finished by "
-            f"{NIGHTLY_WATCHDOG_HOUR_ET:02d}:00 ET ({why}). Until a full build "
+            f"{'%02d:%02d' % (NIGHTLY_LAST_CALL_ET if last_call else (NIGHTLY_WATCHDOG_HOUR_ET, 0))} ET "
+            f"({why}). Until a full build "
             "finishes, members screen on the previous build's prices, ratings and volume.",
             {"last_build": {k: (last or {}).get(k) for k in
                             ("id", "started_at", "finished_at", "targets", "built")}},
@@ -3298,8 +3308,12 @@ def register_screener_jobs(scheduler):
     # The watchdog for a nightly that never finished (see `_nightly_missing`). Its
     # grace and coalesce are set for the reason given at the scan sweep below: a
     # once-a-day job missed by a restart is a whole day missed, silently.
+    from apscheduler.triggers.combining import OrTrigger
     scheduler.add_job(_check_nightly_finished,
-                      trigger=CronTrigger(hour=NIGHTLY_WATCHDOG_HOUR_ET, minute=0, timezone=_ET),
+                      trigger=OrTrigger([
+                          CronTrigger(hour=NIGHTLY_WATCHDOG_HOUR_ET, minute=0, timezone=_ET),
+                          CronTrigger(day_of_week="mon-fri", hour=NIGHTLY_LAST_CALL_ET[0],
+                                      minute=NIGHTLY_LAST_CALL_ET[1], timezone=_ET)]),
                       id="screener_nightly_watchdog", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=3600)
     # Finishes a nightly a restart killed (see `_run_snapshot_resume`). Every five
@@ -3520,7 +3534,14 @@ def register_screener_jobs(scheduler):
     # ran beside a sweep in flight would read that sweep's missing receipts as "behind".
     _nightly_sweep_running = threading.Lock()
 
+    # ⭐ (2026-12-23) web's jobs process runs both in a process of their own (jobs_split "scan_sweep",
+    # `scan_sweep_jobs`): in this process the sweep froze member requests 1-2 s every few seconds until 09:00 ET.
+    # Asked at RUN time, so WEB_JOBS_KEEP or a hand-back brings them back here.
+    from api.services import jobs_split as _js_sweep
+
     def _run_scan_sweep():
+        if not _js_sweep.leader_runs("scan_sweep"):
+            return
         if not _nightly_sweep_running.acquire(blocking=False):
             print("[scheduler] screener scan sweep: the catch-up is running; not starting a second sweep")
             return
@@ -3532,6 +3553,8 @@ def register_screener_jobs(scheduler):
             _nightly_sweep_running.release()
 
     def _run_scan_sweep_catchup():
+        if not _js_sweep.leader_runs("scan_sweep"):
+            return
         if not _nightly_sweep_running.acquire(blocking=False):
             print("[scheduler] screener scan sweep catch-up: a sweep is running; nothing to catch up")
             return
@@ -3543,6 +3566,9 @@ def register_screener_jobs(scheduler):
             _nightly_sweep_running.release()
 
     if scan_evaluator.enabled():
+        # after a hand-back the 05:00 ET job above resumes by itself; what the lost process left undone is caught up now
+        _js_sweep.on_handback("scan_sweep", lambda: threading.Thread(
+            target=_run_scan_sweep_catchup, name="scan-sweep-handback", daemon=True).start())
         # ⛔⛔ `misfire_grace_time` AND `coalesce` WERE MISSING HERE AND PRESENT ON
         # THE LIVE SWEEP FORTY LINES BELOW — which spells out the hazard this job
         # was exposed to: "apscheduler 3.11.2's `job_defaults` grace is 1 SECOND
@@ -5480,41 +5506,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] Admin promotion (non-fatal): {e}")
 
-    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db. These
-    # were inserted via the (now-removed) /api/flow-reconcile/insert endpoint
-    # as manual BBS backfills. Principle established 7/7 session: Massive is
-    # the source of truth for LiveFlow migration; every reconcile row papers
-    # over a real pipeline gap. Router mount + source_clause read paths were
-    # removed in the same commit as this migration. Idempotent — DELETE with
-    # no matches on subsequent boots is a no-op. Safe to leave in indefinitely
-    # as a defensive belt against any accidental future reinsertion.
+    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db (rows the removed
+    # /api/flow-reconcile/insert endpoint wrote as manual BBS backfills).
+    # ⚰️ It ran HERE, inline, on every boot until 2026-12-22, and its `LIKE` count walks the whole
+    # `idx_flow_source` index scattered across the 1.65 GB file: cold, that held the leader (and so
+    # every follower, and so the whole deploy) for up to 65 s and members saw 502s (Lane V).
+    # Now: once per volume, off the boot path, recorded by a marker beside flow.db.
+    # `api/services/flow_reconcile_purge.py` holds the evidence; rails: tests/test_flow_reconcile_purge.py.
     try:
-        import sqlite3 as _sq
-        # ⛔ `FLOW_DB_PATH`, NOT THE LITERAL. About twenty flow modules read this
-        # var; this one call site did not, so a local backend connected to the
-        # owner's live `C:\\data\\flow.db` on boot and left `-wal`/`-shm` beside
-        # it. Caught by a runtime probe, not by the census -- the census had
-        # already counted the literal as pinned, because another module reads
-        # the var. A defensive one-shot is exactly where a literal survives.
-        _flow_db = os.environ.get("FLOW_DB_PATH", "/data/flow.db")
-        with _sq.connect(_flow_db, timeout=30) as _conn:
-            _cur = _conn.execute(
-                "SELECT COUNT(*) FROM flow WHERE source LIKE 'reconcile_%'"
-            )
-            _n_before = _cur.fetchone()[0]
-            if _n_before:
-                _cur = _conn.execute(
-                    "DELETE FROM flow WHERE source LIKE 'reconcile_%'"
-                )
-                _conn.commit()
-                print(f"[startup] Purged {_cur.rowcount} reconcile_* row(s) "
-                      f"from flow.db (one-shot 7/8 migration)")
-            else:
-                # Post-first-run steady state — leave a quiet trace to confirm
-                # the migration is still wired without spamming logs.
-                pass
+        from api.services import flow_reconcile_purge as _frp
+        _frp.start()
     except Exception as e:
-        print(f"[startup] Reconcile purge migration (non-fatal): {e}")
+        print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+    _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
     # idempotent. Frontend tweet UI (VITE_TWITTER_UI_ENABLED, default ON)
@@ -6251,6 +6255,17 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
 
+    # ⭐ (2026-12-23) the same pairs' prices recorded all day (one ~50 ms FMP call every 4 s), so their first chart waits
+    # on no vendor. It starts at once: its record has a hole for as long as the restart took.
+    try:
+        from api.services import crypto_recorder as _crypto_recorder
+        if not _light_skip("crypto-recorder"):
+            from api.services import crypto_mirror as _crypto_mirror
+            _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
+            _crypto_recorder.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
+
     # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
     # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
     try:
@@ -6564,36 +6579,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] integrity smoke probe error (non-fatal): {e}")
 
-        # ── 2. Deferred full quick_check — deep net, OFF the congestion window ──
-        if _os_ic.environ.get("BARS_INTEGRITY_FULL_ENABLED", "1") != "1":
-            return
-        _marker = _os_ic.path.join(_os_ic.environ.get("DATA_DIR", "/data"), ".bars_integrity_full_ok_ts")
-        _skip_h = float(_os_ic.environ.get("BARS_INTEGRITY_FULL_SKIP_HOURS", "24"))
+        # ── 2. Deferred full quick_check — deep net, OFF the congestion window, ONLY in the quiet window ──
+        # ⛔ 2026-12-22 14:42Z: this 25.7 GB scan (238.5 s) ran in the leader at boot+600 s, twelve minutes into the
+        # session, and the leader stopped answering (web down/timeouts ~15 min). The marker's 24 h expiry drifts with
+        # the boots, so the hour it lands on is luck: `boot_heavy_scans` runs it only in the quiet window, asked at
+        # run time, and DEFERS (no marker) otherwise. Rails: tests/test_boot_heavy_scans.py.
         try:
-            if _skip_h > 0 and _os_ic.path.exists(_marker):
-                _age = _ic_t.time() - _os_ic.path.getmtime(_marker)
-                if _age < _skip_h * 3600:
-                    print(f"[startup] bars.db full integrity check SKIPPED (passed {_age/3600:.1f}h ago; gate {_skip_h}h)")
-                    return
-        except Exception:
-            pass
-        # Defer past the post-deploy load spike so the ~3-min scan lands on a warm,
-        # steady pod instead of the moment traffic swings onto the fresh instance.
-        try:
-            _ic_t.sleep(float(_os_ic.environ.get("BARS_INTEGRITY_FULL_DELAY_SECS", "600")))
-        except Exception:
-            pass
-        try:
-            _ic_t0 = _ic_t.time()
-            if not _bs_check.integrity_ok():
-                _resync(f"failed full quick_check after {_ic_t.time()-_ic_t0:.1f}s")
-            else:
-                print(f"[startup] bars.db full integrity check passed ({_ic_t.time()-_ic_t0:.1f}s)")
-                try:
-                    with open(_marker, "w") as _mf:
-                        _mf.write(str(int(_ic_t.time())))
-                except Exception:
-                    pass
+            from api.services import boot_heavy_scans as _bhs
+            _bhs.bars_full_check(integrity_ok=_bs_check.integrity_ok, on_fail=_resync)
         except Exception as e:
             print(f"[startup] bars.db full integrity_check error (non-fatal): {e}")
     if not _light_skip("sqlite-integrity"):
@@ -7393,7 +7386,7 @@ async def lifespan(app: FastAPI):
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
                     if data_sync.DELTA_ENABLED:
-                        ts = data_sync.sync_with_deltas()
+                        ts = data_sync.sync_with_deltas(base_waits=True)
                         if ts:
                             print(f"[data_sync] synced via base+deltas through {ts}")
                     elif _legacy_replace:
@@ -9724,31 +9717,27 @@ async def lifespan(app: FastAPI):
             print(f"[scheduler] market_tide_history_capture job registration error: {e}")
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
-        # Burst windows (every 2 min) cover the high-value pre-market and
-        # post-close trading hours; regular cadence handles mid-day; slow
-        # hourly job is a safety net (since_id makes overlap free).
         _tw_poll_on = False
-        if os.environ.get("TWITTERAPI_IO_ENABLED", "").lower() in ("1", "true", "yes"):
+        # TWITTERAPI_IO_ENABLED keeps the old vendor's name: 0 turns the poller off, and unset means "on when
+        # SocialData has its key", so removing the dead vendor's variables cannot silently stop the tape.
+        from api.services import twitterapi_io as _tw_io
+        if _tw_io.polling_enabled():
             _tw_poll_on = True
-            from api.services.tweet_poller import poll_all_accounts as _tw_poll
+            from api.services.tweet_poller import poll_all_accounts as _tw_poll, poll_each_minute as _tw_poll_minute
 
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="4-9", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_premarket", max_instances=1, replace_existing=True)
-            # tweet_poll_burst_open (09:30-09:58 every 2 min) was REMOVED 2026-11-07:
-            # the premarket job above already fires every 2 min through 09:58, so it
-            # polled the open twice per tick -- billed twice under the timeline mode.
-            # ⛔ replace_existing does not delete a job id that is no longer added;
-            # the scheduler's job store is in-memory, so a restart is what retires it.
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="15", minute="30-58/2", timezone=_ET),
-                               id="tweet_poll_burst_close", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="16-19", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_amc", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="10-15", minute="*/15", timezone=_ET),
-                               id="tweet_poll_regular_midday", max_instances=1, replace_existing=True)
-            # Slow safety-net -- overlap with burst is intentional; since_id
-            # makes duplicate fetches free.
+            # Weekdays 04:00-19:59 ET: one roster search a minute while the tape reads SocialData, nothing
+            # otherwise (2026-12-22; it replaced the every-2 and every-15-minute jobs of the old vendor).
+            # On the half minute, clear of the hourly job below.
+            _scheduler.add_job(_tw_poll_minute, trigger=CronTrigger(day_of_week="mon-fri", hour="4-19", second="30", timezone=_ET),
+                               id="tweet_poll_minute", max_instances=1, coalesce=True, replace_existing=True)
+            # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
+            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day). It runs in web's jobs
+            # process (jobs_split "tweet_own_pages"); this one steps aside at run time and is the copy for a hand-back.
+            from api.services.tweet_poller import own_pages_on_leader as _tw_own
+            _scheduler.add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET),
+                               id="tweet_poll_own_pages", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
         # above, so switching the poller off also switched off the 7-day expiry and the check for
         # posts removed at the source: what was already stored would then have been kept and
@@ -11932,6 +11921,11 @@ async def lifespan(app: FastAPI):
             print(f"[startup] chart monitor dead-man registration failed (non-fatal): {e}")
 
         _boot_mark("S10265")
+        try:
+            from api.services.job_spread import spread as _job_spread
+            print(f"[startup] {_job_spread(_scheduler)} interval jobs spread over a minute (job_spread)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] job spread failed (non-fatal, they start together): {e}")
         if _light_skip("apscheduler-jobs"):
             _scheduler.start(paused=True)
             print(f"[local-light] APScheduler started PAUSED: {len(_scheduler.get_jobs())} "
@@ -12304,6 +12298,21 @@ async def lifespan(app: FastAPI):
             print("[startup] group fundamentals and breadth registered (evening ticks 20:20-23:50 ET, boot +10 min)")
         except Exception as e:
             print(f"[startup] group fundamentals and breadth registration failed (non-fatal): {e}")
+        # THE TERMINAL'S SLOW PANELS, KEPT FRESH OVERNIGHT (2026-12-22): RATES, AUCT, MNA, IDXC, DVD, EEHSC, MKTH, ERNSC and
+        # SETH rebuilt only when a member opened them, so the next visitor could read month-old figures. One panel is asked
+        # every ten minutes of the night, chosen by the clock (a restart loses nobody's turn); each module's own rule decides
+        # whether anything is built, on its own thread (api/services/terminal_refresh.py). Rail: tests/test_terminal_refresh.py.
+        _boot_mark("terminal-refresh")
+        try:
+            from api.services import terminal_refresh as _term_refresh
+            _scheduler.add_job(_term_refresh.tick,
+                               trigger=CronTrigger(hour=_term_refresh.CRON_HOURS_ET, minute=_term_refresh.CRON_MINUTES,
+                                                   timezone=_ET),
+                               id="terminal_refresh_night", max_instances=1, coalesce=True,
+                               misfire_grace_time=300, replace_existing=True)
+            print("[startup] Terminal overnight refresh registered (every 10 min, 20:20-06:50 ET, one panel a tick)")
+        except Exception as e:
+            print(f"[startup] Terminal overnight refresh registration failed (non-fatal): {e}")
     else:
         print("[startup] APScheduler skipped -- lock held by another uvicorn worker (multi-worker mode)")
 
@@ -12318,11 +12327,12 @@ async def lifespan(app: FastAPI):
             # in the first 20 s of every boot, while members reconnect after the deploy
             # gap. Corruption is still caught and alerted, 10 minutes later.
             time.sleep(_BOOT_QUIET_S["flow_integrity_probe"])
+            # ⛔ And only in the quiet window (2026-12-22): a 1.65 GB quick_check + integrity_check on every boot ran
+            # beside the bars.db scan at 14:42Z in the session; web reads no flow.db (flow-worker serves it).
             try:
+                from api.services import boot_heavy_scans as _bhs_flow
                 from api import flow_backup
-                _fb = flow_backup.startup_integrity_check()
-                if not _fb.get("ok"):
-                    print(f"[startup] FLOW DB INTEGRITY FAILED: {_fb.get('detail')}")
+                _bhs_flow.flow_probe(check=flow_backup.startup_integrity_check)
             except Exception as _e:
                 print(f"[startup] flow.db integrity check failed (non-fatal): {_e}")
         if not _light_skip("flow-integrity-probe"):
@@ -12340,6 +12350,12 @@ async def lifespan(app: FastAPI):
         event_loop_watchdog.start_watchdog()
     except Exception as _e:
         print(f"[startup] event-loop watchdog failed to start (non-fatal): {_e}")
+    # Python's full garbage collection stops every request while it walks ~2 GB of rows: timed, and kept short.
+    try:
+        from api.services import gc_watch
+        gc_watch.start()
+    except Exception as _e:
+        print(f"[startup] gc watch failed to start (non-fatal): {_e}")
 
     # -- Discord render V2 runtime (docs/discord-render/03-architecture.md) ---
     # Dark unless DISCORD_RENDER_V2_ENABLED. On boot it RESUMES the jobs a dead pod
@@ -12832,8 +12848,16 @@ def _quiet_reload_enabled() -> bool:
         return False
 
 
+def _series_start_status() -> dict:
+    try:
+        from api.services import bars_series_start
+        return bars_series_start.status()
+    except Exception as e:  # noqa: BLE001 - health answers whatever happens
+        return {"error": type(e).__name__}
+
+
 @app.get("/api/health")
-def health():
+def health(request: Request):
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
     answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
     busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
@@ -12847,6 +12871,9 @@ def health():
         # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
         vol = _volume_wire_date()
         wire_date = max((d for d in (wire_date, vol) if d), default=None)
+    # The frontend the asker was SERVED: web-front's stamp when it passed this request on, else this process's own build
+    # (api/services/build_manifest.served_build; rails: tests/test_health_served_build.py).
+    served = _served_build(request)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12856,11 +12883,11 @@ def health():
         # Pod resource observability (2026-06-09 thread-exhaustion incident).
         "thread_count": threading.active_count(),
         "rss_mb": _process_rss_mb(),
-        # The frontend this process was built with. The update watcher reads /build.json
+        # The frontend the asker was served (see `served` above). The update watcher reads /build.json
         # first and falls back to this.
-        "build_id": _bundle_build_id(),
+        "build_id": served[0],
         # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
-        "built_at": _bundle_built_at(),
+        "built_at": served[1],
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
         # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
@@ -12868,12 +12895,24 @@ def health():
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
+        # The series-start rule's mode / term / high-water (review of #5949 r2, F3): bars-api, worker and web must agree.
+        "series_start": _series_start_status(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
         # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the
         # leader's own boot / bg_lane (they replace this process's, with their age).
         **_follower_leader_health(follower),
     }
+
+
+def _served_build(request) -> tuple:
+    """(build_id, built_at) of the frontend the asker was served; never raises (a health answer)."""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        return _build_manifest.served_build(request.headers.get, _bundle_build_id(), _bundle_built_at())
+    except Exception:
+        return _bundle_build_id(), _bundle_built_at()
 
 
 def _follower_leader_health(follower: bool) -> dict:
@@ -13238,6 +13277,8 @@ app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
+app.include_router(member_ticker_context_router.router)
+app.include_router(send_to_phone_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13560,10 +13601,14 @@ from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark
 app.include_router(web_push_router.router)
 from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
 app.include_router(app_push_router.router)
+from api.routers import notification_kinds as notification_kinds_router  # noqa: E402  (Lane E2: the kinds switches on web + desktop)
+app.include_router(notification_kinds_router.router)
 from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)
 app.include_router(app_extensions_router.router)
+from api.routers import app_live_activity as app_live_activity_router  # noqa: E402  (uct-ios lane L: lock-screen watch, dark)
+app.include_router(app_live_activity_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)
@@ -13614,6 +13659,13 @@ from api.routers import public_records as public_records_router  # noqa: E402  (
 app.include_router(public_records_router.router)  # /api/research/public-records/{ticker}
 from api.routers import event_study as event_study_router  # noqa: E402  (EVST: a member's own historical event study over stored series, paid)
 app.include_router(event_study_router.router)  # /api/research/event-study, /api/research/event-study/series
+from api.routers import what_if as what_if_router  # noqa: E402  (DROP: the held stocks' market sensitivity and past declines, paid)
+app.include_router(what_if_router.router)  # /api/research/what-if
+
+from api.routers import since_change as since_change_router  # noqa: E402  (SINCE: what changed on a list of stocks between two sessions, paid)
+app.include_router(since_change_router.router)  # /api/research/since
+from api.routers import table_test as table_test_router  # noqa: E402  (TABLE's "Test it": a member's own table since 2006, paid)
+app.include_router(table_test_router.router)  # /api/research/table-test, /{key}, /internal/take, /internal/note
 from api.routers import screener_new_today as screener_new_today_router  # noqa: E402  (dark)
 app.include_router(screener_new_today_router.router)
 from api.routers import screener_nl as screener_nl_router  # noqa: E402  (FT-024/030, dark)

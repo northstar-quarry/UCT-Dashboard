@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
   validateDefinition,
@@ -198,7 +199,7 @@ import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './ru
 // never imported by the compute closure.
 import './lowerTfGate.js'
 import { runtimeWarmupOf, RUNTIME_OBJECTS_KEY, withRunHalfState, carriesRunHalf, runHalfOf } from './runtime/runtimeObjects'
-import { parsePartId, partDefinition, partDefinitionsOf, isMultiPane, wholeOfPart } from './paneParts'
+import { parsePartId, partDefinition, partDefinitionsOf, partDrawings, isMultiPane, wholeOfPart } from './paneParts'
 import { LIMIT_NAMES } from './runtime/limits'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registerObjectComputeFor } from './objectRuntimeSeam.js'
 import { manifestAtDefaults } from './paramLiteral.js'
@@ -216,6 +217,7 @@ import {
   astLanePlan,
 } from './astColumns.js'
 import { FIRST_PAGE_CODE, FIRST_PAGE_NOTE } from './firstPage.js'
+import { tvRunStartOf, tvRunStartNote, TV_RUN_START_CODE } from './tvRunWindow.js'
 // ⭐⭐ HEADLESS (R6) — `computeFor` dispatches on the ONE router the headless export asks too.
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 // ⭐⭐ HOST WORKER — a chart's costly host document, computed off the main thread.
@@ -2291,10 +2293,15 @@ export function runtimeObjectsWithheld(def, cols) {
   // only from the bar its values stop depending on where the chart starts; the object
   // program is not proven seed-free, so its drawings stay withheld, by name.
   const curtain = runtimeWarmupOf(cols)
+  // ⭐ HISTORY PARITY — the run started on TradingView's first bar; this program would start on the chart's
+  if (curtain && curtain.tvRunStart) {
+    return { guard: RUNTIME_OBJECTS_GUARD, message: "This script's drawings are not drawn on this chart: they are worked out "
+      + 'separately from its lines, and would start from an older bar than TradingView uses. Its lines are drawn.' }
+  }
   if (curtain) {
     return {
       guard: RUNTIME_OBJECTS_GUARD,
-      message: "This script's drawings are not drawn: this chart's history does not start at the symbol's "
+      message: "This script's drawings are not drawn: this chart's history is not known to start at the symbol's "
         + `first bar, so its plots are drawn only from bar ${curtain.withheldBars + 1} on, where their values `
         + 'stop depending on where the chart begins, and where its drawings land is not proven the same way. '
         + 'Nothing is drawn rather than a guess.',
@@ -2368,8 +2375,8 @@ export function runtimeRunPendingOf(def, cols) {
   if (!def || !def.compute || !cols) return null
   if (def.compute.kind === 'script') return _scriptLane ? _scriptLane.pendingOf(def, cols) : null
   if (def.compute.kind === 'runtime') {
-    if (Object.keys(cols).length !== 0 || runtimeErrorStopOf(cols)) return null
-    if (Object.keys(columnErrors(cols) || {}).length) return null
+    // ⛔ own names, not keys: a script that only draws lands with no column, its picture beside them (non-enumerable)
+    if (Object.getOwnPropertyNames(cols).length !== 0) return null
     return { what: 'values', sentence: RUNTIME_COMPUTING_SENTENCE }
   }
   const half = runHalfOf(cols)
@@ -2414,6 +2421,9 @@ function dataFreshnessNotices(other, held) {
 export function externalReadNotices(def, columns) {
   if (!def || !columns) return []
   const out = []
+  // ⭐⭐ HISTORY PARITY — a script started on TradingView's first bar says which bar that is, once (`tvRunWindow.js`)
+  const started = tvRunStartOf(columns)
+  if (started) out.push({ code: TV_RUN_START_CODE, reason: tvRunStartNote(started.t) })
   // ⭐⭐ (2026-12-12) a JavaScript indicator calculated on the newest bars of a longer chart says where it starts
   const win = scriptWindowNoteOf(columns)
   if (win) out.push(win)
@@ -2464,10 +2474,15 @@ export function externalReadNotices(def, columns) {
     return out
   }
   const other = otherSymbolReport(columns)
+  // ⭐⭐ (2026-12-22) a ported Deepvue program's market breadth is UCT's own count: said on the indicator, never silent
+  const breadth = portReadsOf(def) ? breadthNotice(other && other.served) : null
+  if (breadth) out.push(breadth)
   for (const r of (other && other.refused) || []) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
   }
+  // (2026-12-22) how a read was answered, where that is not the usual way (`scriptColumns.js::monthsOnDays`)
+  out.push(...((other && other.notes) || []))
   out.push(...dataFreshnessNotices(other, withheldBarsReport(columns) || {}))
   const errs = columnErrors(columns)
   if (Object.values(errs).some((e) => e && e.guard === FORMULA_LTF_GUARD)) {
@@ -2647,11 +2662,16 @@ function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
 }
 
+/** Where the reason of a runtime document with no outputs is kept (`reasonFor`). */
+const WHOLE_RUN_KEY = '__run'
+
 function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
   let closedCut = null
   const keys = Object.keys((def.compute && def.compute.outputs) || {})
+  // ⛔ (2026-12-22, dev ask X074) a script that only DRAWS has no output to key a reason by, and its refusal was the bare
+  // `{}` of a run in flight: the strip said "still computing" for good. Its reason stands under a key no plot can have.
   const reasonFor = (guard, message) => withColumnErrors({},
-    Object.fromEntries(keys.map((k) => [k, { guard, message }])))
+    Object.fromEntries((keys.length ? keys : [WHOLE_RUN_KEY]).map((k) => [k, { guard, message }])))
   // ⭐⭐ WS-I (S6) — EVERY RUN RE-ASKS THE PER-MEMBER PERMISSION AND THE KILL LIST.
   // Once the lane is loaded nothing below consulted either again, so a switch-off
   // (or a kill) that reached this tab — the latch's one-way revocation, the lists'
@@ -2811,7 +2831,7 @@ function runtimeColoursAtDefaults(def, inputs) {
  *  charts do not start at the listing, so that first sentence is the one usually
  *  read: it says so calmly and that the candles simply keep their own colours. */
 const RUNTIME_COLOUR_WHY = Object.freeze({
-  'runtime:not-from-listing': "this chart's bars don't start at the symbol's first trading day, and the colours "
+  'runtime:not-from-listing': "this chart isn't known to start where TradingView's history of this symbol starts, and the colours "
     + 'are only worked out bar by bar from there, so the candles keep their own colours',
   'runtime:member-inputs': "a setting has been changed from the script's default, and the colours are only "
     + "worked out at the script's own settings, so the candles keep their own colours",
@@ -3112,8 +3132,8 @@ function copyColumns(out) {
  *  THE OBJECT RAIL (`runHalfObjectRail.js`, registered through `runHalfRailSeam.js`): at every
  *  create site the host draws, the run's objects made at the same source call must be the host's
  *  (`run-half:object-rail`, `run-half:host-object-withheld`), and a run half with nothing
- *  comparable is refused (`run-half:no-comparable-objects`) unless recorded evidence admits its
- *  script. A drawing-only script (no plot mapped) is therefore never served on its gates alone.
+ *  comparable AND nothing of its own to draw is refused (`run-half:no-comparable-objects`), so the
+ *  member keeps the sentence that names what is missing.
  *  ⭐⭐ PARITY UNIT 1 (`objects`, 2026-11-18) — when the host document DRAWS an object program, a
  *  drawing the run makes at a call that program lost (or in a family the host withholds whole on these
  *  bars) is the run's to draw, on the gates above (`runHalfObjectRail.js`, the lost-drawings rule);
@@ -3171,8 +3191,9 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   }
   // ⛔⛔ ENGINE 54 — THE OBJECT RAIL (`runHalfObjectRail.js`): the run's drawings at every
   // create site the host draws must BE the host's, object for object, on these bars. With no
-  // plot mapped the column rail above compared nothing; this one never compares nothing (no
-  // comparable object is its own refusal, `run-half:no-comparable-objects`).
+  // plot mapped the column rail above compared nothing. Where the host draws none of them, what the
+  // run draws is drawn (2026-12-23); a run that draws nothing is its own refusal,
+  // `run-half:no-comparable-objects`.
   // ⭐ SETTINGS PARITY (2c) — A SETTING ONLY THE DRAWINGS READ HAS BEEN MOVED: the host object program
   // folded it at the author's default, so it is no picture of this chart (`objectReaderFor` reads
   // nothing) and nothing here can be compared with it. The drawings are served on the evidence the
@@ -3259,7 +3280,10 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
   }
   let cols
   try {
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, ctx)
+    // ⛔ HISTORY PARITY — never from TradingView's first bar: this document's lines are formulas over every bar the chart
+    // holds, and the rails below compare the two, so its drawings answer as they did (`tvRunWindow.js`)
+    const { tvRunStart: _start, ...own } = ctx
+    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, own)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script
@@ -3374,18 +3398,26 @@ export function computeFor(def, bars, inputs, ctx) {
 registerObjectComputeFor(computeFor)
 
 const _partCols = new WeakMap()
-/** A non-home part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads)
- *  except the drawings, which the home part draws. The home part reads the record itself. Same object per record. */
+/** A part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads), and the
+ *  drawings that are its own (`paneParts.partDrawings`: nearly always the home part's, all of them). A part that draws the
+ *  whole run's drawings reads the record itself. Same object per record and part. */
 function partColumns(cols, part) {
-  if (!cols || typeof cols !== 'object' || (part.partOf && part.partOf.home)) return cols
-  let hit = _partCols.get(cols)
+  if (!cols || typeof cols !== 'object') return cols
+  const all = cols[RUNTIME_OBJECTS_KEY]
+  let byPart = _partCols.get(cols)
+  // (a record's drawings may be put on it after it was first read)
+  if (!byPart || byPart.all !== all) { byPart = { all, parts: new Map() }; _partCols.set(cols, byPart) }
+  let hit = byPart.parts.get(part.id)
   if (hit) return hit
+  const mine = partDrawings(all, part)
+  if (part.partOf && part.partOf.home && mine === (all || null)) return cols
   hit = {}
   for (const k of Reflect.ownKeys(cols)) {
     if (k === RUNTIME_OBJECTS_KEY) continue
     Object.defineProperty(hit, k, Object.getOwnPropertyDescriptor(cols, k))
   }
-  _partCols.set(cols, hit)
+  if (mine) Object.defineProperty(hit, RUNTIME_OBJECTS_KEY, { value: mine, enumerable: false, configurable: true })
+  byPart.parts.set(part.id, hit)
   return hit
 }
 
@@ -3724,6 +3756,9 @@ export function validateAstLane(def) {
   const scope = { inputs: declaredInputs(def) }
   const verdicts = []
   const freshnesses = []
+  // one answer for the document (its class is read off every tree of it), so asked once, not once per plot
+  let docBudget = null
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(def.compute) }; return docBudget.is }
   for (const [key, ast] of lanes) {
     // The FIELD PATH the member reads: `compute.ast` on a tree-less document,
     // the tree's own path on a multi-tree one. A member reads WHERE to look.
@@ -3734,7 +3769,7 @@ export function validateAstLane(def) {
       // knob does not pick at its default is measured when a binding picks it (the compute-time budget)
       // ⭐⭐ E1b — under the DOCUMENT's budget (`documentBudget`): a document holding a running value anywhere
       // keeps the recurrence class's lookback cap on every tree, exactly today's install verdict
-      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))
+      budget = checkBudget(budgetTreeOf(key), budgetOfDocument())
     } catch (err) {
       errors.push(
         `${treePath}: refused at registration by ${JSON.stringify(err && err.guard ? err.guard : 'an unnamed guard')} ` +

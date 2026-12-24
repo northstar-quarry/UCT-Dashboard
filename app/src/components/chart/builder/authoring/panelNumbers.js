@@ -151,6 +151,13 @@ function nameFor(setting, at, labelOf) {
     return `Multiple of ${w}`
   }
   if (parent.name === '/' && index === 1) return `${brief(others[0]) || here} divided by`
+  // ⭐ (2026-12-21, set N N086 x6: "the entry buffer is named 'Entry number'"; a line with no label of its own read "Value
+  // number") a number added to a reading, or taken from it, is named for the reading it moves. Only when that reading is
+  // said without a number of its own (one would go stale when its row changes); `25 - close` keeps the name below.
+  if ((parent.name === '+' || (parent.name === '-' && index === 1)) && isObj(others[0]) && others[0].type !== 'num') {
+    const moved = bare(brief(others[0]) || '')
+    if (moved && !/\d/.test(moved)) return `${parent.name === '+' ? 'Added to' : 'Subtracted from'} ${moved}`
+  }
   return `${here} number`
 }
 

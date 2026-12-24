@@ -1503,6 +1503,21 @@ export const ONE_EXECUTION_TA = Object.freeze({
   'ta.wma': Object.freeze({ helper: true, 2: 'len' }),
 })
 
+/** ⭐ ENGINE 139 — the states of a bar that hold on every bar but the one still forming. */
+export const HOLDS_TO_THE_LAST_BAR = new Set(['barstate.isconfirmed', 'barstate.ishistory'])
+/** …and is a guard one of them, joined by `and` with nothing but tests that never change (`names`)? */
+export function guardHoldsToTheLastBar(toks, names) {
+  const parts = [[]]
+  let depth = 0
+  for (const tk of toks || []) {
+    if (tk.kind === 'punct' && (tk.value === '(' || tk.value === '[')) depth += 1
+    if (tk.kind === 'punct' && (tk.value === ')' || tk.value === ']')) depth -= 1
+    if (depth === 0 && tk.kind === 'ident' && tk.value === 'and') parts.push([])
+    else parts[parts.length - 1].push(tk)
+  }
+  return parts.every((p) => (p.length === 1 && p[0].kind === 'ident' && HOLDS_TO_THE_LAST_BAR.has(p[0].value)) || guardIsBarInvariant(p, names))
+}
+
 /** ⭐ C42 — is this guard `barstate.islast`, alone or as a top-level `and`
  *  conjunct? ⛔ Fails closed: an `or`, a ternary, a `not`, or the word inside
  *  brackets is not proof (`not barstate.islast` runs on every bar but one). */
@@ -1583,6 +1598,29 @@ export function taCallIn(toks) {
   }
   return null
 }
+
+/** ⭐⭐ ENGINE 139 — these tokens with every call and every past that counts RUNS marked `someBars`: a `ta.*` call, a call of a function that
+ *  reads its own history (`names`), and the past of an expression (`(high + low)[1]`), written in a block that does not run on every bar, in a
+ *  loop, or in a condition only read when the ones above it failed.
+ *  TradingView counts the bars the block ran on (`hist-check-3`, `-4`, `-10`, `-76`); the formula engine holds the every-bar number, so the
+ *  value reader refuses the mark by name and the bar-by-bar engine answers it. ⚰️ `label.new(bar_index, high, str.tostring(ta.sma(high,
+ *  2)))` in an `if` printed the average of the last two BARS, with no word. */
+export function someBarsTokens(toks, names) {
+  let changed = false
+  const out = (toks || []).map((tk, i, ts) => {
+    const next = ts[i + 1]
+    const before = ts[i - 1]
+    const call = tk.kind === 'ident' && !tk.member && next && next.kind === 'punct' && next.value === '('
+      && (isTaCallName(tk.value) || historyCallAt(ts, i, names || EMPTY_SET))
+    const past = tk.kind === 'punct' && tk.value === '[' && before && before.kind === 'punct' && (before.value === ')' || before.value === ']')
+    if (!call && !past) return tk
+    changed = true
+    return { ...tk, someBars: true }
+  })
+  return changed ? out : toks
+}
+/** …and the refusal of one, `what` naming the call or the past that is read. */
+export const SOME_BARS_WHY = 'is written where the script does not run exactly once on every bar (a block, a loop, a later condition), and it counts only the times it runs there'
 
 /**
  * ⭐⭐ C42 — these tokens, as they read on the ONE execution of the block or
@@ -1793,8 +1831,9 @@ export function callHistoryFunctions(defs, h, callOwned = EMPTY_SET) {
     for (let i = 0; i + 2 < toks.length; i += 1) {
       const tk = toks[i]
       const next = toks[i + 1]
-      if (tk.kind === 'ident' && !tk.member && owned.has(String(tk.value))
-        && next.kind === 'punct' && next.value === '[' && next.line === tk.line
+      // (`(x + 1)[1]`: what the call computed, so the call's own past — `hist-check-10` `a_exp`)
+      const read = tk.kind === 'ident' ? !tk.member && owned.has(String(tk.value)) : tk.kind === 'punct' && tk.value === ')'
+      if (read && next.kind === 'punct' && next.value === '[' && next.line === tk.line
         && !(toks[i + 2].kind === 'punct' && toks[i + 2].value === ']')) return true
     }
     return false
@@ -1845,8 +1884,9 @@ const ROOT_REASSIGN_OPS = new Set([':=', '+=', '-=', '*=', '/=', '%='])
  *  stood at the function's PREVIOUS CALL, not on the previous bar: on a function called on even bars only, TradingView
  *  draws 1, 3, 5 where the bar before would be 2, 4, 6. So such a read is the call's own history, and a call that does
  *  not run on every bar is refused by name (`pine:block`) as a `ta.*` in the body already is.
- *  ⛔ Not a chart series (`volume[1]` in a function is the bar before: vw-call-site-history H06), and not a global bound
- *  once (rows W13 / W14, not captured). */
+ *  ⭐⭐ ENGINE 135 — and a global bound ONCE (`g = close * 2`): `hist-check-41` C1, `f() => g[1]` called on up bars only is
+ *  `g` at the call before, on all 692 bars. ⚰️ It was read as the bar before, and nothing said so.
+ *  ⛔ Not a chart series (`volume[1]` in a function is the bar before: vw-call-site-history H06). */
 export function mutableRootGlobalsFor(stmts, h) {
   const out = new Set()
   if (!stmts || !h) return out
@@ -1859,6 +1899,11 @@ export function mutableRootGlobalsFor(stmts, h) {
       if (eq > 0 && t.slice(0, eq).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip'))) {
         const n = t[eq - 1]
         if (n && n.kind === 'ident' && !String(n.value).includes('.')) out.add(String(n.value))
+      }
+      // `g = …`, `float g = …` and `[a, b] = …`, at the root
+      if (eq > 0 && list === stmts) {
+        const names = h.isPunct(t[0], '[') ? t.slice(1, eq) : [t[eq - 1]]
+        for (const n of names) if (n && n.kind === 'ident' && !n.member && !String(n.value).includes('.')) out.add(String(n.value))
       }
       for (let i = 0; i + 1 < t.length; i += 1) {
         const tk = t[i]
@@ -1879,6 +1924,7 @@ export function mutableRootGlobalsFor(stmts, h) {
  *  `while` of the body, which is ONE variable across the loop's passes and the
  *  bars (`dual-view`'s `var float htf_o` in `update_drawings`), named apart from
  *  a local the function merely reassigns (`objectDiagnostics.guardRefusals`). */
+const REASSIGN_OPS = new Set([':=', '+=', '-=', '*=', '/=', '%='])
 export function bodyNames(def, h) {
   const locals = new Set()
   const mutable = new Set()
@@ -1905,7 +1951,10 @@ export function bodyNames(def, h) {
           }
         }
       } else {
-        const re = h.findTop(t, (x) => h.isPunct(x, ':='))
+        // ⭐ (2026-12-21) `x += e` (and `-=`, `*=`, `/=`, `%=`) reassigns exactly as `x := x + e` does.
+        // ⚰️ Only `:=` was read, so a local changed by nothing but `+=` was not mutable and was read as
+        // its FIRST value: `t = "a"` then `t += "b"` drew a label saying "a" (`textRunFold.test.js`).
+        const re = h.findTop(t, (x) => x.kind === 'punct' && REASSIGN_OPS.has(x.value))
         if (re > 0 && t[re - 1].kind === 'ident') {
           locals.add(String(t[re - 1].value)); mutable.add(String(t[re - 1].value))
         }
@@ -2027,6 +2076,141 @@ export function rewriteBody(def, bind, locals, suffix, h, meta) {
   }))
   const stmts = rwList(def.body)
   return error ? { error } : { stmts }
+}
+
+/** How many passes a folded text loop may take: `pine.js::unrollTextLoop` (the script's own
+ *  statements) and `foldTextRuns` below (a function body at one call site) hold the one bound. */
+export const TEXT_LOOP_MAX_PASSES = 64
+
+/**
+ * ⭐⭐ (2026-12-21) A TEXT BUILT UP IN ONE UNBROKEN RUN OF A FUNCTION BODY IS ONE TEXT.
+ *
+ * The info-panel idiom of the v4 era pads a label down the chart with line breaks:
+ *
+ *     panel(_x, _y, _line, _text) =>
+ *         _acc = ""
+ *         for _l = 0 to _line
+ *             _acc := _acc + "\n"
+ *         _acc := _acc + _text
+ *         … label.new(…, text = _acc, …)
+ *
+ * `_acc` is a local the function reassigns, and a reassigned local is refused
+ * wherever it is read (`pine.js::inlinedLocalBinding`: binding its first value
+ * would be a confident wrong answer). Here, though, nothing is carried and
+ * nothing is conditional: once the call's arguments are in place the loop's
+ * bounds are two whole numbers, so the passes are counted, and what `_acc` holds
+ * after the run is one expression written left to right. This rewrites that run
+ * of statements, in the body ALREADY rewritten for one call site, as the single
+ * declaration `_acc = "<first text>" + "<the piece, once per pass>" + <appended>`.
+ *
+ * WHAT A RUN IS, and every part of it is required (else the body is left as it
+ * was and the refusal stands):
+ *   · it opens with `x = "<a text literal>"` — a plain declaration, no `var`;
+ *   · every following statement of the run, with NOTHING between them, is
+ *     `x := x + <expr>` (or `x += <expr>`) with no other `x` in `<expr>`, or
+ *     `for <v> = <whole number> to <whole number>` (no `by`) whose body is the one
+ *     statement `x := x + "<a text literal>"` (or `+=`);
+ *   · `x` is written nowhere else in the body, at any depth.
+ * Nothing between the statements is what lets the appended expressions keep
+ * their place: each is evaluated where it stood, on the same bar, with no
+ * statement of the body between it and its neighbours.
+ *
+ * ⛔ ASCENDING ONLY, as `pine.js::unrollTextLoop` holds for the script's own
+ *    loops: `for v = a to b` with `a <= b` runs `b - a + 1` times (witnessed:
+ *    ema-ribbon's capture holds ten glyphs at the cell `for i = 0 to 9` builds).
+ *    Pine counts DOWN when `b` is below `a`, and no committed capture witnesses
+ *    a descending loop, so one is not folded. More than `TEXT_LOOP_MAX_PASSES`
+ *    passes are not written out.
+ * ⛔ A first value that is not a text literal (`string(na)`, a number) is not
+ *    folded: what `na + "…"` is on TradingView is not something this reader has
+ *    a capture for.
+ *
+ * @param {object[]} stmts  the body for one call site (`rewriteBody`)
+ * @param {{mutable?: Set<string>, carried?: Set<string>}} meta  that site's locals; a folded name leaves `mutable`
+ * @returns {{stmts: object[], folded: number}}
+ */
+export function foldTextRuns(stmts, meta, h) {
+  const mutable = meta && meta.mutable
+  if (!mutable || !mutable.size || !Array.isArray(stmts)) return { stmts, folded: 0 }
+  const isName = (tk, name) => !!tk && tk.kind === 'ident' && tk.value === name
+  const isText = (tk) => !!tk && tk.kind === 'string'
+  const wholeNumber = (tk) => (!!tk && tk.kind === 'number' && Number.isInteger(tk.value) && tk.value >= 0
+    && /^\d+$/.test(String(tk.raw === undefined ? tk.value : tk.raw)) ? tk.value : null)
+  const leaf = (st) => !(st.sub && st.sub.length)
+  /** `x := x + <expr>` / `x += <expr>` → the tokens of `<expr>`, else null. */
+  const appended = (t, name) => {
+    let rest = null
+    if (isName(t[0], name) && h.isPunct(t[1], ':=') && isName(t[2], name) && h.isPunct(t[3], '+')) rest = t.slice(4)
+    else if (isName(t[0], name) && h.isPunct(t[1], '+=')) rest = t.slice(2)
+    if (!rest || !rest.length || rest.some((x) => isName(x, name))) return null
+    return rest
+  }
+  const ASSIGNS = [':=', '+=', '-=', '*=', '/=', '%=', '=']
+  /** Is `name` written in this statement's own header: assigned, declared, destructured into, or a loop's variable?
+   *  (A named-argument key, `f(text = x)`, is not a write: it follows `(` or `,`.) */
+  const writes = (t, name) => {
+    if (h.isPunct(t[0], '[') && t.some((x) => isName(x, name))) return true
+    if (t[0] && t[0].kind === 'ident' && t[0].value === 'for' && t.slice(1, 4).some((x) => isName(x, name))) return true
+    return t.some((x, i) => isName(x, name) && !!t[i + 1] && t[i + 1].kind === 'punct' && ASSIGNS.includes(t[i + 1].value)
+      && !(i > 0 && (h.isPunct(t[i - 1], '(') || h.isPunct(t[i - 1], ','))))
+  }
+  const countWrites = (list, name) => {
+    let n = 0
+    for (const st of list || []) {
+      if (writes(st.header || [], name)) n += 1
+      n += countWrites(st.sub, name)
+    }
+    return n
+  }
+  let out = stmts
+  let folded = 0
+  for (const name of [...mutable]) {
+    if (meta.carried && meta.carried.has(name)) continue
+    const d = out.findIndex((st) => {
+      const t = st.header || []
+      return leaf(st) && t.length === 3 && isName(t[0], name) && h.isPunct(t[1], '=') && isText(t[2])
+    })
+    if (d < 0) continue
+    const first = out[d].header[2]
+    /** the folded right-hand side: a text literal, then `+ <piece>` per append */
+    const rhs = [{ ...first }]
+    const plus = (at) => ({ kind: 'punct', value: '+', line: at.line, column: at.column, index: at.index })
+    let end = d + 1
+    let seen = 1
+    let ok = true
+    for (; end < out.length; end += 1) {
+      const st = out[end]
+      const t = st.header || []
+      if (leaf(st)) {
+        const rest = appended(t, name)
+        if (!rest) break
+        rhs.push(plus(t[0]), ...rest)
+        seen += 1
+        continue
+      }
+      // `for <v> = <a> to <b>` over the one statement `x := x + "<text>"`
+      if (!(t.length === 6 && t[0].kind === 'ident' && t[0].value === 'for' && t[1].kind === 'ident'
+          && h.isPunct(t[2], '=') && t[4].kind === 'ident' && t[4].value === 'to')) break
+      const a = wholeNumber(t[3])
+      const b = wholeNumber(t[5])
+      const body = st.sub.length === 1 && leaf(st.sub[0]) ? appended(st.sub[0].header || [], name) : null
+      if (a === null || b === null || !body || body.length !== 1 || !isText(body[0])) break
+      if (b < a) { ok = false; break }
+      const passes = b - a + 1
+      if (passes > TEXT_LOOP_MAX_PASSES) { ok = false; break }
+      rhs.push(plus(t[0]), { ...body[0], value: String(body[0].value).repeat(passes) })
+      seen += 1
+    }
+    if (!ok || end === d + 1) continue
+    // ⛔ every write of the name in the whole body is one the run folded
+    if (countWrites(out, name) !== seen) continue
+    const head = out[d].header
+    const one = { ...out[d], header: [head[0], head[1], ...rhs], sub: [] }
+    out = [...out.slice(0, d), one, ...out.slice(end)]
+    mutable.delete(name)
+    folded += 1
+  }
+  return { stmts: out, folded }
 }
 
 /** Is `name(` called anywhere in these tokens? Returns the first name found. */

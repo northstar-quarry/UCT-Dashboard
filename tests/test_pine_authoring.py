@@ -51,7 +51,11 @@ def test_the_reference_is_readable_and_is_the_generators():
 
 def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_today():
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    assert set(REF["admitted"]) == admitted, "the reference was generated from another admission table"
+    # (engine 143) a library opened by its constructs is in the promotion list and not in the table the reference is
+    # generated from; no library is offered to the assistant (`pa.not_offered`), so the reference need not name it
+    beside = admitted - set(REF["admitted"])
+    assert all(pa.not_offered(c) and c.startswith("library:") for c in beside), beside
+    assert set(REF["admitted"]) == admitted - beside, "the reference was generated from another admission table"
     examples = pa.worked_examples()
     assert len(examples) == len(REF["examples"]) >= 10
     lanes = set()
@@ -67,8 +71,8 @@ def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_to
 def test_CONTROL_admission_can_refuse_an_example_shaped_script():
     """The check above can fail: a script that uses a capability the server does not admit."""
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    script = "//@version=5\nindicator('x')\nvarip float n = 0.0\nn += 1\nplot(n, 'n')\n"
-    assert "varip" in set(pine_capabilities.capabilities_of(script)) - admitted
+    script = "//@version=5\nindicator('x')\nadv = request.security('USI:ADVN.NY', 'D', close)\nplot(adv, 'n')\n"
+    assert "request-breadth" in set(pine_capabilities.capabilities_of(script)) - admitted
 
 
 # ═══ 2. the document prints only what is served ══════════════════════════
@@ -259,11 +263,11 @@ def test_CONTROL_only_the_library_family_and_the_named_ids_are_not_offered():
     so the rule above still reds on an admitted capability nobody worded."""
     assert pa.not_offered("library:TradingView/ta/7") and pa.not_offered("library:Someone/Lib/12")
     assert pa.not_offered("strategy-decl")
-    for cap in ("varip", "while", "library", "library:", "library:TradingView/ta", "import"):
+    for cap in ("request-breadth", "while", "library", "library:", "library:TradingView/ta", "import"):
         assert not pa.not_offered(cap), cap
     ref = copy.deepcopy(REF)
-    ref["admitted"] = list(ref["admitted"]) + ["varip"]
-    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["varip"]
+    ref["admitted"] = list(ref["admitted"]) + ["request-breadth"]
+    assert [c for c in ref["admitted"] if c not in pa.capability_words() and not pa.not_offered(c)] == ["request-breadth"]
 
 
 def test_names_the_engine_refuses_are_only_ever_under_never():
@@ -633,7 +637,8 @@ def _rule_five(ref=None):
 
 def test_the_references_finished_bars_list_is_the_servers_own():
     from api.services import runtime_definitions as rd
-    assert sorted(pa.history_only()) == sorted(rd.admitted_capabilities()["historyOnly"])
+    # (engine 143) a library whose code reads one of them waits too, and is never offered to the assistant
+    assert sorted(pa.history_only()) == sorted(c for c in rd.admitted_capabilities()["historyOnly"] if not c.startswith("library:"))
     assert "realtime-state" in pa.history_only(), "nothing is admitted for finished bars only: rule 5 has changed its meaning"
     # every one of them is either WORDED in rule 5 or not offered to the assistant at all
     for cap in pa.history_only():
@@ -783,22 +788,26 @@ def test_rule_eleven_a_script_draws_only_what_was_asked_and_offers_the_rest():
     assert not any(line.startswith(f"{len(numbers) + 1}. ") for line in rest.split(chr(10)))
 
 
-def test_rule_eleven_the_plot_a_drawing_only_request_keeps_is_invisible():
-    """Seen in a live round: asked ONLY for a box, a line or two labels, half the scripts also drew the value the
-    drawing is made from as a faint visible line. The plot is worth keeping (a script with one works in alerts),
-    so the rule says to keep it and hide it. What the engine does with such a plot is held on the member's own
-    path by `supportLoop/invisiblePlotCarriesDrawings.test.js`, whose colour this sentence must match."""
+def test_rule_eleven_a_drawing_only_request_adds_no_plot():
+    """(2026-12-21) Rule 11 used to say a script here must plot at least one value, so every drawing-only build carried a
+    fully transparent helper plot, and the settings window showed it as a "(not drawn)" row the member never asked for
+    (graders flagged it on about 21 ideas). A drawing-only Pine script runs here as it is: the member's own path is
+    held by `supportLoop/invisiblePlotCarriesDrawings.test.js` (its NO_PLOT case) and the self-check's by
+    `doorVerify/doorVerifyDrawings.objectsOnly.test.js`. So the rule now says to add no plot, hidden or not."""
     rule = next(line for line in pa.document().split(chr(10)) if line.startswith("11. "))
     assert "ONLY a drawing (a box, a line, labels, a table)" in rule and "names no plotted line" in rule
-    assert "must plot at least one value" in rule                     # the reason the plot stays (speed5: the TRUE one)
-    assert "used in alerts" not in rule                               # never a purpose the script does not have
-    assert "`plot(level, \"Level\", color=color.new(color.gray, 100))`" in rule      # the form, written out
-    assert "a hidden plot is there because a script here must plot at least one value" in rule   # the member is told
+    assert "add NO `plot` for it" in rule and "hidden one with a transparent colour" in rule
+    assert "runs here as it is" in rule                               # the true reason, said once
+    # ⛔ the old requirement is gone everywhere in the document, not only in this rule
+    doc = pa.document()
+    assert "must plot at least one value" not in doc
+    assert "color=color.new(color.gray, 100))" not in doc
+    assert "make that plot INVISIBLE" not in doc
     assert rule.rstrip().endswith("Never hide a plot the member asked to see.")
-    # the same colour the engine test proves, read from that file so the two cannot drift apart
+    # the engine fact the rule rests on is held on the member's path, in the file named above
     import pathlib
     proof = (pathlib.Path(__file__).resolve().parent.parent / "app/src/components/chart/supportLoop/invisiblePlotCarriesDrawings.test.js").read_text(encoding="utf-8")
-    assert "color=color.new(color.gray, 100))" in proof
+    assert "with no plot the same drawing still runs" in proof
 
 
 # ═══ (2026-12-10, local rig) A LOOP OVER AN EMPTY ARRAY'S INDEXES ═══════════════════════════════════════════════════

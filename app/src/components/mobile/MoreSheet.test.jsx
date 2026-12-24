@@ -1,10 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 
 let mockPlan = 'pro'
 let mockRole = null
 let mockArchiveOn = false
+const mockLogout = vi.fn(async () => {})
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 1, display_name: 'Pat', role: mockRole },
@@ -12,6 +13,7 @@ vi.mock('../../context/AuthContext', () => ({
     // AuthContext is the single source for paid access (admin counts as paid).
     isPaid: mockRole === 'admin' || (!!mockPlan && mockPlan !== 'free'),
     wisdomArchiveEnabled: mockArchiveOn,
+    logout: mockLogout,
   }),
 }))
 vi.mock('swr', () => ({ default: () => ({ data: null }) }))
@@ -145,34 +147,91 @@ test('every desktop rail destination is in the menu', async () => {
   expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
 })
 
-// QA pass 2 (2026-12-21), owner decision 3: in the phone apps (billing mode 'none') a locked row says
-// "Not included in your current plan" and goes nowhere: no upgrade link, no call to action. The web keeps its copy.
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b); top-tier audit round 2, R-1), superseding QA pass 2: in the
+// phone apps (billing mode 'none') a locked row is LEFT OUT, with no lock, no plan name and no link to buy. The web
+// keeps its locked rows and their upgrade route.
 describe('locked rows where the client may not sell', () => {
   afterEach(() => { delete window.uctNative })
   const inApp = () => { window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' } }
 
-  test('the phone app: neutral copy, aria-disabled, and a tap does not navigate', () => {
+  test('the phone app: no locked row, no empty section, no lock and no plan name', () => {
     inApp()
     mockPlan = 'free'
-    const onClose = vi.fn()
-    renderSheet({ onClose })
-    const wire = screen.getByRole('button', { name: 'Morning Wire — Not included in your current plan' })
-    expect(wire).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(wire)
-    expect(onClose).not.toHaveBeenCalled()
-    const settings = screen.getByRole('button', { name: 'Settings — Not included in your current plan' })
-    fireEvent.click(settings)
-    expect(onClose).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: /unlock with pro/i })).toBeNull()
+    const { container } = renderSheet()
+    expect(screen.queryByRole('button', { name: /morning wire/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^settings/i })).toBeNull()
+    expect(screen.queryByText('Markets')).toBeNull()                     // a section left with no rows is not drawn
+    expect(container.textContent).not.toMatch(/unlock with pro|not included|· free|· pro/i)
+    expect(container.querySelector('[aria-disabled="true"]')).toBeNull()
+    // what is still offered: help and sign out
+    expect(screen.getByText('Help & feedback')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
-  test('the website keeps "unlock with Pro" and the upgrade route', () => {
+  test('the phone app, paid: every tool, and the header names no plan', () => {
+    inApp()
+    renderSheet()
+    expect(screen.getByRole('button', { name: /morning wire/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^settings/i })).toBeInTheDocument()
+    expect(screen.getByText('UCT Intelligence')).toBeInTheDocument()
+    expect(screen.queryByText(/UCT Intelligence · Pro/)).toBeNull()
+  })
+
+  test('the website keeps "unlock with Pro", the upgrade route and the plan name', () => {
     mockPlan = 'free'
     const onClose = vi.fn()
     renderSheet({ onClose })
+    expect(screen.getByText(/UCT Intelligence · Free/)).toBeInTheDocument()
     const wire = screen.getByRole('button', { name: 'Morning Wire — unlock with Pro' })
     expect(wire).not.toHaveAttribute('aria-disabled')
     fireEvent.click(wire)
     expect(onClose).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Settings — unlock with Pro' })).toBeInTheDocument()
   })
+})
+
+// Top-tier audit #14: Sign out from the menu, two taps so a brushed row never signs anyone out.
+describe('Sign out', () => {
+  function Where() { return <p data-testid="where">{useLocation().pathname}</p> }
+  function renderAt() {
+    const onClose = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/charts']}>
+        <Routes><Route path="*" element={<><MoreSheet open onClose={onClose} /><Where /></>} /></Routes>
+      </MemoryRouter>,
+    )
+    return onClose
+  }
+  beforeEach(() => { mockLogout.mockClear(); vi.useRealTimers() })
+
+  test('the first tap only arms it; the second signs out, closes the menu and lands on /login', async () => {
+    const onClose = renderAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(mockLogout).not.toHaveBeenCalled()
+    const armed = screen.getByRole('button', { name: 'Tap again to sign out' })
+    expect(armed.dataset.signOut).toBe('armed')
+    fireEvent.click(armed)
+    await vi.waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/login'))
+    expect(mockLogout).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  test('an armed Sign out disarms by itself', async () => {
+    vi.useFakeTimers()
+    const { SIGN_OUT_ARM_MS } = await import('./MoreSheet')
+    renderAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(screen.getByRole('button', { name: 'Tap again to sign out' })).toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(SIGN_OUT_ARM_MS + 1) })
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(mockLogout).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+})
+
+// Lane AL (top-tier audit round 3, #3): the alert center is one tap from the menu, not only behind the bell.
+test('the Alerts row opens /alerts', () => {
+  renderSheetAndWatch()
+  fireEvent.click(screen.getByText('Alerts'))
+  expect(screen.getByTestId('where').textContent).toBe('/alerts')
 })

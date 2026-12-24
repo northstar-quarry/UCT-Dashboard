@@ -72,9 +72,46 @@ def open_tail_retries(now: int) -> tuple[int, float]:
     return 1, 10.0
 
 
+#: ⭐ A MINUTE THAT CLOSED FOUR SECONDS AGO HAS NOT BEEN PUBLISHED YET (2026-12-23). Measured in session on 16 liquid
+#: names: a closed minute is served 4.5-7.3 s after it closes. Of 448 asks, 2 were still `unverified` after their one
+#: retry, both asked in the first five seconds of a minute; the 443 asked later all settled. A cycle starts every 300 s,
+#: so one name (IWM) met that instant round after round and held ``tail_status|1`` open.
+#: A NAME THAT DID NOT TRADE IN THE MINUTE TAKES LONGER, BY DESIGN: the server gives the live stream 30 s (1m) or 60 s
+#: (5m, and what is built from it) to deliver before it asks the provider (``bars_fetch._LIVE_PROOF_BOUNDARY_GRACE_*``).
+#: Measured after hours: traded 3-14 s, quiet 32 s, 14 of 15.
+#: So a tail still `unverified` while its newest closed bucket is younger than this is not judged yet: ``run_cycle`` asks
+#: that series ONCE more at the end of the cycle, when the bucket is old enough, and that answer is the verdict.
+#: ⛔ Never wait inside the loop: 20 quiet names one after another would run the cycle into its deadline, and every
+#: series not reached reads as an outage.
+LANDING_S = {"1": 45}
+LANDING_OTHER_S = 75
+
+
+def landing_wait(now: float, tf: str, session: Optional[str]) -> float:
+    """Seconds until the newest closed bucket of this series is old enough to be judged (<= 0: judge it now)."""
+    age = closed_bucket_age(now, tf, session)
+    return LANDING_S.get(tf, LANDING_OTHER_S) - age if age is not None else 0.0
+
+
+def closed_bucket_age(now: float, tf: str, session: Optional[str]) -> Optional[float]:
+    """Seconds since the newest closed bucket of this series ended; None when no bucket of the session has closed."""
+    ends = [e for _, e in C.day_buckets(C.session_day_for(int(now)), tf, session or "eth") if e <= now]
+    return now - ends[-1] if ends else None
+
+
 #: checks whose per-ticker FAIL folds into the (check, tf) alert key
 PAIR_CHECKS = ("http", "tail_status", "freshness", "ohlc", "dup_sorted", "grid", "rth_gaps_today",
                "rth_gaps_prev", "missing_days", "forming")
+
+
+#: ⭐ ONE OR TWO TICKERS LATE FOR TEN MINUTES IS NOT AN OUTAGE (2026-12-22). In 48 h ``freshness|15 1/20 ONON`` and its
+#: siblings opened and resolved by themselves within 10-15 minutes, ~60 posts. A TIMING check (never a data one: a wrong
+#: or missing bar still opens at once) failed by at most NARROW_MAX tickers, and no more than NARROW_SHARE of those
+#: checked, must last NARROW_OPEN_S before it opens. The moment a third ticker fails, the normal rule applies.
+NARROW_CHECKS = ("tail_status", "freshness")
+NARROW_MAX = 2
+NARROW_SHARE = 0.10
+NARROW_OPEN_S = 1800
 
 
 def _env_list(name: str, default: tuple) -> tuple:
@@ -194,7 +231,8 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
             if retry != "unverified":
                 break
     if tf != "D":
-        ck["tail_status"] = C.check_tail_status(first, retry, n_retries)
+        ck["tail_status"] = C.check_tail_status(first, retry, n_retries, thin=thin)
+        res["landing"] = ck["tail_status"].status == C.FAIL and landing_wait(now, tf, session) > 0
 
     bars = body.get("bars") or []
     if body.get("no_data") or body.get("error") or not bars:
@@ -235,12 +273,36 @@ class Cycle:
     at: int
     phase: str
     observations: dict = field(default_factory=dict)   # key -> (failing, detail)
+    min_open_s: dict = field(default_factory=dict)     # key -> seconds failing before it may open
     verdicts: dict = field(default_factory=dict)       # key -> Verdict (aggregate checks)
     latency_p90: dict = field(default_factory=dict)    # label -> ms
     pairs: int = 0
     requests: int = 0
     duration_s: float = 0.0
     aborted: Optional[str] = None
+
+
+def judge_landed(http: Http, results: list[dict], cfg: "Config", mono_deadline: float,
+                 now_fn: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    """Ask every series whose bucket was still landing (`LANDING_S`) once more, now that it can be judged, and put that
+    answer in its place. Shortest wait first: the 1m names of a minute share one wait. No time left in the cycle: that
+    one check is skipped, never failed (the next cycle judges it)."""
+    spec = {lab: (tf, sess) for lab, tf, sess in SERIES}
+    left = [i for i, r in enumerate(results) if r.get("landing")]
+    while left:
+        now = now_fn()
+        i = min(left, key=lambda k: landing_wait(now, *spec[results[k]["label"]]))
+        left.remove(i)
+        r = results[i]
+        tf, sess = spec[r["label"]]
+        wait = max(0.0, landing_wait(now, tf, sess))
+        if time.monotonic() + wait + 10.0 > mono_deadline:
+            r["checks"]["tail_status"] = C.Verdict(C.SKIP, "its newest bucket had not landed and the cycle was over")
+            continue
+        if wait:
+            sleep(wait)
+        results[i] = check_series(http, r["sym"], r["label"], tf, sess, int(now_fn()), r["thin"], cfg.grace_s,
+                                  sleep=sleep, deadline=mono_deadline)
 
 
 def fold_pair_results(results: list[dict]) -> dict:
@@ -264,6 +326,19 @@ def fold_pair_results(results: list[dict]) -> dict:
                   if bad else f"0/{s['n']}")
         out[k] = (bool(bad), detail)
     return out
+
+
+def narrow_open_s(results: list[dict]) -> dict:
+    """key -> NARROW_OPEN_S for each NARROW_CHECKS key that only a few tickers fail."""
+    failing: dict = {}
+    n_tickers = len({r["sym"] for r in results})
+    for r in results:
+        for name in NARROW_CHECKS:
+            v = r["checks"].get(name)
+            if v is not None and v.status == C.FAIL:
+                failing.setdefault(f"{name}|{r['label']}", set()).add(r["sym"])
+    return {k: NARROW_OPEN_S for k, syms in failing.items()
+            if len(syms) <= NARROW_MAX and len(syms) <= NARROW_SHARE * n_tickers}
 
 
 def _fetch_row_fn(http: Http):
@@ -358,9 +433,12 @@ def run_cycle(http: Http, cfg: Config, labels: C.LabelWindow, now_fn: Callable[[
                 lat[lab].append(r["ms"])
             if r["status"] == 200 and tf != "D":
                 labels.add(n, r["desc"])
+    if abort is None:
+        judge_landed(http, results, cfg, mono_deadline, now_fn, sleep)
     cyc.aborted = abort
     cyc.pairs = len(results)
     cyc.observations.update(fold_pair_results(results))
+    cyc.min_open_s = narrow_open_s(results)
 
     for lab, samples in lat.items():
         v = C.check_latency(samples, cfg.latency_p90_ms)
@@ -499,7 +577,8 @@ def tick(cfg: Config, labels: C.LabelWindow, http: Optional[Http] = None, *,
     cyc = run_cycle(http, cfg, labels, now_fn=now_fn, stream_fn=stream_fn, sleep=sleep)
     state = alerting.load_state(path)
     keys, events = alerting.step(state.get("keys") or {}, cyc.observations, cyc.at,
-                                 n_fail=cfg.fail_runs, n_clear=cfg.clear_runs, remind_s=cfg.remind_s)
+                                 n_fail=cfg.fail_runs, n_clear=cfg.clear_runs, remind_s=cfg.remind_s,
+                                 min_open_s=cyc.min_open_s)
     state["keys"] = keys
     msg = alerting.format_events(events, cyc.at)
     if msg:

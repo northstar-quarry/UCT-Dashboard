@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import useSWR, { preload } from 'swr'
 import { tickerIpoKey } from './tickerIpoKey'
+import { TICKER_IPO_PREFIX, TICKER_IPO_TTL_MS } from '../lib/persistence/tickerCaches'
+import { noteCacheWriteFull } from '../lib/persistence/safeStorage'
 
 // Per-symbol IPO / first-listing date for the chart's first-bar "IPO" badge.
 // The listing date is immutable, so we persist it to localStorage and seed SWR's
@@ -13,13 +15,26 @@ const NULL_IPO = Object.freeze({ list_date: null })
 // run whose first bars rest on the listing waits on it instead of refusing (`requestSupply.js::aboveChartRead`).
 // ⛔ An answer that failed is NULL_IPO, never pending: a wait must end.
 export const PENDING_IPO = Object.freeze({ list_date: null, pending: true })
-const LS_PREFIX = 'tipo:'
-const LS_TTL = 30 * 24 * 60 * 60 * 1000 // 30 days (list_date never changes)
+// ⚠️ BOUNDED like tmeta: (lib/persistence/tickerCachePrune.js, safeStorage.js). Names + TTL: tickerCaches.js.
+const LS_PREFIX = TICKER_IPO_PREFIX
+const LS_TTL = TICKER_IPO_TTL_MS // 30 days (list_date never changes)
 // ⛔ Must EXCEED the hook's `dedupingInterval` (60 s below): SWR 2.x runs an interval
 // revalidation WITH dedupe, so a shorter poll is silently swallowed (measured: a 30 s
 // poll never refetched).
 const DEDUPE_MS = 60000
 export const NON_FINAL_POLL_MS = DEDUPE_MS + 5000
+
+// The number of the rule that decides a first-trade day on the server (`api/services/ticker_ipo.py` FIRST_TRADE_RULE;
+// `tests/test_ticker_ipo.py` holds the two equal).
+export const FIRST_TRADE_RULE = 2
+
+// A FINAL answer an older rule decided, which today's could decide differently: it says the history does not start on the
+// first trade. (One that says nothing about it comes from an older server and is kept as before.) It is drawn with as it is, and asked again until the server has decided it once more; one that already
+// says so cannot change. This browser may have kept it for up to 30 days.
+export function outdatedTickerIpo(d) {
+  return !!d && d.first_trade_final === true && !!d.list_date && d.history_from_first_trade === false
+    && d.first_trade_rule !== FIRST_TRADE_RULE
+}
 
 function lsGet(sym) {
   try {
@@ -45,8 +60,9 @@ function lsPut(sym, data) {
   if (data.first_trade_final === false) return
   try {
     localStorage.setItem(LS_PREFIX + sym, JSON.stringify({ t: Date.now(), d: data }))
-  } catch {
-    /* quota / private mode — non-fatal, badge just isn't pre-warmed */
+  } catch (e) {
+    // quota: free the oldest per-ticker entries at idle, at most once a minute (lib/persistence/safeStorage.js)
+    noteCacheWriteFull(e)
   }
 }
 
@@ -54,7 +70,7 @@ function lsPut(sym, data) {
 // date never changes, so a caller may skip asking again (the Focus screener's chart does).
 export function hasFinalTickerIpo(sym) {
   const d = sym ? lsGet(sym) : undefined
-  return !!d && d.first_trade_final === true
+  return !!d && d.first_trade_final === true && !outdatedTickerIpo(d)
 }
 
 // A failure must be an ERROR (not cached null), so a transient backend miss
@@ -72,13 +88,15 @@ export async function fetcher(url) {
   if (typeof j?.first_trade_final === 'boolean') out.first_trade_final = j.first_trade_final
   // (2026-12-02) the server's statement that the deep history STARTS on the first trade date (ticker_ipo.py
   // `history_from_first_trade`): what lets a chart call a short D / W / M series whole (`wholeFromListing`)
+  if (typeof j?.first_trade_rule === 'number') out.first_trade_rule = j.first_trade_rule
   if (typeof j?.history_from_first_trade === 'boolean') out.history_from_first_trade = j.history_from_first_trade
   return out
 }
 
 // Warm before a chart mounts (hover/selection), mirroring prefetchTickerMeta.
 export function prefetchTickerIpo(sym) {
-  if (!sym || lsGet(sym)) return
+  const kept = sym ? lsGet(sym) : undefined
+  if (!sym || (kept && !outdatedTickerIpo(kept))) return
   preload(`/api/ticker-ipo/${encodeURIComponent(sym)}`, async (url) => {
     const d = await fetcher(url)
     lsPut(sym, d)
@@ -103,7 +121,7 @@ export default function useTickerIpo(sym, isPaused) {
       onSuccess: (d) => lsPut(sym, d),
       // While the server is still resolving the first-trade date, ask again so the
       // chart picks up the final answer in-session; a final answer stops polling.
-      refreshInterval: (d) => (d && d.first_trade_final === false ? NON_FINAL_POLL_MS : 0),
+      refreshInterval: (d) => (d && (d.first_trade_final === false || outdatedTickerIpo(d)) ? NON_FINAL_POLL_MS : 0),
       ...(isPaused && { isPaused }),
     },
   )

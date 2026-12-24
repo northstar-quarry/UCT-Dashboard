@@ -569,6 +569,33 @@ session's writes is left out as incomplete, never published stale); a forced or 
 checked after its pass at all. (4) A same-session rebuild whose split read failed carries the published
 list as of that list's own read (section 2).
 
+### The evening D: an entry's own `build`, and a `chain` (2026-12-23, `api/services/ffseed_dfirst.py`)
+
+With `FFSEED_D_FIRST=1` the worker publishes the session's D pack BEFORE its night of intraday passes, once bars-api's
+own daily of the session is final (its mark `bars-final/daily.json`, written by `bars_live_store` after its grouped-daily
+pass at or after 20:10 ET; the daily row moves with every snapshot poll until 20:00 ET, so nothing earlier is published).
+The manifest devices hold is republished with ONLY its D entries replaced (main and `v2`), each naming its OWN build:
+
+    {"build": "<A>", "asof": "<A's session>", "tfs": {"D": {..., "build": "<B>", "delta": {"base": "<A>", ...},
+     "splits": {"session": "<the next session>", ...}, "chain": [<A's D entry, "build": "<A>", its delta from A-1>]},
+     "5": {... A's entry ...}, ...}, "dfirst": {"asof": "<the session>", "build": "<B>", "at": ..., "symbols": ...}}
+
+A device reads an entry's own `build` first (`engine.js` `_entryAt`, `due`), so it takes B's D by its delta and nothing
+else. The manifest's build, as-of, split list, absent list and every other entry stay A's. An entry naming its own build
+may carry its own `splits` (the next session's list, read as the night's build reads it): the device keeps that list with
+the pack, so B's D holds after midnight ET like the night's; without one, the manifest's (A's) list decides and B's D
+refuses after midnight. A device two builds behind takes B's `chain` step (A's entry, by its delta from A-1) and then B.
+B holds only the tickers whose session row equals bars-api's rows file (`bars-final/daily-rows.json.gz`, its sha256 in
+the mark) and that the worker's own final pass made the vendor's; the others are not in B (they ask the server). The ext
+D and W / M are not republished. `heldAsof` (the successor look) counts D only when no other main pack is held.
+
+The night's build then diffs D against B (the build devices that read the evening manifest hold) and adds a `chain`:
+`"chain": [<B's D entry, its delta from A>]`. A device still on A, whose delta is refused as `other-base`, takes the step
+by ITS delta first, then the entry by its own (`engine.js` `_chainStep`; one hop; a step is taken by its delta or not at
+all, never its full pack). No URL changes meaning: B and the night's build have their own build ids and keys.
+A same-session rebuild of the night (the pre-open pass, a gated retry) diffs D against B as well and chains onto the
+recorded (evening) manifest, and no publish prunes a build a base's D entry names (`ffseed_dfirst.held_builds`).
+
 ### Layout
 
 The pack framing of section 3 with its own magic, so neither reader can take one for the other, and the
@@ -715,6 +742,17 @@ series whose daily ENDED before the as-of session (halted, acquired, thin; `api/
 answers it from the store, not the delisted branch). Its server W / M are its STORED rows, so its exceptions cover every
 period through the one holding that session; a device composes them only from a D copy whose last row is that session
 (`codec.endedOf`, `resample.composeServed`). A ticker that trades again is not marked at the next build.
+(2026-12-21) **Which main tickers have no W / M copy, and why, is said by every build.** A ticker in neither pack is
+painted by the server on every W / M switch (build `20261219T1041Z`: 125 of the main D pack's 3,585 tickers had no W
+copy, 112 no M copy). The worker logs one line a timeframe and format version, `[ffseed] W/M main coverage build=...
+tf=W v2: N of M main tickers have a device copy (P%), K without: {reason: [EVERY ticker]}`, and an ERROR line
+`[ffseed] W/M MAIN COVERAGE BELOW FLOOR` when P is under `FFSEED_WM_MAIN_FLOOR_PCT` (worker, read per build, default 97;
+0 = no ERROR line). The reasons are the build's own (`seam`, `server-lacks`, `split`, `ended-moved`, `before-floor`,
+`too-many`), `d-partial` (the ticker's D copy is not its whole series) and, for a ticker bars-api published no rows of,
+`not-served:<its reason>` from `wm-served/left-out.json` (`api/services/wm_served.py` `LEFT_KEY`, written before its
+packs: `overlay-daily-hole`, `error-OffGrainError`, `ended:ended-unsettled`, `no-completed` ...). From outside:
+`python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
+(this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole

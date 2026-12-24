@@ -341,8 +341,12 @@ def _post(endpoint: str, body: bytes, headers: dict) -> int:
                          timeout=HTTP_TIMEOUT_SECONDS).status_code
 
 
-def send_to_user(user_id, payload: bytes, config: dict, exclude=None) -> dict:
+def send_to_user(user_id, payload: bytes, config: dict, exclude=None, category=None) -> dict:
     """Send one payload to every device of one member. Runs on the executor.
+
+    ``category`` (an `app_push.CATEGORIES` id, Lane E2): the member's switch for that kind of notification decides
+    first (`app_push.category_on`, the same rows the phone app's switches write); off = nothing is sent. None (the
+    test push, which the member asked for) = no switch.
 
     A 404/410 from the push service means the subscription is gone for good
     (RFC 8030 §7.3): the row is deleted. Anything else is stamped and kept.
@@ -351,7 +355,12 @@ def send_to_user(user_id, payload: bytes, config: dict, exclude=None) -> dict:
     are skipped and KEPT. ``push_fanout`` uses it so a member whose iPhone runs
     the UCT app is not told twice (the app wins over the home-screen web app)."""
     sent = pruned = failed = skipped = 0
-    for sub in list_subscriptions(user_id):
+    subs = list_subscriptions(user_id)
+    if subs and category is not None:
+        from api.services import app_push
+        if not app_push.category_on(user_id, category):
+            return {"sent": 0, "pruned": 0, "failed": 0, "skipped": "category_off"}
+    for sub in subs:
         ep, h = sub["endpoint"], sub["endpoint_hash"]
         try:
             if exclude is not None and exclude(ep):
@@ -402,15 +411,15 @@ def _get_executor() -> ThreadPoolExecutor:
         return _executor
 
 
-def _job(user_id, payload: bytes, config: dict) -> None:
+def _job(user_id, payload: bytes, config: dict, category=None) -> None:
     try:
-        send_to_user(user_id, payload, config)
+        send_to_user(user_id, payload, config, category=category)
     except Exception as e:
         _logger.warning("web push: job failed (%s: %s)", type(e).__name__, e)
 
 
 def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
-             tag: Optional[str] = None) -> bool:
+             tag: Optional[str] = None, category: Optional[str] = None) -> bool:
     """THE CHANNEL. Queue one alert for every device of ``user_id`` and return.
 
     Never raises, never blocks on I/O: off ⇒ False before anything is read;
@@ -423,7 +432,7 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
         if config is None:
             return False
         payload = build_payload(title, body, url, tag)
-        _get_executor().submit(_job, user_id, payload, config)
+        _get_executor().submit(_job, user_id, payload, config, category)
         return True
     except Exception as e:
         _logger.warning("web push: dispatch failed (%s: %s)", type(e).__name__, e)

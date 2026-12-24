@@ -508,12 +508,13 @@ def _js_max_drawings() -> int:
 
 
 #: ⭐⭐ (2026-12-11, class-slice grade event_memory-012) a gap line per gap, filled ones never freed: refused on the
-#: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check
+#: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check. (2026-12-22) The chart no
+#: longer refuses it: it keeps the newest of each kind (`prelude.js::__oadd`), and the rule says that
 DRAWING_LIFECYCLE_RULE = (
     "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's, broken level's or expired zone's line, "
     "box or label is removed (JavaScript bar.remove(id); Pine line.delete / box.delete / label.delete) or reused under "
     "the same id, and the drawings still alive are capped to the newest N, a setting the reply names. A JavaScript "
-    f"chart holds at most {_js_max_drawings()} drawings at once and refuses a script that keeps more; a Pine script "
+    f"chart keeps the newest {_js_max_drawings()} drawings of each kind and drops the older ones; a Pine script "
     "keeps only the newest max_lines_count / max_boxes_count / max_labels_count (set it to what the build needs, at "
     "most 500).")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
@@ -740,6 +741,21 @@ MARKS_AND_STATS_RULE = (
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (MARKS_AND_STATS_RULE,) for k in ("script", "js")})
 
 
+#: ⭐⭐ (2026-12-21, set N capability-N116: 34 graded samples) a fundamentals table, then "highlight it when growth has
+#: accelerated three quarters in a row": every build shaded the chart's background on those sessions and left the table
+#: as it was, so the member looked at the table they had asked about and saw nothing change. Gated (`JS_GATES`): it
+#: reaches only a conversation that names a table and a highlight.
+TABLE_HIGHLIGHT_RULE = (
+    "HIGHLIGHTING WHAT A TABLE SHOWS MARKS THE TABLE. When the member asks to highlight or flag a value, a row or a "
+    "condition of a table (a follow-up \"highlight it when ...\" on a table build included), the cell or row that "
+    "shows it is what changes: give it a `bg` or a `color` (`{ text, bg }`) while the condition holds on the newest "
+    "bar, its colour a setting. Never shade the chart's background or its candles in the table's place; marking the "
+    "past bars where it held is an offer in the reply.")
+ONLY_IN["js"] += (TABLE_HIGHLIGHT_RULE,)
+#: both named somewhere in the conversation (its words or the program it is editing), in either order
+_TABLE_HIGHLIGHT_WORDS = r"(?s)\A(?=.*(?:\btables?\b|\bdashboard|bar\.(?:table|rows)\())(?=.*\bhighlight)"
+
+
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
@@ -775,6 +791,7 @@ JS_GATES = (
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),
     (MARKS_AND_STATS_RULE, r"trade|backtest|strategy|win.?rate|entr(y|ies)|exit|stats|statistic|hit.?rate|table"),
+    (TABLE_HIGHLIGHT_RULE, _TABLE_HIGHLIGHT_WORDS),
     (OUTCOME_AFTER_EVENT_RULE, r"after|follow|hit.?rate|win|outcome|forward|next \d+|later|subsequent"),
     (RETURNS_RULE, r"return|volatil|correlat|z.?score|distribution|beta|sharpe|deviation"),
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),

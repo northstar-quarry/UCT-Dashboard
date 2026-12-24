@@ -230,6 +230,8 @@ describe('the strip offers Retry', () => {
     rememberRuntimeBudgetStop('k2', 'u_host~run', named('runtime:time-budget', 'slow'))
     const settings = { indicatorInstances: [{ instanceId: 'i1', defId: 'u_rt', hidden: false }, { instanceId: 'i2', defId: 'u_host', hidden: false }] }
     render(<AttachedPineDisclosures settings={settings} registry={registry} />)
+    // one line is shown for a chart with no saved note; the second stop is behind "1 more"
+    fireEvent.click(screen.getByTestId('pine-notes-more'))
     const buttons = screen.getAllByRole('button', { name: 'Retry' })
     expect(buttons).toHaveLength(2)
     expect(screen.getByText(/^Heavy runtime — not drawn on this chart: slow/)).toBeTruthy()

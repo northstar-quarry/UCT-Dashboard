@@ -1,6 +1,21 @@
 // Pure bar-series merges (no IndexedDB, no memory cache) shared by barsIDB and barsMemCache.
 
 /**
+ * (2026-12-23, review of #6230) A WRITE THAT KEEPS A RECORD'S OLD `savedAt` KEEPS THAT SAVE'S `serverStamped` TOO.
+ * `meta.serverStamped` says the record's `savedAt` was taken on the server's clock (data/barStore/persist.js `_put`: the
+ * page knew its skew), and persist `_savedBeforeBuild` holds such a save to the narrow margin. A merge whose stamp stays
+ * the held record's (its tail bar won) but whose meta is the new write's would pair an old, perhaps raw-clock, savedAt
+ * with the new write's flag. `meta`: the new write's envelope; `from`: the envelope of the record whose savedAt is kept.
+ */
+export function keepServerStamp(meta, from) {
+  if (!meta) return meta
+  const want = from?.serverStamped === true
+  if ((meta.serverStamped === true) === want) return meta
+  const { serverStamped: _drop, ...rest } = meta
+  return want ? { ...rest, serverStamped: true } : rest
+}
+
+/**
  * Merge a delta (new bars from server) into an existing bar array.
  * Delta bars REPLACE existing bars with the same timestamp — server data
  * is always fresher than a cached developing candle or stale IDB entry.
@@ -19,6 +34,20 @@ export function mergeDelta(existing, delta) {
     : a.t - b.t
   )
   return merged
+}
+
+/**
+ * ⭐ (2026-12-22) THE SERIES-START PART OF A SAVED RECORD'S STAMP: '' for a record written under no statement (every record
+ * before the rule, every symbol outside the server's table: its stamp is the very string it always was), else the
+ * statement (`meta.seriesStart`: `{ own, from }`, data/barStore/seriesStart.js). A record and a write whose parts differ
+ * are NEVER MERGED (barsIDB `_stampKey`, barsMemCache `memPutMonotonic`): the record is replaced. That is how the saved
+ * copy of a reused ticker loses the earlier company's rows for good: the write of the clipped entry carries the
+ * statement, the record it lands on does not, and the one write rule's "deeper stored rows are kept" never sees them.
+ */
+export function seriesStartStamp(meta) {
+  const ss = meta ? meta.seriesStart : null
+  if (!ss || !Number.isSafeInteger(ss.own)) return ''
+  return `|ss:${ss.own}:${Number.isSafeInteger(ss.from) ? ss.from : ss.own}`
 }
 
 // >2% apart at a shared bar = stale / wrong scale (split, wrong company). Owned here so the

@@ -37,7 +37,7 @@
 }
 
 .sidePanel {
-  flex: 0 0 clamp(320px, 42vw, 460px);
+  flex: 0 0 var(--sheet-dock-w); /* one width for every docked pane (styles/mobileTokens.css) */
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -173,6 +173,8 @@
 }
 .chgUp { color: var(--success-ink); }
 .chgDown { color: var(--danger-ink); }
+/* A move that rounds to 0.00% (or none): grey, never green (lib/presentation/quoteFormat.quoteTone). */
+.chgFlat { color: var(--text-muted); }
 
 /* The timeframe pill — top-right of the strip (moved up from the bottom
    toolbar 2026-09-11 so that row can carry shortcut tools). The primary
@@ -224,18 +226,21 @@
  * (hub/HubRoot.jsx), and its pill runs beside it at the same height
  * (hub/HubChip.jsx). The bottom toolbar below is 1 + 5 + 44 + max(5px, safe-area)
  * px tall (`.toolbar`), so the hub reaches 102 + safe-area - max(5px, safe-area)
- * px up into the chart: over the time axis, the newest bars and the last pane's
- * price-axis value. While the hub is on screen (html[data-hub-engaged], written by
- * HubRoot) the chart stops above it, with 4 px to spare, so the value a member
- * reads last is never under the pill. The floating buttons also tuck while the
+ * px up from the toolbar's top edge. Since 2026-12-22 the first thing above the
+ * toolbar is the range row (`.rangeRow`, 1D…All, top-tier audit #7), then the
+ * chart. While the hub is on screen (html[data-hub-engaged], written by HubRoot)
+ * the RANGE ROW stops above it, with 4 px to spare, and the chart above that, so
+ * neither a range tab (the mobile WebKit capture showed 5Y and All under the pad)
+ * nor the time axis, the newest bars and the last pane's price-axis value are
+ * ever under the pill. The band between the row and the toolbar is the hub's. The floating buttons also tuck while the
  * chart is touched (hooks/useChartTouchTuck.js); this inset is for the resting read.
  *
  * Phone only (≤640 px): the tablet shell docks its companion panel instead, and a
- * member without the hub keeps every pixel. Rail: chartBottomInset.test.js, which
- * derives the overlap from the hub's and the toolbar's own declarations. */
+ * member without the hub keeps every pixel. Rail: chartTouchTuck.wire.test.jsx (B3),
+ * which derives the overlap from the hub's and the toolbar's own declarations. */
 @media (max-width: 640px) {
-  :global(html[data-hub-engaged]) .shell:not(.tabletShell) .paneWrap {
-    padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px) - max(5px, env(safe-area-inset-bottom, 0px)));
+  :global(html[data-hub-engaged]) .shell:not(.tabletShell) .rangeRow {
+    margin-bottom: calc(106px + env(safe-area-inset-bottom, 0px) - max(5px, env(safe-area-inset-bottom, 0px)));
   }
 }
 
@@ -291,6 +296,11 @@
   flex-direction: column;
   background: var(--bg);
 }
+/* Lane M: a page opened from the chart slides in from the right, like a pushed screen (its content is there from the
+   first frame; only its position moves). Not when a door opened it as the tab's first screen. Reduce Motion: off
+   (tokens.css). */
+.widgetScreenPushed { animation: widgetScreenIn var(--duration-normal) var(--ease-out); }
+@keyframes widgetScreenIn { from { transform: translateX(100%); } to { transform: none; } }
 
 .screenHeader {
   flex: 0 0 auto;
@@ -404,6 +414,8 @@
 .rowLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowSub { font-size: 11.5px; color: var(--text-dim); }
 .rowRight { flex: 0 0 auto; color: var(--text-dim); display: flex; align-items: center; gap: 8px; }
+/* One line of help under a row (why it is disabled), aligned with the row's label. */
+.rowHint { font-size: 11.5px; color: var(--text-dim); padding: 0 16px 8px 46px; }
 
 /* ── Timeframe sheet ───────────────────────────────────────────────────── */
 
@@ -694,7 +706,7 @@
 .alertBtnDown:active { background: color-mix(in srgb, var(--loss) 20%, transparent); }
 
 .alertOk { color: var(--success-ink); font-size: 13px; }
-.alertErr { color: var(--danger-ink); font-size: 13px; }
+.alertErr { color: var(--error-ink); font-size: 13px; }
 
 /* ── Landscape immersive (phone rotated) ───────────────────────────────────
  * TradingView's rotate-to-fullscreen: while the chart shell is mounted, a
@@ -1349,7 +1361,7 @@
 }
 .layoutPrimary:disabled { opacity: 0.45; cursor: default; }
 
-.layoutErr { color: var(--danger-ink, #ef4444); font-size: 12.5px; }
+.layoutErr { color: var(--error-ink, #ef4444); font-size: 12.5px; }
 .layoutNote { color: var(--text-dim); font-size: 12px; line-height: 1.5; padding: 4px 12px 10px; }
 
 /* ─── symbol search: disambiguation (item 5) ───────────────────────────────
@@ -1390,3 +1402,92 @@
 /* ⛔ THE ONE BADGE THAT CHANGES WHETHER YOU SHOULD TAP THE ROW AT ALL. */
 .symBadge_delisted { background: rgba(255, 91, 91, 0.16); color: #ff8b8b; }
 .resultRowDelisted .resultTicker, .resultRowDelisted .resultName { opacity: 0.62; }
+
+/* ── Range tabs (Lane C, top-tier audit #7) ───────────────────────────────
+   1D 1W 1M 3M YTD 1Y 5Y All under the chart, Robinhood's row. Eight equal
+   tabs with no gap, so each is a 44 px target down to a 360 px phone (the
+   mobile WebKit gate measures the element's own box). Quiet until chosen: the
+   active range is the one gold touch (UCT Signature "the mix"). */
+.rangeRow {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+.rangeTabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+}
+.rangeTab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.rangeTabActive {
+  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--ut-gold) 14%, transparent);
+}
+@media (pointer: coarse) {
+  .rangeTab { transition: transform 90ms ease, background-color 90ms ease; }
+  .rangeTab:active { transform: scale(0.94); }
+}
+
+/* The scrub readout (audit #6): while a hold scrubs the chart, the strip's
+   name line is the bar's date and time, and the quote is that bar's. */
+.scrubTime { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.quoteScrub .price { color: var(--text-bright); }
+
+/* Full screen (audit #6): the chart shell takes the whole screen, over the
+   app's bars and the hub, under every sheet (--z-modal). The strip, range row
+   and toolbar stay (the readout, the ranges and the way out, which is the
+   toolbar door that led in). A rotated phone keeps the landscape rules above. */
+.shell.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-fab) + 1);
+  height: 100vh;
+  height: 100dvh;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* -- Session line (Lane C, top-tier audit #8) -------------------------------
+   Outside the regular session the strip's quote names the session (Pre-market,
+   After hours, Overnight, Market closed) and, when that session has its own
+   prints, its price and change: a third, quieter line, Robinhood's header.
+   Calm on purpose: dim label, small type, no pill, no motion. It is not the
+   chart's LIVE/STALE pill (hidden 2026-11-11). The quote's lines tighten so the
+   strip grows as little as the third line allows. */
+.quoteSession { gap: 0; line-height: 1.12; }
+.sessLine {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.sessLabel { font-family: var(--font-sans, inherit); letter-spacing: 0.01em; }
+.sessPrice { color: var(--text); }

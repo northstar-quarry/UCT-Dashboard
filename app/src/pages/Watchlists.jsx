@@ -26,11 +26,13 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { light as hapticLight } from '../components/mobile/haptics'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createListSelection, createPlainHub, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect, SelectionView } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
+import { rowSpokenLabel } from './watchlist/rowSpokenLabel'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
@@ -187,6 +189,7 @@ import useSWR from 'swr'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
+import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
 import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
@@ -195,10 +198,11 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic } from '../lib/nativeBridge'
+import { hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
+import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
-import { useFlagged } from '../hooks/useFlagged'
+import { useFlagged, reorderFlagged } from '../hooks/useFlagged'
 import { useAuth } from '../context/AuthContext'
 import SaveListDialog, { ListOrigin } from './watchlist/SaveListDialog'
 import { isLinkedList } from './watchlist/watchlistOrigin'
@@ -228,7 +232,7 @@ import { sendCaptureToJournal } from './journal-2-0/lib/sendToJournal'
 import { buildWatchlistCapture } from './charts/widgets/captures/watchlistCapture'
 import { useJournalToast, JournalToast } from './journal-2-0/lib/useJournalToast'
 import CaptureMenu from './journal-2-0/components/CaptureMenu'
-import { writeListIntoCaches, addItemInCaches, removeItemInCaches } from '../lib/watchlistCache'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches, reorderItemsInCaches } from '../lib/watchlistCache'
 import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
@@ -288,9 +292,12 @@ import { chordById, matchesChord } from './command/chords.js'
 // its `{detail}` body is truthy, so every `!data` loading guard below is
 // skipped and the consumer throws on an error object. See utils/jsonFetcher.js.
 import fetcher from '../utils/jsonFetcher'
+import ErrorState from '../components/ErrorState'
+import { showAppToast } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
+import { factDay, factSource } from '../lib/attentionWords'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -322,6 +329,8 @@ const PERF_KEYS = new Set(PERF_COLS.map(([k]) => k))
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
 // gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
 const ChartPane = lazy(() => import('../components/chart/pane/ChartPane'))
+// "Show on my widget" (bridge v12 widget-config): the iOS / Android app only, fetched only when that app has it.
+const WidgetListChoice = lazy(() => import('../components/mobile/WidgetListChoice'))
 // Configurable columns (right-click a header to hide/show, drag a gridline to resize).
 // Flag + Sym are fixed (star + identity). Persisted per-user in localStorage.
 // The column CATALOG lives in ./watchlist/watchlistColumns (the Agent reads it too).
@@ -573,14 +582,38 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
 /** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
  *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+// Lane M (top-tier audit round 2): how far a short left swipe opens a row, and so how wide its revealed Remove is.
+export const SWIPE_REVEAL_PX = 88
+
+// A row's visible right edge, in its own untransformed coordinates: the screen's, or its scroller's when that is
+// narrower. A wide row scrolls sideways, and what a left swipe reveals must sit where the member can see it.
+function visibleRightOf(el) {
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  let right = document.documentElement.clientWidth || window.innerWidth
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflowX !== 'visible') { right = Math.min(right, p.getBoundingClientRect().right); break }
+  }
+  return Math.max(0, Math.min(r.right, right) - r.left)
+}
+
 function alertPriceDefault(q) {
   const p = Number(q?.price)
   if (!Number.isFinite(p) || p <= 0) return ''
-  return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
+  return priceInput(p)
 }
+
+// Lane F (top-tier audit round 2 §1): a signed cell's colour reads the same rounding as its text
+// (lib/presentation/quoteFormat), so a move that rounds to 0.00 is neutral, never green.
+const TONE_CLASS = { up: styles.gain, down: styles.loss }
+const toneClass = (v) => TONE_CLASS[quoteTone(v)] || ''
+const toneClassOfText = (text) => TONE_CLASS[textTone(text)] || ''
 
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
+  // Audit #5: the price server says this symbol stopped updating. Its price and change dim, and the spoken label says so:
+  // an old number is never shown as live.
+  stale = false,
   displayName = null,
   // Entity Master UC-2: "renamed from X" / "delisted" beside the current symbol. Null (the
   // default, and always while WATCHLIST_ENTITY_KEYS_ENABLED is off) renders nothing.
@@ -607,8 +640,10 @@ const WatchRow = React.memo(function WatchRow({
   // UCT frame (owner 11-13): no star column — the star sits right after the ticker instead
   // (shown on row hover; a flagged ticker keeps a small solid one). Same toggle as the column.
   inlineFlag = false,
-  // Lane Y5 (X9) touch row actions. Swipe LEFT = flag (a long swipe = set a price alert); swipe RIGHT = remove (with
-  // an undo toast, the list's own job). Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
+  // Lane Y5 (X9) touch row actions, in iOS's order since lane M (top-tier audit round 2): swipe RIGHT = flag (a long
+  // swipe = set a price alert); swipe LEFT = reveal Remove, which a tap confirms (a long full swipe removes at once).
+  // Either remove has an undo toast (the list's own job, once the server has confirmed). It used to be: swipe right
+  // and the row was gone. Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
   onSwipeRemove = null, onSwipeAlert = null, chgMode = 'pct', onCycleChg = null,
 }) {
   // ⭐ (2026-12-18, lever 2 S2) THE ROW READS THE LIST'S SELECTION ITSELF (watchlist/listSelection.js useRowSelected): it
@@ -628,10 +663,16 @@ const WatchRow = React.memo(function WatchRow({
   // table sideways, and a sideways drag from the ticker is the row's own gesture.
   const swipe = useSwipeAction({
     enabled: !isGroup,
-    onSwipeLeft: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
-    onSwipeRight: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
+    reveal: onSwipeRemove ? SWIPE_REVEAL_PX : 0,
+    onSwipeRight: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
+    onSwipeLeft: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
   })
-  const symBind = wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props
+  const [visRight, setVisRight] = useState(null)
+  // Measured as a finger lands (the row is not moved yet), never on a mouse press or a render.
+  const measureBind = useMemo(() => ({
+    onPointerDown: (e) => { if (e.pointerType !== 'mouse') setVisRight(visibleRightOf(e.currentTarget.closest('[data-watch-sym]'))) },
+  }), [])
+  const symBind = mergeHandlers(wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props, onSwipeRemove ? measureBind : null)
   const chgPointerRef = useRef('mouse')
   const onChgDown = useCallback((e) => { chgPointerRef.current = e.pointerType || 'mouse' }, [])
   const onChgClick = useCallback((e) => {
@@ -645,8 +686,8 @@ const WatchRow = React.memo(function WatchRow({
   // %-from-open/high/low columns so they read like the % Change column.
   const pctCell = (key, v) => (
     <FlashCell key={key} value={v} tint={tintEnabled} flashEnabled={tintEnabled}
-      className={`${styles.changeCell} ${v != null ? (v >= 0 ? styles.gain : styles.loss) : ''}`}
-      display={v != null ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}%` : '—'} />
+      className={`${styles.changeCell} ${toneClass(v)}`}
+      display={quotePercent(v)} />
   )
   // Flag control on the board (owner 11-13): a star in a fixed slot at the START of the symbol
   // cell — before the logo — so every star lines up, with no star column of its own.
@@ -727,14 +768,14 @@ const WatchRow = React.memo(function WatchRow({
     }
     if (key === 'price') return (
       <FlashCell key="price" value={price} className={styles.priceCell} flashEnabled={tintEnabled}
-        display={price != null ? price.toFixed(pxDigits(sym, price)) : '—'} />
+        display={quotePrice(price, { decimals: pxDigits(sym, price) })} />
     )
     if (key === 'vol') return (
       <FlashCell key="vol" value={volume} className={styles.volCell} flashEnabled={tintEnabled} display={fmtVol(volume)} />
     )
     if (key === 'chg') return (
       <FlashCell key="chg" value={changePct} tint={tintEnabled} flashEnabled={tintEnabled}
-        className={`${styles.changeCell} ${changePct != null ? (changePct >= 0 ? styles.gain : styles.loss) : ''}`}
+        className={`${styles.changeCell} ${toneClass(changePct)}`}
         display={chgDisplay(chgMode, { sym, price, changePct, dchg })}
         onCellPointerDown={onCycleChg ? onChgDown : null} onCellClick={onCycleChg ? onChgClick : null} />
     )
@@ -748,8 +789,8 @@ const WatchRow = React.memo(function WatchRow({
     // Intraday quote-derived columns.
     if (key === 'dchg') return (
       <FlashCell key="dchg" value={dchg} tint={tintEnabled} flashEnabled={tintEnabled}
-        className={`${styles.changeCell} ${dchg != null ? (dchg >= 0 ? styles.gain : styles.loss) : ''}`}
-        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(pxDigits(sym, price))}` : '—'} />
+        className={`${styles.changeCell} ${toneClassOfText(quoteChange(dchg, { price, decimals: pxDigits(sym, price) }))}`}
+        display={quoteChange(dchg, { price, decimals: pxDigits(sym, price) })} />
     )
     if (key === 'fromopen') return pctCell('fromopen', fromOpen)
     if (key === 'fromhigh') return pctCell('fromhigh', fromHigh)
@@ -848,13 +889,16 @@ const WatchRow = React.memo(function WatchRow({
     return null
   }
   const activateRow = () => (isGroup ? onToggleGroup?.(sym) : onSelect(sym))
-  const swipeHint = swipe.pending === 'right' ? 'Remove' : swipe.pending === 'leftLong' ? 'Set alert' : swipe.pending === 'left' ? (flagged ? 'Unflag' : 'Flag') : null
+  const flagWord = flagged ? 'Unflag' : 'Flag'
+  const swipeHint = swipe.pending === 'left' || swipe.pending === 'leftLong' ? 'Remove'
+    : swipe.pending === 'rightLong' && onSwipeAlert ? 'Set alert' : swipe.pending ? flagWord : null
   return (
     <div
       data-watch-sym={sym}
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
+      data-stale={stale || undefined}
       data-chrome-row=""
       onClick={activateRow}
       // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
@@ -871,7 +915,8 @@ const WatchRow = React.memo(function WatchRow({
       // trafficked surfaces in the app.
       role="button"
       tabIndex={0}
-      aria-label={sym}
+      // Audit #14: the row is read as ONE element, "NVDA, 181.20, up 2.30 percent", the words a Today row uses (watchlist/rowSpokenLabel.js)
+      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
@@ -880,9 +925,23 @@ const WatchRow = React.memo(function WatchRow({
       }}
     >
       {orderedKeys.map(cellFor)}
-      {swipe.offset !== 0 && (
+      {swipe.offset !== 0 && !swipe.open && (
         <span className={styles.swipeHint} data-kind={swipe.pending || 'none'} aria-hidden="true"
-          style={{ left: `${8 - swipe.offset}px` }}>{swipeHint || (swipe.offset > 0 ? 'Remove' : (flagged ? 'Unflag' : 'Flag'))}</span>
+          // A right swipe's hint sits in the space it opens at the left; a left swipe's at the visible right.
+          style={swipe.offset > 0 ? { left: `${8 - swipe.offset}px` }
+            : { left: `${(visRight ?? 0) - 8 - swipe.offset}px`, transform: 'translate(-100%, -50%)' }}
+        >{swipeHint || (swipe.offset > 0 ? flagWord : 'Remove')}</span>
+      )}
+      {swipe.open && (
+        <button
+          type="button"
+          data-swipe-action=""
+          className={styles.swipeReveal}
+          style={{ left: `${visRight ?? 0}px`, width: `${SWIPE_REVEAL_PX}px` }}
+          aria-label={`Remove ${sym}`}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); swipe.close(); onSwipeRemove(sym, wlId) }}
+        >Remove</button>
       )}
     </div>
   )
@@ -1191,8 +1250,7 @@ function AttentionFacts({ facts }) {
         <div key={`${f.kind}-${i}`} className={styles.attnFact}>
           <div className={styles.attnFactLabel}>{f.label}</div>
           <div className={styles.attnFactMeta}>
-            {f.as_of ? `As of ${f.as_of}` : 'Date unavailable'} · {f.source || 'unknown source'}
-            {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+            {f.as_of ? `As of ${factDay(f.as_of) || f.as_of}` : 'Date unavailable'} · {factSource(f)}
           </div>
         </div>
       ))}
@@ -1543,8 +1601,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [starred, setStarred] = useState(new Set()) // "listId:SYM" keys
   const [expandedNote, setExpandedNote] = useState(null) // item ID with note open
   const [noteText, setNoteText] = useState('')
-  const [dragItemId, setDragItemId] = useState(null)
-  const [dragOverId, setDragOverId] = useState(null)
+  // Top-tier audit #2: the list whose "Edit order" mode is open (its rows drawn by ReorderList, with drag handles), or null.
+  const [reorderingId, setReorderingId] = useState(null)
   const [importListId, setImportListId] = useState(null)
   const [importText, setImportText] = useState('')
   // TERM-077: the list whose "Save to My Lists" (copy or link) dialog is open.
@@ -1596,7 +1654,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {flaggedHint ? <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</> : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
+        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -1696,21 +1755,40 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     mutateMine()
   }
 
-  function handleDrop(wlId, items) {
-    if (!dragItemId || !dragOverId || dragItemId === dragOverId) { setDragItemId(null); setDragOverId(null); return }
-    const ids = items.map(i => i.id)
-    const fromIdx = ids.indexOf(dragItemId)
-    const toIdx = ids.indexOf(dragOverId)
-    if (fromIdx < 0 || toIdx < 0) { setDragItemId(null); setDragOverId(null); return }
-    ids.splice(fromIdx, 1)
-    ids.splice(toIdx, 0, dragItemId)
-    setDragItemId(null)
-    setDragOverId(null)
-    fetch(`/api/watchlists/${wlId}/reorder`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item_ids: ids }),
-    }).then(() => mutateMine()).catch(() => {})
+  // ⭐ Top-tier audit #2 (2026-12-22): REORDER WORKS ON EVERY DEVICE. ⚰️ A `handleDrop` lived here that nothing called and
+  // whose drag state nothing set, so PUT /api/watchlists/{id}/reorder had no door and no member could reorder a list.
+  // The "Edit order" mode (list menu) draws the list's rows through ReorderList, which owns the gesture and the optimistic
+  // order on screen; this is its write: every cached read of the lists takes the new order at once (so the list does not
+  // jump back when the mode closes), the server is asked, and on a refusal the caches go back to the old order. The first
+  // successful move also turns the column sort off, so the list then SHOWS the order the member made (a list sorted by
+  // % Chg would hide it); their sort pick is a click away in the header, as before.
+  async function commitReorder(wlId, ids) {
+    const wl = (myLists || []).find(w => w.id === wlId)
+    const before = (wl?.items || []).map(i => i.id)
+    reorderItemsInCaches(wlId, ids)
+    try {
+      const res = await fetch(`/api/watchlists/${wlId}/reorder`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_ids: ids }),
+      })
+      if (!res || !res.ok) throw new Error(`reorder ${res?.status}`)
+    } catch {
+      if (before.length) reorderItemsInCaches(wlId, before)
+      mutateMine()
+      return false
+    }
+    if (colSort) saveColCfg({ ...colCfg, sort: null })
+    reloadNativeWidgets()   // a Home Screen widget showing this list redraws in the new order
+    return true
+  }
+
+  // Lane R1 #5: Flagged's own order. The same Edit order mode, written through the flagged door (an order, never a
+  // set: PUT /api/watchlists/flagged/reorder); its ids are the symbols, since Flagged's rows are the flag set itself.
+  async function commitFlaggedReorder(syms) {
+    const ok = await reorderFlagged(syms)
+    if (ok && colSort) saveColCfg({ ...colCfg, sort: null })
+    return ok
   }
 
   function saveNote(wlId, itemId, text) {
@@ -1750,8 +1828,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         clear()
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
         }, LONG_PRESS_MS)
@@ -1790,7 +1867,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // ⛔ Asked only once the member is KNOWN: an admin must never read the member key first (a second read, and a list
   // view without the prebuilt lists until it lands).
   const myListsKey = !user ? null : (user.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL)
-  const { data: myListsData, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
+  const { data: myListsData, error: myListsError, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
   const myLists = useMemo(() => (myListsData === undefined ? undefined : userListRows(myListsData)), [myListsData])
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
   // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
@@ -1807,7 +1884,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     Promise.resolve(mutateMineRef.current()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
   }, [pickMissingId])
   const pickLoading = !!pickMissingId && missPending === pickMissingId
-  const { data: communityLists, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
+  const { data: communityLists, error: communityError, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
   // COV-06: version history on the member's own lists + Recently deleted. Both
   // controls are HIDDEN unless ARTIFACT_VERSIONS_ENABLED answers; the probe runs
   // only where they can render (the unscoped My Lists view, or an open menu).
@@ -2081,7 +2158,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (scanVisibleNeeded) setScanVisibleSyms(lastScanVisibleRef.current)
   }, [scanVisibleNeeded])
 
-  const { prices: feedPrices, isLoading: quotesLoading } = useRealtimePrices(allTickers)
+  // staleSymbols (audit #5): symbols the price server says have stopped updating; their rows dim (WatchRow `stale`)
+  const { prices: feedPrices, isLoading: quotesLoading, staleSymbols } = useRealtimePrices(allTickers)
   // The whole-list SORT VECTOR — one slow pass at 15 s, matching the server's own
   // quote-cache TTL. The fast feed above wins for any row you can actually see.
   //
@@ -2828,10 +2906,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
   }
 
+  /** True once the server has removed it (the swipe's Undo waits for that). */
   async function handleRemoveItem(listId, itemId) {
     const res = await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
-    if (res && res.ok !== false) removeItemInCaches(listId, itemId)
+    const ok = !!res && res.ok !== false
+    if (ok) removeItemInCaches(listId, itemId)
     mutateMine()
+    return ok
   }
 
   // Remove a symbol from a list BY TICKER (the right-click "Remove from watchlist"
@@ -2842,11 +2923,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (!clean) return
     if (listId === 'flagged') {
       if (isFlagged(clean)) toggleFlag(clean)
-      return
+      return true
     }
     const wl = (myLists || []).find(w => w.id === listId)
     const item = (wl?.items || []).find(i => String(i.sym).toUpperCase() === clean)
-    if (item) await handleRemoveItem(listId, item.id)
+    return item ? handleRemoveItem(listId, item.id) : false
   }
 
   // Open (or re-close) the per-symbol note editor BY TICKER — same shape as
@@ -3287,8 +3368,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       const signed = live ? live.signed : FACT_COLUMNS[key].signed
       return { sym, text: live ? live.fmt(v) : factText(key, v), sign: signed && typeof v === 'number' ? Math.sign(v) : 0 }
     }
-    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(pxDigits(sym, q.price)) }
-    if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: `${q.change_pct >= 0 ? '+' : ''}${q.change_pct.toFixed(2)}%`, sign: Math.sign(q.change_pct) }
+    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
+    if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
@@ -3651,12 +3732,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const rowStateRef = useRef({})
   rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir, pricesRef }
   // ── Lane Y5 (X9): touch row actions ──
-  // Swipe right removes; the undo toast puts it back through the same add door a typed add uses.
+  // Swipe right removes; the undo toast puts it back through the same add door a typed add uses. The toast waits for
+  // the server: "Removed" shows only once the remove is confirmed, and a refused or failed remove says so instead.
   const onRowSwipeRemove = useCallback((sym, wlId) => {
     const r = rowStateRef.current
     if (!wlId) return
-    Promise.resolve(r.handleRemoveSym(wlId, sym)).catch(() => {})
-    r.setSwipeUndo({ sym, listId: wlId, at: Date.now() })
+    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`)
+    Promise.resolve(r.handleRemoveSym(wlId, sym))
+      .then((ok) => { if (ok) r.setSwipeUndo({ sym, listId: wlId, at: Date.now() }); else failed() })
+      .catch(failed)
   }, [])
   // A long swipe left opens the same price-alert form the row menu's "Set price alert" does.
   const onRowSwipeAlert = useCallback((sym) => {
@@ -3984,6 +4068,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         brandMark={breadth.isBreadth(sym)}
         price={q?.price ?? null}
         changePct={q?.change_pct ?? null}
+        stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}
@@ -4155,7 +4240,21 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         </div>
         {isOwner && <ListOrigin origin={wl.origin} />}
 
-        {open && (() => {
+        {open && editable && reorderingId === wl.id && (
+          // Top-tier audit #2: Edit order mode. The rows in the list's OWN order (the server's sort_order), with handles.
+          <div className={styles.wlItems}>
+            <ReorderList
+              items={items.map(i => (i.name || !metaData[i.sym]?.name ? i : { ...i, name: metaData[i.sym].name }))}
+              quoteFor={(sym) => sessionQuote(prices[sym])}
+              onCommit={(ids) => commitReorder(wl.id, ids)}
+              onRemove={(sym) => onRowSwipeRemove(sym, wl.id)}   // the same remove-with-Undo a swipe right does
+              onDone={() => setReorderingId(null)}
+              sortNote={colSort ? `Sorted by ${COL_LABELS[colSort.key]?.[0] || 'a column'}. Moving a row switches this list to your own order.` : null}
+              listName={wl.name}
+            />
+          </div>
+        )}
+        {open && !(editable && reorderingId === wl.id) && (() => {
           // ⭐ ONE sort, shared with arrow-key navigation. This used to re-sort the
           // whole list inline on every render — which under a live feed is every
           // quote tick — and its reorder was an O(n²) `find`-in-loop (~3.5M
@@ -4310,7 +4409,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
           {isShared && <span className={styles.pubBadge}>PUB</span>}
-          <span className={styles.flaggedHint}>Shift+F</span>
+          {!isTouch && <span className={styles.flaggedHint}>Shift+F</span>}
           {user && (
             <div className={styles.wlActions} onClick={e => e.stopPropagation()}>
               {flagged.length > 0 && (
@@ -4372,9 +4471,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 )}
               </div>)
             )}
-            {flagged.length === 0 ? (uctCtrlSlot
+            {reorderingId === 'flagged' && flagged.length > 0 ? (
+              // Lane R1 #5: Edit order on Flagged (the rows in the list's own order, with handles).
+              <ReorderList
+                items={flagged.map(sym => ({ id: sym, sym, name: metaData[sym]?.name || null }))}
+                quoteFor={(sym) => sessionQuote(prices[sym])}
+                onCommit={commitFlaggedReorder}
+                onRemove={(sym) => onRowSwipeRemove(sym, 'flagged')}
+                onDone={() => setReorderingId(null)}
+                sortNote={colSort ? `Sorted by ${COL_LABELS[colSort.key]?.[0] || 'a column'}. Moving a row switches this list to your own order.` : null}
+                listName={flaggedName || 'Flagged'}
+              />
+            ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. Press <strong>Shift+F</strong> on any chart.</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}
@@ -4699,7 +4809,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 )
               })}
               {(!myLists || pickLoading) ? (
-                (!pickList || pickList.startsWith('user:')) && <div className={styles.loading}>Loading…</div>
+                (!pickList || pickList.startsWith('user:')) && (myListsError && !myLists
+                  // a failed read is said, with a way to ask again, never "Loading…" for ever
+                  ? <ErrorState compact message="Your lists didn't load." onRetry={() => mutateMine()} />
+                  : <div className={styles.loading}>Loading…</div>)
               ) : (() => {
                 const shown = pickList
                   ? myLists.filter(wl => pickList === `user:${wl.id}`)
@@ -4762,7 +4875,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               })}
               {/* Community watchlists */}
               {!communityLists ? (
-                <div className={styles.loading}>Loading…</div>
+                communityError
+                  ? <ErrorState compact message="Community lists didn't load." onRetry={() => mutateCommunity()} />
+                  : <div className={styles.loading}>Loading…</div>
               ) : communityLists.length === 0 && communityTags.length === 0 && !pickList ? (
                 <div className={styles.emptyList}>
                   <div className={styles.emptyText}>No community lists shared yet.</div>
@@ -5006,7 +5121,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               <div className={styles.alertList}>
                 {getAlertsForSym(alertPopover.sym).map(a => (
                   <div key={a.id} className={styles.alertItem}>
-                    <span>{a.direction} ${a.target_price.toFixed(2)}</span>
+                    <span>{a.direction} {quotePrice(a.target_price, { dollar: true })}</span>
                     <button className={styles.alertDeleteBtn} data-guide="watchlist.alertDelete" onClick={() => deleteAlert(a.id)}>×</button>
                   </div>
                 ))}
@@ -5131,6 +5246,26 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setCtxMenu(null)
               }}>Rename</button>
             )}
+            {ctxMenu.isOwner && ctxMenu.id === 'flagged' && flagged.length >= 2 && (
+              <button className={styles.ctxItem} data-menu-id="edit-order" data-testid="watchlist-edit-order" onClick={() => {
+                setExpandedLists(prev => new Set(prev).add('flagged'))
+                setAddingToList(null)
+                setReorderingId('flagged')
+                setCtxMenu(null)
+              }}>Edit order</button>
+            )}
+            {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && (() => {
+              const wl = myLists?.find(w => w.id === ctxMenu.id)
+              if (!wl || isLinkedList(wl) || (wl.items || []).length < 2) return null
+              return (
+                <button className={styles.ctxItem} data-menu-id="edit-order" data-testid="watchlist-edit-order" onClick={() => {
+                  setExpandedLists(prev => new Set(prev).add(wl.id))
+                  setAddingToList(null)
+                  setReorderingId(wl.id)
+                  setCtxMenu(null)
+                }}>Edit order</button>
+              )
+            })()}
             <button className={styles.ctxItem} onClick={() => handleCopyList(ctxMenu.symbols)}>
               Copy list to clipboard
             </button>
@@ -5145,7 +5280,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const id = ctxMenu.id
                 setCtxMenu(null)
                 downloadExport(`/api/exports/watchlists/${encodeURIComponent(id)}`, { format: 'xlsx' })
-                  .catch(e => window.alert(`${e?.message || 'Export failed.'} Nothing was downloaded.`))
+                  .catch(() => showAppToast("The export didn't download. Try again."))
               }}>Export Excel</button>
             )}
             {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id)) && (
@@ -5154,6 +5289,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setImportText('')
                 setCtxMenu(null)
               }}>Import tickers</button>
+            )}
+            {ctxMenu.isOwner && hasNativeCapability('widget-config') && (ctxMenu.id === 'flagged'
+              || (myLists?.find(w => w.id === ctxMenu.id) && !myLists.find(w => w.id === ctxMenu.id).is_prebuilt)) && (
+              <Suspense fallback={null}>
+                <WidgetListChoice
+                  listId={String(ctxMenu.id)}
+                  listName={ctxMenu.id === 'flagged' ? (flaggedName || 'Flagged') : myLists.find(w => w.id === ctxMenu.id).name}
+                  itemClassName={styles.ctxItem}
+                  onDone={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))}
+                />
+              </Suspense>
             )}
             {wlHistoryAvailable && ctxMenu.isOwner && ctxMenu.id !== 'flagged'
               && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id))

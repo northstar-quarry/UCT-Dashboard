@@ -43,7 +43,7 @@
 //     local row only when its basis is PROVEN — by its stamp, or (unstamped) by `basisVerdict`
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
-import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
+import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay, rthCloseMinuteOf, RTH_CLOSE_MIN } from '../../components/chart/barTime'
 import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
@@ -60,6 +60,7 @@ import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from '
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -87,6 +88,10 @@ export function initialState(key, ctx = {}) {
     // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
     // it; persist saves it with the copy (decodeEntry restores it)
     wholeFrom: null,
+    // ⭐ (2026-12-22) WHERE THE SYMBOL'S INTRADAY SERIES STARTS, as the server stated it (`series_start`: `{ own, from }`,
+    // seriesStart.js), or null: no statement (every symbol that never changed hands, every server whose rule is dry).
+    // While set, no row keyed before it is held (`reduce`, below `_reduce`)
+    seriesStart: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null,
@@ -397,6 +402,12 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
+  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) BETWEEN A LAKE ROW AND ANOTHER LOCAL COPY'S ROW OF ONE BUCKET,
+  // THE SHAPE DECIDES, whichever landed first (`_partOfLake`): the lake's wins only over a part of its bucket (a frozen
+  // partial hour); otherwise the other copy's row (bars-api's, review of #6072 F1 / F2) is kept. Before this, an UNSTAMPED
+  // copy (a pack record, a device copy: no `rev`) tied with the lake's rows and lost to a lake landing after it, so a
+  // spike-repaired row became the lake's wick and was written back under the next answer (persist.savedFrozenHeal H3).
+  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk) return inc.lk ? _partOfLake(held, inc) : !_partOfLake(inc, held)
   // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
   // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
   // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
@@ -425,6 +436,37 @@ function _holdsFinal(held, state) {
   if (held.src !== 'rest') return false
   const nf = state.newestForming
   return !(nf && nf.forming === true && nf.t === held.t)
+}
+
+/**
+ * ⛔ (2026-12-22, builders/volume-flip-1222.md) IS THE LOCAL ROW `part` A PART OF THE LAKE ROW `lake`'S BUCKET: THE BUCKET AS
+ * IT STOOD PART-WAY THROUGH? Devices hold closed 60m / 30m rows the intraday pack froze part-way through their hour (UBER
+ * 12-21 09:30 60m: volume 1,734,257, low 60.215, against the full hour's 3,466,871 and 59.83), and nothing re-reads an
+ * interior row of a held copy but the server's answer. Where the lake (the vendor's minute files, resampled) held the full
+ * hour, a saved copy landing after it took the bucket (its rows carry a `rev`, the lake's none: `_wins`), and the chart
+ * repainted an old candle wrong; in the other order the frozen candle stayed over the full one the lake had just brought.
+ * Such a row loses to the lake's, whichever landed first. ONLY THAT SHAPE (review of #6072, F1): the lake is proven equal
+ * to the VENDOR (lake-parity-pr0), not to bars-api, whose rows a saved copy holds. bars-api's spike repairs (a narrower
+ * range, the same volume: spike_repairs.py, GEV 12-14 low 713.82 against the lake's 684.656) and the days the lake is the
+ * thinner copy (e3) are bars-api's right answers, and they never lose. All of:
+ *   open    the same, within LAKE_PRICE_TOL (the 4-decimal grain; half-up against Python's `round`, lake-parity R5)
+ *   volume  SMALLER than the lake's by more than max(LAKE_VOL_FLOOR shares, LAKE_VOL_FRAC) (pack_reconcile's noise floor;
+ *           the 30m / 60m roll-up grain, R6, is a few shares). A bucket's volume only grows as its trades are counted,
+ *           the doctrine the stream-vs-server rule above keeps; an unknown volume (`vu`) proves nothing
+ *   range   inside the lake's (high no higher, low no lower, within LAKE_PRICE_TOL); the close is free
+ * Anything else keeps the other copy's row (`_wins`) until the server's answer judges it. Never on an early-close
+ * day (R2: the files hold no minute from 13:01 to 15:59). (Only a lake load marks a row, and the lake is intraday only,
+ * historyLake/piece SERIES_IDS: R4, a day bar is not its minutes, cannot arise.) Pure.
+ */
+export const LAKE_PRICE_TOL = 1.5e-4
+export const LAKE_VOL_FLOOR = 100
+export const LAKE_VOL_FRAC = 0.001
+function _partOfLake(part, lake) {
+  if (rthCloseMinuteOf(lake.t) !== RTH_CLOSE_MIN) return false
+  if (part.vu || lake.vu) return false
+  if (!(Math.abs(part.o - lake.o) <= LAKE_PRICE_TOL)) return false
+  if (!(lake.v - part.v > Math.max(LAKE_VOL_FLOOR, LAKE_VOL_FRAC * lake.v))) return false
+  return part.h <= lake.h + LAKE_PRICE_TOL && part.l >= lake.l - LAKE_PRICE_TOL
 }
 
 /**
@@ -591,27 +633,30 @@ function _finishRows(rows, state) {
 export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
-  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
+  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}|${extra?.lk ? 1 : 0}`
 /**
  * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
  * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
  */
-function _localIngest(state, p) {
+function _localIngest(state, p, source = null) {
   const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
   const ab = _stampOf(p)
-  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) } }
+  // (`lk`: the row is the LAKE'S, `_partOfLake`. It goes with the row; a row that replaces it carries none)
+  const lk = source === 'lake' ? { lk: true } : null
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}), ...lk } }
 }
 /**
  * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
- * built. `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
+ * built. `source`: 'lake' for a lake load (its rows are marked the lake's, `_partOfLake`; the dispatch marks them the
+ * same way, so a build without it is not used). `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
  * ingests them with); none is a lake load's `{ sym, bars }`.
  * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
  * on production put 17.5 MB of every press's allocations in `_toBars` inside a local copy's dispatch (a 30k-row saved
  * history built in the one task that also merges it). Built here, PRE_INGEST_CHUNK rows a task, the dispatch only merges.
  */
-export async function preIngestLocal(raw, state, yieldTask = null, payload = null) {
+export async function preIngestLocal(raw, state, yieldTask = null, payload = null, source = null) {
   if (!Array.isArray(raw) || raw.length === 0 || !state) return false
-  const { working, extra } = _localIngest(state, payload)
+  const { working, extra } = _localIngest(state, payload, source)
   const sig = _ingestSig(working, extra)
   // (2026-12-11, review of #4777) the build in progress, where a dispatch of the same rows can TAKE IT OVER (ingestRows):
   // the rows built so far are kept, only the rest is built there, and this loop stops
@@ -688,7 +733,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1555,6 +1600,10 @@ function _deviceOverSaved(state, p, source) {
     const last = raw && typeof raw === 'object' ? normT(raw.t ?? raw.time, state.tf) : NaN
     const tail = Math.max(state.bars.length ? state.bars[state.bars.length - 1].t : -Infinity, state.developing ? state.developing.t : -Infinity)
     if (finite(last) && last > tail) return 'wm'
+    // ⛔⛔ (2026-12-23, CLEAN1222 "stale saved W / M copy") ...OR ITS PACK WAS BUILT AFTER THE SAVED COPY WAS WRITTEN (persist
+    // `_builtAfterSave`: the save's own time, a fact, where the saved copy's history_rev is an epoch-summed number no build can
+    // be read against): the saved rows are an older look at the server than the device's, 'built' as below
+    if (p.built_after_save === true) return 'built'
   }
   return deviceBuiltSince(p.built_at, state) ? 'built' : null
 }
@@ -1593,6 +1642,47 @@ function _supersededFrom(state, from, to, keepOlder, ctx) {
   let spans = EMPTY_SPANS
   for (const [a, c] of state.sealedSpans || []) if (a < from) spans = addSpan(spans, a, Math.min(c, from))
   return Object.freeze({ ...state, ...kept, sealedSpans: spans, localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < from ? state.localHoleFrom : null })
+}
+/**
+ * (`_applyLocal`, a device copy landing) IS THE PUSHED FORMING BAR `dev` BEHIND THE COPY, so that the copy's own row of its
+ * bucket stands in its place? Both of:
+ *   older   the stream wrote it before the moment the copy is complete to (its `rev`: the broadcaster's millisecond clock,
+ *           api/services/bar_broadcaster.py; the copy's `through`, a minute's end). Every trade it holds was then made
+ *           before that minute ended, so the copy's minutes hold it too. A `rev` that is not a time proves nothing: older.
+ *   held    the copy holds that bucket: its closed row (`rows`) or its forming row (`devIn`). A copy with no row of the
+ *           bucket (a regular-hours copy under a pre-market bar, a minute not published yet) takes nothing away.
+ * A copy with no stamp judges nothing.
+ */
+function _pushedBehind(dev, p, rows, devIn) {
+  const through = numOrNull(p.through)
+  if (through == null || revOf(dev.rev) >= through * 1000) return false
+  if (devIn && devIn.t === dev.t) return true
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= dev.t; i--) if (rows[i].t === dev.t) return true
+  return false
+}
+/**
+ * (`_applyLocal`, a device copy landing) ...AND THE ROWS SUCH A BAR BECAME. A pushed bar the stream closed by opening the
+ * next bucket with no final, and a bar a tick opened or touched, are held as closed rows (`push`, `tick`: devToRow). Both
+ * are what was seen of the bucket while it ran, never its settled bar, and both outrank the device copy's rows in the
+ * merge (`_wins`: a `rev` the copy's rows lack; the tick's rank), so the copy's COMPLETE row of the bucket lost to a part
+ * of it, or to a tick's flat open. `working` without the held `push` / `tick` rows that are, both:
+ *   older   written before the moment the copy is complete to (`rev` against `through`, as `_pushedBehind`; none: older).
+ *           A bucket the copy holds closed ended at or before that moment, so only a frame written after it can be newer.
+ *   held    of a bucket the copy holds CLOSED (`rows`: its closed rows).
+ * A stream FINAL and a server row are the bucket's settled bar and are never touched; nor is anything without a stamp.
+ */
+function _withoutLiveBehind(working, rows, through) {
+  const held = working.bars
+  if (through == null || !held.length || !rows.length) return working
+  const lo = rows[0].t, at = through * 1000
+  let has = null, out = null
+  for (let i = held.length - 1; i >= 0 && held[i].t >= lo; i--) {
+    const b = held[i]
+    if ((b.src !== 'push' && b.src !== 'tick') || revOf(b.rev) >= at) continue
+    if (!has) { has = new Set(); for (const r of rows) has.add(r.t) }
+    if (has.has(b.t)) (out ??= new Set()).add(b)
+  }
+  return out ? { ...working, bars: Object.freeze(held.filter((b) => !out.has(b))) } : working
 }
 function applyLocal(state, action, ctx, source) {
   const out = _applyLocal(state, action, ctx, source)
@@ -1670,6 +1760,12 @@ function _notLakeOnly(state, out) {
   return out === state || !out.lakeOnly ? out : Object.freeze({ ...out, lakeOnly: false })
 }
 
+/** Do the ascending closed `rows` of a copy hold a row at `t`? (a developing bar's bucket: at or near their end) */
+function _closedAt(rows, t) {
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= t; i--) if (rows[i].t === t) return true
+  return false
+}
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
@@ -1694,7 +1790,7 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  let { working, extra } = _localIngest(state, p)
+  let { working, extra } = _localIngest(state, p, source)
   _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
   let rows
   try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
@@ -1709,7 +1805,7 @@ function _applyLocal(state, action, ctx, source) {
     const proven = held.length > 0 && basisVerdict(rows, held) === 'same'
     if (proven || over === 'wm') {
       state = _supersededFrom(state, rows[0].t, rows[rows.length - 1].t, proven, ctx)
-      ;({ working, extra } = _localIngest(state, p))
+      ;({ working, extra } = _localIngest(state, p, source))
       superseded = true
     }
   }
@@ -1846,6 +1942,8 @@ function _applyLocal(state, action, ctx, source) {
   const lastRow = rows[rows.length - 1]
   const namedForming = source === 'device' && numOrNull(p.forming_t) === lastRow.t
   if (!lastRow._sealed && (namedForming || bucketEnd(lastRow.t, working) > nowSec)) { devIn = lastRow; rows = rows.slice(0, -1) }
+  // (a device copy: a closed row the stream or a tick left behind yields to the copy's closed row of its bucket)
+  if (source === 'device') working = _withoutLiveBehind(working, rows, numOrNull(p.through))
   let bars = mergeRows(working, rows)
   if (spans !== state.sealedSpans) {
     // Absences inside a restored span are the server's: drop earlier local-only rows there.
@@ -1862,7 +1960,22 @@ function _applyLocal(state, action, ctx, source) {
   // is never dropped here: a push re-sources the bar it touches (PUSH), and a TICK keeps it LOCAL but marks it `ticked`
   // (applyTick), a live observation, the same distinction applyRest makes (review of #2549, P2-L1).
   if (source === 'device' && dev && dev.src === DEV_SRC.LOCAL && !dev.ticked) dev = null
+  // ⛔ (2026-12-21, review of #5761) ...AND A PUSHED BAR THE STREAM LEFT BEHIND YIELDS TO THE DEVICE'S ROW OF ITS BUCKET
+  // (`_pushedBehind`). A row ahead of the selection rides the stream for a while and then leaves it; its last pushed bar
+  // stayed the entry's forming bar, and nothing judged its age again. The device's newer forming row of that bucket was
+  // discarded for it (a 60m bar could paint most of an hour old), and past the roll it was closed INTO the rows with its
+  // millisecond `rev`, where it beat the device's complete row of the bucket (`_wins`: the copy's rows carry none): the
+  // chart drew a closed bar built from part of its bucket. A pushed bar written at or after the moment the copy is
+  // complete to is still the newer word and stays, as ever.
+  else if (source === 'device' && dev && dev.src === DEV_SRC.PUSH && _pushedBehind(dev, p, rows, devIn)) dev = null
+  // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick FT8) ...AND A TICK-OPENED BAR OF A BUCKET THIS COPY HOLDS
+  // CLOSED GOES TOO. It is flat at the first price this page happened to see (provisional, I6: nothing of it locks), and
+  // the device says its bucket ended, with every minute of it. Kept, it was settled INTO the rows below, where a tick
+  // row outranks a copy's (`_wins`), and the flat bar REPLACED the device's complete candle. (A pushed bar is the
+  // server's own frame: not judged by this rule.)
+  else if (source === 'device' && dev && (dev.provisional || dev.src === DEV_SRC.TICK) && _closedAt(rows, dev.t)) dev = null
   let st = { ...working, bars, sealedSpans: spans }
+  let devMerged = false   // (the device's forming row joined a tick-opened bar of its bucket, below)
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
     dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar, devIn.rev, DEV_SRC.LOCAL)
@@ -1870,6 +1983,20 @@ function _applyLocal(state, action, ctx, source) {
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
     if (seenMs != null) dev = Object.freeze({ ...dev, seenAt: Math.floor(seenMs / 1000) })
+  } else if (source === 'device' && devIn && dev && devIn.t === dev.t && (dev.provisional || dev.src === DEV_SRC.TICK)) {
+    // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick) THE DEVICE'S FORMING ROW IS NEVER LOST TO A FLAT TICK
+    // BAR OF ITS OWN BUCKET. A bar a TICK opened is flat at the first price this page happened to see (lib/liveBarMerge
+    // `provisionalOpen`, I6: none of its O/H/L may lock), and since #5697 a device copy seeds beneath one that stands alone
+    // (`liveOnly` above). Kept as it was, the copy's own row of that bucket (the open, the high and the low so far, the
+    // server's minutes) was dropped here, the first frame drew a flat candle after the device's rows, and the server's
+    // answer then filled it in. The bar is the device's row extended by what the ticks showed: its open and volume, the
+    // union of the extremes, the live close. Exactly what the other order leaves (the copy first, the tick folded into
+    // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar (the server's bucket to date,
+    // authoritative as a whole) is not a tick's: this rule never touches it.
+    const row = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar
+    devMerged = true
+    dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: dev.c,
+      volume: Math.max(_vol(row.volume), _vol(dev.v)) }, devIn.rev, DEV_SRC.LOCAL, true)
   }
   ;({ bars, developing: dev } = settleDeveloping(st, bars, dev))
   // An interior HOLE in the copy (barsIDB `_intradayGapStart`, reported by persist as
@@ -1911,7 +2038,8 @@ function _applyLocal(state, action, ctx, source) {
     localHoleFrom,
     // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
     // feed first, the copy after it): the other order is finalize's
-    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+    // (a tick-opened bar the device's forming row joined, `devMerged`, was the live feed's candle: judged as before)
+    ...(!state.restSeen && dev && ((dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL) || devMerged) && bars.length
       ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
@@ -2269,6 +2397,11 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // short one, review N1 of #3438; superseded by this owner rule.)
   // R1: under a COMPLETE window the server-served rows older than it are gone; the rest (below restFrom) stay. Without the
   // signal every held row older than the window stays, at a proven seam.
+  // ⛔ (2026-12-22) THE ONE EXCEPTION, AND IT IS NOT MADE HERE: a row keyed before the symbol's stated series start
+  // (`seriesStart`: another company's bar under a reused ticker) was already taken out of `state` by `reduce` before this
+  // function ran (`_startHeld`), so `older` never holds one. For an entry with no statement (`seriesStart` null: every
+  // symbol not in the server's table, every answer of a server whose rule is dry) `reduce` hands this function the entry
+  // exactly as it was, and the rule above holds to the letter (rail: reducer.seriesStart.test.js, "the rule still holds").
   // (F1) an END lands at a proven seam, or under a complete window that keeps nothing (no held row below `served`)
   if (ending && (seamProven() || (exhausted && !older.some((b) => b.t < served)))) {
     const keep = exhausted ? older.filter((b) => b.t < served) : older
@@ -2352,6 +2485,8 @@ export function invalidate(state, reason, ctx = {}) {
   return finalize(state, {
     ...fresh, baseRev: state.baseRev, devRev: state.devRev,
     needsFull: true, invalidatedFor: reason || 'invalidate', gen: state.gen + 1,
+    // (2026-12-22) where the symbol's series starts is not a row: the statement stays (null stays null)
+    seriesStart: state.seriesStart ?? null,
     // the device rows go with the rest (only an entry that held them carries the mark: never with the store off)
     ...(state.deviceRows ? { deviceRows: false, deviceThrough: null } : {}),
     // (2026-12-06) ...and so does a provisional no-data claim (only an entry that carried one: applyAbsent)
@@ -2529,6 +2664,174 @@ export function reduce(state, action, ctx = {}) {
   if (!state || !action) return state
   // S7: an action addressed to another key never touches this one.
   if (action.key != null && action.key !== state.key) return state
+  // ⛔ NO STATEMENT, NO RULE (2026-12-22). The answer states no series start, the entry holds none and the page knows none
+  // for the symbol (`ctx.seriesStart`, registry): the reducer exactly as it was, not one line of the rule below run.
+  // (review of #5884, item 2) `word`: the answer's statement, the server's explicit negative (null) or no word at all
+  // (undefined: the field absent, as from every dry server): seriesStart.js `seriesStartWord`
+  const rest = action.type === ACTION.REST_FULL || action.type === ACTION.REST_DELTA
+  // (review of #5884, M1) ...and a word from a term older than the page's highest (`ctx.seriesStartTerm`) is no word
+  const word = rest ? seriesStartWord(action.payload, ctx.seriesStartTerm || 0) : undefined
+  if (action.type !== ACTION.SERIES_START && !word && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
+  return _reduceFromStart(state, action, ctx, rest, word)
+}
+
+/**
+ * (review of #5884, item 1) The server's word on where `action`'s symbol's series starts, when `state` (the entry BEFORE
+ * the action) TAKES that answer: its statement, or null (its explicit negative); undefined when the answer says nothing
+ * (seriesStart.js `seriesStartWord`), is refused (another series, a stale generation, an older history), or the entry is
+ * not intraday. The registry notes it in the page's table and tells the symbol's other entries, whatever the entry itself
+ * held: an entry that never carried the table's statement still takes the negative that clears it.
+ */
+export function seriesStartAnswered(state, action) {
+  if (!state || !action || (action.type !== ACTION.REST_FULL && action.type !== ACTION.REST_DELTA)) return undefined
+  if (action.key != null && action.key !== state.key) return undefined
+  if (!isIntradayTf(state.tf)) return undefined
+  const word = seriesStartWord(action.payload)
+  if (word === undefined) return undefined
+  if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return undefined
+  return word
+}
+
+/**
+ * ⛔⛔ (2026-12-22, the client half of #5858) A REUSED TICKER'S INTRADAY SERIES STARTS AT ITS CURRENT COMPANY, AND NO ROW
+ * KEYED BEFORE THAT IS HELD. THE ONE EXCEPTION TO "A HELD ROW OLDER THAN AN ANSWER IS NEVER DELETED" (`_riseNeverShrinks`:
+ * an end never deletes the held rows older than its window), narrow by construction:
+ *   WHO    only an entry of an INTRADAY key whose symbol the SERVER stated a series start for (`series_start` on the bar
+ *          contract: seriesStart.js), on this answer, on an earlier one, or on another key of the symbol (`ctx.seriesStart`,
+ *          the registry's table; ACTION.SERIES_START). Never inferred: not from a gap, a row count or a listing date.
+ *   WHAT   rows keyed before the statement, nothing else. A row at or after `own` is judged by every rule below exactly
+ *          as before (the rise still never shrinks it, a short window still deletes none of it).
+ *   WHEN   (1) the entry first meets a statement, or another one: every held row keyed before `own` goes (`_startHeld`).
+ *              Nothing says which of them the lake's identity plan stitched and which are the earlier holder's, so none
+ *              stays; the lake brings its own back.
+ *          (2) every action after that: its rows keyed before the floor never enter (`_admitted`). The floor is `own`,
+ *              and `from` for the LAKE'S rows alone (`_lakeRows`): the stitched predecessor's bars are the lake's to
+ *              supply, exactly what its identity plan serves, and no lake row before `from` is taken.
+ *   UNDONE only by the server: a STORE-BACKED answer this entry TAKES that says `series_start: null` (the server's
+ *          explicit negative: the symbol left the table, or the rule was rolled back with mode 0) clears the statement;
+ *          rows come back through the ordinary reads. ⛔ An answer WITHOUT the field says nothing (a dry server, an older
+ *          build, an armed server's store-less answer): the entry keeps its statement and obeys the page's table
+ *          (review of #5884, item 2; seriesStart.js `seriesStartWord`).
+ * The statement is the answer's own word only on an answer the entry takes (another series, a stale generation or an
+ * older history: refused whole, as `applyRest` refuses it, and it states nothing). D / W / M entries never carry one
+ * (their own rules: `listing_break`, `bars_identity`).
+ */
+function _reduceFromStart(state, action, ctx, rest, word) {
+  if (!isIntradayTf(state.tf)) return action.type === ACTION.SERIES_START ? state : _reduce(state, action, ctx)
+  let ss
+  if (action.type === ACTION.SERIES_START) ss = action.start ? seriesStart(action.start.own, action.start.from) : null
+  else if (rest && word !== undefined) {
+    // the server's own word: its statement, or its explicit negative (null)
+    if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return state
+    ss = word
+  } else ss = state.seriesStart ?? ctx.seriesStart ?? null
+  const held = _startHeld(state, ss, ctx)
+  if (action.type === ACTION.SERIES_START) return held
+  if (!ss) return _reduce(held, action, ctx)
+  const out = _reduce(held, _admitted(action, held.tf, ss), ctx)
+  if (sameSeriesStart(out.seriesStart, ss)) return out
+  // (an answer of another row series starts the entry anew, `initialState`: the statement is the symbol's, it stays)
+  const kept = Object.freeze({ ...out, seriesStart: ss })
+  return _sameEntry(held, kept) ? held : kept
+}
+
+/** The entry under statement `ss` (null: none). Unchanged when it already carries it. Else the statement is set and, for
+ *  a statement, EVERY HELD ROW KEYED BEFORE `own` GOES, with what was said about those rows: the seals over them, the
+ *  oldest-row marks (`restFrom`, `serverFrom`), a whole-series mark older than `from` (it named the earlier holder's
+ *  first row) and a hole that began among them. One snapshot. */
+function _startHeld(state, ss, ctx) {
+  if (sameSeriesStart(state.seriesStart ?? null, ss)) return state
+  // ⛔ (review of #5949 r2, F4/F5) A START THAT MOVES EARLIER, OR GOES, MAKES THE "WHOLE FROM" CLAIMS WRONG: they named the old
+  // start (the server's `series_from` at `own`, the oldest row it served), so the entry would never ask for the days the
+  // statement now allows and the chart would stay SHORT. They go; the next answer, or the rows held, says them again.
+  const was = state.seriesStart
+  const widened = !!was && (!ss || ss.own < was.own || ss.from < was.from)
+  if (!ss) return finalize(state, { seriesStart: null, ...(widened ? { wholeFrom: null, serverFrom: null } : null) }, ctx)
+  const k = _idx(state.bars, ss.own)
+  const bars = k > 0 ? (k < state.bars.length ? Object.freeze(state.bars.slice(k)) : EMPTY_BARS) : state.bars
+  const developing = state.developing && state.developing.t < ss.own ? null : state.developing
+  const first = bars.length ? bars[0].t : null
+  const lift = (t) => (t == null || !(t < ss.own) ? t : first)
+  const spans = (state.sealedSpans || []).some((sp) => sp[0] < ss.own)
+    ? Object.freeze(state.sealedSpans.filter((sp) => sp[1] > ss.own).map((sp) => (sp[0] < ss.own ? Object.freeze([ss.own, sp[1]]) : sp)))
+    : state.sealedSpans
+  return finalize(state, {
+    seriesStart: ss, bars, developing, sealedSpans: spans,
+    restFrom: lift(state.restFrom), serverFrom: widened ? null : lift(state.serverFrom),
+    wholeFrom: widened || (finite(state.wholeFrom) && state.wholeFrom < ss.from) ? null : state.wholeFrom,
+    localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < ss.own ? null : state.localHoleFrom,
+    liveGapFrom: state.liveGapFrom, extGapFrom: state.extGapFrom,
+  }, ctx)
+}
+
+/** Are this action's rows the LAKE'S (the only rows that may be keyed between `from` and `own`: a stitched predecessor's,
+ *  by the lake's identity plan)? A lake load, a lake window joined by scroll-back (`lake`: network `_joinLakeWindow`), or a
+ *  window answered from the lake or from the rows the page already holds under the rule (network `_windowReadOne`:
+ *  `source: 'lake'`, never a server answer: it carries no contract). */
+function _lakeRows(action) {
+  if (action.type === ACTION.LAKE_HIT) return true
+  if (action.type === ACTION.SCROLL_BACK) return action.lake === true
+  return action.type === ACTION.REST_FULL && action.payload?.source === 'lake' && !_hasContract(action.payload)
+}
+
+/** (review of #5884, item 4) Is this a saved or memory copy WRITTEN UNDER statement `ss` (its stamp, persist `_metaOf`,
+ *  carries the same `{ own, from }`: decodeEntry hands it as `saved_series_start`)? Its rows between `from` and `own` were
+ *  admitted under that statement, from the lake alone (`_admitted`), so they are floored at `from` like the lake's: a
+ *  stitched symbol reloads its stitched rows instead of losing them until the lake joins again. A copy with no stamp, or
+ *  another statement's: floored at `own`. */
+function _copyUnder(action, ss) {
+  if (action.type !== ACTION.IDB_HIT && action.type !== ACTION.MEM_HIT) return false
+  const st = action.payload?.saved_series_start
+  return !!st && ss.from < ss.own && sameSeriesStart(seriesStart(st.own, st.from), ss)
+}
+
+/** (review of #5884, M3) Did the lake door judge these lake rows against THIS statement and find its index made under the
+ *  plan (`lakeFrom`, seriesStart.js `_proven`)? Only then are its rows between `from` and `own` taken: a read the wrapper
+ *  did not judge (the page's table had lost the symbol while the entry kept its statement, a read made before the
+ *  statement was noted) is floored at `own`, like every other source. */
+const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from && p.lakeOwn === ss.own
+
+/** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
+function _rowsFrom(raw, tf, floor) {
+  const before = (r) => r != null && typeof r === 'object' && normT(r.t ?? r.time, tf) < floor
+  return raw.some(before) ? raw.filter((r) => !before(r)) : raw
+}
+
+/**
+ * `action` as an entry under statement `ss` may take it: its rows keyed before the floor left out (`own`; `from` for the
+ * lake's, `_lakeRows`), in the payload and in the deeper rows a full answer lands with (`deeper`: a lake load's, or a
+ * server window's). A saved copy's seals are cut at `own` too (a seal says "no row is missing here", and the rows it
+ * was made about are gone: left whole, it would keep the lake's stitched rows out), and its whole-series mark goes when
+ * it names a row before `from`. The SAME action when nothing is cut.
+ */
+function _admitted(action, tf, ss) {
+  const p = action.payload
+  let next = action
+  if (p && typeof p === 'object') {
+    const floor = (_lakeRows(action) && _lakeProven(p, ss)) || _copyUnder(action, ss) ? ss.from : ss.own
+    const cut = {}
+    if (Array.isArray(p.bars)) { const b = _rowsFrom(p.bars, tf, floor); if (b !== p.bars) cut.bars = b }
+    if (Array.isArray(p.sealed_spans) && p.sealed_spans.some((sp) => Array.isArray(sp) && Number(sp[0]) < ss.own)) {
+      cut.sealed_spans = p.sealed_spans.filter((sp) => Array.isArray(sp) && Number(sp[1]) > ss.own)
+        .map((sp) => (Number(sp[0]) < ss.own ? [ss.own, sp[1]] : sp))
+    }
+    const whole = numOrNull(p.whole_from)
+    if (whole != null && whole < ss.from) cut.whole_from = null
+    if (Object.keys(cut).length) next = { ...action, payload: { ...p, ...cut } }
+  }
+  const d = action.deeper
+  const raw = d ? (d.json ? d.json.bars : d.bars) : null
+  if (Array.isArray(raw)) {
+    const b = _rowsFrom(raw, tf, d.json || !_lakeProven(d, ss) ? ss.own : ss.from)
+    if (b !== raw) next = { ...next, deeper: d.json ? { ...d, json: { ...d.json, bars: b } } : { ...d, bars: b } }
+  }
+  return next
+}
+
+/** (rails) the reducer WITHOUT the series-start rule: what `reduce` must equal, state for state, for every action of an
+ *  entry no statement reaches (reducer.seriesStart.test.js, "no statement, no change") */
+export const __reduceWithoutStartForTests = (state, action, ctx = {}) => _reduce(state, action, ctx)
+function _reduce(state, action, ctx) {
   switch (action.type) {
     case ACTION.SEED_FROM_PACK: return applyLocal(state, action, ctx, 'pack')
     case ACTION.IDB_HIT: return applyLocal(state, action, ctx, 'idb')

@@ -24,6 +24,7 @@ import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
+import { withSeriesFloor } from './seriesStart'
 import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
@@ -76,7 +77,10 @@ export function createBarStore(o = {}) {
   const watched = new Map()
   const kept = new Map()      // (P2) key -> { n, stop }: the habitual next timeframes' keeps (keepKey)
   // the history lake (per-browser switch until its edge route is live; historyFeed.js)
-  const history = o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null)
+  // (2026-12-22) ...behind the series-start floor: no lake row keyed before a reused ticker's stated start leaves the feed
+  // (seriesStart.js `withSeriesFloor`; a symbol with no statement reads the feed's own answer, untouched)
+  const history = withSeriesFloor(o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null),
+    (sym) => registry.seriesStart?.(sym) ?? null)
   // `beforeAnswer` names `persist`, created below: it is called only when an answer lands, long after both exist.
   const network = o.network ?? createNetwork({
     beforeAnswer: (key, answer) => {
@@ -285,7 +289,7 @@ export function createBarStore(o = {}) {
     // IDB and survives the registry's LRU.
     async ensure(key, {
       depth = 0, until = DEFAULT_UNTIL, signal = null, priority = 'urgent', session = 'rth',
-      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false,
+      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false, wanted = false,
     } = {}) {
       registry.acquire(key)
       try {
@@ -298,7 +302,8 @@ export function createBarStore(o = {}) {
         const startedAt = stamp()
         // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (network `_besideDelta`)
         // `race` (2026-12-19): a warm of a dated window races the lake against the server's `to=` read (network fetchOnce)
-        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}) })
+        // `wanted` (2026-12-22): a warm the member is about to go to asks its lake pieces as a waiting chart's (network fetchOnce)
+        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}), ...(wanted ? { wanted: true } : {}) })
         req.then(() => {
           const cur = registry.peek(key)
           // (after the debounce and at idle, never in the task that handled the answer: persist.writeSoon)
@@ -329,6 +334,8 @@ export function createBarStore(o = {}) {
     primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */
     lakeEdgeWarm: (key, opts) => network.lakeEdgeWarm?.(key, opts) ?? Promise.resolve(0),
+    /** Warm the edge's copy of the pieces several windows of one series read, no download (network.lakeEdgeWarmWindows). */
+    lakeEdgeWarmWindows: (keys, opts) => network.lakeEdgeWarmWindows?.(keys, opts) ?? Promise.resolve(0),
     /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed).
      *  `{ awaited: true }`: the caller waits on it to paint (its pieces then decode without yielding). */
     lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),

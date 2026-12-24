@@ -286,11 +286,11 @@ def reference(definition: Mapping[str, Any]) -> tuple:
     return DEFAULT_SYMBOL, DEFAULT_TF
 
 
-def closed_only(bars: Sequence[Mapping[str, Any]], tf: str, now: float) -> list:
+def closed_only(bars: Sequence[Mapping[str, Any]], tf: str, now: float, sym: Any = None) -> list:
     """``bars`` up to the newest CLOSED one (a forming bar is never read)."""
     from api.services import indicator_alert_evaluator as ev
     rows = list(bars or [])
-    k = ev.closed_bar_index(rows, str(tf), now)
+    k = ev.closed_bar_index(rows, str(tf), now, sym)
     return rows[:k + 1]
 
 
@@ -739,7 +739,7 @@ def recheck_one(row: Mapping[str, Any], *, now: Optional[float] = None, reader: 
         if prev and prev.get("print") and prev.get("version") == version:
             want = max(want, int(prev["print"].get("count") or 0) + 400)
         series = list(reader(sym, tf, want) or [])
-        closed = closed_only(series, tf, now)
+        closed = closed_only(series, tf, now, sym)
         result: dict = {"status": STATUS_CHECKED, "findings": []}
         again = None
         old = prev.get("print") if prev and prev.get("version") == version else None

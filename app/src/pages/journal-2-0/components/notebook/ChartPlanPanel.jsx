@@ -339,7 +339,8 @@ export default function ChartPlanPanel({
   }, [replayStart, hitsFor])
   const statusAt = useCallback((idx, bars) => {
     if (replayStart == null) return null
-    const after = Math.max(0, idx - replayStart)
+    if (idx < replayStart) return { label: 'Before the note', value: null, tone: null }   // scrubbed back past it
+    const after = idx - replayStart
     const base = bars[replayStart - 1]?.c
     const last = bars[Math.max(0, idx - 1)]?.c
     const chg = Number.isFinite(base) && Number.isFinite(last) && base ? ((last - base) / base) * 100 : null
@@ -461,8 +462,8 @@ export default function ChartPlanPanel({
             <>
               <dl className={styles.grid}>
                 <div><dt>R:R</dt><dd data-plan-value="rr">{sized.rewardToRisk == null ? '—' : `${sized.rewardToRisk.toFixed(2)}R`}</dd></div>
-                <div><dt>Risk / share</dt><dd data-plan-value="rps">{sized.riskPerShare == null ? '—' : money(sized.riskPerShare)}</dd></div>
-                <div><dt>Account risk</dt><dd data-plan-value="acct">{sized.accountRisk == null ? '—' : money(sized.accountRisk)}</dd></div>
+                <div><dt>Risk / share</dt><dd data-plan-value="rps">{sized.riskPerShare == null ? '—' : /* privacy: price distance per share */ money(sized.riskPerShare)}</dd></div>
+                <div><dt>Account risk</dt><dd data-private data-plan-value="acct">{sized.accountRisk == null ? '—' : money(sized.accountRisk)}</dd></div>
                 <div><dt>Position size</dt><dd data-plan-value="shares">{sized.shares == null ? '—' : `${sized.shares.toLocaleString()} sh`}</dd></div>
               </dl>
               {sized.label && <p className={styles.engine} data-sized-by={sized.sizedBy}>{sized.label}</p>}

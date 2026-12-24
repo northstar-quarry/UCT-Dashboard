@@ -22,6 +22,7 @@ import { withRuntimeObjects, RUNTIME_WARMUP_KEY } from './runtimeObjects.js'
 import { withStrategyRecord } from './strategyRecord.js'
 import { CALC_BARS_KEY } from '../calcBarsWindow.js'
 import { RUNTIME_OVERNIGHT_KEY } from './overnightTail.js'
+import { tvRunStartSignature } from '../tvRunWindow.js'
 import {
   runtimeColumnsFor, computeRuntimeColumns, setRuntimeRunner, onRuntimeColumnsLanded,
   RUNTIME_PANE_TIME_BUDGET_MS, RUNTIME_TIME_BUDGET_GUARD, RUNTIME_LIMIT_GUARD, RUNTIME_FAILED_GUARD,
@@ -33,6 +34,17 @@ import { bindSymbolOf } from '../ast/bind.js'
 import { noteRuntimeRunStarted, noteRuntimeRunSettled, resetRuntimeRunTelemetry } from '../runtimeRunTelemetry.js'
 import { RUNTIME_WORKER_READY, RUNTIME_WORKER_READY_ASK, RUNTIME_WORKER_WARM } from './workerReady.js'
 import { strippedForScan } from '../ast/pine.js'
+// ⭐⭐ (2026-12-22) THE RUNTIME LANE BRINGS THE RUN HALF'S OBJECT RAIL WITH IT. A run half asks this lane first
+// (`nativeRegistry.askRunHalf`: no lane, no run) and the object rail after (`run-half:rail-not-loaded` when none is
+// registered, `runHalfRailSeam.js`). The rail registered itself only when `binder.js` loaded ("every chart has it"), so
+// a lane installed with no chart (the member door installs it, `ensureRuntimeLane`) served run halves the rail then
+// refused; the engine tests that run the door with no chart had the rail only through the door's graph, which reached
+// the whole sheet through a cycle until that cycle was cut (builder/memberPane/memberDoorNoSheetCycle.test.js). Loaded
+// HERE, not in the registry: the registry is reached by pages that never run a script (Settings, AccountHours, ...),
+// and the rail's ~75 KB would have joined 39 of their lazy chunks. The rail's graph reaches neither this module nor the
+// registry (no cycle), and its registration is the module's one evaluation: binder.js loading it too registers nothing
+// twice. Rail: engine/__tests__/runHalfLoadsItsRail.test.js.
+import '../runHalfObjectRail.js'
 
 let _ready = false
 let _worker = null
@@ -457,6 +469,8 @@ function messageOf(id, def, rows, ctx) {
     historyFromListing: !!(ctx && ctx.historyFromListing === true),
     // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M): the run's withhold says it truthfully
     ...(ctx && ctx.listingStart === true ? { listingStart: true } : {}),
+    // ⭐⭐ HISTORY PARITY — TradingView's first bar as the chart stamped it (`tvRunStartStamp.js`, a plain object)
+    ...(ctx && ctx.tvRunStart ? { tvRunStart: { ...ctx.tvRunStart } } : {}),
     // ⭐ UIE PHASE 2 (M4) — the member's settings (plain numbers and text)
     ...(ctx && ctx.runtimeInputs && typeof ctx.runtimeInputs === 'object'
       ? { runtimeInputs: { ...ctx.runtimeInputs } } : {}),
@@ -564,7 +578,7 @@ function coalesceKeyOf(def, ctx, facts = true) {
       : ctx.symbol.firstTradeDatePending === true ? '^?' : ''}` : `${ctx.symbol.ticker}`) : '-'
   return `${def && def.id}|${def && def.compute && def.compute.fn}|${ctx && ctx.tf}|${s}|`
     + `${ctx ? ctx.newestBarIsForming : ''}|${!!(ctx && ctx.historyFromListing === true)}`
-    + (ctx && ctx.listingStart === true ? '|listingStart' : '')
+    + (ctx && ctx.listingStart === true ? '|listingStart' : '') + tvRunStartSignature(ctx && ctx.tvRunStart)
 }
 
 /** The chart pane asking (`binder.js`: its scope and the instance), or null for a request no pane owns. */

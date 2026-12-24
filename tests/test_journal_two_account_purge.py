@@ -200,6 +200,7 @@ _SELF_ENSURED_ELSEWHERE = {
     "app_push_devices": "api/services/app_push.py",
     "app_push_prefs": "api/services/app_push.py",
     "app_push_settings": "api/services/app_push.py",
+    "push_community_sends": "api/services/push_senders.py",
     "app_device_credentials": "api/services/device_login.py",
     "app_session_handoffs": "api/services/device_login.py",
     "screener_saved_screens": "api/services/screener/saved_screens.py",
@@ -305,6 +306,9 @@ def _seed_full_manifest(conn, user_id: str, tag: str) -> dict[str, str]:
     # X11), likewise: that module creates them in auth.db on its first connection.
     from api.services import app_extensions as apx
     conn.executescript(apx._SCHEMA)
+    # The phone apps' running lock-screen watches (app_live_activity.py, uct-ios lane L), likewise.
+    from api.services import app_live_activity as ala
+    conn.executescript(ala._SCHEMA)
     # The alert and census tables (owner-approved 2026-10-30), from each owning module's DDL.
     for table, module_file in _SELF_ENSURED_ELSEWHERE.items():
         conn.execute(_owning_ddl(table, module_file))

@@ -173,6 +173,13 @@ export function constantZoneOffsetMin(name) {
   return out
 }
 
+/** Minutes east of UTC a canonical zone keeps at an instant, or NaN. */
+export function zoneOffsetMin(ms, zone) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  return Math.round((wallAsUtc(p.y, p.m, p.d, p.h, p.min, p.sec) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
 /** The wall clock `y-mo-d h:mi:s`, NORMALISED (a lenient calendar: day 32 is the
  *  1st of the next month), read as UTC milliseconds. `Date.UTC` maps years 0–99
  *  onto 1900–1999, so the year is set separately. */
@@ -233,41 +240,125 @@ export function instantField(field, ms, zone) {
   return p === null ? NaN : f(p)
 }
 
-const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 })
+/** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with
+ *  `tf` a function's parameter, an auto-chosen higher timeframe): one column each, the same one the timeframe written out answers, and
+ *  the text says which is read. A timeframe that is not here, or that this chart cannot answer, stops the script by name. */
+export const PICKED_TFS = Object.freeze(['', '1', '2', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180', '240', '360', '480',
+  '720', 'D', 'W', 'M', '3M', '6M', '12M'])
+const PICKED_AT = new Map(PICKED_TFS.map((code, i) => [code, i]))
+const PICKED_ALIAS = Object.freeze({ __proto__: null, '1D': 'D', 1440: 'D', '1W': 'W', '1M': 'M' })
+export const pickedTfAt = (text) => {
+  const code = String(text).trim().toUpperCase()
+  const i = PICKED_AT.get(PICKED_ALIAS[code] || code)
+  return i === undefined ? -1 : i
+}
+/** ⭐⭐ ENGINE 139 — A SESSION TEXT, READ: `{ spans: [{ start, end, wraps }], days }`, or a sentence saying why it is not one read here.
+ *  `days` is the set of Pine's weekdays (1 = Sunday), or null for every day; `weekdays` is what a text without a day list means before
+ *  Pine v5. The one grammar for a session known only while the script runs; `pine.js::sessionClockOf` holds the same one as a tree for a
+ *  session fixed before the first bar, and `clockAndRecords.test.js` holds the two equal on the captures. */
+const SESSIONS = new Map()
+export function sessionOf(text, weekdays) {
+  const key = `${weekdays ? 1 : 0}${text}`
+  if (SESSIONS.has(key)) return SESSIONS.get(key)
+  const read = () => {
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim())
+    const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
+    if (!windows.length || windows.some((w) => !w)) return `"${text}" is not a session read here (windows of HHMM-HHMM, then a colon and the days 1 to 7)`
+    const spans = []
+    for (const w of windows) {
+      const [sh, sm, eh0, em] = w.slice(1, 5).map(Number)
+      const eh = eh0 === 24 && em === 0 ? 0 : eh0
+      if (sh > 23 || eh > 23 || sm > 59 || em > 59) return `"${text}" names a time that does not exist`
+      const start = sh * 60 + sm
+      const end = eh * 60 + em
+      spans.push({ start, end: end === 0 ? 1440 : end, wraps: end <= start && end !== 0 })
+    }
+    const list = halves[2] ? [...new Set(halves[2].split('').map(Number))].sort() : weekdays || spans.length > 1 ? [2, 3, 4, 5, 6] : null
+    const days = list && list.length < 7 ? list : null
+    if (spans.length > 1 && (spans.some((s) => s.wraps) || (days && days.join('') !== '23456'))) {
+      return `"${text}" is several windows with a day list no reading here settles`
+    }
+    return { spans, days: days && new Set(days) }
+  }
+  const out = read()
+  if (SESSIONS.size < 256) SESSIONS.set(key, out)
+  return out
+}
+/** ⭐⭐ ENGINE 139 — `time(tf, session, zone)` / `time_close(…)` for the bar that opens at `ms`, in a zone that may keep daylight saving
+ *  (`hist-check-72` t5 to t11: London, Sydney, Chicago; NYSE:RDDT on 15 minutes with extended hours, 15 minutes and 1D). Bars of
+ *  `minutes` (0: the chart's own, `ownSecs` long; 1440: the window itself) are counted from the window's start in that zone; outside it the
+ *  answer is `na`. `closing` answers the end of that bar, cut short by the end of the window. */
+export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  const now = p.h * 60 + p.min
+  const today = p.wd + 1
+  const on = (d) => session.days === null || session.days.has(d)
+  for (const { start, end, wraps } of session.spans) {
+    const inside = wraps ? (now >= start && on(today % 7 + 1)) || (now < end && on(today)) : now >= start && now < end && on(today)
+    if (!inside) continue
+    const since = (((now - start) % 1440) + 1440) % 1440 * 60
+    // (a chart of whole days holds no shorter bar: the window itself)
+    const grid = ownSecs >= 86400 ? 86400 : minutes > 0 ? minutes * 60 : ownSecs
+    const gone = since % grid
+    const left = (((end - now) % 1440) + 1440) % 1440 * 60
+    return ms + (closing ? Math.min(grid - gone, left) : -gone) * 1000
+  }
+  return NaN
+}
 
-/** Pine's `timestamp(dateString)`: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or
- *  ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00, no zone is GMT+0
- *  (the reference, which says this form diverges from the exchange default).
- *  Returns UNIX milliseconds, or null when the text is not one of those shapes. */
+const MONTH_NAMES = Object.freeze(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
+  'october', 'november', 'december'])
+/** The number of a month written as its three letters or in full, any case, or 0. */
+const monthOf = (word) => {
+  const w = word.toLowerCase()
+  return MONTH_NAMES.findIndex((n) => n === w || n.slice(0, 3) === w) + 1
+}
+
+/** A zone written after a date: `Z`/`UTC`/`GMT`/`UT`, `±hhmm`, `±hh:mm`, `±h`, optionally
+ *  prefixed `GMT`/`UTC` (`GMT+10`, `UTC-5`). Minutes EAST of UTC, or null. */
+export function zoneMinutes(z) {
+  if (z === undefined || z === null || z === '') return 0
+  const t = String(z).trim()
+  if (/^(?:Z|UTC|GMT|UT)$/i.test(t)) return 0
+  const m = /^(?:(?:GMT|UTC)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(t)
+  if (!m) return null
+  const h = Number(m[2])
+  const mi = m[3] ? Number(m[3]) : 0
+  if (h > 14 || mi > 59) return null
+  return (m[1] === '-' ? -1 : 1) * (h * 60 + mi)
+}
+
+const ISO_TEXT = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(\S.*))?$/i
+const DAY_FIRST = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+const MONTH_FIRST = /^([A-Za-z]{3,9})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(\S.*))?$/
+
+/** ⭐ Pine's `timestamp(dateString)` — UNIX milliseconds, or null for a text this cannot read EXACTLY. The ONE reader: the
+ *  run's `timestamp("…")` and a time input's default (`runtimeInputs.js`) ask it.
+ *  The reference: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or ISO 8601 (`"2020-02-20T15:30:00+02:00"`); no time is 00:00,
+ *  and no zone is GMT+0, not the exchange's.
+ *  ⭐⭐ ENGINE 141 (`hist-check-64`, NYSE:RDDT 1D, eleven texts through `timestamp` and five through `input.time`): ISO with a
+ *  space and any offset (`+0000`, ` GMT+2`), `UTC-5` read as written (east is +), an hour of one digit, a month in full, in
+ *  capitals (`11 OCT 2010`) or standing first (`Jan 01 2018`). `hist-check-65`: a day the month does not have ("2025-06-31")
+ *  is counted on into the next one (1 July). ⛔ ONE day past the end only: what 31 February is was not read, so it is null. */
 export function dateStringMs(text) {
-  const s = String(text).trim()
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(s)
-  let y, mo, d, h = 0, mi = 0, sec = 0, tz
-  if (m) {
-    [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
-  } else {
-    m = /^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s+(GMT|UTC|Z|[+-]\d{4}))?$/.exec(s)
-    if (!m) return null
-    const mon = MONTHS[m[2].toLowerCase()]
-    if (!mon) return null
-    ;[d, mo, y] = [Number(m[1]), mon, Number(m[3])]
-    if (m[4] !== undefined) { h = Number(m[4]); mi = Number(m[5]); sec = m[6] === undefined ? 0 : Number(m[6]) }
-    tz = m[7]
+  if (typeof text !== 'string') return null
+  const s = text.trim()
+  let m = ISO_TEXT.exec(s)
+  let y, mo, d
+  if (m) [y, mo, d] = [+m[1], +m[2], +m[3]]
+  else {
+    m = DAY_FIRST.exec(s)
+    if (m) [y, mo, d] = [+m[3], monthOf(m[2]), +m[1]]
+    else {
+      m = MONTH_FIRST.exec(s)
+      if (!m) return null
+      ;[y, mo, d] = [+m[3], monthOf(m[1]), +m[2]]
+    }
   }
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
-  let offset = 0
-  if (tz && tz !== 'Z' && tz !== 'GMT' && tz !== 'UTC') {
-    const t = /^([+-])(\d{2}):?(\d{2})$/.exec(tz)
-    if (!t) return null
-    offset = (t[1] === '-' ? -1 : 1) * (Number(t[2]) * 60 + Number(t[3]))
-  }
-  const wall = wallAsUtc(y, mo, d, h, mi, sec)
-  const back = new Date(wall)
-  // ⛔ A DATE THAT DOES NOT EXIST ("2021-02-30") is not normalised here: the
-  // reference gives this form a fixed text, and reading it leniently would answer
-  // for a different day than the one written.
-  if (back.getUTCMonth() + 1 !== mo || back.getUTCDate() !== d) return null
-  return wall - offset * 60000
+  const [h, mi, sec] = [m[4], m[5], m[6]].map((v) => (v === undefined ? 0 : +v))
+  const zone = zoneMinutes(m[7])
+  if (zone === null || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null
+  if (d > new Date(wallAsUtc(y, mo + 1, 0, 0, 0, 0)).getUTCDate() + 1) return null
+  return wallAsUtc(y, mo, d, h, mi, sec) - zone * 60000
 }

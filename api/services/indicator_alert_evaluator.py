@@ -1860,7 +1860,30 @@ def _et_midnight_epoch(day) -> float:
     return _dt.datetime(day.year, day.month, day.day, tzinfo=zone).timestamp()
 
 
-def bar_close_epoch(t, tf: str) -> Optional[float]:
+def _period_last_day(day, code: str, sym: Optional[str]):
+    """The last day that trades in the week (``W``) or month (``M``) ``day`` is in.
+
+    ⭐⭐ (2026-12-22) DECIDED BY THE PERIOD THE STAMP IS IN, NEVER BY COUNTING FROM IT. The store keys a week by its FRIDAY and a
+    month by its 1st (`date_bar_keys`; measured on production: 373,655 weekly rows, every one a Friday). ⚰️ This lane added
+    seven days to that Friday, so a week was judged a week after it ended. A holiday Friday ends the week on Thursday; a
+    symbol that trades every day (`calendar_applies`: BTC) ends it on Sunday, and until then its row still moves."""
+    import datetime as _dt
+    from api.services import date_bar_keys, session_calendar
+    if code == "W":
+        first = day - _dt.timedelta(days=day.weekday())
+        end = first + _dt.timedelta(days=6)
+    else:
+        first = day.replace(day=1)
+        end = (first + _dt.timedelta(days=32)).replace(day=1) - _dt.timedelta(days=1)
+    if not date_bar_keys.calendar_applies(sym):
+        return end
+    last = end
+    while last >= first and not session_calendar.is_trading_day(last):
+        last -= _dt.timedelta(days=1)
+    return last if last >= first else end
+
+
+def bar_close_epoch(t, tf: str, sym: Optional[str] = None) -> Optional[float]:
     """The instant a bar STOPS BEING ABLE TO CHANGE, or ``None`` if unknowable.
 
     ⭐ "CLOSED" MEANS "THE STORE CAN NO LONGER MOVE THIS ROW", WHICH IS NOT THE
@@ -1881,9 +1904,10 @@ def bar_close_epoch(t, tf: str) -> Optional[float]:
     bucketer (`_hourly_bucket_close_epoch`), with the nominal length kept only as
     the fallback for a `t` that grid cannot resolve.
 
-    Weekly closes seven ET days on. Monthly closes at the next month's ET
-    midnight — deliberately a CALENDAR step and not `+30 days`, which is wrong
-    for eleven months of twelve.
+    ⭐⭐ (2026-12-22) A WEEK AND A MONTH CLOSE WITH THEIR LAST DAY, at the instant
+    that day's own daily bar does (`_period_last_day`): Saturday 00:00 ET for an
+    ordinary week, Friday 00:00 when the Friday is a holiday. ``sym`` matters to
+    these two only: a symbol that trades every day has a later last day.
 
     ``None`` for a timeframe or an encoding this lane does not understand, which
     `closed_bar_index` treats as "cannot claim this bar has closed" — the safe
@@ -1907,13 +1931,10 @@ def bar_close_epoch(t, tf: str) -> Optional[float]:
         return None
     if code == "D":
         return _et_midnight_epoch(day + _dt.timedelta(days=1))
-    if code == "W":
-        return _et_midnight_epoch(day + _dt.timedelta(days=7))
-    nxt = _dt.date(day.year + (day.month == 12), (day.month % 12) + 1, 1)
-    return _et_midnight_epoch(nxt)
+    return _et_midnight_epoch(_period_last_day(day, code, sym) + _dt.timedelta(days=1))
 
 
-def closed_bar_index(bars: list[dict], tf: str, now_epoch: float) -> int:
+def closed_bar_index(bars: list[dict], tf: str, now_epoch: float, sym: Optional[str] = None) -> int:
     """Index of the newest bar that has CLOSED, or -1.
 
     ⛔ THIS IS NOT `len(bars) - 2`. Three reasons, each measured:
@@ -1932,7 +1953,7 @@ def closed_bar_index(bars: list[dict], tf: str, now_epoch: float) -> int:
     resolved is skipped rather than assumed closed.
     """
     for i in range(len(bars) - 1, -1, -1):
-        close_at = bar_close_epoch(bars[i].get("t"), tf)
+        close_at = bar_close_epoch(bars[i].get("t"), tf, sym)
         if close_at is None:
             continue
         if now_epoch >= close_at:
@@ -2041,11 +2062,13 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
     if now_epoch is None:
         now_epoch = time.time()
 
-    i = closed_bar_index(bars, alert.get("tf") or "", now_epoch)
+    i = closed_bar_index(bars, alert.get("tf") or "", now_epoch, alert.get("sym"))
     if i < 1:
         return [(None, False, None)]
 
     params = _parse_params(alert)
+    from api.services import alert_daily_supply, alert_other_symbols
+    judged = (catch_up_indices(bars, alert.get("tf") or "", i, judged_through, alert.get("sym")) if alert_other_symbols.enabled() else None)
     try:
         from api.services import alert_user_series as _aus
         if getattr(series_fn, "reads_benchmark", False):
@@ -2062,8 +2085,10 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
                                       sym=alert.get("sym"))
             series = list(closed) + [None] * (len(bars) - i - 1)
         else:
-            series = _aus.call_series(series_fn, bars, params, tf=alert.get("tf"),
-                                      sym=alert.get("sym"))
+            # (2026-12-22) only the judged bars and the one before the first are read below: the column may leave the rest
+            with alert_daily_supply.judging(judged[0] - 1 if judged else None):
+                series = _aus.call_series(series_fn, bars, params, tf=alert.get("tf"),
+                                          sym=alert.get("sym"))
         if len(series) != len(bars):
             # The identical assertion `alert_series.series_for` makes, kept HERE
             # because resolving the function up front is what lets one call site
@@ -2107,7 +2132,7 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
     # that was skipped or ran long no longer loses the bars that closed meanwhile. The newest closed bar is judged on
     # every cycle exactly as before; a missed bar is judged once, because the cursor then moves past it.
     out: list = []
-    for k in catch_up_indices(bars, alert.get("tf") or "", i, judged_through):
+    for k in judged or catch_up_indices(bars, alert.get("tf") or "", i, judged_through, alert.get("sym")):
         current, prev = series[k], series[k - 1]
         if current is None:
             out.append((None, False, k))
@@ -2129,7 +2154,8 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
 CATCH_UP_MAX_BARS = 30
 
 
-def catch_up_indices(bars: list[dict], tf: str, i: int, judged_through: Optional[float]) -> list[int]:
+def catch_up_indices(bars: list[dict], tf: str, i: int, judged_through: Optional[float],
+                     sym: Optional[str] = None) -> list[int]:
     """The bars to judge this cycle: those that CLOSED after ``judged_through`` (the close of the newest bar already
     judged) and before the newest closed bar ``i``, oldest first, at most ``CATCH_UP_MAX_BARS``, then ``i``.
     ``judged_through`` None (never judged: a new or re-activated alert): ``[i]`` alone, so nothing from before the
@@ -2138,7 +2164,7 @@ def catch_up_indices(bars: list[dict], tf: str, i: int, judged_through: Optional
         return [i]
     missed = []
     for k in range(i - 1, 0, -1):
-        close_at = bar_close_epoch(bars[k].get("t"), tf)
+        close_at = bar_close_epoch(bars[k].get("t"), tf, sym)
         if close_at is None:
             continue
         if close_at <= judged_through:
@@ -2385,7 +2411,7 @@ def admit_alert_fire(alert: dict, value: Optional[float],
     now = time.time() if now_epoch is None else float(now_epoch)
 
     bar = bars[bar_index]
-    close_at = bar_close_epoch(bar.get("t"), tf_key)
+    close_at = bar_close_epoch(bar.get("t"), tf_key, alert.get("sym"))
     # ⚠️ THIS REFUSAL DELIBERATELY DOES NOT REUSE `_NOT_LEDGER_GRADE`. It is a
     # fact about ONE BAR and one clock, not about the lane, and a shared phrase
     # would make the mode test above pass on a tree with the mode gate deleted —
@@ -2973,7 +2999,7 @@ def _judged_close(alert: dict, bars: list[dict], judgements: list) -> Optional[f
     idx = [j for v, _t, j in judgements if v is not None and j is not None and j >= 0]
     if not idx or not bars:
         return None
-    return bar_close_epoch(bars[max(idx)].get("t"), alert.get("tf") or "")
+    return bar_close_epoch(bars[max(idx)].get("t"), alert.get("tf") or "", alert.get("sym"))
 
 
 def group_bars(sym: str, tf: str, alerts_in_group: list[dict]) -> tuple:
@@ -3045,6 +3071,11 @@ def _run_one_cycle() -> dict[str, Any]:
     # (`alert_rs_series.rs_pass`), however many groups name SPY. Outside the
     # frame each column call would open a pass of its own. Nothing else about
     # the loop moves: the body below is the body above, indented.
+    from api.services import alert_other_symbols as _others
+    # (2026-12-22) the other symbols intraday alerts read: at most one request per timeframe for the whole round, sent before
+    # the loop (None, and the groups as they are, with the switch off)
+    others_round = _others.begin_round(alerts)
+    groups = _others.last(others_round, groups)
     with alert_rs_series.rs_pass():
         for (sym, tf), alerts_in_group in groups.items():
             try:
@@ -3075,7 +3106,8 @@ def _run_one_cycle() -> dict[str, Any]:
                             summary["suppressed"] += 1
                             continue
                         # ⭐⭐ (2026-12-12) every bar a cycle missed, in order, then the newest closed one
-                        judgements = _evaluate_for_cycle_all(alert, bars_of)
+                        with _others.reading(alert):
+                            judgements = _evaluate_for_cycle_all(alert, bars_of)
                         for value, triggered, judged_index in judgements:
                             if value is None:
                                 continue
@@ -3127,6 +3159,7 @@ def _run_one_cycle() -> dict[str, Any]:
                             "[alert-eval] eval failed for alert %s", alert.get("id"),
                         )
                         summary["errors"] += 1
+    _others.end_round(others_round)
     return summary
 
 
@@ -3175,7 +3208,7 @@ def observed_latency(limit: int = 500, user_id: Optional[str] = None) -> dict:
     seconds: list[float] = []
     unresolved = 0
     for r in rows:
-        close_at = bar_close_epoch(r.get("bar_time"), str(r.get("tf") or ""))
+        close_at = bar_close_epoch(r.get("bar_time"), str(r.get("tf") or ""), r.get("sym"))
         fired = r.get("fired_at")
         if close_at is None or fired is None:
             unresolved += 1

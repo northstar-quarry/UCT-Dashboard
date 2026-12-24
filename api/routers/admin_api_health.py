@@ -41,7 +41,7 @@ _KEYS = {
         "EIA_API_KEY",
     ],
     "news_and_social": [
-        "TWITTERAPI_IO_API_KEY",
+        "SOCIALDATA_API_KEY",
         "REDDIT_CLIENT_ID",
         "REDDIT_CLIENT_SECRET",
         "THEFLY_API_KEY",

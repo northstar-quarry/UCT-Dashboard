@@ -77,6 +77,11 @@ AUTH_SWEEP = (
     ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
     ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
     ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
+    # A Community notification sent to the member while their purge ran (the throttle's row, push_senders.py).
+    ("push_community_sends", "DELETE FROM push_community_sends WHERE user_id = ?"),
+    # A lock-screen watch registered on a stale session after the purge (uct-ios lane L): its push token
+    # must not keep receiving a deleted member's symbol and alert level.
+    ("app_live_activities", "DELETE FROM app_live_activities WHERE user_id = ?"),
     ("app_device_credentials", "DELETE FROM app_device_credentials WHERE user_id = ?"),
     ("app_session_handoffs", "DELETE FROM app_session_handoffs WHERE user_id = ?"),
     ("indicator_alert_rev",
@@ -107,6 +112,13 @@ def _live_stores() -> dict:
     # The Floor (community.db, PR-7a): a vote, reaction or notification a late writer recorded for
     # a deleted member, or a post that landed after the purge, is swept the same way.
     stores["community"] = (ce.live_connection, ce.live_path)
+    # The backed-up member stores (`member_store_erasure.BACKED_UP`: AI Search history, workspace and chart
+    # layout history, theme sets, Morning Wire feedback, education notes, custom breadth metrics). Swept for
+    # the same three reasons as the stores above: a store that was busy when the deletion ran, a late write,
+    # and a restore that left a pending marker (`store_restore.py --allow-unreplayed`).
+    from api.services import member_store_erasure as mse
+    for name in mse.BACKED_UP:
+        stores[name] = (functools.partial(mse.live_connection, name), functools.partial(mse.live_path, name))
     return stores
 
 

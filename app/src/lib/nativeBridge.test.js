@@ -3,7 +3,7 @@ import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
   getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
-  shellBillingMode,
+  shellBillingMode, onStatusBarTap, setNativeKeyCommands, onNativeKeyCommand,
 } from './nativeBridge'
 import { nativeDeviceWords } from './nativeDeviceWords'
 
@@ -233,5 +233,84 @@ describe('the Android app (tests/fixtures/android_bridge.json, bridge v3)', () =
     expect(nativeDeviceWords()).toMatchObject({ device: 'iPhone', pushSource: 'Apple', focus: true })
     delete window.uctNative
     expect(nativeDeviceWords()).toMatchObject({ device: 'device', focus: false })
+  })
+})
+
+describe('status-bar tap (bridge v9, iOS only)', () => {
+  it('subscribes through the shell when it reports status-bar-tap, and unsubscribes', () => {
+    const off = vi.fn()
+    const onTap = vi.fn(() => off)
+    window.uctNative = ios({ bridgeVersion: 9, capabilities: ['status-bar-tap'], statusBar: { setStyle: vi.fn(), onTap } })
+    const cb = vi.fn()
+    const unsubscribe = onStatusBarTap(cb)
+    expect(onTap).toHaveBeenCalledWith(cb)
+    unsubscribe()
+    expect(off).toHaveBeenCalled()
+  })
+  it('is a no-op in a browser, on Android and on an older iPhone app (no capability)', () => {
+    expect(onStatusBarTap(() => {})).toBeTypeOf('function')
+    const onTap = vi.fn(() => () => {})
+    window.uctNative = ios({ bridgeVersion: 8, statusBar: { setStyle: vi.fn(), onTap } })
+    expect(() => onStatusBarTap(() => {})()).not.toThrow()
+    window.uctNative = { ...ios({ statusBar: { setStyle: vi.fn(), onTap } }), platform: 'android', bridgeVersion: 9 }
+    onStatusBarTap(() => {})
+    expect(onTap).not.toHaveBeenCalled()
+  })
+})
+
+describe('the iPad keyboard menu (bridge v10, key-commands)', () => {
+  afterEach(() => { delete window.uctNative })
+  const menu = [{ id: 'search', title: 'Search', input: 'k', modifiers: ['command'] }]
+  it('sends the menu and listens for presses in an app that has it', async () => {
+    const off = vi.fn()
+    const keyCommands = { set: vi.fn(async (l) => ({ count: l.length })), onCommand: vi.fn(() => off) }
+    window.uctNative = ios({ bridgeVersion: 10, capabilities: ['key-commands'], keyCommands })
+    await expect(setNativeKeyCommands(menu)).resolves.toEqual({ count: 1 })
+    expect(keyCommands.set).toHaveBeenCalledWith(menu)
+    const cb = vi.fn()
+    const unsubscribe = onNativeKeyCommand(cb)
+    expect(keyCommands.onCommand).toHaveBeenCalledWith(cb)
+    unsubscribe()
+    expect(off).toHaveBeenCalled()
+  })
+  it('answers null / a no-op in a browser, on Android and in an older app', async () => {
+    await expect(setNativeKeyCommands(menu)).resolves.toBeNull()
+    expect(onNativeKeyCommand(() => {})).toBeTypeOf('function')
+    const keyCommands = { set: vi.fn(), onCommand: vi.fn() }
+    window.uctNative = ios({ bridgeVersion: 9, keyCommands })
+    await expect(setNativeKeyCommands(menu)).resolves.toBeNull()
+    window.uctNative = { ...ios({ keyCommands }), platform: 'android', bridgeVersion: 10 }
+    onNativeKeyCommand(() => {})
+    expect(keyCommands.set).not.toHaveBeenCalled()
+    expect(keyCommands.onCommand).not.toHaveBeenCalled()
+  })
+})
+
+describe('system-search on a phone shell (uct-ios bridge v13, lane SH)', () => {
+  const searchShell = () => ios({
+    bridgeVersion: 13,
+    capabilities: ['system-search', 'quick-actions', 'badge'],
+    systemSearch: { viewed: vi.fn(async () => ({ indexed: 1 })), setWatchlist: vi.fn(async () => ({ indexed: 1 })), clear: vi.fn(async () => true) },
+    quickActions: { setRecent: vi.fn(async () => ({ symbols: [] })) },
+    badge: { set: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+  })
+  it('passes the member\'s tickers through and clears them at sign-out', async () => {
+    const { systemSearch, forgetAppMember } = await import('./nativeBridge')
+    window.uctNative = searchShell()
+    systemSearch('viewed', 'NVDA')
+    systemSearch('setWatchlist', [{ symbol: 'AMD' }])
+    forgetAppMember()
+    expect(window.uctNative.systemSearch.viewed).toHaveBeenCalledWith('NVDA')
+    expect(window.uctNative.systemSearch.setWatchlist.mock.calls).toEqual([[[{ symbol: 'AMD' }]]])
+    expect(window.uctNative.systemSearch.clear).toHaveBeenCalledTimes(1)
+  })
+  it('is a no-op in a browser and on an older shell, and a rejecting shell never breaks the page', async () => {
+    const { systemSearch } = await import('./nativeBridge')
+    expect(() => { systemSearch('viewed', 'NVDA'); systemSearch('clear') }).not.toThrow()
+    window.uctNative = ios({ bridgeVersion: 12 })
+    expect(() => systemSearch('viewed', 'NVDA')).not.toThrow()
+    window.uctNative = searchShell()
+    window.uctNative.systemSearch.viewed = vi.fn(async () => { throw new Error('native gone') })
+    expect(() => systemSearch('viewed', 'NVDA')).not.toThrow()
   })
 })

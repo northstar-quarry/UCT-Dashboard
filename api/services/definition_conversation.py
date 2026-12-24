@@ -77,6 +77,8 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import already_there                           # (2026-12-21) a follow-up asking for what is there
+from api.services import followup_edits                          # ⭐⭐ (2026-12-21) a follow-up that changes the script stays an edit
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -86,6 +88,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_refused_formula                    # ⭐⭐ (2026-12-22) a formula the chart refuses twice
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -2746,7 +2749,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     breakpoint on the last message would be written anew every turn and never read.
     Priced by ``cost_guard.record`` (``cache_read_tokens`` / ``cache_creation_tokens``),
     the same as AI Search and the UCT Agent. ⛔ Still a constant: no request data."""
-    return [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": system_prompt(), "cache_control": door_cache.mark()}]
 
 
 #: ⭐ P2X: ONE escaping rule for both AI text doors -- the concierge's
@@ -6764,7 +6768,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
-                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       # (2026-12-22 rework, set m M009) the series cap's repair is told what is counted and what passed
+                       door_refused_formula.series_repair_note(
+                           door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                           verdict.findings, door_self_verify.BUDGET_REPAIR_HINT),
                        soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
     if _soft_refusal(refused):
         return
@@ -12921,8 +12928,10 @@ def _bounded_inputs(message: Any, view: Any, authoring: Any, snippets: Any, *, c
         raise _Refused("prompt:empty")
     # ⭐ C (2026-11-25): PASTED CODE has a door of its own with its own cap (`code_paste`), on the script lane only
     # (`code_cap`, given by `_with_script_lane`); plain chat keeps MAX_MESSAGE_CHARS
+    # ⭐⭐ (2026-12-22) each kind meets its own cap (`code_paste.paste_max_chars`): Pine the script limit, JavaScript the
+    # JavaScript engine's. ⛔ Past the script limit a paste is only ever OPENED AS WRITTEN (`_long_paste_turn`).
     pasted = code_paste.kind_of(message) if code_cap and len(message) > MAX_MESSAGE_CHARS else None
-    limit = code_paste.import_max_chars() if pasted else MAX_MESSAGE_CHARS
+    limit = code_paste.paste_max_chars(pasted) if pasted else MAX_MESSAGE_CHARS
     if len(message) > limit:
         raise _Refused("converse:too-large",
                        f"message {len(message)} > {limit}",
@@ -15819,10 +15828,11 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        from api.services import door_call_shape
+        from api.services import door_cache, door_call_shape
         spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                  **door_cache.hour_priced(usage))
         dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
                   "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
@@ -16557,7 +16567,26 @@ JS_STEP_FLAGS = (
     "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
+    "title_kept",
 )
+
+
+#: the self-check tags `routes_of` writes (closed; one per lane whose check did not finish, so it can repeat in a turn)
+ROUTE_CHECKS = ("check:unfinished",)
+
+#: ⭐⭐ (2026-12-22) every kind of turn a door answer names in its ``turn`` field: what a turn's telemetry row stores as its
+#: ``outcome`` (`_record_turn`). Closed: "js" and "script" were answered for weeks and never stored, because the store
+#: knew only three of these. `tests/test_door_turn_telemetry_stored.py` reads every ``"turn": "<kind>"`` in the code.
+TURN_KINDS = ("patch", "question", "noop", "js", "script", "offer", "saved_value")
+
+
+def route_names() -> frozenset:
+    """Every name `routes_of` may write, from the same tuples it reads: what the telemetry store accepts as ``routes``
+    (`indicator_telemetry._route_ids`). A tag added to one of the tuples is storable the same day."""
+    from api.services import capability_registry
+    return frozenset({*ROUTE_FLAGS, *ROUTE_CHECKS, "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs()),
+                      *(f"js:{k}" for k in JS_STEP_FLAGS)})
 
 
 def routes_of(trace: Any) -> Optional[str]:
@@ -16861,7 +16890,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 if stand_in is not None and carried_intent(message, stand_in, chart,
                                                            can_add_built_ins(accepts, addable)) != CARRIED_NEW:
                     carried_picture = picture_with_script_answer(view)
-            if carried_picture is None:
+            # ⛔ (2026-12-22) a message longer than a writer is handed starts no spec call either (`_long_paste_turn`)
+            if carried_picture is None and not code_paste.over_writer_cap(message):
                 spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
@@ -16886,7 +16916,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
                 from api.services import picture_parts as _pp_unread
-                result = _pp_unread.with_picture_unread(result)
+                result = _pp_unread.with_picture_unread(result, unread)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -16908,6 +16938,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
         if calls:
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
+            from api.services import door_reply_facts                  # noqa: PLC0415 -- (2026-12-22) nor a false reason
+            result = door_reply_facts.with_reason_true(result, chart)  # beside UCT's own "UCT holds it" line
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
@@ -17153,7 +17185,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
-            routes=usage.get("routes"),
+            routes=indicator_telemetry.route_tags(usage.get("routes")),   # (2026-12-22) each name once, bounded
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
@@ -17761,6 +17793,14 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 #: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
 _EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
                        r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-21, rig set n N902 "make the 70 a setting", N041 "make the 4% a setting for each side": 38 of 38 saved
+#: follow-ups were read as a NEW indicator, so the working script was not sent and came back rebuilt: its scale, a
+#: line's width and other settings' bounds gone) a number or a part MADE A SETTING is a change of the script on screen:
+#: nothing is an indicator of its own by being a setting. Never a request that says what the setting is "with".
+_MAKES_A_SETTING = re.compile(
+    r"^\W*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+    r"(?:make|turn|set|expose|have|let\s+me\s+(?:change|set|pick|choose))\b(?:(?!\bwith\b)[^.;\n]){0,60}?"
+    r"\b(?:an?|into\s+an?|as\s+an?|its\s+own|separate)\s+(?:setting|input|parameter|option)s?\b", re.I)
 #: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
 #: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
 _PART_WORD = re.compile(
@@ -18074,8 +18114,38 @@ def _makes_its_own_word(words: str, its_words: Any) -> bool:
         return False
 
 
+def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_words: Any, chart: Any,
+                      can_add: Any, earlier: Any = None) -> bool:
+    """⭐⭐ (2026-12-21, every saved rig follow-up replayed: 635 of 7,747 sent with a working script were read as NEW, and
+    25 of the 28 distinct messages plainly change the script) `followup_edits.plainly_an_edit` over this script's own
+    words and declared titles. "make the ..." is left to the ordinary reads when the door answers its words by name
+    (a built-in asked for). Never raises (False)."""
+    try:
+        titles, captions = _script_strings(str(prior.get("source") or ""))
+        declared = " | ".join([str(prior.get("name") or "")] + titles + captions)
+        rule = followup_edits.plainly_an_edit(words, set(its_names) | set(its_words), declared, its_names)
+        if rule == "makes_the" and door_answers_by_name(words, chart, can_add):
+            return False
+        if rule is None:
+            # ⭐⭐ (2026-12-22) ...and the words read against what the conversation HOLDS: the program's own words, the
+            # strings it writes, the member's earlier asks (`followup_edits.refers_to_what_is_there`). A built-in asked
+            # for by name stays a new indicator ("show the RSI in a pane")
+            source = str(prior.get("source") or "")
+            rule = followup_edits.refers_to_what_is_there(
+                words, set(its_names) | set(its_words) | followup_edits.written_words(source),
+                followup_edits.earlier_words(earlier))
+            if rule is not None and rule != "it_opens" and (door_answers_by_name(words, chart, can_add)
+                                                            or own_data_ask(words)):
+                return False
+            if rule in ("shows_it_in", "itself", "part_of_its_own") and _names_another_indicator(words, chart, can_add):
+                return False                       # shown, put or added: an indicator the ordinary routes know by name
+        return rule is not None
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
-                   can_add: Any = frozenset()) -> str:
+                   can_add: Any = frozenset(), earlier: Any = None) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
     it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
@@ -18089,10 +18159,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
-        if _NEW_CUE.search(words) and not _A_SECOND_PART.search(words):
-            return CARRIED_NEW
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
+        # (2026-12-21) "a separate pane", "add a second one at 40" and, in a plain edit, "a new 30 bar high" say nothing
+        # of a new indicator
+        plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add, earlier)
+        if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
+            return CARRIED_NEW
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
@@ -18104,6 +18177,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _points_at_its_parts(words, its_words | its_names):
             return CARRIED_EDIT
+        if plain_edit:
+            return CARRIED_EDIT                    # (2026-12-21) read before the whole-request rule: `followup_edits`
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
@@ -18120,6 +18195,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
+        if not refers and _MAKES_A_SETTING.search(words) and not door_answers_by_name(words, chart, can_add):
+            refers = True                          # (2026-12-21) "make the 70 a setting": its edit, never a new build
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
             if _SAYS_NOTHING.search(words):
@@ -18251,8 +18328,13 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 
 
 #: (2026-12-04, Set H HD022) said when the JavaScript lane wrote a formula on the bench again WITH the member's edit.
-BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
-                        "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
+#: ⭐⭐ (2026-12-22, rig idea M009: 5 of 8 runs graded "the old stop still draws" / "added as a second indicator") THE LINE
+#: SAYS WHAT THE WINDOW NOW DOES WITH IT. It used to say "an indicator of its own ... the indicator you are editing is
+#: unchanged", and the window drew both. The script now takes the formula's place in the window (the formula is one Undo
+#: away: `authoringState.scriptTakesBench`, `IndicatorStudio`), and when added it takes its place on that chart.
+BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so I wrote your indicator again as a JavaScript indicator "
+                        "with the change in it. It takes your indicator's place on this chart, and Undo brings the "
+                        "original back.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
 #: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L) every refusal an EMPTY bench hands to the script lanes (`SCRIPT_LANE_GATES`,
 #: `beyond_a_formula`) is a script's on the bench too: one door, whatever was built before.
@@ -18342,7 +18424,8 @@ _ANOTHER_PANE = re.compile(
 
 def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
     """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
-    script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
+    script marked `replaces_bench`, so the browser puts it in the formula's place once it runs there (the formula is
+    one Undo away) and every later follow-up changes the script."""
     from api.services import script_conversation as sc
     return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE),
             "script": {**written["script"], "replaces_bench": True}}
@@ -18373,8 +18456,9 @@ def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
+    # (2026-12-22 rework) with each setting's value and each line's look as they are now (`door_refused_formula.bench_as_drawn`)
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
-           + ". Write that whole indicator with this change in it.")
+           + ". Write that whole indicator with this change in it." + door_refused_formula.bench_as_drawn(view))
     return js_with_words(writer, ask)
 
 
@@ -18822,6 +18906,20 @@ def pasted_translation(words: Any, refused: Mapping[str, Any], *, revision: int,
         return None
 
 
+def _long_paste_turn(words: str, *, view: Any, accepts: Any, trace: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-22) A PASTE LONGER THAN ANY WRITER IS HANDED (`code_paste.over_writer_cap`; only a JavaScript paste gets
+    this far, `_bounded_inputs`) HAS ONE ANSWER, AND NO MODEL CALL: the door's own no-call opening of a bare paste
+    (`paste_open.open_paste`), or a refusal that says the two limits. The JavaScript engine runs 60,000 characters and
+    real indicators are 32,000 to 59,000, so they open as written; rewriting one (an instruction with it, a program the
+    first look refuses, a window that runs no JavaScript) stays under the script limit, like every other writer call."""
+    from api.services import paste_open
+    trace["long_paste"] = len(words)
+    answer = paste_open.open_paste(words, view=view, accepts=accepts, trace=trace)
+    if answer is not None:
+        return answer
+    return {"ok": False, "gate": "converse:too-large", "reason": code_paste.too_long_to_rewrite(len(words))}
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -18866,7 +18964,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
-        intent = carried_intent(message, stand_in, chart, can_add) if stand_in is not None else CARRIED_EDIT
+        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None
+                  else CARRIED_EDIT)
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
@@ -18887,6 +18986,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # a formula on the bench: the carried script is not the artifact, and the turn is a formula turn (F089: save a second
     # indicator the formula turn hands on, written below as one of its own)
     on_bench = not bounded_view.get("empty")
+    if code_paste.over_writer_cap(words):
+        # ⛔⛔ (2026-12-22) NOTHING BELOW THIS LINE SEES A MESSAGE LONGER THAN A WRITER IS HANDED: every model call of the
+        # script lanes is below it (`tests/test_code_paste_one_line.py` holds a 24,001 to 60,000 character paste to no call).
+        # With a formula on the bench the turn is the formula turn's, as for a paste of any length there: it meets the
+        # chat limit at that turn's own door, before any call.
+        return formula_turn() if on_bench else _long_paste_turn(words, view=bounded_view, accepts=accepts, trace=trace)
     revision = bounded_view["revision"]
     _PICTURE_TURN.set(bool(picture))                  # its calls take longer (`CALL_SECONDS`)
     pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None
@@ -18990,6 +19095,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if undo_ask(words):
             trace["carried"]["undo"] = True
             return undo_answer(revision)
+        # (2026-12-21, set N N041 / N902) "make the 4% a setting for each side" of a script whose two settings already
+        # hold it: said by the door, with their names; no writer call and nothing changed (`already_there`)
+        there = already_there.answer(words, prior) if intent == CARRIED_EDIT else None
+        if there:
+            trace["carried"]["already_there"] = True
+            return undo_answer(revision, there)
         if intent == CARRIED_ASK:
             trace["carried"]["ask"] = True
             return carried_ask_answer(prior, revision)
@@ -19041,6 +19152,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if in_pine is not None:
                 return in_pine
         on_bench_result = formula_turn()
+        if (door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine
+                and second_indicator_ask(on_bench_result) is None and not (cancelled is not None and cancelled.is_set())):
+            # ⭐⭐ (2026-12-22, set m M009) A CHANGE THE CHART REFUSES AFTER ITS REPAIR IS NEVER SHIPPED: the JavaScript lane
+            # writes the bench again with the change while a call fits, else the bench stays and the reply says so
+            return door_refused_formula.settle(
+                on_bench_result, lambda: js_rewrite_of_bench(js, words, bounded_view), fits=another_call_fits(),
+                bench=True, revision=revision, contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+                built=lambda w: (_bench_rewrite_answer(w) if isinstance(w.get("script"), Mapping)
+                                 and not says_formula_only(w) else None))
         if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
                 and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -19458,6 +19578,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
+    if (door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)
+            and not asks_for_formula(words)):
+        # ⭐⭐ (2026-12-22, set m M009) the same for a NEW indicator: the script lane writes the request, the refused
+        # formula is never shipped (after a browser refusal the script keeps what that patch measured, as below)
+        keep_refused = kept if kept and trace.get("repair_gate") == BROWSER_REFUSAL_GATE else None
+        return door_refused_formula.settle(
+            result, lambda: js(keep=keep_refused), fits=another_call_fits(), bench=False, revision=revision,
+            contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+            built=lambda w: None if says_formula_only(w) else dict(w))
     # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
     # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
@@ -20082,8 +20211,8 @@ def _said_after(out: Dict[str, Any], reply: str) -> None:
 
 def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
-      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
-        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a hidden plot's invented purpose ("so the script can be used in alerts") is cut when the program sets no alert
+        (`reply_claims.hidden_plot_reasons_cut`);
       - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80

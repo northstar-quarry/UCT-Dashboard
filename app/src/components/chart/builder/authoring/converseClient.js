@@ -24,7 +24,7 @@
 
 import { compactView } from './compactView'
 import { isNamingClause } from './derivedName'
-import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
+import { codeKindOf, pasteMaxChars, IMPORT_MAX_CHARS, JS_PASTE_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
 import { scriptCarrierBlock } from './workingScript'
@@ -64,8 +64,9 @@ export const LENGTH_NOTE_FROM = 0.8
 
 /**
  * ⭐ 2026-11-25 -- the composer's own count of a message against the server's limit, so a member knows before sending.
- * null below `LENGTH_NOTE_FROM` of the limit; `{over, text}` from there. Nothing is ever shortened: over the limit the
- * message is still sent whole and the server refuses it in the member's words.
+ * null below `LENGTH_NOTE_FROM` of the limit; `{over, text}` from there. Nothing is ever shortened. Over the limit the
+ * text says by how much; a composer that reads `over` holds its Send (the studio does: `IndicatorStudio.jsx`), and one
+ * that does not still sends the message whole, for the server to refuse in the member's words.
  */
 export function messageLengthNote(message) {
   const text = String(message || '')
@@ -73,15 +74,20 @@ export function messageLengthNote(message) {
   const fmt = (x) => x.toLocaleString('en-US')
   // ⭐ C (2026-11-25): PASTED CODE meets the import door's own cap (`codePaste.js`, the server's `code_paste`), and is
   // counted against that from the chat limit up; below it, it is a message like any other
-  if (n > Math.floor(CONVERSE_LIMITS.maxMessage * LENGTH_NOTE_FROM) && codeKindOf(text) !== null) {
+  // ⭐⭐ (2026-12-22) a JAVASCRIPT paste is counted against the JavaScript engine's own limit (`pasteMaxChars`); past
+  // IMPORT_MAX_CHARS the door only ever opens it as written, and the count says so before it is sent
+  const kind = n > Math.floor(CONVERSE_LIMITS.maxMessage * LENGTH_NOTE_FROM) ? codeKindOf(text) : null
+  if (kind !== null) {
+    const cap = pasteMaxChars(kind)
+    if (n > cap) return { over: true, text: `${fmt(n)} characters of pasted code: the limit for pasted code is ${fmt(cap)}. Shorten it by ${fmt(n - cap)} to send it.` }
     return n > IMPORT_MAX_CHARS
-      ? { over: true, text: `${fmt(n)} characters of pasted code: the limit for pasted code is ${fmt(IMPORT_MAX_CHARS)}. Shorten it to send it.` }
-      : { over: false, text: `${fmt(n)} of ${fmt(IMPORT_MAX_CHARS)} characters of pasted code` }
+      ? { over: false, text: `${fmt(n)} of ${fmt(cap)} characters of pasted code. Over ${fmt(IMPORT_MAX_CHARS)} it can only be opened exactly as written: paste it on its own, with no other words.` }
+      : { over: false, text: `${fmt(n)} of ${fmt(cap)} characters of pasted code` }
   }
   const max = CONVERSE_LIMITS.maxMessage
   if (n < Math.floor(max * LENGTH_NOTE_FROM)) return null
   return n > max
-    ? { over: true, text: `${fmt(n)} characters: the limit is ${fmt(max)}. Shorten it to send it.` }
+    ? { over: true, text: `${fmt(n)} characters: the limit is ${fmt(max)}. Shorten it by ${fmt(n - max)} to send it.` }
     : { over: false, text: `${fmt(n)} of ${fmt(max)} characters` }
 }
 
@@ -529,7 +535,9 @@ export function secondIndicatorOf(body) {
 export function jsScriptOf(body) {
   const s = body && body.turn === 'js' ? body.script : null
   if (!s || typeof s !== 'object' || typeof s.source !== 'string' || !s.source.trim()) return {}
-  if (s.source.length > SCRIPT_LIMITS.maxChars || typeof s.pine === 'string') return {}
+  // (2026-12-22) bounded by the JavaScript engine's own limit: `SCRIPT_LIMITS.maxChars` is Pine's, and under it a
+  // JavaScript indicator the engine runs (a long one pasted and opened as written) was dropped here, unseen
+  if (s.source.length > JS_PASTE_MAX_CHARS || typeof s.pine === 'string') return {}
   return { script: {
     source: s.source,
     name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',

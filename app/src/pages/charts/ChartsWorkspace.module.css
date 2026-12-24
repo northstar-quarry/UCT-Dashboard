@@ -747,6 +747,19 @@
 }
 
 /* Chart settings button — top-right of the header, directly above the market clock. */
+/* The main chart's mark (only on a board with two or more charts). */
+.mainChartMark {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  /* the chart's own header text colour: gold vanished on a light chart */
+  color: var(--widget-text, var(--text-muted));
+  font-size: 10px;
+  line-height: 16px;
+  cursor: default;
+}
+
 .chartSettingsBtn {
   margin-left: auto;
   display: inline-flex;
@@ -1754,34 +1767,6 @@
       placeholder while resizing + gold "L" marks in all four corners. ── */
 .rzHandle { position: absolute; z-index: 6; touch-action: none; }
 
-/* Merged-mode drag grip for a STANDALONE widget (its header chrome is hidden). Sits
-   top-center so it clears the four corner resize marks; hover-reveal so the seamless
-   look is undisturbed until you go to move it. */
-.mergedGrip {
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 15px;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1;
-  letter-spacing: 1px;
-  color: var(--text-muted, #8c8674);
-  background: color-mix(in srgb, var(--bg-elevated, #1a1a1a) 78%, transparent);
-  cursor: grab;
-  opacity: 0;
-  transition: opacity 0.12s, color 0.12s;
-}
-:global(.react-grid-item):hover .mergedGrip { opacity: 0.8; }
-.mergedGrip:hover { opacity: 1; color: var(--ut-gold, #c9a84c); }
-.mergedGrip:active { cursor: grabbing; }
-
 /* Gold "L" corner grab marks (mirrors the old .react-resizable-handle::after). */
 .rzCorner::after {
   content: '';
@@ -1976,6 +1961,14 @@
      to shrink would push it out of its cell. At ≤640px the workspace renders
      ONE full-width chart, so there is nothing to push. */
   .sessionToggle { flex-shrink: 0; }
+}
+
+/* A chart CARD's header (CellChartHeader: Multi Chart cells, breadth Grid cards) stays ONE line on a phone. It has a fixed
+   height and fits itself by shedding (useRowLadder), so the wrap above only pushed its right end, the session switch,
+   settings and Enlarge, onto a second line nobody could see (2026-12-22, 390px). */
+@media (max-width: 640px) {
+  .cellHead .chartHeaderTop { flex-wrap: nowrap; overflow: hidden; row-gap: 0; padding-bottom: 0; }
+  .cellHead .headerTopRight { width: auto; margin-left: auto; flex-wrap: nowrap; }
 }
 
 /* ── Ticker Hub sheet, phone: the identity row is ALWAYS two lines, at a height it declares ──
@@ -2717,6 +2710,10 @@
 .uctCtrlSlot { display: inline-flex; align-items: center; }
 .uctCtrlSlot:empty { display: none; }
 .uctCtrlSlot > button {
+  /* A widget that floats its gear over its own title row (Options Flow, Profile) would float it over the body from here. */
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;

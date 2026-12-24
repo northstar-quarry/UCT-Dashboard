@@ -25,6 +25,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GB = 1 << 30
 
 
+def _direct_ask():
+    """A request straight to this process, with no web-front build stamp (`health` reads the asker's headers since #5921)."""
+    from starlette.requests import Request
+    return Request({"type": "http", "method": "GET", "path": "/api/health", "headers": []})
+
+
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -202,6 +208,9 @@ def test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal():
     try:
         host, port = s.getsockname()
         assert host == "127.0.0.1" and port > 0
+        # TAKEN = listening, as the leader's socket is once uvicorn serves it: Linux lets a second SO_REUSEADDR
+        # socket bind a port that is only bound (the runner's red, 2026-12-21), never one that listens.
+        s.listen(1)
         if os.name != "nt":                        # Windows lets SO_REUSEADDR share a bound port
             assert web_roles.bind_loopback_socket(port) is None
     finally:
@@ -212,6 +221,6 @@ def test_health_names_the_process_only_with_several(monkeypatch):
     """`/api/health` carries `web` {role, pid, workers} with several processes, and NO key in the single process."""
     import api.main as main
     monkeypatch.setattr(main, "_bg_lane_stats", lambda: {})
-    assert "web" not in main.health()
+    assert "web" not in main.health(_direct_ask())
     monkeypatch.setattr(web_roles, "_role", "leader")
-    assert main.health()["web"] == {"role": "leader", "pid": os.getpid(), "workers": web_roles.workers()}
+    assert main.health(_direct_ask())["web"] == {"role": "leader", "pid": os.getpid(), "workers": web_roles.workers()}

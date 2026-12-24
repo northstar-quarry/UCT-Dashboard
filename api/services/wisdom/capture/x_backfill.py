@@ -1,7 +1,7 @@
-"""Paid historical backfill of the official accounts' X posts through TwitterAPI.io (D12 + D17).
+"""Paid historical backfill of the official accounts' X posts through SocialData (D12 + D17).
 
-⛔ PAID: every page is a billable call — $0.15 per 1,000 tweets returned
-(api/services/twitterapi_io.py's module docstring). Three independent stops, all
+⛔ PAID: every page is a billable call — $0.20 per 1,000 tweets returned
+(api/services/socialdata.py). Three independent stops, all
 in code, none in settings:
 
 1. ``flags.x_backfill_enabled()`` (WISDOM_X_BACKFILL_ENABLED) must be on for ANY
@@ -36,7 +36,7 @@ from typing import Callable, Optional
 
 from api.services.wisdom.core import flags
 
-PRICE_PER_TWEET_USD = 0.15 / 1000
+PRICE_PER_TWEET_USD = 0.20 / 1000
 PAGE_SIZE_ESTIMATE = 20
 HARD_MAX_USD = 25.0
 SEARCH_PATH = "/twitter/tweet/advanced_search"
@@ -102,8 +102,6 @@ def require_gate() -> None:
 def fetch_page(query: str, cursor: Optional[str] = None) -> dict:
     """One advanced_search page. Raises the existing client's structured errors.
     The response is summarised; the API key never leaves the request header."""
-    import requests
-
     from api.services import twitterapi_io as tio
 
     require_gate()
@@ -111,9 +109,8 @@ def fetch_page(query: str, cursor: Optional[str] = None) -> dict:
     if cursor:
         params["cursor"] = cursor
     try:
-        resp = requests.get(f"{tio.BASE_URL}{SEARCH_PATH}", params=params,
-                            headers={"x-api-key": tio._api_key()}, timeout=tio.TIMEOUT)
-    except requests.RequestException as exc:
+        resp = tio.vendor_get(SEARCH_PATH, params, "wisdom")
+    except OSError as exc:
         raise tio.TwitterApiTransientError(f"network error: {type(exc).__name__}") from exc
     if resp.status_code == 401:
         raise tio.TwitterApiAuthError("auth failed (401)")

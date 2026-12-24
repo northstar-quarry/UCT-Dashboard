@@ -61,9 +61,9 @@ import { BoardChartsContext, boardChartCount } from './boardCharts'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
-import { matchChartOn, leadChartLook, leadChartWidget, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
+import { matchChartOn, leadChartLook, leadChartId, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
 import MergedSeamOverlay from './MergedSeamOverlay'
-import { computeSeams } from './mergedSeams'
+import { computeSeams, freeEdges } from './mergedSeams'
 import WidgetHost from './WidgetHost'
 import useStaggeredMount from './grid/useStaggeredMount'
 import { createBoardSwitchMark } from './boardSwitchMark'
@@ -76,7 +76,7 @@ import MultiChartGrid from './grid/MultiChartGrid'
 import MultiChartMenu from './grid/MultiChartMenu'
 import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
-import { locateOwnChartSettings, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
+import { chooseMainChart, locateOwnChartSettings, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
@@ -122,7 +122,7 @@ import Input from '../../components/ui/Input'
 import { isSuspendedGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
-import { commitResizeBoxes } from './resizeCommit'
+import { CUSTOM_RESIZE_HANDLES, clampWidgetsToRows, resolveResize, useBoardResize } from './boardResize'
 import { createAheadWrites, createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
 import ChartsTitleSync from './ChartsTitleSync'
 import { createGroupTfStore } from './groupTfStore'
@@ -408,6 +408,7 @@ export function uctDefaultChartSettings() {
 // Widths/minW are in 24-col units (2 units = one old column). The values live
 // on the widget registry (src/widgets/registry.js, pinned by registry.test.js);
 // this is the id→defaults view the grid math below reads.
+export { resolveResize }   // (its home is boardResize.js; UCT Agent imports it from here)
 const WIDGET_DEFAULTS = Object.fromEntries(
   Object.entries(WIDGET_REGISTRY).map(([id, w]) => [id, w.defaults]),
 )
@@ -547,31 +548,6 @@ export function isUnreadableStoredLayout(raw) {
   return parseLayout(raw) === null
 }
 
-// Keep every widget FULLY within the viewport-locked grid — no widget may hang
-// off any edge. The body is overflow:hidden, so an overhang just vanishes (the
-// fundamentals-widget bug), and a widget shoved below FIXED_ROWS by a neighbor
-// disappears off the bottom. This clamps BOTH axes: x/w to the column count and
-// y/h to the row count, shrinking to fit after first clamping the origin so at
-// least the min size survives. Applied on load, add, template-open, seam-resize,
-// and every RGL layout change before persist — the single guarantee that nothing
-// leaves the visible canvas.
-function clampWidgetsToRows(widgets) {
-  return widgets.map(w => {
-    const def = WIDGET_DEFAULTS[w.type] || {}
-    const minH = def.minH || 3
-    const minW = def.minW || 2
-    // Horizontal (columns).
-    const x = Math.max(0, Math.min(w.x || 0, GRID_COLS - minW))
-    let cw = Math.max(minW, Math.min(w.w || minW, GRID_COLS))
-    if (x + cw > GRID_COLS) cw = GRID_COLS - x  // x ≤ GRID_COLS-minW ⇒ cw ≥ minW
-    // Vertical (rows).
-    const y = Math.max(0, Math.min(w.y || 0, FIXED_ROWS - minH))
-    let h = Math.max(minH, Math.min(w.h || minH, FIXED_ROWS))
-    if (y + h > FIXED_ROWS) h = FIXED_ROWS - y  // y ≤ FIXED_ROWS-minH ⇒ h ≥ minH
-    return { ...w, x, y, w: cw, h }
-  })
-}
-
 // A board coming back from a pop-out. Straight onto an empty board; otherwise each widget keeps its
 // own size and is given a free slot, so it does not land on top of what was built meanwhile.
 function placeReturningWidgets(boardWidgets, returning) {
@@ -620,131 +596,6 @@ function reserveBottomStrip(widgets, needH, cols) {
   return { widgets: adjusted, place: { x: 0, y: cutY, w: cols, h: stripH } }
 }
 
-// ── Resize "yield": shrink a neighbour instead of blocking / ejecting it ──────
-// When the user drags one widget's edge into a neighbour, the neighbour gives up
-// exactly the space the active widget grew into — its FAR edge stays pinned (so it
-// can never be pushed off-canvas), only the touched near-edge moves — down to the
-// neighbour's own min size. Once the neighbour bottoms out at its min, the active
-// widget's edge is pulled back so the resize STOPS there instead of overlapping.
-
-// Resolution is DIRECTIONAL — it acts along the axis the user is dragging (the
-// handle), never the "axis of least overlap". That distinction matters: a purely
-// VERTICAL resize must not shrink a side-neighbour's width or drag the active
-// sideways just because a widget sits beside it (the bug where a chart beside the
-// watchlist blocked the watchlist's top-edge drag). `axis` is 'h' | 'v' derived
-// from the handle; corners pass whichever the caller resolves first.
-function _resizeAxis(handle) {
-  const h = handle.includes('e') || handle.includes('w')
-  const v = handle.includes('n') || handle.includes('s')
-  return { h, v }
-}
-
-// Shrink neighbour B away from active widget A along the RESIZE axis. B's far edge
-// stays pinned (never pushed off-canvas); only the touched near edge moves, down to
-// B's own min. No overlap on the resize axis ⇒ B is untouched.
-function shrinkAwayFromActive(B, A, handle) {
-  const ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x)
-  const oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y)
-  if (ox <= 0 || oy <= 0) return B  // no overlap → untouched
-  const def = WIDGET_DEFAULTS[B.type] || {}
-  const minW = def.minW || 2
-  const minH = def.minH || 3
-  const { h: horiz, v: vert } = _resizeAxis(handle)
-  const useH = horiz && (!vert || ox <= oy)   // corner → axis of least overlap
-  if (useH) {
-    // B is only in a HORIZONTAL resize's path if it substantially shares ROWS with
-    // A (≥ half the smaller height). A widget merely beside A with a sliver of
-    // vertical overlap must not be dragged into the resize.
-    if (oy < 0.5 * Math.min(A.h, B.h)) return B
-    if ((B.x + B.w / 2) >= (A.x + A.w / 2)) {   // B is to the RIGHT of A
-      const right = B.x + B.w
-      const nx = Math.min(A.x + A.w, right - minW)
-      return { ...B, x: nx, w: right - nx }
-    }
-    return { ...B, w: Math.max(minW, A.x - B.x) }  // B is to the LEFT of A
-  }
-  if (vert) {
-    // B is only in a VERTICAL resize's path if it substantially shares COLUMNS with
-    // A (≥ half the smaller width) — the fix for a chart beside the watchlist
-    // blocking the watchlist's top-edge drag on a 1-column artifact overlap.
-    if (ox < 0.5 * Math.min(A.w, B.w)) return B
-    if ((B.y + B.h / 2) >= (A.y + A.h / 2)) {    // B is BELOW A
-      const bottom = B.y + B.h
-      const ny = Math.min(A.y + A.h, bottom - minH)
-      return { ...B, y: ny, h: bottom - ny }
-    }
-    return { ...B, h: Math.max(minH, A.y - B.y) } // B is ABOVE A
-  }
-  return B
-}
-
-// After neighbours have shrunk as far as they can, pull the ACTIVE widget's edge
-// back out of any neighbour it STILL overlaps (that neighbour hit its min), along
-// the resize axis, so the resize stops flush instead of overlapping.
-function clampActiveToNeighbors(widgets, activeId, handle) {
-  const idx = widgets.findIndex(w => w.id === activeId)
-  if (idx < 0) return widgets
-  const A = { ...widgets[idx] }
-  const aMinW = WIDGET_DEFAULTS[A.type]?.minW || 2
-  const aMinH = WIDGET_DEFAULTS[A.type]?.minH || 3
-  const { h: horiz, v: vert } = _resizeAxis(handle)
-  for (const B of widgets) {
-    if (B.id === activeId) continue
-    const ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x)
-    const oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y)
-    if (ox <= 0 || oy <= 0) continue
-    const useH = horiz && (!vert || ox <= oy)
-    if (useH) {
-      if (oy < 0.5 * Math.min(A.h, B.h)) continue   // beside, not stacked horizontally
-      if ((A.x + A.w / 2) <= (B.x + B.w / 2)) {  // A grew RIGHT into B
-        A.w = Math.max(aMinW, B.x - A.x)
-      } else {                                    // A grew LEFT into B
-        const aRight = A.x + A.w
-        A.x = B.x + B.w
-        A.w = Math.max(aMinW, aRight - A.x)
-      }
-    } else if (vert) {
-      if (ox < 0.5 * Math.min(A.w, B.w)) continue   // beside, not stacked vertically
-      if ((A.y + A.h / 2) <= (B.y + B.h / 2)) {   // A grew DOWN into B
-        A.h = Math.max(aMinH, B.y - A.y)
-      } else {                                     // A grew UP into B
-        const aBot = A.y + A.h
-        A.y = B.y + B.h
-        A.h = Math.max(aMinH, aBot - A.y)
-      }
-    }
-  }
-  return widgets.map(w => (w.id === activeId ? A : w))
-}
-
-// Full resize resolution: apply the active item's new geometry, shrink neighbours
-// to yield the space along the resize axis, stop the active at any neighbour that
-// hit its min, and clamp to the viewport. `active` is {i,x,y,w,h}; `handle` gives
-// the resize direction.
-export function resolveResize(widgets, active, handle) {
-  const withActive = widgets.map(w =>
-    (w.id === active.i ? { ...w, x: active.x, y: active.y, w: active.w, h: active.h } : w))
-  const A = withActive.find(w => w.id === active.i)
-  if (!A) return clampWidgetsToRows(withActive)
-  const shrunk = withActive.map(B => (B.id === active.i ? B : shrinkAwayFromActive(B, A, handle)))
-  return clampWidgetsToRows(clampActiveToNeighbors(shrunk, active.i, handle))
-}
-
-// Custom resize-handle geometry — 4 edges (thin strips) + 4 corners (small
-// squares), positioned against each widget's RGL-item box. `dir` uses n/s/e/w
-// letters that applyResize tests with String.includes.
-const _RH = 8   // edge thickness (px)
-const _RC = 14  // corner size (px)
-const CUSTOM_RESIZE_HANDLES = [
-  { dir: 'n',  cursor: 'ns-resize',   style: { top: 0, left: _RC, right: _RC, height: _RH } },
-  { dir: 's',  cursor: 'ns-resize',   style: { bottom: 0, left: _RC, right: _RC, height: _RH } },
-  { dir: 'e',  cursor: 'ew-resize',   style: { top: _RC, bottom: _RC, right: 0, width: _RH } },
-  { dir: 'w',  cursor: 'ew-resize',   style: { top: _RC, bottom: _RC, left: 0, width: _RH } },
-  { dir: 'nw', cursor: 'nwse-resize', corner: true, style: { top: 0, left: 0, width: _RC, height: _RC } },
-  { dir: 'ne', cursor: 'nesw-resize', corner: true, style: { top: 0, right: 0, width: _RC, height: _RC } },
-  { dir: 'sw', cursor: 'nesw-resize', corner: true, style: { bottom: 0, left: 0, width: _RC, height: _RC } },
-  { dir: 'se', cursor: 'nwse-resize', corner: true, style: { bottom: 0, right: 0, width: _RC, height: _RC } },
-]
 
 // The watchlist column config (added columns / widths / order) lives in
 // localStorage (WL_COLS_LS in Watchlists.jsx), not a pref — read it for
@@ -1078,9 +929,9 @@ export default function ChartsWorkspace({ hidden = false, routeHidden = false, r
 // ⛔ Kept out of the hook call's default so the empty list is one stable identity.
 const NO_MAIN_BOARD_WIDGETS = []
 const BOARD_HIDDEN_STYLE = { display: 'none' }
-// Board chrome the workspace screenshot leaves out (resize handles, the merged-mode drag grip, the
-// resize placeholder): CSS-module names, handed to the lazy capture so it imports no stylesheet.
-const SHOT_EXCLUDE_CLASSES = [styles.rzHandle, styles.rzPlaceholder, styles.mergedGrip]
+// Board chrome the workspace screenshot leaves out (resize handles, the resize placeholder): CSS-module
+// names, handed to the lazy capture so it imports no stylesheet.
+const SHOT_EXCLUDE_CLASSES = [styles.rzHandle, styles.rzPlaceholder]
 // The save dot's tooltip (owner 11-16: the resting words left the row; the dot says them on hover).
 const SAVE_STATE_TIPS = {
   auto: 'Saves automatically',
@@ -1262,7 +1113,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // pixels to whole grid columns. Merged has no body padding, so the grid inner
   // width IS the body width; unmerged we still track it (harmless, unused there).
   const [gridWidth, setGridWidth] = useState(0)
-  const [resizingId, setResizingId] = useState(null)  // widget being custom-resized → shows the gold placeholder
 
   // The viewport-lock row-height math, extracted so a popped-out board can run
   // it against ITS OWN window. Sharing the main tab's rowHeight would size a
@@ -2076,7 +1926,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const openReplayRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
-  const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
+  const matchChartLeadId = matchChartOnNow ? leadChartId(layout, prefs?.charts_default_chart_widget ?? null) : null
   const matchChartState = useMemo(
     () => ({ on: matchChartOnNow, chartId: matchChartLeadId != null ? String(matchChartLeadId) : null }),
     [matchChartOnNow, matchChartLeadId],
@@ -2088,6 +1938,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // `groupSyms` reads the store when it is read; `useWorkspace()` replaces it with a subscribed snapshot.
   // (Lane G) the workspace's ref-delegating doors, made ONCE: a recompute of the value below keeps their identity, so a
   // kept board's slot value compares equal at its show (sameSlotValue) and its widgets are not re-rendered by it
+  const chooseMainChartRef = useRef(null)
+  // which chart every other chart follows (null with a single chart: nothing to mark). A string: a layout edit that does
+  // not move it re-renders no widget.
+  const mainChartKey = useMemo(() => mainChartKeyOf(layout, prefs?.charts_default_chart_widget ?? null),
+    [layout, prefs?.charts_default_chart_widget])
   const stableWorkspaceDoors = useMemo(() => ({
     floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
@@ -2097,13 +1952,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
     startReplayAt: (iso) => startReplayAtRef.current?.(iso),
     openReplay: () => openReplayRef.current?.(),
+    chooseMainChart: (key) => chooseMainChartRef.current?.(key) ?? false,
     stepReplayTo,
     setReplayPlayId,
     setReplaySpeed,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState, mainChartKey }),
+    [mainChartKey, matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -2297,193 +2153,19 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     })
   }, [scheduleSave])
 
-  // ── Custom resize (replaces RGL's) ────────────────────────────────────────
-  // RGL cannot shrink a neighbour during a live resize — it only blocks or
-  // push-moves, and it ignores layout-prop changes while a drag is active
-  // (getDerivedStateFromProps returns null). So we own the resize: our handles
-  // drive layout state directly, resolveResize shrinks the neighbour we grow into
-  // (far edge pinned → never off-canvas) and stops the active widget once the
-  // neighbour hits its min. Because there's no RGL activeDrag, every tick renders.
-  const resizeRef = useRef(null)
-  // Turn a pointer position into the widget's clamped target geometry (grid units).
-  const resizeGeomAt = useCallback((st, clientX, clientY) => {
-    const dCols = Math.round((clientX - st.startX) / st.unitW)
-    const dRows = Math.round((clientY - st.startY) / st.unitH)
-    let { x, y, w, h } = st.geom
-    const H = st.handle
-    if (H.includes('e')) w = st.geom.w + dCols
-    if (H.includes('s')) h = st.geom.h + dRows
-    if (H.includes('w')) { x = st.geom.x + dCols; w = st.geom.w - dCols }
-    if (H.includes('n')) { y = st.geom.y + dRows; h = st.geom.h - dRows }
-    const def = WIDGET_DEFAULTS[st.type] || {}
-    const minW = def.minW || 2, minH = def.minH || 3
-    if (w < minW) { if (H.includes('w')) x -= (minW - w); w = minW }   // keep anchored edge fixed
-    if (h < minH) { if (H.includes('n')) y -= (minH - h); h = minH }
-    if (x < 0) { w += x; x = 0 }
-    if (y < 0) { h += y; y = 0 }
-    if (x + w > GRID_COLS) w = GRID_COLS - x
-    if (y + h > FIXED_ROWS) h = FIXED_ROWS - y
-    return { i: st.id, x, y, w, h }
-  }, [])
-  // PIXEL-SMOOTH active widget: write the exact mouse-following box straight to the
-  // widget's DOM element (no React, no grid-snap) so its corner tracks the cursor
-  // 1:1 with zero lag — mirrors how react-grid-layout moved the real element during
-  // a resize. Grid-snap only decides where NEIGHBOURS yield + where it lands on drop.
-  const applyActivePx = useCallback((st) => {
-    const p = st.pixel, el = st.el
-    if (!p || !el) return
-    // transition:none is ESSENTIAL — .react-grid-item ships a `transition: all
-    // 200ms`, so without this every write animates over 200ms and the widget
-    // visibly lags the cursor. (RGL kills it via a `.resizing` class during its
-    // own drags; ours isn't RGL's, so we kill it ourselves — also via the
-    // .charts-resizing container class for the neighbours.)
-    el.style.transition = 'none'
-    el.style.left = `${p.left}px`; el.style.top = `${p.top}px`
-    el.style.width = `${p.width}px`; el.style.height = `${p.height}px`
-    el.style.zIndex = '7'
-  }, [])
-  // Re-assert the pixel box AFTER any React re-render during the resize (a neighbour
-  // shrink re-renders the grid, and RGL would repaint the active widget at its
-  // snapped size for one frame → a visible stutter). Runs before paint, so no flicker.
-  useLayoutEffect(() => { const st = resizeRef.current; if (st) applyActivePx(st) })
-  const startResize = useCallback((e, widget, handle) => {
-    e.preventDefault(); e.stopPropagation()
-    const el = e.currentTarget.parentElement
-    const op = el?.offsetParent
-    if (!el || !op || !widget.w || !widget.h) return
-    // The board's real gap (0 when merged) — the pitch and the pixel boxes use the same one.
-    const gap = gridGap
-    const unitW = (el.offsetWidth + gap) / widget.w   // column pitch (colWidth + gap)
-    const unitH = (el.offsetHeight + gap) / widget.h  // row pitch
-    const aL = el.offsetLeft, aT = el.offsetTop
-    // Full-grid pixel bounds derived from the pitch — NOT op.clientHeight, which is
-    // RGL's content-fit container height (a short widget → short container → the
-    // pixel clamp would stop the bottom mid-canvas). originL/T is grid cell (0,0).
-    const originL = aL - widget.x * unitW
-    const originT = aT - widget.y * unitH
-    const def = WIDGET_DEFAULTS[widget.type] || {}
-    // The layout at resize START — the STABLE base every tick resolves against, so
-    // neighbour shrink never compounds and the resolve is deterministic.
-    // Floated/popped widgets are lifted OFF the board — the resize must not treat
-    // their (reserved) slots as occupied, or a neighbour can't grow into the freed
-    // space (it "rejects"). They're re-appended UNCHANGED on each commit below.
-    const baseWidgets = (layoutRef.current?.widgets || [])
-      .filter(w => !floatingWidgetIds.includes(w.id) && !poppedWidgetIds.includes(w.id))
-    const st = {
-      id: widget.id, type: widget.type, handle, baseWidgets,
-      startX: e.clientX, startY: e.clientY,
-      geom: { x: widget.x, y: widget.y, w: widget.w, h: widget.h },
-      el, unitW, unitH,
-      // Pixel-follow is bounded ONLY by the canvas (+ the widget's own min) so it
-      // NEVER gets stuck against a neighbour mid-drag — it tracks the mouse the whole
-      // way. The neighbour still shrinks live, and the RELEASE (resolveResize) snaps
-      // the widget flush beside a genuine neighbour (or free of a side-neighbour).
-      minL: originL, minT: originT,
-      maxR: originL + GRID_COLS * unitW - gap,
-      maxB: originT + FIXED_ROWS * unitH - gap,
-      aL, aT, aW: el.offsetWidth, aH: el.offsetHeight,
-      minWpx: (def.minW || 2) * unitW - gap,
-      minHpx: (def.minH || 3) * unitH - gap,
-      pixel: null, snapKey: '', resolved: null, raf: 0, gap, ptr: null,
-    }
-    // ── Ultra-smooth (owner 11-14) ──────────────────────────────────────────────
-    // 1) Pointer events only RECORD the latest position; ONE requestAnimationFrame per
-    //    screen frame applies it. A fast mouse fires several pointermoves per frame —
-    //    writing the box on each made the widget (and the chart inside, via its resize
-    //    observers) lay out several times a frame: the "skippy" feel.
-    // 2) Neighbours yield by writing THEIR pixel boxes straight to the DOM too — no React
-    //    re-render of the whole board on every grid-cell crossing. The board commits ONCE,
-    //    on release (the same resolveResize result, so where things land is unchanged).
-    const boxOf = (g) => ({
-      left: st.minL + g.x * st.unitW, top: st.minT + g.y * st.unitH,
-      width: g.w * st.unitW - st.gap, height: g.h * st.unitH - st.gap,
-    })
-    const elOf = (id) => (id === st.id ? el : op.querySelector(`[data-widget-id="${CSS.escape(String(id))}"]`))
-    const writeBox = (node, bx) => {
-      node.style.transition = 'none'
-      node.style.left = `${bx.left}px`; node.style.top = `${bx.top}px`
-      node.style.width = `${bx.width}px`; node.style.height = `${bx.height}px`
-    }
-    st.touched = new Set()
-    const frame = () => {
-      st.raf = 0
-      if (resizeRef.current !== st || !st.ptr) return
-      const { x: cx, y: cy } = st.ptr
-      const dx = cx - st.startX, dy = cy - st.startY
-      // a) The active widget's pixel box — exact cursor follow, bounded by the canvas only.
-      let left = st.aL, top = st.aT, width = st.aW, height = st.aH
-      if (handle.includes('e')) width = st.aW + dx
-      if (handle.includes('s')) height = st.aH + dy
-      if (handle.includes('w')) { left = st.aL + dx; width = st.aW - dx }
-      if (handle.includes('n')) { top = st.aT + dy; height = st.aH - dy }
-      if (width < st.minWpx) { if (handle.includes('w')) left -= (st.minWpx - width); width = st.minWpx }
-      if (height < st.minHpx) { if (handle.includes('n')) top -= (st.minHpx - height); height = st.minHpx }
-      if (left < st.minL) { width += left - st.minL; left = st.minL }
-      if (top < st.minT) { height += top - st.minT; top = st.minT }
-      if (left + width > st.maxR) width = st.maxR - left
-      if (top + height > st.maxB) height = st.maxB - top
-      st.pixel = { left, top, width, height }
-      applyActivePx(st)
-      // b) Neighbours: only when the snapped target crosses a grid cell, resolved against
-      //    the STABLE start layout (shrink never compounds), written straight to the DOM.
-      const g = resizeGeomAt(st, cx, cy)
-      const key = `${g.x},${g.y},${g.w},${g.h}`
-      if (key === st.snapKey) return
-      st.snapKey = key
-      const full = resolveResize(st.baseWidgets, g, handle)
-      const base = Object.fromEntries(st.baseWidgets.map(w => [w.id, w]))
-      for (const w of full) {
-        if (w.id === st.id) continue
-        const b0 = base[w.id]
-        const moved = !b0 || b0.x !== w.x || b0.y !== w.y || b0.w !== w.w || b0.h !== w.h
-        if (!moved && !st.touched.has(w.id)) continue
-        const node = elOf(w.id)
-        if (!node) continue
-        writeBox(node, boxOf(w))
-        st.touched.add(w.id)
-      }
-    }
-    const onMove = (ev) => {
-      if (resizeRef.current !== st) return
-      st.ptr = { x: ev.clientX, y: ev.clientY }
-      if (!st.raf) st.raf = requestAnimationFrame(frame)
-    }
-    const onUp = (ev) => {
-      if (resizeRef.current !== st) return
-      if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0 }
-      const g = resizeGeomAt(st, ev.clientX, ev.clientY)
-      const resolved = resolveResize(st.baseWidgets, g, handle)
-      // Pin every element we moved (the active one + each neighbour) to its RESOLVED
-      // pixel box, so the DOM already matches the committed grid geometry — React may
-      // skip a no-op style write (a neighbour that ended where it began), and must never
-      // be left showing an interim drag box. Then restore transitions — ⭐ (2026-11-29) only once the first frame has
-      // painted the snapped box (resizeCommit.js): restored in this task, the snap ANIMATED over 200 ms after release.
-      const landed = []
-      for (const w of resolved) {
-        if (w.id !== st.id && !st.touched.has(w.id)) continue
-        const node = elOf(w.id)
-        if (node) landed.push([node, boxOf(w)])
-      }
-      commitResizeBoxes(landed, { stillOff: () => resizeRef.current != null })
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      resizeRef.current = null
-      setResizingId(null)
-      setLayout(prev => {
-        const ids = new Set(resolved.map(w => w.id))
-        const preserved = prev.widgets.filter(w => !ids.has(w.id))  // floated/popped stay put
-        const next = { ...prev, widgets: [...resolved, ...preserved] }
-        if (hydratedRef.current) scheduleSave(next)
-        return next
-      })
-    }
-    resizeRef.current = st
-    setResizingId(widget.id)
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-  }, [resizeGeomAt, applyActivePx, scheduleSave, floatingWidgetIds, poppedWidgetIds, gridGap])
+  // ── Custom resize (replaces RGL's): boardResize.js ─────────────────────────
+  // Floated/popped widgets are lifted OFF the board — the resize must not treat their (reserved) slots as occupied, or
+  // a neighbour can't grow into the freed space (it "rejects"). They are kept UNCHANGED on each commit.
+  const resizeWidgets = useCallback(() => (layoutRef.current?.widgets || [])
+    .filter(w => !floatingWidgetIds.includes(w.id) && !poppedWidgetIds.includes(w.id)), [floatingWidgetIds, poppedWidgetIds])
+  const commitResize = useCallback((resolved) => setLayout(prev => {
+    const ids = new Set(resolved.map(w => w.id))
+    const preserved = prev.widgets.filter(w => !ids.has(w.id))  // floated/popped stay put
+    const next = { ...prev, widgets: [...resolved, ...preserved] }
+    if (hydratedRef.current) scheduleSave(next)
+    return next
+  }), [scheduleSave])
+  const { startResize, resizingId } = useBoardResize({ getWidgets: resizeWidgets, onCommit: commitResize, gap: gridGap })
 
   const handleRemoveWidget = useCallback((id) => {
     // Tell the auto-save this shrink is YOURS, so it is allowed to persist a
@@ -2569,6 +2251,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return out
     })
   }, [scheduleSave, setPref])
+  // "Use as my main chart" (a chart's right-click menu): from here every other chart in the app follows that one.
+  chooseMainChartRef.current = (key) => {
+    const board = layoutRef.current
+    if (!chooseMainChart(board, defaultChartWidgetRef.current, key) || typeof setPrefMerged !== 'function') return false
+    // merged onto the list as it stands when the write lands: another tab may have chosen for another layout
+    setPrefMerged('charts_default_chart_widget', (current) => chooseMainChart(board, current, key))
+    // the board's widgets follow the chart just chosen, not one the board was pinned to before ("Match the chart")
+    setLayout(prev => {
+      if (!matchChartOn(prev) || prev.matchChart?.chartId == null) return prev
+      const next = { ...prev, matchChart: { on: true, chartId: null } }
+      scheduleSave(next)
+      return next
+    })
+    return true
+  }
   // ⭐ (owner 2026-12-19) every surface that draws "my chart" (a popup over this page included) writes
   // the main chart through THIS writer while the workspace is mounted: the board lives in memory here
   // and is autosaved, so a write to the layout pref behind its back would be overwritten (mainChartWriter.js).
@@ -2720,7 +2417,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       const cur = prev.matchChart || null
       // No chart named (the switch was flipped from a widget's ⚙): keep the one already followed,
       // else pin today's top-left chart so the board doesn't change leads when charts move.
-      const pinned = chartId != null ? String(chartId) : (cur?.chartId ?? (leadChartWidget(prev.widgets, null)?.id ?? null))
+      const pinned = chartId != null ? String(chartId) : (cur?.chartId ?? leadChartId(prev, defaultChartWidgetRef.current))
       // Off is RECORDED ({ on: false }): with the link on by default, a missing record means on.
       const nextMc = on ? { on: true, chartId: pinned != null ? String(pinned) : null } : { on: false }
       if (JSON.stringify(cur) === JSON.stringify(nextMc)) return prev
@@ -2731,8 +2428,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }, [scheduleSave])
   setMatchChartRef.current = setMatchChart
   const matchChartLookTheme = useMemo(
-    () => (matchChartOn(layout) ? leadChartLook(layout, mergeChartSettings(prefs.chart_settings)) : null),
-    [layout, prefs.chart_settings],
+    () => (matchChartOn(layout) ? leadChartLook(layout, mergeChartSettings(prefs.chart_settings), prefs.charts_default_chart_widget ?? null) : null),
+    [layout, prefs.chart_settings, prefs.charts_default_chart_widget],
   )
   const matchChartSig = matchChartLookTheme ? JSON.stringify(matchChartLookTheme) : ''
   // Each global look pref is MERGED (setPrefMerged): only the look keys + the app-theme stamp
@@ -5429,19 +5126,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // of a widget's four edges are free; a handle renders only if EVERY edge it moves
     // is free. A fully-free widget (all four) is also draggable (isStandalone).
     const seamData = merged ? computeSeams(widgets, GRID_COLS, FIXED_ROWS) : null
-    const freeEdgesFor = (w) => {
-      const free = { n: true, e: true, s: true, w: true }
-      if (!seamData) return free
-      for (const v of seamData.vertical) {
-        if (v.c === w.x + w.w && v.leftIds.includes(w.id)) free.e = false
-        if (v.c === w.x && v.rightIds.includes(w.id)) free.w = false
-      }
-      for (const hh of seamData.horizontal) {
-        if (hh.r === w.y + w.h && hh.topIds.includes(w.id)) free.s = false
-        if (hh.r === w.y && hh.bottomIds.includes(w.id)) free.n = false
-      }
-      return free
-    }
+    const freeEdgesFor = (w) => freeEdges(seamData, w)
     const isStandalone = (w) => merged && (() => { const f = freeEdgesFor(w); return f.n && f.e && f.s && f.w })()
     // Maximize (owner 2026-12-21): the main board in front only; a widget that left the board ends it.
     const maxOn = !!h.onPopOut && !hidden && maxWidgetId != null && widgets.some(w => w.id === maxWidgetId)
@@ -5457,7 +5142,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             i: w.id, x: w.x, y: w.y, w: w.w, h: w.h,
             minW: defaults.minW || 4, minH: defaults.minH || 3,
             // Per-item override: a fully-free widget stays draggable in merged mode
-            // (via its own grip below); everything else inherits the grid default.
+            // (by its own header row: see the note under WidgetHost below); everything else inherits the grid default.
             ...(isStandalone(w) ? { isDraggable: true } : {}),
           }
         }),
@@ -5549,16 +5234,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onMaximize={h.onPopOut && !hidden && w.type === 'chart' ? maximizeFor(w.id) : undefined}
               maximized={maxOn && w.id === maxWidgetId}
             />
-            {/* Merged mode: a FULLY-FREE widget (no shared edge) gets a small drag grip
-                so it can be moved even though the header chrome is hidden. Carries the
-                RGL draggableHandle class; per-item isDraggable (above) re-enables drag. */}
-            {isStandalone(w) && (
-              <div
-                className={`${styles.mergedGrip} charts-widget-drag-handle`}
-                title="Drag to move"
-                aria-label="Drag to move widget"
-              >⠿</div>
-            )}
+            {/* Merged mode: a FULLY-FREE widget (no shared edge) moves by its OWN header row, like an unmerged one:
+                per-item isDraggable (above) re-enables the drag, and the row the widget wears on this board (a chart's
+                integrated toolbar row, ChartIdentityRow; any other widget's UCT header, WidgetHeader) carries the
+                RGL draggableHandle class with its controls exempt (draggableCancel). ⛔ (2026-12-22) NO overlay grip:
+                the old `.mergedGrip` (absolute, top-centre, invisible until hover but hit-testable) sat ON the chart
+                toolbar, so wherever the ticker name's width laid out the go-to-date box, its calendar caret, ▶ or a
+                timeframe under the widget's centre, a member's click there started a widget drag instead (the
+                chart-switch rig: 16 of 29 covered date boxes in one night). Board chrome holds no drag handle of
+                its own (ChartsWorkspace.mergedGrip.test.jsx). */}
             {/* Custom resize handles. Unmerged: all 8. Merged: only the handles whose
                 edges are FREE (not a seam) — so a widget can still be resized from an
                 edge/corner that touches empty space or the grid boundary, while a shared

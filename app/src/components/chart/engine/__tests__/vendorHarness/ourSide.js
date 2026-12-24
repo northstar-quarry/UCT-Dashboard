@@ -27,7 +27,7 @@
 
 import { memberPaneDefinition, WITHHELD_COLOUR_INK } from '../../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../../nativeRegistry'
-import { createBinder, drawShiftOf, paintColoursFor, plotStripNoticesOf } from '../../binder'
+import { createBinder, drawShiftOf, paintColoursFor, plotStripNoticesOf, showLastOf } from '../../binder'
 import { OHLC_DEF_STYLES } from '../../defSchema'
 import { bindWithheldPaintsOf, runStopOf } from './paintColours'
 import { bindingKey, resolvePlotForInstance } from '../../pool'
@@ -1356,6 +1356,14 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
     // (`undefined`, which the comparator skips), not a "none".
     // ⛔ The shift is the binder's OWN `drawShiftOf`, never re-derived here.
     const shift = drawShiftOf(plot, def, b.inst && b.inst.inputs)
+    // ⭐⭐ (pine/show-last-drawn) A PLOT DRAWN ON ITS LAST N BARS HAS NO DRAWN COLOUR BEFORE THEM, ON EITHER PLATFORM.
+    // TradingView's study data is the series BEFORE its window (`styles.showLast` is a style, and the captured series
+    // of such a plot is valued on every bar: `vendorHarness.showLast.test.js`), so its colour there is the colour of a
+    // point nobody draws. Outside the window the colour is not a reading (`undefined`, which the comparator skips),
+    // exactly as a value displaced off the left edge is; inside it, it is compared as ever. ⚰️ Read as "ours none"
+    // on every bar before the window (position-size-calculator, 1,760 bars; liquidation-levels, 1,799).
+    // ⛔ The window is the binder's OWN `showLastOf`, never re-derived here.
+    const shownLast = showLastOf(plot)
     // ⭐ ENGINE 58 — a colour-rule row whose series colour is withheld by name
     // (`plots[].colorWithheld.points`): a point the renderer was handed no colour of
     // its own for draws in none, by name — `COLOUR_WITHHELD_POINT`, not a colour.
@@ -1368,7 +1376,11 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
       if (!(plot.ohlcColors && typeof plot.ohlcColors.body === 'string')) continue
       out.set(b.plotKey, bars.map((_bar, i) => {
         const p = byTime.get(String(bars[i].t))
-        if (!p || !Number.isFinite(p.close)) return null
+        // ⭐ (engine 144) A CANDLE MISSING ONE OF ITS FOUR PRICES IS DRAWN BY NEITHER PLATFORM (Pine reference, `plotcandle`: "if
+        // only one value of open, high, low or close is na then the bar is not drawn"). Its colour on that bar is no reading
+        // (`undefined`, which the comparator skips), as outside `show_last` below; each price is still compared on its own.
+        // ⚰️ Read as "ours none": an oscillator's candle whose open is the close before had one such bar, its first.
+        if (!p || !Number.isFinite(p.close)) return undefined
         return typeof p.color === 'string' ? normalizeColor(p.color) : null
       }))
       continue
@@ -1376,6 +1388,7 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
     const colors = bars.map((_bar, i) => {
       const at = i + shift
       if (at < 0) return undefined
+      if (shownLast !== null && at < bars.length - shownLast) return undefined
       const p = at < bars.length ? byTime.get(String(bars[at].t)) : null
       if (!p || !Number.isFinite(p.value)) return null
       if (pointsWithheld && !p.color) return COLOUR_WITHHELD_POINT
@@ -2129,6 +2142,8 @@ function runOurSideOnTheParityClock(capture) {
     // output it draws instead, and is matched by that.
     const rowByOutput = new Map((built.rows || [])
       .filter((r) => Number.isInteger(r.output)).map((r) => [r.output, r]))
+    // ⭐ (engine 129) a plot its author hid that is an edge of a band: the run's document carries its column with no row
+    for (const e of built.bandEdges || []) if (!rowByOutput.has(e.output)) rowByOutput.set(e.output, { key: e.key, output: e.output })
     // ⭐ UIE PHASE 2 — a runtime run off the listing WITHHOLDS its warm-up
     // (`runtimeColumns.js::computeOffListing`): those bars are blank on the chart, so
     // they are the plot's warm-up region here, exactly as a tree's own lookback is.

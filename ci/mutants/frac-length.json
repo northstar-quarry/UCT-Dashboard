@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "A length that is an inexact division is cut to a whole number where TradingView captures prove it, and refuses everywhere else.",
+ "about": "A length that is an inexact division is cut to a whole number where TradingView captures prove it, and refuses everywhere else. FL2, FL3, FL5 and FL6 left at engine 135: every length that is a division of whole numbers is cut in one place, `cutLengths`, for the functions whose cut is captured (`FRACTION_LENGTH_ARGS`), and ci/mutants/lengths-pasts-text.json LP16 and LP17 break that.",
  "mutants": [
   {
    "id": "FL1",
@@ -12,24 +12,6 @@
    "expectRed": "vw-hist-frac-length"
   },
   {
-   "id": "FL2",
-   "mutant": "any function takes a cut length, captured or not",
-   "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "if (!proven || !proven.has(use) || !node",
-   "to": "if (!proven || !node",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
-   "expectRed": "ta.stdev(close, len / 2)"
-  },
-  {
-   "id": "FL3",
-   "mutant": "v3's subtraction before the cut is lost",
-   "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "    || ((node.name === '+' || node.name === '-') && a.length === 2 && division(a[0]) && whole(a[1]))\n",
-   "to": "",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
-   "expectRed": "vw-hist-frac-length-v3"
-  },
-  {
    "id": "FL4",
    "mutant": "a half-bar length is served as no bars at all",
    "file": "app/src/components/chart/engine/ast/pine.js",
@@ -37,24 +19,6 @@
    "to": "Math.trunc(v) >= 0",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
    "expectRed": "never below the least length"
-  },
-  {
-   "id": "FL5",
-   "mutant": "a length passed through a function's parameter is refused bar by bar",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const cut = use === null ? null : ",
-   "to": "const cut = use === null || scope ? null : ",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
-   "expectRed": "vw-hist-frac-length"
-  },
-  {
-   "id": "FL6",
-   "mutant": "a product with a fraction in it counts as a whole operand",
-   "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "if (!x || x.type === 'call' || (x.type === 'op' && x.name === '/')) return false",
-   "to": "if (!x || x.type === 'call') return false",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
-   "expectRed": "ta.sma(close, (len + 1) / 2 / 2)"
   }
  ]
 }

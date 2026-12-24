@@ -53,7 +53,7 @@ describe('PlanGradeCard', () => {
     expect(await screen.findByText('Plan vs execution')).toBeTruthy()
     await screen.findByText('Kept')
     expect(check('entry').getByText('Kept')).toBeTruthy()
-    expect(check('stop').getByText('Not honoured')).toBeTruthy()
+    expect(check('stop').getByText('Not honored')).toBeTruthy()
     expect(check('size').getByText('Oversized')).toBeTruthy()
     expect(check('target').getByText('—')).toBeTruthy()          // the best price is computed overnight
     expect(screen.getByText('Planned 100.00 · filled 100.50 (+0.13R)')).toBeTruthy()
@@ -74,7 +74,7 @@ describe('PlanGradeCard', () => {
     renderCard({ tradeId: 'pg-drawn', trade: { id: 'pg-drawn', symbol: 'PGDR' } })
     expect(await screen.findByText('Reached, not taken')).toBeTruthy()
     expect(screen.getByText('Target 120.00 · exit 104.00 · best 121.00')).toBeTruthy()
-    expect(check('stop').getByText('Honoured')).toBeTruthy()
+    expect(check('stop').getByText('Honored')).toBeTruthy()
     // The drawn plan names no share count: the size check is not graded, in words.
     expect(check('size').getByText('No planned shares.')).toBeTruthy()
     expect(within(screen.getByRole('list', { name: 'About this grade' })).getByText('Entry time unknown, so it is judged by day')).toBeTruthy()

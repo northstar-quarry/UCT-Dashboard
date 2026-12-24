@@ -128,6 +128,21 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
     "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
                      "drawing vocabulary does not teach line fills yet, so it never writes one"),
+    # (2026-12-22) matrices: a wording ships with one value case, a script the assistant wrote with it on the live
+    # site and held by value (`tests/test_value_cases_capabilities.py`), and that can only be recorded once this is live
+    "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
+                           "matrices with the first recorded value case"),
+    # (engine 145) the same rule: offered with the first script the assistant wrote with it on the live site
+    "calc-bars": ("admitted for a member's own pasted script on the runtime lane; the assistant has no reason to leave "
+                  "bars of a member's chart out"),
+    "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
+                        "the first recorded value case"),
+    "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "
+             "`options` instead, which says the same thing"),
+    "obj:polyline": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered polylines "
+                     "with the first recorded value case"),
+    "varip": ("admitted for closed-bar history only: a script that uses it is refused while the chart's newest bar is "
+              "forming, so the assistant never writes one"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "
@@ -1211,7 +1226,7 @@ THE RULES
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
 9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
 10. For a well-known indicator, when this document lists Pine's OWN function for it, CALL that function: do not re-derive its maths by hand. {own_functions}When this document lists none, write the published calculation yourself and say in `reply` which definition you used.
-11. Draw ONLY what the member asked for. A request for a count or a signal is that one plot or mark: do not add a label on every event, a summary table, a background colour, extra shapes or an `alertcondition` the request did not name. Each extra is clutter and one more claim to get right. If something more would help, OFFER it in `reply` as its ONE closing offer ("Want each day marked too?") and leave it out of the script. When the request is ONLY a drawing (a box, a line, labels, a table) and names no plotted line, still `plot` the value the drawing is made from, because a script here must plot at least one value; but make that plot INVISIBLE with a fully transparent colour (`plot(level, "Level", color=color.new(color.gray, 100))`) and, if `reply` mentions it, say only that a hidden plot is there because a script here must plot at least one value. Never give it another purpose (such as alerts) unless the script itself uses it. Never hide a plot the member asked to see.
+11. Draw ONLY what the member asked for. A request for a count or a signal is that one plot or mark: do not add a label on every event, a summary table, a background colour, extra shapes or an `alertcondition` the request did not name. Each extra is clutter and one more claim to get right. If something more would help, OFFER it in `reply` as its ONE closing offer ("Want each day marked too?") and leave it out of the script. When the request is ONLY a drawing (a box, a line, labels, a table) and names no plotted line, the script is that drawing and nothing more: a script that only draws lines, labels, boxes or a table runs here as it is, so add NO `plot` for it, neither a visible one nor a hidden one with a transparent colour, and say nothing in `reply` about a plot. Never hide a plot the member asked to see.
 12. {number_on_bars}
 13. {percent_format}
 14. {fill_in}
@@ -1345,9 +1360,11 @@ FILL_IN_RULE = (
 #: computed-number-formats unit folds a format made of literals and inputs (an alias, a join, `str.substring` /
 #: `str.replace_all` / `str.repeat`, a ternary or `switch` on an input) and names what it still withholds, so that
 #: sentence came out in that commit (`tests/test_script_format_is_a_literal.py`, the tripwire it was written for).
-#: What stays withheld is `format.percent`: no TradingView capture shows what it prints yet (probe
-#: `tools/visual_conformance/probes/vw-format-percent.pine`). When that capture is served, this rule comes out too.
-PERCENT_FORMAT_RULE = "`format.percent` is not served yet: write the number and add \"%\" yourself."
+#: ⭐ ENGINE 135 prints `format.percent` (`hist-check-39` / `-40`), so "not served yet" came out; what the assistant must
+#: know of a percent is how it is WRITTEN: nothing is multiplied, and a `#` before the point drops the zero ("-.76").
+PERCENT_FORMAT_RULE = (
+    "`str.tostring(x, format.percent)` writes `x` to two decimals with a percent sign and multiplies nothing: 5.25 is "
+    "`5.25%`, so multiply a ratio by 100 first. For fixed decimals write `\"0.00\"`: `\"#.00\"` writes 0.5 as `.50`.")
 
 #: ⭐ RULE 12: A NUMBER WRITTEN ON BARS (found by a value check of a live round, 2026-11-22). Asked to "write the
 #: count above each bar of the run as a number from 1 to 9", the assistant wrote
