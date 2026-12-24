@@ -835,7 +835,21 @@
  *  128 KiB, its formula part 64 as before, and one kept only as a run is previewed as that run. (G) From the 16:00 close to the 20:00 New York
  *  confirmation the newest daily, weekly or monthly bar is closed and not confirmed (`barstate-evening-2026-12-23.json`). Rails:
  *  runtime/__tests__/{engine147,eveningBarStates}.test.js; faults: ci/mutants/{engine147-dec23,evening-states-dec23}.json. */
-export const SCRIPT_ENGINE_VERSION = 147
+/** 148 = (pine/loop-pasts) SHAPES THE READINGS OF DECEMBER 23 SETTLE (NYSE:RDDT, 1D and 15 minutes). (A) The past of an expression, a name or a
+ *  function's own state worked out in a loop is what the LAST pass of the bar before left, every pass alike (`hist-check-257`, `-302`); a
+ *  loop's counter has none (301). (B) `c ? line.new(…) : line(na)` as a function's last line, by a name, or with a line on both sides (303).
+ *  (C) `syminfo.session` is "extended" on a chart that shows such hours, and a session's zone may be chosen as the script runs (304). (D) The
+ *  sessions either side of a daily bar, `time("D", -1)`, `time_close("D", 0, 1)` (305, 51); a missing or empty timeframe is the chart's own
+ *  (300); a list printed with a format handed to a function (306); dates written month first (307). (E) IN A REQUEST: `barstate.*` of the
+ *  requested week, month or quarter (350, and `request:period-over` of the cloud's request work); `syminfo.*` in a value asked of another
+ *  symbol is THAT symbol's, where it was the chart's own, a wrong number (351); a requested function reads the values the script changes
+ *  outside it, worked out on the requested bars (352); a request in a block counts every bar, not the block's (258), and one in an arm the settings never take
+ *  stops nothing. (F) `session.ispremarket` / `ispostmarket` are false on a daily chart (`vw-bi-session-isfirstbar-spy-1d`), the exchange's zone
+ *  is a fixed argument of a function, `dayofmonth(time, syminfo.timezone)` and its kind answer on a daily bar (253; they were empty), and a
+ *  list's method (`m.indexof(x)`) may be an offset. A look-back a column
+ *  alone answers may reach 5,000 bars. Rails: runtime/__tests__/{engine148,cloudRequestsDec23,runtimeLookback}.test.js; faults:
+ *  ci/mutants/{engine148-dec23,cloud-requests-dec23}.json. */
+export const SCRIPT_ENGINE_VERSION = 148
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

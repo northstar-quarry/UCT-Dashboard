@@ -167,21 +167,6 @@
       "addedBy": "admit:request-other (coordinator ruling 2026-11-19): request-other is newly admitted, and a source it admits with a committed capture grading DIVERGE on either lane is killed by source hash (the DRAW-1 rule)"
     },
     {
-      "slug": "average-day-range-adr-pivots",
-      "sha256": "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0",
-      "source": "corpus/committed/average-day-range-adr-pivots__38b8c996e9.pine",
-      "reason": "on a long SPY daily chart its newest lines end one bar early (a line's second point at bar 8,506 where TradingView puts it at 8,507); its RDDT captures and the 2026-10-03 SPY capture agree",
-      "evidence": {
-        "capture": "average-day-range-adr-pivots-spy-1d-2026-11-15",
-        "verdict": "INCONCLUSIVE",
-        "production": "DIVERGE",
-        "lanes": "host lane DIVERGE; member's runtime lane INCONCLUSIVE / cannot build: runtime:request",
-        "session": "vendor harness runtime-on lane at engine 84, re-verified on this PR's regenerated snapshot (docs/pine/vendor-harness/runtime-on/verdicts.json)"
-      },
-      "liftWhen": "the newest lines end where TradingView ends them, then a runtime-on re-grade to MATCH on average-day-range-adr-pivots-spy-1d-2026-11-15",
-      "addedBy": "admit:request-other (coordinator ruling 2026-11-19): request-other is newly admitted, and a source it admits with a committed capture grading DIVERGE on either lane is killed by source hash (the DRAW-1 rule)"
-    },
-    {
       "slug": "ema-ribbon-trend-filter-strixedge",
       "sha256": "66efe6b7bddbb2c216d663bae3ff4f35d91c23e92baa1e1f2c1153565e6aaf90",
       "source": "corpus/committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine",
@@ -793,7 +778,9 @@
       "reason": "its table prints the US 10-year yield and the option prices worked out from it, and this chart holds no such data: 14 of its 22 cells cannot be filled",
       "evidence": {
         "capture": "black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "production": "DIVERGE",
+        "lanes": "host lane DIVERGE; member's runtime lane INCONCLUSIVE / cannot build: runtime:call-text-state"
       },
       "liftWhen": "the chart has the US 10-year yield (`US10Y`), then a runtime-on re-grade to MATCH on black-scholes-option-pricing-model-w-greeks-loxx-rddt-1d-2026-11-15",
       "addedBy": "engine 147 (2026-12-23): the library it imports, loxx/loxxexpandedsourcetypes/4, left the deny list, whose only divergence was this script's missing data"

@@ -36,7 +36,8 @@
   "144": "318f906c9b64f63d",
   "145": "74897151b5c69d41",
   "146": "558826e69790f372",
-  "147": "434c0304a8caf669"
+  "147": "434c0304a8caf669",
+  "148": "a2e4cb415b38eb13"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -61,7 +62,7 @@
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
    "1083b43f8d6f0dd5",
-   "refused:runtime:request-with-state"
+   "refused:lower-tf:store-unmeasured"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
    "refused:pine:state",
@@ -125,7 +126,7 @@
   ],
   "committed/auto-harmonic-patterns-open-source__ca6022754b.pine": [
    "refused:pine:no-output",
-   "refused:runtime:history-expression"
+   "bae1ab09314c6aae"
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
    "17a578d2184832ab",
@@ -165,7 +166,7 @@
   ],
   "committed/boom-hunter-entry-point-screener-alerts__0fc5982548.pine": [
    "refused:pine:function-def",
-   "refused:runtime:request-with-state"
+   "3406c54e757a8746"
   ],
   "committed/breaks-and-retests-hg__ddba061af8.pine": [
    "refused:pine:reassign",
@@ -593,7 +594,7 @@
   ],
   "committed/mtf-watchlist-charts-anan__3453680ea1.pine": [
    "refused:pine:no-output",
-   "refused:runtime:request-with-state"
+   "refused:pine:function"
   ],
   "committed/multi-timeframe-fvg-tfo__adbed9f590.pine": [
    "refused:pine:no-output",
@@ -617,7 +618,7 @@
   ],
   "committed/multiple-mtf-moving-average-xdecow__aArjfk9ShG.pine": [
    "refused:pine:builtin",
-   "refused:runtime:request-with-state"
+   "f9eb15bac3f6d44e"
   ],
   "committed/nadaraya-watson-rational-quadratic-kernel-non-repainting__2d248c3125.pine": [
    "refused:pine:block",
@@ -633,7 +634,7 @@
   ],
   "committed/nubia-auto-midas-anchored-vwap-xdecow__MOpN5jQbSn.pine": [
    "refused:pine:block",
-   "refused:budget:lookback"
+   "d60eb72f2c9559c6"
   ],
   "committed/one-indicator-multiple-max-40-checked-symbols-and-quotinfinitequot-num__015bb66e64.pine": [
    "refused:pine:no-output",
@@ -653,7 +654,7 @@
   ],
   "committed/opening-range-initial-balance-opening-price__4a7416ab01.pine": [
    "fda78a15c163856a",
-   "refused:pine:function"
+   "85d9247e7d5d6e4d"
   ],
   "committed/optimized-keltner-channels-sltp-strategy-for-btc__48bc69cf84.pine": [
    "ec919b850021d06e",
@@ -785,7 +786,7 @@
   ],
   "committed/rsi-vwap-indicator__pTI5ZVw9n4.pine": [
    "4a47c7fe33884ed6",
-   "refused:budget:lookback"
+   "refused:pine:strategy-call"
   ],
   "committed/rvol__05fcd9e160.pine": [
    "c60d9244f4a2879c",
@@ -1069,7 +1070,7 @@
   ],
   "committed/volume-spikes-growing-volume-signals-with-alerts-scanner__8e706f448f.pine": [
    "refused:budget:lookback",
-   "refused:budget:lookback"
+   "refused:pine:request"
   ],
   "committed/volume-suite-by-leviathan__48da793360.pine": [
    "fc14db6f08a8a3b5",

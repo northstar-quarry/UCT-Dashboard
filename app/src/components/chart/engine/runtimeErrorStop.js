@@ -178,7 +178,7 @@ export function runtimeErrorStopFor(def, bars, instanceInputs, ctx = {}) {
   let byKey = MEMO.get(bars)
   if (key !== null && byKey && byKey.has(key)) return byKey.get(key)
 
-  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol })
+  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol, bars, others: def.meta && def.meta.otherSymbols })
   const budget = documentBudget(def.compute)   // ⭐⭐ E1b: the document's class
   const iopts = {
     tf: ctx && ctx.tf,

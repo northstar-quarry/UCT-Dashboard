@@ -796,7 +796,7 @@ function objectReaderOf(definition, bars, opts = {}) {
   // `symbolConstantsWith` returns `{}` and every `syminfo.*` stays NotFoldable,
   // which refuses loudly and names the field — the behaviour R-K deliberately
   // chose over half-resolving a bare string.
-  const bindConsts = bindConstsFor({ tf: opts.tf, inputs, symbol: opts.symbol })
+  const bindConsts = bindConstsFor({ tf: opts.tf, inputs, symbol: opts.symbol, bars, others: definition.meta && definition.meta.otherSymbols })
   const settle = settledInputs(inputs)
   const fold = (tree) => settle(foldBound(tree, bindConsts))
   // ⭐⭐ C15 — A SYMBOL'S TEXT IN AN OBJECT (`table.cell(t, 3, 11, syminfo.ticker)`)
