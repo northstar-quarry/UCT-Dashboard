@@ -231,7 +231,7 @@ describe('requests', () => {
     const g = gradeCapture(cap, { objectColour: true, paints: true })
     const said = new Map(g.verdict.plots.map((p) => [p.title, p]))
     for (const t of ['sameName D', 'sameId D', 'tick D', 'branch D', 'name direct', 'other close', 'other open']) expect(said.get(t).reason, t).toBe('693 steady-state bars agree')
-    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^692 (steady-state|compared) bars agree/)
+    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^693 (steady-state|compared) bars agree/)
     expect(said.get('chart name').verdict).toBe('MATCH')
     for (const t of ['sameKind D', 'sameKind W']) expect(said.get(t).reason, t).toContain('bind-time-text')
     for (const t of ['number D', 'newest D', 'number W', 'newest W']) expect(said.get(t).reason, t).toContain('bar-index:window')
