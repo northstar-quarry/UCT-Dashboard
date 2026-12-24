@@ -2024,10 +2024,15 @@ def _ensure_spike_keys(conn) -> None:
     _ensure_removed_keys(conn)                       # every statement that reads one reads the other too
 
 
-#: The removal logs the merge honours (`_MERGE_REMOVED_SQL`): (module, table, what makes one of its rows a REMOVAL). A
-#: phantom W / M row that was REWRITTEN (`po` set) still holds its key, so it is no tombstone.
-_TOMBSTONE_LOGS = (("bars_daily_phantom", "daily_phantom_undo", " AND po IS NULL"),
-                   ("bars_junk_remove", "junk_remove_undo", ""))
+#: The removal logs the merge honours (`_MERGE_REMOVED_SQL`): (table, what makes one of its rows a REMOVAL). A phantom
+#: W / M row that was REWRITTEN (`po` set) still holds its key, so it is no tombstone.
+_TOMBSTONE_LOGS = (("daily_phantom_undo", " AND po IS NULL"), ("junk_remove_undo", ""))
+
+
+def _tombstone_ddl() -> dict:
+    """Each log's own CREATE (its owner's `_UNDO_DDL`), by table."""
+    from api.services import bars_daily_phantom, bars_junk_remove
+    return {"daily_phantom_undo": bars_daily_phantom._UNDO_DDL, "junk_remove_undo": bars_junk_remove._UNDO_DDL}
 
 
 def merge_tombstones_on() -> bool:
@@ -2043,12 +2048,12 @@ def _ensure_removed_keys(conn) -> None:
     then in the view too. Each log gets an index on (ticker, tf, ts) once (its key starts with the night), so the check
     is a seek. A log that cannot be made or indexed now (the store busy) is left out of this merge: the merge as before,
     never a scan."""
-    import importlib
     parts = []
     if merge_tombstones_on():
-        for mod, t, only in _TOMBSTONE_LOGS:
+        ddl = _tombstone_ddl()
+        for t, only in _TOMBSTONE_LOGS:
             try:
-                conn.execute(importlib.import_module(f"api.services.{mod}")._UNDO_DDL)
+                conn.execute(ddl[t])
                 conn.execute(f"CREATE INDEX IF NOT EXISTS main.{t}_key ON {t} (ticker, tf, ts)")
             except sqlite3.OperationalError as e:
                 logger.warning(f"[data_sync] merge: {t} not indexed ({e}); its removals are not honoured this merge")

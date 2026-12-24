@@ -406,6 +406,7 @@ def merge(monkeypatch):
     for db in ("main", "snap"):
         conn.execute(f"CREATE TABLE {db}.ohlcv (ticker TEXT, tf TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, v INTEGER, "
                      "PRIMARY KEY (ticker, tf, ts))")
+    data_sync._ensure_spike_keys(conn)                         # the merge's temp objects, as `_merge_ohlcv_from` makes them
 
     def _go(tf, held, sent):
         for db, keys in (("main", held), ("snap", sent)):
