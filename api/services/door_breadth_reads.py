@@ -1,6 +1,6 @@
 """THE DOOR'S SELF-CHECK OF A BUILD THAT READS MARKET BREADTH: THE SERIES THE CHART READS, AND, WHEN IT IS NOT IN HAND, WHICH.
 
-(2026-12-23, rig set n capability-N083: "NYSE advancers minus decliners as a histogram", every sample of both arms.) A
+(2026-12-23) A build that reads an exchange's advancers and decliners went unchecked every time. A
 JavaScript build reading UCT's own exchange counts (`data: ['ADD']`, `'ADVN.NY'`, `'DECL.NQ'`, ...) went out with "I
 couldn't test this one on your chart's bars, because the data it reads was not ready for the test, so check that it
 draws", while the chart drew it:
