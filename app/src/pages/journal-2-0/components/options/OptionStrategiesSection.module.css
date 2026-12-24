@@ -38,8 +38,8 @@
 }
 
 .addBtn {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   border: none;
   padding: 6px 12px;
   border-radius: var(--radius-md);
@@ -110,9 +110,9 @@
 }
 
 .emptyBtn {
-  background: transparent;
-  color: var(--ut-gold);
-  border: 1px solid var(--ut-gold-dim);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
+  border: 1px solid transparent;
   padding: 8px 14px;
   border-radius: var(--radius-md);
   font-family: var(--font-sans);
@@ -121,7 +121,7 @@
 }
 
 .emptyBtn:hover {
-  background: var(--ut-gold-glow);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .tableWrap {
@@ -335,8 +335,8 @@
 .miniBtn:hover { background: var(--bg-hover); }
 
 .miniBtnGold {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   border: none;
 }
 

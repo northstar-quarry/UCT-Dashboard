@@ -137,3 +137,19 @@ class TestNonVacuity:
         four04 = dict(clean, notFound=True)
         assert check_reached("/journal", clean) is None
         assert check_reached("/journal", four04) is not None
+
+
+def test_a_page_is_left_before_the_next_ones_errors_are_counted():
+    """2026-12-24: `/calendar` failed the gate four times for downloads `/breadth` was making when the audit left it."""
+    went = []
+
+    class _Page:
+        def goto(self, url, **_kw):
+            went.append(url)
+            raise RuntimeError("already closing")          # a page that will not go blank must not stop the audit
+
+    mobile_audit.leave_page(_Page())
+    assert went == ["about:blank"]
+    source = (Path(__file__).resolve().parents[1] / "tools" / "mobile_audit.py").read_text(encoding="utf-8")
+    loop = source[source.index("for route in routes:\n                url ="):]
+    assert loop.index("leave_page(page)") < loop.index("errors.clear()") < loop.index("page.goto(url")

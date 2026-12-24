@@ -34,6 +34,7 @@ import {
   fmtSignedR,
   todayET,
 } from '../lib/calendar'
+import { prettyStrategyType } from '../lib/optionCalcs'
 import { money } from '../../../lib/journal-2-0'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import styles from './AnalyticsTab.module.css'
@@ -913,7 +914,7 @@ function OptionsSection({ options }) {
 
   const byStrategyOption = useMemo(() => {
     if (!byStrategyType || byStrategyType.length === 0) return null
-    const labels = byStrategyType.map((e) => prettyType(e.strategyType))
+    const labels = byStrategyType.map((e) => prettyStrategyType(e.strategyType))
     const values = byStrategyType.map((e) => e.totalPnl)
     return {
       ...baseChart,
@@ -924,7 +925,7 @@ function OptionsSection({ options }) {
         axisPointer: { type: 'shadow' },
         formatter: (p) => {
           const e = byStrategyType[p[0].dataIndex]
-          return `<strong>${prettyType(e.strategyType)}</strong><br/>
+          return `<strong>${prettyStrategyType(e.strategyType)}</strong><br/>
                   Count: ${e.count}<br/>
                   P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(e.totalPnl)}<br/>
                   Win Rate: ${e.winRate == null ? '—' : `${(e.winRate*100).toFixed(0)}%`}<br/>
@@ -997,7 +998,7 @@ function OptionsSection({ options }) {
         trigger: 'item',
         formatter: (p) => {
           const d = p.data
-          return `<strong>${d[3]} ${prettyType(d[4])}</strong><br/>
+          return `<strong>${d[3]} ${prettyStrategyType(d[4])}</strong><br/>
                   Days held: ${d[0]}<br/>
                   R-Multiple: ${fmtSignedR(d[1])}<br/>
                   P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(d[2])}`
@@ -1080,25 +1081,3 @@ function ChartCard({ title, children }) {
   )
 }
 
-function prettyType(t) {
-  const map = {
-    long_call: 'Long Call',
-    long_put: 'Long Put',
-    short_call: 'Short Call',
-    short_put: 'Short Put',
-    vertical_debit_call: 'Call Debit Spread',
-    vertical_credit_call: 'Call Credit Spread',
-    vertical_debit_put: 'Put Debit Spread',
-    vertical_credit_put: 'Put Credit Spread',
-    calendar: 'Calendar',
-    diagonal: 'Diagonal',
-    straddle: 'Straddle',
-    strangle: 'Strangle',
-    iron_condor: 'Iron Condor',
-    iron_butterfly: 'Iron Butterfly',
-    call_butterfly: 'Call Butterfly',
-    put_butterfly: 'Put Butterfly',
-    custom: 'Custom',
-  }
-  return map[t] || t
-}

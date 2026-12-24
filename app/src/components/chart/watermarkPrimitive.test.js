@@ -198,6 +198,34 @@ describe('watermark box stability (draw → getRect)', () => {
     expect(r.x + r.w).toBeLessThanOrEqual(300 - 14)
   })
 
+  it('a DEFAULT ticker wider than the pane is drawn smaller, whole, at the same row height; one that fits is not touched', () => {
+    const draws = []
+    const paint = (sym, width) => {
+      draws.length = 0
+      const ctrl = make({ name: 'Pepe' }, sym)
+      ctrl.setOptions({ custom: false, align: 'center' })
+      const ctx = drawCtx()
+      ctx.fillText = (t) => draws.push({ t, w: ctx.measureText(t).width, px: parseFloat(/(\d+(?:\.\d+)?)px/.exec(ctx.font)[1]) })
+      ctrl.primitive.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: (fn) => fn({ context: ctx, mediaSize: { width, height: 400 } }) })
+      return { rect: ctrl.getRect(), ticker: draws[0] }
+    }
+    const long = paint('PEPEUSDPAIR', 260)
+    expect(long.ticker.px).toBeLessThan(54)
+    expect(long.ticker.w).toBeLessThanOrEqual(260 - 12)
+    // centred on the whole chart, price axis included: the room is measured from that centre, not from the pane's
+    const off = make({ name: 'Pepe' }, 'PEPEUSDPAIR')
+    off.setOptions({ custom: false, align: 'center', hardCenterXPx: 160 })
+    const rowsOff = []
+    const ctxOff = drawCtx()
+    ctxOff.fillText = (t, x) => rowsOff.push({ x, end: x + ctxOff.measureText(t).width })
+    off.primitive.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: (fn) => fn({ context: ctxOff, mediaSize: { width: 260, height: 400 } }) })
+    expect(rowsOff[0].end).toBeLessThanOrEqual(260)
+    expect(rowsOff[0].x).toBeGreaterThanOrEqual(0)
+    const short = paint('MU', 260)
+    expect(short.ticker.px).toBe(54)
+    expect(short.rect.h).toBe(long.rect.h)
+  })
+
   it('a hand-placed box STAYS PUT when the pane shrinks (panel opens / widget resize)', () => {
     // The whole bug: x/y is a fraction, so a narrower pane re-resolved it toward the
     // middle while the box's width stayed fixed — the logo slid off the left edge.

@@ -228,3 +228,21 @@ describe('the answer as a whole', () => {
     expect(econFailure(null).state).toBe('error')
   })
 })
+
+describe("the St. Louis Fed's copy, when the agency's own feed is behind", () => {
+  it('its value, period and change are read, and the row and the credits say whose copy it is', () => {
+    const body = econAnswer()
+    const claims = body.series.find((r) => r.symbol === 'USICSA')
+    const own = claims.points
+    claims.standin = { id: 'ICSA', source: 'Federal Reserve Bank of St. Louis (FRED)', notice: 'The FRED notice.',
+      points: [[own.at(-1)[0] + 1, 221000, '2031-03-09', '2031-03-15', 'U'], [own.at(-1)[0] + 2, 230000, '2031-03-16', '2031-03-22', 'U']] }
+    const v = economyRead(body, { today: ECON_TODAY })
+    const r = rowOf(v, 'claims')
+    expect(r.latest).toMatchObject({ value: 230000, text: '230,000' })
+    expect(r.change.text).toBe('+9,000')
+    expect(r.note).toBe("The St. Louis Fed's copy: the agency's own feed is behind")
+    expect(r.sourceLine).toMatch(/St\. Louis/)
+    expect(v.credits.at(-1)).toEqual({ key: 'fred', text: 'The FRED notice.' })
+    expect(economyRead(econAnswer(), { today: ECON_TODAY }).credits.some((c) => c.key === 'fred')).toBe(false)
+  })
+})

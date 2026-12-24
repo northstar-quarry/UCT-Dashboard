@@ -1,0 +1,29 @@
+//@version=6
+strategy("Hist Check 426")
+k = bar_index % 24
+// long from 2; at 6 the close is written first, then the same entry
+if k == 6
+    strategy.close("L")
+if k == 2 or k == 6
+    strategy.entry("L", strategy.long, qty = k == 6 ? 3 : 2)
+// at 10 the entry is written first, then the close
+if k == 10
+    strategy.close("L")
+// long from 13 by another name; at 16 a close of the first name (nothing open under it) and an entry of it
+if k == 13
+    strategy.entry("M", strategy.long, qty = 1)
+if k == 16
+    strategy.entry("L", strategy.long, qty = 4)
+if k == 16
+    strategy.close("M")
+if k == 20
+    strategy.close_all()
+if k == 20
+    strategy.entry("L", strategy.long, qty = 5)
+if k == 23
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

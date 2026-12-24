@@ -63,14 +63,14 @@ export default function CompassChat({ accountId, fill = false }) {
   })
   const lastSpokenIdRef = useRef(null)
 
+  // The end stays in view while the member is at the end. That is read when they scroll, not after new text has landed:
+  // measured then, a long answer, the card that asks before a change, or a chat just opened was already "not at the end".
+  const atEnd = useRef(true)
+  const onScroll = (e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
   useEffect(() => {
     const el = scrollerRef.current
-    if (!el) return
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    if (distanceFromBottom < 80) {
-      el.scrollTop = el.scrollHeight
-    }
-  }, [messages.length, streamingTokens])
+    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens)))) el.scrollTop = el.scrollHeight
+  }, [messages.length, streamingTokens, pendingAction])
 
   useEffect(() => {
     try { localStorage.setItem('compassTtsEnabled', String(ttsEnabled)) } catch {}
@@ -127,6 +127,7 @@ export default function CompassChat({ accountId, fill = false }) {
     const t = (text ?? input).trim()
     if (!t) return
     setInput('')
+    atEnd.current = true       // their own words, and the answer, are what they want to see
     send(t)
   }
 
@@ -226,7 +227,7 @@ export default function CompassChat({ accountId, fill = false }) {
         </div>
       </header>
 
-      <div ref={scrollerRef} style={{
+      <div ref={scrollerRef} onScroll={onScroll} style={{
         ...(fill ? { flex: '1 1 0' } : { maxHeight: 480 }), overflowY: 'auto', padding: '4px 2px', minHeight: 80,
         overscrollBehavior: 'contain',  // keep scroll inside the chat (no page-scroll bleed on touch)
       }}>
@@ -236,8 +237,8 @@ export default function CompassChat({ accountId, fill = false }) {
             <div style={{ fontSize: 14, marginBottom: 4 }}>
               <strong style={{ color: 'var(--text-bright)' }}>Welcome to Compass.</strong>
             </div>
-            <div style={{ fontSize: 12, marginBottom: 14, lineHeight: 1.6 }}>
-              Before we start coaching, I'd like to interview you for a few minutes<br/>
+            <div style={{ fontSize: 12, margin: '0 auto 14px', maxWidth: 380, lineHeight: 1.6, textWrap: 'balance' }}>
+              Before we start coaching, I'd like to interview you for a few minutes
               so I can be useful to you.
             </div>
             <button
@@ -283,12 +284,7 @@ export default function CompassChat({ accountId, fill = false }) {
                 <button
                   key={p} type="button"
                   onClick={() => onSubmit(p)}
-                  style={{
-                    padding: '8px 12px', fontSize: 12, textAlign: 'left',
-                    background: 'rgba(201,168,76,0.06)',
-                    border: '1px solid rgba(201,168,76,0.3)',
-                    borderRadius: 4, color: 'var(--text-bright)', cursor: 'pointer',
-                  }}
+                  className={styles.starter}
                 >{p}</button>
               ))}
             </div>
@@ -346,9 +342,9 @@ export default function CompassChat({ accountId, fill = false }) {
             border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
           }}
         />
-        <div style={{ display: 'flex', justifyContent: 'space-between',
-                       alignItems: 'center', marginTop: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className={fill ? styles.boardTools : undefined} style={{ display: 'flex', justifyContent: 'space-between',
+                       alignItems: fill ? 'flex-end' : 'center', gap: fill ? 8 : undefined, marginTop: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...(fill ? { flexWrap: 'wrap', flex: 1, minWidth: 0 } : null) }}>
             <VoiceInputButton
               onTranscript={(text) => {
                 if (autoSubmitVoice) {

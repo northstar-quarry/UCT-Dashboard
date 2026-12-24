@@ -58,8 +58,8 @@
   transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .noteButton:hover {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 .noteButton:focus-visible {
   outline: 2px solid var(--ut-gold);
@@ -82,8 +82,8 @@
   cursor: pointer;
 }
 .retryButton:hover {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 .retryButton:focus-visible {
   outline: 2px solid var(--ut-gold);
@@ -122,6 +122,7 @@
   font-family: var(--font-sans);
   font-size: 13px;
 }
+:global([data-jboard-part]) .addRule > input { flex-basis: 120px; }
 .addRule > p { flex: 1 1 100%; margin: 0; }
 .addRule > p:empty { display: none; }
 

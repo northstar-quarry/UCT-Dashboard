@@ -1,0 +1,6 @@
+//@version=6
+indicator("Hist Check 266", overlay = false)
+// the first bar of a recent listing
+plot(bar_index, "a1 bar number")
+plot(time / 1000, "a2 its time")
+plot(ta.cum(1), "a3 bars counted")

@@ -252,3 +252,17 @@ def test_a_second_read_in_the_cache_lifetime_reads_no_artifact(mode):
     assert len(mode.reads) == first
     if mode.name == "r2":
         assert first > 0                                                     # the control: r2 reads are counted
+
+
+def test_a_late_series_carries_its_standin_beside_its_own_points(client, monkeypatch):
+    from api.services import econ_standin
+    seen = []
+    monkeypatch.setattr(econ_standin, "standin", lambda sym, pts, cur, n: seen.append((sym, n)) or (
+        {"id": "ICSA", "points": [[1, 5.0, "2026-09-13", "2026-09-19", "U"]]} if sym == "USICSA" else None))
+    body = as_(client, "tok-pro").get(URL).json()
+    assert row(body, "USICSA")["standin"]["id"] == "ICSA"
+    assert row(body, "USICSA")["points"][-1][1] == 203000.0          # the agency's own points are untouched
+    assert "standin" not in row(body, "USCPI") and ("USICSA", 3) in seen
+    tagged = client.get(URL).headers["etag"]
+    monkeypatch.setattr(econ_standin, "standin", lambda *a: None)
+    assert client.get(URL).headers["etag"] != tagged                 # a stand-in that comes or goes is a new answer

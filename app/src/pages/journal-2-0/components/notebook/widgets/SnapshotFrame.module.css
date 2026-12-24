@@ -102,11 +102,11 @@
   transition: left var(--duration-fast) var(--ease-out);
 }
 .switchOn {
-  border-color: var(--accent);
+  border-color: var(--text-bright);
 }
 .switchOn .thumb {
   left: 13px;
-  background: var(--accent);
+  background: var(--text-bright);
 }
 .message {
   margin: 0;

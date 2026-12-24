@@ -29,6 +29,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { loadCapture, gradeCapture, REPO, HARNESS_DIR } from './harness'
+import { __resetHostKnownDivergence } from '../../hostKnownDivergence'
 import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefinition'
 import { runtimeDeclinedTag } from '../../../../../../../tools/pine_coverage/runtime_lane.mjs'
 import { enterMemberDoor } from './ourSide'
@@ -86,6 +87,9 @@ beforeEach(() => {
   // ⛔ THE SERVER'S LIST, not the suites' allow-every override (`src/test-setup.js`)
   setRuntimeAllowList(listedHashes)
   setRunHalfObjectEvidence(servedRunHalfEvidence)
+  // ⛔ and the committed list of scripts the host lane draws differently (`src/test-setup.js` puts it aside): the door gives
+  // such a script to the run whole, as average-day-range-adr-pivots is given (engine 148), never as a host picture's half
+  __resetHostKnownDivergence()
 })
 
 afterEach(() => {

@@ -1,7 +1,12 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import PositionDetailPage, { combinePositions, idsBySide } from './PositionDetailPage'
+import { MQ } from '../../../../styles/breakpoints'
+import { preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+// The chart both pages load lazily, loaded before the first wait on it (src/testing/lazyChunks.js).
+preloadLazyChunks('tradeChartPane')
 
 const navigateMock = vi.fn()
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: () => navigateMock }))
@@ -10,7 +15,9 @@ vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: (
 // bare StockChart. ChartPane is lazy + imports the very same StockChart module,
 // so stubbing it here still covers the pane's inner chart.
 vi.mock('../../../../components/StockChart', () => ({
-  default: ({ sym, tf }) => <div data-testid="chart">{sym}:{tf}</div>,
+  default: ({ sym, tf, ...rest }) => (
+    <div data-testid="chart" data-cover={['hideWatermark', 'hideLegend', 'hideScaleToggle'].filter((k) => rest[k]).concat(rest.showRangeSelector === false ? 'noRange' : []).join(' ')}>{sym}:{tf}</div>
+  ),
 }))
 vi.mock('../../../../components/CompanyLogo', () => ({
   default: ({ sym }) => <span data-testid={`logo-${sym}`} />,
@@ -194,6 +201,26 @@ describe('PositionDetailPage — cross-link actions (Full Research / Ask AI / Co
   })
 })
 
+/** The history's open entry (the Stats section has an "Open" of its own: the day's opening price). */
+const openChip = () => screen.getAllByText('Open').find(el => /histOpenChip/.test(el.className))
+
+describe('PositionDetailPage: nothing stands on the candles', () => {
+  const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
+  afterEach(() => vi.restoreAllMocks())
+
+  it('computer and tablet: no faded name, the rest stays', async () => {
+    renderPage()
+    expect(await cover()).toBe('hideWatermark')
+  })
+
+  it('phone: the averages, the scale buttons and the range buttons leave too', async () => {
+    const real = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === MQ.phone, addEventListener() {}, removeEventListener() {} }))
+    renderPage()
+    expect(await cover()).toBe('hideWatermark hideLegend hideScaleToggle noRange')
+  })
+})
+
 describe('PositionDetailPage', () => {
   it('renders header, chart, and every RH section for the symbol', async () => {
     renderPage()
@@ -223,7 +250,7 @@ describe('PositionDetailPage', () => {
 
   it('History lists only this symbol: the open entry + the AAPL closed trade', () => {
     renderPage()
-    expect(screen.getByText('OPEN')).toBeInTheDocument()
+    expect(openChip()).toBeInTheDocument()
     expect(screen.getByText(/90\.00.*95\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/1\.00.*2\.00/)).toBeNull()           // MSFT trade filtered out
   })
@@ -249,7 +276,7 @@ describe('PositionDetailPage — History click-through (Journal / Trade Lifecycl
 
   it('the OPEN position row is not clickable (no navigation on click)', () => {
     renderPage()
-    fireEvent.click(screen.getByText('OPEN'))
+    fireEvent.click(openChip())
     expect(navigateMock).not.toHaveBeenCalled()
   })
 

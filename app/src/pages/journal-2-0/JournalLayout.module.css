@@ -17,6 +17,14 @@
    keeps only a gutter. `--journal-page-foot`: what a page that measures the window leaves under itself (NotebookTab). */
 .root[data-boards] { --page-pad-top: 0px; --page-pad-x: 12px; --journal-page-foot: 12px; padding: 0 var(--page-pad-x) var(--journal-page-foot); }
 :global([data-journal-bar]) .logTradeWrap .menu { left: auto; right: 0; }
+/* ...and there it is the menu every other control of that bar opens (board/Board.module.css .wMenu). */
+:global([data-journal-bar]) .logTradeWrap .menu { min-width: 184px; gap: 0; padding: 4px; background: #1a1b1f; border-color: #383b41; border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+:global([data-journal-bar]) .logTradeWrap .menuItem { gap: 8px; min-height: 0; padding: 8px 12px; border-radius: 6px; color: #ededed; font-weight: 400; }
+:global([data-journal-bar]) .logTradeWrap .menuItem svg { color: #a9a59b; flex: none; }
+:global([data-journal-bar]) .logTradeWrap .menuItem:is(:hover, :focus-visible) { background: #2c2e33; color: #ededed; outline: none; }
+@media (max-width: 1024px) {
+  :global([data-journal-bar]) .logTradeWrap .menuItem { min-height: 44px; }
+}
 
 .header {
   display: flex;
@@ -94,7 +102,7 @@
 
 .settingsPill:hover:not(:disabled) {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .settingsPill:disabled {
@@ -120,10 +128,10 @@
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -132,8 +140,8 @@
 }
 
 .logTradeBtn:hover {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.2));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .logTradeBtn span {
@@ -191,7 +199,7 @@
 
 .menuItem:hover {
   background: var(--bg-hover);
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .errorBanner {
@@ -412,10 +420,10 @@
   gap: 7px;
   min-height: var(--tap-min);
   padding: 0 18px;
-  background: var(--ut-gold, #dcbb5e);
-  border: 1px solid var(--ut-gold, #dcbb5e);
+  background: var(--text-bright);
+  border: 1px solid var(--text-bright);
   border-radius: var(--radius-pill);
-  color: var(--bg); /* dark ink on gold — high-contrast, prominent */
+  color: var(--bg); /* the page's own ink on the light pill */
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;

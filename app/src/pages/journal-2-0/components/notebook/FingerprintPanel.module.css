@@ -51,7 +51,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border: 1px dashed var(--ut-gold);
+  border: 1px dashed var(--border-accent);
   border-radius: var(--radius-sm, 4px);
   padding: 6px 8px;
 }
@@ -68,7 +68,7 @@
   padding: 3px 10px;
   cursor: pointer;
 }
-.btn:hover:not(:disabled) { border-color: var(--ut-gold); }
+.btn:hover:not(:disabled) { border-color: var(--border-accent); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btnQuiet { color: var(--text-muted); }
 .linkBtn {

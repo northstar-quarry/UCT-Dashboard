@@ -111,8 +111,8 @@
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
-.sbHeaderBtn:hover { color: var(--accent); background: var(--bg-hover); }
-.sbHeaderBtnActive { color: var(--accent); background: rgba(220, 187, 94, 0.14); }
+.sbHeaderBtn:hover { color: var(--text-bright); background: var(--bg-hover); }
+.sbHeaderBtnActive { color: var(--text-bright); background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 
 /* ── Search view (replaces the tree when Search mode is active) ────────────── */
 .searchView { display: flex; flex-direction: column; gap: 8px; }
@@ -151,7 +151,7 @@
   font-size: 16px;
   line-height: 1;
 }
-.searchClear:hover { color: var(--accent); }
+.searchClear:hover { color: var(--text-bright); }
 /* Wave 4 Slice 1/3: filter toggle + panel. Collapsed by default.
    Wave 10 follow-up F5: 24 px, not 22 (axe target-size, WCAG 2.5.8, in all three
    themes). And the clear (x) no longer shares its spot: both sat at `right: 6px`, so
@@ -259,7 +259,7 @@
      touch tier here is <=1024px, not <=640px. */
   min-height: var(--tap-min, 44px);
 }
-.searchLoadMoreBtn:hover { background: var(--bg-hover); border-color: var(--ut-gold); }
+.searchLoadMoreBtn:hover { background: var(--bg-hover); border-color: var(--border-accent); }
 .searchLoadMoreBtn:disabled { opacity: 0.6; cursor: default; }
 .searchResultRow {
   display: flex;
@@ -357,7 +357,7 @@
   transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .row:hover { background: var(--bg-hover); }
-.rowActive { background: rgba(220, 187, 94, 0.15); color: var(--accent); }
+.rowActive { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text-bright); box-shadow: inset 2px 0 0 var(--ut-gold); }
 .count { font-size: 11px; color: var(--text-muted); }
 .addBtn {
   margin-top: 4px;
@@ -370,11 +370,11 @@
   font-size: 12px;
   transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
-.addBtn:hover { border-color: var(--ut-gold); color: var(--accent); }
+.addBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 .editInput {
   width: 100%;
   background: var(--bg-surface);
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   padding: 5px 8px;
   color: var(--text-bright);
@@ -405,7 +405,7 @@
   border-radius: 3px;
   padding: 0;
 }
-.disclosureBtn:hover { color: var(--accent); background: var(--bg-hover); }
+.disclosureBtn:hover { color: var(--text-bright); background: var(--bg-hover); }
 .chevron { transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); }
 .chevronOpen { transform: rotate(0deg); }
 .childrenList { display: flex; flex-direction: column; gap: 2px; position: relative; }
@@ -471,7 +471,7 @@
   font: inherit;
 }
 .iconBtn:hover { color: var(--danger-ink); }
-.iconBtnAdd:hover { color: var(--accent); }
+.iconBtnAdd:hover { color: var(--text-bright); }
 .addForm { display: flex; padding: 0 6px; }
 .tagFilterInput {
   width: 100%;
@@ -508,7 +508,7 @@
   border-radius: 3px;
   flex: 0 0 auto;
 }
-.renameTagBtn:hover { color: var(--accent); }
+.renameTagBtn:hover { color: var(--text-bright); }
 /* Notebook simplify, Task 2: the pencil was on every tag row all the time. It shows on the row's hover and
    whenever the row holds keyboard focus (the tag list's Right arrow lands on it, so it is never an invisible
    Tab stop); on touch, which has no hover, it is always shown (the touch tier and `hover: none` below). */
@@ -531,7 +531,7 @@
   width: 100%;
   padding: 6px 10px;
   background: var(--bg-surface);
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--field-edge);
   border-radius: 7px;
   color: var(--text-bright);
   font-size: 12px;
@@ -550,7 +550,7 @@
   cursor: pointer;
   font-size: 12px;
 }
-.tagRenameActionBtn:hover:not(:disabled) { border-color: var(--ut-gold); color: var(--accent); }
+.tagRenameActionBtn:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .tagRenameActionBtn:disabled { opacity: 0.5; cursor: default; }
 
 /* Touch: no hover to reveal row actions, so keep them always visible and

@@ -2,7 +2,7 @@
  * lists do once they settle; a signed-out page hands it nothing. */
 import { render, act } from '@testing-library/react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
-import { SWRConfig } from 'swr'
+import { SWRConfig, useSWRConfig } from 'swr'
 
 const A = vi.hoisted(() => ({ user: null, sym: null, flagged: [] }))
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: A.user }) }))
@@ -43,6 +43,22 @@ describe('SystemSearchIndexer', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(WATCHLIST_SETTLE_MS * 2) })
     expect(app.systemSearch.setWatchlist).toHaveBeenCalledTimes(1) // nothing new: no second write
     v.unmount()
+  })
+
+  test("the app shell's own refresh of the lists reaches the phone; this one never asks by itself", async () => {
+    A.user = { id: 'u-1' }
+    const asked = vi.fn(async () => ({ ok: true, json: async () => LISTS }))
+    vi.stubGlobal('fetch', asked)
+    let shellAnswers
+    const Shell = () => { const { mutate } = useSWRConfig(); shellAnswers = (lists) => mutate(USER_LISTS_URL, lists, { revalidate: false }); return null }
+    const cache = new Map([[USER_LISTS_URL, { data: LISTS }]])
+    const v = render(<SWRConfig value={{ provider: () => cache, revalidateOnMount: false, revalidateIfStale: false }}><Shell /><SystemSearchIndexer /></SWRConfig>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(180_000) })
+    expect(asked).not.toHaveBeenCalled()
+    await act(async () => { await shellAnswers([{ id: 1, items: [{ sym: 'PLTR' }] }]); await vi.advanceTimersByTimeAsync(WATCHLIST_SETTLE_MS + 100) })
+    expect(app.systemSearch.setWatchlist).toHaveBeenLastCalledWith([{ symbol: 'PLTR' }])
+    v.unmount()
+    vi.unstubAllGlobals()
   })
 
   test('an opened hub is reported', async () => {

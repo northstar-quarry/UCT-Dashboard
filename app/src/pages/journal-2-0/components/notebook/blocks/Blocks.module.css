@@ -6,15 +6,16 @@
 .muted { color: var(--text-muted); font-size: 13px; margin: 4px 0; }
 .empty { display: grid; gap: 6px; }
 .emptyTitle { margin: 0; font-size: 13px; }
+:global([data-jboard-part]) .emptyTitle { color: var(--text-muted); }
 .list { margin: 4px 0; padding-left: 18px; font-size: 13px; }
 .error { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
 .row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .tap { min-height: 32px; }
 .switch { position: relative; flex: none; width: 34px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); cursor: pointer; }
 .switch:disabled { cursor: default; opacity: .6; }
-.switchOn { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.switchOn { border-color: var(--text-bright); background: color-mix(in srgb, var(--text) 28%, transparent); }
 .knob { position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform var(--duration-fast) var(--ease-out); }
-.switchOn .knob { transform: translateX(16px); background: var(--accent); }
+.switchOn .knob { transform: translateX(16px); background: var(--text-bright); }
 @media (prefers-reduced-motion: reduce) { .knob { transition: none; } }
 @media (max-width: 1024px) {
   .row, .tap { min-height: var(--tap-min); }

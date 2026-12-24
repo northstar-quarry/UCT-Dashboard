@@ -15,8 +15,20 @@
 
 import UIcon from '../../../components/ui/UIcon'
 import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
+import { dateWord } from '../../../lib/journal-2-0'
 
-export default function CompassOverview({ overview, onScrollToProfile }) {
+// A result in dollars: its sign first, its thousands grouped, coloured only when there is one ("+$5,010", "-$748", "$0").
+function Net({ value }) {
+  const n = Math.round(value)
+  return (
+    <span data-private style={{ marginLeft: 4, color: n > 0 ? 'var(--gain, #22c55e)' : n < 0 ? 'var(--loss, #ef4444)' : undefined }}>
+      {`${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`}
+    </span>
+  )
+}
+
+// `quiet`: on a Journal board, where gold marks only what is chosen.
+export default function CompassOverview({ overview, onScrollToProfile, quiet = false }) {
   if (!overview) return null
   const {
     profile_excerpt, onboarded, this_weeks_focus, week_to_date, today,
@@ -47,8 +59,8 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border)',
       }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ut-gold, #c9a84c)' }}>
-          <UIcon name="compass" size={12} style={{ verticalAlign: '-1px', marginRight: 5 }} />Compass overview
+        <div style={{ fontSize: 12, fontWeight: 600, color: quiet ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
+          <UIcon name="compass" size={12} gold={!quiet} style={{ verticalAlign: '-1px', marginRight: 5 }} />Compass overview
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
           {/* PACKET-W CP1 (fingerprint 425778f2c): label only -- the `regime`
@@ -61,7 +73,7 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
             </span>
           )}
           {pending_profile_suggestions_count > 0 && (
-            <span style={{ color: 'var(--ut-gold, #c9a84c)' }}>
+            <span style={{ color: quiet ? 'var(--text)' : 'var(--ut-gold, #c9a84c)' }}>
               {pending_profile_suggestions_count} suggestion{pending_profile_suggestions_count === 1 ? '' : 's'}
             </span>
           )}
@@ -76,10 +88,10 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
         {/* Profile */}
         <div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            Profile {!onboarded && <span style={{ color: 'var(--ut-gold, #c9a84c)' }}>· not onboarded yet</span>}
+            Profile {!onboarded && <span style={{ color: quiet ? undefined : 'var(--ut-gold, #c9a84c)' }}>· not set up yet</span>}
           </div>
           <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)', maxHeight: 60, overflow: 'hidden' }}>
-            {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet — Compass will build one as you interact.</em>}
+            {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet. Compass builds one as you talk.</em>}
           </div>
           {onScrollToProfile && (
             <button
@@ -109,16 +121,9 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
             </em>
           )}
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-            WTD: <strong>{week_to_date?.trade_count ?? 0}</strong>{' '}
+            So far: <strong>{week_to_date?.trade_count ?? 0}</strong>{' '}
             ({week_to_date?.wins ?? 0}W/{week_to_date?.losses ?? 0}L)
-            {typeof wtdNetD === 'number' && (
-              <span style={{
-                marginLeft: 4,
-                color: wtdNetD >= 0 ? '#22c55e' : '#ef4444',
-              }}>
-                {wtdNetD >= 0 ? '+' : ''}${Math.round(wtdNetD)}
-              </span>
-            )}
+            {typeof wtdNetD === 'number' && <Net value={wtdNetD} />}
             {typeof wtdAvgR === 'number' && (
               <span style={{ marginLeft: 4 }}>
                 · avg {wtdAvgR >= 0 ? '+' : ''}{wtdAvgR.toFixed(1)}R
@@ -130,23 +135,16 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
         {/* Today */}
         <div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            Today ({today?.date || '—'})
+            Today{today?.date ? `, ${dateWord(today.date)}` : ''}
           </div>
           <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)' }}>
             <strong>{today?.trade_count ?? 0}</strong> trade{today?.trade_count === 1 ? '' : 's'}
-            {typeof todayPnlD === 'number' && (
-              <span style={{
-                marginLeft: 4,
-                color: todayPnlD >= 0 ? '#22c55e' : '#ef4444',
-              }}>
-                {todayPnlD >= 0 ? '+' : ''}${Math.round(todayPnlD)}
-              </span>
-            )}
+            {typeof todayPnlD === 'number' && <Net value={todayPnlD} />}
           </div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
             {today?.has_eod_recap
-              ? <><UIcon name="check" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />EOD recap ready</>
-              : <>EOD recap: <em>scheduled 4:30 PM ET</em></>}
+              ? <><UIcon name="check" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />Recap ready</>
+              : <>Recap at 4:30 PM ET</>}
           </div>
         </div>
       </div>

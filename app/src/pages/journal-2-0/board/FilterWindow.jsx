@@ -43,7 +43,7 @@ export default function FilterWindow({ settings, api, onClose, opener }) {
       <div className={s.card}>
         <div className={s.field}>
           <span className={s.fieldText}>Symbol</span>
-          <input className={s.input} value={symbol} placeholder="Any symbol" aria-label="Symbol" maxLength={12} autoCapitalize="characters" autoComplete="off"
+          <input className={s.input} style={{ width: 132 }} value={symbol} placeholder="Any symbol" aria-label="Symbol" maxLength={12} autoCapitalize="characters" autoComplete="off"
             onChange={e => setSymbol(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit() }} />
         </div>
         <Choice name="Side" value={settings.side === 'Long' || settings.side === 'Short' ? settings.side : 'all'} options={SIDES}

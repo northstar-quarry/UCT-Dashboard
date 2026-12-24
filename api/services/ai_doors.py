@@ -347,7 +347,7 @@ DOORS: dict[str, Door] = {
         pop_cap="api/routers/screener_nl.py",
         gap="no ai_meters key yet; the durable daily counter is the bound"),
     "api/services/screener/nl_create.py": Door(
-        "member", "POST /api/screener/create (SCREENER_WORKSPACE_ENABLED, dark): one sentence to a plan for a Screener board",
+        "member", "POST /api/screener/create (SCREENER_WORKSPACE_ENABLED): one sentence to a plan for a Screener board",
         "the same SCREENER_NL_DAILY_CAP as /api/screener/compile (one daily_counters scope for both) + "
         "ai_population_cap 'screener_nl'; at most two asks, 0 HTTP retries, 40 s a call",
         pop_cap="api/routers/screener_nl.py",

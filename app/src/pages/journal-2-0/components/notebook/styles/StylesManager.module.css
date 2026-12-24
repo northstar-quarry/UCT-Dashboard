@@ -22,7 +22,7 @@
 .rowActions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .btn, .iconBtn { font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); cursor: pointer; }
-.btn:hover:not(:disabled), .iconBtn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:hover:not(:disabled), .iconBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .btn:disabled, .iconBtn:disabled { opacity: 0.45; cursor: default; }
 .iconBtn { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; }
 .danger { color: var(--error-ink); }

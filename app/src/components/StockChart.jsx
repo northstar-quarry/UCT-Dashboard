@@ -1938,7 +1938,7 @@ function _mentionSeek(m) {
 }
 // Watermark "Interval" field label — the display timeframe (e.g. code 'D' → '1D').
 const TF_WM_LABELS = { 1: '1m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', D: '1D', W: '1W', M: '1M' }
-function tfWatermarkLabel(tf) { return TF_WM_LABELS[tf] || (tf ? String(tf) : '') }
+function tfWatermarkLabel(tf) { return TF_WM_LABELS[tf] || (tf ? tfLabel(tf) : '') }   // (4h, never its code 240)
 
 export function buildDeskMentionMarkers(mentions, resolvedTf) {
   if (parseTf(resolvedTf).minutes != null) return []
@@ -2114,6 +2114,7 @@ import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceW
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
+import { momentOfBars } from './chart/chartMoment'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
@@ -2124,6 +2125,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
+import { logoVersion, looksLikeCoin } from '../lib/logoVersion'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
@@ -6032,7 +6034,7 @@ function StockChartBody({
     img.onload = () => { if (!cancelled) show(img.naturalWidth > 2 ? img : null) }
     img.onerror = () => { if (!cancelled) show(null) }
     // UCT pseudo-tickers use the bundled compass mark; real tickers use the proxy.
-    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}`
+    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}${looksLikeCoin(s) ? `?v=${logoVersion(s)}` : ''}`
     return () => { cancelled = true }
   }, [sym, watermark, wmLogoEnabled, watermarkBrandMark])
   // Push the badge state to the primitive (redraws; block re-lays-out to include it).
@@ -7406,7 +7408,7 @@ function StockChartBody({
     if (prevBarsTfRef.current !== resolvedTfRef.current) return null
     const last = bars[bars.length - 1]
     let o = last.o, h = last.h, l = last.l
-    let c = last.c
+    let c = last.c, vol = last.v
     // SYMBOL GUARD: lastBarRef (and prevBarsRef, read above) carry no symbol, and on a
     // ticker switch symRef updates BEFORE the bars do — so overlaying livePrices[symRef]
     // (the NEW sym) onto the OLD sym's bar mixes tickers into an impossible candle (the
@@ -7419,6 +7421,7 @@ function StockChartBody({
     const lb = devOnScreen.tail()
     if (_legendSymOk && lb && lb.time === adjustTime(last.t) && Number.isFinite(lb.close)) {
       o = lb.open; h = lb.high; l = lb.low; c = lb.close
+      if (!LEGACY_LIVE && lb.volume > 0) vol = lb.volume   // the bar the volume pane draws (its axis label read 7.37M beside a legend at 4.6M)
     }
     const lp = livePricesRef.current?.[symRef.current]
     // Fast Massive tick (ref, no re-render) wins for the close when RECENT +
@@ -7448,7 +7451,6 @@ function StockChartBody({
       // candle shows — never a second quote feed folded on top; liveTickRef is never set there.)
       c = lp.price
     }
-    let vol = last.v
     // The developing bar's volume comes from /api/bars and does NOT tick live —
     // it only refreshes on the slow SWR interval, so the legend/pane lagged the
     // (live, 2s) watchlist by millions of shares intraday. The live feed's day
@@ -10755,6 +10757,10 @@ function StockChartBody({
   const filteredBarsRef = useRef(null)
   filteredBarsRef.current = filteredBars
 
+  // ⭐ (2026-12-23) THE MOMENT THIS CHART IS COMPUTED (Pine's `timenow`): one per bars array, so it moves with new data and with
+  // a tick and never with a repaint (`chart/chartMoment.js`). Null on a past view: a replay, a fixed range, bars handed in.
+  const chartMoment = momentOfBars(filteredBars, !!(replayCutoff || exactDateRange || barsOverride))
+
   // ── Custom header stats (owner 11-16) ──────────────────────────────────────────────────────────────────────────
   // The host's info row asks for "EMA 21 / RSI 14 / my formula" on the newest bar. Answered here because this is where
   // the chart's bars and the installed registry live: `computeCustomStats` runs `computeFor` over `filteredBars` (the
@@ -10770,6 +10776,7 @@ function StockChartBody({
       try {
         res = computeCustomStats(entries, __heavy.filteredBars || [], {
           sym, symbol: symbolMeta, tf: resolvedTf, newestBarIsForming: __heavy.data?.newest_bar_is_forming ?? null,
+          newestBarUnconfirmed: __heavy.data?.newest_bar_unconfirmed === true, momentMs: chartMoment,
         }, engineRegistry)
       } catch { res = {} }
     }
@@ -10778,7 +10785,7 @@ function StockChartBody({
     _hcsSigRef.current = sig
     onHeaderCustomStats(res)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is read only for its newest-bar tri-state
-  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, userDefsGeneration])
+  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, userDefsGeneration])
   // What the chart shows (any timeframe, with bars): a press from D / W / M onto an empty intraday key holds it
   if (Array.isArray(filteredBars) && filteredBars.length) _shownTfRef.current = { sym, tf: resolvedTf }
   // What THIS timeframe shows, for the next timeframe switch to complete its right edge from.
@@ -10994,11 +11001,11 @@ function StockChartBody({
     cut: !!(replayCutoff || exactDateRange || barsOverride || overnightOn),
   })), [_tvStartOn, filteredBars, resolvedTf, showExtended, sym, symbolMeta, ipoInfo?.list_date, ipoInfo?.first_trade_date, replayCutoff, exactDateRange, barsOverride, overnightOn])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
   // ⭐ 2026-11-19 -- THE CHART AS THE ENGINE SEES IT, for a check made BESIDE the chart
-  // (`chart/builder/runsHere.js`): the bars the binder computes on and the seven facts of the compute
-  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, the
+  // (`chart/builder/runsHere.js`): the bars the binder computes on and the nine facts of the compute
+  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `newestBarUnconfirmed`, `momentMs`, `historyFromListing`, the
   // listing fact where it is not served, `listingStart`, and the first bar TradingView uses, `tvRunStart`).
   // A script judged on anything else would be judged on a chart the member is not looking at.
-  // `engineChart.test.js` holds these seven to the binder's own, expression for expression.
+  // `engineChart.test.js` holds these nine to the binder's own, expression for expression.
   const engineChart = useMemo(() => ({
     bars: __heavy.filteredBars,
     ctx: {
@@ -11006,6 +11013,8 @@ function StockChartBody({
       symbol: symbolMeta,
       tf: resolvedTf,
       newestBarIsForming: __heavy.data?.newest_bar_is_forming ?? null,
+      newestBarUnconfirmed: __heavy.data?.newest_bar_unconfirmed === true,
+      momentMs: chartMoment,
       historyFromListing,
       ...(listingUnserved ? { listingStart: true } : {}),
       ...(tvRunStart ? { tvRunStart } : {}),
@@ -11014,7 +11023,7 @@ function StockChartBody({
     // beside the chart that must compute nothing (`chart/builder/authoring/emptyOnChart.js`). A getter over the
     // ref: this object's identity and its dependency list are what they were. Read-only, `[]` with no binder.
     bindings: drawnBindingsReader(engineRef),
-  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // ═══ A METADATA ANSWER LANDING BETWEEN RENDERS (metadata islands, 2026-11-20) ═══════════════════════════════
   // `ChartMetaFeed` publishes; this body is NOT re-rendered. What the answer changes on screen is redrawn here,
@@ -13050,6 +13059,14 @@ function StockChartBody({
   }
   const _drawMetaRef = useRef(null)
   _drawMetaRef.current = _drawMeta
+  // (2026-12-24) A HOST'S NAME FOR THE SYMBOL (a coin's, a delisted company's) that changes after the symbol was drawn is
+  // written at once. updateChart does not key on it, so "BTCUSD, 5m" kept the last coin's "XRP" beneath it until the next
+  // full pass. Only for the symbol the mark already names: before that the switch's own pass writes the lines.
+  const wmDrawnSymRef = useRef(null)
+  useLayoutEffect(() => {
+    if (!wmCtrlRef.current || wmDrawnSymRef.current !== sym) return
+    try { wmCtrlRef.current.setOptions({ lines: _watermarkLinesOf(_metaNowRef.current().watermarkMeta) }) } catch { /* the next pass */ }
+  }, [watermarkName, watermarkSector, watermarkIndustry])  // eslint-disable-line react-hooks/exhaustive-deps -- the names are what changed; the rest is this render's
 
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
@@ -13826,6 +13843,7 @@ function StockChartBody({
           if (_tw > 0) _wmCenterX = (_tw + _aw) / 2
         } catch { /* keep fallback */ }
       }
+      wmDrawnSymRef.current = sym
       wmCtrlRef.current.setOptions({
         lines: wmLines,
         // The ENABLED fields (not merely the ones this ticker has data for) size the
@@ -15400,6 +15418,12 @@ function StockChartBody({
         // ⭐ It rides WITH the payload it describes, so a cached or delta response
         // carries the state of ITS OWN newest bar rather than of the wall clock.
         newestBarIsForming: __heavy.committed.data?.newest_bar_is_forming ?? null,
+        // A closed D / W / M bar TradingView has not confirmed yet (about 16:00 to 20:00 ET). Read by the bar-state
+        // columns only; everything that asks whether the bar is forming keeps reading the line above.
+        newestBarUnconfirmed: __heavy.committed.data?.newest_bar_unconfirmed === true,
+        // The moment these bars are computed, Pine's `timenow` (see `chartMoment` above): the binder hands it to the scripts
+        // that read it and to no other.
+        momentMs: chartMoment,
         // ⭐ C12w — the listing statement (see `historyFromListing` above). The
         // engine also asks the DOCUMENT (`historyFromListingFor`), so a script from
         // another translator keeps its bounded window whatever this says.
@@ -16611,7 +16635,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran

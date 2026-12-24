@@ -165,7 +165,7 @@
 
 .noteBtn:hover,
 .linkBtn:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .linked {

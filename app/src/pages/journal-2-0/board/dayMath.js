@@ -22,6 +22,7 @@ export function columnsOf(rows) {
   const bottom = Math.min(0, ...vals.filter((v) => v != null))
   const span = top - bottom || 1
   return {
+    top, bottom,
     zero: top / span,                       // share of the height above the zero line
     columns: list.map((row, i) => ({ row, value: vals[i], share: vals[i] == null ? 0 : Math.abs(vals[i]) / span })),
   }

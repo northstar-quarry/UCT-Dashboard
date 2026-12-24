@@ -28,7 +28,7 @@
   position: relative;
 }
 .item:hover, .itemActive {
-  background: rgba(220, 187, 94, 0.15);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .itemTitle {
   font-size: 13px;

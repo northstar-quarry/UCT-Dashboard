@@ -218,7 +218,7 @@
   cursor: pointer;
 }
 
-.cardTitle:hover { color: var(--ut-gold); }
+.cardTitle:hover { color: var(--text-bright); }
 
 .ticker {
   align-self: flex-start;

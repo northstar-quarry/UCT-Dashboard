@@ -231,6 +231,8 @@ def carried_from_start(source: Any, key: Any) -> bool:
         said = [m.group(1) for m in re.finditer(rf"(?<![\w$.]){k}\s*:\s*([^,}}\n]+)", source)]
         if re.search(rf"[{{,]\s*{k}\s*[,}}]", source):         # shorthand: `return { f, s, eq }`
             said.append(key)
+        if pr.always_on():      # ⭐⭐ (2026-12-22, rig picture-P014) `eq: { value: eq, color: ... }`: its value is `eq`
+            said += [m.group(1) for e in list(said) for m in re.finditer(r"\bvalue\s*:\s*([^,}\n]+)", e)]
         for expr in list(said):
             name = expr.strip()
             if re.fullmatch(r"[A-Za-z_$][\w$]*", name):
@@ -401,12 +403,14 @@ _CANDLES_SAID = re.compile(r"\bcandles?\b[^.!?]*\b(?:colou?r\w*|paint\w*|highlig
                            r"\b(?:colou?r\w*|paint\w*|highlight\w*)\b[^.!?]*\bcandles?\b", re.I)
 
 
-def disclosure(diffs: Sequence[Mapping[str, Any]], reply: Any = None) -> str:
+def disclosure(diffs: Sequence[Mapping[str, Any]], reply: Any = None, source: Any = None) -> str:
     """The member's sentences for a build that ships still differing from their picture ('' for none):
-    `picture_reads.disclosure` for a count or a value, then at most two of these. ``reply``: what the reply already
-    says; candle colours it already speaks of are not said again."""
+    `picture_reads.disclosure` for a count or a value (given the ``source``, with `picture_reads.ALWAYS_ENV` on:
+    `mismatch_said`), then at most two of these. ``reply``: what the reply already says; candle colours it already
+    speaks of are not said again."""
     try:
-        said = [pr.disclosure([d for d in diffs if d.get("kind") in _BASE])]
+        base = [d for d in diffs if d.get("kind") in _BASE]
+        said = [mismatch_said(base, source) if isinstance(source, str) and pr.always_on() else pr.disclosure(base)]
         more: List[str] = []
         for d in diffs:
             if d.get("kind") == "boxes":
@@ -423,3 +427,167 @@ def disclosure(diffs: Sequence[Mapping[str, Any]], reply: Any = None) -> str:
         return " ".join(s for s in said + more[:2] if s)
     except Exception:                              # noqa: BLE001
         return ""
+
+
+# ------------------------------------------------------------------ (2026-12-22) a picture finding that is not resolved
+# ⭐⭐ rig drive P6034p: a picture finding was repaired only inside the 45 s hint budget, so every picture whose first
+# call took over ~19 s shipped with the finding as one vague sentence ("A number I assumed is not the picture's").
+# A picture finding is now repaired whenever a repair call fits the TURN (`whenever_fits`; the caller asks
+# `definition_conversation.another_call_fits`), and one that survives is said with both figures (`mismatch_said`).
+# Kill switch for both, and for the printed value's tolerance: `picture_reads.ALWAYS_ENV` (off: as before).
+def whenever_fits(findings: Any) -> bool:
+    """Is a ``picture-differs`` finding among ``findings`` (and `picture_reads.ALWAYS_ENV` on)? Its repair is started
+    whenever a repair call fits the turn, not only inside the hint budget. Never raises."""
+    try:
+        return pr.always_on() and any(getattr(f, "code", None) == "picture-differs" for f in findings or ())
+    except Exception:                              # noqa: BLE001 -- a gate never breaks a turn
+        return False
+
+
+_IDENT = re.compile(r"(?<![\w$.'\"])([A-Za-z_$][\w$]*)")
+_QUOTED = re.compile(r"(['\"`])((?:(?!\1).)*)\1")
+_INPUT_ALIAS = re.compile(r"([A-Za-z_$][\w$]*)\s*=\s*bar\s*\.\s*input\b(?!\s*\.)")
+_NUMERIC_TYPE = re.compile(r"\btype\s*:\s*['\"](?:int|float|number)['\"]")
+_ANY_TYPE = re.compile(r"\btype\s*:")
+_NUMBER_DEFAULT = re.compile(r"\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\s*(?:[,}]|$)")
+#: the most expressions followed back from an output to the settings it reads
+_FOLLOW_MAX = 60
+
+
+def _one_expr(text: str, start: int) -> str:
+    """The expression that starts at ``start``: up to the first comma or semicolon outside brackets and quotes, a
+    closing bracket that was not opened in it, or a line's end outside brackets."""
+    depth, quote, i = 0, "", start
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "'\"`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                break
+        elif depth == 0 and (ch in ",;" or ch == "\n"):
+            break
+        i += 1
+    return text[start:i]
+
+
+def numeric_settings(source: Any) -> List[Dict[str, Any]]:
+    """The script's number settings, ``[{key, label, default}]`` (``default`` as written), read off its ``inputs``:
+    each of type int / float / number, or of no type with a number for its default."""
+    out: List[Dict[str, Any]] = []
+    m = re.search(r"\binputs\s*:\s*\{", source if isinstance(source, str) else "")
+    if not m:
+        return out
+    for e in _INT_INPUT.finditer(source, m.end()):
+        if re.search(r"\b(?:compute|outputs)\b", source[m.end():e.start()]):
+            break
+        default = _NUMBER_DEFAULT.search(e.group(2))
+        if default and (_NUMERIC_TYPE.search(e.group(2)) or not _ANY_TYPE.search(e.group(2))):
+            label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){0,80})\1", e.group(2))
+            out.append({"key": e.group(1), "label": label.group(2) if label else e.group(1),
+                        "default": default.group(1)})
+    return out
+
+
+def settings_read_by(source: Any, key: Any) -> Optional[List[str]]:
+    """The keys of the settings the output ``key``'s value is computed from, read off ``compute``: what it returns for
+    the key, followed back through the names and the `bar.set` series it reads. None when that cannot be told (no
+    ``compute``, settings read whole, a value kept in `bar.state`, a function of the script's own, or too long a
+    chain): a setting is then never named."""
+    try:
+        if not isinstance(source, str) or not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_$][\w$]*", key):
+            return None
+        m = re.search(r"\bcompute\s*\(", source)
+        if not m:
+            return None
+        body = source[m.start():]
+        if re.search(r"\}\s*=\s*bar\s*\.\s*input\b", body) or re.search(r"\bbar\s*\.\s*input\s*\[", body):
+            return None
+        aliases = set(_INPUT_ALIAS.findall(body))
+        states = set(_STATE_NAME.findall(body))
+        queue = [_one_expr(body, e.end()) for e in re.finditer(rf"(?<![\w$.]){re.escape(key)}\s*:(?!:)", body)]
+        if re.search(rf"[{{,]\s*{re.escape(key)}\s*[,}}]", body):
+            queue.append(key)
+        if not queue:
+            return None
+        seen: set = set()
+        read: List[str] = []
+        steps = 0
+        while queue:
+            steps += 1
+            if steps > _FOLLOW_MAX:
+                return None
+            e = queue.pop()
+            if re.search(r"\bbar\s*\.\s*state\b", e) or any(re.search(rf"(?<![\w$.]){re.escape(n)}\s*\.", e)
+                                                            for n in states):
+                return None
+            for alias in sorted(aliases) + ["bar.input"]:
+                read += re.findall(rf"(?<![\w$]){re.escape(alias)}\s*\.\s*([A-Za-z_$][\w$]*)", e)
+            for q in _QUOTED.findall(e):
+                name = q[1]
+                if ("'" + name) in seen or not re.fullmatch(r"[A-Za-z_$][\w$]*", name):
+                    continue
+                seen.add("'" + name)
+                sets = list(re.finditer(rf"\bbar\s*\.\s*set\s*\(\s*['\"`]{re.escape(name)}['\"`]\s*,", body))
+                if len(sets) > 1:              # a series set in two places: which one holds is a condition's
+                    return None
+                queue += [_one_expr(body, x.end()) for x in sets]
+            for name in _IDENT.findall(_QUOTED.sub("''", e)):
+                if name in seen or name in aliases or name == "bar":
+                    continue
+                seen.add(name)
+                if re.search(rf"\bfunction\s+{re.escape(name)}\b|(?<![\w$.]){re.escape(name)}\s*=\s*"
+                             r"(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>", body):
+                    return None
+                given = list(re.finditer(rf"(?<![\w$.]){re.escape(name)}\s*(?:[-+*/]?=)(?![=>])", body))
+                # a name given its value in more than one place, or declared to be changed (`let`), may take it
+                # under a condition the expression does not show: what it reads cannot be told from here
+                changed = re.search(rf"\b(?:let|var)\s+(?:[^;]*?[\s,])?{re.escape(name)}\b", body)
+                if len(given) > 1 or (given and changed):
+                    return None
+                queue += [_one_expr(body, x.end()) for x in given]
+        return sorted(set(read))
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+def setting_of(source: Any, key: Any) -> Optional[Dict[str, Any]]:
+    """The ONE number setting the output ``key`` is computed from, or None: when it reads none, more than one, or
+    what it reads cannot be told (`settings_read_by`)."""
+    read = settings_read_by(source, key)
+    if read is None:
+        return None
+    numbers = {s["key"]: s for s in numeric_settings(source)}
+    hit = [numbers[k] for k in read if k in numbers]
+    return hit[0] if len(hit) == 1 else None
+
+
+def mismatch_said(diffs: Sequence[Mapping[str, Any]], source: Any) -> str:
+    """The member's sentence for each count or value (at most two) the shipped build still differs from the picture
+    on: the part, the picture's figure, the build's figure, and (when the part is computed from exactly one number
+    setting, `setting_of`) that setting. '' for none. Never raises."""
+    try:
+        said: List[str] = []
+        for d in diffs[:2]:
+            if d.get("kind") == "count":
+                line = (f"Your picture shows `{d['label']}` {pr._times(d['picture'])} on these bars and mine marks it "
+                        f"{pr._times(d['build'])}")
+            elif d.get("kind") == "value":
+                line = (f"Your picture's `{d['label']}` reads {pr._n(d['picture'])} on the last bar and mine reads "
+                        f"{pr._n(d['build'])}")
+            else:
+                continue
+            setting = setting_of(source, d.get("key"))
+            said.append(f"{line}: changing `{setting['label']}` ({setting['default']}) in the settings moves it."
+                        if setting else f"{line}.")
+        return " ".join(said)
+    except Exception:                              # noqa: BLE001
+        return pr.disclosure(diffs)

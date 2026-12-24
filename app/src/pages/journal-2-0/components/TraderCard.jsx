@@ -8,7 +8,7 @@ import {
   percent,
   rMultiple as fmtR,
   profitFactor as fmtPF,
-  dateShort,
+  dateWord,
 } from '../../../lib/journal-2-0'
 import styles from './TraderCard.module.css'
 
@@ -48,7 +48,7 @@ export default function TraderCard({ trader, onClick }) {
             {trader.isMe && <span className={styles.youBadge}>You</span>}
           </span>
           <span className={styles.activity}>
-            Last: {dateShort(trader.lastTradeDate)}
+            Last: {dateWord(trader.lastTradeDate)}
           </span>
         </div>
       </div>

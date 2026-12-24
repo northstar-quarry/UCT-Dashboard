@@ -3,7 +3,12 @@
   margin: 0 auto;
   padding: 40px 48px 60px;
   font-family: 'Instrument Sans', -apple-system, sans-serif;
-  color: var(--bg);
+  /* The page is white paper in every theme, so its inks are its own: the app's own (made for a dark page) were almost
+     invisible here, and in the light theme the headings were white on white. */
+  --text: #1a1a1a;
+  --text-bright: #1a1a1a;
+  --text-muted: #5c5c5c;
+  color: var(--text);
   background: #fff;
   min-height: 100vh;
 }
@@ -18,6 +23,7 @@
   position: sticky;
   top: 20px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-bottom: 30px;
@@ -41,12 +47,12 @@
 }
 
 .printBtn:hover {
-  background: #b0924a;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 .closeBtn {
   background: #e5e5e5;
-  color: var(--bg);
+  color: var(--text);
 }
 
 .closeBtn:hover {
@@ -63,7 +69,7 @@
   margin: 0 0 8px;
   font-size: 28px;
   font-weight: 700;
-  color: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
   letter-spacing: 0.5px;
 }
@@ -85,7 +91,7 @@
   margin: 0 0 12px;
   font-size: 16px;
   font-weight: 700;
-  color: var(--bg);
+  color: var(--text);
   border-bottom: 1px solid #ccc;
   padding-bottom: 6px;
   letter-spacing: 0.3px;
@@ -93,7 +99,7 @@
 
 .statGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -113,7 +119,7 @@
 .statValue {
   font-size: 18px;
   font-weight: 700;
-  color: var(--bg);
+  color: var(--text);
   font-family: var(--font-mono);
 }
 
@@ -123,8 +129,8 @@
 .edge {
   margin: 16px 0 0;
   padding: 12px;
-  background: #fef9e7;
-  border-left: 3px solid #dcbb5e;
+  background: #f5f5f5;
+  border-radius: var(--radius-md);
   font-size: 13px;
 }
 
@@ -148,7 +154,8 @@
   color: var(--text-muted);
 }
 
-.right {
+/* `.table td` above says left, and says it louder than one class. */
+.table .right {
   text-align: right;
   font-family: var(--font-mono);
 }
@@ -167,6 +174,12 @@
   font-size: 11px;
   color: var(--text-muted);
   text-align: center;
+}
+
+@media (max-width: 640px) {
+  .wrap { padding: 24px 16px 60px; }
+  .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section { overflow-x: auto; }
 }
 
 /* Print-friendly: hide chrome, tighten up */

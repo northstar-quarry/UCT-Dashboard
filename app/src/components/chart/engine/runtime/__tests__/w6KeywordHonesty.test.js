@@ -31,10 +31,8 @@ describe('W6-T2 method as a name', () => {
   it('v6 `method m(float x) =>` still binds as a method', () => {
     expect(out0(6, 'type Q\n    float n\nmethod bump(Q q) => q.n + 1\nq = Q.new(close)\nplot(q.bump())')).toEqual(BARS.map((b) => b.c + 1))
   })
-  it('v5 `method = 3` still refuses by name (keyword, uncaptured)', () => {
-    const b = build(5, 'method = 3\nplot(close + method)')
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:udt-method')
+  it('⭐ engine 147: v5 `method = 3` is a name too (`hist-check-251`)', () => {
+    expect(out0(5, 'method = 3\nplot(close + method)')).toEqual(BARS.map((b) => b.c + 3))
   })
   it('user function and namespaced forms are untouched', () => {
     expect(out0(5, 'f(x) => x + 1\nplot(f(close) + ta.sma(close, 1))')).toEqual(BARS.map((b) => b.c * 2 + 1))

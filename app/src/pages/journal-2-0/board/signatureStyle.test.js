@@ -67,7 +67,7 @@ const pieceRules = PIECE_SHEETS.flatMap(f => rulesOf(readFileSync(resolve(proces
   .filter(r => r.selector.includes('[data-jboard-part]')).map(r => ({ ...r, file: f })))
 const goldFill = r => /background[^;]*(--ut-gold|--accent|#dcbb5e)/i.test(r.body)
 const goldAnywhere = r => /--ut-gold|--accent|#dcbb5e/i.test(r.body)
-const isTodayLine = r => /today/i.test(r.selector) && /box-shadow:\s*inset 0 -2px 0 var\(--ut-gold\)/.test(r.body)
+const isTodayLine = r => /today/i.test(r.selector) && /box-shadow:\s*0 2px 0 var\(--ut-gold\)/.test(r.body)
 
 describe('UCT Signature on the Journal pieces inside a board', () => {
   it('every piece sheet carries board-only rules, and none of them fills with gold', () => {
@@ -77,7 +77,7 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
 
   it('the only gold on a piece is the short line under today', () => {
     const gold = pieceRules.filter(goldAnywhere)
-    expect(gold.length).toBe(2)                               // the week strip's today and the month's today
+    expect(gold.length).toBe(1)                               // the week strip's today; the month's keeps the page's own line
     expect(gold.filter(r => !isTodayLine(r)).map(r => r.selector)).toEqual([])
   })
 
@@ -123,11 +123,10 @@ describe('a board window on a phone, and a widget\'s menu without a pointer', ()
 
 describe('a narrow card (a tablet) fits its figures', () => {
   const views = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/components/notebook/widgets/builtViews/builtViews.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  it('the widget\'s inner box is a size container, and a narrow one drops the "from n trades" lines', () => {
+  it('the widget\'s inner box is a size container, and a narrow one drops the line under the figures', () => {
     expect(rules.find(r => r.selector === '.wInner' && /container-type:\s*inline-size/.test(r.body))).toBeTruthy()
-    expect(views).toMatch(/\.metricCount\s*\{\s*display:\s*var\(--jb-count, block\)/)
     const at = views.indexOf('@container (max-width: 250px)')
     expect(at).toBeGreaterThan(-1)
-    expect(views.slice(at, at + 200)).toMatch(/\.numbers:not\(\[data-lone\]\)\s*\{[^}]*--jb-count:\s*none/)
+    expect(views.slice(at, at + 200)).toMatch(/\.figFoot\s*\{\s*display:\s*none/)
   })
 })

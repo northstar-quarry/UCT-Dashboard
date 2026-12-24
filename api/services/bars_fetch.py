@@ -22,6 +22,7 @@ share the result of a single API call instead of stampeding.
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import bisect
 import json as _json
+import math
 import os as _os
 import threading as _threading
 import time as _time
@@ -7260,6 +7261,47 @@ def _merge_daily_bars(yf_bars: list[dict], massive_bars: list[dict]) -> list[dic
     return older_yf + _fill_vendor_holes(yf_bars, massive_bars)
 
 
+#: A step this near (ln) the whole factor of a LATER split of 1-for-4 (4-for-1) or more: that split is missing before it.
+#: Not a smaller one: a thin stock really does double or triple in a day (JAGX x2.9 on 2019-03-18, SMX x2.9 on
+#: 2025-11-26, IMMP x3.1 on 2015-05-19).
+_MISSED_SPLIT_TOL, _MISSED_SPLIT_MIN = 0.1, 4.0
+
+
+def _miss_a_split(older: list[dict], first: dict, splits) -> int:
+    """How many of the `older` bars (oldest first, up to the vendor's `first`) lack a later split of `splits`.
+
+    ⚰️ 2026-12-23, production BTLN (1-for-8 on 2026-09-28): yfinance had applied it back to 2026-01-02 (7.60) and not
+    before (0.926 on 2025-12-31). The join is read at the vendor's first bar and held, so every deep fetch, one opened
+    chart, wrote those 1,131 days back over the repaired rows. NEXR the same, by its 1-for-14."""
+    days = [*older, first]
+    for i in range(len(older), 0, -1):
+        try:
+            day, step = str(days[i]["t"])[:10], math.log(float(days[i]["c"]) / float(days[i - 1]["c"]))
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            continue
+        if any(str(d)[:10] > day and abs(math.log(r)) >= math.log(_MISSED_SPLIT_MIN)
+               and abs(step + math.log(r)) <= _MISSED_SPLIT_TOL for d, r in splits):
+            return i
+    return 0
+
+
+def _add_only_past_missed_split(ticker: str, merged: list[dict], massive_bars: list[dict]) -> list[dict]:
+    """`_merge_daily_bars`' answer, its days before a split the second source misses add-only (`_miss_a_split`): they
+    fill dates the store lacks and never replace rows it holds."""
+    n = next((i for i, b in enumerate(merged) if massive_bars and b["t"] == massive_bars[0]["t"]), 0)
+    if not n:
+        return merged
+    try:
+        from api.services import split_known
+        meta = split_known.known(ticker)["meta"] or {}
+        cut = _miss_a_split(merged[:n], merged[n], split_known.splits(ticker, meta.get("splits")))
+    except Exception as e:  # noqa: BLE001 - without the list the join is what it was
+        import logging as _log
+        _log.getLogger(__name__).warning("[yf-join] %s: its splits cannot be read (%s)", ticker, type(e).__name__)
+        return merged
+    return [b if i >= cut else _sqlite.AddOnlyBar(b) for i, b in enumerate(merged)] if cut else merged
+
+
 def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
     """W/M resampled from a deep daily series: every period that STARTS before its first joined day
     (the first non-`AddOnlyBar`) holds unjoined graft days, so it is add-only too."""
@@ -7297,7 +7339,7 @@ def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     if deep:
         # Only nightly warmer asks for deep history — pulls yfinance and merges.
         yf_bars = _fetch_daily_yf(ticker)
-        merged = _merge_daily_bars(yf_bars, massive_bars)
+        merged = _add_only_past_missed_split(ticker, _merge_daily_bars(yf_bars, massive_bars), massive_bars)
         return merged[-max_bars:]
 
     # Cold full-fetch: heal a lagging Massive tail from yfinance for thin
@@ -8272,13 +8314,19 @@ def _replay_warming_response(resp_ticker: str, tf: str) -> JSONResponse:
     return r
 
 
-def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0) -> bool:
+def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0,
+                started: list | None = None) -> bool:
     """Run `fn` once per `key` (deduped via `_inflight`) on a daemon thread and wait for
     it at most `deadline`, capped by the request budget. True when it finished in time.
     The job is never cancelled: a shed job still persists for the re-poll.
 
     `sem` (review F4): a concurrency cap the job must hold while it runs — taken with
-    at most `slot_wait` (budget-capped); no slot → nothing starts, returns False."""
+    at most `slot_wait` (budget-capped); no slot → nothing starts, returns False.
+
+    `started` (2026-12-24): a list the caller hands in, told "started" when THIS call started the job's thread (a
+    slot was held), "busy" when no slot was free (nothing started), "inflight" when the key was already running
+    (nothing new started). The return value cannot say it: with `deadline` 0 a job that started is still running,
+    so it reads False exactly like one that never started."""
     with _inflight_lock:
         ev = _inflight.get(key)
         mine = ev is None
@@ -8291,6 +8339,8 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
             with _inflight_lock:
                 _inflight.pop(key, None)
             ev.set()
+            if started is not None:
+                started.append("busy")
             return False
 
         def _run():
@@ -8313,6 +8363,10 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
                 _inflight.pop(key, None)
             ev.set()
             return False
+        if started is not None:
+            started.append("started")
+    elif started is not None:
+        started.append("inflight")
     return ev.wait(timeout=_bounded_wait(deadline))
 
 
@@ -8825,24 +8879,45 @@ def kick_history_deep_warm(ticker: str, tf: str) -> bool:
     ⛔⛔ (review of #3053, M1) THE MARKER IS SET ONLY ONCE A SLOT IS HELD: `kick_snapshot_warm` sets its 6 h marker
     before taking `_deepfill_sem`, so a warm dropped for want of a slot blocked the next six hours of asks (the #2962 F1
     pattern); and it warmed the DAILY alone, so W/M never converged. After the warm, the persisted proof
-    (`_record_history_complete_if_proven`). Returns whether a warm was asked for."""
+    (`_record_history_complete_if_proven`). Returns whether THIS call started a warm (`history_warm_kick` says why not)."""
+    return history_warm_kick(ticker, tf) == "started"
+
+
+def history_warm_kick(ticker: str, tf: str) -> str:
+    """`kick_history_deep_warm`, saying what happened: "started" (a slot was held: the warm runs), "busy" (no slot was
+    free: NOTHING started, ask again later), "inflight" (that warm is already running), "marked" (it ran within
+    `_DEEPFILL_TTL`), "bad" (not a D / W / M ask, or it could not be asked).
+    ⛔ (2026-12-24) ONLY "started" IS AN ASK. Until then the kick returned True whatever `_bounded_job` did with the job,
+    so a warm dropped for want of a slot (2 slots, no wait) counted as asked: build 20261224T0754Z logged "the deep
+    warm asked for 70" while the store held 3 history proofs in all."""
     tu, tfu = (ticker or "").strip().upper(), (tf or "D").upper()
     if not tu or tfu not in ("D", "W", "M"):
-        return False
+        return "bad"
     marker = f"histwarm_{tu}_{tfu}"
     if cache.get(marker) is not None:
-        return False
+        return "marked"
 
     def _warm(_t=tu, _tf=tfu, _m=marker):
         cache.set(_m, 1, ttl=_DEEPFILL_TTL)          # the slot is held: from here the warm runs
         with _provider_fault_scope.scope() as sc:
             written = warm_ticker_deep(_t, _tf)
         _record_history_complete_if_proven(_t, _tf, written, clean=sc.clean)
+    said: list = []
     try:
-        _bounded_job(f"histwarm::{tu}::{tfu}", _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0)
+        _bounded_job(_history_warm_key(tu, tfu), _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0, started=said)
     except Exception:                      # noqa: BLE001
-        return False
-    return True
+        return "bad"
+    return said[0] if said else "bad"
+
+
+def _history_warm_key(tu: str, tfu: str) -> str:
+    return f"histwarm::{tu}::{tfu}"
+
+
+def history_warm_running(ticker: str, tf: str) -> bool:
+    """Is the history warm of (ticker, tf) running now (its `_bounded_job` key in flight)?"""
+    with _inflight_lock:
+        return _history_warm_key((ticker or "").strip().upper(), (tf or "D").upper()) in _inflight
 
 
 def warm_ticker_deep(ticker: str, tf: str) -> int:
@@ -10211,6 +10286,13 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
         else:
             stored_rows = _wm_completed_only(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
             _wm_cold = _wm_cold_behind(ticker_up, tf, stored_rows[-1], _d_last_wm)
+        # ONE AUTHORITY FOR A COMPLETED W / M PERIOD (api/services/wm_source.py, BARS_WM_SOURCE): the default `stored`
+        # returns the rows untouched; `dry` counts off the serving path; `d` serves the daily's resample where it wins.
+        try:
+            from api.services import wm_source as _wm_src
+            stored_rows = _wm_src.on_read(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
+        except Exception:                  # noqa: BLE001 - the read serves the store as it is
+            pass
         _time_ck("wm_drv")
 
     # SQLite has fresh data AND enough rows for this request count.

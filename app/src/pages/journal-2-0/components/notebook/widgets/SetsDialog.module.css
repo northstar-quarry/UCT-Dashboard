@@ -116,8 +116,8 @@
 }
 .primary {
   color: var(--text-bright);
-  background: var(--bg-hover);
-  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
 }
 .btn:hover:not(:disabled),
 .icon:hover:not(:disabled),

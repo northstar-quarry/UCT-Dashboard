@@ -67,7 +67,7 @@
   overflow-wrap: anywhere;
 }
 a.title:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   text-decoration: underline;
 }
 a.title:focus-visible {
@@ -101,10 +101,19 @@ a.title:focus-visible {
   box-shadow: 0 0 0 2px var(--ut-gold);
 }
 
+/* On a Journal board: the list itself, on the card, in the board's quiet tone. */
+.board .list { padding: 0; }
+.board .row + .row { border-top-color: color-mix(in srgb, var(--text) 8%, transparent); }
+.board a.title:hover { color: var(--text-heading); }
+.board .dismiss { border-color: transparent; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.board .dismiss:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.board :is(.title, .dismiss):focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 50%, transparent); }
+
 @media (max-width: 1024px) {
   .title {
     min-height: var(--tap-min);
   }
+  .board span.title { min-height: 0; }   /* a title that is not a link is not a target */
   .dismiss {
     min-height: var(--tap-min);
     min-width: var(--tap-min);
@@ -121,4 +130,5 @@ a.title:focus-visible {
   .dismiss {
     align-self: flex-start;
   }
+  .board .row { flex-direction: row; align-items: center; gap: 12px; }
 }

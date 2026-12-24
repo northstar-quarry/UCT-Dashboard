@@ -54,7 +54,7 @@
   cursor: pointer;
 }
 
-.pill:hover { color: var(--accent); border-color: #dcbb5e; }
+.pill:hover { color: var(--text-bright); border-color: var(--border-accent); }
 .pillOn { color: var(--text); border-color: transparent; background: color-mix(in srgb, var(--text) 13%, transparent); }
 
 .footnote {

@@ -79,7 +79,7 @@
   border-radius: var(--radius-md);
 }
 
-.iconBtn:hover { color: var(--accent); background: rgba(220, 187, 94, 0.08); }
+.iconBtn:hover { color: var(--text-bright); background: color-mix(in srgb, var(--text) 12%, transparent); }
 
 .stats {
   display: grid;
@@ -108,6 +108,8 @@
 }
 
 .neg { color: var(--loss); }
+.card [data-tone='up'] { color: var(--gain); }
+.card [data-tone='down'] { color: var(--loss); }
 
 .gateNote {
   grid-column: 1 / -1;
@@ -147,6 +149,13 @@
 .miniTable td {
   padding: 4px 8px 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+/* Numbers line up on the right, their heads over them. */
+.miniTable :is(th, td):not(:first-child) {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpiRow {
@@ -199,7 +208,7 @@
   cursor: pointer;
 }
 
-.addBtn:hover { border-color: #dcbb5e; color: var(--accent); }
+.addBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 
 .vocab {
   margin: 0;
@@ -221,7 +230,7 @@
   cursor: pointer;
 }
 
-.periodSelect:hover { color: var(--accent); border-color: #dcbb5e; }
+.periodSelect:hover { color: var(--text-bright); border-color: var(--border-accent); }
 
 .kpiPeriod {
   font-size: 11px;
@@ -231,6 +240,14 @@
 
 .card[draggable='true'] { cursor: grab; }
 .card[draggable='true']:active { cursor: grabbing; }
+
+/* The day a figure belongs to, quiet beside it. */
+.statDay {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
 
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
    text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page

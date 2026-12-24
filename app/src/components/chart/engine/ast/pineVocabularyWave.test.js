@@ -107,9 +107,9 @@ describe('clock(time) is the bare clock field — Pine-reference-pinned, capture
     }
   })
 
-  it('the timenow form is unchanged (lastbar column), and dayofweek has none', () => {
+  it('the timenow form reads the moment (now column), and dayofweek has none', () => {
     for (const f of ['year', 'month', 'dayofmonth', 'hour', 'minute']) {
-      expect(formulaOf(`${V6}plot(${f}(timenow))`).formula, f).toBe(`lastbar${f}`)
+      expect(formulaOf(`${V6}plot(${f}(timenow))`).formula, f).toBe(`now${f}`)
     }
     const t = tr(`${V6}plot(dayofweek(timenow))`)
     expect(t.ok).toBe(false)

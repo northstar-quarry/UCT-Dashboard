@@ -29,9 +29,9 @@ describe('the reserved name room', () => {
     const { container } = render(<SymbolSearch sym="DXC" displayLabel="DXC" fullLabel splitLabel onSymbolChange={() => {}} />)
     expect(label(container).querySelector('[data-sym-name]')).toBeNull()
   })
-  test('the room is a fixed width that ellipsizes a longer name', () => {
+  test('the room is a fixed width that ellipsizes a longer name, and cuts no letter at its top or bottom', () => {
     const css = readFileSync(join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    expect(css).toMatch(/\[data-sym-name\]\[data-sym-name-reserve\]\s*\{[^}]*width:\s*12em;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/)
+    expect(css).toMatch(/\[data-sym-name\]\[data-sym-name-reserve\]\s*\{[^}]*width:\s*12em;[^}]*overflow:\s*clip visible;[^}]*text-overflow:\s*ellipsis;/)
   })  // (review of #3350, A2) the default company mode: the label IS the name; one reserved room for all of it
   test('company mode: the symbol, then the name, in the same reserved room', () => {
     const a = render(<SymbolSearch sym="DXC" displayLabel="DXC" fullLabel splitLabel reserveName="whole" onSymbolChange={() => {}} />)

@@ -33,11 +33,13 @@ function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
   const linked = groupSyms?.[color] || null
-  const { addResults } = useScreenerBoard()
+  const { bus, addResults } = useScreenerBoard()
+  const unopened = useBus(bus, b => b.unopened(color)) != null
+  if (!v && unopened) return <div className={css.empty}><p>This says why the stock you pick in a Results widget is there. The one on this color is in a tab that has not been opened yet: open that tab once.</p></div>
   if (!v) {
     return (
       <div className={css.empty}>
-        <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this colour yet.</p>
+        <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this color yet.</p>
         <button type="button" className={focus.btn} onClick={() => addResults(color)}>Add a Results widget</button>
       </div>
     )
@@ -56,7 +58,8 @@ function Why({ color }) {
   if (linked && v.row && linked !== v.row.ticker && !v.busy) {
     return (
       <div className={css.empty}>
-        <p><b>{linked}</b> is not in {v.screenName}.</p>
+        {/* the list has read its first pages, and may be narrowed: a stock it does not show can still be in the screen */}
+        <p><b>{linked}</b> is not {v.hidden ? <>the stock picked in {v.screenName}, which is behind another tab</> : <>among the stocks {v.screenName} is showing</>}.</p>
         <button type="button" className={focus.btn} onClick={() => v.acts.select(v.row.ticker)}>Back to {v.row.ticker}</button>
       </div>
     )

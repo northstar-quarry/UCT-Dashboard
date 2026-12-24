@@ -24,12 +24,13 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from api.services import pine_texts
+
 PROBE_TITLE = "__uct_alert_"
 ALERT_KEY = "__alert"
 #: the most conditions one script is probed for
 PROBES_MAX = 8
 _CALL_RX = re.compile(r"(?m)^[ \t]*alertcondition[ \t]*\(")
-_STRING_RX = re.compile(r"""^\s*(?:title\s*=\s*)?(["'])(.*)\1\s*$""", re.S)
 _NAMED_ARG_RX = re.compile(r"^\s*([A-Za-z_]\w*)\s*=(?!=)\s*(.*)$", re.S)
 #: a condition that reads where the chart ENDS cannot fire on a finished bar: its count says nothing
 _LIVE_RX = re.compile(r"\b(?:barstate\s*\.\s*(?:islast|isrealtime|islastconfirmedhistory|isnew)|timenow|last_bar_index|"
@@ -45,58 +46,24 @@ def asks_for_alert(message: Any) -> bool:
     return isinstance(message, str) and bool(rx.search(message))
 
 
-def _without_comments(source: str) -> str:
-    """The source with every `//` comment blanked (a `//` inside a string is kept), line for line."""
-    out = []
-    for line in source.splitlines():
-        quote, i, cut = "", 0, len(line)
-        while i < len(line):
-            ch = line[i]
-            if quote:
-                if ch == "\\":
-                    i += 1
-                elif ch == quote:
-                    quote = ""
-            elif ch in "\"'":
-                quote = ch
-            elif ch == "/" and line[i + 1:i + 2] == "/":
-                cut = i
-                break
-            i += 1
-        out.append(line[:cut])
-    return "\n".join(out)
-
-
 def _arguments(code: str, start: int) -> Optional[List[str]]:
-    """The top-level arguments of the call whose opening bracket is at ``start - 1``, or None when it never closes."""
-    depth, quote, args, cur, i = 1, "", [], [], start
-    while i < len(code):
-        ch = code[i]
-        if quote:
-            cur.append(ch)
-            if ch == "\\" and i + 1 < len(code):
-                cur.append(code[i + 1])
-                i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch in "\"'":
-            quote = ch
-            cur.append(ch)
-        elif ch in "([{":
+    """The top-level arguments of the call whose opening bracket is at ``start - 1``, or None when it never closes. The
+    brackets and commas are read where they are code (`pine_texts.texts_blanked`, the same offsets), the arguments as
+    written: a bracket, comma or quote inside a text, a Pine v6 triple-quoted one over lines too, is the text's."""
+    blanked = pine_texts.texts_blanked(code)
+    depth, args, cur = 1, [], start
+    for i in range(start, len(code)):
+        ch = blanked[i]
+        if ch in "([{":
             depth += 1
-            cur.append(ch)
         elif ch in ")]}":
             depth -= 1
             if depth == 0:
-                args.append("".join(cur))
+                args.append(code[cur:i])
                 return [a.strip() for a in args]
-            cur.append(ch)
         elif ch == "," and depth == 1:
-            args.append("".join(cur))
-            cur = []
-        else:
-            cur.append(ch)
-        i += 1
+            args.append(code[cur:i])
+            cur = i + 1
     return None
 
 
@@ -108,8 +75,8 @@ def alert_conditions(source: Any) -> List[Tuple[str, str]]:
     if not isinstance(source, str):
         return out
     try:
-        code = _without_comments(source)
-        for n, m in enumerate(_CALL_RX.finditer(code), 1):
+        code = pine_texts.without_comments(source)
+        for n, m in enumerate(_CALL_RX.finditer(pine_texts.texts_blanked(code)), 1):   # a call inside a text is not one
             args = _arguments(code, m.end())
             if not args or not args[0]:
                 continue
@@ -123,8 +90,8 @@ def alert_conditions(source: Any) -> List[Tuple[str, str]]:
                     plain.append(a)
             cond = named.get("condition") or (plain[0] if plain else "")
             raw = named.get("title") or (plain[1] if len(plain) > 1 else "")
-            lit = _STRING_RX.match(raw)
-            title = re.sub(r"\s+", " ", lit.group(2)).strip() if lit else ""
+            lit = pine_texts.text_value(re.sub(r"^\s*title\s*=\s*", "", raw))
+            title = re.sub(r"\s+", " ", lit).strip() if lit else ""
             cond = " ".join(cond.split())
             if cond and not _LIVE_RX.search(cond):
                 out.append((cond, title or f"Alert {n}"))

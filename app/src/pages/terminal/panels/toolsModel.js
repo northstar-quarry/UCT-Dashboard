@@ -27,7 +27,7 @@ const PLACED = [
   }],
   ['The market today', {
     FRONT: 'The market on one page|', MKTS: 'Index funds, rates and Bitcoin|', MOST: 'Movers|Gainers, losers, unusual volume', BRD: 'Market breadth|How many stocks are taking part', NHNL: 'New highs and lows through the day|', REGM: 'Our market call|And how much to have invested',
-    SCTR: 'Sectors ranked|', THMS: 'Themes|Leaders and laggards by period', TROT: 'Theme rotation|What money is moving into', RRG: 'Rotation map|Which groups are improving', IMOV: 'Who is moving a theme|', GRP: 'Inside a sector or theme|', GRPS: 'Every sector and industry compared|',
+    SCTR: 'Sectors ranked|', THMS: 'Themes|Leaders and laggards by period', TROT: 'Theme rotation|What money is moving into', RRG: 'Rotation map|Which groups are improving', IMOV: 'Who is moving a theme or an index fund|', GRP: 'Inside a sector or theme|', GRPS: 'Every sector and industry compared|',
     PCHG: 'Performance between two dates|', NEWS: 'Every headline|', UNEWS: 'Live news wire|', IDAY: 'Market update|Written through the day', WIRE: 'Morning Wire|', SENT: 'How investors feel|Surveys, put/call, Fear and Greed', COINS: 'Crypto|', UPDG: 'Upgrades and downgrades|',
     CATH: 'Past days of catalysts|', MNA: 'Mergers|', IDXC: 'Joining or leaving an index|',
   }],
