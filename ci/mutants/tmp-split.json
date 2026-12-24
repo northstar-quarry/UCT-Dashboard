@@ -1,0 +1,212 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "census-update-/UP-2",
+   "mutant": "ta.stdev's biased = true is refused at arity again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (flag && flag.type === 'num' && Number(flag.value) === 1) {\n        return this.resolveTableCall(pineName, base, args.slice(0, 2), tok)",
+   "to": "      if (flag && flag.type === 'num' && Number(flag.value) === 2) {\n        return this.resolveTableCall(pineName, base, args.slice(0, 2), tok)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsCensus.test.js -t \"two-argument call\"",
+   "expectRed": "two-argument call"
+  },
+  {
+   "id": "cloud-shapes-2/SE-1",
+   "mutant": "a session a tuple gives is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "textParts.forEach((ty, k) => { if (isTextTy(ty)",
+   "to": "textParts.forEach((ty, k) => { if (false && isTextTy(ty)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a tuple of a `switch`'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/TF-3",
+   "mutant": "a field another name writes is still settled",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (writes && (t.value.endsWith(`.${field}`) || (t.value === field && isPunct(h[i - 1], '.')))) other += 1",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a line that writes the field on another name'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/CU-1",
+   "mutant": "any account currency is the symbol's",
+   "file": "app/src/components/chart/engine/ast/strategyBroker.js",
+   "from": "asked === 'currency.NONE' || (!!symbolCurrency && asked === `currency.${symbolCurrency}`)",
+   "to": "asked !== null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'any other one'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/AG-1",
+   "mutant": "a list read at a half gives the item above",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "? Math.floor(i) : i)",
+   "to": "? Math.ceil(i) : i)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a list read at a half'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-shapes-2/UN-1",
+   "mutant": "an argument the helper reads is dropped too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| !src.params[k] || reads(src.params[k])) return a",
+   "to": "|| !src.params[k]) return a",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'relative-volume'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "cloud-timenow-/TN-1",
+   "mutant": "the clock is told the moment and does not read it",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "  const momentMs = momentMsOf(opts && opts.momentMs)\n",
+   "to": "  const momentMs = null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "the moment stands on every bar"
+  },
+  {
+   "id": "cloud-timenow-/TN-7",
+   "mutant": "the clock memo forgets the moment",
+   "file": "app/src/components/chart/engine/clockMemo.js",
+   "from": "${momentMs !== null ? `|now${momentMs}` : ''}",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "the clock memo"
+  },
+  {
+   "id": "cloud-timenow-/TN-13",
+   "mutant": "the host worker is not told the moment",
+   "file": "app/src/components/chart/engine/hostLaneWire.js",
+   "from": "'newestBarUnconfirmed', 'momentMs', ",
+   "to": "'newestBarUnconfirmed', ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "the host worker's values and drawings"
+  },
+  {
+   "id": "cloud-timenow-/TN-19",
+   "mutant": "every script is handed the moment, so every one is computed again for it",
+   "file": "app/src/components/chart/engine/clockMemo.js",
+   "from": "    known = text.includes('timenow')",
+   "to": "    known = true || text.includes('timenow')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "a script that does not read it is handed none"
+  },
+  {
+   "id": "cloud-timenow-/TN-25",
+   "mutant": "the bars to come run through the night",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "      if (p) { minutes.add(p.h * 60 + p.min); days.add(p.dow - 1) }",
+   "to": "      if (p) { for (let m = 0; m < 24; m += 1) minutes.add(m * 60 + p.min); days.add(p.dow - 1) }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/timenowMoment.test.js",
+   "expectRed": "an hourly chart: the first bar to come"
+  },
+  {
+   "id": "cloud-timenow-/TN-31",
+   "mutant": "the service stops saying it is told no moment",
+   "file": "services/pine_runtime/job.mjs",
+   "from": "'newestBarUnconfirmed', 'momentMs']",
+   "to": "'newestBarUnconfirmed']",
+   "rail": "node --test services/pine_runtime/test/adapter.test.mjs",
+   "expectRed": "the service adapter builds the browser worker"
+  },
+  {
+   "id": "e97-u2-ticker-/U2-T4",
+   "mutant": "an extended session inside the ticker that ticker.standard wraps is folded onto the regular session",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (!REGULAR_SESSIONS.has(spelled)) return null",
+   "to": "      if (false && !REGULAR_SESSIONS.has(spelled)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
+   "expectRed": "an extended session stays refused"
+  },
+  {
+   "id": "engine150-dec2/OLD-2",
+   "mutant": "an old name is read over the script's own",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (isP(next, '=') || isP(next, ':=') || /^[+\\-*/%]=$/.test(next && next.kind === 'punct' ? next.value : '')) return tokens",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+   "expectRed": "CONTROL: not from v4 on"
+  },
+  {
+   "id": "engine150-dec2/TNA-1",
+   "mutant": "`time(na)` is missing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& toks[i - 2] && toks[i - 2].value === 'time')",
+   "to": "&& false)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+   "expectRed": "is the time of the chart's own bar"
+  },
+  {
+   "id": "engine150-dec2/NAME-2",
+   "mutant": "a script's own function of that name takes the built-in's parameters",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "\n        || definedNames.has(n.name)) return out\n      const names",
+   "to": ") return out\n      const names",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+   "expectRed": "keeps its own parameters"
+  },
+  {
+   "id": "engine150-dec2/FUNDS-1",
+   "mutant": "the funds are asked for at the fill alone",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (!over(px) && !over(C[o.placedBar])) return true",
+   "to": "if (!over(px)) return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ordersInTurn.test.js",
+   "expectRed": "either moment drops it"
+  },
+  {
+   "id": "engine150-dec2/TICKER-1",
+   "mutant": "an extended session modifies nothing",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "new Set(['session.regular', 'syminfo.session'])",
+   "to": "new Set(['session.regular', 'syminfo.session', 'session.extended'])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
+   "expectRed": "an extended session"
+  },
+  {
+   "id": "intraday-lists/GATE",
+   "mutant": "lists are served with the gate closed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "\n    && !atObjectDoor && !definedNames.has(node.name) && lowerTfServingEnabled()",
+   "to": "\n    && !atObjectDoor && !definedNames.has(node.name)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "the gate closed"
+  },
+  {
+   "id": "intraday-lists/R2-TIME",
+   "mutant": "`time` of an intraday bar is in seconds",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "(b) => b.t * 1000), close: new",
+   "to": "(b) => b.t), close: new",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "an average, the bar before"
+  },
+  {
+   "id": "intraday-lists/R6-PAST",
+   "mutant": "a bar is handed the list of the bar before",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "ctx.requestSupply[a].lists[bar]",
+   "to": "ctx.requestSupply[a].lists[Math.max(0, bar - 1)]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "is the list of the chart bar before"
+  },
+  {
+   "id": "intraday-lists/R9-SERIES",
+   "mutant": "a price that is not `close`, read by a function, is not refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (unproven) {\n      list.stop(",
+   "to": "    if (false) {\n      list.stop(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "anything but `close`"
+  },
+  {
+   "id": "strategy-readb/H3",
+   "mutant": "THE SWAP: two of our plots are paired with each other's capture plot",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/strategyHarness.js",
+   "from": "    ours: but(ourPlots[k], ourPlots[k].points),",
+   "to": "    ours: but(ourPlots[k], ourPlots[k === 3 ? 4 : k === 4 ? 3 : k].points),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js"
+  }
+ ]
+}
