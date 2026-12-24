@@ -7673,10 +7673,13 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
-    # This pod's stored days from before a split, read on today's scale (split_read_scale). BARS_SPLIT_READ=0 = off.
+    # This pod's stored days from before a split, read on today's scale (split_read_scale): the jobs process works the
+    # factors out; the leader only without one, or after a hand-back. BARS_SPLIT_READ=0 = off.
     try:
-        from api.services import split_read_scale as _split_read_scale
-        _split_read_scale.start()
+        from api.services import jobs_split as _js_srs, split_read_scale as _split_read_scale
+        _js_srs.on_handback(_split_read_scale.JOB, _split_read_scale.start_in_jobs)
+        if _js_srs.leader_runs(_split_read_scale.JOB):
+            _split_read_scale.start_in_jobs()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] split read scale start failed (non-fatal): {e}")
 
@@ -9504,11 +9507,6 @@ async def lifespan(app: FastAPI):
                       "(BARS_SPLIT_REPAIR_ENABLED=0)")
         except Exception as e:
             print(f"[scheduler] bars split-repair sweep registration error: {e}")
-        try:
-            from api.services import split_read_scale
-            split_read_scale.register(_scheduler)
-        except Exception as e:
-            print(f"[scheduler] split read scale registration error: {e}")
 
         # -- Into-the-close index + ETF charts -> #TSDR (owner, 2026-08-27) --
         try:

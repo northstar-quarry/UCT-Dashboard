@@ -3,6 +3,7 @@ Screener: CBRG +5,622% in a month, its 1-for-40). A real bars.db in a temp dir a
 from __future__ import annotations
 
 import time
+from datetime import datetime
 
 import pytest
 
@@ -20,9 +21,8 @@ TODAY = DAYS[-1]
 def clean(monkeypatch):
     monkeypatch.setattr(srs, "PAUSE_S", 0)
     monkeypatch.delenv(srs.ENV, raising=False)
-    cor.set_scales({})
-    yield
-    cor.set_scales({})
+    monkeypatch.setattr(cor, "SPLIT_LOOK_S", 0.0)
+    monkeypatch.setattr(cor, "_split", {"next": 0.0, "stamp": None, "by": {}})
 
 
 def go(splits=None, **kw):
@@ -105,18 +105,45 @@ def test_a_failed_read_keeps_what_was_proven_and_asks_again(tk):
     assert go()["states"] == {"scaled": 1}
 
 
-def test_a_restart_applies_the_last_pass_at_once_and_the_switch_takes_it_away(tk, monkeypatch):
+def test_another_process_reads_the_file_and_the_switch_takes_it_away(tk, monkeypatch):
     t, _v = tk
     spoil(t, "D")
     go()
-    cor.set_scales({})
-    srs.start()
+    monkeypatch.setattr(cor, "_split", {"next": 0.0, "stamp": None, "by": {}})        # a process that never ran the pass
     assert off(t, closes()) == []
+    srs._path().write_text("{torn", encoding="utf-8")
+    assert off(t, closes()) == []                                   # an unreadable file leaves what was read
     monkeypatch.setenv(srs.ENV, "0")
-    assert go()["ended"] == "off" and not srs.register(None)
-    cor.set_scales({})
-    srs.start()
+    assert go()["ended"] == "off" and len(off(t, closes())) == 45
+
+
+def test_no_file_no_change_and_one_look_a_minute(tk, monkeypatch):
+    t, _v = tk
+    spoil(t, "D")
+    monkeypatch.setattr(cor, "SPLIT_LOOK_S", 60.0)
     assert len(off(t, closes())) == 45
+    go()
+    assert len(off(t, closes())) == 45                              # the next look is not due
+    cor._split["next"] = 0.0
+    assert off(t, closes()) == []
+
+
+def test_when_a_pass_runs(tk):
+    at = lambda h, m=0, d=24: datetime(2026, 12, d, h, m, tzinfo=srs._ET)  # noqa: E731
+    assert srs.due(at(14), 60) is None and srs.due(at(14), 700) == at(14).timestamp() + srs.CATCH_UP_S    # never ran
+    srs._save({"tickers": {}, "last_at": at(14).timestamp(), "finished_at": 1.0})
+    assert srs.due(at(14, 10), 700) is None and srs.due(at(16), 700) is None
+    assert srs.due(at(1, 0, 25), 700) == at(2, 50, 25).timestamp() and srs.due(at(2, 50, 25), 700) is None
+    srs._save({"tickers": {}, "last_at": at(1, 20, 25).timestamp(), "finished_at": 1.0, "night": "2026-12-25"})
+    assert srs.due(at(2, 0, 25), 700) is None and srs.due(at(1, 0, 26), 700)
+    srs._save({"tickers": {}, "last_at": at(14).timestamp()})       # the first pass ran out of time
+    assert srs.due(at(14, 40), 700)
+
+
+def test_it_runs_in_the_jobs_process(monkeypatch):
+    from api.services import jobs_split as js
+    monkeypatch.setenv(js.ENV_ON, "1")
+    assert srs.JOB in js.moved() and js.starter(srs.JOB) is srs.start_in_jobs
 
 
 def test_a_settled_ticker_is_not_asked_every_night(tk):

@@ -8,15 +8,17 @@ the chart by exactly a split's factor (CBRG x40, MEGL x100, XNDX x40), many of t
 
 WHAT. Each night, for every ticker with a split in the last LOOK_BACK_DAYS, the proof of `split_auto` (the vendor lists the
 split, its own adjusted bars carry it, and each stored day is the vendor's day times a listed factor) names the factor of
-each stored day. Those factors go to `bars_corrections.set_scales`, and the store's one read door applies them.
+each stored day. They are written to <DATA_DIR>/split_read_scale.json, and the store's one read door applies them in every
+process on this volume (`bars_corrections.split_scales`).
 
 ⛔ ONCE, NEVER TWICE. A factor is applied to a stretch of days only while the stretch still holds the close it was proven
 on (`bars_corrections._scaled`). A day rewritten since, by a delta, a re-read or a later repair of this store, holds
 another close and is read as it is.
 ⛔ A split is never inferred from a price step: a ticker the proof refuses is read exactly as stored, and is named.
 
-WHEN. 01:00 to 02:50 ET (the splits of the new day are listed by then, the Screener is built at 03:00), and once after a
-boot when there is no finished pass of the last day. BARS_SPLIT_READ=0 = off.
+WHERE AND WHEN. In web's jobs process (`jobs_split`), beside no member request. 01:00 to 02:50 ET: the splits of the new
+day are listed by then and the Screener is built at 03:00. Also ten minutes after a start while there has been no pass for
+a day, or never a whole one. BARS_SPLIT_READ=0 = off.
 """
 from __future__ import annotations
 
@@ -36,14 +38,16 @@ ENV = "BARS_SPLIT_READ"
 #: The Screener's one-year columns read about 370 days back.
 LOOK_BACK_DAYS = 400
 NIGHT = ((1, 0), (2, 50))
+JOB = "split_read_scale"
 #: A proven ticker is asked again while its split is this new, and then this often.
 RECENT_DAYS, AGAIN_DAYS = 10, 30
-BOOT_WAIT_S, BOOT_BUDGET_S, PAUSE_S, BREAKER = 600.0, 5400.0, 0.2, 10
+BOOT_WAIT_S, CATCH_UP_S, PAUSE_S, BREAKER = 600.0, 5400.0, 0.2, 10
+LOOK_S, RETRY_S, STALE_S, SAVE_EVERY = 120.0, 1800.0, 26 * 3600.0, 100
 #: How long the stretches are, counted back from the newest old day: each one is checked by its own last close.
 #: The nightly delta rewrites the newest days first, so those are checked one by one.
-STRETCHES = ((40, 1), (300, 5), (None, 50))
+STRETCHES = ((40, 1), (300, 10), (None, 100))
 _lock = threading.Lock()
-_status: dict = {"running": False, "ended": None, "at": None}
+_status: dict = {"running": False, "ended": None, "at": None, "loop": False}
 
 
 def enabled() -> bool:
@@ -67,13 +71,6 @@ def _save(st: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(st, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, p)
-
-
-def _publish(st: dict) -> int:
-    from api.services import bars_corrections
-    scales = {t["sym"]: t["spans"] for t in st["tickers"].values() if t.get("spans")}
-    bars_corrections.set_scales(scales if enabled() else {})
-    return len(scales)
 
 
 def stretches(days: Sequence, factors: Sequence) -> list:
@@ -160,7 +157,7 @@ def run(until: float, *, today: Optional[date] = None, splits=None, one=None) ->
         today = today or datetime.now(_ET).date()
         st = _load()
         named = (splits or listed)(today)
-        errors, ended, open_ = 0, "done", 0
+        errors, ended, open_, read = 0, "done", 0, 0
         for vsym in _wanted(st, named, today):
             if time.time() >= until:
                 ended = "out of time"
@@ -184,14 +181,19 @@ def run(until: float, *, today: Optional[date] = None, splits=None, one=None) ->
                 open_ += 1
                 t = {**(st["tickers"].get(vsym) or t), "state": "failed", "error": type(e).__name__}
             st["tickers"][vsym] = t
+            read += 1
+            if read % SAVE_EVERY == 0:
+                _save(st)
             time.sleep(PAUSE_S)
         if named:
             st["tickers"] = {s: t for s, t in st["tickers"].items() if s in named}
-        if ended == "done" and not open_:
+        if ended == "done":                                   # (a ticker nobody can answer for does not hold it open)
             st["finished_at"] = time.time()
         st["last_at"] = time.time()
+        if ended == "done" and not open_:
+            st["night"] = today.isoformat()
         _save(st)
-        n = _publish(st)
+        n = sum(1 for t in st["tickers"].values() if t.get("spans"))
         states: dict = {}
         for t in st["tickers"].values():
             states[t["state"]] = states.get(t["state"], 0) + 1
@@ -203,43 +205,39 @@ def run(until: float, *, today: Optional[date] = None, splits=None, one=None) ->
         _lock.release()
 
 
-def run_nightly() -> dict:
-    """The 01:00 ET job. Never raises."""
-    now = datetime.now(_ET)
-    end = now.replace(hour=NIGHT[1][0], minute=NIGHT[1][1], second=0, microsecond=0)
-    try:
-        return run(max(end.timestamp(), time.time() + 60.0))
-    except Exception as e:  # noqa: BLE001
-        _log.warning("[split-read] the nightly pass failed: %s", type(e).__name__)
-        return {"ended": f"failed: {type(e).__name__}"}
+def due(now: datetime, up_s: float) -> Optional[float]:
+    """Until when a pass that starts now may run (epoch seconds), or None: nothing to do."""
+    st, t = _load(), now.timestamp()
+    last = float(st.get("last_at") or 0.0)
+    if t - last < RETRY_S:
+        return None
+    a, b = (now.replace(hour=h, minute=m, second=0, microsecond=0).timestamp() for h, m in NIGHT)
+    if a <= t < b:
+        return None if st.get("night") == now.date().isoformat() else b
+    if up_s >= BOOT_WAIT_S and (t - last >= STALE_S or not st.get("finished_at")):
+        return t + CATCH_UP_S
+    return None
 
 
-def start() -> None:
-    """At boot: what the last pass proved applies at once; a missing or old pass is made up for, in the background."""
-    if not enabled():
+def start_in_jobs() -> None:
+    """The loop, once per process: in web's jobs process, or on the leader when it has the task back."""
+    if not enabled() or _status["loop"]:
         return
-    st = _load()
-    _publish(st)
-    if time.time() - float(st.get("last_at") or 0.0) < 26 * 3600.0:
-        return
+    _status["loop"] = True
     from api.services import bars_cpu_pin
+    born = time.monotonic()
 
-    def _late():
-        time.sleep(BOOT_WAIT_S)
-        try:
-            run(time.time() + BOOT_BUDGET_S)
-        except Exception as e:  # noqa: BLE001
-            _log.warning("[split-read] the boot pass failed: %s", type(e).__name__)
-    bars_cpu_pin.background_thread(_late, "split-read-boot").start()
-
-
-def register(scheduler) -> bool:
-    if not enabled():
-        return False
-    from apscheduler.triggers.cron import CronTrigger
-    scheduler.add_job(run_nightly, trigger=CronTrigger(hour=NIGHT[0][0], minute=NIGHT[0][1], timezone=_ET),
-                      id="split_read_scale", max_instances=1, coalesce=True, replace_existing=True, misfire_grace_time=3600)
-    return True
+    def _loop():
+        while True:
+            time.sleep(LOOK_S)
+            try:
+                until = due(datetime.now(_ET), time.monotonic() - born)
+                if until:
+                    run(until)
+            except Exception as e:  # noqa: BLE001
+                _log.warning("[split-read] the pass failed: %s", type(e).__name__)
+                time.sleep(RETRY_S)
+    bars_cpu_pin.background_thread(_loop, "split-read").start()
 
 
 def status() -> dict:

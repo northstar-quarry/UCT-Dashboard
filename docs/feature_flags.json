@@ -4404,7 +4404,7 @@
     },
     "BARS_SPLIT_READ": {
       "repo": "uct-dashboard",
-      "read_at": "api/services/split_read_scale.py::enabled (web only: at boot, when the 01:00 ET job is registered, and per pass). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",
+      "read_at": "api/services/split_read_scale.py::enabled (web's jobs process: at start and per pass) and api/services/bars_corrections.py::split_scales (every process that reads bars.db, once a minute; only web has the file). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",
       "kind": "config",
       "status": "armed",
       "default": "1",

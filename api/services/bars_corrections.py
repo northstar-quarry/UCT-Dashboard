@@ -373,14 +373,38 @@ def _apply_one(b: dict, es: list):
     return cur
 
 
-#: {SYM: [[first key, last key, factor, the stored close of the last]]}, oldest first: the stored daily stretches still on
-#: the scale of before a split (`split_read_scale`, the web pod only; empty everywhere else).
-_scales: dict = {}
+#: THE SPLIT SCALE (2026-12-24). `<DATA_DIR>/split_read_scale.json`, written by web's jobs process (`split_read_scale`):
+#: {"tickers": {X: {"sym": SYM, "spans": [[first key, last key, factor, the stored close of the last]]}}}, the stored
+#: daily stretches still on the scale of before a split. Every process on that volume looks at the file once a minute; no
+#: other service has one, and there the door is as it was. BARS_SPLIT_READ=0 = off.
+SPLIT_FILE, SPLIT_ENV, SPLIT_LOOK_S = "split_read_scale.json", "BARS_SPLIT_READ", 60.0
+_split = {"next": 0.0, "stamp": None, "by": {}}
 
 
-def set_scales(scales: dict) -> None:
-    global _scales
-    _scales = {str(s).upper(): tuple(tuple(x) for x in spans) for s, spans in scales.items() if spans}
+def split_scales() -> dict:
+    """{SYM: its stretches}, as last written. A file that cannot be read leaves what was read before."""
+    now = time.monotonic()
+    if now < _split["next"]:
+        return _split["by"]
+    _split["next"] = now + SPLIT_LOOK_S
+    if os.environ.get(SPLIT_ENV, "1").strip().lower() in ("0", "false", "no", "off"):
+        _split.update(stamp=None, by={})
+        return _split["by"]
+    p = Path(os.environ.get("DATA_DIR", "/data")) / SPLIT_FILE
+    try:
+        st = p.stat()
+    except OSError:
+        _split.update(stamp=None, by={})
+        return _split["by"]
+    stamp = (str(p), st.st_mtime_ns, st.st_size)
+    if stamp != _split["stamp"]:
+        try:
+            got = json.loads(p.read_text(encoding="utf-8"))["tickers"]
+            _split.update(stamp=stamp, by={str(t["sym"]).upper(): tuple(tuple(x) for x in t["spans"])
+                                           for t in got.values() if t.get("spans")})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            _log.warning("[bars-corrections] the split scale file could not be read: %s", type(e).__name__)
+    return _split["by"]
 
 
 def _scaled(raw: list, rows: list, spans) -> list:
@@ -414,12 +438,12 @@ def apply_rows(ticker: str, tf: str, rows: list, src: str = "store") -> list:
     """The store read door's form of `apply`: `rows` are (ts YYYYMMDD, o, h, l, c, v) tuples. Inside `raw_reads()`
     they come back untouched. Returns the SAME list when nothing applies; never raises."""
     out = _ledger_rows(ticker, tf, rows, src)
-    if not _scales or tf != "D" or src != "store" or not rows or _raw.get():
-        return out
-    spans = _scales.get(str(ticker or "").upper())
-    if not spans:
+    if tf != "D" or src != "store" or not rows or _raw.get():
         return out
     try:
+        spans = split_scales().get(str(ticker or "").upper())
+        if not spans:
+            return out
         return _scaled(rows, out, spans)
     except Exception as e:  # noqa: BLE001 - the stored rows still read
         _log.warning("[bars-corrections] the split scale failed for %s: %s", ticker, e)
