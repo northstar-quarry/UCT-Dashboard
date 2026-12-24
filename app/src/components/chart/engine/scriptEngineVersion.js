@@ -937,7 +937,8 @@
  *  number runs the one that takes an `int`; of two that fit, the one with no default left to fill. ⛔ A call that cannot be told keeps the refusal.
  *  AND FORMS THAT STOPPED A SCRIPT: a past that begins with a number (`close[1 + n]`, `529`), `switch` as a name before v5, `iff` of texts, a
  *  text an input is given by name, a library's own type inside `array<…>`, a block whose arms show their kind only once lowered, a
- *  method of the script's asked of `line.all`. Rail: runtime/__tests__/engine153Forms.test.js; faults: engine153-forms.json. */
+ *  method of the script's asked of `line.all`. Rail: runtime/__tests__/engine153Forms.test.js; faults: engine153-forms.json.
+ *  `barstate.isnew` IS THE BAR'S OWN `ishistory`, THE NEWEST BAR'S TOO. ⚰️ A script that reads it lost its whole newest bar. Rail: ast/ruling0927.test.js; faults: barstate-isnew-closed.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

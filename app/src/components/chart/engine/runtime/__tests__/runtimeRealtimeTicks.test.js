@@ -183,13 +183,13 @@ describe('⭐ `barstate.isnew` — the producer and the ledger (the name reads t
     const o = runtimeRealtimeOf(run(COUNTERS, rows)).isNew
     expect([o[29], o[30]], 'the close of 29 is not new; 30\'s first update is').toEqual([0, 1])
   })
-  it('⭐ `barstate.isnew` reads the clock column on this lane: 1 on history, BLANK on the newest bar (RULING-ISNEW-CLOSED)', () => {
-    // ⛔ NOT the ledger's per-tick answer: the newest bar stays withheld (RULING-0927's reason),
-    // so a forming bar's ticks and a closed newest bar both read blank.
-    for (const ctx of [LIVE, CLOSED]) {
+  it('⭐ `barstate.isnew` reads the clock column on this lane: the bar\'s own `ishistory`, the newest bar\'s too (engine 153)', () => {
+    // ⛔ NOT the ledger's per-tick answer. ⚰️ The whole newest bar was withheld until engine 153.
+    for (const [ctx, newest] of [[LIVE, 0], [CLOSED, 1]]) {
       const out = run(doc('plot(barstate.isnew ? 1 : 0)\nplot(close)\n'), mk(10), ctx)
       expect(Array.from(out.a.slice(0, 9)), JSON.stringify(ctx)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1])
-      expect(Number.isNaN(out.a[9]), 'the newest bar was answered').toBe(true)
+      expect(out.a[9], 'the newest bar').toBe(newest)
+      expect(out.b[9], 'and what else the script draws there').toBe(mk(10)[9].c)
     }
   })
 })

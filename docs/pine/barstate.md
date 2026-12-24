@@ -43,10 +43,10 @@ Per binding, per bar. `N` is the number of bars delivered by the fetch; bar 0 is
 | `barstate.ishistory` | `!isrealtime` — an **alias** of `isconfirmed` | no |
 | `barstate.islastconfirmedhistory` | true on the newest bar whose `isconfirmed` is true | no |
 | `barstate.isfirst` | true on **bar 0** of the delivered fetch | **yes** |
-| `barstate.isnew` | ⛔ **refused** — see below | — |
+| `barstate.isnew` | the bar's own `ishistory` — see below | no |
 
 **The evening of a daily, weekly or monthly bar (2026-12-23), on a member's chart only.** From the session close until the
-evening confirmation (20:00 ET, measured that evening to within 36 seconds; 17:00 on an early-close day, not observed)
+evening confirmation (20:00 ET, measured that evening to within 36 seconds; 17:00 on an early-close day, read confirmed at 17:00:35 on 2026-12-24)
 `isconfirmed` is false on the newest bar and `islastconfirmedhistory` is true on the bar before it, as TradingView reads
 them (`tests/fixtures/vendor/barstate-evening-2026-12-23.json`). `/api/bars` says so with `newest_bar_unconfirmed`;
 `isrealtime` and `ishistory` do not move. Screens, alerts, scans and backtests keep the table above.
@@ -77,7 +77,15 @@ with the disclosure.
 were refused by ruling; the refusal is withdrawn because the reasoning was wrong about which end
 of the series moves. The fixture that motivated the re-examination is the vendor capture above.
 
-### ⭐ `barstate.isnew` — RULING-ISNEW-CLOSED (2026-12-11): history served, newest bar blank
+### ⭐ `barstate.isnew` — engine 153 (2026-12-24): the bar's own `ishistory`, the newest bar included
+
+Every reading we hold of a TradingView newest bar has `isnew` equal to `ishistory`: forming, closed,
+confirmed, after an early close, daily, weekly, monthly and intraday (`ruling0927.test.js` checks each
+row). So the column is `ishistory` on every bar: 1 on history and on a newest bar that has closed, 0 on
+one still forming. On the first update of a new bar TradingView answers 1 and ours answers 0. Its repaint
+class is `ishistory`'s: a bar added after it changes nothing on the bars before.
+
+#### ⚰️ RULING-ISNEW-CLOSED (2026-12-11 to 2026-12-24): history served, newest bar blank
 
 Coordinator ruling, option 2, recorded beside RULING-0927 (`closedTable.json::_barstate._isnew_ruling`).
 `isnew` is now a clock column on both contracts and both lanes:
@@ -93,9 +101,6 @@ Coordinator ruling, option 2, recorded beside RULING-0927 (`closedTable.json::_b
   withholds its **whole newest bar** by name (`runtime:isnew-newest`): every column and drawing.
 - Repaint class: the clock leaf `isnew` (`forward: 1`, preview-repaints): the newest blank becomes
   1 when the next bar arrives.
-
-To serve the newest bar: a capture that ties the vendor's release instant to something our
-calendar derives, plus a forming-bar reading.
 
 #### ⚰️ Before 2026-12-11: refused, by name
 
