@@ -18,6 +18,9 @@
 //      longer value still reads
 //   R9 a symbol differing only in a digit (its label is not tabular) on the same chart reads again (`sym` and the
 //      header label are part of the signature)
+//   R12 (review of #6253, LOW-2) an answer read on a row that is NOT LAID OUT (its board went display:none before the deferred
+//      read's frame: 0 > 0 + 1 reads "fits") is never remembered: a remount of the same header reads again; R12b NEGATIVE: a
+//      row that is laid out keeps the memory (the remount reads nothing)
 import { render, cleanup, act, screen } from '@testing-library/react'
 import { vi, test, expect, afterEach } from 'vitest'
 
@@ -245,4 +248,21 @@ test('R11 a live info field whose length changes reads its fit before the paint,
     expect(frameNetPending(), 'the frame left the net armed').toBe(0)
     view.unmount()
   } finally { raf.mockRestore(); caf.mockRestore(); useFundamentalSnapshot.mockImplementation(base) }
+})
+
+// jsdom has no checkVisibility (it lays nothing out): the rails' rows answer through this stub
+function withVisibility(visible, fn) {
+  Element.prototype.checkVisibility = function checkVisibility() { return visible }
+  try { return fn() } finally { delete Element.prototype.checkVisibility }
+}
+
+test('R12 (review LOW-2) an answer read on a row that is not laid out is not remembered', () => {
+  const first = withVisibility(false, () => mountReads({ chartId: 'r12-chart', sym: 'NVDA' }))
+  expect(first, 'NON-VACUITY: the hidden mount read the row').toBeGreaterThan(0)
+  expect(mountReads({ chartId: 'r12-chart', sym: 'NVDA' }), 'a remount trusted the 0/0 "fits" read on a row not laid out').toBeGreaterThan(0)
+})
+
+test('R12b NEGATIVE: a row that is laid out keeps its answer (a remount reads nothing)', () => {
+  expect(withVisibility(true, () => mountReads({ chartId: 'r12b-chart', sym: 'NVDA' }))).toBeGreaterThan(0)
+  expect(withVisibility(true, () => mountReads({ chartId: 'r12b-chart', sym: 'NVDA' }))).toBe(0)
 })

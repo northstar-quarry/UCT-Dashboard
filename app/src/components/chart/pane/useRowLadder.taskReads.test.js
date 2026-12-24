@@ -16,11 +16,15 @@
 //   N3 no row element (fitEl absent / null): the frame's callback alone, nothing observed; unmount leaves nothing armed
 //   S1 NEGATIVE (c-r2a: moving them cost clicks a frame) a click/arrow show's owed fit reads AND steps in the show's task,
 //      nothing in its frame; S2 the aimed show reads in its frame and re-reads there at once
+//   L1 (red on #6253's head, its review LOW-1) a mount whose climb ENDS AT THE LAST LEVEL (a long header in a narrow pane):
+//      the pane's next switch, in a later task, reads nothing in its task (the mount chain's flag no longer sticks)
+//   L2 (review LOW-2) the layer goes hidden between a task commit and its frame: the frame reads nothing, the fit is owed
+//      (the owed batch or the show takes it)
 // jsdom lays nothing out: `isClipped` is a fake (the row clips below `need`); rAF and ResizeObserver are manual queues.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
-import useRowLadder, { __resetOwedFitsForTests, frameNetPending, owedFitStats } from './useRowLadder'
+import useRowLadder, { __resetOwedFitsForTests, frameNetPending, owedFitStats, owedFitsPending } from './useRowLadder'
 
 let need = 0, reads = 0, renders = 0, frames = [], observers = [], hidden = false, shownCbs = new Set()
 const row = { id: 'row' }
@@ -207,5 +211,38 @@ describe('useRowLadder: no layout read in a task commit', () => {
     act(() => runFrame())
     expect(result.current).toBe(4)
     expect(frames.length, 'the aimed show\'s steps left a read for a later frame').toBe(0)
+  })
+
+  it('L1 (review LOW-1) a mount that climbs to the last level: the next switch reads nothing in its task', async () => {
+    need = 12                                           // clips at every level: the climb ends on max (9)
+    let remembered = 0
+    const p0 = { width: 800, content: 'AAPL|1', deferKey: 'AAPL', startOnKeyChange: true, startLevelFor: () => remembered }
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: p0 })
+    expect(result.current, 'NON-VACUITY: the mount climbed to the last level').toBe(9)
+    expect(frames.length).toBe(0)
+    await Promise.resolve()                             // the mount's task is over (a switch is a later task)
+    reads = 0
+    need = 6
+    remembered = 5                                      // MSFT last fitted at 5 here: the switch starts there
+    rerender({ ...p0, content: 'MSFT|1', deferKey: 'MSFT' })
+    expect(reads, 'a forced layout read inside the switch task (the mount chain flag stuck at the last level)').toBe(0)
+    expect(frames.length).toBe(1)
+    act(() => runFrame())
+    expect([result.current, frames.length]).toEqual([6, 0])
+  })
+
+  it('L2 (review LOW-2) the layer goes hidden before a task commit\'s frame: the frame reads nothing, the fit is owed', async () => {
+    const { result, rerender, p0 } = mount(2, { aimedNow: () => false })
+    need = 4
+    rerender({ ...p0, content: 'AAPL|22' })            // a task commit: its read waits for the frame
+    expect(frames.length).toBe(1)
+    reads = 0
+    hidden = true                                       // ...and the layer is hidden before that frame
+    act(() => runFrame())
+    expect(reads, 'a layout read of a hidden layer in the frame').toBe(0)
+    expect([result.current, owedFitsPending()]).toEqual([2, 1])
+    await act(async () => { hidden = false; for (const cb of [...shownCbs]) cb({}); await Promise.resolve() })
+    expect(reads, 'NON-VACUITY: the show reads the owed fit').toBeGreaterThan(0)
+    expect(result.current).toBe(4)
   })
 })
