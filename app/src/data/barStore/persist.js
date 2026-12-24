@@ -875,6 +875,13 @@ export function createPersist({
     }
     return true
   }
+  /** ...and the doors' word for it on the device trail (`kept:mem` / `kept:idb`, diagnostics only): a staged chart's trail
+   *  then says whether this rule held a saved copy off the key (the rig's attribution, review of #6420 F4) */
+  const _keepsDeviceD = (key, held, tf, savedRows, door) => {
+    const kept = _deviceDailyCurrent(key, held, tf, savedRows)
+    if (kept) _note(key, `kept:${door}`)
+    return kept
+  }
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
@@ -1258,7 +1265,7 @@ export function createPersist({
     const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     let olderThanDevice = false
     // (2026-12-24) a current device D copy keeps the key and its own save time (`_deviceDailyCurrent`)
-    if (m?.bars?.length && _deviceDailyCurrent(key, registry.peek(key), p.tf, m.bars)) {
+    if (m?.bars?.length && _keepsDeviceD(key, registry.peek(key), p.tf, m.bars, 'mem')) {
       olderThanDevice = true
       registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { bars: [] } })   // (the registry's bookkeeping only)
     } else if (m?.bars?.length) {
@@ -1427,7 +1434,7 @@ export function createPersist({
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
           || olderThanBuild
           // (2026-12-24) ...and a current device D copy is not overwritten by a saved one either (`_deviceDailyCurrent`)
-          || _deviceDailyCurrent(key, held0, p.tf, e.bars)
+          || _keepsDeviceD(key, held0, p.tf, e.bars, 'idb')
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')

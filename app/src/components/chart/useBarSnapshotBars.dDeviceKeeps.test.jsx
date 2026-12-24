@@ -109,6 +109,7 @@ describe('a current device D copy and a saved copy', () => {
     expect(w.dev.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
     expect(c.paints(), 'one paint, the device copy').toEqual(['device'])
     expect(replaced(w), 'no saved copy took the key').toBe(false)
+    expect((w.store.persist.deviceTrailOf(w.key) || []).some((x) => String(x.why).startsWith('kept:')), 'the trail names the keep').toBe(true)
     expect(w.store.persist.savedAtOf(w.key), 'the key keeps the device copy\'s own stamp').toBe(Math.floor(EVENING / 1000) * 1000)
     c.h.unmount()
   })
