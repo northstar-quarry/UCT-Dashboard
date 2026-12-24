@@ -18,7 +18,7 @@
    "sha256": "d8504953783816d4008864a5ae376302412761ca0ab22561ed84f4be4c0f6404",
    "title": "Multi MA Signals",
    "source": "corpus/committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tables count of tables held: TradingView 1, ours 0",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 14, ours 11",
    "evidence": {
     "diverge": [
      {
@@ -26,14 +26,14 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      },
      {
       "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+      "firstDiverging": "tableCells count of tableCells held: TradingView 14, ours 11"
      }
     ],
     "match": [],
@@ -163,6 +163,216 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of heat-map-seasons-rddt-1d-2026-09-28, heat-map-seasons-spy-1d-2026-10-03 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-113",
+   "sha256": "5f1a69b3afd3f8c6b6d764fb184e31d9a41b80157c9b3959132f03b98d2f3947",
+   "title": "Hist Check 113",
+   "source": "tools/visual_conformance/probes/hist-check-113.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-113-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `a9`: 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na); persistent, last at bar 692",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-113-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `a9`: 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-113-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-114",
+   "sha256": "3ab644c52d84dd01a5dbca052ac7d48b327ed052df62294774e5e9a10150ea82",
+   "title": "Hist Check 114",
+   "source": "tools/visual_conformance/probes/hist-check-114.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-114-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `a9`: 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na); persistent, last at bar 692",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-114-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `a9`: 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-114-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-213",
+   "sha256": "66058ea3494e287bddab21f30daa905d649737ec738e7952fb2fdc0cdb95f3bf",
+   "title": "Hist Check 213",
+   "source": "tools/visual_conformance/probes/hist-check-213.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-213-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0); scattered, last at bar 688",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-213-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0) — scattered, last at bar 688"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-213-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-40",
+   "sha256": "5f1f127ace05ae3ac71fdb5d2d12429741ad9213dfc5a8db5bcbbee20b4cc365",
+   "title": "Hist Check 40",
+   "source": "tools/visual_conformance/probes/hist-check-40.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-40-rddt-1d-2026-12-22) it draws something that differs from TradingView: labels text of label #35: TradingView \"12.3\", ours null",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-40-rddt-1d-2026-12-22",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #35: TradingView \"12.3\", ours null"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-40-rddt-1d-2026-12-22 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-52",
+   "sha256": "3c71e8cb9499ebefd2e558607208d96c5493a15467552fc30d7ccd52658f9432",
+   "title": "Hist Check 52",
+   "source": "tools/visual_conformance/probes/hist-check-52.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-52-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-52-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-52-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-53",
+   "sha256": "1d9c99a2ff1881ff4b422414987582b9747c6f198c1085d4707e15455db5f9b9",
+   "title": "Hist Check 53",
+   "source": "tools/visual_conformance/probes/hist-check-53.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-53-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-53-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-53-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-54",
+   "sha256": "380f5d51a0ba4f981f940bc87f065ac8423f8b64477d07054dbc8f668f632fb3",
+   "title": "Hist Check 54",
+   "source": "tools/visual_conformance/probes/hist-check-54.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-54-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-54-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-54-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-55",
+   "sha256": "ba887576da4b67df4fd16e8af90eb1337510d5454b086f5cbbe5e1ee3e867f3e",
+   "title": "Hist Check 55",
+   "source": "tools/visual_conformance/probes/hist-check-55.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-55-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 544 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-55-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 544 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-55-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-58",
+   "sha256": "c5b35605240b88e84b0ffeee3aa48b3063017ac30e4694eabd264e0e0522236d",
+   "title": "Hist Check 58",
+   "source": "tools/visual_conformance/probes/hist-check-58.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-58-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-58-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-58-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-59",
+   "sha256": "69f377957f58f2d742b7ba6c959244bb0a691cdc6907663cd28862733a903512",
+   "title": "Hist Check 59",
+   "source": "tools/visual_conformance/probes/hist-check-59.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-59-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-59-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-59-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "htf-candle-footprint-cartel-console",
@@ -796,7 +1006,7 @@
    "sha256": "aed6aa3bd544d3440c6310587e7c52e56ee691a3d0667fb497d1efa55374760c",
    "title": "UCTPROBE_VW_FMT_TIE_READINGS",
    "source": "tools/visual_conformance/probes/vw-fmt-tie-readings.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #21: TradingView \"T21 0.12345 percent|0.12%\", ours null",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #27: TradingView \"T27 false spelling|false\", ours \"T27 false spelling|0\"",
    "evidence": {
     "diverge": [
      {
@@ -804,41 +1014,13 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "labels text of label #21: TradingView \"T21 0.12345 percent|0.12%\", ours null"
+      "firstDiverging": "labels text of label #27: TradingView \"T27 false spelling|false\", ours \"T27 false spelling|0\""
      }
     ],
     "match": [],
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-fmt-tie-readings-rddt-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "vw-format-percent",
-   "sha256": "6247706113c9bc98b4007c02b8ba05c4e4a64882160a13eea2c6658ee8d7d106",
-   "title": "UCTPROBE_VW_FORMAT_PERCENT",
-   "source": "tools/visual_conformance/probes/vw-format-percent.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-format-percent-rddt-1d-2026-11-23-preopen) it draws something that differs from TradingView: tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "vw-format-percent-rddt-1d-2026-11-23-preopen",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null"
-     },
-     {
-      "capture": "vw-format-percent-spy-1d-2026-11-23-preopen",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null"
-     }
-    ],
-    "match": [],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-format-percent-rddt-1d-2026-11-23-preopen, vw-format-percent-spy-1d-2026-11-23-preopen DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "vw-h5-format-volume",
@@ -1091,7 +1273,7 @@
    "sha256": "b1ec65396c8a7f41521533a7e2b48ced05d280aeedcb444412ed4ecda89ebc06",
    "title": "UCTPROBE_VW_TF_FORMAT_NUMBER_PATTERNS",
    "source": "tools/visual_conformance/probes/vw-tf-format-number-patterns.pine",
-   "reason": "on a captured AMEX:SPY 1D chart (capture vw-tf-format-number-patterns-spy-1d-2026-11-20) it draws something that differs from TradingView: tableCells text of cell (1,0) of table #1: TradingView \"1 | 163.26 | 145.79 | 2.67 | 127.7 | -1\", ours null",
+   "reason": "on a captured AMEX:SPY 1D chart (capture vw-tf-format-number-patterns-spy-1d-2026-11-20) it draws something that differs from TradingView: tableCells text of cell (1,10) of table #1: TradingView \"-0 | 0 | 0\", ours \"-0 | 0 | 0.001\"",
    "evidence": {
     "diverge": [
      {
@@ -1099,7 +1281,7 @@
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,0) of table #1: TradingView \"1 | 163.26 | 145.79 | 2.67 | 127.7 | -1\", ours null"
+      "firstDiverging": "tableCells text of cell (1,10) of table #1: TradingView \"-0 | 0 | 0\", ours \"-0 | 0 | 0.001\""
      }
     ],
     "match": [],

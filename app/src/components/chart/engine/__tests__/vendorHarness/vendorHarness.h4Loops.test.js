@@ -131,11 +131,20 @@ describe('H4 (1) — a call-site length that is constant arithmetic', () => {
     sameColumn(runtime(b, plotIndex(b)), runtime(a, plotIndex(a)), 'inline sum')
   })
 
-  it('⛔ a `/` length keeps its refusal (Pine\'s integer division is version-dependent): DY1, by name', () => {
-    const p = probeRuntimeProgram(wmaScript('vl3 / 2'))
-    expect(p.ok).toBe(false)
-    expect(p.refusal.guard).toBe('runtime:history-dynamic-offset')
-    expect(p.refusal.message).toMatch(/built with `\/`.*DY1/)
+  it('⭐ a `/` length keeps its fraction (13 / 2 = 6.5: `hist-check-11`; refused before engine 135)', () => {
+    const src = wmaScript('vl3 / 2')
+    const { n, open, close, volume } = series()
+    const want = Array.from({ length: n }, (_, t) => {
+      let norm = 0
+      let sum = 0
+      for (let i = 0; i <= 5.5; i += 1) {
+        const w = (6.5 - i) * 6.5
+        norm += w
+        sum += at(volume, t, i) * w * (at(close, t, i) < at(open, t, i) ? -1 : 1)
+      }
+      return sum / norm
+    })
+    expect(sameColumn(runtime(src, plotIndex(src)), want, 'pine_wma(volume, vl3 / 2)')).toBe(n - 5)
   })
 
   // ⭐ A1 (feat/a1-series-param-offsets, engine 91): a `%` of whole numbers is whole in every version, and the

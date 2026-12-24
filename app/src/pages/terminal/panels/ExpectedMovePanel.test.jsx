@@ -204,7 +204,7 @@ describe('EXMV populated', () => {
     for (const s of ['2025‑11‑20', 'Not recorded', '-3.2%', 'Not compared']) expect(cells[4]).toContain(s)
     expect(screen.getByTestId('terminal-exmv-paired').textContent)
       .toBe('Before 2 past reports the priced move is on record: the stock moved more than was priced on 1 and stayed within it on 1 (priced ±6.7% on average, moved ±7.6%).')
-    expect(screen.getByRole('table', { name: 'AAA earnings reports, newest first: the move options priced before each and the move the stock made' })).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'AAA earnings reports: the move options priced before each and the move the stock made' })).toBeTruthy()
   })
 
   it('with no next report date it asks for the nearest expiry and says that is what it is', async () => {

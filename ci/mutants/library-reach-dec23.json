@@ -1,0 +1,501 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back, a deviation and every other built-in with a window or a memory to the last digit (119 to 124), and the run's own drawings where the fast engine has none. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CP-1",
+   "mutant": "every path of calls shares the first one's entries (the memory as it was)",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "  if (callSites.length < 2) return true",
+   "to": "  return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-2",
+   "mutant": "a path two levels down is not followed",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "    for (const s of [...mine].reverse()) work.push(start + s - lo)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-3",
+   "mutant": "the run ignores where a path's entries start",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "          const site = program.callSites[callBase + b]",
+   "to": "          const site = program.callSites[b]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two calls of the outer function keep two sums"
+  },
+  {
+   "id": "CP-4",
+   "mutant": "a return leaves the inner path's place standing",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "          callBase = frCallBase[depth]",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "two inner calls of each keep four"
+  },
+  {
+   "id": "CP-5",
+   "mutant": "a number that belongs to another function is not left idle",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "callSites.push(mine.includes(s) ? { fn, at } : { fn, at, idle: true })",
+   "to": "callSites.push({ fn, at })",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "is left idle"
+  },
+  {
+   "id": "CP-6",
+   "mutant": "the table grows without a limit",
+   "file": "app/src/components/chart/engine/runtime/callPaths.js",
+   "from": "    if (start + hi - lo + 1 > MAX_CALL_PATHS) return false",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "more paths than the table holds"
+  },
+  {
+   "id": "CP-7",
+   "mutant": "what a call may write is read off the first path",
+   "file": "app/src/components/chart/engine/runtime/taintCfg.js",
+   "from": "const t = (site.callBase || 0) + c",
+   "to": "const t = c",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
+   "expectRed": "what a call may write is found through its path"
+  },
+  {
+   "id": "UV-1",
+   "mutant": "an unread value is computed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnread(stmts, version)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "stop the run only when read"
+  },
+  {
+   "id": "UV-2",
+   "mutant": "an unread call is dropped whatever it does",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "if (!changesNothing(String(toks[i].value))) return null",
+   "to": "if (false) return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "a call that changes something is made"
+  },
+  {
+   "id": "UV-3",
+   "mutant": "a function's last line is dropped when nobody reads its name",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "keepLast && i === list.length - 1 ? null : droppable(st)",
+   "to": "droppable(st)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the last line of a function is its result"
+  },
+  {
+   "id": "UV-4",
+   "mutant": "Pine 4 drops too",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "!(version >= 5)",
+   "to": "!(version >= 4)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "Pine 4 and older"
+  },
+  {
+   "id": "UV-5",
+   "mutant": "an emptied branch loses its place",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "sub: sub.length ? sub : [nothing(st.sub[0])] })",
+   "to": "sub })",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "a branch left empty keeps its place"
+  },
+  {
+   "id": "UV-6",
+   "mutant": "a list read at na stops Pine 5",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "new Set([4, 5, 6])",
+   "to": "new Set([4, 6])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the write changes nothing and the read is"
+  },
+  {
+   "id": "UV-7",
+   "mutant": "a list write at na stops",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))",
+   "to": "const NA_WRITE_VERSIONS = Object.freeze(new Set([]))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "the write changes nothing and the read is"
+  },
+  {
+   "id": "UV-8",
+   "mutant": "rows that tie going down keep their order",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "way === 'ascending' ? up : up.reverse()",
+   "to": "way === 'ascending' ? up : m.cells.slice().sort((x, y) => y[c] - x[c])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "are reversed going down"
+  },
+  {
+   "id": "UV-9",
+   "mutant": "a one-line function that returns nothing is read as a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(endsWithoutValue(inlineToks, fnScope) ? [{ header: inlineToks, body: [], sub: [] }] : null)",
+   "to": "null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "leaves one line, however often"
+  },
+  {
+   "id": "UV-10",
+   "mutant": "a definition that reads itself is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "  if (toks[op].value === '=' && reads.includes(name)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "does not compile there stays"
+  },
+  {
+   "id": "UV-11",
+   "mutant": "a write to a name no line gives is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "      if (d && !d.declares && !given.has(d.name)) d = null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "does not compile there stays"
+  },
+  {
+   "id": "IV-1",
+   "mutant": "nz hands an infinity on",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  nz: (x, y) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? y : x),",
+   "to": "  nz: (x, y) => (Number.isNaN(x) ? y : x),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValue.test.js",
+   "expectRed": "every plot but the three named"
+  },
+  {
+   "id": "IV-2",
+   "mutant": "na does not see an infinity",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  na: (x) => (x === Infinity || x === -Infinity || Number.isNaN(x) ? 1 : 0),",
+   "to": "  na: (x) => (Number.isNaN(x) ? 1 : 0),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValue.test.js",
+   "expectRed": "is missing to both"
+  },
+  {
+   "id": "IV-3",
+   "mutant": "the server's nz hands an infinity on",
+   "file": "api/services/ast_interpret.py",
+   "from": "    return y if math.isnan(x) or math.isinf(x) else x",
+   "to": "    return y if math.isnan(x) else x",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k infinite_value",
+   "expectRed": "test_na_and_nz_read_an_infinite_value_as_missing"
+  },
+  {
+   "id": "IV-4",
+   "mutant": "the server's na does not see one",
+   "file": "api/services/ast_interpret.py",
+   "from": "    return 1.0 if math.isnan(x) or math.isinf(x) else 0.0",
+   "to": "    return 1.0 if math.isnan(x) else 0.0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k infinite_value",
+   "expectRed": "test_na_and_nz_read_an_infinite_value_as_missing"
+  },
+  {
+   "id": "WL-1",
+   "mutant": "a declared look-back shortens a window",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            n = MAX_BARS_BACK_CEILING\n            lenExpr",
+   "to": "            n = MBB_LIMIT\n            lenExpr",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
+   "expectRed": "hist-check-118"
+  },
+  {
+   "id": "WL-2",
+   "mutant": "a declared look-back shortens a line fitted over a window",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "pushCarried2({ fn: 'openWindow', n: MAX_BARS_BACK_CEILING,",
+   "to": "pushCarried2({ fn: 'openWindow', n: MBB_LIMIT,",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
+   "expectRed": "hist-check-118"
+  },
+  {
+   "id": "ED-1",
+   "mutant": "the squares are added without their exact sum",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  const v = exactSum(_squares, 0, n - 1) / n - avg * avg",
+   "to": "  const v = _squares.subarray(0, n).reduce((x, y) => x + y, 0) / n - avg * avg",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a1: the same double on every bar"
+  },
+  {
+   "id": "ED-2",
+   "mutant": "ta.dev is added oldest first",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  for (let i = hi; i >= lo; i--) total += Math.abs(series[i] - avg)",
+   "to": "  for (let i = lo; i <= hi; i++) total += Math.abs(series[i] - avg)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a5: the same double on every bar"
+  },
+  {
+   "id": "ED-3",
+   "mutant": "the sample form scales the whole",
+   "file": "app/src/components/chart/engine/ast/perRunRecipes.js",
+   "from": "      : b('-', b('/', c('math.sum', sq(), a[1]), n(less)), b('/', b('*', c('math.sum', a[0], a[1]), c('ta.sma', a[0], a[1])), n(less)))",
+   "to": "      : b('/', b('-', c('math.sum', sq(), a[1]), b('*', c('math.sum', a[0], a[1]), c('ta.sma', a[0], a[1]))), n(less))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a4: the same double on every bar"
+  },
+  {
+   "id": "ED-4",
+   "mutant": "the server adds the squared distances",
+   "file": "api/services/ast_interpret.py",
+   "from": "    v = _exact_sum(squares, 0, n - 1) / n - avg * avg",
+   "to": "    v = sum((x - avg) ** 2 for x in series[lo:hi + 1]) / n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k last_digit",
+   "expectRed": "test_a_deviation_is_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "DR-1",
+   "mutant": "the run's drawings are thrown away where the fast engine has none",
+   "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+   "from": "(hostCreateSites(program).length > 0 || live.length > 0) && !unnamed",
+   "to": "hostCreateSites(program).length > 0 && !unnamed",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/runHalfObjectRail.test.jsx",
+   "expectRed": "what the run draws is drawn"
+  },
+  {
+   "id": "BI-1",
+   "mutant": "the percentile takes the textbook rank",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  const pos = (n * percentage) / 100 - 0.5",
+   "to": "  const pos = ((n - 1) * percentage) / 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pinePercentileLinearAccept.test.js",
+   "expectRed": "hand-computable case"
+  },
+  {
+   "id": "BI-2",
+   "mutant": "the run's percentile takes the textbook rank",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "    const at = n * m[1] / 100 - 0.5",
+   "to": "    const at = (n - 1) * m[1] / 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "b6"
+  },
+  {
+   "id": "BI-3",
+   "mutant": "the exponential average in its old form",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "smoothStepOf((prev, v, n, k) => prev + k * (v - prev))",
+   "to": "smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a7"
+  },
+  {
+   "id": "BI-4",
+   "mutant": "the exponential average's seed forgets its sum's remainder",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": ": (st[o + 2] + st[o + 3]) / n",
+   "to": ": st[o + 2] / n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "c8"
+  },
+  {
+   "id": "BI-5",
+   "mutant": "ta.iii divides by the volume",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  iii: () => cOp('*', [",
+   "to": "  iii: () => cOp('/', [",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "d9"
+  },
+  {
+   "id": "BI-6",
+   "mutant": "the weighted average of four adds from the oldest",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "cOp('+', [at(0), twice(1)]), twice(2)]), at(3)]",
+   "to": "cOp('+', [at(3), twice(2)]), twice(1)]), at(0)]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "b5"
+  },
+  {
+   "id": "BI-7",
+   "mutant": "the sample variance over the population's",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "squares / (n - 1) - (total / n) * (total / (n - 1))",
+   "to": "(squares / n - (total / n) * (total / n)) * n / (n - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a6"
+  },
+  {
+   "id": "BI-8",
+   "mutant": "an na stops the list's median",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "sortedAscending(realsOf(a[0], 'array.median'))",
+   "to": "sortedAscending(realsNoNa(a[0], 'array.median'))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a6"
+  },
+  {
+   "id": "BI-9",
+   "mutant": "an even count answers the lower middle",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "return (xs[n / 2 - 1] + xs[n / 2]) / 2",
+   "to": "return xs[n / 2 - 1]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "c1"
+  },
+  {
+   "id": "BI-10",
+   "mutant": "the list's percentile skips an na",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "      if (!n || n < a[0].length) return NaN",
+   "to": "      if (!n) return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a7"
+  },
+  {
+   "id": "BI-11",
+   "mutant": "percentrank leaves an na out of the count",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "- 1) / (arr.length - 1)",
+   "to": "- 1) / (xs.length - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a9"
+  },
+  {
+   "id": "BI-12",
+   "mutant": "a pair with an na stops the covariance",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": ".filter((p) => !p.some(Number.isNaN))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a4"
+  },
+  {
+   "id": "BI-13",
+   "mutant": "the server's percentile takes the textbook rank",
+   "file": "api/services/ast_interpret.py",
+   "from": "    pos = n * percentage / 100 - 0.5",
+   "to": "    pos = (n - 1) * percentage / 100",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "BI-14",
+   "mutant": "the server's exponential average in its old form",
+   "file": "api/services/ast_interpret.py",
+   "from": "else prev + k * (v - prev)",
+   "to": "else prev * (1 - k) + v * k",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "BI-15",
+   "mutant": "the server's money flow adds plainly",
+   "file": "api/services/ast_interpret.py",
+   "from": "pmf = _exact_sum(up, i - period + 1, i)",
+   "to": "pmf = __import__('functools').reduce(lambda a, b: a + b, up[i - period + 1:i + 1])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "JN-1",
+   "mutant": "a joined number has no decimal",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "Number.isInteger(v) ? `${v}.0` : `${v}`",
+   "to": "`${v}`",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "2.0, -3.0"
+  },
+  {
+   "id": "JN-2",
+   "mutant": "whole numbers alone are joined as floats",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "numbers.length && numbers.every(Number.isInteger)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "whole numbers alone stop"
+  },
+  {
+   "id": "XP-1",
+   "mutant": "a bar in the gap forgets the pair (the rule as it was)",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && Number.isNaN(st[off])) ? NaN : 0\n",
+   "to": "  if (Number.isNaN(a) || Number.isNaN(b)) { const known = !Number.isNaN(st[off]); st[off] = NaN; return known ? 0 : NaN }\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-2",
+   "mutant": "a bar in the gap answers na",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return listed === 2 || (listed !== 1 && Number.isNaN(st[off])) ? NaN : 0\n",
+   "to": "return NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-3",
+   "mutant": "ta.cross answers na in the gap",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "return listed === 2 || (listed !== 1 && first) ? NaN : 0\n",
+   "to": "return NaN\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "the step and the column are one rule"
+  },
+  {
+   "id": "XP-4",
+   "mutant": "Pine's column is the formula language's crossing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  crossUnder: (a, b) => crossingHeld(a, b, CARRIED2.crossUnder.step),",
+   "to": "  crossUnder: (a, b) => crossing(a, b, CROSS_UNDER_FIRED),",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "a gap of any length, a tie before it, and the bar in the gap is false"
+  },
+  {
+   "id": "XP-5",
+   "mutant": "the server's crossing forgets the pair in a gap",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if not math.isnan(ap):\n                out[i] = 0.0\n            continue\n",
+   "to": "            if not math.isnan(ap):\n                out[i] = 0.0\n            ap = NAN\n            continue\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k remembers_the_last_pair",
+   "expectRed": "test_a_crossing_remembers_the_last_pair_it_knew"
+  },
+  {
+   "id": "XP-6",
+   "mutant": "the server's ta.cross answers na in a gap",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if seen:\n                out[i] = 0.0\n            continue\n",
+   "to": "            continue\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k remembers_the_last_pair",
+   "expectRed": "test_a_crossing_remembers_the_last_pair_it_knew"
+  },
+  {
+   "id": "UV-12",
+   "mutant": "a function's write to a name of the script is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "      if (d && !d.declares && own && !own.has(d.name)) d = null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "writing a name of the script stays"
+  },
+  {
+   "id": "UV-13",
+   "mutant": "an unread line that reads an enum is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "      if (d && d.reads.some((r) => enums.has(r))) d = null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "given to another type stays"
+  },
+  {
+   "id": "UV-14",
+   "mutant": "an unread varip is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "  if (toks.length && toks[0].value === 'varip') return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "is not measured: it stays"
+  }
+ ]
+}

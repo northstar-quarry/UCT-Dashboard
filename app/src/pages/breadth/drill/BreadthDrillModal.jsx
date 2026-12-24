@@ -542,12 +542,13 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
           badge={null}
           dayTools={<DayTools markDay={markOn} replay={replayOn} onToggle={setDayPref} canReplay={!drill?.live} />}
         >
-          <div className={styles.paneToggle} role="group" aria-label="Show list or chart">
+          {/* Focus only: Grid and Table have no list / chart panes, so the toggle there was a second underlined tab that did nothing */}
+          {mode === 'focus' && <div className={styles.paneToggle} role="group" aria-label="Show list or chart">
             <button type="button" className={mobilePane === 'list' ? styles.paneOn : undefined}
               onClick={() => setMobilePane('list')} aria-pressed={mobilePane === 'list'}>List</button>
             <button type="button" className={mobilePane === 'chart' ? styles.paneOn : undefined}
               onClick={() => setMobilePane('chart')} aria-pressed={mobilePane === 'chart'}>Chart</button>
-          </div>
+          </div>}
         </ScanHeader>
 
         <div className={styles.panel}>

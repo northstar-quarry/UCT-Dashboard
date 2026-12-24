@@ -13,6 +13,7 @@
 //   etDayLabel(t, now)  "Today" / "Yesterday" / "Feb 25", by the ET calendar day
 //   etDayKey(t)         "2026-02-25", the ET calendar day (for grouping and comparing)
 //   etHour(t)           0-23 in ET
+//   etEndOfDay(t)       the instant 11:59:59 PM ET on t's ET day (an alert's "Ends today"; the server's bare date)
 //   etLongDate(t)       "Tuesday, December 22"
 //   calendarDate(iso)   "Feb 25" from a server's 'YYYY-MM-DD' (a day, not an instant: never shifted by a zone)
 //
@@ -131,4 +132,22 @@ export function etDayLabel(t, now = new Date(), { absent = '' } = {}) {
   if (ago === 0) return 'Today'
   if (ago === 1) return 'Yesterday'
   return etDate(t, { now })
+}
+
+/**
+ * The last second of `t`'s ET calendar day, 11:59:59 PM in New York, as a Date (null for no instant). What an alert's
+ * "Ends today" means, whatever zone the phone is set to, and what the server reads a bare 'YYYY-MM-DD' expiry as
+ * (`api/services/watchlist_alert_service.utc_iso`); both are railed on one table, `__fixtures__/etEndOfDay.json`.
+ * New York is UTC-4 or UTC-5 at that hour (a DST switch happens at 2 AM, never near midnight): the offset whose
+ * reading is that day's 23h is the one.
+ */
+export function etEndOfDay(t) {
+  const key = etDayKey(t)
+  if (!key) return null
+  const base = Date.parse(`${key}T23:59:59Z`)
+  for (const h of [4, 5]) {
+    const d = new Date(base + h * 3600e3)
+    if (etDayKey(d) === key && etHour(d) === 23) return d
+  }
+  return null
 }

@@ -75,13 +75,14 @@ def lex(src: Any) -> List[Dict[str, str]]:
             i = n if end == -1 else end
             continue
         if ch in ('"', "'"):
-            j = i + 1
-            while j < n and text[j] != ch:
+            q = 3 if text.startswith(ch * 3, i) else 1  # triple quotes (Pine v6), as in lexRepaint
+            j = i + q
+            while j < n and not text.startswith(ch * q, j):
                 j += 2 if text[j] == "\\" else 1
             if j >= n:
                 raise ValueError(f"an unterminated string opens at offset {i}")
-            out.append({"k": "str", "v": text[i + 1:j]})
-            i = j + 1
+            out.append({"k": "str", "v": text[i + q:j]})
+            i = j + q
             continue
         if _DIGIT.match(ch) or (ch == "." and _DIGIT.match(_at(text, i + 1) or "x")):
             j = i

@@ -122,7 +122,7 @@
   min-width: 120px;
 }
 
-.err { color: var(--danger-ink); font-size: 13px; margin: 0; }
+.err { color: var(--error-ink); font-size: 13px; margin: 0; }
 .hint { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
 
 /* Wave 13 lane 13H-2: "what happened next" steps one bar at a time. */

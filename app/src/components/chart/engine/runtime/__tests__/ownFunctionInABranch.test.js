@@ -86,10 +86,12 @@ describe('a built-in through a function of one line', () => {
       }
     }
   }, T)
-  it('the past of an expression is the call\'s own, as a name\'s is; ⛔ a running offset is not proven', () => {
+  it('the past of an expression is the call\'s own, as a name\'s is; so is a running offset', () => {
     const bars = barsOf(cap('rddt'))
     const arm = (body, v = 6) => draw(`${v === 6 ? HEAD : HEAD.replace('=6', `=${v}`)}own(x) => ${body}\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
-    expect(typeof arm('x[bar_index % 3]')).toBe('string')
+    // ⚰️ refused until engine 135: a look-back known only while the script runs counts bars, a skipped one holding the last run (`hist-check-11` / `-12`)
+    const back = bars.map((b, i) => { let j = i - (i % 3); while (j >= 0 && !(bars[j].c > bars[j].o)) j -= 1; return b.c > b.o && j >= 0 ? bars[j].c : NaN })
+    expect(misses(arm('x[bar_index % 3]'), back)).toBe(0)
     // (engine 133: `bar_index[1]` in a function is the bar of the call before, a skipped bar carrying it; `(x * 2)[1]` is `y = x * 2` then `y[1]`)
     let held = NaN
     const before = (of) => { held = NaN; return bars.map((b, i) => { const v = held; if (b.c > b.o) held = of(b, i); return b.c > b.o ? v : NaN }) }

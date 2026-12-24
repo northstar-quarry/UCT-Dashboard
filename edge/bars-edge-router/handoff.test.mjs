@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import worker, { routeToTier, TIER_BREAKER, makeTierBreaker, HANDED_TO_WEB, HANDOFF_EDGE, makeHandoffMemory,
-                 HANDOFF_REMEMBER_MS, HANDOFF_REMEMBER_MAX } from "./worker.js";
+                 HANDOFF_REMEMBER_MS, HANDOFF_REMEMBER_MAX, isPairShaped } from "./worker.js";
 import { serveTail, readTail, TAIL_ENTRY, TIER_HANDOFF, TIER_FAILED, TIER_HANDOFF_STATUS, isTierHandoff } from "./tail.js";
 import { cachedEntry } from "./__fixtures__/workers_cache.mjs";
 
@@ -66,23 +66,42 @@ async function through(path, fn, { ctx } = {}) {
   finally { globalThis.fetch = realFetch; }
 }
 
-test("through the Worker: a pair read, then a stock read still answers from the tier", async () => {
-  const f = origins((u) => (u.includes("/BTCUSD") ? handoff501() : json(200, { who: "tier" })));
-  const pair = await through("/api/bars/BTCUSD?tf=5&bars=100", f.fn);
+test("a symbol shaped like a pair is asked of web at once: the tier is never asked first", async () => {
+  const f = origins(handoff501);
+  for (const path of ["/api/bars/BTCUSD?tf=5&bars=100", "/api/bars/1INCHUSD?tf=1"]) {
+    const res = await through(path, f.fn);
+    assert.equal(res.headers.get("X-Bars-Edge"), HANDOFF_EDGE);
+    assert.equal((await res.json()).who, "web");
+  }
+  assert.deepEqual(f.calls, ["web /api/bars/BTCUSD", "web /api/bars/1INCHUSD"]);
+  assert.equal(TIER_BREAKER.isOpen(), false);
+});
+
+test("no stock ticker reads as a pair, and the shape is the client's own rule", () => {
+  for (const t of ["USD", "BUSD", "CRUSD", "MSFT", "BRK.B", "BTC", "BTCUSDT", "X:BTCUSD", "BTC-USD"]) assert.equal(isPairShaped(t), false, t);
+  for (const t of ["BTCUSD", "1INCHUSD", "PEPEUSD"]) assert.equal(isPairShaped(t), true, t);
+  const js = readFileSync(new URL("../../app/src/lib/cryptoPairs.js", import.meta.url), "utf8");
+  assert.match(js, /export const PAIR_SHAPE = \/\^\[A-Z0-9\]\{1,20\}USD\$\//);
+  assert.match(js, /export const isPairShaped = \(s\) => s\.length > 5 && PAIR_SHAPE\.test\(s\)/);
+});
+
+test("through the Worker: a symbol the tier hands over, then a stock read still answers from the tier", async () => {
+  const f = origins((u) => (u.includes("/WBTCX") ? handoff501() : json(200, { who: "tier" })));
+  const pair = await through("/api/bars/WBTCX?tf=5&bars=100", f.fn);
   assert.equal(pair.headers.get("X-Bars-Edge"), HANDOFF_EDGE);
   assert.equal((await pair.json()).who, "web");
   assert.equal(TIER_BREAKER.isOpen(), false);
   const stock = await through("/api/bars/MSFT?tf=5&bars=100", f.fn);
   assert.equal(stock.headers.get("X-Bars-Edge"), "tier");
-  assert.deepEqual(f.calls, ["tier /api/bars/BTCUSD", "web /api/bars/BTCUSD", "tier /api/bars/MSFT"]);
+  assert.deepEqual(f.calls, ["tier /api/bars/WBTCX", "web /api/bars/WBTCX", "tier /api/bars/MSFT"]);
 });
 
-test("a remembered pair is asked of web directly: the tier's hop is paid once", async () => {
-  const f = origins((u) => (u.includes("/BTCUSD") ? handoff501() : json(200, { who: "tier" })));
-  await through("/api/bars/BTCUSD?tf=5&bars=100", f.fn);
-  const again = await through("/api/bars/btcusd?tf=60&bars=100", f.fn);
+test("a remembered symbol is asked of web directly: the tier's hop is paid once", async () => {
+  const f = origins((u) => (u.includes("/WBTCX") ? handoff501() : json(200, { who: "tier" })));
+  await through("/api/bars/WBTCX?tf=5&bars=100", f.fn);
+  const again = await through("/api/bars/wbtcx?tf=60&bars=100", f.fn);
   assert.equal(again.headers.get("X-Bars-Edge"), HANDOFF_EDGE);
-  assert.deepEqual(f.calls, ["tier /api/bars/BTCUSD", "web /api/bars/BTCUSD", "web /api/bars/btcusd"]);
+  assert.deepEqual(f.calls, ["tier /api/bars/WBTCX", "web /api/bars/WBTCX", "web /api/bars/wbtcx"]);
 });
 
 test("the memory expires and is bounded", () => {

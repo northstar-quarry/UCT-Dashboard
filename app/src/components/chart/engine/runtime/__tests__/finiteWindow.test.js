@@ -371,11 +371,14 @@ describe('⭐ length semantics and resources', () => {
     // and `>= 0`, and nothing exercised either — so cutting both halves left the
     // suite green. A window of 2.5 bars is not a thing to round; it is a thing
     // to refuse.
-    for (const bad of ['2.5', '0', '-3']) {
+    // ⭐ ENGINE 141 — a length of 0 compiles and stops the script where the call runs, as on TradingView (`Hist Check 68`,
+    // `smallBuiltinReadings.test.js`): it is no longer in this list
+    for (const bad of ['2.5', '-3']) {
       const src = `${head}var x = 0.0\nx := close\nplot(ta.sma(x, ${bad}))\n`
       const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
       expect(b.ok, `length ${bad} must not compile`).toBe(false)
     }
+    expect(() => runPine(`${head}var x = 0.0\nx := close\nplot(ta.sma(x, 0))\n`)).toThrow(/argument \(0\) in the 'sma' function/)
   })
   it('⭐ the ring is sized to span-1, not to the whole history', () => {
     const { program } = runPine(`${head}var x = 0.0\nx := close\nplot(ta.sma(x, 8))\n`)
@@ -526,8 +529,8 @@ plot(ta.dmiplusleg(x, 105))
   it('⛔ a non-value namespace cannot reach a window reducer', () => {
     // `str.` is not stripped, so nothing there can collide with a table entry.
     // ⚰️ P3 WS-B serves `str.tostring` in every run, so the text specimen is
-    // `str.format`, which this lane still does not serve.
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0}", x)) + ta.sma(x, 2))\n`)
+    // `str.format` with a date element, which this lane still does not serve (engine 135 serves the plain one).
+    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0,date,long}", x)) + ta.sma(x, 2))\n`)
     expect(r.guard).toBe('runtime:call-text-state')
   })
 })

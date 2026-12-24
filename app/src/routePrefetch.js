@@ -21,6 +21,10 @@
 // lazyWithRetry still owns the real load, and its stale-chunk reload must fire
 // on the RENDER path, not on this warm.
 
+// ⭐ BUTTONS TOO (lane SP, 2026-12-23): the phone tab bar and the More sheet are <button>s that call navigate(), so a
+// listener that only knew `a[href]` never warmed the page a member was about to open: every first tab switch waited
+// for its chunk (top-tier audit ROUND-3 §2.4). A button names its page with `data-prefetch-route="/path"`.
+
 // Longest registered prefix wins, so /calendar/mystocks warms MyStocksHub
 // rather than Calendar. Returns the KEY, not the importer, so callers can dedupe
 // on it.
@@ -37,11 +41,12 @@ export function importerKeyFor(importers, pathname) {
 // Pull the in-app path out of an anchor, or null if this link is not something
 // we should (or can) warm.
 export function routeHrefFrom(anchor) {
-  if (!anchor) return null
+  if (!anchor || !anchor.getAttribute) return null
   // Opens somewhere else — warming this tab's module graph buys nothing.
-  const target = anchor.getAttribute && anchor.getAttribute('target')
+  const target = anchor.getAttribute('target')
   if (target && target !== '_self') return null
-  const href = anchor.getAttribute && anchor.getAttribute('href')
+  // A button names its page (data-prefetch-route); a link has its href.
+  const href = anchor.getAttribute('data-prefetch-route') ?? anchor.getAttribute('href')
   // In-app absolute paths only. "//host" is protocol-relative, i.e. external.
   if (!href || href[0] !== '/' || href[1] === '/') return null
   return href.replace(/[?#].*$/, '')
@@ -67,7 +72,8 @@ export function createRoutePrefetcher(importers, {
       const key = importerKeyFor(importers, pathname)
       if (!key || warmed.has(key)) return false
       warmed.add(key)
-      const p = importers.get(key)()
+      // The path rides along: an importer may warm what that address renders inside its page (the Journal index).
+      const p = importers.get(key)(pathname)
       // A failed warm must not poison the entry: forget it so a later hover (or
       // the render path's own lazyWithRetry) is free to try the import again.
       if (p && p.catch) p.catch(() => { warmed.delete(key) })
@@ -85,7 +91,7 @@ export function createRoutePrefetcher(importers, {
     const conn = getConnection ? getConnection() : null
     if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return null
     const t = event && event.target
-    const anchor = t && typeof t.closest === 'function' ? t.closest('a[href]') : null
+    const anchor = t && typeof t.closest === 'function' ? t.closest('a[href],[data-prefetch-route]') : null
     return routeHrefFrom(anchor)
   }
 
@@ -110,14 +116,19 @@ export function createRoutePrefetcher(importers, {
     pending = null
   }
 
-  return { prefetch, handleIntent, handleHover, handleIntentEnd, warmed }
+  return { prefetch, handleIntent, handleHover, handleIntentEnd, warmed, importers }
 }
 
 // pointerover (not pointerenter) so ONE delegated listener sees every link;
 // capture so a link that stops propagation still warms; passive so this can
 // never delay scrolling or the click itself.
+// The prefetcher attached to the page, for the idle warm (lib/idleWarm.js) to reach without importing App.jsx.
+let attached = null
+export const attachedPrefetcher = () => attached
+
 export function attachRoutePrefetch(doc, prefetcher) {
   if (!doc || !doc.addEventListener) return () => {}
+  attached = prefetcher
   const opts = { capture: true, passive: true }
   const wiring = [
     ['pointerover', prefetcher.handleHover],

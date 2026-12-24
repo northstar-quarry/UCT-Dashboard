@@ -2290,9 +2290,11 @@ export function hostInstallRefusalOf(doc, rows = []) {
   // ⭐ e95 unit 2b — the install measured the trees at the knobs' defaults (`nativeRegistry.validateAstLane`)
   const atDefaults = defaultBoundDocument(doc)
   const boundTreeOf = (key) => (key === null ? atDefaults.compute.ast : atDefaults.compute.trees[key])
+  let docBudget = null // one answer for the document: asked once, not once per plot
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(doc.compute) }; return docBudget.is }
   for (const [key] of trees) {
     let b = null
-    try { b = checkBudget(boundTreeOf(key), documentBudget(doc.compute)) } catch { b = null }
+    try { b = checkBudget(boundTreeOf(key), budgetOfDocument()) } catch { b = null }
     if (!b || b.ok || !BUDGET_PLAIN[b.guard]) continue
     const capKey = BUDGET_CAP_OF[b.guard]
     const row = (rows || []).find((r) => r && r.key === key) || (key === null ? (rows || [])[0] : null)
@@ -3307,6 +3309,14 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         authorSkipped.add(kind)
         // ⭐ e97 U5 — WHICH candle, by its four host output indexes, for a reader that grades it (the vendor harness)
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'author', why: 'its author hides it (`display`)' })
+        return
+      }
+      // ⭐ ENGINE 135 — A HELD CANDLE IS HELD LIKE ANY OTHER TITLED OUTPUT (`heldRunOut` above read the plots only). Its COLOUR held holds it whole:
+      // a candle's colours say which way the bar went, so one drawn in a neutral ink would still be saying something.
+      const heldCandle = run.ro.candle && run.ro.candle.title ? heldRunOut.get(run.ro.candle.title) || heldRunColour.get(run.ro.candle.title) : null
+      if (heldCandle) {
+        withheld.push({ label, why: heldWithholdSentence(heldCandle), o: group[3] && group[3].o })
+        candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: heldWithholdSentence(heldCandle) })
         return
       }
       const pres = runtimeCandlePresentation(kind, t && t.version, run.ro, !!(t.presentation && t.presentation.overlay === true),

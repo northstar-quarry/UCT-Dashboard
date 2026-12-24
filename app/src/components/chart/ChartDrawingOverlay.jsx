@@ -1,4 +1,5 @@
 // app/src/components/chart/ChartDrawingOverlay.jsx — Canvas overlay for chart annotations
+import { light as hapticLight } from '../mobile/haptics'
 import { watchChartView } from './chartViewWatcher'
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, boardLoopGate } from './boardVisibility'
@@ -2126,7 +2127,7 @@ export default function ChartDrawingOverlay({
         const cx = e.clientX, cy = e.clientY
         longPressRef.current = setTimeout(() => {
           longPressRef.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
+          hapticLight()   // through the one haptics door (mobile/haptics.js): the phone apps feel it too
           setSelectedId(lpHitId)
           setCtxMenu({ x: cx, y: cy, drawingId: lpHitId })
         }, 450)
@@ -2351,7 +2352,7 @@ export default function ChartDrawingOverlay({
         // The moment a touch becomes a DRAG, say so through the finger: the
         // chart is now locked under it and the drawing — not the view — is what
         // moves. One short tick, same budget as the long-press cue.
-        if (e.pointerType !== 'mouse') { try { navigator.vibrate?.(8) } catch { /* noop */ } }
+        if (e.pointerType !== 'mouse') hapticLight()
       }
 
       // Compute delta in chart coordinates. In the empty right-pad, toChart clamps

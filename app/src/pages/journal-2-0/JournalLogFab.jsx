@@ -31,6 +31,7 @@ import UIcon from '../../components/ui/UIcon'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import lazyChunk from './lib/lazyChunk'
+import { invalidateJournal } from './lib/invalidateJournal'
 import Toast from './components/Toast'
 import styles from './JournalLayout.module.css'
 
@@ -86,7 +87,7 @@ export default function JournalLogFab() {
   const handleCreatePosition = useCallback(async (payload) => {
     const acctId = resolveAccountId(payload)
     const created = await jsonPost('/api/j2/positions', { ...payload, accountId: acctId })
-    await mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/positions'))
+    await invalidateJournal(mutate)
     setToast({ message: `Logged ${payload.symbol} ${payload.side?.toLowerCase?.() || ''} position`.trim(), tone: 'success' })
     navigate('/journal/trades?seg=open')
     // Wave 3 (Thesis-Trade Link) / P0-18 fix: see LogTradeButton.jsx's
@@ -98,9 +99,7 @@ export default function JournalLogFab() {
   const handleCreateTrade = useCallback(async (payload) => {
     const acctId = resolveAccountId(payload)
     const res = await jsonPost('/api/j2/trades', { ...payload, accountId: acctId })
-    await mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/trades'))
-    // Closed-trade attribution feeds Analytics — let it recompute.
-    mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
+    await invalidateJournal(mutate)
     setToast({ message: `Logged ${res.symbol} closed trade`, tone: 'success' })
     navigate('/journal/trades?seg=closed')
     // Notebook P2a (IR-S7): AddTradeModal saves the pre-entry checklist under this row's id.

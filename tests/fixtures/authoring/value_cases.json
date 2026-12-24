@@ -200,7 +200,7 @@
    "answer": {
     "turn": "script",
     "script": {
-     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"#.00\") + \"%\")\n"
+     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"0.00\") + \"%\")\n"
     }
    }
   },

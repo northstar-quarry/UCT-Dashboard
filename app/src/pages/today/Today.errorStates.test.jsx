@@ -20,8 +20,8 @@ beforeEach(() => {
     if (u.includes('/api/auth/preferences')) return new Response('{}', { status: 200 })
     for (const d of down) {
       if (!u.includes(d)) continue
-      // the watchlists read never reaches the server (its fetcher turns a refused answer into []); the rest answer 503
-      if (d === '/api/watchlists') throw new TypeError('Failed to fetch')
+      // every read that is down answers 503, the watchlists one included (its fetcher turned a 503 into [] until
+      // 2026-12-23, so this test once had to fail the network instead)
       return new Response('{"detail":"down"}', { status: 503 })
     }
     if (u.includes('/api/rundown')) return new Response(JSON.stringify({ date: 'Tuesday', html: '<p>The tape held its ground into the close while leaders kept their bids.</p>' }), { status: 200 })

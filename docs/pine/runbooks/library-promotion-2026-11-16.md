@@ -239,3 +239,12 @@ If step 3 prints `FAIL` lines for network reasons, stop. Nothing has been writte
   in the `!` form above.
 
 Report it, and a one-program upload step will be added to `promotion_check.py`.
+
+## Libraries opened by their constructs (engine 143, 2026-12-23)
+
+A version may also be promoted because every part of Pine its code uses is admitted, as a member's own script is, with no
+capture of its own: `tools/pine_library/construct_rows.py` writes those rows (`"admittedBy": "constructs"`), and
+`tests/test_pine_library_pinning.py` holds each to its pinned code, its licence and its constructs. Sixty popular importing
+scripts were read on TradingView first: 41 match in full, 11 could not be compared, 8 differ, and no difference was traced to
+a library's code. The steps above do not change: a version is served only once its code is in the store, and taking a
+construct back closes the libraries that use it.

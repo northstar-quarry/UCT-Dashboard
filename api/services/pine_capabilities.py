@@ -51,8 +51,11 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 # history PER CALL SITE (C48, `vw-call-site-history`). Since engine 133 the runtime
 # lane counts every `ta.*` but `ta.vwap(source)` and `ta.sar` over its own runs in an
 # `if`, a `?:` arm, a per-bar `switch` and a function called in any of them
-# (docs/pine/evidence/2026-12-22-history-per-run); a `ta.*` in a loop is still refused
-# by name (`runtime:conditional-history`).
+# (docs/pine/evidence/2026-12-22-history-per-run). Since engine 135 (#6128) it also steps a
+# `ta.*` in a loop, one value a bar, for the calls `pineRuntimeFrontend.js::PER_LOOP` lists
+# (`runtime/__tests__/historyPerRunArms.test.js`), and `ta.vwap(source, anchor)` in a
+# block; any other `ta.*` in a loop, and `ta.sar` in a block that skips bars, are still
+# refused by name (`runtime:conditional-history`).
 #
 # ⛔ BLOCK-AWARE, NOT "the script has an `if` and a `ta.`". The header line's own
 # condition (`if ta.crossover(a, b)`) runs every bar and does NOT count; only a
@@ -208,6 +211,14 @@ def strip_code(src):
         if c == "/" and src.startswith("//", i):
             while i < n and src[i] != "\n":
                 i += 1
+            continue
+        if c in "\"'" and src.startswith(c * 3, i):  # text in triple quotes (Pine v6) runs over lines
+            j = i + 3
+            while j < n and not src.startswith(c * 3, j):
+                j += 2 if src[j] == "\\" else 1
+            strings.append(src[i + 3:j])
+            out.append(c + c)
+            i = j + 3
             continue
         if c in "\"'":
             q, j, buf = c, i + 1, []
@@ -524,7 +535,9 @@ def capabilities_of(source):
 # CHANGE, and record the new `detector_fingerprint()` beside it: the rail
 # (`tests/test_pine_capabilities.py`) goes red while the fingerprint and the version disagree, so a
 # changed regex can never be served from sets an older detector computed.
-DETECTOR_VERSION = 6
+#: how `strip_code` reads a text; code, not a pattern, so it is named here for the fingerprint to see it change
+STRIP_RULE = "quotes, and triple quotes over lines"
+DETECTOR_VERSION = 7
 DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988b96b5681a5bbf",
                          # U15: one `library:Author/Library/N` capability per imported version
                          2: "339c2da47bb157266da82837801cc1695ae7a00bcd38ad692d53aefa694039cf",
@@ -538,7 +551,9 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          5: "4af56e7beb4b9dad082b681c31df132464c5ef66bcd9d25bfd23b764dfc74fc8",
                          # RULING-ISNEW-CLOSED (2026-12-11): `barstate.isnew` is a clock read (preview-repaints) in
                          # the repaint rules, no longer a per-tick read (repaints)
-                         6: "f4e5587878f3b183b1f75e0771836b49aa481e7be65ceece079119006ef3b5d0"}
+                         6: "f4e5587878f3b183b1f75e0771836b49aa481e7be65ceece079119006ef3b5d0",
+                         # engine 145: a text in triple quotes (Pine v6) is a text, so its words are no longer read as code
+                         7: "190fe9a6f0539ecc6180147d6c4ee11ef013d0bfe27c98d1bd9f2bc185a55d2d"}
 
 
 def reads_breadth(strings) -> bool:
@@ -566,6 +581,7 @@ def detector_fingerprint():
         "core": CORE_ID,
         "unreadable": UNREADABLE,
         "repaint": runtime_repaint.RULES,
+        "text": STRIP_RULE,
     }
     blob = _json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()

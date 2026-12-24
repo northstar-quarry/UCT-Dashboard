@@ -139,6 +139,17 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
     "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
                      "drawing vocabulary does not teach line fills yet, so it never writes one"),
+    # (engine 145) offered with the first script the assistant wrote with it on the live site, as matrices were
+    "calc-bars": ("admitted for a member's own pasted script on the runtime lane; the assistant has no reason to leave "
+                  "bars of a member's chart out"),
+    "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
+                        "the first recorded value case"),
+    "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "
+             "`options` instead, which says the same thing"),
+    "obj:polyline": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered polylines "
+                     "with the first recorded value case"),
+    "varip": ("admitted for closed-bar history only: a script that uses it is refused while the chart's newest bar is "
+              "forming, so the assistant never writes one"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "
@@ -1356,9 +1367,11 @@ FILL_IN_RULE = (
 #: computed-number-formats unit folds a format made of literals and inputs (an alias, a join, `str.substring` /
 #: `str.replace_all` / `str.repeat`, a ternary or `switch` on an input) and names what it still withholds, so that
 #: sentence came out in that commit (`tests/test_script_format_is_a_literal.py`, the tripwire it was written for).
-#: What stays withheld is `format.percent`: no TradingView capture shows what it prints yet (probe
-#: `tools/visual_conformance/probes/vw-format-percent.pine`). When that capture is served, this rule comes out too.
-PERCENT_FORMAT_RULE = "`format.percent` is not served yet: write the number and add \"%\" yourself."
+#: ⭐ ENGINE 135 prints `format.percent` (`hist-check-39` / `-40`), so "not served yet" came out; what the assistant must
+#: know of a percent is how it is WRITTEN: nothing is multiplied, and a `#` before the point drops the zero ("-.76").
+PERCENT_FORMAT_RULE = (
+    "`str.tostring(x, format.percent)` writes `x` to two decimals with a percent sign and multiplies nothing: 5.25 is "
+    "`5.25%`, so multiply a ratio by 100 first. For fixed decimals write `\"0.00\"`: `\"#.00\"` writes 0.5 as `.50`.")
 
 #: ⭐ RULE 12: A NUMBER WRITTEN ON BARS (found by a value check of a live round, 2026-11-22). Asked to "write the
 #: count above each bar of the run as a number from 1 to 9", the assistant wrote

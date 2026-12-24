@@ -23,6 +23,7 @@ import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Calendar from '../../hooks/useJ2Calendar'
 import { todayET, dowLabels, fmtSignedDollar } from '../../lib/calendar'
 import UIcon from '../../../../components/ui/UIcon'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './TodayWeekStrip.module.css'
 
 /** ISO 8601 week (Thursday-based) → `{ year, week }` for a YYYY-MM-DD date. */
@@ -65,6 +66,7 @@ function isoWeekToDates(year, week) {
 
 export default function TodayWeekStrip() {
   const navigate = useNavigate()
+  const privacy = usePrivacyOn()   // privacy mode: the label never says the dollars either
   const { accountId, account } = useJ2SelectedAccount()
 
   const today = todayET()
@@ -113,13 +115,13 @@ export default function TodayWeekStrip() {
               data-testid="week-cell"
               className={`${styles.cell} ${isToday ? styles.cellToday : ''}`}
               onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
-              aria-label={`${dows[i]} ${dayNum}${showPnl ? `, ${fmtSignedDollar(s.pnlDollar)}` : ', no trades'}`}
+              aria-label={`${dows[i]} ${dayNum}${showPnl ? (privacy ? ', P&L hidden' : `, ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(s.pnlDollar)}`) : ', no trades'}`}
             >
               <span className={styles.dow}>{dows[i]}</span>
               <span className={styles.dayNum}>{dayNum}</span>
               {showPnl ? (
                 <>
-                  <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`}>
+                  <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`} data-private>
                     {fmtSignedDollar(s.pnlDollar)}
                   </span>
                   <span className={styles.count}>

@@ -4,10 +4,10 @@
  "mutants": [
   {
    "id": "HB-1",
-   "mutant": "a full day in summer is a half day",
+   "mutant": "a full day is a half day",
    "file": "api/data/cookbook_blocks.json",
-   "from": "halfRule : closeHour < 19",
-   "to": "halfRule : closeHour < 21",
+   "from": "half = dayHours == 3.5 or dayHours == 13",
+   "to": "half = dayHours <= 6.5 or dayHours == 13",
    "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
    "expectRed": "every half day, every session after"
   },
@@ -49,19 +49,19 @@
   },
   {
    "id": "HB-6",
-   "mutant": "premarket and after-hours bars of a half day are left unshaded",
+   "mutant": "with extended hours on no half day is shaded",
    "file": "api/data/cookbook_blocks.json",
-   "from": "na(closeHour) ? halfRule :",
-   "to": "na(closeHour) ? false :",
+   "from": "dayHours == 3.5 or dayHours == 13",
+   "to": "dayHours == 3.5",
    "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
    "expectRed": "with extended hours"
   },
   {
    "id": "HB-7",
-   "mutant": "the Friday after Thanksgiving is missed outside regular hours",
+   "mutant": "the closing hour, and not the length, says a half day: every extended day is shaded",
    "file": "api/data/cookbook_blocks.json",
-   "from": "month == 11 and dayofweek == dayofweek.friday",
-   "to": "month == 11 and dayofweek == dayofweek.monday",
+   "from": "dayHours = (time_close(\\\"D\\\") - day) / 3600000",
+   "to": "dayHours = (time_close(\\\"D\\\") / 3600000) % 24 < 19 ? 3.5 : 6.5",
    "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
    "expectRed": "with extended hours"
   }

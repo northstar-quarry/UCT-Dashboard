@@ -12,6 +12,10 @@ import PanelState from '../../../components/terminal/PanelState'
 // market clock, settings gear and drawing tools. Lazy, so none of it lands in
 // the eager entry chunk.
 const ChartPane = lazy(() => import('../../../components/chart/pane/ChartPane'))
+// "Your context" (the phone stock page's own section, components/mobile/StockContext.jsx): the member's alerts, lists,
+// position and last trades in this symbol and UCT's layer on it. The LAST card, so its arrival moves nothing above it;
+// nothing to show = no card.
+const StockContext = lazy(() => import('../../../components/mobile/StockContext'))
 
 // Consensus buckets arrive separate ({strongBuy, buy, hold, sell, strongSell});
 // the strong buckets used to be dropped from the counts entirely.
@@ -241,6 +245,9 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
           {ai?.analysis_summary || ai?.preview_text || (error ? '—' : aiLoading ? 'Loading the earnings analysis…' : 'Earnings analysis will appear here once available.')}
         </p>
       </section>
+      <Suspense fallback={null}>
+        <StockContext sym={sym} className={styles.card} />
+      </Suspense>
       </div>
     </div>
   )

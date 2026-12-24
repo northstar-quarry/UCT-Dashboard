@@ -1,0 +1,37 @@
+//@version=5
+indicator("Hist Check 109")
+g = bar_index % 4 == 1 ? na : close
+f(b) => na(b) ? -1 : b ? 1 : 0
+over(c) => c > open
+x = g > open
+z = switch
+    close > 0 => g > open
+w = if close > 0
+    g > open
+q = close > open ? g > open : false
+bool k = na
+if close > open
+    k := g > open
+var list = array.from(false)
+array.set(list, 0, x)
+plot(na(g > open) ? -1 : g > open ? 1 : 0, "a1 written out", display = display.data_window)
+plot(f(x), "a2 named", display = display.data_window)
+plot(f(z), "a3 switch", display = display.data_window)
+plot(f(w), "a4 if", display = display.data_window)
+plot(f(q), "a5 choice", display = display.data_window)
+plot(f(k), "a6 kept", display = display.data_window)
+plot(f(not x), "a7 not", display = display.data_window)
+plot(f(x and close > 0), "a8 and", display = display.data_window)
+plot(f(x or close < 0), "a9 or", display = display.data_window)
+plot(f(x == false), "a10 is false", display = display.data_window)
+plot(f(x != true), "a11 is not true", display = display.data_window)
+plot(f(x[1]), "a12 last bar", display = display.data_window)
+plot(str.length(str.tostring(x)), "a13 text", display = display.data_window)
+plot(f(ta.crossover(g, open)), "a14 crossing", display = display.data_window)
+plot(f(ta.sma(close, 20) > close), "a15 average", display = display.data_window)
+plot(f(array.get(list, 0)), "a16 list", display = display.data_window)
+plot(f(over(g)), "a17 function", display = display.data_window)
+plot(f(g != open), "a18 not equal", display = display.data_window)
+plot(f(g == open), "a19 equal", display = display.data_window)
+plot(x ? 1 : 2, "a20 test", display = display.data_window)
+plot(f(close > high[1]), "a21 first bar", display = display.data_window)

@@ -99,7 +99,8 @@ describe('Positions phone card -- nothing interactive is nested in anything inte
   it('a tap anywhere else on the card still opens it, once', async () => {
     const user = userEvent.setup()
     renderTable()
-    await user.click(screen.getByText(/10 @ \$100\.00/))
+    // the share count is its own element (privacy mode masks it), so the meta line is found by the rest of its text
+    await user.click(screen.getByText(/@ \$100\.00/))
     expect(screen.getAllByTestId('chart-modal-AAPL')).toHaveLength(1)
   })
 

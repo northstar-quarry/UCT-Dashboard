@@ -235,11 +235,10 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
   // and open risk in dollars and R" — the rows below now carry the stop, and
   // this is the aggregate.
   //
-  // ⛔ NOT `agg.risk`, and the reason is load-bearing: `portfolioAggregates`
-  // skips any position with no live price (`if (current == null) continue`).
-  // Risk does not depend on the current price at all, so after hours — or for
-  // any symbol the live feed doesn't carry — that would silently UNDER-REPORT
-  // open risk, which is the one direction a risk number must never fail in.
+  // ⛔ NOT `agg.risk`: this figure also has to say how many positions have no
+  // usable stop, which `portfolioAggregates` does not count. (It used to skip a
+  // position with no live price as well, and so UNDER-REPORT open risk, the one
+  // direction a risk number must never fail in; fixed there 2026-12-22.)
   // The per-position math and the stop predicate are both the shared authority
   // (`positionRiskDollar` + `realStop`); only the summation loop is here.
   //
@@ -537,7 +536,7 @@ function OpenRiskLine({ openRisk, openRiskR, rReason }) {
       <span className={styles.riskLabel}>Open risk</span>
       {openRisk.withStop > 0 ? (
         <>
-          <span className={styles.riskValue}>{money(openRisk.dollars)}</span>
+          <span className={styles.riskValue} data-private>{money(openRisk.dollars)}</span>
           {openRiskR != null ? (
             <span className={styles.riskR}>{openRiskR.toFixed(2)}R</span>
           ) : (
@@ -620,7 +619,7 @@ function BrokerHero({ perf, positions, strategies, brokerBase, brokerLive, isLiv
   return (
     <div className={styles.hero}>
       <div className={styles.heroValue}>
-        {money(value)}
+        <span data-private>{money(value)}</span>
         {isLive && <span className={styles.liveBadge}> LIVE</span>}
       </div>
       <div className={styles.perfRow}>
@@ -647,7 +646,7 @@ function ManualHero({ agg, today, positions, strategies, openRisk, openRiskR, rR
   const openPct = costBasis ? agg.unrealized / costBasis : null
   return (
     <div className={styles.hero}>
-      <div className={styles.heroValue}>{money(agg.value)}</div>
+      <div className={styles.heroValue}><span data-private>{money(agg.value)}</span></div>
       <div className={styles.perfRow}>
         <PerfFigure label="Today" dollar={today} pct={todayPct} />
         <PerfFigure label="Open P&L" dollar={agg.unrealized} pct={openPct} />
@@ -662,7 +661,7 @@ function PerfFigure({ label, dollar, pct }) {
   return (
     <div className={styles.perf}>
       <span className={styles.perfLabel}>{label}</span>
-      <span className={`${styles.perfValue} ${sign(dollar ?? 0)}`}>
+      <span className={`${styles.perfValue} ${sign(dollar ?? 0)}`} data-private>
         {moneySigned(dollar)}
         {pct != null && (
           <span className={styles.perfPct}>
@@ -684,23 +683,23 @@ function EquityRow({ row }) {
           {p.side === 'Short' ? 'S' : 'L'}
         </span>
         <span className={styles.rowMeta}>
-          {p.shares} @ {price == null ? '—' : money(price)}
+          <span data-private>{p.shares}</span> @ {price == null ? '—' : /* privacy: price; the share count is marked */ money(price)}
           {/* 🔴 "Where are my stops" — the single most-quoted need from the
               trader analysis. A broker placeholder (stop == entry) is NOT a
               stop and must never render as one; it reads "no stop". */}
           {stop == null
             ? <span className={styles.noStop}> · no stop</span>
-            : <span className={styles.stop}> · stop {money(stop)}</span>}
+            : <span className={styles.stop}> · stop {/* privacy: price (the stop level) */ money(stop)}</span>}
         </span>
       </div>
       <div className={styles.rowRight}>
-        <span className={`${styles.rowToday} ${sign(today ?? 0)}`}>
+        <span className={`${styles.rowToday} ${sign(today ?? 0)}`} data-private>
           {moneySigned(today)}
           {todayPct != null && (
             <span className={styles.rowPct}> {percent(todayPct, { dp: 2, signed: true, isRatio: false })}</span>
           )}
         </span>
-        <span className={`${styles.rowOpen} ${sign(open ?? 0)}`}>
+        <span className={`${styles.rowOpen} ${sign(open ?? 0)}`} data-private>
           open {moneySigned(open)}
         </span>
       </div>
@@ -722,7 +721,7 @@ function OptionRow({ row }) {
       <div className={styles.rowRight}>
         {brokerVal == null
           ? <span className={styles.rowMutedDash}>—</span>
-          : <span className={styles.rowToday}>{money(brokerVal)}</span>}
+          : <span className={styles.rowToday} data-private>{money(brokerVal)}</span>}
       </div>
     </div>
   )

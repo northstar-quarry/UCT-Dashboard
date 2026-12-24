@@ -583,6 +583,7 @@ def record_pass(rev: int, tf: str, sym: str, *, ast: Any, bars: Sequence[dict],
     # engine 78 (#1858) -- a Pine document's tree compares within TradingView's epsilon (`None`: a tree
     # with no definition, or a non-Pine one, evaluates exactly as it always did)
     cmp_opts = (ast_interpret.pine_compare_opts_for(definition) or None) if definition is not None else None
+    cmp_opts = dict(cmp_opts or {}, **ast_interpret.timeframe_opts_for(ast, _service_tf(tf_label))) or None
     column = ast_interpret.interpret(ast, bars, inputs, budget, opts=cmp_opts)
     # ⭐ M3 — the gates, asked AFTER the tree (a tree that cannot compute keeps its
     # own refusal), under the tree's own inputs and budget

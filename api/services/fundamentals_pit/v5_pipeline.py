@@ -45,6 +45,10 @@ _LEGACY_UPSTREAM_FAILED = "periodic filing still has no facts in companyfacts af
 # observed rate a business day expects 58/252 = 0.23 new withholdings. A batch spanning d business days is held when
 # its count k has Poisson tail P(X >= k | lambda = 0.23 d) < 0.001 -- i.e. far outside anything history produced.
 # (d = 1 -> hold at 4; d = 5 -> 7; d = 7 -> 8; tested.) Individual events are classified per company (v5_validate).
+# The rail counts what the batch would PUBLISH. A quarantined company keeps its parent version, so its withholding
+# reaches nobody. MEASURED 2026-12-22: counting quarantined ones held EVERY batch from 2026-11-04 on (22 counted, 18 of
+# them quarantined for lost split rows, 4 publishable against a threshold of 19) while 3,559 companies waited. It could
+# not clear itself: quarantined companies are re-derived, and re-counted, in every later batch.
 WITHHOLD_RATE_PER_BUSINESS_DAY = 58 / 252
 WITHHOLD_ANOMALY_P = 0.001
 
@@ -203,6 +207,87 @@ def sync_splits(conn, *, days: int = 21, now: float, rows_fn=None) -> dict:
     return {"fetched": len(rows), "new_rows": n, "purged_future_rows": purged, "tickers": sorted(tick), "ciks": sorted(ciks)}
 
 
+def tickers_with_former(conn, cik: int) -> list[str] | None:
+    """SEC's current tickers for a company, then its FORMER ones whose split history is still this company's.
+
+    MEASURED 2026-12-23: SEC lists only today's ticker. A company that changed or lost its ticker (ACH -> ACCH,
+    HLTC -> NHP, KPTI -> KPTIQ; 56 of the 109 quarantined companies) lost that ticker's genuine splits, because the
+    ledger is read by ticker, and stayed on its old version for good. A former ticker is kept when nobody was seen
+    holding it since, it has confirmed splits, and none of them falls after the day this company was first seen under
+    its next ticker (a later one could belong to whoever took the ticker over: then it is not kept, and the company is
+    withheld as before). SEC's own tickers are those `put_security` stamped with the row's own time, so asking twice
+    gives the same answer. None: the company is not known."""
+    r = conn.execute("SELECT tickers, updated_at FROM security WHERE cik=?", (cik,)).fetchone()
+    if r is None:
+        return None
+    listed = json.loads(r[0])
+    seen = {t: (first, last) for t, first, last in
+            conn.execute("SELECT ticker, first_seen_at, last_seen_at FROM ticker_map WHERE cik=?", (cik,))}
+    current = [t for t in listed if t in seen and seen[t][1] == r[1]]
+    former = []
+    for t in sorted(set(seen) - set(current)):
+        last = seen[t][1]
+        if conn.execute("SELECT 1 FROM ticker_map WHERE ticker=? AND cik<>? AND last_seen_at>=?", (t, cik, last)).fetchone():
+            continue
+        until = min([seen[c][0] for c in current if seen[c][0] > last], default=last)
+        days = [d for (d,) in conn.execute("SELECT ex_date FROM split_event WHERE ticker=? AND source='massive'", (t,))]
+        if days and max(days) <= dt.datetime.fromtimestamp(until, ET).date().isoformat():
+            former.append(t)
+    return current + former
+
+
+def keep_former_tickers(conn, ciks=None) -> list[int]:
+    """Write `tickers_with_former` where it differs from what is stored; every company with a former ticker when
+    `ciks` is None. Returns the companies changed. `updated_at` is left alone (it marks SEC's own tickers)."""
+    if ciks is None:
+        ciks = [c for (c,) in conn.execute("SELECT DISTINCT m.cik FROM ticker_map m JOIN security s ON s.cik=m.cik "
+                                           "WHERE m.last_seen_at < s.updated_at ORDER BY m.cik")]
+    out = []
+    for cik in ciks:
+        want = tickers_with_former(conn, cik)
+        if want is not None and want != json.loads(conn.execute("SELECT tickers FROM security WHERE cik=?", (cik,)).fetchone()[0]):
+            with conn:
+                conn.execute("UPDATE security SET tickers=? WHERE cik=?", (json.dumps(want), cik))
+            out.append(cik)
+    return out
+
+
+def ledger_moved_since(conn, cik: int, parent_obj: dict | None) -> tuple[int, int] | None:
+    """(split rows gained, lost) between the ledger the SERVED version was built from and today's: the splits stored for
+    that version's own tickers when it was built, against the splits read now. None when the version does not say.
+
+    MEASURED 2026-12-23: the running note (`v5_ledger_change`) misses a split that arrives while the company is already
+    waiting to be published (its batch reads the ledger only after the split is stored, and the stale scan skips a
+    waiting company), so about 50 companies with a new split were quarantined for the change that split explains; and
+    it kept saying `lost` after the rows were back."""
+    if not parent_obj or parent_obj.get("built_at") is None or parent_obj.get("tickers") is None:
+        return None
+    was, src = [t.upper() for t in parent_obj["tickers"]], PRODUCTION_SOURCES
+    before = {(d, r) for d, r in conn.execute(
+        f"SELECT ex_date, ratio FROM split_event WHERE source IN ({','.join('?' * len(src))}) AND "
+        f"ticker IN ({','.join('?' * len(was))}) AND first_seen_at<=?", (*src, *was, int(parent_obj["built_at"])))}
+    sec = S.security(conn, cik)
+    now_ = {(d, r) for _t, d, r, _s in S.load_splits(conn, sec["tickers"] if sec else [], PRODUCTION_SOURCES)}
+    return len(now_ - before), len(before - now_)
+
+
+def boundary_since(conn, cik: int, parent_obj: dict | None) -> int | None:
+    """The earliest public_at of anything (filing, fact, restatement signal) stored after the SERVED version was built:
+    `changes`' own rule, asked of the store. Used only when a waiting company's note has NO boundary.
+
+    MEASURED 2026-12-23: a restart between storing a company's filing and writing its note lost the boundary (the next
+    batch sees nothing new; the stale scan writes None), and QNBC, RYAM and AOSL were quarantined for the history their
+    own new 10-Q changed."""
+    if not parent_obj or parent_obj.get("built_at") is None:
+        return None
+    b = int(parent_obj["built_at"])
+    return conn.execute(
+        "SELECT min(public_at) FROM filing WHERE cik=?1 AND (first_seen_at>?2 OR filing_id IN "
+        "(SELECT filing_id FROM fact WHERE cik=?1 AND first_seen_at>?2) OR accn IN "
+        "(SELECT s.accn FROM filing_signal s JOIN filing g ON g.accn=s.accn WHERE g.cik=?1 AND s.first_seen_at>?2))",
+        (cik, b)).fetchone()[0]
+
+
 def stale_derivations(conn) -> dict[int, dict]:
     """Every company whose CURRENT inputs (facts, evidence, split ledger) differ from its last build's input hash,
     with the ledger's row-count movement since that build (gained / lost). This is how a new split -- ingested in any
@@ -233,9 +318,10 @@ def discover(conn, kind: str, *, now: float, entries=None, get=None, days_fn=Non
         yday = dt.datetime.fromtimestamp(now, ET).date() - dt.timedelta(days=1)
         pending = L.meta_get(conn, "daily_pending", {})
         read = []
-        for day in DISC.business_days(last, yday)[:max_days]:
-            if day.isoformat() in pending:
-                continue
+        # `max_days` bounds the days READ, not the days looked at. MEASURED 2026-12-23: one filing whose facts SEC had
+        # not published kept the marker at 2026-09-25 (by design), the first ten days after it were all read already,
+        # and so no daily index after 2026-10-09 was ever read.
+        for day in [d for d in DISC.business_days(last, yday) if d.isoformat() not in pending][:max_days]:
             idx = (days_fn or DISC.daily_index)(day, **({"get": get} if get else {}))
             if idx is None:
                 later = [d for d in DISC.business_days(day, yday)]
@@ -348,11 +434,13 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
         pend_split = {c for (c,) in conn.execute("SELECT cik FROM v5_pending WHERE split_changed=1")}
         acq_rep = {"companies": 0, "failed": [], "outcomes": {}}
         touched: dict[int, dict] = {}
+        b.rec["former_tickers_kept"] = keep_former_tickers(conn)[:200]
         for cik in sorted(set(ciks) | split_ciks):
             before = fingerprint(conn, cik)
             try:
                 if cik in by_cik:
                     acq = acquire_company(conn, cik, now=now, fetch_company=fetch_company, fetch_instance=fetch_instance)
+                    keep_former_tickers(conn, [cik])      # SEC's answer has just replaced the ticker list
                     for e in by_cik[cik]:
                         st, err = classify(conn, e, acq, now)
                         new_state = "QUEUED" if st == "RETRY" else st
@@ -427,7 +515,12 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
                 continue
             parent_obj = PUB.read_json(target, PUB.obj_key(companies[cik])) if cik in companies else None
             bd, sc = pend.get(cik, (None, False))
+            if bd is None:
+                bd = boundary_since(conn, cik, parent_obj)
             lg = conn.execute("SELECT gained, lost FROM v5_ledger_change WHERE cik=?", (cik,)).fetchone() or (0, 0)
+            moved = ledger_moved_since(conn, cik, parent_obj)
+            if moved is not None:                         # what the change is judged by: the served version, not the note
+                lg, sc = moved, moved != (0, 0)
             new_accns = [a for (a,) in conn.execute("SELECT accn FROM filing WHERE cik=? AND public_at>=? ORDER BY public_at",
                                                     (cik, bd))] if bd is not None else []
             r = VAL.validate_company(conn, cik, parent=parent_obj, new=doc, boundary=bd, split_changed=sc, new_accns=new_accns,
@@ -449,9 +542,12 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
         p_lf = ((parent.get("horizon") or {}).get("latest_filing") or {}).get("public_at")
         n_lf = conn.execute("SELECT max(public_at) FROM filing").fetchone()[0]
         span = len(DISC.business_days(dt.datetime.fromtimestamp(p_lf, ET).date(), dt.datetime.fromtimestamp(n_lf, ET).date()))             if p_lf and n_lf else 1
-        newly_withheld = [w for w in flips if w["direction"] == "withheld"]
+        held_back = set(quarantined)
+        all_withheld = [w for w in flips if w["direction"] == "withheld"]
+        newly_withheld = [w for w in all_withheld if w["cik"] not in held_back]
         thr = withholding_anomaly_threshold(span)
         b.rec["withholding_rail"] = {"span_business_days": max(1, span), "threshold": thr, "newly_withheld": len(newly_withheld),
+                                     "withheld_but_quarantined": len(all_withheld) - len(newly_withheld),
                                      "rate_per_business_day": round(WITHHOLD_RATE_PER_BUSINESS_DAY, 4), "p": WITHHOLD_ANOMALY_P}
         if len(newly_withheld) >= thr:
             batch_errors.append(f"withholding anomaly: {len(newly_withheld)} companies newly withheld over {max(1, span)} "
@@ -474,6 +570,7 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
         b.rec["horizon"] = horizon
         if batch_errors:
             b.state("WITHHELD", finished_at=int(time.time()))
+            write_status(conn, target, p, b.rec)            # a held batch must SAY so: status.json read CURRENT for 7 weeks
             return b.rec
         if not changed:
             if unchanged:

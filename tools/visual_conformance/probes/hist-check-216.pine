@@ -1,0 +1,91 @@
+//@version=6
+indicator("Hist Check 216", overlay = false, max_bars_back = 500)
+enum Src
+    wicks = "Wicks"
+    bodies = "Bodies"
+type Sw
+    int d
+    float k
+type Dr
+    array<float> a
+    array<int> b
+    int n = 0
+type Lv
+    string tag
+    float p
+type Hold
+    array<Lv> lv
+    array<float> v
+    int seen = 0
+
+cv = ta.cum(volume)
+tr1 = math.max(nz(ta.atr(5), syminfo.mintick), syminfo.mintick)
+
+// a: how far back is a field of a record
+back(Sw s) =>
+    int bb = bar_index - s.d
+    cv - nz(cv[bb], cv)
+back2(Sw s) =>
+    int bb = int(s.k)
+    tr1[bb] + tr1
+var array<Sw> sw = array.from(Sw.new(3, 2.0), Sw.new(7, 4.0))
+if bar_index % 11 == 0 and bar_index > 0
+    Sw s0 = sw.get(0)
+    Sw s1 = sw.get(1)
+    s0.d := bar_index - 5
+    s1.k := bar_index % 3 + 1
+plot(bar_index > 20 ? back(sw.get(0)) : na, "a1")
+plot(bar_index > 20 ? back2(sw.get(1)) : na, "a2")
+plot(bar_index > 20 ? cv[sw.get(1).d] : na, "a3")
+
+// e: a choice made with an enum, handed to a built-in and to history
+Src m1 = input.enum(Src.wicks, "Measure one")
+Src m2 = input.enum(Src.bodies, "Measure two")
+float h1 = m1 == Src.wicks ? high : math.max(open, close)
+float h2 = m2 == Src.wicks ? high : math.max(open, close)
+float h3 = m2 == Src.bodies ? h2 - low : 0.0
+plot(ta.pivothigh(h1, 2, 2), "e1")
+plot(ta.pivothigh(h2, 2, 2), "e2")
+plot(ta.sma(h2, 4) - h2[1], "e3")
+plot(ta.highest(h3, 5), "e4")
+plot(ta.ema(h3, 3) + h3[2], "e5")
+
+// h: a loop whose body changes another list, by a helper and by concat
+grow(Dr d, float x) =>
+    d.a.concat(array.from(x, x + 1))
+    d.b.push(int(x))
+    d.n += 1
+    if d.a.size() > 12
+        d.a.reverse()
+        d.a.shift()
+        d.a.shift()
+var array<Sw> armed = array.from(Sw.new(1, 1.0), Sw.new(2, 2.0), Sw.new(3, 3.0))
+var Dr dd = Dr.new(array.new<float>(), array.new<int>())
+for s in armed
+    if s.d > 1
+        grow(dd, close + s.k)
+        s.k += 0.5
+plot(dd.a.size() * 1000 + dd.a.sum(), "h1")
+plot(dd.b.size() + dd.n * 0.5, "h2")
+plot(armed.get(1).k + armed.get(2).k * 2, "h3")
+
+// t: the element is handed to a function that writes its fields and its own lists
+track(Hold q, float x) =>
+    for [i, w] in q.lv
+        if x > w.p
+            w.p := x
+            w.tag += "+"
+    q.v.push(x)
+    if q.v.size() > 6
+        q.v.shift()
+    q.seen := bar_index
+var array<Hold> held = array.new<Hold>()
+if bar_index < 3
+    held.push(Hold.new(array.from(Lv.new("a", low), Lv.new("b", high)), array.new<float>()))
+for q in held
+    if q.seen < bar_index
+        track(q, close)
+        q.seen := bar_index
+plot(held.get(0).v.sum() + held.get(0).lv.get(1).p, "t1")
+plot(str.length(held.get(0).lv.get(0).tag) + held.size() * 100, "t2")
+plot(held.last().seen, "t3")

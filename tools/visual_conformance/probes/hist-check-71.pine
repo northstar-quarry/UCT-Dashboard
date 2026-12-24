@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 71")
+type candle
+    float h = high
+    float c = close
+candle k = candle.new()
+var candle v = candle.new(0, 0)
+back() => (k[1]).h
+if close > open
+    v := candle.new(bar_index, close)
+plot((k[1]).h, "s1")
+plot(back(), "s2")
+plot((v[1]).h, "s3")
+plot((v[2]).h, "s4")

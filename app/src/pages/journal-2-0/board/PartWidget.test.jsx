@@ -13,7 +13,12 @@ vi.mock('../tabs/OpenPositionsTab', () => ({
   },
 }))
 vi.mock('../surfaces/InsightsSurface', () => ({ default: () => <p>insights page</p> }))
-vi.mock('../surfaces/CompassSurface', () => ({ default: () => <p>compass page</p> }))
+vi.mock('../tabs/CompassTab', () => ({ default: () => <p>compass page</p> }))
+vi.mock('../surfaces/NotebookSurface', () => ({ default: () => <p>notebook page</p> }))
+vi.mock('../components/CompassChat', () => ({ default: ({ accountId, fill }) => <p>{`chat ${accountId} ${fill}`}</p> }))
+const plan = vi.hoisted(() => ({ paid: true, mode: 'web' }))
+vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => plan.paid, useAuth: () => ({}) }))
+vi.mock('../../../lib/billingMode', () => ({ useBillingMode: () => plan.mode }))
 vi.mock('../surfaces/AccountsSurface', () => ({ default: () => <p>accounts page</p> }))
 vi.mock('../surfaces/CommunitySurface', () => ({ default: () => <p>community page</p> }))
 
@@ -28,7 +33,7 @@ vi.mock('../../charts/widgets/BreadthWidget', () => ({
 vi.mock('../../charts/widgets/MarketContextWidget', () => ({ default: ({ journalDoor }) => <p data-door={String(journalDoor)}>market context</p> }))
 vi.mock('../../charts/widgets/IndexesWidget', () => ({ default: ({ journalDoor }) => <p data-door={String(journalDoor)}>indexes</p> }))
 
-import PartWidget, { CLOSED_TRADES_HREF } from './PartWidget'
+import PartWidget, { CLOSED_TRADES_HREF, COACH_NONE, COACH_PAID } from './PartWidget'
 
 function Where() {
   const l = useLocation()
@@ -45,10 +50,22 @@ const show = (part) => render(
 
 describe('whole Journal pages on a board', () => {
   it.each([['insights-page', 'insights page'], ['compass-page', 'compass page'], ['accounts-page', 'accounts page'],
-    ['community-page', 'community page']])('%s draws its own page', async (part, text) => {
+    ['community-page', 'community page'], ['notebook-page', 'notebook page'], ['coach-chat', 'chat a1 true']])('%s draws its own page', async (part, text) => {
     show(part)
     expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.getByTestId('part-widget').getAttribute('data-part')).toBe(part)
+  })
+  it.each(['coach-chat', 'compass-page', 'week-review', 'day-recap', 'trader-profile'])('%s says it needs a plan, and in the phone apps names none', (part) => {
+    plan.paid = false
+    try {
+      const web = show(part)
+      expect(screen.getByText(COACH_PAID)).toBeTruthy()
+      web.unmount()
+      plan.mode = 'ios'
+      show(part)
+      expect(screen.getByText(COACH_NONE)).toBeTruthy()
+      expect(COACH_NONE).not.toMatch(/plan|upgrade|paid|subscri/i)
+    } finally { plan.paid = true; plan.mode = 'web' }
   })
   it('a trade written from the open book opens the closed trades (the button did nothing on a board)', async () => {
     show('open-book')
@@ -68,6 +85,10 @@ describe('the market on a board: the Charts board\'s own widgets', () => {
       expect(el.getAttribute('data-door')).toBe('false')
       expect(screen.getByTestId('part-widget').hasAttribute('data-market')).toBe(true)
     })
+  it('the open book in one strip waits as one line, the open book itself as a page part', () => {
+    const wait = part => { const v = render(<MemoryRouter><PartWidget part={part} /></MemoryRouter>); const k = v.queryByRole('status')?.getAttribute('data-kind'); v.unmount(); return k }
+    expect([wait('open-summary'), wait('trade-log')]).toEqual(['line', 'part'])
+  })
   it('a Journal piece is not marked as a market widget', async () => {
     render(<MemoryRouter><PartWidget part="insights-page" /></MemoryRouter>)
     await screen.findByText('insights page')

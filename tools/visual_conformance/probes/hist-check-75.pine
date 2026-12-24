@@ -1,0 +1,11 @@
+//@version=6
+indicator("Hist Check 75")
+t = syminfo.tickerid
+plot(bar_index, "b0")
+plot(request.security(t, "W", close), "c0")
+plot(request.security(t, "W", close, calc_bars_count = 20), "c1")
+plot(request.security(t, "W", bar_index, calc_bars_count = 20), "c2")
+plot(request.security(t, "W", ta.sma(close, 5), calc_bars_count = 20), "c3")
+plot(request.security(t, "W", ta.ema(close, 5), calc_bars_count = 20), "c4")
+plot(request.security(t, "W", ta.cum(1), calc_bars_count = 20), "c5")
+plot(ta.cum(1), "c6")

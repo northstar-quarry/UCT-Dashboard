@@ -206,16 +206,23 @@ describe('⭐⭐ PARITY UNIT 1 — A DRAWING THE HOST PROGRAM LOST IS THE RUN\'S
     expect(runHalfObjectVerdict({ ...base, payload: { status: 'ok', live: bare } }).admittedBy).toBe('evidence')
   })
 
-  it('⛔ a host document with NO object program (a lost removal, every drawing lost): only recorded evidence admits', () => {
+  it('⭐ a host document with NO object program (a lost removal, every drawing lost): what the run draws is drawn', () => {
+    // (2026-12-23) ⚰️ refused without two recorded captures of the very script; 35 of the 36 captures where the host
+    // withholds everything and the run draws agree with TradingView (`runHalfObjectRail.js`)
     const none = { ...base, program: null, hostRun: null }
-    expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: [...runLabels, ...lines] } }).code).toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
-    expect(runHalfObjectVerdict({ ...none, program: { ops: [] }, payload: { status: 'ok', live: lines } }).code, 'an empty program')
-      .toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
-    setRunHalfObjectEvidence([{ sha256: 'ab'.repeat(32), captures: [MATCH('a')] }])
-    expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: lines } }).code, 'one capture is not evidence')
-      .toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
+    for (const program of [null, { ops: [] }]) {
+      expect(runHalfObjectVerdict({ ...none, program, payload: { status: 'ok', live: [...runLabels, ...lines] } }))
+        .toEqual({ ok: true, compared: 0, admittedBy: RUN_HALF_ADMITTED_LOST })
+    }
     setRunHalfObjectEvidence([{ sha256: 'ab'.repeat(32), captures: [MATCH('a'), MATCH('b')] }])
     expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: lines } })).toEqual({ ok: true, compared: 0, admittedBy: 'evidence' })
+  })
+  it('⛔ and one whose run draws nothing keeps its sentence, as does a drawing that names no call', () => {
+    const none = { ...base, program: null, hostRun: null }
+    expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: [] } }).code).toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
+    setRunHalfObjectEvidence([{ sha256: 'ab'.repeat(32), captures: [MATCH('a')] }])
+    expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: [] } }).code, 'one capture is not evidence').toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
+    expect(runHalfObjectVerdict({ ...none, payload: { status: 'ok', live: [...lines, { ...lines[0], site: null }] } }).code).toBe(RUN_HALF_UNCOMPARED_SITE)
   })
 
   it('at the bind: the line compared and equal, the loop labels from a lost call: served, the run drawing them', () => {
@@ -316,9 +323,18 @@ describe('⛔⛔ the object rail at the bind', () => {
   })
 })
 
-describe('⛔ nothing comparable: refused, unless recorded evidence admits the script (the Part 2 hook)', () => {
-  // the host program loses every drawing: nothing it draws can be compared
-  const SRC0 = SRC.replace(`${LF}    line.new(bar_index - 1, low, bar_index, high)`, '')
+describe('⛔ nothing drawn by either: refused, unless recorded evidence admits the script (the Part 2 hook)', () => {
+  // the host program loses every drawing, and on these bars the run makes none
+  const DRAWN0 = SRC.replace(`${LF}    line.new(bar_index - 1, low, bar_index, high)`, '')
+  const SRC0 = DRAWN0.replace('if close[i] > open[i]', 'if close[i] > open[i] + 1e9')
+  it('⭐ the same script with something to draw is drawn, no evidence recorded', () => {
+    setRunHalfObjectEvidence(null)
+    const d = door(DRAWN0)
+    expect(d.definition.objects).toBeFalsy()
+    const cols = bind(install(d.definition))
+    expect(runHalfOf(cols)).toEqual({ state: 'served', code: null })
+    expect(runtimeObjectsOf(cols).live.length).toBeGreaterThan(0)
+  })
   it('refused with no evidence, with one capture, with a non-MATCH; admitted with two MATCH captures', () => {
     const d = door(SRC0)
     expect(d.runHalf, JSON.stringify(d.runHalfDeclined)).toBeTruthy()
@@ -352,8 +368,8 @@ describe('⛔ nothing comparable: refused, unless recorded evidence admits the s
     // the host document draws an object program (this one does); with none, nothing comparable
     expect(runHalfObjectVerdict({ ...base, hostRun: { status: 'ok', live: [], withheld: { line: 1 } } }))
       .toEqual({ ok: true, compared: 0, admittedBy: RUN_HALF_ADMITTED_LOST })
-    expect(runHalfObjectVerdict({ ...base, program: null, hostRun: { status: 'ok', live: [], withheld: { line: 1 } } }).code)
-      .toBe(RUN_HALF_NO_COMPARABLE_OBJECTS)
+    expect(runHalfObjectVerdict({ ...base, program: null, hostRun: { status: 'ok', live: [], withheld: { line: 1 } } }))
+      .toEqual({ ok: true, compared: 0, admittedBy: RUN_HALF_ADMITTED_LOST })
     expect(runHalfObjectVerdict({ ...base, hostRun: { status: 'ok', live, withheld: { line: 1 } } }).code)
       .toBe(RUN_HALF_OBJECT_RAIL)
     expect(runHalfObjectVerdict({ ...base, hostRun: { status: 'OBJECT_RUNTIME_ERROR', live: [] } }).code)
