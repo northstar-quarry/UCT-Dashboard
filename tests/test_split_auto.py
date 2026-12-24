@@ -922,8 +922,10 @@ def test_a_second_source_is_not_followed_past_a_split_it_misses(events, held):
 
 
 def test_a_small_split_is_no_reason_to_drop_it():
-    days = [(20260101 + i, c) for i, c in enumerate([10.0, 8.1, 8.0])]                # a -19% day, and a 5-for-4 later
-    assert sa._whole_until(days, [("2026-09-28", 0.8)]) == days == sa._whole_until(days, [("2026-09-28", 1.25)])
+    """JAGX, SMX: the stock tripled that day, and a 1-for-3 came later. At 1-for-4 it is dropped."""
+    days = [(20251124, 3186.5), (20251125, 3692.6), (20251126, 10871.6), (20251128, 38138.1)]
+    assert sa._whole_until(days, [("2026-11-09", 0.35)]) == days
+    assert sa._whole_until([*days[:2], (20251126, 14770.0), days[3]], [("2026-11-09", 0.25)]) == [(20251126, 14770.0), days[3]]
 
 
 def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):

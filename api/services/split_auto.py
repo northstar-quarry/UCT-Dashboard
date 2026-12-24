@@ -88,7 +88,7 @@ PACK_WAIT_S = 1500.0
 TOL = 0.02
 #: ...and to this much in a COARSE stretch (`_intraday_plan`), where the factors are at least COARSE_APART times apart
 COARSE, COARSE_APART = 0.15, 1.5
-MISSED = 0.1                              # (ln) a second source's step this near a later split's factor: it misses that split
+MISSED, MISSED_APART = 0.1, 4.0           # a second source's step this near (ln) the factor of a later split of 1-for-4 or more
 PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
@@ -552,10 +552,11 @@ def _whole_until(days: Sequence, events: Sequence) -> list:
     """The newest of a second source's `days` [(YYYYMMDD, close)] (oldest first) that carry every later split. It can
     miss one on its oldest days alone: then its close steps by that split's whole factor on a day no split was made
     (BTLN's 1-for-8 of 2026-09-28: 0.926 on 2025-12-31, 7.60 on 01-02; NEXR's 1-for-14). What is older than such a step
-    is not taken."""
+    is not taken. Splits of MISSED_APART or more: a thin stock really does double or triple in a day (JAGX x2.9 on
+    2019-03-18, SMX x2.9 on 2025-11-26, IMMP x3.1 on 2015-05-19), and those are the days this source is asked for."""
     for i in range(len(days) - 1, 0, -1):
         k, move = days[i][0], math.log(days[i][1] / days[i - 1][1])
-        if any(int(d.replace("-", "")) > k and abs(math.log(f)) >= math.log(COARSE_APART)
+        if any(int(d.replace("-", "")) > k and abs(math.log(f)) >= math.log(MISSED_APART)
                and abs(move + math.log(f)) <= MISSED for d, f in events):
             return list(days[i:])
     return list(days)
