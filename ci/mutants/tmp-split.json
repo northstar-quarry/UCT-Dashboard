@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-3",
+   "mutant": "the day after is a session whatever the calendar says",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (isTradingDay(day)) return day\n  }\n  return null",
+   "to": "    return day\n  }\n  return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "the Thursday before Christmas closes its week"
+  },
+  {
+   "id": "calendar-newes/CAL-10",
+   "mutant": "Python: the bars are not asked to be the exchange's own",
+   "file": "api/services/ast_interpret.py",
+   "from": "if day is None or not is_trading_day(day):\n            return None\n    for _ in range(10)",
+   "to": "if day is None:\n            return None\n    for _ in range(10)",
+   "rail": "python -m pytest -q tests/test_pine_session_after_newest.py",
+   "expectRed": "Saturday"
+  },
+  {
+   "id": "engine152-dec2/IN-4",
+   "mutant": "the copy is not made again for the second request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (again) return again\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "is asked"
+  },
+  {
+   "id": "engine152-dec2/SY-1",
+   "mutant": "a symbol kept in a `var` is not read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (!was) break\n      word = was\n",
+   "to": "      break\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "a symbol kept in a `var`, looking ahead"
+  },
+  {
+   "id": "engine152-dec2/CO-5",
+   "mutant": "a window over the request does not wait",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      const spread = Math.max(0, rootReach - maxLookback(request))\n",
+   "to": "      const spread = 0\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/historyReadInRequest.test.js",
+   "expectRed": "a window over the request waits"
+  },
+  {
+   "id": "engine152-dec2/VS-2",
+   "mutant": "any `type` hands its default over",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "!(['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4)",
+   "to": "!(this.pineVersion === 4)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.requestResolution.test.js",
+   "expectRed": "any other `type` is its own declaration"
+  },
+  {
+   "id": "engine152-dec2/BH-1",
+   "mutant": "a script reading another symbol anywhere is graded cold",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+   "from": "!!supply.secondary && drawsFromOtherSymbol(def)",
+   "to": "!!supply.secondary",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.coverageAudit.test.js -t \"SPY PMax\"",
+   "expectRed": "SPY PMax / MA agree"
+  },
+  {
+   "id": "engine152-dec2/OV-3",
+   "mutant": "an unsettled call takes the method",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return t && !tyCompatible(t, firstTy) }) ? 'method' : null",
+   "to": "return t && !tyCompatible(t, firstTy) }) ? 'method' : 'method'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "named, not guessed"
+  },
+  {
+   "id": "engine152-dec2/VL-6",
+   "mutant": "the store turns over and the last bars are lost",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "    obs.copyWithin(0, span, 2 * span)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "twice over, still the last bars"
+  },
+  {
+   "id": "engine152-dec2/GP-3",
+   "mutant": "off the listing a percentile does not wait for a full window",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (i >= n - 1 && run < n) edge[i] = 1\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "waits for one window"
+  },
+  {
+   "id": "engine152-dec2/GP-10",
+   "mutant": "an equal newer value beats a pivot no more",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "    if (x === c && j < at) return NaN\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "a pivot whose"
+  },
+  {
+   "id": "engine152-dec2/FO-4",
+   "mutant": "a drawing past the size a formula may have stays with the formula lane",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  const oversize = !cost.over && !skips && drawingsPastNodeBudget(host.definition)\n",
+   "to": "  const oversize = false\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "past the size"
+  },
+  {
+   "id": "engine152-look/LK-6",
+   "mutant": "the base is lost where the pane has levels",
+   "file": "app/src/components/chart/engine/pool.js",
+   "from": "    return outer === autoscaleProvider(mode) ? withBase : (own) => outer(() => withBase(own))\n",
+   "to": "    return outer === autoscaleProvider(mode) ? withBase : outer\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "levels of the same pane"
+  },
+  {
+   "id": "engine152-look/OS-1",
+   "mutant": "a bare style name is a plain line",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  return { ...arg, value: { ...v, name: `plot.style_${v.name}` } }\n",
+   "to": "  return arg\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "mean what"
+  },
+  {
+   "id": "engine152-look/DS-2",
+   "mutant": "a pasted indicator's drawings take TradingView's dashes",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
+   "to": "drawingDash",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "keeps its own"
+  },
+  {
+   "id": "engine152-look/MK-1",
+   "mutant": "a mark stands at the bar, not a side and a half from it",
+   "file": "app/src/components/chart/engine/pineMarks.js",
+   "from": "1.5 * side - 1",
+   "to": "0.5 * side",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineMarks.test.js",
+   "expectRed": "one and a half sides"
+  },
+  {
+   "id": "engine152-look/LK-13",
+   "mutant": "`size.auto` is `normal` again",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "auto ? 0.24 * (barPx > 0 ? barPx : 14) : typeof",
+   "to": "auto ? 12 : typeof",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "follows the bars"
+  },
+  {
+   "id": "engine152-look/LK-20",
+   "mutant": "monospace is not the browser's own",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "family === 'monospace' ? 'monospace' : PINE_FONT",
+   "to": "PINE_FONT",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "monospace"
+  },
+  {
+   "id": "engine152-look/LK-27",
+   "mutant": "a merged cell spans rows that are not there",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "td.colSpan = across.length",
+   "to": "td.colSpan = cell.colspan",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "rows and columns that are there"
+  },
+  {
+   "id": "engine152-look/ST-3",
+   "mutant": "the chart is stacked again on every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (rising && stands.every((v) => (side === 'front' ? v > over : v < over))) continue",
+   "to": "if (false) continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "nothing is written a second time"
+  },
+  {
+   "id": "engine152-look/ST-10",
+   "mutant": "polylines stay over the candles",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "const underOf = (state) => (state.behind === true ? PINE_UNDER : UNDER)",
+   "to": "const underOf = () => UNDER",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "polylines go behind"
+  },
+  {
+   "id": "lengths-pasts-/LP12",
+   "mutant": "a rank counts a tie as above",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "hits + (q > 0 && pineLe(v, value) ? 1 : 0), 0) / len",
+   "to": "hits + (q > 0 && v < value ? 1 : 0), 0) / (len + 1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "a"
+  },
+  {
+   "id": "per-run-133.js/PR13",
+   "mutant": "a script whose calls sit in code that skips bars stays on the formula lane",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  if (!cost.over && !skips && !oversize) return host",
+   "to": "  if (!cost.over && !oversize) return host",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "is drawn bar by bar, and says why"
+  }
+ ]
+}
