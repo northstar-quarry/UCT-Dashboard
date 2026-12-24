@@ -314,6 +314,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
             ...(r.fill.gradient ? { gradient: { ...r.fill.gradient } } : {}),
             // ⭐ e97 U7 — the band drawn as the instance's settings decide (`binder.fillActiveFor` → `plotHiddenAt`)
             ...(r.fill.hiddenWhen ? { hiddenWhen: r.fill.hiddenWhen } : {}),
+            ...(r.fill.across === true ? { across: true } : {}),
             // ⭐⭐ (j) j.3b(b) / R34 — THE BAND'S OWN CONDITIONAL COLOUR, in the
             // SAME three field names a plot uses twenty lines above. That is not a
             // convenience: `pool.columnColorsForPlot` is handed the fill verbatim,
@@ -377,7 +378,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       ...pointInkFieldsOf(r, r.style),
       // ⭐⭐ (2026-12-14, set d picture-D005) a histogram's base (Pine `histbase`, the JS lane's `base`): its bars grow
       // from it, not from zero (`pool` -> the series' `base`). This projection names every field it keeps.
-      ...(Number.isFinite(r.base) && r.style === 'histogram' ? { base: r.base } : {}),
+      ...(Number.isFinite(r.base) && (r.style === 'histogram' || r.style === 'area') ? { base: r.base } : {}),
       // ⭐⭐ LINE IDENTITY (owner decision 2026-11-02) — a row ADDED in this edit (or
       // re-keyed) tells the store it is a NEW line, so a key removed and typed again
       // before one save does not inherit the removed line's references or alerts

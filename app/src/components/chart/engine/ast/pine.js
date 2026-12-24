@@ -32754,6 +32754,8 @@ function translatePineResult(source, opts = {}) {
       // ⭐ (pine/show-last-drawn) a plot's, a shape's and a char's `show_last` is CARRIED (`outputShowLast`): the row
       // draws its last bars only. It is named here only where the row builder could not read it (below, by the row).
       if (argName === 'show_last' && Object.hasOwn(SHOW_LAST_POSITION, callTok.value)) continue
+      // ⭐ ENGINE 152 — a candle's is its own fact (`candleFactsOf`), drawn or named by the one candle rule
+      if (argName === 'show_last' && Object.hasOwn(CANDLE_POSITIONAL, callTok.value)) continue
       const a = callNamedArgToks(h.slice(k), argName)
       if (!a) continue
       notes.push(noteOf('pine:chart-only', chartOnlyNote(callTok.value, { arg: argName }), a.nameTok))
@@ -38128,11 +38130,13 @@ function packedColourTreeOf(pres) {
  *  (`true` / `false` / `'unread'`), and `colours[param]` for each colour the call WRITES (absent when it does not). */
 /** ⭐⭐ (2026-12-11) THE v4 CANDLE / BAR DEFAULT COLOURS, as TradingView draws a colour the call does not write:
  *  `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (#4836), the capture's own `study.ohlcPlotState` (body / bar
- *  #2962FF, wick #737375, border #000000; opaque). Captured for v4 only: v5 / v6 keep the refusal until a capture
- *  names theirs. ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
+ *  #2962FF, wick #737375, border #000000; opaque). ⭐ ENGINE 152: v5 and v6 give the SAME three (`hist-check-473` v6,
+ *  `hist-check-479` v5, `hist-check-474` v4: `study.ohlcPlotState`, and the pictures). ⚰️ They were captured for v4 only,
+ *  so a v5 / v6 `plotcandle(o, h, l, c, color = c)` with no wick or border colour (most of them) was not drawn at all.
+ *  ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
 export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
 export const candleDefaultColourOf = (version, param) => (
-  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+  Number.isInteger(version) && version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
 
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()
@@ -38144,7 +38148,15 @@ function candleFactsOf(args, kind, ctx) {
   const facts = { call: kind, colours: {} }
   const titleArg = byName.get('title')
   if (titleArg && titleArg.value && titleArg.value.type === 'string') facts.title = titleArg.value.value
-  if (byName.has('show_last')) facts.showLast = true
+  // ⭐ ENGINE 152 — `show_last = N`: the whole number, folded as a plot's is (`hist-check-476`: the last N candles are
+  // drawn and nothing before them), `true` when it is written and cannot be read (withheld by name), nothing for `na`
+  if (byName.has('show_last')) {
+    const v = byName.get('show_last').value
+    if (v && !isNaColourLeaf(v)) {
+      const n = paintIntLiteral(v) ?? paintFoldedOffset(v, { resolver: ctx.resolver })
+      facts.showLast = Number.isInteger(n) && n >= 0 ? n : true
+    }
+  }
   if (byName.has('display')) {
     const d = byName.get('display').value
     facts.display = d && d.type === 'name' ? d.name : 'unread'
@@ -38882,6 +38894,10 @@ function outputPresentation(args, ctx) {
       if (own(PINE_STYLE_DOTS, st.value.name)) pres.dot = PINE_STYLE_DOTS[st.value.name]
       // Pine's step line changes level half way between two bars, not at the bar
       if (pres.style === 'stepline') pres.stepAt = 'mid'
+      // ⭐ ENGINE 152 — a histogram's bars are as wide as its `linewidth`, a column's as wide as the bar; an area is one flat
+      // colour down to `histbase` (`pointInkPrimitive.js`, `hist-check-479` to `488`)
+      if (st.value.name === 'plot.style_histogram') pres.bars = 'width'
+      if (pres.style === 'area') pres.fillTo = 'base'
       const join = pres.style === 'markers' ? (look('join') || {}).value : null
       if (join && (join.type === 'name' ? join.name === 'true' : join.type === 'number' && join.value !== 0)) pres.join = true
     } else pres.styleUncarried = st.value.name

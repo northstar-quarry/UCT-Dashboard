@@ -275,6 +275,7 @@ describe('B1 — paints graded against the captures that record them', () => {
     'hist-check-463-rddt-1d-2026-12-24b.json': ['supply bar0 warmup=0', 'plot_12 agree 694/694 painted=100',
       'plot_13 agree 694/694 painted=99', 'plot_14 agree 694/694 painted=116'],
     'hist-check-471-rddt-1d-2026-12-24b.json': ['supply bar0 warmup=0', 'plot_12 agree 694/694 painted=100'],
+    'hist-check-475-rddt-1d-2026-12-24b.json': ['supply bar0 warmup=0', 'plot_2 agree 694/694 painted=78', 'plot_7 agree 694/694 painted=78'],
     'opening-auction-ledger-joat-6fa75b-rddt-1d-2026-12-23.json': ['refused pine:state'],
   }
   const supplyLine = (s) => (s.kind === 'warm'

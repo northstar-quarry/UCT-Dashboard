@@ -77,7 +77,7 @@ import { MAIN_PRICE_SCALE_ID } from './placement'
 import { presentedPlot, plotHiddenByMember, histogramBaseline } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
-import { pointInkOf } from './pointInkPrimitive'
+import { inkBaseOf, inkScalesBase, pointInkOf } from './pointInkPrimitive'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
 
 /** The four LWC series constructors any v1 plot can need. */
@@ -132,6 +132,8 @@ export const OHLC_POOL_KEYS = Object.freeze(['candlestick', 'bar'])
  * @returns {'line'|'histogram'|'columns'|'area'|'baseline'|'candlestick'|'bar'|null}
  */
 export function poolKey(plot) {
+  // ⭐ ENGINE 152 — a Pine histogram's sticks and a Pine area are drawn by their own layer over a line that shows nothing
+  if (pointInkOf(plot)) return 'line'
   switch (plot && plot.style) {
     case 'line':
     case 'stepline':
@@ -670,7 +672,12 @@ export function nearLevelsProvider(levels, reach) {
 /** The provider a series gets: the declared fixed range when placement passed
  *  one on a self-owned scale; else the plot's own include range (rev 5); else the
  *  mode's singleton. A guest on another axis (`exclude`) is never widened. */
-function providerFor(mode, range, include, near) {
+function providerFor(mode, range, include, near, inkBase = null) {
+  // ⭐ ENGINE 152 — where a histogram's sticks and a flat area stand counts in the scale before anything else widens it
+  if (inkBase !== null && mode !== 'exclude') {
+    const outer = providerFor(mode, range, include, near), withBase = includeRangeProvider(inkBase, inkBase)
+    return outer === autoscaleProvider(mode) ? withBase : (own) => outer(() => withBase(own))
+  }
   if (range && range.within === true && Number.isFinite(range.min) && Number.isFinite(range.max) && mode !== 'exclude') {
     return boundedRangeProvider(range.min, range.max, providerFor(mode, null, include, near))
   }
@@ -887,7 +894,7 @@ export function seriesOptionsForPlot(plot, ctx) {
     // only thing that frames the pane.
     autoscaleInfoProvider: c.markerOnHost === true ? AUTOSCALE_EXCLUDE
       : providerFor((plot && plot.autoscale) || c.autoscale, c.autoscaleRange,
-        plot && plot.autoscaleInclude, plot && plot.autoscaleNear),
+        plot && plot.autoscaleInclude, plot && plot.autoscaleNear, inkScalesBase(plot) ? inkBaseOf(plot) : null),
   }
 
   // ── A CANDLESTICK, WHICH SHARES ONLY THE BASE ─────────────────────────

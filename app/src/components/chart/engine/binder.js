@@ -79,7 +79,7 @@ import { markersFor, createMarkerLayer, marks as marksBar } from './markerPrimit
 import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
-import { createPointInkPrimitive, pointInkOf } from './pointInkPrimitive'
+import { createPointInkPrimitive, inkBaseOf, pointInkOf } from './pointInkPrimitive'
 import { aheadBarsOf, bandAhead, columnTo, createAheadPrimitive, timesAhead } from './aheadOfNewest'
 import { isPineMark } from './pineMarks.js'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
@@ -346,7 +346,8 @@ function computedOhlcDeclared(plot) {
 /** The PAYLOAD (not the bars) is what is memoised: its identity is what the point memo keys on. */
 export function computedOhlcPayload(plot, cols, bars, theme = null) {
   if (!computedOhlcDeclared(plot)) return null
-  const close = cols[plot.key]
+  // ⭐ ENGINE 152 — `show_last = N`: a bar before the last N has no close here, so nothing is drawn for it
+  const close = lastBarsColumn(cols[plot.key], showLastOf(plot))
   const read = {
     o: cols[plot.ohlc.open], h: cols[plot.ohlc.high], l: cols[plot.ohlc.low], c: close,
   }
@@ -459,11 +460,14 @@ const _displacedMemo = new WeakMap()
 /** ⭐⭐ ENGINE 152 — THE POINTS A SHIFTED PLOT DRAWS FROM THE NEWEST BAR ON (`aheadOfNewest.js`): the newest bar's own, then
  *  one for each value past it, in its colours; null where nothing stands there. ⛔ Not a JavaScript indicator's: its own
  *  lane draws them (`prelude.js`, 'ahead:' paths). */
-export function pointsPastNewest(b, column, columnOf, cs, times) {
+export function pointsPastNewest(b, column, columnOf, cs, timesOf) {
   const shift = drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
   const d = aheadBarsOf(shift)
+  if (!d) return null
+  // ⛔ asked only by a plot that draws ahead: a time per bar, for every line of every pass, is the cost the window saves
+  const times = typeof timesOf === 'function' ? timesOf() : timesOf
   const n = times ? times.length : 0
-  if (!d || !n || !column || isOhlcPayload(column) || column.length !== n || (b.def && b.def.compute && b.def.compute.kind === 'script')) return null
+  if (!n || !column || isOhlcPayload(column) || column.length !== n || (b.def && b.def.compute && b.def.compute.kind === 'script')) return null
   const k = pointsInputsOf(b, column, columnOf, cs)
   const m = n + d
   const cond = k.cc ? columnTo(columnOf(bindingKey(b.instanceId, k.cc.key)), shift, m) : undefined
@@ -990,7 +994,7 @@ export function glyphStandColumn(bind, settled, i, columns, n, position, priceIn
     if (c) cols.push(c)
   }
   const h = bind[host]
-  const base = h && (h.poolKey === 'histogram' || h.poolKey === 'columns')
+  const base = h && (h.poolKey === 'histogram' || h.poolKey === 'columns' || pointInkOf(h.plot) === 'sticks')
     ? (Number.isFinite(h.plot && h.plot.base) ? h.plot.base : 0) : null
   const below = position === 'belowBar'
   const out = new Array(n).fill(null)
@@ -3540,7 +3544,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // option the primary chart's BarSeries takes that a candlestick does not.
         candleColors: OHLC_POOL_KEYS.includes(b.poolKey)
           ? { ...resolveCandleColors(b.inst, b.plot, ctx.cs && ctx.cs.candles),
-              thinBars: !(ctx.cs && ctx.cs.candles && ctx.cs.candles.thinBars === false) }
+              // (engine 152) a script's own `plotbar` is drawn in thick bars, whatever the chart's are (`hist-check-476`)
+              thinBars: !computedOhlcDeclared(b.plot) && !(ctx.cs && ctx.cs.candles && ctx.cs.candles.thinBars === false) }
           : null,
       })
       if (!options) { orphan(b); continue }
@@ -3776,7 +3781,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           }
           fill.setOptions({
             color: colour.color, opacity: colour.opacity,
-            gradient: (fillSpec && fillSpec.gradient) || null,
+            gradient: (fillSpec && fillSpec.gradient) || null, across: !!(fillSpec && fillSpec.across === true),
             // each edge where its own plot is drawn, the colours with the first; past the newest bar too
             ...bandDrawn(b.def, { upper: own, lower: other, own: ownShift, other: plotShift(fillWith),
               colors: bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)) }),
@@ -3858,7 +3863,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const hc = effectiveFillColour(hp, (b.inst && b.inst.inputs) || null)
           h.setOptions({
             color: hc.color, opacity: hc.opacity,
-            gradient: (hp.fill && hp.fill.gradient) || null,
+            gradient: (hp.fill && hp.fill.gradient) || null, across: !!(hp.fill && hp.fill.across === true),
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
             ...bandDrawn(b.def, { upper, lower, own: drawShiftOf(hp, b.def, b.inst && b.inst.inputs), other: plotShift(hw),
@@ -4045,8 +4050,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
       // ⭐⭐ ENGINE 152: WHAT A PLOT SHIFTED LATER DRAWS PAST THE NEWEST BAR (`aheadOfNewest.js`), in its own look; attached
       // and detached as the layers above are.
-      const tailKind = b.plot && !markerSpec ? { line: 'line', area: 'line', stepline: 'step', markers: 'dots' }[b.plot.style || 'line'] : undefined
-      const past = tailKind && !holdPicture ? pointsPastNewest(b, columns.get(b.key), (key) => columns.get(key), ctx.cs, passTimes()) : null
+      const tailKind = ownInk === 'sticks' ? 'line' : b.plot && !markerSpec ? { line: 'line', area: 'line', stepline: 'step', markers: 'dots' }[b.plot.style || 'line'] : undefined
+      const past = tailKind && !holdPicture ? pointsPastNewest(b, columns.get(b.key), (key) => columns.get(key), ctx.cs, passTimes) : null
       if (past) pastNewest = Math.max(pastNewest, past.length - 1)
       let ahead = (b.from && b.from.ahead) || null
       if (ahead && (b.source !== 'same' || ownInk || (!past && !holdPicture))) {
@@ -4075,7 +4080,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           attempt(() => series.attachPrimitive(pointInk.primitive))
         }
         pointInk.setOptions({ points: past ? drawn.concat(past.slice(1)) : drawn, ink: ownInk, color: effectiveColor(b.plot, DEFAULT_MARKER_COLOR),
-          width: b.plot.width, breaks: b.plot.sparse === true, join: b.plot.join === true, lineStyle: b.plot.lineStyle })
+          width: b.plot.width, breaks: b.plot.sparse === true, join: b.plot.join === true, lineStyle: b.plot.lineStyle, base: inkBaseOf(b.plot) })
       }
 
       // Reconcile the run series: reuse what this binding (or the one it was
@@ -4283,7 +4288,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const hc = effectiveFillColour(hp, inst.inputs || null)
         h.setOptions({
           color: hc.color, opacity: hc.opacity,
-          gradient: (hp.fill && hp.fill.gradient) || null,
+          gradient: (hp.fill && hp.fill.gradient) || null, across: !!(hp.fill && hp.fill.across === true),
           ...bandDrawn(def, { upper, lower, own: drawShiftOf(hp, def, inst.inputs), other: shiftOf(hp.fill.with),
             colors: bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)) }),
         })

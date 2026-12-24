@@ -929,7 +929,8 @@ export function styleIrrelevantInputs(def, instance) {
     for (const field of ['width', 'lineStyle']) {
       const key = refs[field]
       if (!key) continue
-      if (stroked) keep.add(key)
+      // (engine 152) a Pine histogram's bars are as wide as its width says (`pointInkPrimitive.js`)
+      if (stroked || (field === 'width' && style === 'histogram' && plot.bars === 'width')) keep.add(key)
       else hide.add(key)
     }
   }

@@ -698,6 +698,23 @@ export function createFillPrimitive(initial) {
   const layerGroup = (initial && initial.group) || createFillLayerGroup()
   const member = { isLive: () => !!(series && chart), frame: () => frameOf(), paintOwn: (ctx, erase) => paintOwn(ctx, erase) }
 
+  /** ⭐ ENGINE 152 — a one-colour band between two LEVELS stands across the whole pane, past the newest bar and before the
+   *  first, as the levels' own lines do (`hist-check-477`, `478`; one whose colour changes bar by bar stops at the newest
+   *  bar). The same groups come back while nothing moved, as the geometry's do. */
+  let across = null
+  function acrossGroups() {
+    if (opts.across !== true || (opts.colors && opts.colors.length)) return null
+    const first = (col) => { for (let i = 0; i < col.length; i += 1) if (Number.isFinite(col[i])) return col[i]; return null }
+    const a = first(opts.upper), b = first(opts.lower)
+    if (a === null || b === null) return null
+    let yA = null, yB = null, w = NaN
+    try { yA = series.priceToCoordinate(a); yB = series.priceToCoordinate(b); w = chart.timeScale().width() } catch { return null }
+    if (!Number.isFinite(yA) || !Number.isFinite(yB) || !(w > 0)) return null
+    if (across && across.yA === yA && across.yB === yB && across.w === w) return across.groups
+    across = { yA, yB, w, groups: [{ color: null, polys: [[{ x: 0, y: yA }, { x: w, y: yA }, { x: w, y: yB }, { x: 0, y: yB }]] }] }
+    return across.groups
+  }
+
   /** This band's frame: its geometry (the SAME groups while nothing moved), the
    *  style it paints them in, their media-space bounds, and a painter. */
   let boundsFor = null
@@ -706,7 +723,7 @@ export function createFillPrimitive(initial) {
     if (!series || !chart) return null
     const { upper, lower, times, colors } = opts
     if (!upper || !lower || !times) return null
-    const groups = geometry.groups({ upper, lower, times, colors, ts: chart.timeScale(), series })
+    const groups = acrossGroups() || geometry.groups({ upper, lower, times, colors, ts: chart.timeScale(), series })
     if (!groups.length) return null
     const dynamic = !!(colors && colors.length)
     const style = dynamic ? 'dynamic' : `${opts.color}|${opts.opacity}`

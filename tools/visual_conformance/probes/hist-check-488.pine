@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 488", overlay = false)
+v = 0.4 + (bar_index % 3) * 0.2
+plot(0 + v, "h5", color = color.blue, style = plot.style_histogram, histbase = 0, linewidth = 5)
+plot(1 + v, "h6", color = color.red, style = plot.style_histogram, histbase = 1, linewidth = 6)
+plot(2 + v, "h7", color = color.green, style = plot.style_histogram, histbase = 2, linewidth = 7)
+plot(3 + v, "h8", color = color.purple, style = plot.style_histogram, histbase = 3, linewidth = 8)
+plot(4 + v, "h20", color = color.orange, style = plot.style_histogram, histbase = 4, linewidth = 20)
+plot(5 + v, "h1", color = color.blue, style = plot.style_histogram, histbase = 5, linewidth = 1)
+plot(6 + v, "h2", color = color.red, style = plot.style_histogram, histbase = 6, linewidth = 2)
+plot(7 + v, "h3", color = color.green, style = plot.style_histogram, histbase = 7, linewidth = 3)
+plot(8 + v, "h4", color = color.purple, style = plot.style_histogram, histbase = 8, linewidth = 4)
+plot(9 + v, "c", color = color.teal, style = plot.style_columns, histbase = 9)
+plotbar(10.2, 10.8, 10.1, 10.6, "b")

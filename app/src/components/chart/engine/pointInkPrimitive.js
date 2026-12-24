@@ -13,6 +13,14 @@
 //                  halo of the same colour at 15 percent, 4.5 x linewidth + 8 px from centre to tip
 //   join           a 1 px line from value to value, broken where a bar has none
 //
+// …and of two more, whose series Lightweight Charts draws another way (hist-check-479 to 488, NYSE:RDDT 1D, 5, 14 and 30 px a bar):
+//   sticks         `plot.style_histogram`: a bar `linewidth` px wide whatever the zoom, from `histbase` to the value, in the
+//                  bar's own colour (`plot.style_columns` is the wide one). ⚰️ Both were drawn as columns.
+//   area           `plot.style_area`: ONE flat colour, its own transparency and no fading, from the line to `histbase`, with
+//                  the line over it; each stretch takes the colour of the bar it runs into. `style_areabr` stops at a gap.
+//                  ⚰️ It was drawn as a fading tint down to the bottom of the pane, whatever `histbase` said.
+//   Both bring `histbase` into the scale (`pool.js`); an area with breaks does not (hist-check-482).
+//
 // ⛔ It draws the very points the series was handed (`{time, value, color}`) and changes none of them.
 
 import { xReader } from './aheadOfNewest'
@@ -22,21 +30,29 @@ export const HALO_ALPHA = 0.15
 export const diamondReach = (width) => 1.75 * width + 3
 export const haloReach = (width) => 4.5 * width + 8
 
-/** Which of the three a plot asks for, or null: the one question the pool (is the series' own ink off) and the binder (is
+/** Which of them a plot asks for, or null: the one question the pool (is the series' own ink off) and the binder (is
  *  the layer on) both ask. A member's restyle to another shape answers it again from the shape they chose. */
 export function pointInkOf(plot) {
   if (!plot || plot.levelOnly === true || plot.readingOnly === true) return null
+  if (plot.style === 'histogram') return plot.bars === 'width' ? 'sticks' : null
+  if (plot.style === 'area') return plot.fillTo === 'base' ? 'area' : null
   if (plot.style === 'stepline') return plot.stepAt === 'mid' ? (plot.dot === 'diamond' ? 'diamond' : 'step') : null
   if (plot.style !== 'markers' || (plot.marker && typeof plot.marker === 'object')) return null
   return plot.dot === 'cross' ? 'cross' : plot.join === true ? 'join' : null
 }
 
-export const POINT_INK_FIELDS = Object.freeze(['dot', 'stepAt', 'join'])
-/** The three fields a row carries for it, on the shape that draws each (a row restyled since drops what no longer fits). */
+/** Where the sticks grow from and an area is filled to, and whether it counts in the scale. */
+export const inkBaseOf = (plot) => (plot && Number.isFinite(plot.base) ? plot.base : 0)
+export const inkScalesBase = (plot) => { const ink = pointInkOf(plot); return ink === 'sticks' || (ink === 'area' && plot.sparse !== true) }
+
+export const POINT_INK_FIELDS = Object.freeze(['dot', 'stepAt', 'join', 'bars', 'fillTo'])
+/** The fields a row carries for it, on the shape that draws each (a row restyled since drops what no longer fits). */
 export function pointInkFieldsOf(row, style) {
   const r = row || {}
   return style === 'markers' ? { ...(r.dot === 'cross' && !r.marker ? { dot: 'cross' } : {}), ...(r.join === true && !r.marker ? { join: true } : {}) }
-    : style === 'stepline' ? { ...(r.dot === 'diamond' ? { dot: 'diamond' } : {}), ...(r.stepAt === 'mid' ? { stepAt: 'mid' } : {}) } : {}
+    : style === 'stepline' ? { ...(r.dot === 'diamond' ? { dot: 'diamond' } : {}), ...(r.stepAt === 'mid' ? { stepAt: 'mid' } : {}) }
+      : style === 'histogram' ? (r.bars === 'width' ? { bars: 'width' } : {})
+        : style === 'area' ? (r.fillTo === 'base' ? { fillTo: 'base' } : {}) : {}
 }
 
 /** The points on screen (and one either side) as `{ i, x, y, color }`; a blank bar is `{ i, x, y: null }`. */
@@ -89,6 +105,46 @@ export function paintPointInk(ctx, pts, o) {
     ctx.restore()
     return
   }
+  if (o.ink === 'sticks' || o.ink === 'area') {
+    if (!Number.isFinite(o.baseY)) { ctx.restore(); return }
+    const base = snap(o.baseY)
+    if (o.ink === 'sticks') {
+      const w = Math.max(1, Math.round(width * ratio)) / ratio
+      for (const p of live) {
+        const y = snap(p.y)
+        if (y === base) continue
+        ctx.fillStyle = p.color || o.color
+        ctx.fillRect(Math.round((p.x - w / 2) * ratio) / ratio, Math.min(y, base), w, Math.abs(base - y))
+      }
+      ctx.restore()
+      return
+    }
+    ctx.lineWidth = width
+    ctx.lineJoin = 'round'
+    if (ctx.setLineDash) ctx.setLineDash((DASH[o.lineStyle] || []).map((d) => d * width))
+    for (let k = 1; k < live.length;) {
+      if (o.breaks && live[k].i !== live[k - 1].i + 1) { k += 1; continue }
+      const color = live[k].color || o.color
+      const run = [live[k - 1], live[k]]
+      for (k += 1; k < live.length && (live[k].color || o.color) === color && !(o.breaks && live[k].i !== live[k - 1].i + 1); k += 1) run.push(live[k])
+      // two colours meet on a whole pixel, or a pale seam stands between them
+      const x = run.map((p, n) => (n === 0 || n === run.length - 1 ? snap(p.x) : p.x))
+      ctx.fillStyle = color
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.moveTo(x[0], base)
+      run.forEach((p, n) => ctx.lineTo(x[n], p.y))
+      ctx.lineTo(x[x.length - 1], base)
+      ctx.closePath()
+      ctx.fill()
+      ctx.beginPath()
+      run.forEach((p, n) => (n ? ctx.lineTo(x[n], p.y) : ctx.moveTo(x[n], p.y)))
+      ctx.stroke()
+    }
+    if (ctx.setLineDash) ctx.setLineDash([])
+    ctx.restore()
+    return
+  }
   if (o.ink === 'diamond') {
     ctx.globalAlpha = HALO_ALPHA
     for (const p of live) { ctx.fillStyle = p.color || o.color; diamond(ctx, p.x - half, p.y, haloReach(width)) }
@@ -109,7 +165,7 @@ export function paintPointInk(ctx, pts, o) {
   ctx.restore()
 }
 
-/** The series primitive. `setOptions({ points, ink, color, width, breaks, join, lineStyle })`. */
+/** The series primitive. `setOptions({ points, ink, color, width, breaks, join, lineStyle, base })`. */
 export function createPointInkPrimitive() {
   let opts = { points: [], ink: null, color: '#2962FF', width: 1 }
   let series = null, chart = null, requestUpdate = null
@@ -122,11 +178,13 @@ export function createPointInkPrimitive() {
         target.useMediaCoordinateSpace(({ context, mediaSize }) => {
           let spacing = 0
           try { spacing = ts.options().barSpacing } catch { spacing = 0 }
+          let baseY = null
+          if (Number.isFinite(opts.base)) { try { baseY = series.priceToCoordinate(opts.base) } catch { baseY = null } }
           paintPointInk(context, inkPoints(opts.points, {
             timeToX: xReader(ts),
             priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
             width: mediaSize ? mediaSize.width : Infinity,
-          }), { ...opts, spacing, ratio: globalThis.devicePixelRatio })
+          }), { ...opts, spacing, baseY, ratio: globalThis.devicePixelRatio })
         })
       },
     }),

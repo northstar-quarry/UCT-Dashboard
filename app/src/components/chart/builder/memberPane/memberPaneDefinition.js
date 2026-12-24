@@ -1113,7 +1113,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // Clamped to the width input's own [1, 4], the Builder's Pine-import rule.
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
       // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
-      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
+      ...(Number.isFinite(p.base) && (p.style === 'histogram' || p.style === 'area') ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — `plot.style_linebr` / `style_areabr` break at `na` (`pine.js`
       // `PINE_BREAKING_STYLES`); every other style bridges, as TradingView draws it.
@@ -1191,6 +1191,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       Object.assign(row, { style: RUNTIME_CANDLE_STYLE[o.kind], hidden: false, color: COLOUR_NONE, label: o.candle.title || row.label })
       // ⭐ e97 U6 — drawn or hidden as the instance's settings decide (the close output's display, `outputDisplayOf`)
       if (o.hiddenWhen) row.hiddenWhen = o.hiddenWhen
+      if (Number.isInteger(rule.showLast)) row.showLast = rule.showLast
       const ohlcColors = {}
       for (const [part, tree] of Object.entries(rule.colours)) ohlcColors[part] = conditionColumnFor(tree, rule.pane || null)
       hostCandleOf.set(row.key, {
@@ -1228,6 +1229,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // which is the honest shape and exactly what j.3 has to close.
   const bandsLeftOut = []
   const bandsTinted = []
+  // (engine 152) a band between two LEVELS wears what the one carrier writes for it; it is put on its edges below
+  const levelBandLook = new Map()
   {
     const keyOfOutput = new Map()
     drawable.forEach((o, i) => { keyOfOutput.set((t.outputs || []).indexOf(o), keyAt(i)) })
@@ -1389,6 +1392,13 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       else bandsLeftOut.push({ f, why: 'both of its plots carry another band already' })
     }
     for (const r of conditionRows.slice(mintedBefore)) r.sharedBand = true
+    // …written here, before the colour columns are listed, so each has a name of its own and its settings are declared
+    for (const f of ((t.presentation || {}).levelFills || [])) {
+      if (!f || f.hidden === true || colourUnread(f)) continue
+      const look = {}
+      carryBand(f, look, null)
+      levelBandLook.set(f, look)
+    }
     for (const cr of conditionRows) rows.push(cr)
   }
 
@@ -1566,8 +1576,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS (`fill(h1, h2)`, `presentation.levelFills`), ON THE EXISTING BAND MECHANISM:
   // two hidden rows at the two levels (a level bound to a setting reads that setting, so the band follows the
   // member's value as the lines do) and the band between them, exactly as a band between two hidden plots is drawn.
-  // ⛔ A band one of whose levels is not drawn is not drawn; a band whose colour changes bar by bar is not carried
-  // here yet; both are said by name.
+  // ⛔ A band one of whose levels is not drawn is not drawn, and says so by name.
   const levelBandNotes = []
   {
     const guideByOrdinal = new Map(levelPlan.guides.map((g) => [hlineOrdinalOf(g.key), g]))
@@ -1591,20 +1600,19 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       const gb = guideByOrdinal.get(f.b)
       const name = `\`fill\` (${(ga && ga.label) || `hline ${f.a + 1}`} / ${(gb && gb.label) || `hline ${f.b + 1}`})`
       if (!ga || !gb) { levelBandNotes.push({ name, note: `${name} is not drawn: one of its two levels is not drawn.` }); continue }
-      if (typeof f.color !== 'string') {
-        const why = typeof f.colorUp === 'string' || Array.isArray(f.colorPalette)
-          ? 'its colour changes bar by bar, which a band between two levels does not carry here yet'
-          : 'it names no colour, and TradingView\'s default for a band between two levels is not captured'
-        levelBandNotes.push({ name, note: `${name} is not drawn: ${why}.` })
+      // ⭐ ENGINE 152 — A BAND BETWEEN TWO LEVELS MAY CHANGE COLOUR BAR BY BAR, exactly as one between two plots does
+      // (`hist-check-478`: each bar's colour, nothing where it is `na`, and it stops at the newest bar where a
+      // one-colour band runs to the edge of the pane), so the same carrier writes both. ⚰️ It was "not drawn".
+      const look = levelBandLook.get(f)
+      if (!look) {
+        levelBandNotes.push({ name, note: `${name} is not drawn: its colour is an expression this door cannot read yet.` })
         continue
       }
       const ra = anchorOf(ga)
       const rb = anchorOf(gb)
-      ra.fill = { with: rb.key, ...(f.hiddenWhen ? { hiddenWhen: f.hiddenWhen } : {}) }
-      ra.fillColor = f.color
-      if (Number.isFinite(f.opacity)) ra.fillOpacity = f.opacity
-      if (f.transparency && typeof f.transparency.via === 'string') ra.fillTransparency = { ...f.transparency }
+      Object.assign(ra, look, { fill: { ...look.fill, with: rb.key, ...(look.fill.colorMode ? {} : { across: true }) } })
     }
+
   }
   // ⭐ e97 U6 — a display a setting decides needs that setting DECLARED to be the member's control; one whose setting
   // did not come across (the colour-inputs proof declined it) is decided HERE, at the setting's default
@@ -2668,12 +2676,13 @@ const RUNTIME_CANDLE_STYLE = Object.freeze({ plotcandle: OHLC_DEF_STYLES[0], plo
  *  @param {object} ro  the run's descriptor of the candle's CLOSE output
  *  @param {boolean} overlay  the script is an `overlay = true` one
  *  @returns {{ok: true, colours: object} | {ok: false, why: string}} */
-function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = false } = {}) {
+function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = false, hostCandle = null } = {}) {
   const c = (ro && ro.candle) || {}
   const field = { color: 'colour', wickcolor: 'wick', bordercolor: 'border' }
   return candleRule(kind, version, {
     // ⭐ e97 U6 — the display read already, through the host row (`displayRead`): the run's descriptor only without one
-    showLast: c.showLast, display: displayRead ? undefined : c.display, forceOverlay: c.forceOverlay,
+    // ⭐ ENGINE 152 — `show_last` as the host row folded it: the run's descriptor says only that one is written
+    showLast: c.showLast === true && hostCandle ? hostCandle.showLast : c.showLast, display: displayRead ? undefined : c.display, forceOverlay: c.forceOverlay,
     colour: (param) => {
       const f = ro && ro[field[param]]
       if (!f) return { absent: true }
@@ -2693,13 +2702,15 @@ function candleRule(kind, version, facts, overlay, couldNot) {
   // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
   // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
   // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
-  // `plotbar` do not exist. ⭐ A colour a v4 call does not write arrives here already as the captured default (body /
+  // `plotbar` do not exist. ⭐ A colour a call does not write arrives here already as the captured default (body /
   // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
-  // so the refusal below is reached only by a v5 / v6 call, whose defaults are not captured.
+  // so the refusal below is reached only by facts that carry no colour at all (engine 152: v5 / v6 have the same three).
   if (!(Number.isInteger(version) && version >= 4)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
-  if (facts.showLast === true) return why('its `show_last` limits the candle to the last bars, which this pane does not apply')
+  // ⭐ ENGINE 152 — `show_last = N` is drawn (`plots[].showLast`, the binder's one reader); one that is not a whole number
+  // this door can read is withheld by name
+  if (facts.showLast === true) return why('its `show_last` is not a number this door can read')
   if (facts.display !== undefined && facts.display !== 'display.all' && facts.display !== 'display.pane') {
     return why(`its \`display = ${facts.display}\` is not a place this pane reads`)
   }
@@ -2719,7 +2730,8 @@ function candleRule(kind, version, facts, overlay, couldNot) {
     if (f.refused !== undefined) return why(`${couldNot} its \`${param} =\` (${f.refused})`)
     colours[part] = f.value
   }
-  return { ok: true, colours, ...(onPrice ? { pane: 'price' } : {}) }
+  return { ok: true, colours, ...(onPrice ? { pane: 'price' } : {}),
+    ...(Number.isInteger(facts.showLast) ? { showLast: facts.showLast } : {}) }
 }
 
 /** ⭐⭐ e96 — the host door's question to `candleRule`, from the close row's own facts (`row.candle`). */
@@ -3381,7 +3393,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         return
       }
       const pres = runtimeCandlePresentation(kind, t && t.version, run.ro, !!(t.presentation && t.presentation.overlay === true),
-        { displayRead: !!hostClose })
+        { displayRead: !!hostClose, hostCandle: (hostClose && hostClose.candle) || null })
       if (!pres.ok) {
         withheld.push({ label, why: pres.why, o: group[3] && group[3].o })
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: pres.why })
@@ -3396,6 +3408,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         parts: { open: run.byRole.open, high: run.byRole.high, low: run.byRole.low },
         colours: pres.colours,
         ...(pres.pane ? { pane: pres.pane } : {}),
+        ...(Number.isInteger(pres.showLast) ? { showLast: pres.showLast } : {}),
         ...(hostClose && hostClose.hiddenWhen ? { hiddenWhen: hostClose.hiddenWhen } : {}),
       })
     })
@@ -3468,7 +3481,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const inputActiveNotes = []
   // ⭐ e98 E3 — the rows whose displacement a setting decides, settled once the run's inputs are known
   const displacePending = new Map()
-  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, displaceSetting, pane }, i) => {
+  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, showLast, displaceSetting, pane }, i) => {
     const key = keyAt(i)
     outputs[key] = out
     if (candle) {
@@ -3502,6 +3515,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         hidden: false,
         // ⭐ e97 U6 — drawn or hidden as the instance's settings decide (`knobBind.js::plotHiddenAt`)
         ...(hiddenWhen ? { hiddenWhen } : {}),
+        ...(Number.isInteger(showLast) ? { showLast } : {}),
         output: index,
       }
     }
@@ -3529,7 +3543,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       // `linewidth`, as the host lane's rows carry it (see that projection).
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
       // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
-      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
+      ...(Number.isFinite(p.base) && (p.style === 'histogram' || p.style === 'area') ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — a "with breaks" style breaks at `na`, as the host lane's rows say.
       ...(p && p.sparse === true ? { sparse: true } : {}),

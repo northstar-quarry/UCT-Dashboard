@@ -3493,6 +3493,10 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     const why = hiddenWhenProblem(plot.fill.hiddenWhen)
     if (why) errors.push(`${path}.fill.hiddenWhen: ${why}`)
   }
+  // ⭐ ENGINE 152 — `fill.across`: a band between two levels, drawn across the whole pane (`fillPrimitive.js`)
+  if (isPlainObject(plot.fill) && plot.fill.across !== undefined && plot.fill.across !== true) {
+    errors.push(`${path}.fill.across: only true (a band between two levels, drawn across the whole pane), got ${fmt(plot.fill.across)}`)
+  }
   // ⭐⭐ visual step 4 (2026-12-08) — `fill.gradient`: Pine's gradient fill, a vertical gradient from `topColor` at the
   // price `topValue` to `bottomColor` at `bottomValue` (`fillPrimitive.gradientFillStyle` draws it)
   if (isPlainObject(plot.fill) && plot.fill.gradient !== undefined) {
@@ -3519,6 +3523,12 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   }
   if (plot.stepAt !== undefined && !(plot.stepAt === 'mid' && plot.style === 'stepline')) {
     errors.push(`${path}.stepAt: only "mid" (the level changes half way between two bars), on a "stepline" plot, got ${fmt(plot.stepAt)}`)
+  }
+  if (plot.bars !== undefined && !(plot.bars === 'width' && plot.style === 'histogram')) {
+    errors.push(`${path}.bars: only "width" (each bar as wide as the plot's width in pixels), on a "histogram" plot, got ${fmt(plot.bars)}`)
+  }
+  if (plot.fillTo !== undefined && !(plot.fillTo === 'base' && plot.style === 'area')) {
+    errors.push(`${path}.fillTo: only "base" (one flat colour down to the plot's base), on an "area" plot, got ${fmt(plot.fillTo)}`)
   }
   if (plot.join !== undefined && !(typeof plot.join === 'boolean' && plot.style === 'markers')) {
     errors.push(`${path}.join: true or false (a thin line through the marks), on a "markers" plot, got ${fmt(plot.join)}`)
