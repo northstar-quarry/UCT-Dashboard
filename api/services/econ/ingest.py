@@ -543,6 +543,12 @@ class _KeptPayload:
         from .http import Response
         return Response(status=200, headers={}, content=self.content, url_redacted="archive")
 
+    def post_json(self, url, body, params=None, headers=None, conditional_key=None):       # BLS
+        return self.get(url)
+
+    def post_form(self, url, data, params=None, headers=None, conditional_key=None):       # DOL
+        return self.get(url)
+
     def commit_validators(self, conditional_key, resp) -> None:
         return None
 
@@ -583,7 +589,7 @@ def place_first_sightings(store, spec, adapter, now: int) -> int:
             seen.add(ev[2])
             refused.append(tuple(ev))
     todo = {r[0]: tuple(r) for r in late}
-    rows = []
+    rows, unread = [], []
     for at, acq, _sha, ref, published in refused[:MAX_REFUSED_PAYLOADS]:
         open_ = {ps for ps, r in todo.items() if int(r[6]) <= int(at) < int(r[4])}
         body = _archived(ref) if open_ else None
@@ -592,7 +598,7 @@ def place_first_sightings(store, spec, adapter, now: int) -> int:
         try:
             results = adapter.fetch([spec], mode="latest", http=_KeptPayload(body))
         except Exception as e:  # noqa: BLE001 -- a payload refused for its shape proves nothing
-            log.info("econ.firstseen: %s: an archived payload does not parse (%s)", sym, secrets.safe_exc(e))
+            unread.append(secrets.safe_exc(e))
             continue
         for o in (o for r in results or [] for o in r.observations if o.series_id == sym and o.period_start in open_):
             ps, pe, value, flag, avail, pit, sched = todo[o.period_start]
@@ -603,6 +609,8 @@ def place_first_sightings(store, spec, adapter, now: int) -> int:
             if seen_at < int(avail):
                 rows.append((ps, pe, value, flag or "", seen_at, method, pit, acq, None))
             todo.pop(o.period_start)
+    if unread:
+        log.info("econ.firstseen: %s: %d archived payload(s) do not parse (%s)", sym, len(unread), unread[-1])
     if not rows:
         return 0
     rid = store.upsert_release(f"{FIRST_SIGHTING_PREFIX}:{sym}:{int(now)}", None, "live", None, None)
