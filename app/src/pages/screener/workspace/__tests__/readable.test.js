@@ -9,7 +9,7 @@ import { failingTextRules } from '../../../terminal/a11y/__tests__/reachableCont
 import { tileColor } from '../analysis/fields'
 
 const SRC = path.join(process.cwd(), 'src/pages/screener')
-const read = f => fs.readFileSync(path.join(SRC, f), 'utf8')
+const read = f => fs.readFileSync(path.join(SRC, f), 'utf8').replace(/\r\n/g, '\n')
 const SHEETS = fs.readdirSync(path.join(SRC, 'workspace'), { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.css'))
 const valuesOf = selector => {
   const css = read('focus/FocusMenus.module.css')
