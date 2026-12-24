@@ -4,7 +4,7 @@
 //
 // Spike (the three sole-blocked drawing scripts, read from corpus/committed):
 //   correlation-matrix                         `correlation(a, b, n)` (v1 spelling)  -> SERVED here
-//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> real missing builtin
+//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> served since (`cloudShapes2.test.js`), not while developing
 //   volume-profile-auto-line-v2                `time(timeframe)` (function form)     -> real missing builtin
 // and `ta.correlation` (heat-map-seasons, v5) is the same name in its v5 spelling.
 //

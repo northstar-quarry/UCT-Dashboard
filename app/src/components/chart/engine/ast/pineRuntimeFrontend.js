@@ -164,7 +164,8 @@ import { pointFieldsOf, POINT_OVERLOADS } from './pineObjects.js'
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
 /** ⭐ Pine's own parameter names of the collection functions, in the reference's order (`array.slice(id, index_from, index_to)`): a
- *  call that names its arguments is the call with them in these places (`argsInReferenceOrder`). */
+ *  call that names its arguments is the call with them in these places (`argsInReferenceOrder`). (The two `fill()` keep their brackets
+ *  so no reader takes them for a plot's `fill` field: `defSchema.test.js`.) */
 const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id': 'array.abs array.avg array.clear array.copy array.every array.first array.last array.mode array.pop array.range array.reverse '
     + 'array.shift array.size array.some array.standardize array.sum matrix.avg matrix.columns matrix.copy matrix.det matrix.eigenvalues '
@@ -175,7 +176,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',
   'id index': 'array.get array.percentrank array.remove',
   'id index value': 'array.insert array.set',
-  'id value index_from index_to': 'array.fill',
+  'id value index_from index_to': 'array.fill()',
   'id index_from index_to': 'array.slice',
   'id val': 'array.binary_search array.binary_search_leftmost array.binary_search_rightmost',
   'id nth': 'array.max array.min',
@@ -193,7 +194,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id column': 'matrix.col matrix.remove_col',
   'id row array_id': 'matrix.add_row',
   'id column array_id': 'matrix.add_col',
-  'id value from_row to_row from_column to_column': 'matrix.fill',
+  'id value from_row to_row from_column to_column': 'matrix.fill()',
   'id from_row to_row from_column to_column': 'matrix.submatrix',
   'id power': 'matrix.pow',
   'id rows columns': 'matrix.reshape',
@@ -2399,8 +2400,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return false
   }
-  /** ⭐ CENSUS-RT-LOOP — does the script make any array `slice` (a view sharing its source's storage)? */
-  const scriptSlices = (lexed.tokens || []).some((t) => t && t.kind === 'ident' && /(^|\.)slice$/.test(String(t.value)))
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
   // ⭐⭐ (2026-12-12) a built-in TradingView's reference writes in Pine (`ta.sar`) is read as that function
@@ -4108,6 +4107,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // per-slot type flag (W6-BREAKDOWN §3 rule 5).
   const slotTy = (slot) => (slot !== null && slot !== undefined && slots[slot] && slots[slot].ty) || null
   const setSlotTy = (slot, ty) => { if (ty && slots[slot]) slots[slot].ty = ty }
+  /** ⭐ The type a block's arms or a call's result give a name that states none. A text one is kept in `chosenTexts`: an arm that
+   *  never runs leaves it missing (`runPickedTf`). */
+  const chosenTexts = new Set()
+  const setChosenTy = (slot, ty) => { if (isTextTy(ty)) chosenTexts.add(slot); setSlotTy(slot, ty) }
   /** ⛔ C18 — AT THE OBJECT DOOR A COLLECTION WHOSE KIND CAME FROM THE WRITTEN TYPE
    *  ALONE (`var array<Foo> obs = na`, `declaredOnly`) IS NOT ONE, and its element
    *  is the user type only: master read the collection kind and the text/colour
@@ -12663,9 +12666,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return textCall(`${name}/instant`, [lowerExpr(given[0], scope), str(zone)])
     }
     // (`time_close(tf, session)` with a session a call site fixes is the column its literal is, as `time`'s)
-    // (and `timeframe.change(tf)` with a name that holds one fixed text is the literal's column)
-    if ((name === 'time' ? given.length >= 1 : name === 'time_close' ? given.length >= 2 : name === 'timeframe.change' && given.length === 1
-      && given[0].type === 'name') && given.length <= 3 && !inRequestValue) {
+    // (and `timeframe.change(tf)` with a name, or a join of texts, that is fixed before bar 0 is the literal's column)
+    if ((name === 'time' ? given.length >= 1 : name === 'time_close' && given.length >= 2
+      || (name === 'time_close' || name === 'timeframe.change') && given.length === 1 && given[0].type !== 'string') && given.length <= 3 && !inRequestValue) {
       const rebuilt = rebuiltSessionClockCall(node, scope)
       return rebuilt ? column(columnOf(rebuilt, at)) : null
     }
@@ -20245,7 +20248,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (mkArm.paints) mkArm.paints.forEach((t, k) => { if (paintIsColour(t)) setSlotTy(tslots[k], makeTy('colour')) })
           keepChosenLocals(list.slice(blkAt, i + 1), nameToks.map((nt) => nt.value), tslots, scope)
-          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setSlotTy(tslots[k], makeTy('text')) })
+          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setChosenTy(tslots[k], makeTy('text')) })
           continue
         }
         const rhs = parseWholeExpression(toks.slice(eqAt + 1))
@@ -20303,7 +20306,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             res.elements.forEach((el, k) => {
               let ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
               if (!ty) { told = told || partTysOf(rhs, slotsOut.length, scope); ty = told[k] === NA_TY ? null : told[k] }
-              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setSlotTy(slotsOut[k], plainTy(ty))
+              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setChosenTy(slotsOut[k], plainTy(ty))
             })
           }
         }
@@ -20816,7 +20819,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
         // ⭐ ENGINE 146 — or a list, a map or a matrix (`g = if c` / `a` / `else` / `array.from(…)`, then `g.get(0)`)
         // ⭐ or a text (`hours = switch where`, each arm a session), which a clock call reads bar by bar (`sessionClockPlanOf`)
-        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setChosenTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))
@@ -22957,6 +22960,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (v === null) return node
     const [taken, never] = v !== 0 ? [node.yes, node.no] : [node.no, node.yes]
     if (readsSlot(never, scope)) return node
+    // (beside a bare `na` the other arm is what says the name is a colour, a text, a list or a drawing: `hist-check-103` a4)
+    if (isBuiltinNa(taken, scope) && (holdsColour(never, scope) || holdsText(never, scope) || exprType(never, scope))) return node
     try { makeResolver().resolve(never) } catch (e) { return e instanceof PineRefusal ? taken : node }
     return node
   }
