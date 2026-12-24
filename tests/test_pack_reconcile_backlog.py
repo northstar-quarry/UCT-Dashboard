@@ -131,7 +131,7 @@ def test_round_robin_a_flag_newer_than_the_last_read_is_new_information():
     last = {"OLD": 2000.0, "NEW": 2000.0}
     assert pr._arb_order(by, set(), last, {}) == ["NEW", "NEVER", "OLD"]
     last["NEW"] = 6000.0
-    assert pr._arb_order(by, set(), last, {}) == ["NEVER", "NEW", "OLD"], "the older read first among the read"
+    assert pr._arb_order(by, set(), last, {}) == ["NEVER", "OLD", "NEW"], "the older read first among the read"
 
 
 def test_round_robin_the_hot_set_first_among_equals_and_refused_only_last():
@@ -276,3 +276,25 @@ def test_vendor_days_reads_no_native_15m_when_derived_from_base(monkeypatch):
     monkeypatch.setattr(bars_fetch, "derive_mode", lambda: "on")
     got = pr._vendor_days("DIA", [_ymd(FRI)])
     assert asked == ["5"] and got[_ymd(FRI)][1] == []
+
+
+def test_chunk_a_session_already_read_needs_no_call_of_the_budget(sq, plan, monkeypatch):
+    """CALLS=1 and one chunk of two sessions: both are arbitrated on that one read, nothing is cut."""
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_CALLS", "1")
+    w = _world(sq, {"DIA": [FRI, MON]})
+    flags = [_flag("DIA", d, 10, 0, 5_000, w["DIA"][d]) for d in (FRI, MON)]
+    _rows, done, st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
+    assert st["cut"] is None and st["calls"] == 1 and len(done) == 2
+
+
+def test_round_robin_the_record_is_written_as_the_arbitration_goes(sq, plan, monkeypatch):
+    """A run a deploy kills (no `finally`) keeps what it recorded: the file holds the symbol before the run returns."""
+    monkeypatch.setattr(pr, "ARB_RECORD_EVERY", 1)
+    w = _world(sq, {"ONE": [MON], "TWO": [MON]})
+    flags = [_flag("ONE", MON, 10, 0, 9_000, w["ONE"][MON]), _flag("TWO", MON, 10, 0, 500, w["TWO"][MON])]
+    seen = []
+
+    def checkpoint(rows, done, counts, symbols):
+        seen.append(sorted((pr._read_json(pr._ARBITRATED_FILE).get("syms") or {})))
+    pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(w)), checkpoint=checkpoint)
+    assert seen == [["ONE"], ["ONE", "TWO"]]
