@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 150: shapes published scripts write that stopped the run.",
+  "mutants": [
+    {
+      "id": "EARLY-1",
+      "mutant": "a name read before its line keeps its value from bar to bar nowhere",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      out.push({ ...st, header: [t, eqTok, { ...t, kind: 'ident', value: 'na' }], body: [], sub: [] })\n      changed = true",
+      "to": "      changed = false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "is what the name was that many bars back"
+    },
+    {
+      "id": "EARLY-2",
+      "mutant": "a read of this bar above the line counts as a read of the past",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (!(isPunct(toks[i + 1], '[') && k && k.kind === 'number'",
+      "to": "if (false && !(isPunct(toks[i + 1], '[') && k && k.kind === 'number'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "CONTROL: from v3 on it is refused"
+    },
+    {
+      "id": "OLD-1",
+      "mutant": "`ticker` stays unknown in the old versions",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "['ticker', 'syminfo.ticker'], ",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "are the chart symbol"
+    },
+    {
+      "id": "OLD-2",
+      "mutant": "an old name is read over the script's own",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (isP(next, '=') || isP(next, ':=') || /^[+\\-*/%]=$/.test(next && next.kind === 'punct' ? next.value : '')) return tokens",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "CONTROL: not from v4 on"
+    },
+    {
+      "id": "IND-1",
+      "mutant": "a value named `indicator` is taken for the declaration",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if ((word === 'indicator' || word === 'study') && isPunct(toks[1], '(')) { // (a",
+      "to": "if (word === 'indicator' || word === 'study') { // (a",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "is a value, and only the call"
+    }
+  ]
+}

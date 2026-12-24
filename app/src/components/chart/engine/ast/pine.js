@@ -3753,11 +3753,18 @@ export function legacyCarryStatements(stmts, version) {
   })
 }
 
-export function legacyBarIndexTokens(tokens, version, v1Declared = false) {
+/** ⭐⭐ ENGINE 150 — THE NAMES PINE 1 TO 3 HAD FOR `bar_index`, `syminfo.ticker` AND `syminfo.tickerid` (Pine's own migration guide to v4). A script
+ *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
+const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
+export function legacyNameTokens(tokens, version, v1Declared = false) {
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), tokens)
+}
+
+export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 'n', is = 'bar_index') {
   // ⛔ A SOURCE WITH NO PRAGMA is v1 Pine only when it declares itself (`study(`): otherwise it is the
   // formula box, whose vocabulary has no `n` (`pineV1Declared`)
   if (version !== null && version !== undefined ? version > 3 : !v1Declared) return tokens
-  const isN = (t) => !!t && t.kind === 'ident' && t.value === 'n'
+  const isN = (t) => !!t && t.kind === 'ident' && t.value === was
   const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
   const closesThen = (k, open, close, then) => {
     let depth = 0
@@ -3783,7 +3790,7 @@ export function legacyBarIndexTokens(tokens, version, v1Declared = false) {
     if ((isP(next, ',') || isP(next, ']')) && closesThen(k, '[', ']', ['=', ':='])) return tokens
   }
   if (!any) return tokens
-  return tokens.map((t) => (isN(t) ? { ...t, value: 'bar_index', legacyName: 'n' } : t))
+  return tokens.map((t, k) => (isN(t) && !(was !== 'n' && isP(tokens[k + 1], '(')) ? { ...t, value: is, legacyName: was } : t))
 }
 
 export function lexPine(src) {
@@ -4044,7 +4051,7 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: pineSpellingTokens(legacyBarIndexTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
+  return { tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //

@@ -1428,10 +1428,49 @@ export function v2SelfReferenceStatements(stmts, version) {
   const callsScriptFn = (rhs) => rhs.some((t, i) => isIdent(t) && scriptFns.has(t.value) && isPunct(rhs[i + 1], '('))
   let changed = false
   const out = []
-  for (const st of stmts) {
+  /** ⭐⭐ ENGINE 150 — A NAME READ BEFORE ITS OWN LINE (`x = nz(y[1]) + 1`, then `y = x * 2`), which v1 and v2 allow: `y[k]` is what `y` was k bars
+   *  back, there as anywhere (`hist-check-290`, v2, NYSE:CRCL from its first bar, all five of its rows on 391 bars). So the name is declared
+   *  empty above the first line that reads it, and given its value where the script does. ⛔ Only where every read above its line is a history
+   *  read by a whole number of bars, 1 or more; `y` alone up there was not read on TradingView. (v3 does not compile it, `hist-check-291`.) */
+  const readOf = (list, name) => {
+    let found = false
+    const walk = (toks) => {
+      for (let i = 0; i < toks.length; i += 1) {
+        if (!isIdent(toks[i], name) || isPunct(toks[i - 1], '.') || isPunct(toks[i + 1], '=')) continue
+        const k = toks[i + 2]
+        if (!(isPunct(toks[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1 && isPunct(toks[i + 3], ']'))) return false
+        found = true
+      }
+      return true
+    }
+    const each = (st) => walk(st.header || []) && (st.sub || []).every(each)
+    return list.every(each) && found
+  }
+  const above = new Map() // the statement a name is declared empty above -> the names
+  const early = new Set()
+  stmts.forEach((st, at) => {
     const toks = st.header || []
+    const nameTok = isIdent(toks[0]) && isPunct(toks[1], '=') ? toks[0] : null
+    if (!nameTok || at === 0 || declared.get(nameTok.value) !== 1 || !readOf(stmts.slice(0, at), nameTok.value)) return
+    const own = toks.slice(2)
+    if (own.some((t) => isIdent(t, nameTok.value)) && !readOf([{ header: own }], nameTok.value)) return
+    const first = stmts.findIndex((s) => readOf([s], nameTok.value))
+    above.set(first, [...(above.get(first) || []), nameTok])
+    early.add(nameTok.value)
+  })
+  for (const [at, st] of stmts.entries()) {
+    const toks = st.header || []
+    for (const t of above.get(at) || []) {
+      const eqTok = { ...t, kind: 'punct', value: '=' }
+      out.push({ ...st, header: [t, eqTok, { ...t, kind: 'ident', value: 'na' }], body: [], sub: [] })
+      changed = true
+    }
     const eq = findTop(toks, (t) => isPunct(t, '='))
     const nameTok = eq === 1 && isIdent(toks[0]) ? toks[0] : null
+    if (nameTok && early.has(nameTok.value)) {
+      out.push({ ...st, header: [nameTok, { ...toks[eq], value: ':=' }, ...toks.slice(eq + 1)] })
+      continue
+    }
     const plain = nameTok && !(st.sub && st.sub.length) && !(st.body && st.body.length)
       && declared.get(nameTok.value) === 1 && !mut.mutated.has(nameTok.value)
     if (!plain || !guardedSelfRef(toks.slice(eq + 1), nameTok.value) || callsScriptFn(toks.slice(eq + 1))) {
@@ -19648,7 +19687,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
 
       // ── declarations of the script itself ──
-      if (word === 'indicator' || word === 'study') {
+      if ((word === 'indicator' || word === 'study') && isPunct(toks[1], '(')) { // (a script may name a value `indicator`)
         // ⭐⭐ CBC-FMT — `calc_bars_count` by the host lane's ONE reader: a count that is not
         // a positive literal refuses here by the same name it refuses there.
         calcBarsRefusal(toks)
