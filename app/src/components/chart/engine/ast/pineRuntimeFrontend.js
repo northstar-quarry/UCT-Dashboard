@@ -35,7 +35,7 @@ import {
   OWN_TF_NAMES, basePeriodOf, periodTextOf, notePeriodRead, BUILTIN_CALL_TREE, BUILTIN_CALL_TREE_MIN_ARGS, inputColourDefaultNode,
   constantTestValue, STRATEGY_ORDER_CALLS, PINE_SHORT_FORM, positionaliseSecurityArgs, strippedForScan, settledRequestFunctionOf, settledStatementsOf,
   OUTPUT_CALLS as PINE_OUTPUT_CALLS, BAR_SERIES_DEFAULTS, paramDefaultShapeOk,
-  declarationWordsOf, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
+  declarationWordsOf, heldPlotHandle, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
   legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
   TEXT_FORMAT_FLAGS, canonicalTextFormat,
@@ -4040,12 +4040,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** ⭐ ENGINE 133 — `bar_index` as the CALL sees it, for `bar_index[k]` in a body that runs on some bars (`hist-check-1`
    *  C8: the bar of the previous call, carried over skipped ones). Taken at the call, as `frameGlobalCopy` takes a global. */
-  const frameBarIndexCopy = (tok, name = 'bar_index') => {
+  const frameBarIndexCopy = (tok, name = 'bar_index', lower = () => column(columnOf({ type: 'name', name, tok }, locate(tok)))) => {
     const fn = functions[owner]
     if (!fn.nameCopies) fn.nameCopies = new Map()
     if (fn.nameCopies.has(name)) return fn.nameCopies.get(name)
     if (!fn.prologue) fn.prologue = []
-    const value = column(columnOf({ type: 'name', name, tok }, locate(tok)))
+    const value = lower()
     const copy = newSlot(`${name} (at the call)`, false)
     slotDepth[copy] = 0
     slotR4[copy] = 0
@@ -6078,6 +6078,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       : perRunAlone(n) || Object.keys(n).some((k) => k !== 'tok' && k !== 'at' && alone(n[k])))
     return reachesSlotThroughEnv(b.node, root) || alone(b.node)
   }
+  /** The `strategy.*` names that move from bar to bar (`strategy.long`, `strategy.fixed` and the rest are fixed words). */
+  const BROKER_SERIES = /^strategy\.(?:position_|open|closed|equity|net|gross|win|loss|even|max_)/
+  const brokerSeriesName = (node) => brokerMode && !!node && (node.type === 'name' || node.type === 'call') && typeof node.name === 'string'
+    && BROKER_SERIES.test(node.name) && !definedNames.has(node.name)
+  let brokerIsRun = true
+  /** Does it read a value of the run other than the broker's? (`case 'offset'`: the broker's past has rules of its own.) */
+  const readsBesidesBroker = (node, scope) => {
+    brokerIsRun = false
+    try { return needsRuntime(node, scope) } finally { brokerIsRun = true }
+  }
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     if (node.type === 'name' && enumDecls.size && !atObjectDoor && scope.lookup(node.name) === null && boundToEnum(node.name, scope)) return true
@@ -6095,6 +6105,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // "W", e)[1]` handed a value the script holds per bar. ⚰️ Read as plain, it went to the column lane, which said the script never
     // gave that name a value.
     if (node.type === 'name' && !atObjectDoor && !inRequestValue && handedByTheRun(node.name, scope)) return true
+    // ⭐⭐ ENGINE 153 — with the broker on, a `strategy.*` value is the run's: `ta.stdev(strategy.netprofit / strategy.initial_capital, 10)`,
+    // `ta.change(strategy.closedtrades)`. ⚰️ It read as plain and went to the column lane, which holds no broker, and the backtest was lost.
+    if (brokerIsRun && !atObjectDoor && !inRequestValue && brokerSeriesName(node)) return true
     if (node.type === 'call' && clockOfTheRun(node, scope)) return true
     if (openLengthOf(node, scope)) return true
     if (zeroLengthName(node, scope) !== null) return true
@@ -13267,14 +13280,38 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return forInWrites(body, path.head) || forInHandsOn(body, path.head, rule) || calledWrites(body, seen)
     }))
     if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, rule) || calledWrites([rootLine.line], new Set())) return null
-    const kept = [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink]
-    const root = sinkRegion.get(rootLine.out)
-    ;[condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = [0, 0, root.r4Cond, root.r4Region, root.r4RegionCulprit, root.lazyArmRegion, rootLine.out]
-    try {
+    return aboveRootLine(() => {
       const slot = fieldPastSlot(node, scope, `${label} of ${node.name}`)
       if (slot !== null) rootLine.pasts.set(node.name, slot)
       return slot
-    } finally { [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = kept }
+    })
+  }
+  /** Lower something as if it stood on the line above the top-level statement being read: that line runs on every bar. */
+  const aboveRootLine = (lower) => {
+    const kept = [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink]
+    const root = sinkRegion.get(rootLine.out)
+    ;[condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = [0, 0, root.r4Cond, root.r4Region, root.r4RegionCulprit, root.lazyArmRegion, rootLine.out]
+    try { return lower() } finally { [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = kept }
+  }
+  /** ⭐⭐ ENGINE 153 — THE PAST OF A BROKER VALUE READ IN A BLOCK (`if a` / `if strategy.position_size[1] == 0`): the value itself
+   *  (`strategy.position_size`, no expression of it) is the same at every line of a bar's run and is kept above the whole statement,
+   *  on every bar. ⚰️ The block had no place to keep it, and the strategy was refused. */
+  const rootBrokerPast = (node, scope) => (node && node.type === 'name' && /^strategy\.\w+$/.test(node.name)
+    ? keptAboveRoot(node, scope, 'broker history') : null)
+  /** The same for a name the top level gives its one value (`s = request.security("AMEX:SPY", …)`, `s[i]` in a loop). */
+  const rootNamePast = (node, scope, label) => {
+    if (!node || node.type !== 'name' || (condDepth === 0 && loopDepth === 0) || lookupReadable(node.name, scope) !== null) return null
+    const bound = env.get(node.name)
+    return bound && bound.kind === 'expr' && bound.depth === 0 && !bound.owner ? keptAboveRoot(node, scope, label) : null
+  }
+  const keptAboveRoot = (node, scope, label) => {
+    if (owner !== null || rootLine === null || atObjectDoor) return null
+    if (!rootLine.pasts.has(node.name)) {
+      const hoisted = aboveRootLine(() => hoistCommittedSeries(node, scope, label))
+      if (!hoisted) return null
+      rootLine.pasts.set(node.name, hoisted.slot)
+    }
+    return { slot: rootLine.pasts.get(node.name) }
   }
   const armSink = (list) => {
     stmtHoistSink = list
@@ -14548,7 +14585,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // the plausible shortcut and it is silently one bar wrong on every bar;
         // what changed is that the ring now exists, not that the shortcut became
         // acceptable. Everything this cannot yet commit still refuses by name.
-        if (readsSlot(node.arg, scope)) {
+        if (readsBesidesBroker(node.arg, scope)) {
           const at = locate(node.tok)
           // ⛔ ONLY A BARE NAME HAS A COMMITTED SERIES HERE. `(a + b)[1]` is a
           // real Pine form and needs its OWN committed series; distributing the
@@ -14671,14 +14708,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (the gallery's `market-direction-ftd` counted no rally day), while `ta.change(s)` read the run's values. The
         // engine-95 follow (`readsOtherSeriesRequest`) covered a name inside a call's arguments, never under `[k]`.
         if (!inRequestValue && !_namedRequestFollowOff && readsOtherSeriesRequest(node.arg)) {
-          const hoisted = hoistCommittedSeries(node.arg, scope, 'request history')
+          // (engine 153) a name's past is counted in bars wherever it is read: in a block or a loop it is kept above the whole statement
+          const hoisted = rootNamePast(node.arg, scope, 'request history') || hoistCommittedSeries(node.arg, scope, 'request history')
           if (!hoisted) {
             note('runtime:request')
             throw new RuntimeRefusal('runtime:request', 'the past of another symbol\'s value is read from a series this '
               + 'lane commits on the line that reads it, and this line has no place to commit one (inside a nested '
               + 'block or a function body)', offAt)
           }
-          const hb = foldOffset(node.n, offAt, scope)
+          let hb
+          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {
+            if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') throw err
+            slotHistoryGuard(hoisted.slot, offAt)
+            return boundedSlotOffset(hoisted.slot, node.n, offAt, scope, err)
+          }
           if (hb === 0) return read(hoisted.slot)
           slotHistoryGuard(hoisted.slot, offAt)
           return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
@@ -14694,17 +14737,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // per call, not per bar), on a line with no place to commit one (a nested block), and in a strategy whose
         // fills can land on a bar after the script ran there (`brokerFillsAfterRun`, asked once the whole script is read).
         if (brokerMode && !inRequestValue && holdsBrokerRead(node.arg, scope)) {
-          const hoisted = owner === null ? hoistCommittedSeries(node.arg, scope, 'broker history') : null
+          // (engine 153) in a function's body it is what each call saw, as `bar_index[k]` and a global's past are (`hist-check-1` C8, E10):
+          // a name is copied at the call, an expression is kept on the body's own line
+          const hoisted = owner !== null && !atObjectDoor && brokerSeriesName(node.arg) && node.arg.type === 'name'
+            ? { slot: frameBarIndexCopy(node.arg.tok || node.tok, node.arg.name, () => lowerExpr(node.arg, scope)) }
+            : hoistCommittedSeries(node.arg, scope, 'broker history') || rootBrokerPast(node.arg, scope)
           if (!hoisted) {
             note('runtime:strategy-value')
             throw new RuntimeRefusal('runtime:strategy-value', 'the past of a `strategy.*` value is read from a series '
               + 'this lane commits once per bar on the line that reads it, and this line has no place to commit one '
               + '(inside a nested block or a function body)', offAt)
           }
-          const hb = foldOffset(node.n, offAt, scope)
+          if (brokerHistoryAt === null) brokerHistoryAt = offAt
+          let hb
+          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {
+            if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset') throw err
+            slotHistoryGuard(hoisted.slot, offAt)
+            return boundedSlotOffset(hoisted.slot, node.n, offAt, scope, err)
+          }
           if (hb === 0) return read(hoisted.slot)
           slotHistoryGuard(hoisted.slot, offAt)
-          if (brokerHistoryAt === null) brokerHistoryAt = offAt
           return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
         }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
@@ -15874,7 +15926,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // a node that is genuinely NOT A NAME is admitted and
           // `runtime:function-global-state` keeps firing for the other case.
           if (varSlot === null) {
-            const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0
+            // (engine 153) `strategy.equity` is the broker's value, not a record's field: it is kept as an expression is
+            const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode)
             const hoisted = field ? null : hoistCommittedSeries(srcNode, scope, node.name)
             if (hoisted) { varSlot = hoisted.slot; srcLabel = hoisted.label } else if (field) varSlot = fieldPastSlot(srcNode, scope, node.name)
             // ⭐ ENGINE 144 — in a block chosen by a setting (`if show` / `ta.sma(b.h, 3)`), which runs on every bar or on none,
@@ -16082,7 +16135,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
             r4Guard(`\`${node.name}\``, at)   // the region rule (HIST-S3), asked for a slot source too
           }
-          if (!srcNode || srcNode.type !== 'name') {
+          if (!srcNode || srcNode.type !== 'name' || brokerSeriesName(srcNode)) {
             // ⭐⭐⭐ `x - x[n]` NEEDS THE SAME COMMITTED SERIES, so it gets one
             // the same way. Nothing about the lowering below changes: the
             // hoisted slot is an ordinary slot and the subtraction is still the
@@ -20094,7 +20147,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // when the block runs, and its past is counted in bars like any name born there (`slotHistoryGuard`)
       // …and in a request's region the block holds what its values need first, too: a function's own state moves when the block runs
       if (inSlice && !rootHoist && !fnHoist) hoistSink = out
-      if (rootHoist || fnHoist || (!atObjectDoor && (perRunHere(list[i].header && list[i].header[0]) || loopPastHere(list[i].header && list[i].header[0])))) armSink(out)
+      // (engine 153) and so does a block chosen by a setting or a plain `if true`, which runs on every bar or on none: there a run IS a bar
+      const steadyBlock = condDepth > 0 && loopDepth === 0 && owner === null && r4Level() === 0 && !inRequestValue
+      if (rootHoist || fnHoist || (!atObjectDoor && (steadyBlock || perRunHere(list[i].header && list[i].header[0]) || loopPastHere(list[i].header && list[i].header[0])))) armSink(out)
       const st = list[i]
       if (rootHoist) rootLine = { line: st, out, pasts: new Map() }
       let toks = st.header || []
@@ -21044,7 +21099,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const v = e > 0 ? toks[e + 1] : null
         return !!(v && v.kind === 'ident' && (v.value === 'if' || v.value === 'switch'))
       })()
-      if ((word === 'var' || word === 'varip') && !varBlockValued) {
+      if ((word === 'var' || word === 'varip') && !varBlockValued && !heldPlotHandle(toks)) {
         const eq = findTop(toks, (t) => isPunct(t, '='))
         const nameTok = eq > 0 ? boundName(toks, eq) : null
         if (!nameTok) throw new RuntimeRefusal('runtime:statement', 'a `var` declaration needs a name and an initialiser', locate(first))
@@ -21404,6 +21459,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const ownSeries = !mutable && ((perRunHere(nameTok) && (pastReadNames.has(nameTok.value) || lexCondHistory(value)))
           // (engine 148: in a loop too; a value fixed before bar 0 stays the constant a length or an offset reads)
           || (loopPastHere(nameTok) && pastReadNames.has(nameTok.value) && constValueOf(value, scope) === null)
+          // ⭐ ENGINE 153 — and a text or a colour the top level picks each bar, where its past is read (`t = up ? "A" : "B"`, `t[1]` in a label):
+          // ⚰️ the drawing build had no series to read back (`runtime:history-expression`), so every drawing of the script was lost
+          || (!atObjectDoor && owner === null && condDepth === 0 && loopDepth === 0 && pastReadNames.has(nameTok.value)
+            && (holdsText(value, scope) || holdsColour(value, scope) || enumOf(value, scope) !== null) && constValueOf(value, scope) === null)
           || armSeries(value, scope) || steppedHereSeries(value, scope))
           || (condDepth === 0 && writtenOutSize(value) > MAX_WRITTEN_OUT)
         if (!ownSeries && !mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)

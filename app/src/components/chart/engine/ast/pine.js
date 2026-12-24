@@ -3328,6 +3328,15 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
 const BLOCK_KEYWORDS = Object.freeze(new Set(['if', 'for', 'while', 'switch']))
 const TYPE_KEYWORDS = Object.freeze(new Set(['type', 'method', 'enum']))
 const STATE_KEYWORDS = Object.freeze(new Set(['var', 'varip']))
+/** ⭐ ENGINE 153 — `var p1 = plot(high)`: a plot handle is fixed before the first bar, so `var` in front of one changes nothing. ⚰️ The
+ *  line was read as a value held across bars and the plot, with every band on it, was lost (three real scripts write it). */
+export const heldPlotHandle = (toks) => {
+  if (!toks || !toks[0] || !STATE_KEYWORDS.has(toks[0].value)) return false
+  const at = toks.findIndex((t) => isPunct(t, '='))
+  const call = at > 0 ? toks[at + 1] : null
+  return !!call && call.kind === 'ident' && isPunct(toks[at + 2], '(')
+    && (own(OUTPUT_CALLS, call.value) || call.value === 'hline') && call.value !== 'alertcondition'
+}
 
 /** Pine type qualifiers and type names that may sit between `var` and the bound
  *  name, or in front of a plain declaration (`float x = 0.0`). */
@@ -18574,7 +18583,8 @@ export class Resolver {
       // (measured: the built-in Bollinger Bands lost its StdDev setting once its MA type reached the switch, whose VWMA
       // arm reads the length). Folded the way the table path folds a window, and recorded (`windowBoundInputs`): an
       // input that reaches a window is not a member knob.
-      if (bare === 'vwma' && built[1] && built[1].type !== 'num') {
+      // ⭐ ENGINE 153 — `mom` and `roc` read theirs once too (`ta.mom(close, n - 1)`): ⚰️ `mom` answered no tree at all ("not a canonical node")
+      if ((bare === 'vwma' || bare === 'mom' || bare === 'roc') && built[1] && built[1].type !== 'num') {
         for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
         built[1] = foldWindow(built[1])
       }
@@ -19308,6 +19318,10 @@ export class Resolver {
               REFUSALS['pine:arity'] + ' — ' + '`' + pineName + '`' + ' of a true/false '
               + 'series asks whether it changed, which is not a difference this engine '
               + 'writes for it — TO UNBLOCK: compare it yourself, `x != x[length]`', locate(tok))
+          }
+          if (built[1] && built[1].type !== 'num') { // (engine 153) `ta.change(close, n - 1)`, folded as `ta.mom`'s is
+            for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
+            built[1] = foldWindow(built[1])
           }
           const tree = CALL_EXPANSIONS.mom.build(built)
           if (tree) return tree
@@ -32967,7 +32981,7 @@ function translatePineResult(source, opts = {}) {
     }
 
     // ── things that bind a name this engine cannot fold ────────────────────
-    if (STATE_KEYWORDS.has(word)) {
+    if (STATE_KEYWORDS.has(word) && !heldPlotHandle(toks)) {
       const eq = findTop(toks, (t) => isPunct(t, '='))
       const nameTok = eq > 0 ? boundName(toks, eq) : null
       // ⭐ THE SAME BINDING THE BODY WALKER MAKES — see `stateBinding`. ⛔ And the

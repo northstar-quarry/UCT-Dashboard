@@ -41,7 +41,7 @@
   "149": "e030133e5f781ee5",
   "150": "a3409f1523a4f3c0",
   "152": "3ec99c2b5e070ec6",
-  "153": "246b1f2249eb4753"
+  "153": "61e25cafbe092938"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -130,7 +130,7 @@
   ],
   "committed/auto-harmonic-patterns-open-source__ca6022754b.pine": [
    "refused:pine:no-output",
-   "8f105c29b8b43269"
+   "e3e9072c806d5001"
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
    "a591a6062bb5cf6d",
@@ -578,7 +578,7 @@
   ],
   "committed/momentum-based-zigzag__38d39d2d6c.pine": [
    "refused:pine:timeout",
-   "aa531f7f25a2d2a0"
+   "e6843efeb0c08602"
   ],
   "committed/momentum-volatility-scanner__4d1deaa855.pine": [
    "30684e8e8fab07b9",
@@ -626,7 +626,7 @@
   ],
   "committed/nadaraya-watson-rational-quadratic-kernel-non-repainting__2d248c3125.pine": [
    "refused:pine:block",
-   "5f8d58b0f2cd2a67"
+   "0e187c679e0d3cf3"
   ],
   "committed/neural-network-buy-and-sell-signals__fbbb11d0c7.pine": [
    "refused:pine:state",
@@ -1042,7 +1042,7 @@
   ],
   "committed/volume-divergence-by-mm__cvG2Djaryv.pine": [
    "refused:pine:block",
-   "d1d75fd0776b0e4c"
+   "eda11f1685cd4f63"
   ],
   "committed/volume-footprint-measuring-classical-indicators-by-math-geometry-intro__e15e52b27d.pine": [
    "refused:pine:module",

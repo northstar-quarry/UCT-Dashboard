@@ -1,0 +1,56 @@
+//@version=5
+strategy("Hist Check 525", overlay=false, default_qty_type=strategy.fixed, default_qty_value=1)
+fast = ta.sma(close, 5)
+slow = ta.sma(close, 15)
+if ta.crossover(fast, slow)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(fast, slow)
+    strategy.close("L")
+ps = strategy.position_size
+var float inIf = na
+if close > open
+    inIf := strategy.position_size[1]
+var float inNest = na
+if close > open
+    if high > high[1]
+        inNest := strategy.position_size[3]
+seen = 0
+for i = 0 to 7
+    seen := seen + (strategy.position_size[i] > 0 ? 1 : 0)
+opened() => strategy.position_size > 0 and strategy.position_size[1] == 0
+held(n) =>
+    k = 0
+    for i = 0 to n
+        if strategy.position_size[i] > 0
+            k := k + 1
+    k
+var float someBars = na
+if close > open
+    someBars := held(3)
+back() => strategy.position_size[1]
+float skip = na
+if close > open
+    skip := back()
+plot(ps, "a1")
+plot(ps[1], "a2")
+plot(inIf, "a3")
+plot(inNest, "a4")
+plot(seen, "a5")
+plot(opened() ? 1 : 0, "a6")
+plot(held(6), "a7")
+plot(someBars, "a8")
+plot(skip, "a9")
+plot(ta.sma(strategy.equity, 10), "b1")
+plot(ta.ema(strategy.netprofit, 7), "b2")
+plot(ta.highest(strategy.equity, 12), "b3")
+plot(ta.change(strategy.closedtrades), "b4")
+plot(ta.stdev(strategy.position_size, 10), "b5")
+plot(ta.barssince(strategy.position_size == 0), "b6")
+plot(ta.rsi(strategy.equity, 14), "b7")
+plot(ta.cum(strategy.openprofit), "b8")
+plot(ta.crossover(strategy.equity, ta.sma(strategy.equity, 5)) ? 1 : 0, "b9")
+plot(ta.lowest(strategy.openprofit, 5), "c1")
+plot(ta.valuewhen(strategy.position_size != strategy.position_size[1], close, 0), "c2")
+plot((strategy.position_size > 0)[2] ? 1 : 0, "c3")
+plot(ta.wma(strategy.equity, 6), "c4")
+plot(ta.rising(strategy.equity, 2) ? 1 : 0, "c5")

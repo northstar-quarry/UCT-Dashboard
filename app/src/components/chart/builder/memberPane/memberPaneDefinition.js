@@ -41,7 +41,7 @@ import { checkBudget, documentBudget } from '../../engine/ast/budget'
 import { pineNaConditionIsFalse } from '../../engine/ast/interpret'
 import { probeRuntimeProgram, probeObjectRuntime, runtimeVersionStamp, colourInputsTheRunReads, libraryPinsOf, withMemberDoorClock } from '../../engine/runtime/runtimeColumns'
 import { requestTargetsUnservable } from '../../engine/runtime/requestSupply'
-import { decisiveReasonOf } from './decisiveReason.js'
+import { decisiveReasonOf, requestInPlainWords, NOTHING_TO_DRAW } from './decisiveReason.js'
 import { STRATEGY_WINDOW_HISTORY } from '../../engine/runtime/strategyRecord'
 import { runtimeRepaintOf } from '../../engine/runtime/runtimeRepaint'
 import { OHLC_DEF_STYLES } from '../../engine/defSchema'
@@ -785,7 +785,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐⭐ (2026-12-21) …AND A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF IT TOO (`runtimeConstantOf`): the
       // host lane translated it and offers no row (a constant is not a column to screen on), while the per-bar lane
       // draws a constant and computes its colour. Its decline leaves this refusal as it was.
-      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {
+      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t) || (gate.reason === NOTHING_TO_DRAW && (lostEveryDrawing(t) || drawsAConstant(t)))) {
         return withDrawingForm(runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
         }), { source, id, name, t, enumInputs })
@@ -933,7 +933,17 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     }
     // ⭐⭐ e97 U6 — …UNLESS ITS AUTHOR HID EVERY OUTPUT: served, drawing nothing, as on TradingView
     // (`paneGate.everyOutputAuthorHidden`). The hidden rows are carried; nothing is drawn from them.
-    if (!everyOutputAuthorHidden(t)) return no('this script declares nothing a chart can draw', null, t)
+    if (!everyOutputAuthorHidden(t)) {
+      // ⭐⭐ ENGINE 153 — THE BAR-BY-BAR LANE IS ASKED HERE TOO: an alert condition was read, so the gate above passed, while the
+      // script's only drawing was one the formula lane lost, or its plots are constants (a level the member has yet to set).
+      // ⚰️ A script that draws a label beside three alert conditions "declares nothing a chart can draw".
+      if (runtimePaneEnabled() && (lostEveryDrawing(t) || drawsAConstant(t))) {
+        return withDrawingForm(runtimeLaneDefinition({
+          source, id, name, t, hostReason: NOTHING_TO_DRAW, hostGuard: null, routed: false, no,
+        }), { source, id, name, t, enumInputs })
+      }
+      return no(NOTHING_TO_DRAW, null, t)
+    }
   }
   // ⭐⭐ (2026-12-13) A PANE SCRIPT WHOSE ONLY DRAWING IS A BACKGROUND IS DRAWN. It was refused by name
   // (`pine:paint-pane`): its pane existed here only when a series was bound in it, and it binds none. Its pane now keeps
@@ -3088,6 +3098,15 @@ function runtimeShiftContext(source, version, specs) {
   return { stmts, version: Number.isInteger(version) ? version : null, ints, binds, settings: new Set((specs || []).map((s) => s && s.key).filter(Boolean)) }
 }
 
+/** ⭐ ENGINE 153 — did the formula lane read a drawing it could not keep? Then "nothing to draw" is that lane's reading alone, and the
+ *  bar-by-bar lane is asked. */
+function lostEveryDrawing(t) {
+  const lost = (t && t.objectDiagnostics) || {}
+  return lost.attemptedOps > 0 || lost.collectedOps > 0 || (lost.unsupported || []).length > 0
+}
+/** …or a plot that is one number (a level the member has yet to set), beside an alert condition the formula lane kept? */
+const drawsAConstant = (t) => ((t && t.outputs) || []).some((o) => o && o.hiddenReason === 'constant' && !o.refusal)
+
 /**
  * ⭐⭐ THE RUNTIME-LANE DOCUMENT — a member's script drawn by the per-bar lane.
  *
@@ -3191,7 +3210,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // guard and `runtimeDeclined` stay what they were. `decisive` says which code that reason is, where it differs.
     const decisive = routed ? null : decisiveReasonOf({ hostGuard, hostReason, code, why, line,
       missing: (code === 'runtime:not-yet-graded' && (runtimeAdmissionOf({ source }) || {}).missing) || [] })
-    return { ...refusal, ...(decisive ? { reason: decisive.reason, decisive, hostReason } : {}), runtimeDeclined: { code, why } }
+    const plain = decisive ? decisive.reason : requestInPlainWords(refusal.reason)
+    return { ...refusal, ...(decisive || plain !== refusal.reason ? { reason: plain, hostReason } : {}), ...(decisive ? { decisive } : {}), runtimeDeclined: { code, why } }
   }
   // ⛔ RT1 — THE PER-SCRIPT KILL SWITCH, FIRST. A script the server lists
   // (`PINE_RUNTIME_KILL_LIST`, delivered on the auth payload) falls back off this
