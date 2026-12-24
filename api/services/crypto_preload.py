@@ -1,8 +1,8 @@
-"""crypto_preload.py — the top 150 coins' charts kept warm on disk, so they open at once.
+"""crypto_preload.py — every listed coin's charts kept warm on disk, so they open at once.
 
 WHY (owner, 2026-12-05: "preload the TOP 150 coins"). A pair nobody has opened answers "warming"
-for a few seconds while FMP is read. For the 150 biggest coins by market value
-(`crypto_markets.top_pairs()`; with no CoinGecko list, the hand-kept `crypto_bars.TOP_BASES`)
+for a few seconds while FMP is read. For the biggest coins by market value, every one on the coins board since
+2026-12-23 (`crypto_markets.top_pairs()`, at most `TOP_N` = 250; with no CoinGecko list, the hand-kept `crypto_bars.TOP_BASES`)
 this thread keeps every chart timeframe on disk, so a chart answers from the held copy at once and
 the member path's own refresh tops it up within seconds.
 
@@ -15,8 +15,8 @@ HOW
     `DAILY_EVERY_S` or from before yesterday's bar was final, intraday when older than `INTRADAY_EVERY_S`
     (`INTRADAY_RECORDED_EVERY_S` while `crypto_recorder` has its prices since); a series a member
     is viewing (fresh in memory) or one whose member refresh is running is skipped.
-  * AT MOST ONE JOB EVERY `TICK_S` (1.2 s). 150 pairs x 5 intraday timeframes = 750 jobs, so a full
-    intraday cycle takes about 15 minutes; each intraday job is ONE FMP read covering only the New
+  * AT MOST ONE JOB EVERY `TICK_S` (1.2 s). 201 pairs x 5 intraday timeframes = 1,005 jobs, so a full
+    intraday cycle takes about 20 minutes; each intraday job is ONE FMP read covering only the New
     York days since the copy held.
   * A job only writes DISK (and memory only when memory already holds that series): the in-memory
     cap (`crypto_bars.INTRADAY_MEM_MAX`) is untouched.
@@ -29,7 +29,7 @@ its weekly whole-history re-read, which page newest first (`crypto_bars._read_ba
 page: at most 6 calls, usually 1-3). Sustained: <= 50 calls a minute, about 10% of web's 500/min
 bucket (`FMP_RATE_LIMIT_PER_MIN`; FMP Premium publishes 750/min); the worst single minute (every
 job a cold 6-page daily build, only on the very first cycle) is bounded by the headroom check.
-Pairs outside the top 150 behave exactly as before: nothing here touches them.
+Pairs outside that list behave exactly as before: nothing here touches them.
 """
 from __future__ import annotations
 
@@ -46,12 +46,13 @@ TICK_S = 1.2
 IDLE_S = 30.0
 #: A daily copy older than this is rebuilt (once a day).
 DAILY_EVERY_S = 20 * 3600
-#: An intraday copy older than this is topped up (the cycle itself takes ~15 minutes).
+#: An intraday copy older than this is topped up (the cycle itself takes ~20 minutes).
 INTRADAY_EVERY_S = 10 * 60
 #: ⭐ (2026-12-23) ... and this old when its price has been RECORDED without a hole since (`crypto_recorder`): the first
 #: answer builds the bars since from the record, so the copy may be older, and two thirds of these reads are not made
-#: (a 1-minute top-up is up to 200 KB). Well inside `crypto_fmp_live.TICK_KEEP_S`.
-INTRADAY_RECORDED_EVERY_S = 30 * 60
+#: (a 1-minute top-up is up to 200 KB). 40 minutes, from 30, when the list grew from 150 coins to 201: the same reads an
+#: hour. With a cycle on top it stays inside what a restart reads back (`crypto_recorder.REPLAY_S`).
+INTRADAY_RECORDED_EVERY_S = 40 * 60
 #: ... and only this old when the record is running but has a hole a bar of it can hide in (a restart that took long).
 INTRADAY_HOLE_EVERY_S = 3 * 60
 #: Yesterday's daily bar is final this long after 00:00 UTC: a daily copy from before then is read again.

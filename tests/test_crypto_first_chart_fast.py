@@ -449,14 +449,14 @@ def test_the_warm_up_writes_the_small_file_of_an_older_copy(monkeypatch, clock):
 
 # ── what the preload still reads ────────────────────────────────────────────────────────────────────────────
 
-def test_a_recorded_copy_is_topped_up_every_half_hour_and_one_with_a_hole_at_once(monkeypatch, clock):
+def test_a_recorded_copy_is_topped_up_every_forty_minutes_and_one_with_a_hole_at_once(monkeypatch, clock):
     feed(monkeypatch, clock)
     age = {}
     monkeypatch.setattr(cb, "disk_saved_at", lambda p, tf: NOW - age["s"])
     due = lambda s, tf="1": (age.update(s=s), cp._due(PAIR, tf, NOW))[1]      # noqa: E731
     assert due(9 * 60) is False and due(11 * 60) is True                      # nothing recorded: every ten minutes
     record(clock, 3600)
-    assert due(11 * 60) is False and due(29 * 60) is False and due(31 * 60) is True
+    assert due(11 * 60) is False and due(39 * 60) is False and due(41 * 60) is True
     rec._holes.append((NOW - 700, NOW - 600))
     assert due(11 * 60) is True and due(4 * 60) is False                      # the hole is older than that copy
     assert due(11 * 60, "5") is False                                         # no 5-minute bar hides in 100 s
@@ -607,3 +607,18 @@ def test_after_a_restart_the_last_real_list_is_recorded_from_the_first_read(monk
     with open(rec._pairs_path(), "w", encoding="utf-8") as fh:
         fh.write("[")                                      # unreadable: as if there were none
     assert run_loop(monkeypatch, clock, lambda i: ["BTCUSD"], 1)[1][0][1] == ["BTCUSD"]
+
+
+def test_every_listed_coin_fits_the_days_bytes_and_a_restart():
+    """(2026-12-23) The list is every coin on the board. A full list must fit the recorder's day, or its charts go slow at
+    some hour of every day; and a copy at its oldest (its age when due plus a whole cycle) must still be inside what a new
+    process reads back, or every restart sends the first charts to the vendor."""
+    from api.services import crypto_markets, crypto_mirror
+    n = crypto_markets.TOP_N
+    assert n >= 201                                                        # the coins board that day
+    short, full = 86400 / rec.TICK_S, 86400 / rec.FULL_EVERY_S
+    day = (short + full) * rec.CALL_BYTES + n * (short * rec.SHORT_ROW_BYTES + full * rec.FULL_ROW_BYTES)
+    assert day <= rec.DAY_BYTES
+    cycle = 201 * (len(cp.TFS) - 1) * cp.TICK_S
+    assert cp.INTRADAY_RECORDED_EVERY_S + cycle <= rec.REPLAY_S
+    assert 2 * rec.TICK_S < crypto_mirror.CURRENT_S                        # one read missed: the followers still answer

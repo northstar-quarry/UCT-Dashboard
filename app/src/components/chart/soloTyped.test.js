@@ -8,6 +8,7 @@
 //   S4 the security the chart already shows, or no chart registered: nothing at all
 //   S5 rows short of the view: a D/W/M chart is named once its deep history joined (or nothing more is coming), not before
 //   S6 CONTROL of S1: a text no authority calls a ticker ('unknown') names nothing
+//   S7 a coin is warmed on every hour (it has no session); a stock on the chart's own
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
@@ -127,5 +128,11 @@ describe('soloTyped: the command line names the Terminal charts\' next security'
     await settle()
     expect(warmTypedSymbol).toHaveBeenCalledTimes(1)
     expect(publishTypedNext).not.toHaveBeenCalled()
+  })
+
+  it('S7 a coin on every hour, a stock on the chart\'s own session', async () => {
+    chart('AAPL', '60').c.ext = false
+    for (const s of ['SOLUSD', 'NVDA']) { typedSoloCharts(s); await settle() }
+    expect(warmTypedSymbol.mock.calls.map((c) => [c[0], c[2].showExtended])).toEqual([['SOLUSD', true], ['NVDA', false]])
   })
 })

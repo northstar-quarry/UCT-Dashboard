@@ -194,10 +194,19 @@ export function ensureTickerUniverse({ fetchImpl } = {}) {
   return _loading
 }
 
-/** Is `text` a ticker of the universe? true / false, or null while no list is held (the caller decides as before). */
+// ⭐⭐ (2026-12-23, owner: every crypto chart under 100 ms) A COIN'S PAIR IS A NAME TOO. The lists are stocks and funds, so a
+// typed BTCUSD was "no ticker": nothing was asked before Enter, and every coin's first chart waited out the whole trip
+// (82 ms of network under a 3 ms answer). Its shape says it whole (lib/cryptoPairs isPairShaped, restated so this module
+// pulls in no price reader): no list needed, and none of its prefixes match.
+const PAIR = /^[A-Z0-9]{3,20}USD$/
+
+/** Is `text` a ticker of the universe, or a coin's pair? true / false, or null while no list is held (the caller decides as
+ *  before). */
 export function isKnownTicker(text) {
+  const t = String(text || '').trim().toUpperCase()
+  if (PAIR.test(t)) return true
   if (!_set) return null
-  return _set.has(String(text || '').trim().toUpperCase())
+  return _set.has(t)
 }
 
 /**
@@ -265,7 +274,7 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null,
   while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
   const rows = []
   // `_set` is the readers' list and `_other` together: held there and not at `lo` means `_other` alone holds it
-  if (exactOther === true && p !== ex && _list[lo] !== p && _set.has(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
+  if (exactOther === true && p !== ex && _list[lo] !== p && isKnownTicker(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]
     if (s === ex) continue
