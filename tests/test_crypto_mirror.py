@@ -180,6 +180,16 @@ def test_a_file_the_leader_rewrote_is_read_again(monkeypatch, clock):
     assert got["bars"][0]["c"] == 101.0 and got["refreshed_at"] == clock.now
 
 
+def test_a_first_open_parses_no_whole_file(monkeypatch, clock):
+    a_leader_that_ran(monkeypatch, clock)
+    role(monkeypatch, "leader")
+    want = {tf: strip(cb.serve_bars(PAIR, tf, 600)[1]) for tf in cb.SERVED_TFS}
+    a_follower(monkeypatch)
+    monkeypatch.setattr(cb, "_read_disk_key", lambda key: pytest.fail("the whole file was parsed"))
+    for tf in cb.SERVED_TFS:
+        assert cm.bars_ok(PAIR, tf) and strip(cb.serve_bars(PAIR, tf, 600)[1]) == want[tf], tf
+
+
 # ── or none ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_every_doubt_is_the_leaders(monkeypatch, clock):

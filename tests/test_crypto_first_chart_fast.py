@@ -332,6 +332,7 @@ def test_a_first_page_parses_no_file_and_is_the_same_page(monkeypatch, clock, jo
     monkeypatch.setattr(cb, "_live_watch", lambda pair: None)
     want = 960 if tf in ("1", "60") else 2000
     cb._packed.clear()
+    os.remove(cb._packed_path(PAIR if tf in ("D", "W") else cb._ikey(PAIR, tf)))
     from_file = cb.serve_bars(PAIR, tf, want)
     cb._held.clear()
     cb._intra_lru.clear()
@@ -365,6 +366,85 @@ def test_after_a_restart_the_files_are_packed_again(monkeypatch, clock):
     cb._packed.clear()
     assert cp.warm_packed() == 2 and set(cb._packed) == {PAIR, cb._ikey(PAIR, "1")}
     assert cp.warm_packed() == 0
+
+
+# ── the packed file (a process that never met the coin) ─────────────────────────────────────────────────────
+
+def a_new_process():
+    cb._packed.clear()
+    cb._held.clear()
+    cb._intra_lru.clear()
+
+
+@pytest.mark.parametrize("tf,rows,step", [("1", 5000, 60), ("60", 900, 3600), ("D", 3000, DAY), ("W", 3000, DAY)])
+def test_a_new_process_draws_the_same_page_without_the_json(monkeypatch, clock, jobs, tf, rows, step):
+    key = PAIR if tf in ("D", "W") else cb._ikey(PAIR, tf)
+    series = [{**b, "o": 1.5, "h": 3.25, "l": 0.000012, "c": 2.0 + i, "v": float(i)}
+              for i, b in enumerate(minutes(rows, NOW - step, step=step))]
+    store("D" if tf in ("D", "W") else tf, NOW - 5, series)
+    want, pack = 960 if tf in ("1", "60") else 2000, cb._packed_path(key)
+    a_new_process()
+    os.rename(pack, pack + ".away")
+    from_json = cb.serve_bars(PAIR, tf, want)
+    os.rename(pack + ".away", pack)
+    a_new_process()
+    monkeypatch.setattr(cb, "_read_disk_key", lambda key: pytest.fail("the whole file was parsed"))
+    assert cb.serve_bars(PAIR, tf, want) == from_json
+    assert from_json[0] == 200 and len(from_json[1]["bars"]) > 400
+
+
+def test_a_packed_file_of_another_json_is_not_read(monkeypatch, clock, jobs):
+    key = store("1", NOW - 600, minutes(50, NOW - 600))
+    real = cb._save_packed_file
+    monkeypatch.setattr(cb, "_save_packed_file", lambda *a: None)          # stopped between the two writes
+    cb._save_disk_key(key, {"saved_at": NOW, "series": minutes(50, NOW, price=7.0)})
+    os.utime(cb._key_path(key), ns=(1, 1))                                       # whichever way its time moved
+    a_new_process()
+    assert cb._newest_entry(PAIR, "1", 1)["series"][-1]["c"] == 7.0
+    # and the next whole save puts the small file in charge again
+    monkeypatch.setattr(cb, "_save_packed_file", real)
+    cb._save_disk_key(key, {"saved_at": NOW, "series": minutes(50, NOW, price=8.0)})
+    a_new_process()
+    monkeypatch.setattr(cb, "_read_disk_key", lambda key: pytest.fail("the whole file was parsed"))
+    assert cb._newest_entry(PAIR, "1", 1)["series"][-1]["c"] == 8.0
+
+
+@pytest.mark.parametrize("harm", [
+    lambda raw: b"",
+    lambda raw: raw[:-8],                                   # a row cut short
+    lambda raw: raw[:-3],                                   # half a number
+    lambda raw: raw.replace(b"[1,", b"[2,", 1),             # another layout
+    lambda raw: b"not json" + raw,
+])
+def test_a_damaged_packed_file_leaves_the_json_in_charge(monkeypatch, clock, jobs, harm):
+    key = store("1", NOW, minutes(50, NOW, price=7.0))
+    with open(cb._packed_path(key), "rb") as fh:
+        raw = fh.read()
+    with open(cb._packed_path(key), "wb") as fh:
+        fh.write(harm(raw))
+    a_new_process()
+    assert cb._load_packed_file(key) is False
+    assert len(cb._newest_entry(PAIR, "1", 50)["series"]) == 50 and cb._unpack(key, 1)["series"][0]["c"] == 7.0
+
+
+def test_a_json_that_could_not_be_saved_gets_no_packed_file(monkeypatch, clock):
+    key = store("1", NOW - 600, minutes(50, NOW - 600))
+    monkeypatch.setattr(cb.json, "dumps", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+    monkeypatch.setattr(cb, "_save_packed_file", lambda *a: pytest.fail("ahead of the JSON"))
+    cb._save_disk_key(key, {"saved_at": NOW, "series": minutes(50, NOW, price=7.0)})
+
+
+def test_the_warm_up_writes_the_small_file_of_an_older_copy(monkeypatch, clock):
+    monkeypatch.setattr(cp, "pairs", lambda: ([PAIR], "coingecko"))
+    monkeypatch.setattr(cp, "_sleep", lambda s: None)
+    key = store("1", NOW, minutes(50, NOW, price=7.0))
+    os.remove(cb._packed_path(key))
+    a_new_process()
+    assert cp.warm_packed() == 1 and os.path.exists(cb._packed_path(key))
+    a_new_process()
+    read = []
+    monkeypatch.setattr(cb, "_read_disk_key", read.append)
+    assert cp.warm_packed() == 1 and key not in read and cb._unpack(key, 1)["series"][0]["c"] == 7.0
 
 
 # ── what the preload still reads ────────────────────────────────────────────────────────────────────────────
