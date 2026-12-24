@@ -586,6 +586,7 @@
   },
   {
    "id": "best-trades",
+   "keep": "gains",
    "name": "Best trades",
    "group": "Performance",
    "blurb": "Your ten largest winners.",
@@ -619,6 +620,7 @@
   },
   {
    "id": "worst-trades",
+   "keep": "losses",
    "name": "Worst trades",
    "group": "Performance",
    "blurb": "Your ten largest losers.",
@@ -832,6 +834,7 @@
   },
   {
    "id": "symbol-losers",
+   "keep": "losses",
    "name": "Symbols that cost the most",
    "group": "Edge",
    "blurb": "The ten symbols you lost the most on.",
@@ -1478,6 +1481,11 @@
     },
     "view": {
      "type": "bar"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "asc",
+     "top": 10
     }
    }
   },
@@ -2124,7 +2132,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 4,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -3284,7 +3292,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 4,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",

@@ -49,6 +49,9 @@
   color: var(--ut-gold);
 }
 
+/* In a Journal board widget the tab in hand is bright text over the gold line, as the boards' own tabs are. */
+:global([data-jboard-part]) .tabActive { color: #f8f7f3; }
+
 .body {
   min-height: 140px;
 }

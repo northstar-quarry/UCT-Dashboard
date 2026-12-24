@@ -76,14 +76,14 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
           </span>
         )}
         {summary?.hasNotes && (
-          <span className={styles.notesBadge} title="Has reflection notes"><UIcon name="edit" size={13} /></span>
+          <span className={styles.notesBadge} title="Has reflection notes"><UIcon name="edit" size={12} gold={false} /></span>
         )}
         {summary?.expiringCount > 0 && (
           <span
             className={styles.expBadge}
             title={`${summary.expiringCount} option ${summary.expiringCount === 1 ? 'strategy' : 'strategies'} expiring`}
           >
-            <UIcon name="clock" size={13} style={{ verticalAlign: '-2px', marginRight: 2 }} />{summary.expiringCount}
+            <UIcon name="clock" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 2 }} />{summary.expiringCount}
           </span>
         )}
         {summary?.tradeCount > 0 && (

@@ -288,7 +288,7 @@ function SetupCard({ s, onOpen, adherenceOn }) {
       <span className={styles.viewRow}>
         View {n} trade{n === 1 ? '' : 's'}
         <span className={styles.viewIcon} aria-hidden="true">
-          <UIcon name="chevronRight" size={13} />
+          <UIcon name="chevronRight" size={13} gold={false} />
         </span>
       </span>
     </button>
