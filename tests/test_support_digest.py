@@ -12,6 +12,8 @@ Pinned here, service side (the routes are in tests/test_support_conversation.py)
 - SUPPORT_DIGEST_POST=off silences both jobs and nothing else;
 - the two jobs keep their own clock (08:00 and 16:30 New York, weekdays), in web's jobs process and never as a
   scheduled job beside member requests;
+- the same clock runs the picture sweep (Release 3) at 03:00 New York, once a day, weekends too, whatever
+  SUPPORT_DIGEST_POST says, and the two posts' own hours are what they were;
 - no embed and no push carries a member's email, whatever the member typed into their name or subject;
 - "answered within one business day" counts a conversation nobody answered as a miss;
 - a screenshot over 40 megapixels is refused before it is decoded, and a stored one carries no EXIF or GPS.
@@ -485,6 +487,73 @@ def test_a_tick_asks_each_job_once_a_day_and_asks_again_after_a_failure(out, mon
     assert list(support_digest.tick(half_past_four, done)) == ["alarm"]                          # the alarm's turn only
     support_digest.tick(half_past_four + timedelta(minutes=5), done)
     assert looked == [half_past_four]                                 # "nothing overdue" at 16:30 is the day's answer
+
+
+def test_sweep_runs_once_a_day_in_its_window_weekends_too_and_ignores_the_post_switch(out, monkeypatch):
+    embeds, pushes = out
+    swept = []
+    monkeypatch.setattr(support_attachments, "sweep_expired",
+                        lambda now=None, **kw: swept.append(now) or {"ok": True, "deleted": 2, "failed": 0})
+
+    def at(hour, minute, day=22):                                     # December: New York is UTC-5
+        return utc(2026, 12, day, hour, minute)
+
+    assert support_digest.sweep_due(at(7, 59)) is False               # 02:59
+    assert support_digest.sweep_due(at(8, 0)) is True                 # 03:00
+    assert support_digest.sweep_due(at(9, 59)) is True                # 04:59: a late start still sweeps
+    assert support_digest.sweep_due(at(10, 0)) is False               # 05:00
+    assert support_digest.sweep_due(at(8, 0, day=19)) is True         # a Saturday
+    assert support_digest.sweep_due(at(8, 0, day=20)) is True         # a Sunday
+    assert support_digest.sweep_due(utc(2026, 7, 7, 7, 0)) is True    # a Tuesday in July: 03:00 there is 07:00 UTC
+    assert support_digest.sweep_due(utc(2026, 7, 7, 8, 0)) is True and support_digest.sweep_due(utc(2026, 7, 7, 9, 0)) is False
+
+    # The switch that silences the two posts does not stop a deletion.
+    monkeypatch.setenv("SUPPORT_DIGEST_POST", "off")
+    done = {}
+    saturday = at(8, 0, day=19)
+    five = timedelta(minutes=5)
+    assert support_digest.tick(saturday - five, done) == {} and swept == []
+    assert support_digest.tick(saturday, done) == {"sweep": {"ok": True, "deleted": 2, "failed": 0, "swept": True}}
+    assert swept == [saturday] and ("2026-12-19", "sweep") in _runs()
+    assert support_digest.tick(saturday + five, done) == {} and swept == [saturday]         # it answered today
+    # Another process the same night (its own memory): the day is already claimed in auth.db.
+    assert support_digest.tick(saturday + 2 * five, {}) == {"sweep": {"ok": True, "swept": False, "reason": "already-swept"}}
+    assert swept == [saturday]
+    # The next night, a Sunday, it runs again.
+    sunday = at(8, 0, day=20)
+    assert list(support_digest.tick(sunday, done)) == ["sweep"] and swept == [saturday, sunday]
+    assert embeds == [] and pushes == []                              # it posts nothing, anywhere
+
+    # A night that fails never raises into the clock. Its day stays claimed: the next night tries again.
+    def broken(now=None, **kw):
+        raise RuntimeError("volume read-only")
+    monkeypatch.setattr(support_attachments, "sweep_expired", broken)
+    monday = at(8, 0, day=21)
+    assert support_digest.tick(monday, done) == {"sweep": {"ok": False, "swept": False}}
+    assert support_digest.tick(monday + five, done) == {"sweep": {"ok": True, "swept": False, "reason": "already-swept"}}
+    assert support_digest.tick(monday + 2 * five, done) == {}
+
+
+def test_due_is_unchanged_by_the_sweep(out, monkeypatch):
+    from datetime import time
+    assert support_digest.WINDOWS == (("digest", time(8, 0), time(10, 0)), ("alarm", time(16, 30), time(18, 0)))
+    assert support_digest.SWEEP_WINDOW == (time(3, 0), time(5, 0))
+    assert support_digest.due(utc(2026, 12, 22, 8, 0)) == []          # 03:00 on a Tuesday: the sweep's hour is no post's
+    assert support_digest.due(utc(2026, 12, 19, 8, 0)) == []          # 03:00 on a Saturday
+    assert support_digest.due(utc(2026, 12, 19, 13, 0)) == []         # 08:00 on a Saturday: the weekday rule holds
+    assert support_digest.due(utc(2026, 12, 22, 13, 0)) == ["digest"]
+    assert support_digest.due(utc(2026, 12, 22, 21, 30)) == ["alarm"]
+
+    # At the posts' hours the sweep is not asked, and at the sweep's hour no post is.
+    swept, asked = [], []
+    monkeypatch.setattr(support_attachments, "sweep_expired", lambda now=None, **kw: swept.append(now) or {"ok": True, "deleted": 0, "failed": 0})
+    monkeypatch.setattr(support_digest, "run_morning_digest", lambda now=None: asked.append("digest") or {"ok": True, "sent": False})
+    monkeypatch.setattr(support_digest, "run_overdue_alarm", lambda now=None: asked.append("alarm") or {"ok": True, "sent": False})
+    assert list(support_digest.tick(utc(2026, 12, 22, 13, 0), {})) == ["digest"]
+    assert list(support_digest.tick(utc(2026, 12, 22, 21, 30), {})) == ["alarm"]
+    assert swept == [] and asked == ["digest", "alarm"]
+    assert list(support_digest.tick(utc(2026, 12, 22, 8, 0), {})) == ["sweep"]
+    assert len(swept) == 1 and asked == ["digest", "alarm"]
 
 
 def test_the_clock_starts_once_in_a_process_and_outlives_a_bad_look(monkeypatch):

@@ -106,10 +106,39 @@ const stampOf = (at) => {
   try { return new Date(n * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) } catch { return '' }
 }
 
+// Why a report has no picture, when the member's device said why (context.client.shot). 'none' is "not offered, or
+// not asked for": no row. 'page' and 'chosen' with no stored picture say nothing either (the upload did not arrive,
+// or the member deleted it afterwards): the row never claims a picture the drawer cannot show.
+const NO_PICTURE_LINE = new Map([
+  ['removed', 'Removed by the member'],
+  ['slow', 'Not attached: it took too long'],
+  ['unavailable', 'Not available in their browser'],
+])
+
+/**
+ * The "Picture" row of "What was sent" (Release 3). `picture` is the admin thread's `context.picture`: null, a stored
+ * picture ({ id, url, amounts_hidden, source }) or one deleted by the 180-day rule ({ expired: true }). With no
+ * picture, `shot` (what the member's device reported) says why, when it knows. '' is no row.
+ */
+export function pictureLine(picture, shot) {
+  if (picture && typeof picture === 'object') {
+    if (picture.expired) return 'Deleted after 180 days'
+    if (picture.source === 'chosen') return 'Chosen by the member'
+    return picture.amounts_hidden ? 'Attached, amounts hidden' : 'Attached, amounts showing'
+  }
+  return NO_PICTURE_LINE.get(shot) || ''
+}
+
+/** What a thumbnail under a message is called: the report's own picture is named for what it is. */
+export function shotAlt(attachment, picture) {
+  if (!picture?.id || attachment?.id !== picture.id) return 'Screenshot'
+  return picture.source === 'chosen' ? 'Picture the member chose' : 'Picture of the page'
+}
+
 /**
  * "What was sent": the rows of a report's context, in reading order. `ctx` is the admin thread's `context`
- * ({ page_path, page_name, symbol, timeframe, build_id, client, server }); a part with nothing in it is left out, and
- * a value that is a list (recent pages, failed requests) comes back as an array, newest first.
+ * ({ page_path, page_name, symbol, timeframe, build_id, client, server, picture }); a part with nothing in it is left
+ * out, and a value that is a list (recent pages, failed requests) comes back as an array, newest first.
  */
 export function sentRows(ctx) {
   if (!ctx || typeof ctx !== 'object') return []
@@ -128,6 +157,7 @@ export function sentRows(ctx) {
   add('Timeframe', ctx.timeframe || c.timeframe)
   add('Indicators', Array.isArray(c.indicators) ? c.indicators.join(', ') : '')
   add('Board', c.board)
+  add('Picture', pictureLine(ctx.picture, c.shot))
   const sc = c.screen
   add('Screen', sc?.w && sc?.h
     ? `${sc.w} × ${sc.h}${sc.dpr && sc.dpr !== 1 ? `, ${sc.dpr}x` : ''}${sc.touch ? ', touch' : ''}`
@@ -262,7 +292,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
       fetch(`/api/auth/admin/tickets/${ticketId}`).then(r => (r.ok ? r.json() : null)).then(d => {
         const prev = threadRef.current
         if (d && (!prev || d.messages?.length !== prev.messages?.length || d.ticket?.member_seen_at !== prev.ticket?.member_seen_at
-          || d.ticket?.status !== prev.ticket?.status || d.ticket?.rating !== prev.ticket?.rating)) load(true)
+          || d.ticket?.status !== prev.ticket?.status || d.ticket?.rating !== prev.ticket?.rating
+          // A report's picture is uploaded a moment AFTER its words: a drawer opened in between gets it here.
+          || (d.context?.picture?.id || null) !== (prev.context?.picture?.id || null))) load(true)
       }).catch(() => {})
     }, 4000)
     return () => clearInterval(iv)
@@ -328,6 +360,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   const firstName = (t?.user_display_name || '').trim().split(/\s+/)[0]
   const no = refNo(t?.public_no)
   const sent = sentRows(thread?.context)
+  // The report's picture is one of the thumbnails under the first message (shotAlt names it).
+  const picture = thread?.context?.picture || null
   // Planned and Not planned answer an idea. `kind` is the server's; a row from before kinds reads its category.
   const isIdea = t?.kind ? t.kind === 'idea' : t?.category === 'feature'
   const showCloseAs = mode === 'reply' && t?.status !== 'resolved'
@@ -434,7 +468,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                     {attachments[m.id]?.length > 0 && (
                       <div className={s.shots}>
                         {attachments[m.id].map(a => (
-                          <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className={s.shot}><img src={a.url} alt="Screenshot" loading="lazy" /></a>
+                          <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className={s.shot}><img src={a.url} alt={shotAlt(a, picture)} loading="lazy" /></a>
                         ))}
                       </div>
                     )}

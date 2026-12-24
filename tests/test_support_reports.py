@@ -199,7 +199,8 @@ def test_report_creates_a_numbered_ticket_with_kind_and_context(env):
 
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"id", "public_no", "kind", "status_word", "created"}
+    # message_id (Release 3): the first message, which the report's picture is uploaded under.
+    assert set(body) == {"id", "message_id", "public_no", "kind", "status_word", "created"}
     assert (body["public_no"], body["kind"], body["status_word"], body["created"]) == (1001, "problem", "Sent", True)
 
     row = _row(body["id"])
@@ -209,6 +210,7 @@ def test_report_creates_a_numbered_ticket_with_kind_and_context(env):
     assert row["client_token"] == _token(0)
     thread = get_ticket_thread(body["id"])
     assert [m["message"] for m in thread["messages"]] == [typed]   # the words as typed: nothing fenced on
+    assert [m["id"] for m in thread["messages"]] == [body["message_id"]]
 
     ctx = _context_row(body["id"])
     assert (ctx["page_path"], ctx["page_name"], ctx["symbol"], ctx["timeframe"], ctx["build_id"], ctx["schema_v"]) == (
@@ -1057,6 +1059,7 @@ def test_admin_thread_carries_what_was_sent(env):
         "client": {**CLEANED, "crash": True},
         "server": {"errors_24h": 0, "plan": "free", "client": client_errors.client_of_user_agent(ua), "ua": ua},
         "flags": "",
+        "picture": None,                                           # Release 3: tests/test_support_pictures.py
     }
     assert (thread["ticket"]["public_no"], thread["ticket"]["kind"]) == (1001, "problem")
     # A conversation with nothing stored beside it (every one from before this release): null, not an empty shell.

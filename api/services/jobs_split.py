@@ -150,7 +150,9 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.support_digest:start_in_jobs",
         "the support inbox's 08:00 ET digest and 16:30 ET overdue alarm: on a weekday, two auth.db reads, one Discord "
         "post and a push per admin, once per ET day by a row in auth.db (support_digest_runs); no request path reads "
-        "anything this process holds (the admin's own digest is built live from the same tables)"),
+        "anything this process holds (the admin's own digest is built live from the same tables); and the 03:00 ET "
+        "delete of report pictures 180 days after their conversation closed (rows in auth.db and files on the shared "
+        "volume, read by request paths on every call)"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if

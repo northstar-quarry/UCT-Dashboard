@@ -5329,6 +5329,18 @@
       "values": ["unset / anything but off = the 08:00 ET support digest and the 16:30 ET overdue alarm are sent on weekdays", "off = neither scheduled job sends anything, and neither claims its day"],
       "owner": "support (help and feedback, Release 1)",
       "note": "The owner's support digest (api/services/support_digest.py: its own clock in web's jobs process, jobs_split 'support_digest'; web's leader runs the same loop only when no jobs process has it). On by default and set on no service: the morning digest posts on a quiet day too ('Support: nothing waiting'), so a silent weekday morning means the job is broken, and a default of off would make that silence the normal state. Each send is ONE embed to the admin Discord webhook and one push per admin; no member email is in either (first name, subject, a link into /admin?section=support). Set off to stop both scheduled sends without a deploy. It does not stop the member-event notices the auth router sends (new conversation, reply, bad rating, new feedback), and it does not stop the admin's own 'send today's digest now' button (POST /api/auth/admin/support/digest/send), which is a person asking. Rails: tests/test_support_digest.py."
+    },
+    "SUPPORT_PICTURE_MODE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-23",
+      "read_at": "api/services/support_attachments.py::picture_mode, read on every GET /api/auth/reports/options (the report panel asks once per page session, when its code is warmed)",
+      "kind": "mode",
+      "status": "armed",
+      "where": [],
+      "default": "unset = auto",
+      "values": ["unset / empty / auto = the report panel may take a picture of the page by itself where the device allows it, and offers the 'Add a picture' button everywhere else", "button = no automatic picture on any device: a picture is added only when the member taps the button", "off = no picture row in the report panel at all", "anything else = button (a typing mistake never leaves automatic pictures on)"],
+      "owner": "support (help and feedback, Release 3)",
+      "note": "The remote off switch for the picture a problem report can carry (ruling R3-3). On by default and set on no service. Set it to button if automatic pictures misbehave in production, or to off to take the picture row away, without a deploy: the answer is read per request, and a browser asks again on its next page load (the panel keeps the answer for the page session; until it has answered, or if it fails, the panel behaves as button). It is answered by its own small route (any signed-in member, with or without a plan) and NOT through the unread-count poll, which always-loaded code reads. It changes what the panel OFFERS; it does not refuse an upload that is already on its way, does not delete a stored picture, and does not stop the 180-day delete of report pictures (support_attachments.sweep_expired, on the support clock). Rails: tests/test_support_pictures.py."
     }
   }
 }

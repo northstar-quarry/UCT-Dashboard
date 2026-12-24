@@ -5,16 +5,28 @@ long side, max 2 MB source). Metadata rows land in the `ticket_attachments` tabl
 (id, ticket_id, message_id, user_id, filename, width, height, bytes, created_at).
 
 Follows the same pattern as journal_screenshots + avatars — see api/routers/avatar.py.
+
+Release 3 ("the picture"): a report can carry ONE picture of the page it was sent from. It is an ordinary
+attachment under the report's first message, and the report's context row points at it
+(`report_context.attachment_id`, with `flags` saying what kind of picture it is):
+  * `picture_mode`: the off switch the report panel asks about (SUPPORT_PICTURE_MODE);
+  * `report_picture` / `set_report_picture`: the pointer, set once (a second upload gets the first back);
+  * `sweep_expired`: a report's picture is deleted 180 days after its conversation closed.
 """
 
 from __future__ import annotations
 
 import io
+import logging
 import os
+import sqlite3
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services.auth_db import get_connection
+
+log = logging.getLogger(__name__)
 
 # `SUPPORT_ATTACHMENTS_DIR` is the override; its DEFAULT is the literal that
 # has always been here, so production with nothing set is unchanged.
@@ -35,6 +47,26 @@ ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 UNREADABLE_SENTENCE = "That image could not be read. Send a PNG, JPEG, WebP or GIF."
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_PER_MESSAGE = 5                  # match journal_screenshots
+
+# ── Release 3: the report's picture ──
+# How long a report's picture is kept after its conversation closed (sweep_expired).
+PICTURE_RETAIN_DAYS = 180
+# What report_context.flags says about a picture: a comma list of these words.
+FLAG_PICTURE, FLAG_REDACTED, FLAG_CHOSEN, FLAG_EXPIRED = "picture", "redacted", "chosen", "expired"
+# The off switch (docs/feature_flags.json, under `knobs`). Read per call, so setting it needs no deploy.
+PICTURE_MODE_ENV = "SUPPORT_PICTURE_MODE"
+PICTURE_MODES = ("auto", "button", "off")
+
+
+def picture_mode() -> str:
+    """What the report panel may do about a picture, as GET /api/auth/reports/options answers it:
+    "auto" (it may take one by itself where the device allows), "button" (only when the member asks) or
+    "off" (no picture at all). Unset or empty is "auto". ⛔ A value that is none of the three is "button":
+    a typing mistake in the variable must never leave automatic pictures on."""
+    raw = (os.environ.get(PICTURE_MODE_ENV) or "").strip().lower()
+    if not raw:
+        return "auto"
+    return raw if raw in PICTURE_MODES else "button"
 
 
 def _fallback_dir() -> Path:
@@ -209,6 +241,9 @@ def delete_attachment(attachment_id: str, user_id: str = None) -> bool:
         if user_id and row["user_id"] != user_id:
             return False
         conn.execute("DELETE FROM ticket_attachments WHERE id = ?", (attachment_id,))
+        # A report's picture that is deleted is no longer the report's picture: the pointer and what it said
+        # about the picture go in the same commit as the row.
+        _forget_report_picture(conn, attachment_id, "")
         conn.commit()
         # Remove the file if we can find it. This is best-effort; the DB row
         # is the source of truth.
@@ -221,3 +256,150 @@ def delete_attachment(attachment_id: str, user_id: str = None) -> bool:
         return True
     finally:
         conn.close()
+
+
+# ── Release 3: the report's picture (the pointer) ────────────────────────────
+
+def _forget_report_picture(conn, attachment_id: str, flags: str) -> None:
+    """The report that pointed at this attachment points at nothing, and its flags become `flags`. The caller
+    commits. A database from before reports has no such table: nothing pointed at anything there."""
+    try:
+        conn.execute("UPDATE report_context SET attachment_id = NULL, flags = ? WHERE attachment_id = ?",
+                     (flags, attachment_id))
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e).lower():
+            raise
+
+
+def picture_flags(hidden: bool, source: str) -> str:
+    """What report_context.flags says about a picture just stored: "picture", plus "redacted" when the member's
+    amounts were hidden in it, plus "chosen" when the member chose the file (any other source is the page)."""
+    words = [FLAG_PICTURE]
+    if hidden:
+        words.append(FLAG_REDACTED)
+    if source == "chosen":
+        words.append(FLAG_CHOSEN)
+    return ",".join(words)
+
+
+def has_report(ticket_id: str) -> bool:
+    """True when the conversation is a report with a context row (the one place a picture's pointer lives)."""
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT 1 FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone() is not None
+    except sqlite3.OperationalError:          # a database from before reports
+        return False
+    finally:
+        conn.close()
+
+
+def report_picture(ticket_id: str) -> dict | None:
+    """The report's picture: the stored attachment its context row points at, as a ticket_attachments row.
+    None when it has none, and when the pointer names a row that is gone (or one on another conversation)."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT a.* FROM report_context rc JOIN ticket_attachments a "
+            "ON a.id = rc.attachment_id AND a.ticket_id = rc.ticket_id WHERE rc.ticket_id = ?",
+            (ticket_id,)).fetchone()
+        return dict(row) if row else None
+    except sqlite3.OperationalError:          # a database from before reports
+        return None
+    finally:
+        conn.close()
+
+
+def set_report_picture(ticket_id: str, attachment_id: str, flags: str) -> bool:
+    """Point the report at its picture. ONCE: True when this call set it, False when the report already has a
+    stored picture (two uploads raced, and the other one won) or has no context row. A pointer left on a row
+    that is gone counts as none, so a report can never be stuck without a picture it may still be given."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE report_context SET attachment_id = ?, flags = ? WHERE ticket_id = ? AND ("
+            "attachment_id IS NULL OR attachment_id NOT IN (SELECT id FROM ticket_attachments WHERE ticket_id = ?))",
+            (attachment_id, flags, ticket_id, ticket_id))
+        conn.commit()
+        return (cur.rowcount or 0) == 1
+    finally:
+        conn.close()
+
+
+# ── Release 3: keeping (180 days after the conversation closed) ──────────────
+
+def _stamp(t: datetime) -> str:
+    """A time as auth.db stores one (CURRENT_TIMESTAMP): 'YYYY-MM-DD HH:MM:SS', UTC. A naive time is UTC."""
+    t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _remove_stored_file(filename: str) -> bool:
+    """Remove a stored picture's file from both folders. True when no copy is left (one that was never there
+    is fine); False when a copy would not go.
+
+    ⛔ The folders are read as they are, NEVER through _dir(): that creates the folder and writes a marker, and
+    a sweep on a machine with no pictures must leave nothing behind. A name that is not a plain file name is
+    not one this module wrote: no path is built from it."""
+    if not filename or Path(filename).name != filename or filename in (".", ".."):
+        return True
+    gone = True
+    for folder in (ATTACH_DIR, _fallback_dir()):
+        try:
+            os.remove(Path(folder) / filename)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            gone = False
+    return gone
+
+
+def _expired_flags(flags: str) -> str:
+    """What the flags read once the picture is deleted: "expired", keeping whether amounts were hidden in it
+    and whether the member chose it (the owner's "What was sent" still says both)."""
+    had = {f for f in (flags or "").split(",") if f}
+    return ",".join([FLAG_EXPIRED] + [f for f in (FLAG_REDACTED, FLAG_CHOSEN) if f in had])
+
+
+def sweep_expired(now: datetime | None = None, days: int = PICTURE_RETAIN_DAYS, limit: int = 500) -> dict:
+    """Delete the pictures of reports whose conversation has been closed for `days` days: the file, the row,
+    and the report's pointer (its flags then read "expired"). Returns {"ok", "deleted", "failed"}; never raises.
+
+    * CLOSED FOR 180 DAYS is: status 'resolved' and updated_at older than that. Closing stamps updated_at and
+      a member's reply reopens the conversation, so nothing is deleted early; a reply of ours after closing
+      only keeps it longer.
+    * ⛔ REPORT PICTURES ONLY (ruling R3-1): an attachment a report's context points at. A screenshot a member
+      attached through the Support form is never swept, however old its conversation.
+    * The file goes first. One that is already missing is fine. One that will not go (any other OSError)
+      counts as failed and KEEPS its row, so the next day tries again: a row is never deleted while its
+      bytes may still be on the volume.
+    * One short commit per picture, oldest first, `limit` a run. `ok` is False when a picture would not
+      go or the pass could not finish. The log line carries the two counts and nothing else."""
+    deleted = failed = 0
+    finished = False
+    try:
+        cutoff = _stamp((now or datetime.now(timezone.utc)) - timedelta(days=days))
+        conn = get_connection()
+        try:
+            rows = conn.execute(
+                "SELECT a.id, a.filename, a.ticket_id FROM ticket_attachments a "
+                "JOIN support_tickets t ON t.id = a.ticket_id "
+                "WHERE t.status = 'resolved' AND t.updated_at < ? "
+                "AND a.id IN (SELECT attachment_id FROM report_context WHERE attachment_id IS NOT NULL) "
+                "ORDER BY a.created_at, a.rowid LIMIT ?",
+                (cutoff, int(limit))).fetchall()
+            for row in rows:
+                if not _remove_stored_file(row["filename"]):
+                    failed += 1
+                    continue
+                said = conn.execute("SELECT flags FROM report_context WHERE attachment_id = ?", (row["id"],)).fetchone()
+                conn.execute("DELETE FROM ticket_attachments WHERE id = ?", (row["id"],))
+                _forget_report_picture(conn, row["id"], _expired_flags(said["flags"] if said else ""))
+                conn.commit()
+                deleted += 1
+            finished = True
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 -- the clock that calls this outlives a bad night
+        log.exception("[support-pictures] sweep failed")
+    log.info("[support-pictures] sweep: deleted=%d failed=%d", deleted, failed)
+    return {"ok": finished and failed == 0, "deleted": deleted, "failed": failed}

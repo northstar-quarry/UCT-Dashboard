@@ -16,6 +16,10 @@ on us, where the owner already looks:
   the claim, the switch and the weekday.
 * The two jobs keep their own clock ("the clock", at the end): a loop in web's jobs process, never
   an APScheduler job beside member requests.
+* The same clock runs a third job that posts nothing (Release 3, `run_picture_sweep`): at 03:00 ET, every
+  day of the week, a report's picture is deleted 180 days after its conversation closed
+  (`support_attachments.sweep_expired`). It is a promise about deletion, so the switch that silences the
+  posts does not stop it.
 
 Two counts, never added together (`waiting_items`, `_shape`):
 
@@ -56,6 +60,7 @@ DIGEST_ITEMS = 10
 EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4096
 RUNS_RETAIN_DAYS = 90
 KIND_DIGEST, KIND_ALARM = "digest", "alarm"
+KIND_SWEEP = "sweep"                      # the nightly delete of old report pictures: it posts nothing
 CONVERSATION, FEEDBACK = "conversation", "feedback"   # an item's kind
 # The notification switch the admin's push answers to. There is no support category (the set is
 # closed: each one is a channel in the phone apps), so it rides "Account and security": on by
@@ -368,6 +373,24 @@ def run_overdue_alarm(now: Optional[datetime] = None) -> dict:
         return {"ok": False, "sent": False}
 
 
+def run_picture_sweep(now: Optional[datetime] = None) -> dict:
+    """The 03:00 ET job: delete the pictures of reports closed 180 days ago (support_attachments.sweep_expired).
+    Every day of the week, once per ET day: the day is claimed FIRST, so two processes cannot both sweep, and a
+    night that fails is tried again the next night (nothing is deleted early by waiting a day).
+    ⛔ SUPPORT_DIGEST_POST is not read here: that switch silences posts, and this is a promise about deletion.
+    Never raises."""
+    try:
+        now = _utc(now)
+        if not _claim(_today_et(now), KIND_SWEEP, now):
+            return {"ok": True, "swept": False, "reason": "already-swept"}
+        from api.services import support_attachments
+        went = support_attachments.sweep_expired(now)
+        return {**went, "swept": True}
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] picture sweep failed")
+        return {"ok": False, "swept": False}
+
+
 def send_digest_now(now: Optional[datetime] = None) -> dict:
     """The admin's "Send today's digest now": the morning post, built live and sent whatever the
     day's claim, the switch and the weekday say (a person asked). Raises when it cannot be built:
@@ -392,6 +415,9 @@ WINDOWS = (
     (KIND_DIGEST, time(8, 0), time(10, 0)),
     (KIND_ALARM, time(16, 30), time(18, 0)),
 )
+# The picture sweep's window, in New York, EVERY day of the week (a deletion does not wait for Monday). It is
+# kept apart from WINDOWS on purpose: `due` and its weekday rule are the two posts', and stay as they were.
+SWEEP_WINDOW = (time(3, 0), time(5, 0))
 
 _started = False
 _start_lock = threading.Lock()
@@ -406,10 +432,17 @@ def due(now: Optional[datetime] = None) -> list[str]:
     return [kind for kind, opens, closes in WINDOWS if opens <= clock < closes]
 
 
+def sweep_due(now: Optional[datetime] = None) -> bool:
+    """True while `now` is inside the picture sweep's window (03:00 to 05:00 New York), on any day."""
+    opens, closes = SWEEP_WINDOW
+    return opens <= _utc(now).astimezone(_ET).time() < closes
+
+
 def tick(now: Optional[datetime] = None, done: Optional[dict] = None) -> dict:
     """One look at the clock: run each due job that has not answered today, and return what ran.
     `done` (kind -> ET day) is the loop's memory. A job that answered (ok) is not asked again that
-    day, "nothing overdue" at 16:30 included; one that failed is left out and tried at the next tick."""
+    day, "nothing overdue" at 16:30 included; one that failed is left out and tried at the next tick.
+    The picture sweep comes after the two posts, when it is due and has not answered today."""
     now = _utc(now)
     done = {} if done is None else done
     today, ran = _today_et(now), {}
@@ -419,6 +452,10 @@ def tick(now: Optional[datetime] = None, done: Optional[dict] = None) -> dict:
         ran[kind] = run_morning_digest(now) if kind == KIND_DIGEST else run_overdue_alarm(now)
         if ran[kind].get("ok"):
             done[kind] = today
+    if sweep_due(now) and done.get(KIND_SWEEP) != today:
+        ran[KIND_SWEEP] = run_picture_sweep(now)
+        if ran[KIND_SWEEP].get("ok"):
+            done[KIND_SWEEP] = today
     return ran
 
 
@@ -452,6 +489,7 @@ def start_loop() -> bool:
 
 def start_in_jobs() -> bool:
     """jobs_split starter (`support_digest`): the clock in web's jobs process. Everything the two
-    jobs read and write is auth.db on the shared volume, and no request path reads anything this
-    process holds (the admin's own digest is built live from the same tables)."""
+    posts read and write is auth.db on the shared volume, and no request path reads anything this
+    process holds (the admin's own digest is built live from the same tables). The picture sweep
+    deletes rows in auth.db and files on the shared volume, which request paths read on every call."""
     return start_loop()
