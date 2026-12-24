@@ -47,7 +47,7 @@ const usd = (v) => (v == null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toLoc
 // A result carries its sign, and its colour only with it (docs/uct-signature-style.md); an amount that is not a result does not.
 const usdSigned = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${usd(v)}`)
 const toneOf = (v) => (typeof v !== 'number' || v === 0 ? undefined : v > 0 ? 'up' : 'down')
-const result = (v) => <span data-tone={toneOf(v)}>{usdSigned(v)}</span>
+const result = (v) => <span data-tone={toneOf(v)}>{usdSigned(v)}</span>   // privacy: every cell that holds one is data-private (Stat isPrivate, MiniTable privateCols)
 const num = (v, dp = 2) => (v == null ? '—' : Number(v).toFixed(dp))
 
 export default function MetricsDashboard({ apiParams }) {

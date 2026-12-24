@@ -94,6 +94,32 @@ export function monthLabel(year, month) {
   return `${MONTH_NAMES[month - 1]} ${year}`
 }
 
+// ── weeks: ISO weeks, Monday to Sunday, the days the server answers for (`_iso_week_bounds`) ──
+const DAY_MS = 86400000
+const utc = (date) => { const [y, m, d] = String(date).split('-').map(Number); return Date.UTC(y, m - 1, d) }
+const isoDay = ms => new Date(ms).toISOString().slice(0, 10)
+/** The Monday of week 1: the week that holds January 4. */
+const firstMonday = (year) => { const at = Date.UTC(year, 0, 4); return at - ((new Date(at).getUTCDay() + 6) % 7) * DAY_MS }
+
+/** The week a YYYY-MM-DD day is in: `{ year, week }`. The first days of January can belong to last year's last week. */
+export function weekOf(date) {
+  const at = utc(date)
+  const thursday = at + (3 - ((new Date(at).getUTCDay() + 6) % 7)) * DAY_MS
+  const year = new Date(thursday).getUTCFullYear()
+  return { year, week: Math.round((thursday - 3 * DAY_MS - firstMonday(year)) / (7 * DAY_MS)) + 1 }
+}
+/** 52, or 53 in a long year (2026). */
+export const weeksIn = year => weekOf(`${year}-12-28`).week
+/** The seven days of a week, Monday first. */
+export const weekDays = (year, week) => Array.from({ length: 7 }, (_, i) => isoDay(firstMonday(year) + ((week - 1) * 7 + i) * DAY_MS))
+/** "Dec 21 to 27, 2026"; "Dec 28, 2026 to Jan 3, 2027". */
+export function weekLabel(year, week) {
+  const days = weekDays(year, week)
+  const [a, b] = [days[0], days[6]].map((d) => { const [y, m, n] = d.split('-').map(Number); return { y, m: MONTH_NAMES[m - 1].slice(0, 3), n } })
+  if (a.y !== b.y) return `${a.m} ${a.n}, ${a.y} to ${b.m} ${b.n}, ${b.y}`
+  return `${a.m} ${a.n} to ${a.m === b.m ? '' : `${b.m} `}${b.n}, ${b.y}`
+}
+
 export function dowLabels() {
   return DOW_SHORT
 }

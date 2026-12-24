@@ -93,7 +93,8 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
   // The frame's own look (widgetLook.js). While moving on a tablet the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const tabbed = slot && slot.tabs.length > 1
-  const bare = frame.head === false && !edit && !tabbed && !floating
+  // On a phone its buttons are always out and there is no spare room beside the content: they lay over the figures.
+  const bare = frame.head === false && !edit && !tabbed && !floating && !phone
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
   const ownLook = frameLook(w.opts)
   const grip = movable && !phone && !floating
