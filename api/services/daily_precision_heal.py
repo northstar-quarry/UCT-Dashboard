@@ -48,7 +48,10 @@ each night, BEFORE going on from the cursor, the tickers at or before the cursor
 cursor never moves back). A pass begun without the log (the one in production) seeds it from the tickers its rows file
 names: the rest up to the cursor are read once more (about one more pass of vendor budget, CAP a night), and only rows
 not already in the file are added. A finished pass still runs once a night for the tickers that joined since (none:
-no vendor read, no upload). Nothing else changes: the rows go to the ledger by its one publisher, as above.
+no vendor read, no upload). While the forward pass is not done the catch-up takes at most half of CAP a night; a ticker
+left failed / ledger_unread on GIVE_UP (3) nights is logged as read and counted `gave_up` (its reason kept in the state's
+`gave_up`, the first 500). A crash between a ticker's rows and its log line reads it again and appends its rows again:
+`daily_corrections.py rows` merges the repeats. Nothing else changes: the rows go to the ledger by its one publisher, as above.
 """
 from __future__ import annotations
 
@@ -79,7 +82,10 @@ CATCHUP_ENV = "BARS_D_PRECISION_HEAL_CATCHUP"
 BUCKET_KEY = "daily-corrections-heal/d-precision.jsonl.gz"
 SUMMARY_KEY = "daily-corrections-heal/d-precision.json"
 _COUNTS = ("tickers", "rows", "fields", "same", "not_rounded_vendor", "vendor_lacks", "ledgered", "inconsistent",
-           "failed", "ledger_unread")
+           "failed", "ledger_unread", "gave_up")
+#: (the catch-up) a ticker left failed / ledger_unread this many nights is logged as read, `gave_up`, with its reason
+GIVE_UP = 3
+_GAVE_UP_KEEP = 500
 
 
 def mode() -> str:
@@ -326,10 +332,13 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None,
     top = list(st.get("top") or [])
     to, last = _ymd(until()), _last_day()
     uni, cur = (symbols if symbols is not None else universe()), (st.get("cursor") or "")
-    late = []
+    late, owed = [], 0
     if late_on:                 # THE CATCH-UP: first the tickers at or before the cursor the log does not name
         read = _read_names(how, st)
         late = [s for s in uni if s <= cur and s not in read]
+        owed = len(late)
+        if not was_done:        # while the forward pass is not done, the catch-up takes at most half a night's tickers
+            late = late[:(cap() + 1) // 2]
     todo = [(s, True) for s in late] + [(s, False) for s in uni if s > cur]
     ended, t0, late_done = "done", time.monotonic(), 0
     for sym, behind in todo:
@@ -358,12 +367,28 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None,
                                          "pct": round(best[4], 4)}], key=lambda x: -x["pct"])[:TOP]
         except Exception as e:  # noqa: BLE001 - one ticker's failure is counted; the pass goes on
             got = {"tickers": 1, "failed": 1}
-            _log.info("[d-precision] %s: %s", sym, type(e).__name__)
+            why = type(e).__name__
+            _log.info("[d-precision] %s: %s", sym, why)
+        else:
+            why = "ledger_unread" if got.get("ledger_unread") else None
         for k, v in got.items():
             tonight[k] += v
             total[k] += v
-        if late_on and not (got.get("failed") or got.get("ledger_unread")):
-            _note_read(how, sym)                    # a final answer: never read again this pass
+        if late_on:
+            fails = st.setdefault("fails", {})
+            if got.get("failed") or got.get("ledger_unread"):
+                fails[sym] = int(fails.get(sym) or 0) + 1
+                if fails[sym] >= GIVE_UP:           # bounded: never back at the front of every night
+                    fails.pop(sym)
+                    tonight["gave_up"] += 1
+                    total["gave_up"] += 1
+                    gave = st.setdefault("gave_up", {})
+                    if len(gave) < _GAVE_UP_KEEP:
+                        gave[sym] = why
+                    _note_read(how, sym)
+            else:
+                fails.pop(sym, None)
+                _note_read(how, sym)                # a final answer: never read again this pass
         if behind:
             late_done += 1                          # the cursor never moves back
         else:
@@ -371,7 +396,7 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None,
         st.update(counts=total, top=top)
         _save_state(st)
     if late_on:
-        st["late_left"] = len(late) - late_done
+        st["late_left"] = owed - late_done
         tonight["late"] = late_done
     if ended == "done":
         st["done"] = True

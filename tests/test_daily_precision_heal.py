@@ -217,6 +217,8 @@ def test_the_wide_universe_holds_a_ticker_with_d_rows_and_no_d_meta_row(sq, monk
     c.commit()
     sq.put_bars("NEW", "D", [{"t": "2026-09-01", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
     sq._conn().execute("DELETE FROM series_meta WHERE ticker='NEW' AND tf='D'")
+    sq.put_bars("ONU", "D", [{"t": "2026-08-13", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
+    sq._conn().execute("DELETE FROM series_meta WHERE ticker='ONU' AND tf='D'")    # a row ON UNTIL only: not read
     sq._conn().commit()
     assert dp.universe() == ["CVX"], "the switch off: the universe exactly as before"
     monkeypatch.setenv(dp.CATCHUP_ENV, "1")
@@ -290,3 +292,59 @@ def test_a_pass_begun_again_begins_its_read_log_again(sq, nights, monkeypatch):
     monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 2)
     third = dp.run(NIGHT + 2, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
     assert [c[0] for c in v.calls][-1] == "CVX" and third["tonight"]["late"] == 1
+
+
+def test_a_ticker_that_failed_at_the_cursor_itself_is_asked_again(sq, nights, monkeypatch):
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    v = Vendor(fail={"DHR"})
+    first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert first["cursor"] == "DHR" and first["total"]["failed"] == 1
+    v.fail.clear()
+    second = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["CVX", "DHR", "DHR"] and second["tonight"]["late"] == 1
+
+
+def test_a_ledger_unread_ticker_is_asked_again(sq, nights, monkeypatch):
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    monkeypatch.setitem(K._state, "loaded", False)
+    v = Vendor()
+    first = dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert first["total"]["ledger_unread"] == 2 and v.calls == [] and first["done"]
+    monkeypatch.setitem(K._state, "loaded", True)
+    second = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls] == ["CVX", "DHR"] and second["total"]["rows"] == 4
+
+
+def test_a_ticker_that_always_fails_is_given_up_after_three_nights(sq, nights, monkeypatch):
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    v = Vendor(fail={"CVX"})
+    for i in range(4):
+        res = dp.run(NIGHT + i, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+        if i == 2:
+            assert res["tonight"]["gave_up"] == 1
+    assert [c[0] for c in v.calls].count("CVX") == 3, "three tries, then never again"
+    assert res["total"]["gave_up"] == 1 and res["tonight"]["tickers"] == 0
+    st = dp._load_state()
+    assert st["gave_up"] == {"CVX": "RuntimeError"} and "CVX" not in st["fails"]
+
+
+def test_the_catch_up_takes_at_most_half_a_night_while_the_pass_goes_on(sq, monkeypatch):
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    monkeypatch.setenv("BARS_D_PRECISION_HEAL_CAP", "2")
+    st = dp._fresh_state("on")
+    st.update(cursor="DHR", last_night=NIGHT - 1)
+    dp._save_state(st)
+    res = dp.run(NIGHT, clock=lambda: AT, vendor=Vendor(), put=_put()[1], symbols=["AAA", "BBB", "CVX", "DHR", "EEE"])
+    assert res["tonight"]["late"] == 1 and res["cursor"] == "EEE", "the forward pass keeps half the night"
+    assert dp._load_state()["late_left"] == 3, "the rest wait for a later night"
+
+
+def test_a_finished_pass_that_reads_a_ticker_and_adds_no_rows_uploads_nothing(sq, monkeypatch, tmp_path):
+    (tmp_path / dp.ROWS_FILE).write_text(json.dumps({"sym": "DHR"}, separators=(",", ":")) + "\n")
+    st = dp._fresh_state("on")
+    st.update(cursor="ZZZ", done=True, last_night=NIGHT - 1)
+    dp._save_state(st)
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    got, put = _put()
+    res = dp.run(NIGHT, clock=lambda: AT, vendor=Vendor(), put=put, symbols=["AAA", "DHR"])
+    assert res["tonight"]["tickers"] == 1 and res["tonight"]["rows"] == 0 and got == {}
