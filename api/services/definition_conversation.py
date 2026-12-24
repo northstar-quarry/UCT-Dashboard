@@ -16573,6 +16573,7 @@ JS_STEP_FLAGS = (
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
     "in_view_repaired", "in_view_said",
+    "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "alpha_mended",
     "title_kept",
 )
