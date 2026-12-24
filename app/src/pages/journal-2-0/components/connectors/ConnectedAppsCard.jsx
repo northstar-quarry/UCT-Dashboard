@@ -106,7 +106,7 @@ export default function ConnectedAppsCard() {
   if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
     return (
-      <TileCard icon="link" title="Connected Apps">
+      <TileCard icon="link" title="Connected apps">
         <div className={styles.section}>
           <p className={styles.lead}>
             Connect Roam, Craft, Notion, or Obsidian
@@ -121,7 +121,7 @@ export default function ConnectedAppsCard() {
             Your notes are never locked in — export the whole Notebook to
             markdown, with attachments, any time.
           </p>
-          <p className={styles.muted}>Note Connectors is a premium feature.</p>
+          <p className={styles.muted}>Note connectors is a premium feature.</p>
           <PurchaseSurface>
             <button className="btn btn-primary" onClick={() => startCheckout?.()}>
               Upgrade to connect
@@ -136,7 +136,7 @@ export default function ConnectedAppsCard() {
     // G-106 (Wave B lower-frequency sweep): a couple of provider-tile-shaped
     // skeleton rows, instead of bare text.
     return (
-      <TileCard icon="link" title="Connected Apps">
+      <TileCard icon="link" title="Connected apps">
         <div className={styles.section} role="status" aria-label="Loading…">
           <SkeletonLine width="60%" height={13} />
           <SkeletonLine width="45%" height={13} />
@@ -196,7 +196,7 @@ export default function ConnectedAppsCard() {
   const evernotePlanReturn = !!returnNotice && returnNotice.connector === 'evernote' && returnNotice.reason === 'evernote_plan'
 
   return (
-    <TileCard icon="link" title="Connected Apps">
+    <TileCard icon="link" title="Connected apps">
       <div className={styles.section}>
         <p className={styles.lead}>
           Connect a note app once — your whole library imports, then edits keep

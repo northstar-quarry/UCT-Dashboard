@@ -9,8 +9,6 @@
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
   color: var(--text-muted);
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--border);
@@ -103,8 +101,6 @@
 }
 .cardLabel {
   font-size: var(--text-xs);
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .cardVal {

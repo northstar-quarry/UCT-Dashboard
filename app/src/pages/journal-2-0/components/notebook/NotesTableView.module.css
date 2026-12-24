@@ -4,8 +4,6 @@
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
   cursor: pointer;
   padding: 6px 4px;
   display: inline-flex;
@@ -23,7 +21,7 @@
 /* Same treatment as NoteCard.module.css/NoteBoardView.module.css's own
    `.ticker` -- one visual convention for a ticker wherever it appears. */
 .tickerCell {
-  color: var(--accent);
+  color: var(--text-bright);
   font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: 0.5px;
@@ -107,8 +105,16 @@
   height: 24px;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
+/* The phone's one row of sort and filter buttons, above the cards. */
+.phoneSorts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-bottom: 4px;
+}
+.phoneSorts .sortBtn { min-height: var(--tap-min); padding-inline: 0; }
 .cardTitleRow {
   display: inline-flex;
   align-items: center;
@@ -119,6 +125,8 @@
     min-width: var(--tap-min);
     min-height: var(--tap-min);
   }
+  /* In a phone card the box lines up with the words under it; its 44px target is unchanged. */
+  .cardTitleRow .selectBox { justify-content: flex-start; margin-left: -4px; }
   /* Wave 10 follow-up F5 (keyboard review A2R-10): the row checkbox itself was 16x16
      at 820; it grows to 24 (WCAG 2.5.8). Its 44 px label is unchanged. Restated
      (not just inherited) here on purpose: this is what A2R-10's own rail reads at

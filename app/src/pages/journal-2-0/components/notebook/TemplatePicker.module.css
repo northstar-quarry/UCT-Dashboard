@@ -13,8 +13,6 @@
   margin: 0;
   font-weight: inherit;
   font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .grid {
@@ -48,17 +46,16 @@
   outline: 2px solid var(--ut-gold);
   outline-offset: 2px;
 }
-/* 13Q-5: the search box's virtual "Enter picks this" target. Same ring as
-   real keyboard focus -- a sighted member reads them as the same thing. */
+/* 13Q-5: the search box's virtual "Enter picks this" target: the chosen look (soft fill, gold line). The ring stays
+   with the search box, which is where the keyboard really is -- two rings at once named two places. */
 .card[data-active='true'] {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 .cardWhen {
   font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
+  color: var(--text-muted);
 }
 .cardLabel {
   font-size: 13px;

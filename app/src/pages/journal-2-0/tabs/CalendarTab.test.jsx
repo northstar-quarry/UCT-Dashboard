@@ -184,7 +184,7 @@ describe('CalendarTab — the basis it asks for is effectiveDayBasis', () => {
     expect(capturedUrl).toContain('basis=closed')
   })
 
-  it('no account (All Accounts) is read on the closed basis', async () => {
+  it('no account (All accounts) is read on the closed basis', async () => {
     mockPrefs = { j2_calendar_pnl_basis: 'account' }
     renderTab()
     await screen.findByTestId('scope-bar')

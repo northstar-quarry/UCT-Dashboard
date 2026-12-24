@@ -73,7 +73,7 @@ describe('money on the pages under the bar', () => {
 })
 
 describe('a phone shows the whole of it', () => {
-  it('two fields side by side may shrink: a number field\'s own width pushed Entry Price off the screen', () => {
+  it('two fields side by side may shrink: a number field\'s own width pushed Entry price off the screen', () => {
     const shell = css('components/ModalShell.module.css')
     expect(rule(shell, '.grid2')).toContain('repeat(2, minmax(0, 1fr))')
     expect(rule(shell, '.numberInputInner')).toContain('min-width: 0')

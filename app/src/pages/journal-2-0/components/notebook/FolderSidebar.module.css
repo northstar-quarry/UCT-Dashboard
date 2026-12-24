@@ -318,7 +318,7 @@
 .searchResultMeta {
   font-size: 11px;
   letter-spacing: 0.02em;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -327,7 +327,7 @@
    there is no snippet to render (never both at once). */
 .searchResultReason {
   font-size: 11px;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   opacity: 0.85;
 }
 .searchHint, .searchEmpty {

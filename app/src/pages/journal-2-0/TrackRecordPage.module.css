@@ -70,9 +70,7 @@
 }
 
 .statLabel {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
@@ -82,9 +80,7 @@
 .sectionTitle {
   margin: 0 0 10px;
   font-size: 13px;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  color: var(--text-bright);
 }
 
 .tableWrap { overflow-x: auto; }
@@ -94,15 +90,14 @@
 .table th {
   text-align: left;
   padding: 6px 10px;
-  font-size: 10.5px;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
   border-bottom: 1px solid #2a2a2e;
 }
 
 .table td { padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
 
-.sym { font-weight: 700; color: var(--accent); }
+.sym { font-weight: 700; color: var(--text-bright); }
 .right { text-align: right; }
 .pos { color: var(--gain); }
 .neg { color: var(--loss); }

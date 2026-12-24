@@ -52,9 +52,7 @@
   gap: 5px;
 }
 .label {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
 }
 /* ⛔ The quotation is VISUALLY a quotation. A member must never mistake a
@@ -63,7 +61,7 @@
 .quote {
   margin: 0;
   padding: 8px 12px;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--field-edge);
   background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
   font-size: 13px;
   line-height: 1.6;

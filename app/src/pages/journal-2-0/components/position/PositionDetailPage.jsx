@@ -1,7 +1,7 @@
 /**
  * Per-stock detail page at /journal-2-0/position/:sym — Phase 3 of the
  * Robinhood-style Journal. RH section order: Header → Chart(+ranges) →
- * Your Position → About → Stats → News → Analyst Ratings → Earnings →
+ * Your position → About → Stats → News → Analyst ratings → Earnings →
  * History. Every section is null-safe: a missing feed hides the section.
  * Short Interest is intentionally omitted (no data source).
  */
@@ -85,7 +85,7 @@ export function combinePositions(rows) {
  * the given symbol. The thesis-trade link attaches to a RAW position id, but
  * combinePositions() above merges same-side rows into one display block and
  * keeps only the first row's id -- so a member who scaled into a side across
- * two "Add Position" calls (two distinct ids, possibly two distinct thesis
+ * two "Add position" calls (two distinct ids, possibly two distinct thesis
  * notes) would silently lose one link if the linked-notes lookup read off
  * the merged model instead of this.
  */
@@ -128,7 +128,7 @@ export default function PositionDetailPage() {
 
   // Resilience: when the live feed is quiet/down, fall back to the last daily
   // close from the bars we already fetched — a real price beats a permanent
-  // shimmer or an all-dash Your Position. No change % without a live snapshot.
+  // shimmer or an all-dash Your position. No change % without a live snapshot.
   const live = useMemo(() => {
     if (liveRaw?.price != null) return liveRaw
     const bars = barsData?.bars
@@ -139,7 +139,7 @@ export default function PositionDetailPage() {
   const { positions } = useJ2Positions()
   const { trades } = useJ2Trades()
   const { account: selectedAccount, accounts } = useJ2SelectedAccount()
-  // Same batch endpoint + hook PortfolioAttentionBanner uses on Open Positions
+  // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
   // (Attention Signal Propagation V1) — reused verbatim, never a new
   // single-symbol call. Entry is simply absent for a symbol with no open
   // position (or while data hasn't loaded), which this page's existing
@@ -340,7 +340,7 @@ export default function PositionDetailPage() {
 
       {positionModels.length > 0 && (
         <section className={styles.section} aria-label="Your position">
-          <h2 className={styles.sectionTitle}>Your Position</h2>
+          <h2 className={styles.sectionTitle}>Your position</h2>
           {positionModels.map((m) => (
             <div key={m.side}>
               <YourPositionGrid model={m} />

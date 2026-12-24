@@ -166,7 +166,7 @@
 }
 .suggestSource {
   font-size: 11px;
-  color: var(--ut-gold);
+  color: var(--text-muted);
 }
 .suggestNote {
   margin: 6px 0;

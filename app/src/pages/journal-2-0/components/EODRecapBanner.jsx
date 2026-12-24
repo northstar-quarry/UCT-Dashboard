@@ -19,8 +19,8 @@ export default function EODRecapBanner({ onClick, onDismiss, day }) {
       style={{
         margin: '0 16px 12px',
         padding: '8px 14px',
-        background: 'rgba(201,168,76,0.10)',
-        border: '1px solid rgba(201,168,76,0.5)',
+        background: 'var(--bg-elevated)',
+        border: '1px solid var(--border)',
         borderRadius: 6,
         display: 'flex',
         justifyContent: 'space-between',
@@ -38,8 +38,8 @@ export default function EODRecapBanner({ onClick, onDismiss, day }) {
           onClick={onClick}
           style={{
             padding: '4px 12px',
-            background: 'var(--ut-gold, #c9a84c)',
-            color: '#000',
+            background: 'color-mix(in srgb, var(--text) 10%, transparent)',
+            color: 'var(--text-bright)',
             border: 'none',
             borderRadius: 4,
             cursor: 'pointer',

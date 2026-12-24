@@ -8,13 +8,14 @@
   height: 22px;
   border: 1px solid var(--border-accent);
   border-radius: 50%;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
   text-decoration: none;
 }
-.link:hover { background: var(--bg-hover); }
+.link:hover { background: var(--bg-hover); color: var(--text-bright); }
 @media (max-width: 1024px) {
-  .link { min-width: var(--tap-min); min-height: var(--tap-min); border-color: transparent; }
+  /* A 44px target that does not push the lines of the sentence it ends apart. */
+  .link { min-width: var(--tap-min); min-height: var(--tap-min); margin: -12px -8px; border-color: transparent; }
 }

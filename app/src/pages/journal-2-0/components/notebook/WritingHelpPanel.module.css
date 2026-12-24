@@ -26,8 +26,10 @@
 .choice:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .choice:disabled { opacity: 0.5; cursor: not-allowed; }
 .choiceOn {
-  border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .lang {

@@ -2160,7 +2160,7 @@
   },
   {
    "id": "worst-day-table",
-   "name": "Losses by weekday",
+   "name": "Worst trade by weekday",
    "group": "Risk",
    "blurb": "Your worst trade and average loss on each weekday.",
    "w": 6,

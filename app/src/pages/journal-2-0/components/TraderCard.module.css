@@ -20,9 +20,9 @@
 }
 
 .cardMine {
-  border-color: var(--ut-gold);
-  box-shadow: 0 0 0 1px var(--ut-gold-glow);
-  background: var(--bg-elevated);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 
 .cardMine:hover {

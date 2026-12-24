@@ -1,7 +1,7 @@
 /**
  * Per-stock detail page models (Phase 3 of the RH Journal initiative).
  * Pure functions — no React, no fetch. RH semantics per the design spec:
- *   Your Position = Shares · Market value · Average cost · Portfolio
+ *   Your position = Shares · Market value · Average cost · Portfolio
  *   diversity · Today's return · Total return; the Stats list is CLOSED;
  *   analyst buckets: Buy = strongBuy+buy, Sell = sell+strongSell.
  */
@@ -26,7 +26,7 @@ export function fmtVolume(v) {
 }
 
 /**
- * The six RH "Your Position" figures for an open J2 equity position.
+ * The six RH "Your position" figures for an open J2 equity position.
  * Today's return uses the Phase-2 reference rule: fill price for same-day
  * entries, else prev close (derived from change_pct when the feed lacks it).
  */

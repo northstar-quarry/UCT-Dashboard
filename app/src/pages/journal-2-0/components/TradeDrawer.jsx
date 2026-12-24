@@ -115,7 +115,7 @@ function TradeResearchTrigger({ symbol, tradeId }) {
             <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
           </button>
           <button type="button" style={_menuItemStyle} onClick={goToAskAi}>
-            <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
+            <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
           </button>
           {!showCompare ? (
             <button type="button" style={_menuItemStyle} onClick={() => setShowCompare(true)}>
@@ -287,8 +287,8 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             {[
               ['Entry', /* privacy: price */ money(trade.entryPrice)],
               ['Exit', /* privacy: price */ money(trade.exitPrice)],
-              ['Entry Date', dateWord(trade.entryDate)],
-              ['Exit Date', dateWord(trade.exitDate)],
+              ['Entry date', dateWord(trade.entryDate)],
+              ['Exit date', dateWord(trade.exitDate)],
               ['Shares', trade.shares != null ? trade.shares.toLocaleString() : '—'],
               ['Setup', trade.setup || '—'],
               ['P&L $', (

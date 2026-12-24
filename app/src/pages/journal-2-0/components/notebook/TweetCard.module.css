@@ -104,7 +104,7 @@
 .gone { color: var(--text-faint); }
 
 .cash {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-weight: 500;
 }
 
@@ -177,7 +177,7 @@
 
 .take label {
   flex: none;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;

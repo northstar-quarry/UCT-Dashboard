@@ -86,7 +86,7 @@ export default function TraderProfileEditor({
       }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 className={alone ? styles.unseen : undefined} style={{ margin: 0, fontSize: onBoard ? 13 : 14, color: onBoard ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
+        <h3 className={alone ? styles.unseen : undefined} style={{ margin: 0, fontSize: onBoard ? 13 : 14, color: onBoard ? 'var(--text-muted)' : 'var(--text-bright)' }}>
           Compass's notes on you
         </h3>
         {alone && updated && !editing && <p className={styles.updated}>Updated {dateWord(updated)}</p>}
@@ -103,7 +103,7 @@ export default function TraderProfileEditor({
               <button type="button" onClick={() => setEditing(false)} style={btn()} disabled={saving}>
                 Cancel
               </button>
-              <button type="button" onClick={save} style={btn(onBoard ? undefined : 'var(--ut-gold, #c9a84c)')} disabled={saving}>
+              <button type="button" onClick={save} style={btn()} disabled={saving}>
                 {saving ? 'Saving…' : 'Save'}
               </button>
             </>
@@ -154,7 +154,7 @@ export default function TraderProfileEditor({
             type="button"
             onClick={doImport}
             disabled={!importId || importing}
-            style={btn(onBoard ? undefined : 'var(--ut-gold, #c9a84c)')}
+            style={btn()}
           >
             {importing ? 'Importing…' : 'Import'}
           </button>

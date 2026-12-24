@@ -3,7 +3,7 @@
  * Replaces the legacy "Settings $X" pill.
  *
  * Click → dropdown of accounts (with color dots + balances) +
- * "All Accounts" + "+ New Account" link.
+ * "All accounts" + "+ New account" link.
  *
  * Delete an account: long-press a row on touch, or right-click on desktop.
  * Both open a ContextPopover (bottom-sheet on touch / anchored menu on
@@ -137,7 +137,7 @@ export default function AccountSelector({ onNewAccount }) {
         ) : isAll ? (
           <>
             <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
-            <span className={styles.name}>All Accounts</span>
+            <span className={styles.name}>All accounts</span>
           </>
         ) : (
           <>
@@ -181,7 +181,7 @@ export default function AccountSelector({ onNewAccount }) {
             onClick={() => { setAccount(null); setOpen(false) }}
           >
             <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
-            <span className={styles.itemName}>All Accounts</span>
+            <span className={styles.itemName}>All accounts</span>
           </button>
           <div className={styles.sep} />
           <button

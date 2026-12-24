@@ -19,7 +19,7 @@ vi.mock('swr', () => ({
 }))
 
 // P2b Task 8 (R-T8-1 I-3, ruling R-PF-B9): the card reads the selected account's rules through the
-// checklist's ONE read seam, so its list is the list Log Trade and the pre-entry checklist show.
+// checklist's ONE read seam, so its list is the list Log trade and the pre-entry checklist show.
 let seam
 const seamCalls = []
 vi.mock('../../hooks/useChecklistSources', () => ({
@@ -146,7 +146,7 @@ describe('AdherenceChecklist and before-entry rules (R-PF-B9)', () => {
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r2', 'rule:x1'], totalRules: 3 })
   })
 
-  it('a rule tick Log Trade stored for a rule no longer listed is kept, counted and said; never erased', () => {
+  it('a rule tick Log trade stored for a rule no longer listed is kept, counted and said; never erased', () => {
     swrData = { tradeRef: 'id:t1', setup: 'VCP', checkedRuleIds: ['r1', 'rule:gone'], totalRules: 3, adherencePct: 2 / 3 }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.getAllByRole('checkbox')).toHaveLength(2)
@@ -194,7 +194,7 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
   })
 
   it('R-T8-2a: a rule that existed at entry and was left unticked reads as not answered, under the stored numbers', () => {
-    // Log Trade listed three items (two setup items and the rule) and the member ticked two of them.
+    // Log trade listed three items (two setup items and the rule) and the member ticked two of them.
     swrData = { ...OLD, checkedRuleIds: ['r1', 'r2'], totalRules: 3, adherencePct: 2 / 3 }
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
@@ -275,7 +275,7 @@ describe('AdherenceChecklist: a trade in another account (R-T8-3)', () => {
 
 // ── Fix round 1, m1: rules that failed to load block writes, as loading does ──
 describe('AdherenceChecklist: the rules failed to load (m1)', () => {
-  it("disables the boxes, writes nothing, and says Log Trade's sentence", () => {
+  it("disables the boxes, writes nothing, and says Log trade's sentence", () => {
     seam = { rules: [], rulesState: 'error' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.getByText("Your rules couldn't load, so none are listed here.")).toBeInTheDocument()
