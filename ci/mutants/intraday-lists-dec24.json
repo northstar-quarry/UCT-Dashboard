@@ -22,10 +22,10 @@
     },
     {
       "id": "R1-HOURS",
-      "mutant": "bars before the open are in the list",
+      "mutant": "bars after the close are in the list",
       "file": "app/src/components/chart/engine/lowerTf.js",
       "from": "if (close === null || m < SESSION_OPEN_MINUTE || m >= close) continue",
-      "to": "if (close === null || m >= close) continue",
+      "to": "if (close === null || m < SESSION_OPEN_MINUTE) continue",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "on a daily chart"
     },
@@ -142,7 +142,7 @@
       "mutant": "an expression that looks back asks for no bar behind the list",
       "file": "app/src/components/chart/engine/runtime/requestSupply.js",
       "from": "target.reach === null ? Infinity : target.reach)",
-      "to": "0",
+      "to": "0)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "that looks back is withheld"
     },
