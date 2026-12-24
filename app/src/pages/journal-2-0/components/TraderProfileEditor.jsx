@@ -11,7 +11,21 @@
 
 import { useContext, useState } from 'react'
 import { BoardPartContext } from '../lib/tabHotkey'
+import { renderMarkdown } from '../lib/coachMarkdown'
+import { dateWord } from '../../../lib/journal-2-0'
+import text from './CoachWriting.module.css'
 import styles from './TraderProfileEditor.module.css'
+
+/** The stored profile is a document: its own title ("# Trader Profile") and its "Last updated" line are not the words. */
+function readProfile(md) {
+  let updated = null
+  const words = String(md || '').split('\n').filter((line) => {
+    const at = /^[*_\s]*last updated:?\s*(\d{4}-\d{2}-\d{2})?/i.exec(line)
+    if (at) updated = at[1] || updated
+    return !at && !/^\s*#\s+(the )?trader profile\s*$/i.test(line)
+  }).join('\n')
+  return { words, updated }
+}
 
 export default function TraderProfileEditor({
   profile, onSave, onClear, importSources, onImport, alone = false,
@@ -56,6 +70,7 @@ export default function TraderProfileEditor({
     await onClear()
   }
 
+  const { words, updated } = readProfile(profile)
   const none = 'Compass has no notes on you yet. It starts them with your first weekly review.'
   // In a widget of its own the title is the card's, so with nothing written the sentence takes its place beside Edit.
   const beside = alone && !profile && !editing
@@ -74,6 +89,7 @@ export default function TraderProfileEditor({
         <h3 className={alone ? styles.unseen : undefined} style={{ margin: 0, fontSize: onBoard ? 13 : 14, color: onBoard ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
           Compass's notes on you
         </h3>
+        {alone && updated && !editing && <p className={styles.updated}>Updated {dateWord(updated)}</p>}
         {beside && <p style={{ margin: '0 12px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>{none}</p>}
         <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
           {!editing && (
@@ -109,16 +125,9 @@ export default function TraderProfileEditor({
           }}
         />
       ) : profile ? (
-        <pre
-          style={{
-            whiteSpace: 'pre-wrap', marginTop: 8, padding: 10,
-            background: 'transparent', color: 'var(--text-bright)',
-            border: '1px dashed var(--border)', borderRadius: 6,
-            fontFamily: 'var(--font-mono, monospace)', fontSize: 12,
-            lineHeight: 1.5,
-            ...(onBoard ? { padding: 0, border: 0, color: 'var(--text)', fontFamily: 'inherit', fontSize: 13 } : null),
-          }}
-        >{profile}</pre>
+        <div className={`${text.body} ${styles.read}`}>
+          {renderMarkdown(words)}
+        </div>
       ) : beside ? null : <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8 }}>{none}</p>}
       {!editing && canImport && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
