@@ -215,7 +215,9 @@ function OpenScreen({ id, color, opts, setOpts }) {
       spec: x.landed ? s.baseSpec : null, // the list as it is asked for, for the widgets that draw it
     })
   })
-  useEffect(() => () => bus.drop(id), [bus, id])
+  // Behind another tab it is still a list of this board. (A phone draws one widget at a time, and only that one counts.)
+  const drawnAlone = !!phone
+  useEffect(() => () => (drawnAlone ? bus.drop(id) : bus.hide(id)), [bus, id, drawnAlone])
 
   const row = useUctHeaderSlotAlways('screenResults'), moreSlot = useContext(UctHeaderSlotContext).more, screensDoor = useRef(null), List = phone?.List || ResultList
   const openSettings = useOpenSettings()

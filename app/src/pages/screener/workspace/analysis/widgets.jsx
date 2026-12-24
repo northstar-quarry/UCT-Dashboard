@@ -42,6 +42,7 @@ const stepMarks = e => {
   const i = marks ? marks.indexOf(e.target) : -1
   if (i < 0) return
   e.preventDefault()
+  e.stopPropagation() // a Watchlist on the board takes the arrow keys from anywhere on the page
   marks[Math.max(0, Math.min(marks.length - 1, i + by))].focus()
 }
 
@@ -265,7 +266,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
   const keys = e => {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
     const i = dots.findIndex(d => d.t === over)
-    if (by) { e.preventDefault(); setOver(dots[i < 0 ? 0 : (i + by + dots.length) % dots.length].t) } else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); about.setStock(over) } else if (e.key === 'Escape' && about.lit) about.whole()
+    if (by) { e.preventDefault(); e.stopPropagation(); setOver(dots[i < 0 ? 0 : (i + by + dots.length) % dots.length].t) } else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); about.setStock(over) } else if (e.key === 'Escape' && about.lit) about.whole()
   }
   const seen = dots.find(d => d.t === over) || null // by its name: the list is live, and dots come and go
   const say = d => [[fx, d.vx], [fy, d.vy], ...(fs ? [[fs, d.vs]] : [])].map(([f, v]) => [labelOf(f), sayValue(f, v)])

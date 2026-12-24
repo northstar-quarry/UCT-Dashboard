@@ -69,7 +69,9 @@ export default function Frame({ type, id, color, opts = null, onOptsChange, cont
     </div>
   )
   let body
-  if (!own && !list) {
+  if (!own && !list && about.unopened) {
+    body = <Say text="This draws the list of a Results widget. The one on this color is in a tab that has not been opened yet: open that tab once." />
+  } else if (!own && !list) {
     body = <Say text="This draws the list of a Results widget. There is none on this color yet." button="Add a Results widget" onClick={about.addList} />
   } else if (day) {
     body = <Say text={`${name} is showing ${fmtDay(day)}. This draws today's list.`} button="Back to today" onClick={() => list.acts.day(null)} />
