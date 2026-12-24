@@ -8,7 +8,7 @@
 // drawings with this exact code: this module's closure holds no chart registry, no network, no
 // storage and no build flag (`hostLaneWorker.rail.test.js`).
 import { objectReaderFor } from './objectColumns'
-import { eveningOptsOf } from './clockMemo.js'
+import { clockFactsOf } from './clockMemo.js'
 import { runtimeUnknownSentence } from './ast/objectLoss.js'
 import { evaluateObjects } from './objectRuntime'
 
@@ -21,7 +21,7 @@ export function hostObjectReaderOpts(ctx, inputs) {
     tf: c.tf,
     symbol: c.symbol,
     newestBarIsForming: c.newestBarIsForming ?? null,
-    ...eveningOptsOf(c),
+    ...clockFactsOf(c),
     secondary: c.secondary && typeof c.secondary.get === 'function' ? c.secondary : null,
     exchangeOf: c.exchangeOf,
     lowerTf: c.lowerTf && typeof c.lowerTf.get === 'function' ? c.lowerTf : null,

@@ -75,6 +75,7 @@
 // would be a fabrication, and it is the kind a competitor can disprove in one
 // screenshot.
 
+import { CLOCK_NOW } from '../../indicators.js'
 import { CALL_EXPANSIONS } from './callExpansions.js'
 import { roundToMintickTree } from './tickRound.js'
 import { TABLE, NODE_TYPES, parseFormula, astHash, sameCanonicalTree, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
@@ -2697,7 +2698,7 @@ function pivotAtConfirmation(name, args) {
 /** The sole argument of `year(timenow)` and its four siblings, resolved to an
  *  AST node: `true` only when it is the bare identifier `timenow` — which
  *  `PINE_TO_CLOCK_SPELLING` has already rewritten to `{type:'series',
- *  name:'lastbartime'}` by the time this door sees it, since argument
+ *  name:'nowtime'}` by the time this door sees it, since argument
  *  resolution runs before `BUILTIN_CALL_TREE` dispatch.
  *  ⚰️ This said `year(time)` "can never arrive here at all" because bare `time`
  *  refuses at `PINE_CLOCK_MISMATCH`. That stopped being true on 2026-09-23, when
@@ -2705,18 +2706,21 @@ function pivotAtConfirmation(name, args) {
  *  (`PINE_CLOCK_TRANSFORM`) — `year(time)` then arrived and refused as "that
  *  argument". It is now its own identity: see `isPineBarTime` below. */
 // (in a script that declares a version it arrives in Pine's milliseconds, as `time` does: asked of the transform, as `isPineBarTime` is)
-const isLastBarTime = (node) => !!node && ((node.type === 'series' && node.name === 'lastbartime')
-  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.timenow()))
+// `last_bar_time` is the newest bar's own time, `timenow` the moment of the calculation: each has its five calendar columns.
+const isClockInstant = (leaf, pineName) => (node) => !!node && ((node.type === 'series' && node.name === leaf)
+  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM[pineName]()))
+const isLastBarTime = isClockInstant('lastbartime', 'last_bar_time')
+const isTimenow = isClockInstant('nowtime', 'timenow')
 
 /** The five clock fields Pine spells both as a bare global and as a
  *  one-argument function of a timestamp, for the ONE timestamp this door
- *  resolves — `timenow` — see `isLastBarTime` and the `BUILTIN_CALL_TREE`
+ *  resolves — `timenow` — see `isTimenow` and the `BUILTIN_CALL_TREE`
  *  entries below. Consulted a second time in `resolveTableCall` to name the
  *  declined argument shapes specifically (`time[1]`, `time`, a computed
  *  timestamp), rather than falling through to the generic "maps to nothing"
  *  refusal. `dayofweek` is deliberately absent: measured against the real
  *  committed corpus 2026-09-20, no script calls `dayofweek(timenow)`, and the
- *  table has no `lastbardayofweek` column. (Its `(time)` form IS served — see
+ *  table has no `nowdayofweek` column. (Its `(time)` form IS served — see
  *  `BAR_TIME_IDENTITY_FIELDS` below.) */
 const CLOCK_IDENTITY_FIELDS = new Set(['year', 'month', 'dayofmonth', 'hour', 'minute'])
 
@@ -2746,12 +2750,13 @@ const BAR_TIME_IDENTITY_FIELDS = new Set(['year', 'month', 'dayofmonth', 'dayofw
 const isPineBarTime = (node) => !!node
   && JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.time())
 
-/** The one-argument clock-field call, resolved: `timenow` → the `lastbar*`
- *  field (five fields; `dayofweek` has no `lastbar` column), the bar's own
+/** The one-argument clock-field call, resolved: `timenow` → the `now*` field and
+ *  `last_bar_time` → the `lastbar*` field (five fields each; `dayofweek` has no such column), the bar's own
  *  `time` → the bare field (six), anything else → `null`, which the caller's
  *  named refusal turns into a sentence rather than a guess. */
 const clockFieldAt = (field, a) => {
   if (a.length !== 1) return null
+  if (CLOCK_IDENTITY_FIELDS.has(field) && isTimenow(a[0])) return cSeries(`now${field}`)
   if (CLOCK_IDENTITY_FIELDS.has(field) && isLastBarTime(a[0])) return cSeries(`lastbar${field}`)
   if (BAR_TIME_IDENTITY_FIELDS.has(field) && isPineBarTime(a[0])) return cSeries(field)
   return null
@@ -3021,9 +3026,9 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // five calendar values two ways: a bare global (`year`) reads THIS bar's
   // own value, and a one-argument function form (`year(timestamp)`) reads
   // the value AT a named instant. When that instant is `timenow` — already
-  // rewritten to `lastbartime` by the time this door sees it — the call is
-  // an IDENTITY onto the `lastbarYYY` clock field this table already
-  // declares (`indicators.js::CLOCK_LASTBAR_TIME`), exactly as `tr(false)`
+  // rewritten to `nowtime` by the time this door sees it — the call is
+  // an IDENTITY onto the `nowYYY` clock field this table already
+  // declares (`indicators.js::CLOCK_NOW`), exactly as `tr(false)`
   // above is an identity onto `BUILTIN_SERIES_TREE.tr()`.
   // ⛔ ANY OTHER ARGUMENT DECLINES TO `null` RATHER THAN BEING GUESSED AT —
   // `resolveTableCall`'s own `CLOCK_IDENTITY_FIELDS` block names the
@@ -6382,7 +6387,7 @@ function lowerTfCodesHeld(t) {
  *  never restated, so a new volume function is withheld the day it is added. Over-declares, never under. */
 const readsVolume = (name) => own(TABLE.functions, name) && /\bvolume\b/i.test(JSON.stringify(TABLE.functions[name]))
 const LOWER_TF_EXTENT_LEAVES = new Set(['barindex', 'lastbarindex', 'lastbartime', 'lastbaryear',
-  'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', 'islast', 'isfirst',
+  'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', ...CLOCK_NOW, 'islast', 'isfirst',
   'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory', 'isnew'])
 
 /** ⭐⭐ C29 — THE CHART-PERIOD VALUES A TRANSLATION FOLDED. The door translates
@@ -18521,12 +18526,12 @@ export class Resolver {
       // ⭐ 2026-09-27: `${bare}(time)` — the bar's own time — now translates as
       // well (an identity onto the bare field; see `BAR_TIME_IDENTITY_FIELDS`),
       // so the sentence names both forms that work. `dayofweek` joins the gate
-      // for its `(time)` form only; it has no `lastbar` column, so its
+      // for its `(time)` form only; it has no `now` column, so its
       // `(timenow)` form is not offered.
       if (BAR_TIME_IDENTITY_FIELDS.has(bare) && clockFieldAt(bare, built) === null) {
         const nowForm = CLOCK_IDENTITY_FIELDS.has(bare)
-          ? `\`${bare}(timenow)\` -- this engine's answer for Pine's live wall `
-            + `clock, the newest fetched bar's own value -- translates, and so `
+          ? `\`${bare}(timenow)\` -- the moment the chart is computed, in New `
+            + `York time -- translates, and so `
             + `does \`${bare}(time)\`, which is this bar's own value. `
           : `\`${bare}(time)\` -- this bar's own value -- translates. `
         throw new PineRefusal('pine:builtin',
@@ -18536,7 +18541,7 @@ export class Resolver {
           + 'computed timestamp are all real Pine and all currently refused as a '
           + 'function argument. '
           + `TO UNBLOCK: read the bare \`${bare}\` (or \`${bare}(time)\`) for this `
-          + `bar's own value${CLOCK_IDENTITY_FIELDS.has(bare) ? `, or \`${bare}(timenow)\` for the newest fetched bar's` : ''}.`,
+          + `bar's own value${CLOCK_IDENTITY_FIELDS.has(bare) ? `, or \`${bare}(timenow)\` for the moment the chart is computed` : ''}.`,
           locate(tok))
       }
       return BUILTIN_CALL_TREE[bare](built)
@@ -19840,18 +19845,15 @@ const PINE_TO_CLOCK_SPELLING = Object.freeze({
   // ⭐⭐ `timenow` (2026-09-20) IS A DIFFERENT KIND OF ENTRY FROM THE TWO ABOVE,
   // AND IT IS WORTH SAYING SO. `bar_index`/`last_bar_index` are pure SPELLING:
   // the Pine name and ours mean the identical thing under two conventions.
-  // `timenow` is Pine's LIVE wall clock, which a static translator over an
-  // already-fetched bar array has no instant for — so `lastbartime` is not a
-  // renamed IDENTITY, it is this engine's CHOSEN SUBSTITUTE: the newest
-  // fetched bar's own timestamp, exactly the `lastbarindex` precedent
-  // (`indicators.js::CLOCK_LASTBAR_TIME`) applied to a calendar instead of a
-  // bar position. The divergence from genuine "now" is real and disclosed
-  // there, not silently absorbed here — this map only decides WHICH column a
-  // member's `timenow` reaches, not whether reaching it is exact.
+  // `timenow` is Pine's moment of the calculation, which no bar holds: the chart
+  // hands it in (`chartMoment.js`) and `nowtime` broadcasts it to every bar
+  // (`indicators.js::CLOCK_NOW`). Where nobody hands one in (alerts, scans,
+  // backtests) `nowtime` is the newest bar's own time.
+  // ⚰️ It bound to `lastbartime` everywhere until 2026-12-23.
   // ⚰️ `PINE_CLOCK_MISMATCH`'s own comment used to list `timenow` among the
   // names "our clock does not declare... so this map could never be
   // consulted" for it. It can be now.
-  timenow: 'lastbartime',
+  timenow: 'nowtime',
   // ⭐⭐ `time_close` (2026-09-28, C8) — the bar's period END, at the session
   // close as TradingView's calendar applies it (`indicators.js::CLOCK_TIME_DERIVED`,
   // the `timeclose` note), measured against the vendor on 1D / 60m / W. A DIFFERENT UNIT from Pine's, so
@@ -19898,11 +19900,11 @@ const PINE_TO_CLOCK_SPELLING = Object.freeze({
  *  ⚰️ (2026-09-30, C33) `time_close` (C8) and `last_bar_time` bind now too, each
  *  with its unit named in this map; `time_tradingday` is the one still unheld.
  *  ⚰️ `timenow` IS NO LONGER ONE OF THE THREE (2026-09-20) — it now BINDS,
- *  via `PINE_TO_CLOCK_SPELLING.timenow`, to `lastbartime`. That is not a
+ *  via `PINE_TO_CLOCK_SPELLING.timenow`, to `nowtime`. That is not a
  *  reason to list it here: this map is for a name we hold under the SAME
  *  spelling with a DIFFERENT meaning, and `timenow` is neither — it reaches
  *  our clock under a DIFFERENT spelling, with its meaning-difference
- *  disclosed at the binding (`indicators.js::CLOCK_LASTBAR_TIME`), not at a
+ *  disclosed at the binding (`indicators.js::CLOCK_NOW`), not at a
  *  refusal.
  *  `time` remains the only Pine clock name we hold under the same spelling
  *  and a different meaning, so it is the only one that needs saying here. */
@@ -19962,8 +19964,8 @@ const PINE_CLOCK_TRANSFORM = Object.freeze({
   time_close: () => cOp('*', [cSeries('timeclose'), cNum(1000)]),
   last_bar_time: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
   // `timenow` is milliseconds too (`hist-check-88`, `now`). ⚰️ Handed on in seconds, so `time > timenow - 100 * 86400000` was true on
-  // every bar. The instant itself stays the newest bar's (`PINE_TO_CLOCK_SPELLING`).
-  timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
+  // every bar. The product is the millisecond count exactly (`indicators.js::CLOCK_NOW`).
+  timenow: () => cOp('*', [cSeries('nowtime'), cNum(1000)]),
 })
 
 /** The reconciliation decision, in ONE place because there are TWO doors.

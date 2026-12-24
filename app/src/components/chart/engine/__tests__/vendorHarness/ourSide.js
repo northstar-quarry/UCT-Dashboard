@@ -1312,6 +1312,7 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
     symbol: ctx.symbol,
     newestBarIsForming: ctx.newestBarIsForming,
     ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
+    momentMs: ctx.momentMs,
     historyFromListing: ctx.historyFromListing === true,
     barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
     secondary: ctx.secondary || null,
@@ -1567,6 +1568,26 @@ function partialFamiliesOf(program, run) {
   return fams.size ? { partialFamilies: [...fams].sort() } : {}
 }
 
+/** ⭐ THE MOMENT A CAPTURE WAS READ AT, UNIX milliseconds, or null when it states none: what our side is computed at, as the
+ *  chart hands its own moment in (`chartMoment.js`). EXACT where the capture itself plots `timenow` (as it is, or in seconds):
+ *  the newest bar's reading, since a bar still forming reads a later moment than the history before it
+ *  (`hist-check-88-rddt-30-ext`: 86 seconds). Else `capturedAtUTC`, when the capture was written down: seconds to a minute and a
+ *  half after the calculation (measured on the five that plot it: 3.5 s to 91 s), so a value that turns on less than that is not
+ *  settled by such a capture. */
+export function momentOfCapture(capture) {
+  const text = String((capture && capture.source && capture.source.text) || '')
+  const plots = (capture && capture.study && capture.study.plots) || []
+  const table = (capture && capture.plotValues) || {}
+  for (const m of text.matchAll(/^\s*plot\(\s*(?:barstate\.islast\s*\?\s*)?timenow\s*(\/\s*1000\s*)?(?::\s*na\s*)?,\s*"([^"]*)"/gm)) {
+    const plot = plots.find((p) => p && p.title === m[2])
+    const at = plot && Array.isArray(table.fields) ? table.fields.indexOf(plot.id) : -1
+    const read = at >= 0 && Array.isArray(table.rows) && table.rows.length ? table.rows[table.rows.length - 1][at] : null
+    if (Number.isFinite(read)) return Math.round(m[1] ? read * 1000 : read)
+  }
+  const at = Date.parse((capture && capture.capturedAtUTC) || '')
+  return Number.isFinite(at) ? at : null
+}
+
 /** The object lane's LIVE set at the last bar, as counts and texts. */
 function hostObjectsOf(def, bars, ctx, cols, built = null, inputs = undefined) {
   // ⭐⭐ PARITY UNIT LF — the binder's own answer (`drawsRunObjectsOn`): a run-owned document carrying its
@@ -1579,7 +1600,7 @@ function hostObjectsOf(def, bars, ctx, cols, built = null, inputs = undefined) {
   try {
     const reader = objectReaderFor(def, bars, {
       // ⭐ SETTINGS PARITY (2c) — the capture's own settings, as the chart's object lane reads them
-      inputs, tf: ctx.tf, symbol: ctx.symbol, newestBarIsForming: ctx.newestBarIsForming,
+      inputs, tf: ctx.tf, symbol: ctx.symbol, newestBarIsForming: ctx.newestBarIsForming, momentMs: ctx.momentMs,
       ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
       historyFromListing: ctx.historyFromListing === true,
       barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
@@ -1929,6 +1950,8 @@ function runOurSideOnTheParityClock(capture) {
       newestBarIsForming: capture.newestBarIsForming ?? null,
       // ⭐ ENGINE 149 — taken before 20:00 New York, a closed day's bar was not confirmed yet (`captureClock.js`)
       ...(newestBarUnconfirmedAt(capture, tf) ? { newestBarUnconfirmed: true } : {}),
+      // (2026-12-23) Pine's `timenow`, as the chart hands it in: this capture's own moment
+      momentMs: momentOfCapture(capture) ?? undefined,
       // ⭐ C12w — the product states this from the listing date
       // (`StockChart`, `listingSeed.historyFromListingOf`); a capture states it as
       // `history.startsAtBar0`, asserted only when the vendor's loaded history

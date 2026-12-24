@@ -457,7 +457,7 @@ describe('the hash that decides a rev bump', () => {
 })
 
 describe('the manifest', () => {
-  it('declares 5 series, 35 clock, 15 operators, 87 functions and 138 scalars — 280 names, one grammar', () => {
+  it('declares 5 series, 41 clock, 15 operators, 87 functions and 138 scalars — 286 names, one grammar', () => {
     expect(Object.keys(TABLE.series)).toHaveLength(5)
     // ⭐ THE FIFTH SECTION (tableVersion 2, 2026-08-26). Thirteen bar-clock
     // values — the seven ET wall-clock fields, `sessionfirst`, `barindex` and the
@@ -496,7 +496,8 @@ describe('the manifest', () => {
     // node, no new `interpret` argument, so `tableVersion` is unmoved at 2.
     // ⭐ 34 -> 35 (2026-12-11, RULING-ISNEW-CLOSED): `isnew`, 1 on history and blank on the
     // newest bar. Same `series` node, so `tableVersion` is unmoved at 2.
-    expect(Object.keys(TABLE.clock)).toHaveLength(35)
+    // 35 -> 41 (2026-12-23): `nowtime` and its five calendar fields, Pine's `timenow` (`indicators.js::CLOCK_NOW`).
+    expect(Object.keys(TABLE.clock)).toHaveLength(41)
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     expect(Object.keys(TABLE.operators)).toHaveLength(15)
     // ⭐ 70 -> 71 (2026-09-09): `cum`, the running total, under owner Ruling D.
@@ -775,7 +776,8 @@ describe('the manifest', () => {
     // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
     // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
     // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
-    expect(bar.size).toBe(159)
+    // (2026-12-23) `nowtime` and its five calendar fields, Pine's `timenow`: 159 -> 165.
+    expect(bar.size).toBe(165)
     const declared = new Set([...bar, ...Object.keys(TABLE.scalars)])
     // ⭐ 276 -> 287 (2026-11-06, UCT RS Phase 2a units 2a-01 and 2a-07): the bar half
     // is untouched at 138; the scalar half went 138 -> 139 (`base_pivot_px`) -> 149
@@ -789,7 +791,8 @@ describe('the manifest', () => {
     // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
     // RULING-ISNEW-CLOSED (2026-12-11) 304 -> 305: the bar half 155 -> 156 (`isnew`); 156 + 149 = 305.
     // (2026-12-12) `cummaxSince`, `cumminSince`: 305 -> 307.
-    expect(declared.size).toBe(308)
+    // (2026-12-23) `nowtime` and its five calendar fields: 308 -> 314.
+    expect(declared.size).toBe(314)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS

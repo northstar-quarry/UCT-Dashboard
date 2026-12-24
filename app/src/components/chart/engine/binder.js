@@ -139,6 +139,7 @@ import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBars
 import { withheldBarsReport } from './astColumns'
 import { serverDeclares, scalarsFor, landedEnvelopeFor, noteServerHit, adoptFillStates } from './serverCompute'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane'
+import { ctxForMoment } from './clockMemo.js'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20) — columns and points computed AHEAD, in idle time, for the bars of the
 // rows a member is about to reach (`prepare` below), found by the switch instead of recomputed.
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
@@ -2979,6 +2980,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // A closed D / W / M bar before its evening confirmation: the chart's own newest bar only, never a frame's.
       const unconfirmedNow = !frame && formingNow === false && ctx.newestBarUnconfirmed === true
       const formingSig = `|nbf:${formingNow === null ? '?' : formingNow ? '1' : '0'}${unconfirmedNow ? 'u' : ''}`
+      // ⭐ (2026-12-23) THE MOMENT THE CHART IS COMPUTED (Pine's `timenow`, `chartMoment.js`), for a document that reads it and
+      // null for every other. Held beside the bars in the memo and never in `sig`: it moves with every tick, and `sig` says
+      // which picture this is (`hadPicture`).
+      const momentNow = ctxForMoment(def, { momentMs: ctx.momentMs }).momentMs ?? null
       const sig = inputsSignature(inst.inputs) + sourceSig + serverSig + formingSig + (otherSig ? `|os:${otherSig}` : '')
         + (lowerSig ? `|ltf:${lowerSig}` : '')
         + (liveSig ? `|live:${liveSig}` : '')
@@ -3001,7 +3006,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const drawn = drawnPictures.get(inst.instanceId)
       const hadPicture = !!(drawn && drawn.registry === registry && drawn.def === def && drawn.sig === sig && drawn.pic === pic)
       let cols
-      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig) {
+      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig && memo.moment === momentNow) {
         cols = memo.cols
       } else {
         // ⭐ `{sym, tf}` is the SERVER LANE's only requirement (Phase C Task 13).
@@ -3048,6 +3053,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             source: primarySource, sources: sourceCols,
             newestBarIsForming: formingNow,
             ...(unconfirmedNow ? { newestBarUnconfirmed: true } : {}),
+            ...(momentNow !== null ? { momentMs: momentNow } : {}),
             // ⭐⭐ (2026-11-26) THE CHART'S OWN SESSION RIDES THE CTX TOO. StockChart hands `extended` to `sync`, and the
             // server lane reads `ctx.extended` (`serverCompute.serverAskOf`: an extended 4h chart's envelope is asked at
             // 30m, not 60m; `benchmarkTailFor`: the benchmark's forming bar on the chart's own grid; and the live-tail
@@ -3103,7 +3109,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // pane's last picture, and the landing (`notifyColumnsLanded`) must find no memo to repaint.
         if ((Object.keys(cols).length || runtimeObjectsOf(cols)) && !halfPending && !isHostLanePending(cols)) {
           if (sharable) cols = fileShared(registry, def, inst, calcBars, sourceCols, keyCtxNow, cols)
-          computeMemo.set(inst.instanceId, { registry, def, bars: calcBars, sig, cols })
+          computeMemo.set(inst.instanceId, { registry, def, bars: calcBars, sig, moment: momentNow, cols })
           drawnPictures.set(inst.instanceId, { registry, def, sig, pic })
         } else {
           computeMemo.delete(inst.instanceId)
