@@ -114,11 +114,14 @@ export const ratingRows = (r) => [
  *  the vendor still prints them (RY: a 49.6% gross margin), so these get the measures they are judged by. */
 export const isFinancial = (r) => /^(Banks|Capital Markets|Credit Services|Insurance|Mortgage Finance)/.test(r?.industry || '')
 
+/** A price is no multiple of a loss: CRWV read "-32.3" (production 2026-12-24). */
+const forwardPe = (r) => (num(r.pe_fwd) <= 0 && has(r.pe_fwd) ? 'none, a loss is expected' : x1(num(r.pe_fwd)))
+
 export const valueRows = (r) => (isFinancial(r) ? [
-  ['Price to expected earnings (forward P/E)', x1(num(r.pe_fwd))], ['Price to book value', x1(num(r.pb))], ['Return on equity', p1(num(r.roe))],
+  ['Price to expected earnings (forward P/E)', forwardPe(r)], ['Price to book value', x1(num(r.pb))], ['Return on equity', p1(num(r.roe))],
   ['Return on assets', p1(num(r.roa))], ['Dividend yield', p1(num(r.dividend_yield))],
 ] : [
-  ['Price to expected earnings (forward P/E)', x1(num(r.pe_fwd))], ['Price to sales', x1(num(r.ps))], ['Gross margin', p1(num(r.gross_margin))], ['Net margin', p1(num(r.net_margin))],
+  ['Price to expected earnings (forward P/E)', forwardPe(r)], ['Price to sales', x1(num(r.ps))], ['Gross margin', p1(num(r.gross_margin))], ['Net margin', p1(num(r.net_margin))],
   ['Return on invested capital', p1(num(r.roic))], ['Free cash flow yield', p1(num(r.fcf_yield))], ['Debt to equity', has(r.debt_to_equity) ? r.debt_to_equity.toFixed(2) : 'n/a'],
 ])
 
