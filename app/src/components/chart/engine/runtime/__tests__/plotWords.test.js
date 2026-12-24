@@ -25,6 +25,7 @@ describe('a word picked by a setting', () => {
     ['a shape and its place', 'up = input.bool(true, "U")\nsh = up ? shape.triangleup : shape.circle\nwhere = up ? location.belowbar : location.abovebar\nplotshape(close > open, "M", style = sh, location = where)\nplot(close + k, "A")'],
     ['where it is shown', 'show = input.bool(true, "U")\nplot(close + k, "A", display = show ? display.all : display.none)'],
     ['places taken away', 'plot(close + k, "A", display = display.all - display.status_line)'],
+    ['places taken away, kept under a name in a loop', 'd = display.all - display.status_line\nplot(close + k, "A", display = k > 0 ? d : display.none)'],
   ])('%s: the script is drawn, and its numbers are untouched', (_what, body) => {
     const plots = drawn(body)
     expect(plots.some((p) => p.length === 40 && p.every((v, i) => Math.abs(v - (bars[i].c + 1)) < 1e-9))).toBe(true)

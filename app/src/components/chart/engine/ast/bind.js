@@ -179,6 +179,12 @@ export const SYMBOL_EXCHANGE_CONFIRMED = Object.freeze(Object.fromEntries(
     .map(([k, v]) => [k, String(v.pine)]),
 ))
 
+/** ⭐ ENGINE 152 — A NASDAQ WARRANT TRADES IN 0.0001 (`vw-mintick-dfliw`, `vw-mintick-grrrw`, 2026-10-02: `mintick` 0.0001 and
+ *  `pricescale` 10000 on every bar; a unit, `-yhnau`, is 0.01 like a share). Nasdaq marks one by a fifth letter, W, after the four of its
+ *  company. ⚰️ They answered 0.01, the exchange's. The Python twin: `ast_bind.is_nasdaq_warrant`. */
+const WARRANT_TICK = Object.freeze({ mintick: '0.0001', pricescale: '10000' })
+const isNasdaqWarrant = (stored, ticker) => stored.startsWith('NASDAQ') && /^[A-Z]{4}W$/.test(ticker)
+
 /** The listing fields a US listing answers (`syminfo.root`, `basecurrency`,
  *  `currency`, `timezone`, `session`, `pointvalue`), per our store's exchange,
  *  ONLY for an exchange whose `symbolScope.json::listing_fields` entry names
@@ -357,7 +363,7 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
   // of `confirmed`, and an exchange absent from it leaves `syminfo.mintick`
   // unsettled — refused by name, never defaulted.
   if (stored && ticks && Object.prototype.hasOwnProperty.call(ticks, stored)) {
-    out['syminfo.mintick'] = ticks[stored]
+    out['syminfo.mintick'] = isNasdaqWarrant(stored, ticker) ? WARRANT_TICK.mintick : ticks[stored]
   }
   // ⭐ C29 (2026-09-30) — THE LISTING FIELDS, ON THEIR OWN WITNESS TABLE. Same
   // key, independent evidence (a measured prefix or tick is not a measured
@@ -379,6 +385,7 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
       }
     }
   }
+  if (out['syminfo.pricescale'] !== undefined && isNasdaqWarrant(stored, ticker)) out['syminfo.pricescale'] = WARRANT_TICK.pricescale
   // ⭐ W9-T4-F1 — THE MINIMUM CONTRACT, ON ITS OWN WITNESS TABLE. Same key,
   // independent evidence: a measured tick or listing row is not a measured
   // minimum contract. An exchange absent from `minContracts` leaves

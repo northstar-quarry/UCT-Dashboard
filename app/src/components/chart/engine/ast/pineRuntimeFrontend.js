@@ -21340,13 +21340,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (!atObjectDoor && !mutable && enumDecls.size && value && value.type === 'ternary' && enumOf(value, scope) === null
           && holdsText(value, scope) && containsEnum(value.test, scope)) value = settledArg(value, scope)
         if (!atObjectDoor && !mutable && value && value.type === 'ternary') {
-          // (`b = off ? #112233 : na` is a colour that is missing, which `color.new` turns black: `hist-check-103` a4. The bare `na` would
-          // have lost its type.)
           const left = withoutArmNeverTaken(value, scope)
-          if (!(isPlainNa(left, scope) && holdsColour(value, scope))) {
-            if (left !== value) noteLeftOut(left === value.yes ? value.no : value.yes)
-            value = left
-          }
+          if (left !== value) noteLeftOut(left === value.yes ? value.no : value.yes)
+          value = left
         }
         // ⭐⭐ ENGINE 49 — the host's v3+ `pine:cycle` refusal of a declaration that reads its own
         // history (`pine.js::selfReferencingDeclaration`), with its one sentence. This lane binds

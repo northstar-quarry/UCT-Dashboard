@@ -1,6 +1,7 @@
 // ⭐⭐ ENGINE 152 — WHERE A PINE SCRIPT STANDS (`hist-check-504` to `-507`, NYSE:RDDT 1D, TradingView's own canvas calls): all an `overlay = true`
 // script draws is behind the candles, its drawings over its own plots; `behind_chart = false` puts all of it in front; from a pane of its own,
 // `force_overlay = true` draws in front. Through the member's door, the real binder, object layer and chart library, by the calls in order.
+import { translatePine } from '../ast/pine.js'
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import * as LWC from 'lightweight-charts'
 import * as registry from '../nativeRegistry'
@@ -154,6 +155,8 @@ describe('`behind_chart = false`', () => {
     for (const d of ['overlay = true', 'overlay = true, behind_chart = true', 'overlay = false, behind_chart = false', 'behind_chart = false']) {
       const pane = memberPaneDefinition({ source: script(d), id: 'u_behind', name: 'T' })
       expect('inFront' in pane.definition.placement, d).toBe(false)
+      // …and the translation says nothing of it either (the pane asks it only of a script on the price chart)
+      expect('inFront' in translatePine(script(d), {}).presentation, d).toBe(false)
     }
   })
 })

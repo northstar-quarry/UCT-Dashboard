@@ -46,7 +46,7 @@
    "sha256": "7375c4d95c5820eb9dce153a30b21d12a1bfd6fe823685cc36a950faf6bac656",
    "title": "AOP PRO",
    "source": "corpus/committed/artemis-oscillator-pro__ea1097ca9e.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture artemis-oscillator-pro-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells text_font_family of cell (0,0) of table #31: TradingView \"monospace\", ours \"default\"",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture artemis-oscillator-pro-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 21, ours 16",
    "evidence": {
     "diverge": [
      {
@@ -54,28 +54,28 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (0,0) of table #31: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 21, ours 16"
      },
      {
       "capture": "artemis-oscillator-pro-rddt-1d-2026-11-15",
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (0,0) of table #33: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 21, ours 16"
      },
      {
       "capture": "artemis-oscillator-pro-spy-1d-2026-10-03",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (0,0) of table #370: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 21, ours 16"
      },
      {
       "capture": "artemis-oscillator-pro-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (0,0) of table #370: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 21, ours 16"
      }
     ],
     "match": [],
@@ -155,7 +155,7 @@
    "sha256": "66efe6b7bddbb2c216d663bae3ff4f35d91c23e92baa1e1f2c1153565e6aaf90",
    "title": "EMA Ribbon Trend Filter [StrixEDGE]",
    "source": "corpus/committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture ema-ribbon-trend-filter-strixedge-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells text_font_family of cell (2,3) of table #1: TradingView \"monospace\", ours \"default\"",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture ema-ribbon-trend-filter-strixedge-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 48, ours 37",
    "evidence": {
     "diverge": [
      {
@@ -163,14 +163,14 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (2,3) of table #1: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 48, ours 37"
      },
      {
       "capture": "ema-ribbon-trend-filter-strixedge-spy-1d-2026-10-03",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text_font_family of cell (2,3) of table #1: TradingView \"monospace\", ours \"default\""
+      "firstDiverging": "tableCells count of tableCells held: TradingView 48, ours 37"
      }
     ],
     "match": [],
@@ -253,7 +253,7 @@
    "sha256": "0bdf9e5a752d3e85ab21b447cb95bd010fbe521e4a53dc03cfeae03fb5263a02",
    "title": "Hist Check 122",
    "source": "tools/visual_conformance/probes/hist-check-122.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-122-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c4`: 606 steady-state bars disagree; first at bar 9 (na: vendor 46.198 vs ours na); scattered, last at bar 690",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-122-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c6`: 585 steady-state bars disagree; first at bar 11 (na: vendor na vs ours 42.51018181818182); persistent, last at bar 692",
    "evidence": {
     "diverge": [
      {
@@ -261,7 +261,7 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "plot `c4`: 606 steady-state bars disagree; first at bar 9 (na: vendor 46.198 vs ours na) — scattered, last at bar 690"
+      "firstDiverging": "plot `c6`: 585 steady-state bars disagree; first at bar 11 (na: vendor na vs ours 42.51018181818182) — persistent, last at bar 692"
      }
     ],
     "match": [],
@@ -352,6 +352,69 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-40-rddt-1d-2026-12-22 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-500",
+   "sha256": "f4bdb29ba5e0337ad2b9f5c0ed23d7e57fd02a1858dbfa1739ac8e8aa226dadd",
+   "title": "Hist Check 500",
+   "source": "tools/visual_conformance/probes/hist-check-500.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-500-rddt-1d-2026-12-24b) it draws something that differs from TradingView: polylines count of polylines held: TradingView 8, ours 0",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-500-rddt-1d-2026-12-24b",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "polylines count of polylines held: TradingView 8, ours 0"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-500-rddt-1d-2026-12-24b DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-502",
+   "sha256": "079b6a571dd73d731876123b90d218475d4ffacc016dfa9fde65fef16d2c0ab5",
+   "title": "Hist Check 502",
+   "source": "tools/visual_conformance/probes/hist-check-502.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-502-rddt-1d-2026-12-24b) it draws something that differs from TradingView: polylines count of polylines held: TradingView 2, ours 0",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-502-rddt-1d-2026-12-24b",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "polylines count of polylines held: TradingView 2, ours 0"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-502-rddt-1d-2026-12-24b DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-513",
+   "sha256": "18b2f08077f397532f1da7895aa796c4e28d716ab1d26fb3ecabdb24bf466014",
+   "title": "Hist Check 513",
+   "source": "tools/visual_conformance/probes/hist-check-513.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-513-rddt-1d-2026-12-24b) it draws something that differs from TradingView: polylines count of polylines held: TradingView 2, ours 0",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-513-rddt-1d-2026-12-24b",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "polylines count of polylines held: TradingView 2, ours 0"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-513-rddt-1d-2026-12-24b DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "hist-check-52",
@@ -1465,13 +1528,8 @@
       "firstDiverging": "plot `T01_timeW_minus_time_DAYS`: 53 steady-state bars disagree; first at bar 0 (na: vendor -3 vs ours na) — scattered, last at bar 5283"
      }
     ],
-    "match": [],
-    "inconclusive": [
-     "vw-time-tf-eurusd-1d-2026-10-02",
-     "vw-time-tf-fx-eurusd-1d-2026-10-01",
+    "match": [
      "vw-time-tf-rddt-1d-2026-10-02",
-     "vw-time-tf-spy-1-2026-10-02",
-     "vw-time-tf-spy-15-2026-10-01",
      "vw-time-tf-spy-1d-2026-09-27",
      "vw-time-tf-spy-1d-2026-09-28",
      "vw-time-tf-spy-1d-full-2026-10-01",
@@ -1479,7 +1537,13 @@
      "vw-time-tf-spy-1m-2026-10-01",
      "vw-time-tf-spy-1m-2026-10-02",
      "vw-time-tf-spy-1w-2026-10-01",
-     "vw-time-tf-spy-1w-2026-10-02",
+     "vw-time-tf-spy-1w-2026-10-02"
+    ],
+    "inconclusive": [
+     "vw-time-tf-eurusd-1d-2026-10-02",
+     "vw-time-tf-fx-eurusd-1d-2026-10-01",
+     "vw-time-tf-spy-1-2026-10-02",
+     "vw-time-tf-spy-15-2026-10-01",
      "vw-time-tf-spy-240-2026-10-02",
      "vw-time-tf-spy-30-2026-10-02",
      "vw-time-tf-spy-5-2026-10-01",

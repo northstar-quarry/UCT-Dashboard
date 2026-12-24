@@ -95,6 +95,8 @@ describe('e98 E3 — an Offset only the plot reads is the member\'s setting, on 
     for (const dflt of [0, 3, -2]) {
       const { definition: def } = door(MA(dflt))
       expect(def.compute.source, `default ${dflt}`).toBe('sma(close, 9)')
+      // (engine 152) nor in the plain translation, which asks for no shift past the newest bar
+      expect(translatePine(MA(dflt), {}).outputs[0].formula, `plain, default ${dflt}`).toBe('sma(close, 9)')
     }
   })
 
