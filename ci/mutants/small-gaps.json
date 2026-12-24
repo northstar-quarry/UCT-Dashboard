@@ -87,7 +87,7 @@
    "id": "SG10",
    "mutant": "a block handing on a record has no type",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing')) setSlotTy(slot, plainTy(armsTy))",
+   "from": "if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || isCollectionTy(armsTy))) setSlotTy(slot, plainTy(armsTy))",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
    "expectRed": "read by its field"
@@ -355,12 +355,12 @@
   },
   {
    "id": "SG40",
-   "mutant": "a drawing in an arm given with `:=` in a function is made on a per-bar test, unread",
+   "mutant": "a drawing in an arm given with `:=` in a function is refused on a per-bar test",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (owner === null) markDrawArmRoot(value, scope)",
-   "to": "markDrawArmRoot(value, scope)",
+   "from": "        markDrawArmRoot(value, scope)\n        out.push(assign(slot",
+   "to": "        if (owner === null) markDrawArmRoot(value, scope)\n        out.push(assign(slot",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
-   "expectRed": "keeps the original refusal"
+   "expectRed": "a branch on a body LOCAL"
   },
   {
    "id": "SG41",

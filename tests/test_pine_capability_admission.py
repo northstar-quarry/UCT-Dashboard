@@ -535,7 +535,9 @@ def test_A7_obj_box_is_admitted_with_the_count_at_cap_carve_out():
     # it is evidence for nothing, and the carve-out is in the run's store, named
     assert all(e["capture"] != OBJ_BOX_COUNT_CAPTURE for e in doc["capabilities"]["obj:box"]["evidence"])
     store = (ROOT / "app/src/components/chart/engine/runtime/objectStore.js").read_text(encoding="utf-8")
-    assert "withhold(fam, countAtCapReason(fam, cap))" in store
+    # engine 146: `lose` withholds the family and also stops a read of its list (`box.all`), which is not known there
+    assert "const lose = (fam, why) => { withhold(fam, why);" in store
+    assert "lose(fam, countAtCapReason(fam, cap))" in store
     pool = (ROOT / "app/src/components/chart/engine/objectPool.js").read_text(encoding="utf-8")
     assert "COUNT_AT_CAP_GUARD = 'objects:count-at-cap'" in pool
 
