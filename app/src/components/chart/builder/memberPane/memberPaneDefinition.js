@@ -2662,13 +2662,10 @@ const RUNTIME_CANDLE_STYLE = Object.freeze({ plotcandle: OHLC_DEF_STYLES[0], plo
  *
  *  Drawn from the run's own columns: the four prices and the colours the call wrote. Withheld,
  *  each with its reason, rather than drawn in a stand-in:
- *  - below Pine v5 (no capture of v4's `transp` default for a candle);
- *  - `show_last` (a window of bars the renderer is not told), `force_overlay = true` over a
- *    script that is not an overlay (it asks for the price pane; this document is a pane), a
- *    `display` other than `display.all` / `display.pane`;
- *  - a colour the call did not write (`color`, and for a candle `wickcolor` and `bordercolor`):
- *    what TradingView draws then is NOT CAPTURED (docs/pine/capture-queue-2026-11-04-w4-t13.md,
- *    W4-P1), so it is not guessed; a colour this lane could not compute.
+ *  - below version 4 (Pine had no candle there);
+ *  - a `show_last` that is not a number this door can read, a `display` other than `display.all` / `display.pane`;
+ *  - a colour this lane could not compute. One the call does not write is TradingView's own default
+ *    (`pine.js::V4_CANDLE_DEFAULT_COLOURS`, the same three in versions 4, 5 and 6).
  *  A `display.none` candle draws nothing on TradingView either and is skipped by the caller.
  *
  *  @param {string} kind  'plotcandle' | 'plotbar'

@@ -113,8 +113,8 @@
    "id": "PR13",
    "mutant": "a script whose calls sit in code that skips bars stays on the formula lane",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "  if (!cost.over && !skips) return host",
-   "to": "  if (!cost.over) return host",
+   "from": "  if (!cost.over && !skips && !oversize) return host",
+   "to": "  if (!cost.over && !oversize) return host",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
    "expectRed": "is drawn bar by bar, and says why"
   },

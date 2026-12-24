@@ -882,7 +882,7 @@
  *  forming stays withheld by name. Another symbol's merge is known where its newest bar is the chart's own newest day.
  *  Rails: ast/sessionAfterNewest.test.js and tests/test_pine_session_after_newest.py (one hand-written table), strategyGrading;
  *  faults: ci/mutants/calendar-newest-dec24.json. */
-/** 152 = REQUESTS ASKED THROUGH A SCRIPT'S OWN HELPERS, AND LENGTHS THAT MOVE (`Hist Check 443`-`458`, NYSE:RDDT 1D, 2026-12-24). Contains 151.
+/** 152 = REQUESTS ASKED THROUGH A SCRIPT'S OWN HELPERS, AND LENGTHS THAT MOVE, AND THE LOOKS OF A SCRIPT (`Hist Check 443`-`500`, NYSE:RDDT 1D, 2026-12-24). Contains 151.
  *  (A) A HELPER ROUND A REQUEST is the request written at the call, whatever it is handed (443); an identical request of one owner is asked once,
  *  and a script may ask for 40 (⚰️ a symbol read in 17 places stopped the whole script). (B) INSIDE A REQUEST, `x[count]` with a count read per bar
  *  reads the requested bars' past (444), so `close[barstate.isrealtime ? 1 : 0]` by week no longer draws blank. (C) HEIKIN-ASHI by week, month and
@@ -899,8 +899,19 @@
  *  public script held the member's door for five minutes and 5 GB, sixteen `math.max` one in the other were `pine:timeout`); a drawing whose
  *  formula is past the size the formula lane computes is the run's.
  *  Refused by name: renko of style "ATR" (its box is not worked out: 450, 451); `ta.stoch` over a flat range the source is off, an infinite value (458).
- *  Rails: runtime/__tests__/{engine152,engine152.vendor}.test.js, ast/pine.requestResolution.test.js, tests of the Python twin;
- *  faults: ci/mutants/engine152-dec24.json. */
+ *  (H) WHAT A SCRIPT ASKS ABOUT A SYMBOL (459, 462): `syminfo.ticker(s)`, `syminfo.prefix(s)`, a number of the symbol's compared; a style, a shape or
+ *  a `display` picked by a setting is a word nothing computes with. `ta.alma`, `ta.wpr`, `ta.bbw` over a length that moves (460).
+ *  (I) THE LOOKS, read off TradingView's own pixels (463-500): marks at their sizes, places, letters and `textcolor`; `plotarrow`; crosses, joins,
+ *  step lines that turn half way between bars; what is drawn past the newest bar (`offset` above 0), its colours in step; every constant line; candle
+ *  and bar default colours in v5 and v6, and their `show_last`; bands between levels across the whole pane, or a colour a bar; histograms as wide as
+ *  their `linewidth`, areas in one flat colour, both down to `histbase`, which counts in the scale; dashes and dots at its spacing (`tvDashes.js`);
+ *  `force_overlay` drawings on the price chart; widths, styles and levels settings decide. A saved document keeps the look it was saved with.
+ *  (J) OLD SCRIPTS AND WRAPPED LINES (489-498): `style=histogram` in versions 1 to 3 is `plot.style_histogram`; a level with no look of its own is grey
+ *  and dashed in versions 1 and 2; inside a function, a line that begins with `:`, or with a sign at an indent no block has, carries on the line
+ *  above (⚰️ `m` then ` + r` answered `r`).
+ *  Rails: runtime/__tests__/{engine152,engine152.vendor,symbolFacts,movingLengths,plotWords}.test.js, ast/pine.requestResolution.test.js, tests of the
+ *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js;
+ *  faults: ci/mutants/{engine152-dec24,engine152-looks}.json. */
 export const SCRIPT_ENGINE_VERSION = 152
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
