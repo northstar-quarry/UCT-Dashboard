@@ -1,7 +1,8 @@
 // A TERMINAL PRICE CHART SWITCHES ON THE /charts BOARD'S OWN PATH (chart/useSoloSwitch, 2026-12-09).
 //   T1 a security not held yet: the old candles stay whole, and the panel reports them as what is on screen, until the
 //      prepare reports; the chart is the same one (never rebuilt)
-//   T2 a currency pair is untouched: drawn as it is asked, nothing held, nothing reported
+//   T2 a coin switches as a stock does: from a stock, to another coin, and back, all in the one chart, and the coin the
+//      pointer rests on is asked for before the click
 //   T3 a security about to be picked (a row under the pointer, the command line) is read from the device, with no network
 //   T5 a pointer swept down a list queues one background read at a time, never one per row
 //   T4 a frame render that changes nothing the chart reads does not render the chart
@@ -12,6 +13,8 @@ import { render, screen, cleanup, act } from '@testing-library/react'
 const st = vi.hoisted(() => ({ held: new Set(), land: null, renders: 0, mounts: 0 }))
 const deviceWarm = vi.hoisted(() => vi.fn(() => Promise.resolve(false)))
 const net = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/cryptoPairs', async (orig) => ({ ...(await orig()), useCryptoPair: () => null }))
+vi.mock('./marketRead', async (orig) => ({ ...(await orig()), useMarketRead: () => ({ body: null }) }))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
 vi.mock('../../../data/barStore/prefetch', () => ({
@@ -37,7 +40,6 @@ import { primeSoloCharts } from '../../../components/chart/soloPrime'
 
 const report = vi.fn()
 const el = (props) => <PanelShownSymContext.Provider value={report}><ChartPanel {...props} /></PanelShownSymContext.Provider>
-const PAIR = { breadthSeries: true, watermarkName: 'Bitcoin' }
 beforeEach(() => { st.held = new Set(['NVDA']); st.land = null; st.renders = 0; st.mounts = 0; report.mockClear(); deviceWarm.mockClear(); net.mockClear() })
 afterEach(cleanup)
 
@@ -54,13 +56,25 @@ describe('GP switches security', () => {
     expect(st.mounts).toBe(1)
   })
 
-  it('T2 a currency pair: drawn as asked, nothing held and nothing reported', () => {
-    const { rerender } = render(el({ sym: 'BTCUSD', liveUpdates: false, chartProps: PAIR }))
-    rerender(el({ sym: 'ETHUSD', liveUpdates: false, chartProps: PAIR }))
-    expect(screen.getByTestId('chart').textContent).toBe('ETHUSD')
-    expect(report.mock.calls.filter(([s]) => s)).toEqual([])
-    primeSoloCharts('NVDA')
-    expect(deviceWarm).not.toHaveBeenCalled()
+  it('T2 a stock, a coin, another coin, a stock: the old candles stay each time, one chart throughout', async () => {
+    const { rerender } = render(el({ sym: 'NVDA' }))
+    let shown = 'NVDA'
+    for (const next of ['BTCUSD', 'ETHUSD', 'ATEN']) {
+      rerender(el({ sym: next }))
+      expect(screen.getByTestId('chart').textContent, next).toBe(shown)
+      await act(async () => { st.land(); await Promise.resolve() })
+      expect(screen.getByTestId('chart').textContent).toBe(next)
+      expect(report.mock.calls.at(-1)).toEqual([next])
+      shown = next
+    }
+    expect(st.mounts).toBe(1)
+  })
+
+  it('T2b on a coin\'s chart, the coin the pointer rests on is asked for before the click', async () => {
+    render(el({ sym: 'BTCUSD', tf: '60' }))
+    primeSoloCharts('SOLUSD')
+    await act(async () => { await new Promise((r) => setTimeout(r, 90)) })
+    expect(net.mock.calls.map((c) => [c[0], c[1], c[2].showExtended])).toEqual([['SOLUSD', '60', true]])
   })
 
   it('T3 a security about to be picked is read from the device on this chart\'s timeframe, and nothing after it closes', () => {

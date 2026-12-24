@@ -334,10 +334,11 @@ def _file_copy(key: str) -> Optional[dict]:
         with cb._lock:
             cb._held.pop(key, None)
             cb._packed.pop(key, None)
-        entry = cb._read_disk_key(key)
-        if entry is None:
-            return None
-        cb._pack(key, entry)
+        if not cb._load_packed_file(key):          # the whole file: 10 to 45 ms of the first answer
+            entry = cb._read_disk_key(key)
+            if entry is None:
+                return None
+            cb._pack(key, entry)
         _mtimes[key] = at
     return cb._unpack(key, 1) or cb._load_disk_key(key)
 

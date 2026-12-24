@@ -549,8 +549,9 @@ def _scaled(rows: list, factors: Sequence) -> list:
 
 def _second_source(sym: str, before: int) -> dict:
     """{YYYYMMDD: close} of `sym`'s days older than the vendor's first (`before`), on the vendor's scale: the app's own
-    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`; an
-    unproven join is `AddOnlyBar`s, not taken). {} when there is none or it cannot be read: `older` judges alone."""
+    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`). Its
+    `AddOnlyBar`s are not taken: an unproven join, or days older than a split it misses (`bars_fetch._miss_a_split`).
+    {} when there is none or it cannot be read: `older` judges alone."""
     from api.services import bars_fetch, bars_sqlite
     try:
         _take()
@@ -569,12 +570,14 @@ def _older_days(sym: str, rows: Sequence, after: tuple, events: Sequence) -> tup
     OPNW's -73% of 2010-05-21, ZNB's -68% of 2025-08-13 and eight more it stopped, and everything before that day was
     left on the old scale under a daily written as repaired: a jump by the split's factor in the middle of the chart, and
     a right W or M refused night after night for not agreeing with it. The second source holds those very days, on the
-    vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it: `older`, as before."""
+    vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it, or older than what
+    it holds whole: `older`, as before."""
     theirs = _second_source(sym, rows[-1][1] + 1)
-    if theirs:
+    n = next((i for i, r in enumerate(rows) if r[1] in theirs), len(rows))
+    if n < len(rows):
         try:
-            f, proven, _inferred = judge(rows, theirs, events)
-            return f, proven
+            f, proven, _inferred = judge(rows[n:], theirs, events)
+            return older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + f, proven
         except ValueError as e:
             _log.info("[split-auto] %s: the second source does not prove its older days: %s", sym, e)
     return older(rows, after, events), 0

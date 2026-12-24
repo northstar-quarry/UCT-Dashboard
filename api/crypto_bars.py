@@ -141,6 +141,8 @@ BEHIND_S = 60
 PACKED_ROWS = 1200
 PACKED_DAILY_ROWS = 6000
 PACKED_MAX = 1200
+#: The layout of the packed file. A file of another layout is not read (the JSON answers and the next save rewrites it).
+PACKED_FORMAT = 1
 #: A refresh that replaced a copy which was behind may have replaced bars a chart already drew from recorded prices:
 #: for this long, a `since=` read is sent them again from where the old copy ended.
 CAUGHT_UP_RESEND_S = 180
@@ -773,8 +775,9 @@ _FIELDS = ("t", "o", "h", "l", "c", "v")
 _packed: Dict[str, tuple] = {}        # key -> (the entry without its rows, the newest rows packed, are they all of them)
 
 
-def _pack(key: str, entry: dict) -> None:
-    """Keep the newest rows of `entry` packed. A row that does not fit six numbers: nothing is kept (the file serves)."""
+def _pack(key: str, entry: dict) -> Optional[tuple]:
+    """Keep the newest rows of `entry` packed. A row that does not fit six numbers: nothing is kept (the file serves).
+    Returns what was packed."""
     keep = PACKED_ROWS if "@" in key else PACKED_DAILY_ROWS
     try:
         series = entry.get("series") or []
@@ -784,11 +787,61 @@ def _pack(key: str, entry: dict) -> None:
     except (KeyError, TypeError):
         with _lock:
             _packed.pop(key, None)
-        return
-    meta = {k: v for k, v in entry.items() if k != "series"}
+        return None
+    got = ({k: v for k, v in entry.items() if k != "series"}, flat, len(rows) == len(series))
+    _keep_packed(key, got)
+    return got
+
+
+def _keep_packed(key: str, got: tuple) -> bool:
     with _lock:
         if key in _packed or len(_packed) < PACKED_MAX:
-            _packed[key] = (meta, flat, len(rows) == len(series))
+            _packed[key] = got
+            return True
+    return False
+
+
+# ⭐⭐ (2026-12-23) THE PACKED ROWS ARE A FILE TOO, beside the whole one. The memory above belongs to one process: every
+# web follower, and every process after a deploy, parsed the whole JSON (up to 950 KB) the first time it met a coin, and
+# again each time the leader rewrote it. Measured over 200 real copies: 9.3 ms (33 at worst) against 0.3 (1.0).
+# ⛔ It names the JSON it was packed from (that file's time) and answers only for that one, so a write that stopped
+# between the two, or an older version of this code that writes the JSON alone, leaves the JSON in charge.
+
+def _packed_path(key: str) -> str:
+    return _key_path(key)[:-len(".json")] + ".pack"
+
+
+def _save_packed_file(key: str, got: tuple, json_at: int) -> None:
+    """The packed rows of the JSON whose time is `json_at` (ns). A failure costs speed only."""
+    meta, flat, whole = got
+    path = _packed_path(key)
+    try:
+        with open(path + ".tmp", "wb") as fh:
+            fh.write(json.dumps([PACKED_FORMAT, json_at, len(flat), whole, meta], separators=(",", ":")).encode() + b"\n")
+            fh.write(flat.tobytes())
+        os.replace(path + ".tmp", path)
+    except Exception as e:                        # noqa: BLE001 - the JSON answers
+        logger.warning("[crypto_bars] packed save failed %s: %s", key, type(e).__name__)
+
+
+def _load_packed_file(key: str) -> bool:
+    """The packed rows of `key` from their file into memory. False: no file, one packed from another JSON, or a damaged one."""
+    try:
+        json_at = os.stat(_key_path(key)).st_mtime_ns
+        with open(_packed_path(key), "rb") as fh:
+            raw = fh.read()
+        head = raw.index(b"\n")
+        fmt, of, n, whole, meta = json.loads(raw[:head])
+        flat = array("d")
+        flat.frombytes(raw[head + 1:])
+        if fmt != PACKED_FORMAT or of != json_at or n != len(flat) or not n or n % len(_FIELDS) or not isinstance(meta, dict):
+            return False
+    except FileNotFoundError:
+        return False
+    except Exception as e:                        # noqa: BLE001 - the JSON answers
+        logger.warning("[crypto_bars] packed load failed %s: %s", key, type(e).__name__)
+        return False
+    return _keep_packed(key, (meta, flat, bool(whole)))
 
 
 def _unpack(key: str, rows: Optional[int] = None) -> Optional[dict]:
@@ -815,11 +868,25 @@ def warm_packed(pair: str, tf: str) -> bool:
     with _lock:
         if key in _packed:
             return False
-    return _load_disk_key(key) is not None
+    if _load_packed_file(key):
+        return True
+    try:
+        json_at = os.stat(_key_path(key)).st_mtime_ns              # before the read: rewritten meanwhile, it is not that one
+    except OSError:
+        return False
+    entry = _read_disk_key(key)
+    if entry is None:
+        return False
+    got = _pack(key, entry)
+    if got:
+        _save_packed_file(key, got, json_at)      # a copy saved before the packed files: the followers read this one
+    return True
 
 
 def _load_disk_key(key: str) -> Optional[dict]:
     e = _unpack(key)
+    if e is None and _load_packed_file(key):
+        e = _unpack(key)
     if e is not None:
         return e
     e = _read_disk_key(key)
@@ -853,7 +920,7 @@ def _save_disk(pair: str, entry: dict) -> None:
 
 def _save_disk_key(key: str, entry: dict) -> None:
     pair = key
-    _pack(key, entry)
+    got = _pack(key, entry)
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
         tmp = _key_path(key) + ".tmp"
@@ -861,9 +928,13 @@ def _save_disk_key(key: str, entry: dict) -> None:
             # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
             # against 12, on every refresh and every preload job); the bytes are the same.
             fh.write(json.dumps(entry, separators=(",", ":")))
+        json_at = os.stat(tmp).st_mtime_ns        # the rename keeps it
         os.replace(tmp, _key_path(key))
     except Exception as e:                        # noqa: BLE001 - memory still holds it
         logger.warning("[crypto_bars] disk save failed %s: %s", pair, type(e).__name__)
+        return
+    if got:
+        _save_packed_file(key, got, json_at)
 
 
 def _entry(pair: str) -> Optional[dict]:
@@ -1058,7 +1129,10 @@ def _newest_entry(pair: str, tf: str, rows: int) -> Optional[dict]:
         if key in _held:
             _note_use(key)
             return _held[key]
-    return _unpack(key, rows) or _ientry(pair, tf)
+    got = _unpack(key, rows)
+    if got is None and _load_packed_file(key):
+        got = _unpack(key, rows)
+    return got or _ientry(pair, tf)
 
 
 def _ientry(pair: str, tf: str) -> Optional[dict]:
