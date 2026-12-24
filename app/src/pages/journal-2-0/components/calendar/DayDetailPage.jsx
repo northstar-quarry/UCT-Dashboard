@@ -25,6 +25,8 @@ import {
 } from '../../lib/calendar'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderDayCardPng } from '../../lib/dayCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import styles from './DayDetailPage.module.css'
 
@@ -37,7 +39,7 @@ function buildOptionsActivitySummary(strategies) {
     lines.push(`Closed ${closed.length} option ${closed.length === 1 ? 'strategy' : 'strategies'}:`)
     for (const s of closed) {
       const pnl = s.pnlDollar == null ? '—'
-        : `${s.pnlDollar >= 0 ? '+' : ''}$${Math.abs(s.pnlDollar).toFixed(2)}`
+        : `${s.pnlDollar >= 0 ? '+' : ''}$${/* privacy: recap draft the member inserts into their own note on request */ Math.abs(s.pnlDollar).toFixed(2)}`
       const r = s.rMultiple == null ? ''
         : ` (${s.rMultiple >= 0 ? '+' : ''}${s.rMultiple.toFixed(2)}R)`
       lines.push(`- ${buildStrategyLabel(s)} → ${pnl}${r} · ${s.result || s.status}`)
@@ -209,10 +211,12 @@ export default function DayDetailPage() {
  */
 function DayCardActions({ date, metrics, trades }) {
   const flagOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   if (!flagOn || !metrics) return null
+  if (privacy) return <PrivacyShareNote className={styles.dayCardErr} />
 
   const run = async (deliver) => {
     setError(null)
@@ -269,16 +273,16 @@ function DayMetricsRow({ metrics }) {
               : metrics.accountBalanceChange < 0 ? styles.neg : ''
           }`}
         >
-          Account balance {fmtSignedDollar(metrics.accountBalanceChange)}
+          Account balance <span data-private>{fmtSignedDollar(metrics.accountBalanceChange)}</span>
         </span>
         <span className={styles.basisDetail}>
-          Realized {fmtSignedDollar(metrics.realizedPnl)} · Open positions{' '}
-          {fmtSignedDollar(metrics.unrealizedChange)}
+          Realized <span data-private>{fmtSignedDollar(metrics.realizedPnl)}</span> · Open positions{' '}
+          <span data-private>{fmtSignedDollar(metrics.unrealizedChange)}</span>
         </span>
       </div>
     )}
     <div className={styles.metricsRow}>
-      <Stat label="Net P&L" value={fmtSignedDollar(metrics.netPnlDollar)}
+      <Stat label="Net P&L" value={fmtSignedDollar(metrics.netPnlDollar)} money
             positive={metrics.netPnlDollar > 0} negative={metrics.netPnlDollar < 0} />
       <Stat label="P&L %" value={fmtSignedPct(metrics.pnlPercent)}
             positive={metrics.pnlPercent > 0} negative={metrics.pnlPercent < 0} />
@@ -293,12 +297,13 @@ function DayMetricsRow({ metrics }) {
   )
 }
 
-function Stat({ label, value, positive, negative }) {
+function Stat({ label, value, positive, negative, money = false }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
       <span
         className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}
+        data-private={money || undefined}
       >
         {value}
       </span>
@@ -326,6 +331,7 @@ function TradesOnDay({ trades }) {
           </span>
           <span
             className={`${styles.tradePnl} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}
+            data-private
           >
             {fmtSignedDollar(t.pnlDollar)}
           </span>
@@ -383,11 +389,11 @@ function DayTradesTable({ trades, isLoading, onRowAction }) {
                 </span>
               </td>
               <td>{t.setup || <span className={styles.dash}>—</span>}</td>
-              <td className={styles.tdRight}>{t.shares}</td>
+              <td className={styles.tdRight}><span data-private>{t.shares}</span></td>
               <td className={styles.tdRight}>${t.entryPrice.toFixed(2)}</td>
               <td className={styles.tdRight}>${t.exitPrice.toFixed(2)}</td>
               <td className={`${styles.tdRight} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(t.pnlDollar)}
+                <span data-private>{fmtSignedDollar(t.pnlDollar)}</span>
               </td>
               <td className={`${styles.tdRight} ${t.pnlPercent > 0 ? styles.pos : t.pnlPercent < 0 ? styles.neg : ''}`}>
                 {fmtSignedPct(t.pnlPercent)}

@@ -42,7 +42,7 @@
 }
 .statusError {
   font-size: 12px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 @media (max-width: 1024px) {

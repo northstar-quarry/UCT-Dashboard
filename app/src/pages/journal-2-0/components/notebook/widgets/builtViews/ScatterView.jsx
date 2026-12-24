@@ -1,6 +1,6 @@
 import { tableModelOf, measuresOf, fmtValue, w10Of, QUADRANT_TEXT, QUADRANT_NOTE } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, scale, textW } from './svg'
+import { useChartWidth, useHitFloor, scale, textW, clamp, niceTicks, axisText } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -15,11 +15,17 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * bottom-right "stopped too tight" (MAE at least 1R, MFE under 1R), and says what the guides are under the chart. A
  * caption is drawn only where it fits inside its quadrant at the measured width; one that does not is named in the
  * line under the chart instead. Result shapes are wave 8's. A shared body draws none of it (W10-R7).
+ * On a Journal board (`board`) it fills its card (`height`) and takes the boards' scale: round values, a hairline at
+ * each, the one up the side on the right; the legend names only the results that are there, and what each axis is.
  */
-const H = 230
-const PAD_R = 14
+const NOTE_H = 230
+const BOARD_LEAST = 160
+const X_EACH = 90
+const Y_EACH = 48
+const NOTE_R = 14
 const PAD_T = 12
-const PAD_B = 38
+const NOTE_B = 38
+const BOARD_FOOT = 22
 const RESULT = { win: 'Win', loss: 'Loss', be: 'Breakeven' }
 /** A quadrant caption's size (CSS .quadrantText) and its inset from the guides and the plot's edges. */
 const CAP_PX = 11
@@ -32,7 +38,14 @@ export function ResultShape({ r, x, y }) {
   return <circle cx={x} cy={y} r={4.5} className={styles.dotWin} data-shape="dot" />
 }
 
-export default function ScatterView({ params, onDrill, width: forced }) {
+/** The least and most of a set, with a little air round them; a side at zero stays there. */
+function aired(vs) {
+  const [lo, hi] = [Math.min(...vs), Math.max(...vs)]
+  const span = hi - lo || Math.abs(hi) || 1
+  return [lo - span * 0.05, hi + span * 0.05]
+}
+
+export default function ScatterView({ params, onDrill, width: forced, height: tall, board = false }) {
   const p = params || {}
   const model = tableModelOf(p)
   const [mx = {}, my = {}] = measuresOf(p)
@@ -48,13 +61,22 @@ export default function ScatterView({ params, onDrill, width: forced }) {
   // with quadrants each axis reaches 1R, so both guides are always on the chart
   const xsv = [...pts.map((r) => r.point.x), ...(quad ? [1] : [])]
   const ysv = [...pts.map((r) => r.point.y), ...(quad ? [1] : [])]
-  const [xlo, xhi, ylo, yhi] = [Math.min(...xsv), Math.max(...xsv), Math.min(...ysv), Math.max(...ysv)]
+  const H = board ? Math.max(BOARD_LEAST, Math.floor(Number(tall) || 0) || NOTE_H) : NOTE_H
+  const [xlo, xhi] = board ? aired(xsv) : [Math.min(...xsv), Math.max(...xsv)]
+  const [ylo, yhi] = board ? aired(ysv) : [Math.min(...ysv), Math.max(...ysv)]
   const yTicks = [fmtValue(yhi, my.fmt), fmtValue(ylo, my.fmt)]
   // The left margin fits the widest y tick (a money tick like -$12,345.67 is wide), measured, not guessed.
-  const padL = Math.ceil(Math.max(...yTicks.map((t) => textW(t, 11)))) + 12
+  const ySteps = board && my.fmt !== 'private' ? niceTicks(ylo, yhi, clamp(Math.round((H - BOARD_FOOT) / Y_EACH), 3, 7)) : []
+  const xSteps = board && mx.fmt !== 'private' ? niceTicks(xlo, xhi, clamp(Math.round(width / X_EACH), 2, 9)) : []
+  const gapOf = (steps) => (steps.length > 1 ? steps[1] - steps[0] : 0)
+  const sideW = Math.ceil(Math.max(0, ...ySteps.map((v) => textW(axisText(v, my.fmt, gapOf(ySteps)), 11)))) + 10
+  const padL = board ? 1 : Math.ceil(Math.max(...yTicks.map((t) => textW(t, 11)))) + 12
+  const PAD_R = board ? sideW : NOTE_R
+  const PAD_B = board ? BOARD_FOOT : NOTE_B
   const hitR = floor / 2
-  const xOf = scale(xlo, xhi, padL + hitR, width - PAD_R - hitR)
-  const yOf = scale(ylo, yhi, H - PAD_B - hitR, PAD_T + hitR)
+  const inset = board ? 0 : hitR
+  const xOf = scale(xlo, xhi, padL + inset, width - PAD_R - inset)
+  const yOf = scale(ylo, yhi, H - PAD_B - inset, PAD_T + inset)
   // the captions: each drawn only where it fits inside its own quadrant
   const caps = []
   if (quad) {
@@ -73,21 +95,43 @@ export default function ScatterView({ params, onDrill, width: forced }) {
   }
   const unplaced = quad ? ['gave', 'tight'].filter((id) => !caps.some((c) => c.id === id)) : []
   const where = { gave: 'top left', tight: 'bottom right' }
+  const there = [['win', 'Win'], ['loss', 'Loss'], ['be', 'Breakeven']].filter(([r]) => !board || pts.some((x) => x.point.r === r))
+  // On a board a trade with no stop is already counted under the chart ("58 of 63 trades, 5 have no stop"): once.
+  const counted = board && (Array.isArray(p.coverage) ? p.coverage : []).some((c) => typeof c?.have === 'number' && c.have < c.total)
   return (
     <div className={styles.chartWrap}>
       <div className={styles.chartFit} ref={boxRef}>
         <svg className={styles.chart} viewBox={`0 0 ${width} ${H}`} width={width} height={H} role="group"
           aria-label={`${my.label || 'Y'} against ${mx.label || 'X'}`} data-testid="built-scatter-view"
           {...group.groupProps}>
-          <line x1={padL} x2={width - PAD_R} y1={H - PAD_B} y2={H - PAD_B} className={styles.axis} />
-          <line x1={padL} x2={padL} y1={PAD_T} y2={H - PAD_B} className={styles.axis} />
-          {xlo < 0 && xhi > 0 && <line x1={xOf(0)} x2={xOf(0)} y1={PAD_T} y2={H - PAD_B} className={styles.grid} />}
-          {ylo < 0 && yhi > 0 && <line x1={padL} x2={width - PAD_R} y1={yOf(0)} y2={yOf(0)} className={styles.grid} />}
-          <text x={padL} y={H - PAD_B + 15} className={styles.tick}>{fmtValue(xlo, mx.fmt)}</text>
-          <text x={width - PAD_R} y={H - PAD_B + 15} className={styles.tick} textAnchor="end">{fmtValue(xhi, mx.fmt)}</text>
-          <text x={(padL + width) / 2} y={H - 4} className={styles.tick} textAnchor="middle">{mx.label || 'X'}</text>
-          <text x={padL - 6} y={PAD_T + 6} className={styles.tick} textAnchor="end" data-axis="max">{yTicks[0]}</text>
-          <text x={padL - 6} y={H - PAD_B} className={styles.tick} textAnchor="end" data-axis="min">{yTicks[1]}</text>
+          {board ? (
+            <>
+              {xSteps.map((v) => (
+                <g key={`x${v}`}>
+                  <line x1={xOf(v)} x2={xOf(v)} y1={PAD_T} y2={H - PAD_B} className={v === 0 ? styles.zeroRule : styles.rule} data-rule="x" />
+                  <text x={xOf(v)} y={H - 5} className={styles.tick} textAnchor={xOf(v) < 24 ? 'start' : 'middle'} data-tick="x">{axisText(v, mx.fmt, gapOf(xSteps))}</text>
+                </g>
+              ))}
+              {ySteps.map((v) => (
+                <g key={`y${v}`}>
+                  <line x1={padL} x2={width - PAD_R} y1={yOf(v)} y2={yOf(v)} className={v === 0 ? styles.zeroRule : styles.rule} data-rule="y" />
+                  <text x={width - 2} y={yOf(v)} className={styles.tick} textAnchor="end" dominantBaseline="middle" data-tick="y">{axisText(v, my.fmt, gapOf(ySteps))}</text>
+                </g>
+              ))}
+            </>
+          ) : (
+            <>
+              <line x1={padL} x2={width - PAD_R} y1={H - PAD_B} y2={H - PAD_B} className={styles.axis} />
+              <line x1={padL} x2={padL} y1={PAD_T} y2={H - PAD_B} className={styles.axis} />
+              {xlo < 0 && xhi > 0 && <line x1={xOf(0)} x2={xOf(0)} y1={PAD_T} y2={H - PAD_B} className={styles.grid} />}
+              {ylo < 0 && yhi > 0 && <line x1={padL} x2={width - PAD_R} y1={yOf(0)} y2={yOf(0)} className={styles.grid} />}
+              <text x={padL} y={H - PAD_B + 15} className={styles.tick}>{fmtValue(xlo, mx.fmt)}</text>
+              <text x={width - PAD_R} y={H - PAD_B + 15} className={styles.tick} textAnchor="end">{fmtValue(xhi, mx.fmt)}</text>
+              <text x={(padL + width) / 2} y={H - 4} className={styles.tick} textAnchor="middle">{mx.label || 'X'}</text>
+              <text x={padL - 6} y={PAD_T + 6} className={styles.tick} textAnchor="end" data-axis="max">{yTicks[0]}</text>
+              <text x={padL - 6} y={H - PAD_B} className={styles.tick} textAnchor="end" data-axis="min">{yTicks[1]}</text>
+            </>
+          )}
           {quad && (
             <>
               <line x1={xOf(1)} x2={xOf(1)} y1={PAD_T} y2={H - PAD_B} className={styles.guide1r} data-guide="x1r" />
@@ -117,19 +161,20 @@ export default function ScatterView({ params, onDrill, width: forced }) {
         </svg>
       </div>
       <ul className={styles.legend} data-testid="built-scatter-legend">
-        {[['win', 'Win'], ['loss', 'Loss'], ['be', 'Breakeven']].map(([r, t]) => (
+        {there.map(([r, t]) => (
           <li key={r}>
             <svg width="14" height="14" aria-hidden="true"><ResultShape r={r} x={7} y={7} /></svg>
             {t}
           </li>
         ))}
+        {board && <li data-axes="">{`Across: ${mx.label || 'X'}. Up: ${my.label || 'Y'}.`}</li>}
       </ul>
       {quad && (
         <p className={styles.caption} data-testid="built-scatter-quadrants">
           {[QUADRANT_NOTE, ...unplaced.map((id) => `${where[id][0].toUpperCase()}${where[id].slice(1)}: ${QUADRANT_TEXT[id]}.`)].join(' ')}
         </p>
       )}
-      {left > 0 && (
+      {left > 0 && !counted && (
         <p className={styles.caption}>
           {`${left} ${left === 1 ? 'trade has' : 'trades have'} no data for one of the two values and ${left === 1 ? 'is' : 'are'} not plotted.`}
         </p>

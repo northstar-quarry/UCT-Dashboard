@@ -174,7 +174,10 @@ def archive_rows(conn) -> list[dict]:
         if words:
             body.append(f"In their words: {words}")
         rows.append(_finish({
-            "source_ref": f"wisdom:archive:{r['record_id']}", "kind": f"archive_{kind}",
+            # `kind` is one of the two the table allows (adapters/schema.py; its migrations are additive only). The ref
+            # and the tags say archive and which sort. "archive_lesson" failed the table's CHECK and took the whole
+            # step down with it every night from 2026-10-16 to 2026-12-23: principles and lessons went stale too.
+            "source_ref": f"wisdom:archive:{r['record_id']}", "kind": "lesson",
             "subject_key": r["record_id"], "category": category,
             "title": common.clip(f"{trader} — {date or 'undated'} — {label}: {note}", 160),
             "content": provenance.stamp_text(

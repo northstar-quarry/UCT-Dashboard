@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import BrokerConnectionsCard from './BrokerConnectionsCard'
 
@@ -199,5 +199,47 @@ describe('BrokerConnectionsCard without access', () => {
     mockFetch([['/api/j2/broker/status', { body: { ...STATUS, connected: false } }]])
     render(<BrokerConnectionsCard />)
     expect(await screen.findByText(/premium feature/i)).toBeInTheDocument()
+  })
+})
+
+describe('BrokerConnectionsCard — Disconnect asks in the page, never window.confirm (2026-12-23)', () => {
+  const ACCT = { ...STATUS, accounts: [{ id: 'a1', name: 'Main', brokerage: 'Schwab', lastSyncAt: null }] }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  async function openDialog() {
+    const { fireEvent } = await import('@testing-library/react')
+    mockFetch([['/api/j2/broker/status', { body: ACCT }]])
+    const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect all brokerages?' })
+    return { fireEvent, dialog, nativeConfirm }
+  }
+  const deletes = () => global.fetch.mock.calls.filter((c) => c[1]?.method === 'DELETE')
+
+  it('opens ConfirmModal; Cancel sends nothing', async () => {
+    const { fireEvent, dialog, nativeConfirm } = await openDialog()
+    expect(nativeConfirm).not.toHaveBeenCalled()
+    expect(deletes()).toHaveLength(0)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(deletes()).toHaveLength(0)
+  })
+
+  it('Disconnect keeps imported trades by default; the unticked box opts into the purge', async () => {
+    const { fireEvent, dialog } = await openDialog()
+    const box = within(dialog).getByRole('checkbox')
+    expect(box.checked).toBe(false)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(deletes()).toHaveLength(1))
+    expect(JSON.parse(deletes()[0][1].body)).toEqual({ purgeTrades: false })
+  })
+
+  it('ticking "also delete" sends purgeTrades: true', async () => {
+    const { fireEvent, dialog } = await openDialog()
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect and delete' }))
+    await waitFor(() => expect(deletes()).toHaveLength(1))
+    expect(JSON.parse(deletes()[0][1].body)).toEqual({ purgeTrades: true })
   })
 })

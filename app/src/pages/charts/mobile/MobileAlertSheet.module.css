@@ -22,7 +22,7 @@
 }
 .kindOn {
   color: var(--text-bright);
-  background: var(--bg-card, rgba(255, 255, 255, 0.06));
+  background: var(--bg-hover);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ut-gold) 45%, transparent);
 }
 
@@ -60,7 +60,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px 4px 12px;
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.05));
+  border-top: 1px solid var(--border);
 }
 .editorRow { display: flex; gap: 10px; align-items: center; }
 .editorRow > .kinds { flex: 0 0 auto; }

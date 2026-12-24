@@ -116,9 +116,9 @@ export function docRefusal({ sets = [], presets = [] }) {
 }
 
 /** N ordinary chart embeds, one per chart, in the set's order (ONE builder: chartInsertNodes). */
-export function chartSetNodes(set, settings) {
+export function chartSetNodes(set) {
   const charts = Array.isArray(set?.charts) ? set.charts.map(readChart).filter(Boolean) : []
-  return charts.flatMap((c) => chartInsertNodes('chart', { symbol: c.symbol, tf: c.tf }, settings))
+  return charts.flatMap((c) => chartInsertNodes('chart', { symbol: c.symbol, tf: c.tf }))
 }
 
 // ── Reading and saving ───────────────────────────────────────────────────────
@@ -241,7 +241,7 @@ function setRow(set, group) {
     command: ({ editor, range }) => {
       // ONE transaction: the typed command leaves and every chart goes in, in order.
       editor.chain().focus().deleteRange(range)
-        .insertContent(chartSetNodes(set, editor.storage?.uctJournalWidgets?.chartSettings))
+        .insertContent(chartSetNodes(set))
         .caretAfterWidgetEmbed().run()
     },
   }

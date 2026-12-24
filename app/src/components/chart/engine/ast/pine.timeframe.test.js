@@ -204,7 +204,7 @@ describe('time(timeframe) and time(timeframe, session) are different questions',
     const anchor = refusalFor('time("W")')
     expect(anchor).toMatch(/OPENING TIMESTAMP/)
     expect(anchor).not.toMatch(/falls inside a session window/)
-    expect(anchor).toMatch(/time\("D"\)/)
+    expect(anchor).toMatch(/a day \("D"/)
     // …and it names what this engine DOES declare, so the member has somewhere to go.
     expect(anchor).toMatch(/sessionfirst/)
   })

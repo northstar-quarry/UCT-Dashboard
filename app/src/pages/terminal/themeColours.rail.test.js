@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  terminalScope, scannedFiles, literalCounts, colourLiteralsIn, readSrc, tokenNames,
+  terminalScope, importsOf, scannedFiles, literalCounts, colourLiteralsIn, readSrc, tokenNames,
   locallyDeclared,
 } from './__tests__/themeScope'
 
@@ -75,6 +75,12 @@ describe('terminal theme rail — hardcoded colours', () => {
     // Other lanes' files are not walked, and theme definitions are not scanned.
     expect(scope.some((f) => f.startsWith('components/chart/'))).toBe(false)
     expect(scannedFiles()).not.toContain('styles/tokens.css')
+  })
+
+  it("CONTROL: the Screener's boards are left out, and Screener.jsx is the only way to them", () => {
+    const boards = (f) => f.startsWith('pages/screener/workspace/')
+    expect(terminalScope().filter(boards)).toEqual([])
+    expect(terminalScope().filter((f) => importsOf(f).some(boards))).toEqual(['pages/Screener.jsx'])
   })
 
   it('CONTROL: the detector sees a literal, and only the sanctioned forms pass', () => {

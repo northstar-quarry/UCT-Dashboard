@@ -75,6 +75,7 @@ import { bindConstsFor } from './ast/bind'
 import { periodValuesDiffer } from './periodReads'
 import { runtimeErrorWords } from './runtimeErrorText'
 import { semanticsOptsFor } from './definitionSemantics.js'
+import { eveningOptsOf } from './clockMemo.js'
 
 export { RUNTIME_ERROR_TITLE, tradingViewErrorText } from './runtimeErrorText'
 
@@ -171,17 +172,18 @@ export function runtimeErrorStopFor(def, bars, instanceInputs, ctx = {}) {
   let key
   try {
     key = JSON.stringify([def.id, def.version, inputs, ctx && ctx.tf, (ctx && ctx.newestBarIsForming) ?? null,
-      fromListing, ctx && ctx.symbol ? [ctx.symbol.ticker, ctx.symbol.exchange] : null,
+      !!ctx && ctx.newestBarUnconfirmed === true, fromListing, ctx && ctx.symbol ? [ctx.symbol.ticker, ctx.symbol.exchange] : null,
       (def.compute && def.compute.treesHash) || (def.compute && def.compute.fn) || null])
   } catch { key = null }
   let byKey = MEMO.get(bars)
   if (key !== null && byKey && byKey.has(key)) return byKey.get(key)
 
-  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol })
+  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol, bars, others: def.meta && def.meta.otherSymbols })
   const budget = documentBudget(def.compute)   // ⭐⭐ E1b: the document's class
   const iopts = {
     tf: ctx && ctx.tf,
     newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
+    ...eveningOptsOf(ctx),
     ...(fromListing ? { historyFromListing: true } : {}),
     // engine 78 (#1858) -- a stop's guard compares the way its document does (a Pine document within
     // TradingView's epsilon: `definitionSemantics.js::semanticsOptsFor`)

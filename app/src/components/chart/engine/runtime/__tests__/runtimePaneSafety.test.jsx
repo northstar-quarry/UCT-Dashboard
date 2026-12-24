@@ -59,7 +59,7 @@ const TINY = ['//@version=5', 'indicator("t")', 'var float s = 0.0', 's := s + c
 // `rt7ArrayNa.test.js`). `array.sum` of an empty array is still an unmeasured, named stop.
 // ⭐ W6-T5 — `array.median` of an EMPTY array is `na` now (its v6 reference entry); an `na`
 // ELEMENT is what still stops the script by name (W6-A1).
-const EMPTY_MAX = ['//@version=5', 'indicator("t")', 'a = array.from(1.0, na)', 'plot(array.median(a))', ''].join(LF)
+const EMPTY_MAX = ['//@version=5', 'indicator("t")', 'a = array.from(1.0, na)', 'plot(array.get(a, 5))', ''].join(LF)
 
 const rtDef = (source, id = 'u_rf_safety') => ({
   id,
@@ -91,9 +91,8 @@ describe('RF — a VM throw and a limit stop are refusals by name, never `engine
     try { computeRuntimeColumns(rtDef(EMPTY_MAX), rows(30), { tf: 'D' }) } catch (e) { err = e }
     expect(err.guard).toBe(RUNTIME_FAILED_GUARD)
     expect(err.message).toMatch(/stopped on bar 1 of 30/) // 1-based: the first bar (LIMITS r1)
-    // ⭐ UIE PHASE 3 (M5) — `array.sum` of an empty array is measured now (na); `array.median`
-    // is still a stop of the script's own
-    expect(err.message).toMatch(/array\.median/)
+    // a read past the end of its list stops the script there too
+    expect(err.message).toMatch(/array\.get/)
     // through the registry: a reason, never a throw on the paint path
     const cols = registry.computeFor(rtDef(EMPTY_MAX, 'u_rf_f2'), rows(30), undefined, { tf: 'D' })
     expect(Object.keys(cols)).toEqual([])

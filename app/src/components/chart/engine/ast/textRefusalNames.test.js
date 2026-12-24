@@ -7,13 +7,10 @@
 // gave up without saying on what. Read at their source lines they are seven SHAPES
 // (`docs/pine/capture-queue-2026-11-02-w3.md`), and this file pins what S1 did with each:
 //
-//   A  `str.format`'s `{N,number,percent}` element is REFUSED BY NAME (r3): the published rule
-//      names no sign, and no capture shows a percent, so nothing is drawn until Q-W3-3 matches
-//      (`pineTextFormat.js::PERCENT_CAPTURED`); the formatting code is kept and unit-railed;
+//   A  `str.format`'s number elements are carried (engine 135: `hist-check-39` and `-40` answered the capture rows);
 //   B  every other shape is refused BY NAME: `cellTextWhy` carries the guard and the
-//      spelled shape, never "no refusal recorded" — the `{N,date,…}` and bare `{N,number}`
-//      elements, the `integer` preset, and the per-pass loop shapes (an element picked out of
-//      a list by the counter, a helper over a per-pass value, a `?:` that moves per pass);
+//      spelled shape, never "no refusal recorded" — the `{N,date,…}` element, and the per-pass loop shapes (an
+//      element picked out of a list by the counter, a helper over a per-pass value, a `?:` that moves per pass);
 //   C  controls: what drew before draws unchanged.
 //
 // ⛔ The named refusal rides `lastTextRefusal`, NOT `lastCanonRefusal`: the latter is read
@@ -24,11 +21,7 @@ import { describe, it, expect } from 'vitest'
 
 import { translatePine } from './pine'
 import { assertObjectProgram } from './objectProgram'
-import {
-  compileMessagePattern, formatMessageNumber, percentMessageNumber, percentWithheldWhy,
-  percentFormatUncaptured, percentCornerWhy, PERCENT_CAPTURED, servedPreset, isMessageNumberFormat,
-  MESSAGE_NUMBER_PRESETS, MESSAGE_NUMBER_PATTERNS,
-} from '../pineTextFormat.js'
+import { compileMessagePattern, formatMessageNumber, isMessageNumberFormat } from '../pineTextFormat.js'
 import { buildObjectLane, runObjectLane } from '../runtime/objectLane.js'
 import { OBJECT_STATUS } from '../objectRuntime'
 import { toRenderState } from '../objectRenderState'
@@ -73,133 +66,22 @@ const P = {
   helperParam: script('f_cell(table _t, int _r, string _s) =>', '    table.cell(_t, 0, _r, _s)', 'if barstate.islast', `    ${TBL}`, '    f_cell(t, 0, "hello")', '    f_cell(t, 1, "A " + str.tostring(close, "#.##"))'),
 }
 
-describe('A — `{N,number,percent}` is REFUSED BY NAME until capture Q-W3-3 matches (r3, B1+B2)', () => {
-  // The rule's words ("multiplies by 100, rounds to the nearest whole number") name no sign, no
-  // sign character and no placement, and no capture shows a percent: every percent value,
-  // positive or negative, is withheld. The formatting code is KEPT behind `PERCENT_CAPTURED`.
-  const SAMPLE = [0.5, 0.1, 0.2, 0.296, 0.004, 0, 1, 9.994, -0.126, -0.004, -0.575, -0.124, -0.5, 0.575, 0.125, -0.125, 10, NaN]
-  it('⛔ the gate is shut and nothing is served', () => {
-    expect(PERCENT_CAPTURED).toBe(false)
-    expect(servedPreset('percent')).toBe(false)
-    expect(isMessageNumberFormat('percent')).toBe(false)
-    expect(Object.keys(MESSAGE_NUMBER_PRESETS)).toEqual(['percent']) // the rule stays on file
-    expect(Object.keys(MESSAGE_NUMBER_PATTERNS)).toEqual(['#.##'])
+describe('A — a number element is carried (`hist-check-39`, `-40`: Q-W3-2 and Q-W3-3 are answered)', () => {
+  it('⭐ `percent`, spaced or not, `integer` and a bare `{N,number}`', () => {
+    for (const [src, fmt] of [[P.percent, 'percent'], [P.percentSpaced, 'percent'], [P.integer, 'integer'], [P.numberBare, '#,##0.###']]) {
+      const { cells: got, dropped } = cells(src)
+      expect(dropped).toEqual({})
+      expect(findNum(got[0].props.text.node)).toMatchObject({ t: 'num', form: 'message', fmt })
+    }
   })
-
-  it('⛔ the grammar refuses the keyword BY NAME, spaced or not, as master did', () => {
-    expect(compileMessagePattern('{0,number,percent}', 1)).toEqual({ ok: false, why: 'format:number-pattern:percent' })
-    expect(compileMessagePattern('Expected return is {0, number, percent} - {1, number, percent}', 2).why).toBe('format:number-pattern: percent')
-    expect(compileMessagePattern('{0, number ,	percent }', 1).ok).toBe(false)
-    expect(compileMessagePattern('{0,number,integer}', 1).why).toBe('format:number-pattern:integer')
-    expect(compileMessagePattern('{0,number,currency}', 1).why).toBe('format:number-pattern:currency')
-    expect(compileMessagePattern('{0,number,#.##}', 1).ok).toBe(true) // control: the captured pattern still reads
-  })
-
   it('⛔ the type keyword is trimmed as Java String.trim does: U+0000..U+0020 only, never NBSP', () => {
-    const NBSP = String.fromCharCode(0xa0)
-    expect(compileMessagePattern('{0, number ,#.##}', 1).ok).toBe(true)
-    expect(compileMessagePattern(`{0,${NBSP}number,#.##}`, 1).why).toBe(`format:element:${NBSP}number`)
-    expect(compileMessagePattern(`{0,number${NBSP},#.##}`, 1).why).toBe(`format:element:number${NBSP}`)
+    expect(compileMessagePattern('{0,\u00a0number,percent}', 1).ok).toBe(false)
+    expect(compileMessagePattern('{0, number ,percent}', 1).ok).toBe(true)
   })
-
-  it('⛔ every value, positive AND negative, is withheld by name `percent:uncaptured`', () => {
-    for (const n of SAMPLE) {
-      expect(percentMessageNumber(n), String(n)).toBeNull()
-      expect(percentWithheldWhy(n), String(n)).toBe('percent:uncaptured')
-      expect(formatMessageNumber(n, 'percent'), String(n)).toBeNull()
-    }
-    expect(formatMessageNumber(0.5, '#.##')).toBe('0.5') // control: the captured pattern still formats
+  it('⛔ the document validator still refuses a pattern this module does not read', () => {
+    expect(isMessageNumberFormat('percent')).toBe(true)
+    for (const f of ["'x'#", '#,', '0.0E0', '0#']) expect(isMessageNumberFormat(f), f).toBe(false)
   })
-
-  it('⛔ the translator drops the cell BY NAME, with the capture row in the sentence', () => {
-    for (const src of [P.percent, P.percentSpaced]) {
-      const { cells: got, dropped, why } = cells(src)
-      expect(got).toHaveLength(0)
-      expect(dropped['cell:text']).toBeGreaterThan(0)
-      expect(why[0]).toMatch(/number pattern `[ ]?percent` no capture or published example pins/)
-      expect(why[0]).toMatch(/Q-W3-3/)
-    }
-  })
-
-  it('⛔ the document validator refuses a forged `percent` node', () => {
-    const t = translatePine(P.control, {})
-    const forged = JSON.parse(JSON.stringify(t.objects))
-    findNum(forged.ops.find((o) => o.k === 'cell').props.text.node).fmt = 'percent'
-    expect(() => assertObjectProgram(forged)).toThrow(/str\.format pattern "percent" is not one a capture or published rule pins/)
-  })
-
-  it('⛔ the object lane draws NOTHING for a percent label, whatever the value', () => {
-    const N = 12
-    for (const close of [150, 100 * 0.874, 112.5]) {
-      const BARS = Array.from({ length: N }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100, h: 160, l: 90, c: close, v: 1000000 }))
-      const src = script('if barstate.islast', '    label.new(bar_index, close, str.format("Return {0,number,percent}", close / open - 1))')
-      const lane = buildObjectLane(src, { tf: 'D', newestBarIsForming: false, bars: BARS })
-      expect(lane.ok, `close ${close}`).toBe(false)
-    }
-  })
-
-  it('⭐ KEPT, NOT SERVED — the reference\'s three examples, character for character', () => {
-    expect(percentFormatUncaptured(0.5)).toBe('50%')
-    expect(percentFormatUncaptured(0.1)).toBe('10%')
-    expect(percentFormatUncaptured(0.2)).toBe('20%')
-  })
-
-  it('KEPT, NOT SERVED — "rounds the result to the nearest whole number": rounded, not truncated, either sign', () => {
-    expect(percentFormatUncaptured(0.296)).toBe('30%')
-    expect(percentFormatUncaptured(0.294)).toBe('29%')
-    expect(percentFormatUncaptured(-0.126)).toBe('-13%')
-    expect(percentFormatUncaptured(-0.124)).toBe('-12%')
-    expect(percentFormatUncaptured(0)).toBe('0%')
-    expect(percentFormatUncaptured(1)).toBe('100%')
-    expect(percentFormatUncaptured(9.994)).toBe('999%')
-  })
-
-  it('KEPT, NOT SERVED — r2 off a tie in EITHER reading the value is drawn: the neighbours of the decimal ties', () => {
-    // each sits 0.1 % from a decimal tie: binary and decimal readings, HALF_UP and HALF_EVEN agree
-    const drawn = [
-      [0.574, '57%'], [0.576, '58%'], [0.144, '14%'], [0.146, '15%'], [0.034, '3%'], [0.036, '4%'],
-      [-0.574, '-57%'], [-0.576, '-58%'], [-0.144, '-14%'], [-0.146, '-15%'],
-    ]
-    for (const [n, out] of drawn) {
-      expect(percentCornerWhy(n), String(n)).toBeNull()
-      expect(percentFormatUncaptured(n), String(n)).toBe(out)
-    }
-    expect(percentFormatUncaptured(0.004)).toBe('0%') // a positive zero is the rule's own "0%"
-  })
-
-  it('KEPT, NOT SERVED — WITHHELD where the rule\'s words do not settle the characters', () => {
-    expect(percentFormatUncaptured(0.125)).toBeNull() // an exact tie at the whole percent (12.5)
-    expect(percentFormatUncaptured(-0.125)).toBeNull()
-    expect(percentFormatUncaptured(10)).toBeNull() // 1000 %: the grouping comma is unmeasured
-    expect(percentFormatUncaptured(-10)).toBeNull()
-    // the bound is on the ROUNDED whole: 999.6 % rounds to 1000 ("1,000%" under `#,###%`)
-    expect(percentFormatUncaptured(9.996)).toBeNull()
-    expect(percentFormatUncaptured(-9.996)).toBeNull()
-    expect(percentFormatUncaptured(-0.004)).toBeNull() // rounds to a negative zero
-    expect(percentCornerWhy(-0.004)).toBe('percent:negative-zero')
-    // ⛔ r2 — `-0` itself: Java's DecimalFormat prints "-0%"; the docs do not say
-    expect(percentFormatUncaptured(-0)).toBeNull()
-    expect(percentCornerWhy(-0)).toBe('percent:negative-zero')
-    expect(percentCornerWhy(0)).toBeNull()
-    expect(percentCornerWhy(0.125)).toBe('percent:tie')
-    expect(percentCornerWhy(9.996)).toBe('percent:grouping')
-    expect(percentCornerWhy(NaN)).toBe('percent:na')
-    expect(percentFormatUncaptured(NaN)).toBeNull()
-    expect(percentFormatUncaptured(Infinity)).toBeNull()
-    expect(percentFormatUncaptured('0.5')).toBeNull()
-  })
-
-  it('KEPT, NOT SERVED — r2 a DECIMAL half tie is withheld by name although the binary product is not x.5', () => {
-    // 0.575 * 100 === 57.49999999999999: a binary product draws "57%", a decimal reading
-    // "58%" under HALF_UP and HALF_EVEN alike; no published source says which TradingView uses
-    const ties = [0.035, 0.145, 0.275, 0.285, 0.545, 0.555, 0.565, 0.575]
-    expect(0.575 * 100).toBe(57.49999999999999)
-    for (const n of [...ties, ...ties.map((v) => -v)]) {
-      expect(percentCornerWhy(n), String(n)).toBe('percent:decimal-tie')
-      expect(percentFormatUncaptured(n), String(n)).toBeNull()
-    }
-  })
-
 })
 
 describe('B — every other S1 shape is refused BY NAME, never "no refusal recorded"', () => {
@@ -215,16 +97,6 @@ describe('B — every other S1 shape is refused BY NAME, never "no refusal recor
     const { why } = whyOf(P.date)
     expect(why[0]).toMatch(/pine:text-value/)
     expect(why[0]).toMatch(/`str\.format` has a `\{N,date,…\}` element/)
-  })
-
-  it('⛔ a bare `{N,number}` element names itself (capture row Q-W3-2)', () => {
-    const { why } = whyOf(P.numberBare)
-    expect(why[0]).toMatch(/`\{N,number\}` element with no pattern/)
-  })
-
-  it('⛔ the `integer` preset names the pattern (capture row Q-W3-3)', () => {
-    const { why } = whyOf(P.integer)
-    expect(why[0]).toMatch(/number pattern `integer` no capture or published example pins/)
   })
 
   it('⛔ a string list read by the counter: `loop:per-pass`, the shape spelled', () => {
@@ -251,7 +123,7 @@ describe('B — every other S1 shape is refused BY NAME, never "no refusal recor
     // one dropped cell OP per probe (a loop's cell is one op, however many passes), and
     // the loop probes' `loop:empty` beside it — measured on the merge base before the
     // names landed (W3-S1 probes, 2026-11-02)
-    for (const src of [P.date, P.numberBare, P.integer]) expect(cells(src).dropped).toEqual({ 'cell:text': 1 })
+    for (const src of [P.date]) expect(cells(src).dropped).toEqual({ 'cell:text': 1 })
     for (const src of [P.loopList, P.loopHelper, P.loopTernary, P.loopLocal]) {
       expect(cells(src).dropped).toEqual({ 'cell:text': 1, 'loop:empty': 1 })
     }
@@ -286,7 +158,7 @@ describe('C — controls: what drew before draws unchanged', () => {
   it('the bare `{N}` rendering is what the liquidation-levels capture pinned', () => {
     expect(formatMessageNumber(120.42566666666667)).toBe('120.426')
     expect(formatMessageNumber(5)).toBe('5')
-    expect(formatMessageNumber(1000)).toBeNull()
+    expect(formatMessageNumber(1000)).toBe('1,000')
   })
 })
 

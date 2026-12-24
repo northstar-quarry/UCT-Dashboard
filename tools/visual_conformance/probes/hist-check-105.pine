@@ -1,0 +1,21 @@
+//@version=6
+indicator("Hist Check 105", overlay = true, max_boxes_count = 50)
+// which written na stays na when it is given a transparency (v6)
+num(color c) => na(c) ? -1 : color.r(c) + 1000 * color.g(c) + 1000000 * color.b(c)
+bool up = close > open
+plot(num(color.new(color(na), 50)), "a1", display = display.data_window)
+plot(num(color.new(up ? #112233 : color(na), 50)), "a2", display = display.data_window)
+plot(num(color.new(up ? #112233 : na, 50)), "a3", display = display.data_window)
+soft(color c, t) => color.new(c, t)
+plot(num(soft(na, 50)), "a4", display = display.data_window)
+twice(c) =>
+    d = c
+    color.new(d, 50)
+plot(num(twice(color(na))), "a5", display = display.data_window)
+color never = na
+plot(num(soft(never, 50)), "a6", display = display.data_window)
+plot(num(color.new(color.new(na, 50), 20)), "a7", display = display.data_window)
+bgcolor(color.new(na, 90), title = "bg na")
+bgcolor(color.new(never, 90), title = "bg never")
+if barstate.islast
+    box.new(bar_index - 5, high, bar_index, low, border_color = color.new(na, 50), bgcolor = color.new(never, 50))

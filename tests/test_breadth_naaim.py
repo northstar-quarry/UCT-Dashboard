@@ -72,7 +72,7 @@ def test_fill_records_the_series_and_the_rows_after_publication(monkeypatch):
 
 def test_fill_without_keys_writes_nothing(monkeypatch):
     from api.services import breadth_monitor as bm
-    monkeypatch.delenv("TWITTERAPI_IO_API_KEY", raising=False)
+    monkeypatch.delenv("SOCIALDATA_API_KEY", raising=False)
     monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
     monkeypatch.setattr(nm, "prior_reading", lambda: None)
     nm._DONE.clear()

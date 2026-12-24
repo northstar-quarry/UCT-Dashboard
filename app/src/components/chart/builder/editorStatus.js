@@ -86,8 +86,12 @@ export const FAMILIES = Object.freeze([
     id: 'block',
     exact: ['pine:block'],
     label: 'Code that does not run on every bar',
-    why: 'On a chart where this code skips a bar and then runs again, TradingView\'s value depends on '
-      + 'history we do not keep, so that value is withheld on that chart.',
+    // ENGINE 133: the bar-by-bar lane counts such a call over its own runs, and the member door moves the script there
+    // (`memberPane/memberPaneDefinition.js::routeByCost`, `routeByCost.test.js`); a chart that does not start at the
+    // symbol's first bar still draws the formula form, which withholds the value (`pine:block`).
+    why: 'On a chart where this code skips a bar and then runs again, TradingView counts its calculations only '
+      + 'over the bars the code ran on. UCT keeps that count only when it draws the script bar by bar from the '
+      + 'symbol\'s first bar, and this chart was not drawn that way, so the value is withheld on this chart.',
   },
   {
     id: 'period',

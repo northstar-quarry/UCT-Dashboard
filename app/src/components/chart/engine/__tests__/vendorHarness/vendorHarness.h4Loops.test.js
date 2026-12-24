@@ -131,11 +131,20 @@ describe('H4 (1) — a call-site length that is constant arithmetic', () => {
     sameColumn(runtime(b, plotIndex(b)), runtime(a, plotIndex(a)), 'inline sum')
   })
 
-  it('⛔ a `/` length keeps its refusal (Pine\'s integer division is version-dependent): DY1, by name', () => {
-    const p = probeRuntimeProgram(wmaScript('vl3 / 2'))
-    expect(p.ok).toBe(false)
-    expect(p.refusal.guard).toBe('runtime:history-dynamic-offset')
-    expect(p.refusal.message).toMatch(/built with `\/`.*DY1/)
+  it('⭐ a `/` length keeps its fraction (13 / 2 = 6.5: `hist-check-11`; refused before engine 135)', () => {
+    const src = wmaScript('vl3 / 2')
+    const { n, open, close, volume } = series()
+    const want = Array.from({ length: n }, (_, t) => {
+      let norm = 0
+      let sum = 0
+      for (let i = 0; i <= 5.5; i += 1) {
+        const w = (6.5 - i) * 6.5
+        norm += w
+        sum += at(volume, t, i) * w * (at(close, t, i) < at(open, t, i) ? -1 : 1)
+      }
+      return sum / norm
+    })
+    expect(sameColumn(runtime(src, plotIndex(src)), want, 'pine_wma(volume, vl3 / 2)')).toBe(n - 5)
   })
 
   // ⭐ A1 (feat/a1-series-param-offsets, engine 91): a `%` of whole numbers is whole in every version, and the
@@ -195,7 +204,8 @@ describe('H4 (2) — a helper whose body ends in an `if` around a loop is valuel
     expect(sameColumn(got, want, 'Kalman')).toBe(n)
   })
 
-  it('⛔ reading such a helper\'s value is refused by name at the call site', () => {
+  // engine 147: the loop's last finished pass is its value (`hist-check-255`), so the helper has one. ⚰️ Refused by name before.
+  it('⭐ such a helper hands back what the loop\'s last pass worked out', () => {
     const src = `//@version=5
 indicator("t")
 f(x) =>
@@ -207,9 +217,9 @@ v = f(close)
 plot(v)
 `
     const p = probeRuntimeProgram(src)
-    expect(p.ok).toBe(false)
-    expect(p.refusal.guard).toBe('runtime:function')
-    expect(p.refusal.message).toMatch(/`f`/)
+    expect(p.ok, p.ok ? '' : p.refusal.message).toBe(true)
+    const got = runtime(src, 0)
+    expect(sameColumn(got, series().close.map((c) => (c > 0 ? 3 : NaN)), 'the last pass')).toBe(series().n)
   })
 
   it('control: a helper whose trailing `if` ends in a VALUE still returns it', () => {

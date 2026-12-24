@@ -863,7 +863,7 @@
 .setMenu button:hover { background: var(--tt-row-hover, color-mix(in srgb, var(--text-heading) 7%, transparent)); }
 .setMenuActive { color: var(--tt-accent, var(--ut-gold)) !important; font-weight: 700; }
 .setMenuSep { height: 1px; background: var(--tt-divider, var(--border)); margin: 4px 2px; }
-.setMenuDanger { color: var(--danger-ink) !important; }
+.setMenuDanger { color: var(--error-ink) !important; }
 .setEditBtn, .setAddBtn {
   font-family: var(--font-sans);
   font-size: calc(10px * var(--tt-font-scale, 1));
@@ -1845,7 +1845,7 @@
 }
 .setUctRow:hover .setUctIcon, .setUctIcon:focus-visible { opacity: 1; }
 .setUctIcon:hover { color: var(--text-bright, #f8f7f3); background: var(--bg-hover, rgba(255, 255, 255, 0.07)); }
-.setUctIconDanger:hover { color: var(--danger-ink, #f0525a); background: color-mix(in srgb, var(--loss, #f0525a) 12%, transparent); }
+.setUctIconDanger:hover { color: var(--error-ink, #f0525a); background: color-mix(in srgb, var(--error, #f0525a) 12%, transparent); }
 .setUctConfirm { flex: 1; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; min-width: 0; }
 .setUctConfirmLabel { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text, #e9e6de); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setUctDanger, .setUctQuiet {
@@ -1854,8 +1854,8 @@
   border: none; border-radius: 6px; cursor: pointer;
   font: 600 12px var(--font-sans);
 }
-.setUctDanger { background: color-mix(in srgb, var(--loss, #f0525a) 18%, transparent); color: var(--danger-ink, #f0525a); }
-.setUctDanger:hover { background: color-mix(in srgb, var(--loss, #f0525a) 28%, transparent); }
+.setUctDanger { background: color-mix(in srgb, var(--error, #f0525a) 18%, transparent); color: var(--error-ink, #f0525a); }
+.setUctDanger:hover { background: color-mix(in srgb, var(--error, #f0525a) 28%, transparent); }
 .setUctQuiet { background: none; color: var(--text-muted, #a9a59b); }
 .setUctQuiet:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.07)); color: var(--text-bright, #f8f7f3); }
 .setUctInput {

@@ -27,8 +27,8 @@ const BARS = Array.from({ length: N }, (_, i) => (
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const head = '//@version=6\nindicator("t", overlay = true)\n'
 
-function runPine(src, limits) {
-  const built = buildRuntimeIr(head + src, { bars: BARS, inputs: {} })
+function runPine(src, limits, version = 6) {
+  const built = buildRuntimeIr(head.replace('6', version) + src, { bars: BARS, inputs: {} })
   if (!built.ok) throw new Error(`refused: ${built.refusal.message}`)
   const program = lowerIrProgram(built.ir)
   const { outputs } = execute(program, {
@@ -190,13 +190,14 @@ describe('typed arrays in the runtime lane', () => {
       + 'plot(array.size(a) == 2 and na(array.get(a, 0)) ? 1 : 0)\n')).toEqual(all(1))
   })
 
-  it('…and for bool and string the array is served, but READING its unmeasured fill stops by name', () => {
-    // ⛔ What TradingView fills a sized `bool` or `string` array with has not
+  it('…and for a bool before v6 the array is served, but READING its unmeasured fill stops by name', () => {
+    // ⛔ What TradingView fills a sized `bool` array with in an older script has not
     // been measured on a chart, and a guess there is a wrong value in a
     // member's table with nothing to catch it. ⭐ UIE PHASE 3 (M5) — so no guess is
     // made: the elements hold `UNFILLED` (`collections.js`) and READING one stops.
-    expect(runPine('a = array.new<string>(2)\nplot(array.size(a))\n')).toEqual(all(2))
-    expect(() => runPine('a = array.new<string>(2)\nplot(str.length(array.get(a, 0)))\n'))
+    // (⭐ ENGINE 145: a text's fill and a v6 bool's are measured, `engine145.test.js`.)
+    expect(runPine('a = array.new<bool>(2)\nplot(array.size(a))\n', undefined, 5)).toEqual(all(2))
+    expect(() => runPine('a = array.new<bool>(2)\nplot(array.get(a, 0) ? 1 : 0)\n', undefined, 5))
       .toThrow(/has not been measured/)
   })
 
@@ -213,14 +214,14 @@ describe('typed arrays in the runtime lane', () => {
     // different programs. Interning the op table by name alone gives the second
     // one the FIRST one's element type — found by a mutation run, and invisible
     // to every other case here because none used two types at once. The sized
-    // `<string>` fill must still refuse its READ even though a `<float>` one preceded
+    // `<bool>` fill must still refuse its READ even though a `<float>` one preceded
     // it, whose `na` fill is read freely.
-    expect(runPine('a = array.new<float>(1)\nb = array.new<string>(1)\n'
+    expect(runPine('a = array.new<float>(1)\nb = array.new<bool>(1)\n'
       + 'plot(na(array.get(a, 0)) ? array.size(a) + array.size(b) : 0)\n')).toEqual(all(2))
     expect(() => runPine(
       'a = array.new<float>(1)\n'
-      + 'b = array.new<string>(1)\n'
-      + 'plot(str.length(array.get(b, 0)))\n')).toThrow(/has not been measured/)
+      + 'b = array.new<bool>(1)\n'
+      + 'plot(array.get(b, 0) ? 1 : 0)\n', undefined, 5)).toThrow(/has not been measured/)
   })
 
   it('CONTROL: a void call cannot be used as a VALUE', () => {

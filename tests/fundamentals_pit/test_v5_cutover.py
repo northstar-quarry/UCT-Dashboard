@@ -337,6 +337,41 @@ def test_a_withholding_cluster_holds_the_batch(env, monkeypatch):
     assert PUB.read_current(env["t"]) == cur0
 
 
+def test_a_held_batch_says_so_in_the_status_file(env, monkeypatch):
+    """MEASURED 2026-12-22: a held batch wrote no status, so status.json still read as it did on 2026-11-04."""
+    monkeypatch.setattr(P, "ticker_index", lambda conn: {})
+    rec = _batch(env, FACTS + [NEWQ], ACCNS + [NEWQ_ACCN], [{"accn": "A-24-2", "cik": CIK, "form": "10-Q"}])
+    assert rec["state"] == "WITHHELD"
+    assert json.load(open(env["p"]["status"]))["state"] == "WITHHELD"
+
+
+def test_quarantined_companies_do_not_count_toward_the_withholding_cluster(env, monkeypatch):
+    """MEASURED 2026-12-22: 18 quarantined companies (their old version is kept) held 3,559 others for seven weeks."""
+    cur0 = PUB.read_current(env["t"])
+    real = VAL.validate_company
+    def fake(conn, cik, **kw):
+        r = real(conn, cik, **kw)
+        r["ok"], r["errors"] = False, {"UNEXPLAINED_WITHHOLDING_CHANGE": 1}
+        r["withholding"] = {"cik": cik, "direction": "withheld", "classification": "UNEXPLAINED", "triggering_filings": [],
+                            "affected_metric_families": [], "previously_served_points_removed": 0}
+        return r
+    monkeypatch.setattr(VAL, "validate_company", fake)
+    monkeypatch.setattr(PL, "withholding_anomaly_threshold", lambda span: 1)
+    rec = _batch(env, FACTS + [NEWQ], ACCNS + [NEWQ_ACCN], [{"accn": "A-24-2", "cik": CIK, "form": "10-Q"}])
+    assert rec["validation"]["batch_errors"] == [] and rec["validation"]["quarantined"] == [CIK]
+    assert rec["withholding_rail"]["newly_withheld"] == 0 and rec["withholding_rail"]["withheld_but_quarantined"] == 1
+    assert PUB.read_current(env["t"]) == cur0                                 # the quarantined company never moved
+
+
+def test_a_held_daily_batch_is_told_to_ops_once_a_day_and_never_by_the_ten_minute_cycle():
+    from api.services.fundamentals_pit import schedule as SCH
+    held = {"state": "WITHHELD", "validation": {"changed": 3559, "batch_errors": ["withholding anomaly: 22"]}}
+    assert SCH.held_alert_text("cycle", held) is None
+    assert SCH.held_alert_text("daily", {"state": "PUBLISHED"}) is None
+    text = SCH.held_alert_text("daily", held)
+    assert "3559 companies are waiting" in text and "withholding anomaly: 22" in text
+
+
 def test_a_ledger_that_loses_split_rows_is_never_an_explanation():
     """MEASURED 2026-09-30: SEC dropped old tickers (PHGE, BTOG, RAY) from three companies' submissions; the ledger
     (keyed by current tickers) lost genuine reverse splits and per-share history re-based / was withheld."""
@@ -395,6 +430,96 @@ def test_a_new_split_reaches_derivation_through_the_stale_scan(env):
                        fetch_company=_fetch(FACTS, ACCNS), fetch_instance=lambda c, a: None, sync_split=False)
     assert rec["stale_scan"]["added_to_pending"] == [CIK] and rec["stale_scan"]["detail"][str(CIK)]["gained"] == 1
     assert rec["state"] == "PUBLISHED" and rec["validation"]["quarantined"] == []
+
+
+def _sec(live, cik, tickers, at):
+    S.put_security(live, cik, "X", tickers, "1231", at)
+    live.commit()
+
+
+DAY = 86400
+
+
+def test_a_changed_ticker_keeps_the_split_history_of_the_old_one(env):
+    live = L.connect_live(env["p"])
+    _sec(live, 9, ["OLDT"], NOW)
+    live.executemany("INSERT INTO split_event VALUES (?,?,?,'massive',NULL,1)", [("OLDT", "2020-01-02", 0.1), ("OLDT", "2024-01-02", 0.2)])
+    live.commit()
+    assert PL.keep_former_tickers(live) == []                          # nothing former yet
+    _sec(live, 9, ["NEWT"], NOW + 5 * DAY)
+    assert PL.keep_former_tickers(live) == [9]
+    assert S.security(live, 9)["tickers"] == ["NEWT", "OLDT"]          # SEC's own first
+    assert PL.keep_former_tickers(live) == [] and PL.keep_former_tickers(live, [9]) == []
+    _sec(live, 9, [], NOW + 9 * DAY)                                   # delisted: SEC lists no ticker at all
+    PL.keep_former_tickers(live)
+    assert S.security(live, 9)["tickers"] == ["OLDT"]                  # NEWT never had a split: nothing to keep
+    live.close()
+
+
+def test_a_former_ticker_somebody_else_holds_or_split_under_later_is_not_kept(env):
+    live = L.connect_live(env["p"])
+    _sec(live, 9, ["OLDT"], NOW)
+    live.execute("INSERT INTO split_event VALUES ('OLDT','2020-01-02',0.1,'massive',NULL,1)"); live.commit()
+    _sec(live, 9, ["NEWT"], NOW + 5 * DAY)
+    PL.keep_former_tickers(live)
+    # a split under the old ticker after this company was seen under the new one: whose it is cannot be said
+    live.execute("INSERT INTO split_event VALUES ('OLDT','2026-11-20',0.5,'massive',NULL,1)"); live.commit()
+    assert PL.keep_former_tickers(live) == [9] and S.security(live, 9)["tickers"] == ["NEWT"]
+    live.execute("DELETE FROM split_event WHERE ex_date='2026-11-20'"); live.commit()
+    assert PL.keep_former_tickers(live) == [9] and S.security(live, 9)["tickers"] == ["NEWT", "OLDT"]
+    _sec(live, 10, ["OLDT"], NOW + 6 * DAY)                            # another company took it
+    assert PL.keep_former_tickers(live) == [9] and S.security(live, 9)["tickers"] == ["NEWT"]
+    live.close()
+
+
+def test_a_split_is_judged_against_the_served_version_not_the_running_note(env, monkeypatch):
+    monkeypatch.setattr(PL, "PRODUCTION_SOURCES", ("massive",))
+    live = L.connect_live(env["p"])
+    _sec(live, 9, ["AAA"], NOW)
+    parent = {"built_at": int(NOW), "tickers": ["AAA"]}
+    live.execute("INSERT INTO split_event VALUES ('AAA','2020-01-02',0.1,'massive',NULL,?)", (int(NOW),)); live.commit()
+    assert PL.ledger_moved_since(live, 9, parent) == (0, 0)
+    live.execute("INSERT INTO v5_ledger_change VALUES (9,0,1)")         # a stale note says `lost`: it is not asked
+    live.execute("INSERT INTO split_event VALUES ('AAA','2026-10-02',0.5,'massive',NULL,?)", (int(NOW) + DAY,)); live.commit()
+    assert PL.ledger_moved_since(live, 9, parent) == (1, 0)
+    _sec(live, 9, ["BBB"], NOW + 2 * DAY)                              # the rows are really gone
+    assert PL.ledger_moved_since(live, 9, parent) == (0, 1)
+    assert PL.ledger_moved_since(live, 9, None) is None and PL.ledger_moved_since(live, 9, {"built_at": 1}) is None
+    live.close()
+
+
+def test_a_boundary_a_restart_lost_is_read_from_the_store(env):
+    live = L.connect_live(env["p"])
+    built = live.execute("SELECT max(first_seen_at) FROM filing").fetchone()[0]
+    parent = {"built_at": built, "tickers": ["TST"]}
+    assert PL.boundary_since(live, CIK, parent) is None and PL.boundary_since(live, CIK, None) is None
+    live.execute("INSERT INTO filing (accn,cik,form,filing_date,public_at,first_seen_at) VALUES ('N-1',?,'10-Q',20261105,1793900000,?)",
+                 (CIK, built + 5))
+    live.execute("INSERT INTO filing (accn,cik,form,filing_date,public_at,first_seen_at) VALUES ('N-2',?,'10-Q',20261110,1794300000,?)",
+                 (CIK, built + 9))
+    live.commit()
+    assert PL.boundary_since(live, CIK, parent) == 1793900000
+    assert PL.boundary_since(live, CIK, {**parent, "built_at": built + 5}) == 1794300000
+    live.close()
+
+
+def test_a_split_that_lands_on_a_company_already_waiting_is_an_explanation(env, monkeypatch):
+    """The case that quarantined about 50 companies: waiting to be published, then a split arrives."""
+    monkeypatch.setattr(PL, "PRODUCTION_SOURCES", ("massive",))
+    asked = []
+    real = VAL.validate_company
+    monkeypatch.setattr(VAL, "validate_company", lambda *a, **k: asked.append(k) or real(*a, **k))
+    live = L.connect_live(env["p"])
+    live.execute("INSERT INTO v5_pending VALUES (?,?,0,?)", (CIK, None, int(NOW)))
+    live.commit()
+    D.build_company(live, CIK, version=5, force=True, now=NOW)
+    live.execute("UPDATE series_point SET v=v+1 WHERE cik=? AND metric='revenue_ttm'", (CIK,)); live.commit()
+    live.close()
+    later = dt.datetime(2100, 1, 4, 18, tzinfo=dt.timezone.utc).timestamp()   # after the served version, whose clock is real
+    PL.run_batch("daily", target=env["t"], p=env["p"], now=later, days_fn=lambda d, **k: None, sync_split=True,
+                 split_rows_fn=lambda lo, hi: [("TST", "2100-01-04", 2.0, None)],
+                 fetch_company=_fetch(FACTS, ACCNS), fetch_instance=lambda c, a: None)
+    assert asked and asked[0]["split_changed"] is True and (asked[0]["ledger_gained"], asked[0]["ledger_lost"]) == (1, 0)
 
 
 # ── serving seam + rollback ─────────────────────────────────────────────────
@@ -492,6 +617,31 @@ def test_daily_batch_verifies_a_day_only_when_its_filings_are_terminal(env):
     live.close()
     assert st == "QUEUED" and vt == "2026-09-25"                  # the 10-Q's facts are not in companyfacts yet
     assert rec["horizon"]["daily_index_verified_through"] == "2026-09-25"
+
+
+def test_a_day_held_open_never_stops_the_later_days_being_read(env):
+    """A filing SEC has published no facts for holds the marker back for up to 120 days. The days after it are still
+    read, `max_days` new ones a batch, each once."""
+    live = L.connect_live(env["p"])
+    L.meta_set(live, "daily_index_verified_through", "2026-09-25")
+    asked = []
+
+    def days(d, **k):
+        asked.append(d)
+        return [{"form": "10-Q", "cik": CIK, "filed": "20260928", "accn": "0001234567-26-000077"}] if d == dt.date(2026, 9, 28) else []
+    now = dt.datetime(2026, 10, 30, 12, tzinfo=dt.timezone.utc).timestamp()
+    for want in (("2026-09-28", "2026-10-09"), ("2026-10-12", "2026-10-23"), ("2026-10-26", "2026-10-29")):
+        asked.clear()
+        PL.discover(live, "daily", now=now, days_fn=days)
+        assert PL.advance_verified_through(live) == "2026-09-25"         # the open filing still holds the marker
+        assert (asked[0].isoformat(), asked[-1].isoformat()) == want and len(asked) <= 10
+    asked.clear()
+    PL.discover(live, "daily", now=now, days_fn=days)
+    assert asked == []
+    with live:
+        live.execute("UPDATE v5_queue SET state='ARRIVED' WHERE accn='0001234567-26-000077'")
+    assert PL.advance_verified_through(live) == "2026-10-29"             # and everything read is verified at once
+    live.close()
 
 
 def test_hold_parks_every_batch(env):

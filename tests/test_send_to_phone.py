@@ -338,7 +338,7 @@ def test_quiet_hours_and_category_switches_hold_alerts_back_but_not_a_hand_off(a
     # control: the alert path IS held back by both (so the next assertion is not vacuous)
     noon = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)   # a pinned clock: never a function of the hour
     assert ap.send_to_user("u1", "T", "B", category="price_alerts", now=noon)["skipped"] == "quiet_hours"
-    assert ap.send_to_user("u1", "T", "B", category="account_security", now=noon)["skipped"] == "category_off"
+    assert ap.send_to_user("u1", "T", "B", category="catalysts", now=noon)["skipped"] == "category_off"
     assert apple.calls == []
     assert svc.send("u1", "/charts?sym=NVDA")["sent"] is True
     assert "sound" not in apple.calls[0][2]["aps"]

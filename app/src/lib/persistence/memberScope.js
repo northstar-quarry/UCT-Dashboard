@@ -45,7 +45,7 @@ export const MEMBER_LOCAL_KEYS = [
   'uct.agent.protectedLayouts', 'uct.breadth.today.layouts.v1', 'uct.screener.pinned', 'uct.screener.watchlistTarget',
   'uct.charts.watchlist.lastList.v1', 'uct.j2.selectedAccountId', 'uct.terminal.size.v1', 'uct.chartIq.riskPct',
   // the member's own history and progress
-  'breadth_scan_reviewed_v1', 'charts_mobile_sym', 'uct.charts.mobileRecents', 'uct.typedHistory', 'uct.terminal.history',
+  'breadth_scan_reviewed_v1', 'charts_mobile_sym', 'uct.charts.mobileRecents', 'uct.charts.mobileRecents.base', 'uct.typedHistory', 'uct.terminal.history',
   'uct.terminal.recentFunctions', 'uct.groups.recents', 'uct.activity.sym', 'uct.desk.article.progress',
   'desk_video_progress', 'uct.tfHabit.v1', 'uct.j2.firstReport.seen', 'uct.j2.revengeDismissed',
 ]

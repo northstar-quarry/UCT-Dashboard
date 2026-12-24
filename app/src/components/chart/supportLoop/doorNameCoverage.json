@@ -1829,7 +1829,7 @@
   },
   "second": {
    "status": "name-unknown",
-   "guard": "pine:builtin"
+   "guard": "pine:function"
   },
   "security": {
    "status": "call-unmapped",
@@ -3009,7 +3009,7 @@
   },
   "weekofyear": {
    "status": "name-unknown",
-   "guard": "pine:builtin"
+   "guard": "pine:function"
   },
   "wma": {
    "status": "reachable",

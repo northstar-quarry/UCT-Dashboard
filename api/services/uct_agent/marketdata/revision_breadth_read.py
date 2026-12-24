@@ -128,9 +128,10 @@ def _answer(params: dict, got: dict, metric: str, window: int) -> dict:
     tracked = got.get("tracked") if isinstance(got.get("tracked"), dict) else {}
     origins = tracked.get("origins") if isinstance(tracked.get("origins"), dict) else {}
     n = _whole(tracked.get("n")) or 0
-    sp, viewed = _whole(origins.get("sp500")) or 0, _whole(origins.get("viewed")) or 0
-    from_words = ("the S&P 500 list and stocks members looked at" if sp and viewed else "the S&P 500 list" if sp
-                  else "stocks members looked at")
+    sp, traded, viewed = (_whole(origins.get(k)) or 0 for k in ("sp500", "traded", "viewed"))
+    named = [w for w, k in (("the S&P 500 list", sp), ("the most-traded other companies", traded),
+                            ("stocks members looked at", viewed)) if k] or ["stocks members looked at"]
+    from_words = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
     asof, built_at = _day(got.get("asof")), _read_at(got.get("built_at"))
     tol = _num(got.get("tolerance_pct"))
     total = _counts(got.get("total")) or {}
@@ -152,7 +153,7 @@ def _answer(params: dict, got: dict, metric: str, window: int) -> dict:
         notes.append(NOTE_CUT.format(total=len(sectors), shown=len(shown)))
     notes.append(NOTE_LEFT_OUT)
     data = {"metric": metric, "window": window, "asof": asof, "covers_from": _day(got.get("covers_from")), "built_at": built_at,
-            "tracked": {"n": n, "cap": _whole(tracked.get("cap")), "origins": {"sp500": sp, "viewed": viewed},
+            "tracked": {"n": n, "cap": _whole(tracked.get("cap")), "origins": {"sp500": sp, "traded": traded, "viewed": viewed},
                         "no_sector": _whole(tracked.get("no_sector"))},
             "tolerance_pct": tol, "slack_days": _whole(got.get("slack_days")), "min_counted": _whole(got.get("min_counted")),
             "top_n": _whole(got.get("top_n")), "total": total, "sectors": shown, "count": len(sectors),

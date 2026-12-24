@@ -1,0 +1,43 @@
+/* What the Screener workspace adds to the Charts page's own classes (ChartsWorkspace.module.css,
+   LayoutDock.module.css): it draws the same top bar, board and widgets with them. */
+.page { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+/* UCT Agent's panel is open beside the board (useAgentRoom.js), which keeps the least width /charts leaves its own. */
+@media (min-width: 1025px) { .page { box-sizing: border-box; padding-right: min(var(--agent-room, 0px), calc(100vw - 580px)); } }
+.modes { display: flex; align-items: center; align-self: center; flex: none; margin-right: 4px; }
+.dock { flex: 0 1 auto; }
+.strip { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+.strip > * { flex: none; }
+.plus { align-self: center; flex: none; margin-left: 10px; }
+/* The menu of boards: its words on a line or two, and every row reachable on a short window. */
+.layouts { width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 72px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.layouts > * { flex: none; }
+.said { font-family: var(--font-sans); font-size: 12px; color: var(--scr-dim); }
+.builder { flex: 1; min-height: 0; overflow: auto; }
+.waiting { padding: 16px; }
+/* A tablet gives the words to the board names: the button keeps its icon, its name for a screen reader and its tooltip. */
+@media (max-width: 1024px) { .wideOnly { display: none; } }
+/* The keyboard's handle on a widget: nothing until Tab reaches it. */
+.mover { position: absolute; top: 6px; left: 8px; z-index: 40; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--scr-menu, #17181a); color: var(--scr-bright, #ededed);
+  font: 500 12px var(--font-sans); box-shadow: 0 4px 14px rgba(0, 0, 0, .5); white-space: nowrap; }
+.mover:not(:focus-visible) { opacity: 0; pointer-events: none; }
+.mover:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+/* Widget settings, the last rows of a widget's page: where it sits. The window's own rows and buttons. */
+.place { margin: 8px 0 16px; padding: 0 10px; border-top: 1px solid var(--menu-divider, #202022); }
+.place h3 { margin: 0; padding: 12px 6px 8px; font: 600 13px var(--font-sans); color: var(--menu-text, #ededed); }
+.place > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 12px; background: #17181a; }
+.place > div:first-of-type { border-radius: 8px 8px 0 0; }
+.place > div:last-of-type { border-radius: 0 0 8px 8px; }
+.place > div:only-of-type { border-radius: 8px; }
+.place > div + div { border-top: 1px solid #202225; }
+.place span { font: 500 13px var(--font-sans); color: var(--menu-text, #ededed); }
+.place small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: #a9a59b; }
+.place > div > button { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #202225; color: var(--menu-text, #ededed); font: 600 12.5px var(--font-sans); cursor: pointer; }
+.place > div > button:hover { background: #2a2c30; }
+.place button:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+
+/* The list of keys (KeyList.jsx). */
+.keyGroup + .keyGroup { margin-top: 18px; }
+.keyGroup h3 { margin: 0 0 8px; font: 600 13px var(--font-sans); color: var(--scr-bright); }
+.keyGroup dl { grid-template-columns: 148px 1fr; }
+.keys { display: inline-flex; gap: 2px; }

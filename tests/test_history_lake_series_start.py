@@ -146,9 +146,14 @@ def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     # DARK alone cuts nothing (review of #5858): a symbol nobody asked the vendor about is left as it is
     assert full(RECORDS, idx) == {}
     assert "MMA" not in full(RECORDS, idx, holders={"B": HOLDERS["B"]}, dark={"MMA"})
-    # a FIGI settles it only where a CIK is missing
-    assert full(RECORDS, idx, holders={"B": {"asof": "2025-01-24", "cik": None,
-                                             "composite_figi": "BBG000BCSCB1"}})["B"]["proof"] == "holder"
+    # a FIGI alone never names another entity (2026-12-23, QQQ: a FIGI changes with a ticker change): with a CIK
+    # missing, the record cannot say, and B, dark 104 days, is not cut, even with the vendor's event dated AT the gap
+    # (review of #6291, F1); it is a DOUBT that needs a verdict (after #6233), and an INDEX record not even that
+    figi_only = {"asof": "2025-01-24", "cik": None, "composite_figi": "BBG000BCSCB1"}
+    d = {}
+    assert "B" not in full(RECORDS, idx, holders={"B": figi_only}, doubts=d) and d["B"]["kind"] == "unknown-cik"
+    d = {}
+    assert "B" not in full(RECORDS, idx, holders={"B": dict(figi_only, type="INDEX")}, doubts=d) and "B" not in d
     # a noisy record is never planned, whatever the proofs say
     # (2026-12-22: a noisy record's EVENTS are never read; its symbol is judged on the bars and the holder record alone
     # when its bars are recent. A's stopped in 2012: never judged.)
@@ -181,7 +186,9 @@ def test_publish_lists_them_dry_by_default_and_applies_them_only_when_switched_o
     assert P.proven_plans(lake(), RECORDS, "dry", say=said.append) == {}
     assert P.proven_plans(lake(), RECORDS, "yes", say=said.append) == {}       # an unknown value is dry
     said.clear()
-    on = P.proven_plans(lake(), RECORDS, "1", say=said.append)
+    with pytest.raises(P.BuildError):                     # (2026-12-23) "1" needs the liquid ranking: fails closed
+        P.proven_plans(lake(), RECORDS, "1", say=said.append)
+    on = P.proven_plans(lake(), RECORDS, "1", say=said.append, liquid={})
     assert set(on) == {"B", "MMA"} and said[0].startswith("identity: 2 symbols")
     said.clear()
     assert P.proven_plans(lake(), RECORDS, "0", say=said.append) == {} and said == []
@@ -199,6 +206,13 @@ def test_publish_reads_the_switch_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.delenv(P.PROVEN_ENV, raising=False)
     assert P.main(argv) == 0 and seen["MMA"] == lake()["MMA"]                  # dry: the index as built
     monkeypatch.setenv(P.PROVEN_ENV, "1")
+    seen.clear()
+    assert P.main(argv) == 2 and seen == {}              # (2026-12-23) "1" needs the liquid ranking (fails closed)
+    import gzip
+    (tmp_path / "raw" / "2026").mkdir(parents=True)
+    with gzip.open(tmp_path / "raw" / "2026" / "2026-12-22.csv.gz", "wt", encoding="utf-8") as f:
+        f.write("ticker,volume,open,close,high,low,window_start,transactions\nSPY,10,1,500,1,1,0,1\n")
+    argv += ["--liquid-raw", str(tmp_path / "raw")]
     assert P.main(argv) == 0 and sorted(seen["MMA"]["series"]["1"]) == ["2024-03", "2024-04"]
     assert seen["RGA"] == lake()["RGA"] and seen["WEN"] == lake()["WEN"]
 
@@ -254,7 +268,7 @@ def test_a_failure_in_the_new_proofs_never_fails_the_publish(monkeypatch):
         raise ValueError("a torn index")
     monkeypatch.setattr(I, "dark_symbols", boom)
     said = []
-    assert P.proven_plans(lake(), RECORDS, "1", say=said.append) == base
+    assert P.proven_plans(lake(), RECORDS, "1", say=said.append, liquid={}) == base
     assert len(said) == 1 and "could not be computed (ValueError: a torn index)" in said[0]
     assert "only the cuts the events prove" in said[0]
 
@@ -334,14 +348,17 @@ def test_the_table_keeps_its_version_and_rollbacks_and_a_rollback_is_recorded(tm
     assert S.MAX_VERSION == B.MAX_VERSION
     out = tmp_path / "t.json"
     found = {"B": {"since": "2025-05-09", "proof": "holder"}}
-    S._write(out, S.table_doc(found, "2026-12-22", version=3, rolled_back=[2]), indent=0)
+    v = max(3, json.loads(S.TABLE.read_text(encoding="utf-8"))["version"])     # never behind the repo's own table
+    S._write(out, S.table_doc(found, "2026-12-22", version=v, rolled_back=[2]), indent=0)
     assert S.main(["rolled-back", "--out", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
-    assert doc["version"] == 3 and doc["rolled_back"] == [2, 3]
+    assert doc["version"] == v and doc["rolled_back"] == [2, v]
     with pytest.raises(SystemExit):
         S.table_doc(found, "2026-12-22", version=S.MAX_VERSION + 1)
     with pytest.raises(SystemExit):
         S.main(["table", "--out", str(out)])                                  # (table needs its inputs)
+    with pytest.raises(SystemExit, match="needs --liquid-raw"):       # (review of #6233, F7) and the liquid rule
+        S.main(["table", "--index", str(out), "--events", str(out), "--out", str(out)])
 
 
 def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, monkeypatch):
@@ -357,11 +374,13 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
     assert S._history(fresh) == (5, {3, 4})
     assert S._history(lagging) == (5, {3, 4})
     monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "liquid_symbols", lambda p: {})
     monkeypatch.setattr(S, "starts", lambda *a, **k: found)
     monkeypatch.setattr(S.identity, "load_records", lambda p: [])
     monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
     for out, nxt, want in ((fresh, False, 5), (lagging, True, 6)):
-        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out)]
+        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out),
+                "--liquid-raw", str(tmp_path)]
         assert S.main(argv + (["--next-version"] if nxt else [])) == 0
         doc = json.loads(out.read_text(encoding="utf-8"))
         assert (doc["version"], doc["rolled_back"]) == (want, [3, 4]), out.name
@@ -383,9 +402,10 @@ def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_
     S._write(repo, S.table_doc(was, "2026-12-22", version=5, rolled_back=[4], retired=["E"]), indent=0)
     monkeypatch.setattr(S, "TABLE", repo)
     monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "liquid_symbols", lambda p: {})
     monkeypatch.setattr(S.identity, "load_records", lambda p: [])
     monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
-    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]
+    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--liquid-raw", str(tmp_path)]
 
     def run(found):
         monkeypatch.setattr(S, "starts", lambda *a, **k: found)

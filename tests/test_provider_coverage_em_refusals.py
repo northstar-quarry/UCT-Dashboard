@@ -178,3 +178,49 @@ class TestAForwardOnlyFieldIsNotGradedOnPastDates:
                    {"2026-08-20": {"total": 10, "with_em": 4, "em_refused": 0}})
         assert r["sample"] == 10
         assert r["observed"] == pytest.approx(0.4)
+
+
+class TestAHandfulOfReportersIsNotJudged:
+    """2026-12-23 23:16Z: "enrichment_with_em=50%(drop)" was one unpriced name of two. 671 of the field's 949 readings
+    were of 1-2 names, and every zero it ever read came from those."""
+
+    def _verdict(self, pcm, r, baseline=1.0):
+        return pcm._evaluate_field("enrichment_with_em", r["observed"], r["sample"], baseline=baseline,
+                                   provider_moved=False)
+
+    def test_the_december_23_page_is_not_sent(self, monkeypatch):
+        pcm = _mod()
+        r = _stats(monkeypatch, pcm, {"2026-12-30": {"total": 2, "with_em": 1, "em_refused": 0, "past": False}})
+        assert (r["observed"], r["sample"]) == (0.5, 2)
+        assert self._verdict(pcm, r) is None
+        one = _stats(monkeypatch, pcm, {"2026-12-30": {"total": 1, "with_em": 0, "em_refused": 0, "past": False}})
+        assert one["observed"] == 0.0 and self._verdict(pcm, one) is None
+
+    def test_a_thin_newest_date_is_joined_by_the_next_ones(self, monkeypatch):
+        pcm = _mod()
+        r = _stats(monkeypatch, pcm, {
+            "2026-12-31": {"total": 2, "with_em": 1, "em_refused": 0, "past": False},
+            "2026-12-30": {"total": 9, "with_em": 9, "em_refused": 0, "past": False},
+            "2026-12-29": {"total": 40, "with_em": 0, "em_refused": 0, "past": False},
+        })
+        assert r["sample"] == 11 and r["observed"] == pytest.approx(10 / 11), "stops once enough were asked about"
+
+    def test_THE_CONTROL_an_outage_over_thin_dates_still_fires(self, monkeypatch):
+        """Three thin days with nothing priced are eight unpriced names: that is the outage, and it alerts."""
+        pcm = _mod()
+        r = _stats(monkeypatch, pcm, {
+            "2026-12-31": {"total": 2, "with_em": 0, "em_refused": 0, "past": False},
+            "2026-12-30": {"total": 3, "with_em": 0, "em_refused": 0, "past": False},
+            "2026-12-29": {"total": 3, "with_em": 0, "em_refused": 0, "past": False},
+        })
+        assert r["sample"] == 8 and self._verdict(pcm, r, baseline=None)["kind"] == "blank"
+        half = _stats(monkeypatch, pcm, {"2026-12-30": {"total": 10, "with_em": 4, "em_refused": 0, "past": False}})
+        assert self._verdict(pcm, half)["kind"] == "drop"
+
+    def test_an_all_refused_newest_date_does_not_hide_the_next(self, monkeypatch):
+        pcm = _mod()
+        r = _stats(monkeypatch, pcm, {
+            "2026-12-30": {"total": 5, "with_em": 0, "em_refused": 5, "past": False},
+            "2026-12-29": {"total": 12, "with_em": 0, "em_refused": 0, "past": False},
+        })
+        assert r["sample"] == 12 and r["observed"] == 0.0

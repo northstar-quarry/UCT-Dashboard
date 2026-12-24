@@ -173,6 +173,47 @@ export function scale(lo, hi, a, b) {
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
+/** Round values inside [lo, hi], `want` of them or about: 1, 2, 2.5 or 5 times a power of ten apart. */
+export function niceTicks(lo, hi, want = 4) {
+  if (!(hi > lo)) return Number.isFinite(lo) ? [lo] : []
+  const rough = (hi - lo) / Math.max(1, want)
+  const pow = 10 ** Math.floor(Math.log10(rough))
+  const step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(s => s >= rough * 0.999) || pow * 10
+  const out = []
+  for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i += 1) out.push(i === 0 ? 0 : Number((i * step).toPrecision(12)))
+  return out
+}
+
+/** One axis value, short: "$40k", "-$2.5k", "50%", "+20R". `step`: the distance between ticks, which says how many
+ *  decimals tell two of them apart. */
+export function axisText(v, fmt, step = 0) {
+  const a = Math.abs(v)
+  const trim = (x, dp) => String(Number(x.toFixed(dp)))
+  const sign = v < 0 ? '-' : ''
+  switch (fmt) {
+    case 'money': case 'money_whole': case 'money_plain': case 'money_plain_whole':
+      if (a >= 1e6) return `${sign}$${trim(a / 1e6, step < 1e5 ? 2 : 1)}m`
+      if (a >= 1e3) return `${sign}$${trim(a / 1e3, step % 1e3 ? 1 : 0)}k`
+      return `${sign}$${trim(a, a < 10 && step < 1 ? 2 : 0)}`
+    case 'pct': case 'pct_signed': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
+    case 'r': return `${v > 0 ? '+' : ''}${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'r_plain': return `${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'points': case 'points_plain': return `${trim(v, step && step < 1 ? 1 : 0)}%`
+    case 'private': return ''
+    default: return trim(v, step && step < 0.1 ? 2 : step < 1 ? 1 : 0)
+  }
+}
+
+/** Which of `n` periods get their name on the axis: the last, and back from it at one even step, as many as `width` has
+ *  room for at `each` px a name. */
+export function axisPicks(n, width, each = 76) {
+  if (n <= 1) return n === 1 ? [0] : []
+  const step = Math.max(1, Math.ceil((n - 1) / Math.max(1, Math.floor(width / each) - 1)))
+  const out = []
+  for (let i = n - 1; i >= 0; i -= step) out.unshift(i)
+  return out
+}
+
 /** An id safe inside `url(#...)` (React's useId carries colons). */
 export const svgId = (raw) => String(raw).replace(/[^A-Za-z0-9_-]/g, '')
 

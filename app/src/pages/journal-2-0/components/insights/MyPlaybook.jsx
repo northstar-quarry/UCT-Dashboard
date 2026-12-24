@@ -56,6 +56,7 @@ export function StatCell({ label, stat, fmt, onDrill, expanded = false, controls
   const nChip = <span className={styles.n} data-n={n}>n={n}</span>
   const drillBtn = (
     <button type="button" className={styles.valueBtn} onClick={onDrill}
+            data-tone={/^\+/.test(value) ? 'up' : /^-/.test(value) ? 'down' : undefined}
             aria-expanded={expanded} aria-controls={expanded ? controls : undefined} data-drill-key={drillKey}
             aria-label={`${label} ${value}, show the ${n} trade${n === 1 ? '' : 's'} behind it`}>
       {value}

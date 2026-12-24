@@ -283,7 +283,7 @@ export function otherSymbolsDecision(def, ctx) {
     // symbol and timeframe (`otherSymbols.js::formulaDataReadsOf`); its store tickers read nothing more than before
     return resolveFormulaSymbols(def, { secondary: ctx && ctx.secondary, framed: !!(ctx && ctx.framed),
       exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol, tf: ctx && ctx.tf,
-      chartNewestDay: ctx && ctx.chartNewestDay, chartBars: ctx && ctx.chartBars })
+      chartNewestDay: ctx && ctx.chartNewestDay, chartBars: ctx && ctx.chartBars, today: ctx && ctx.today })
   }
   if (!def.meta || !(symTickersOf(def).length || (def.meta.otherSymbols || []).length)) return null
   return resolveOtherSymbols(def, {
@@ -297,6 +297,8 @@ export function otherSymbolsDecision(def, ctx) {
     chartNewestDay: ctx && ctx.chartNewestDay,
     // ⭐ RS RATING L12 PR 2 (Q-L12-2) — the chart's bars, for a seed's intraday fold (`utcMidnightAtOrAfterOf`)
     chartBars: ctx && ctx.chartBars,
+    // ⭐ the caller's calendar day, for a count of days since a filing (`deriveDaysSince`); absent, New York's today
+    today: ctx && ctx.today,
   })
 }
 

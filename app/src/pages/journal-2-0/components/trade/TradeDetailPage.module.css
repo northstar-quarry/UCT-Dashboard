@@ -4,18 +4,20 @@
   padding: 20px 24px 60px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 14px;
 }
+/* The page's own gap spaces its cards; two of them bring a margin of their own for other pages. */
+.page.page > * { margin-block: 0; }
 
 .back {
-  color: var(--accent, #dcbb5e);
+  color: var(--text-muted, #a9a59b);
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
   width: fit-content;
 }
 
-.back:hover { text-decoration: underline; }
+.back:hover { color: var(--text, #e8e6e1); }
 
 .missing {
   color: var(--text-muted, #8a8a8a);
@@ -23,7 +25,7 @@
 }
 
 .errorLine {
-  color: var(--loss, #ef4444);
+  color: var(--error, #ef4444);
   font-size: 12.5px;
 }
 
@@ -55,7 +57,7 @@
   border-radius: var(--radius-lg);
   cursor: pointer;
 }
-.customizeBtn:hover { border-color: var(--accent, #dcbb5e); }
+.customizeBtn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 @media (max-width: 1024px) {
   .customizeBtn { min-height: var(--tap-min); }
 }
@@ -72,7 +74,7 @@
   cursor: pointer;
 }
 
-.navBtn:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.navBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
 
 .navBtn:disabled {
   opacity: 0.35;
@@ -91,6 +93,28 @@
   min-width: 0;
 }
 
+/* One look for the whole group, whichever piece draws the button (Share comes from the community, Research is a menu). */
+.headActions > button,
+.headActions > * > button,
+.headActions .cardActions > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text, #e8e6e1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.headActions > button:hover:not(:disabled),
+.headActions > * > button:hover:not(:disabled),
+.headActions .cardActions > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
 /* ── Outcome header ─────────────────────────────────────────────────── */
 .identityRow {
   display: flex;
@@ -107,25 +131,16 @@
   color: var(--text, #e8e6e1);
 }
 
-.sideBadge {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
-.long { color: var(--gain, #22c55e); }
-.short { color: var(--loss, #ef4444); }
-
+/* A side and a result are words. Up and down colours belong to the signed figures below (docs/uct-signature-style.md). */
+.sideBadge,
 .resultBadge {
-  font-size: 11px;
-  font-weight: 700;
   padding: 3px 9px;
-  border-radius: 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text, #e8e6e1);
+  font-size: 12px;
+  font-weight: 600;
 }
-
-.resWin { background: rgba(34, 197, 94, 0.15); color: var(--gain, #22c55e); }
-.resLoss { background: rgba(239, 68, 68, 0.12); color: var(--loss, #ef4444); }
-.resBe { background: rgba(200, 200, 200, 0.1); color: var(--text-muted, #8a8a8a); }
 
 /* ── Share actions (trade-card PNG) ─────────────────────────────────────
    Sits at the right end of the outcome header. tradePng-flag-gated. */
@@ -160,7 +175,7 @@
 
 .cardActionError {
   font-size: 11.5px;
-  color: var(--loss, #ef4444);
+  color: var(--error, #ef4444);
 }
 
 /* ── Research trigger (Full Research / Ask AI / Compare) ───────────────
@@ -223,8 +238,6 @@
 
 .outcomeLabel {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted, #8a8a8a);
 }
 
@@ -273,9 +286,9 @@
 }
 
 .addStopBtn {
-  border: 1px solid var(--accent, #dcbb5e);
-  background: rgba(220, 187, 94, 0.1);
-  color: var(--accent, #dcbb5e);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text, #e8e6e1);
   font-size: 11px;
   font-weight: 700;
   padding: 3px 10px;
@@ -341,8 +354,8 @@
 }
 
 .tfBtnActive {
-  background: var(--accent, #dcbb5e);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text, #e8e6e1);
 }
 
 .chartWrap { height: 420px; }
@@ -399,8 +412,6 @@
 
 .fieldLabel {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted, #8a8a8a);
   font-weight: 600;
 }
@@ -458,8 +469,6 @@
   text-align: left;
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted, #8a8a8a);
   padding: 6px 10px 6px 0;
   border-bottom: 1px solid var(--border, #2a2a2e);
@@ -483,9 +492,9 @@
   padding: 9px 14px;
   font-size: 12.5px;
   font-weight: 600;
-  background: rgba(220, 187, 94, 0.1);
-  color: var(--accent, #dcbb5e);
-  border: 1px solid rgba(220, 187, 94, 0.5);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text, #e8e6e1);
+  border: 0;
   border-radius: var(--radius-lg);
   cursor: pointer;
   margin-top: 8px;
@@ -506,21 +515,18 @@
     width: 100%;
     justify-content: flex-start;
   }
+  /* On a phone every button wraps in one run, whichever piece brought it. */
+  .headActions .cardActions { flex-wrap: wrap; }
+  .headActions .cardActionsWrap { display: contents; }
   .chartWrap { height: 300px; }
   .outcomeGrid { grid-template-columns: repeat(2, 1fr); }
   .select { max-width: none; }
 }
 
 
-/* -- Trade replay launcher ---------------------------------------------- */
-.replayBtn {
-  padding: 6px 12px;
-  font-size: 12.5px;
-  border: 1px solid #dcbb5e;
-  border-radius: var(--radius-lg);
-  background: rgba(220, 187, 94, 0.08);
-  color: var(--accent);
-  cursor: pointer;
+/* On a touch screen every one of those buttons is a finger's size. */
+@media (max-width: 1024px) {
+  .headActions > button,
+  .headActions > * > button,
+  .headActions .cardActions > button { min-height: var(--tap-min); }
 }
-
-.replayBtn:hover { background: rgba(220, 187, 94, 0.16); }

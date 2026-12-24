@@ -276,34 +276,6 @@
    "defaultsWhen": null,
    "shape": null
   },
-  "chart.applyTemplate": {
-   "name": "chart.applyTemplate",
-   "domain": "chart",
-   "target": "chart",
-   "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-   "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-   "args": {
-    "type": "object",
-    "properties": {
-     "template": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "template"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "confirm",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
   "chart.goToDate": {
    "name": "chart.goToDate",
    "domain": "chart",
@@ -319,6 +291,52 @@
     },
     "required": [
      "date"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "chart.linkTab": {
+   "name": "chart.linkTab",
+   "domain": "chart",
+   "target": "board",
+   "summary": "Set the link color of one chart TAB (the tab's color dot): tabs and widgets with the same color follow the same symbol.",
+   "hints": "target = the ref of the board entry; widget = the chart widget's id; tab = \"main\" (the widget's own chart), the extra tab's position \"1\", \"2\"… or its label, from the board entry's chartTabs. color = A (gold), B (blue), C (green), D (purple), E (red), F (teal), G (orange), H (pink) (E–H only when the board entry says extraLinkColors: true) — a tab is always linked to a color. \"Two tabs with linked symbols\" = give both the same color.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "widget": {
+      "type": "string"
+     },
+     "tab": {
+      "type": "string"
+     },
+     "color": {
+      "type": "string",
+      "enum": [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E",
+       "F",
+       "G",
+       "H"
+      ]
+     }
+    },
+    "required": [
+     "widget",
+     "tab",
+     "color"
     ],
     "additionalProperties": false
    },
@@ -588,34 +606,6 @@
    "defaults": null,
    "defaultsWhen": null,
    "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
-  },
-  "chart.setSymbol": {
-   "name": "chart.setSymbol",
-   "domain": "chart",
-   "target": "chart",
-   "summary": "Show a different ticker on one chart. Widgets linked to the same color group follow, exactly as a manual symbol search does.",
-   "hints": null,
-   "args": {
-    "type": "object",
-    "properties": {
-     "symbol": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "symbol"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
   },
   "chart.setTimeframe": {
    "name": "chart.setTimeframe",
@@ -1686,43 +1676,33 @@
    "defaultsWhen": null,
    "shape": null
   },
-  "multiChart.cell": {
-   "name": "multiChart.cell",
-   "domain": "multiChart",
-   "target": "gridCell",
-   "summary": "ONE Multi Chart cell’s own buttons: maximize it so it covers the whole grid, or “Reset to my chart” (the cell drops its own chart settings and draws the member’s chart settings again; its ticker, timeframe and Style stay). Undo puts it back.",
-   "hints": "target = that cell’s ref from charts (the chart the member named or clicked). To un-maximize use multiChart.set op restoreGrid.",
+  "layout.delete": {
+   "name": "layout.delete",
+   "domain": "layout",
+   "target": "layouts",
+   "summary": "Delete one of the member's OWN saved layouts (permanent). Not the layout that is open now, not prebuilt or built-in layouts.",
+   "hints": "target = the ref of the layouts entry; layout = the id of that layout in the layouts list. If more than one layout could be meant, or none matches exactly, clarify with the real names — never pick one by similarity. Deleting is always shown as a proposal first, so do not ask \"are you sure?\".",
    "args": {
     "type": "object",
-    "additionalProperties": false,
     "properties": {
-     "op": {
-      "type": "string",
-      "enum": [
-       "maximize",
-       "resetToMine"
-      ]
+     "layout": {
+      "type": "string"
      }
     },
     "required": [
-     "op"
-    ]
+     "layout"
+    ],
+    "additionalProperties": false
    },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
+   "risk": "confirm",
+   "reversible": false,
+   "undo": "none",
    "query": false,
    "argAliases": null,
-   "coerce": {
-    "op": {
-     "maximise": "maximize",
-     "expand": "maximize",
-     "reset": "resetToMine"
-    }
-   },
+   "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"op\":\"maximize\"}"
+   "shape": null
   },
   "multiChart.set": {
    "name": "multiChart.set",
@@ -1936,30 +1916,98 @@
    "defaultsWhen": null,
    "shape": "{\"start\":\"2026-10-01\",\"end\":null,\"group\":\"stocks\",\"replay\":false,\"markStart\":\"off\"}"
   },
-  "screener.deleteSaved": {
-   "name": "screener.deleteSaved",
+  "screener.board": {
+   "name": "screener.board",
    "domain": "screener",
-   "target": "savedScreens",
-   "summary": "Delete one of the member's own saved screens (permanent). UCT's starter screens cannot be deleted.",
-   "hints": "target = the ref of the savedScreenLibrary entry; screen = the id of one of YOUR screens. If more than one could be meant, clarify with the real names — never pick one by similarity. Deleting is always shown as a proposal first, so do not ask \"are you sure?\".",
+   "target": "screenerBoard",
+   "summary": "Say what the open Screener board shows: its widgets, where each one is and what it follows, and the names of the member's boards. Use it for \"what is on my board?\", \"which boards do I have?\".",
+   "hints": "target = the ref of the Screener board entry. ",
+   "args": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "screener.changeWidget": {
+   "name": "screener.changeWidget",
+   "domain": "screener",
+   "target": "screenerBoard",
+   "summary": "Change ONE widget of the open Screener board: remove it, move it to a side, make it wider or taller, trade places with another, put it in another's tabs, make it follow another widget's list, or copy it.",
+   "hints": "target = the ref of the Screener board entry. widget = its number in widgets; numbers stay the same through a whole plan, and added widgets take the next ones. change = what to do. other = the number of the second widget for swap, \"into tabs\" and follow, else null. remove = only a widget they asked to lose, never to make room or to tidy. To fill a side of the board = left or right, then taller. If several widgets could be meant, ask. Which screen the list in use shows is screener.openSaved, not this; a copy of a list on another screen is screener.addWidget.",
    "args": {
     "type": "object",
     "properties": {
-     "screen": {
-      "type": "string"
+     "widget": {
+      "type": "integer"
+     },
+     "change": {
+      "type": "string",
+      "enum": [
+       "remove",
+       "left",
+       "right",
+       "top",
+       "bottom",
+       "wider",
+       "narrower",
+       "taller",
+       "shorter",
+       "swap",
+       "into tabs",
+       "out of tabs",
+       "follow",
+       "alone",
+       "copy"
+      ]
+     },
+     "other": {
+      "type": [
+       "integer",
+       "null"
+      ]
      }
     },
     "required": [
-     "screen"
+     "widget",
+     "change",
+     "other"
     ],
     "additionalProperties": false
    },
-   "risk": "confirm",
-   "reversible": false,
-   "undo": "none",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
    "query": false,
    "argAliases": null,
-   "coerce": null,
+   "coerce": {
+    "change": {
+     "delete": "remove",
+     "close": "remove",
+     "duplicate": "copy",
+     "up": "top",
+     "down": "bottom",
+     "move left": "left",
+     "move right": "right",
+     "bigger": "wider",
+     "larger": "wider",
+     "smaller": "narrower",
+     "swap with": "swap",
+     "tabs": "into tabs",
+     "untab": "out of tabs",
+     "link": "follow",
+     "unlink": "alone"
+    }
+   },
    "defaults": null,
    "defaultsWhen": null,
    "shape": null
@@ -2328,6 +2376,34 @@
    "defaultsWhen": null,
    "shape": null
   },
+  "screener.saveAs": {
+   "name": "screener.saveAs",
+   "domain": "screener",
+   "target": "savedScreens",
+   "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
+   "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
   "settings.setDefaultTimeframe": {
    "name": "settings.setDefaultTimeframe",
    "domain": "settings",
@@ -2530,74 +2606,38 @@
    "defaultsWhen": null,
    "shape": null
   },
-  "watchlist.add": {
-   "name": "watchlist.add",
+  "watchlist.exportList": {
+   "name": "watchlist.exportList",
    "domain": "watchlist",
-   "target": "watchlist",
-   "summary": "Add tickers to one of the member's saved watchlists (the list itself, not a widget). Symbols already in the list are skipped.",
-   "hints": "target = the ref of the watchlist (or the \"as\" name of a list created earlier in this request); \"my watchlist\" = the list a widget shows (shownInWidget); \"the one I just made\" = the list marked recent. symbols = the tickers, uppercase, OR {from, top} to add a SCREEN's stocks: from = the \"as\" of a screener op earlier in this request (or \"lastScreen\" for the last screen run here), top = how many of its results, in its order (null = ALL of them — the default when they say \"all\" or give no number; at most 1000). Never type tickers you have not been given. If they say \"my watchlist\" and it is not clear which list, clarify with the real list names. One op per list.",
+   "target": "board",
+   "summary": "Copy the list ONE Watchlist widget shows to the clipboard, or download it as CSV or Excel — the list menu's own Copy / Export. Excel uses an export from the member's quota.",
+   "hints": "target = the board entry; widget = the Watchlist widget's id, or null when only one; format = clipboard | csv | xlsx.",
    "args": {
     "type": "object",
     "properties": {
-     "symbols": {
-      "anyOf": [
-       {
-        "type": "array",
-        "items": {
-         "type": "string"
-        }
-       },
-       {
-        "type": "object",
-        "properties": {
-         "from": {
-          "type": "string"
-         },
-         "top": {
-          "type": [
-           "integer",
-           "null"
-          ]
-         }
-        },
-        "required": [
-         "from",
-         "top"
-        ],
-        "additionalProperties": false
-       }
+     "widget": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "clipboard",
+       "csv",
+       "xlsx"
       ]
      }
     },
     "required": [
-     "symbols"
+     "widget",
+     "format"
     ],
     "additionalProperties": false
    },
    "risk": "local",
    "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
-  "watchlist.delete": {
-   "name": "watchlist.delete",
-   "domain": "watchlist",
-   "target": "watchlist",
-   "summary": "Delete one of the member's saved watchlists entirely (permanent). Not a list a Watchlist widget on this board is showing.",
-   "hints": "target = the ref of the watchlist. If more than one list could be meant, clarify with the real names — never pick one by similarity. Deleting is always shown as a proposal first, so do not ask \"are you sure?\". To empty a list but keep it, use watchlist.clear.",
-   "args": {
-    "type": "object",
-    "properties": {},
-    "required": [],
-    "additionalProperties": false
-   },
-   "risk": "confirm",
-   "reversible": false,
    "undo": "none",
    "query": false,
    "argAliases": null,
@@ -2744,60 +2784,6 @@
    "defaults": null,
    "defaultsWhen": null,
    "shape": "{\"column\":\"RVOL\",\"direction\":\"desc\"}"
-  },
-  "widget.add": {
-   "name": "widget.add",
-   "domain": "widget",
-   "target": "workspace",
-   "summary": "Add ONE widget of a given type to the Charts workspace, placed automatically in empty space. Use one op per widget.",
-   "hints": "target = the ref of the workspace entry. \"as\" NAMES THE NEW WIDGET: if any later op in this plan changes the new widget (a new chart's symbol, timeframe, …), set \"as\" to a short unique name (new1, new2, …) and use exactly that name as those ops' target — a later op may not target a new widget whose \"as\" is null. Otherwise \"as\" is null. Example: \"add 2 charts on SPY and QQQ\" → widget.add{type:chart, as:\"new1\"}, widget.add{type:chart, as:\"new2\"}, chart.setSymbol@new1{SPY}, chart.setSymbol@new2{QQQ}. Never drop a ticker the member named (\"open a QQQ chart\" needs its chart.setSymbol). Types: chart (Chart), watchlist (Watchlist), themes (Theme Tracker), scanner (Scanner), fundamentals (Fundamentals), breadth (Breadth), aisearch (AI Search), news (News & Catalysts), notebook (Notebook), profile (Stock Profile), alerts (Alerts), calendar (UCT Terminal), optionsflow (Options Flow), nhnl (New Highs / Lows), nhnlPulse (H/L Pulse), volumescan (Volume Surge), scatter (Market Map).",
-   "args": {
-    "type": "object",
-    "properties": {
-     "type": {
-      "type": "string",
-      "enum": [
-       "chart",
-       "watchlist",
-       "themes",
-       "scanner",
-       "fundamentals",
-       "breadth",
-       "aisearch",
-       "news",
-       "notebook",
-       "profile",
-       "alerts",
-       "calendar",
-       "optionsflow",
-       "nhnl",
-       "nhnlPulse",
-       "volumescan",
-       "scatter"
-      ]
-     },
-     "as": {
-      "type": [
-       "string",
-       "null"
-      ]
-     }
-    },
-    "required": [
-     "type",
-     "as"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
   },
   "widget.addCharts": {
    "name": "widget.addCharts",
@@ -2972,56 +2958,6 @@
    "defaults": null,
    "defaultsWhen": null,
    "shape": "{\"symbols\":[\"NVDA\"],\"timeframe\":\"D\",\"chart_type\":null,\"exact\":null} or {\"symbols\":{\"from\":\"<watchlist ref or screen as>\",\"top\":2},\"timeframe\":null,\"chart_type\":null,\"exact\":null}; timeframe 1|5|15|30|60|D|W|M (D daily, W weekly, M monthly, 60 hourly). No other keys: indicators, a row or a position cannot be set here — plan the charts alone and say in `reply` that indicators can be added next. ⛔ With NO chart in <workspace_context>, \"add / open / show a <timeframe> chart of <symbol>\" is THIS op on the workspace entry — never chart.setSymbol / chart.setTimeframe on a chart that does not exist."
-  },
-  "widget.move": {
-   "name": "widget.move",
-   "domain": "widget",
-   "target": "board",
-   "summary": "Move and/or resize ONE widget to a rectangle on the board grid, exactly like dropping it there: the other widgets re-tile around it.",
-   "hints": "target = the ref of the board entry; widget = its id; x, y = the new top-left cell (columns from 0 at the left, rows from 0 at the top); w, h = the new width/height in cells, or null to keep the current size. The board entry gives the grid size and every widget's x/y/w/h. \"to the left\" = x 0; \"narrower\" = smaller w; \"full height\" = y 0 and h = rows.",
-   "args": {
-    "type": "object",
-    "properties": {
-     "widget": {
-      "type": "string"
-     },
-     "x": {
-      "type": "integer"
-     },
-     "y": {
-      "type": "integer"
-     },
-     "w": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
-     "h": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     }
-    },
-    "required": [
-     "widget",
-     "x",
-     "y",
-     "w",
-     "h"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
   },
   "widget.setLink": {
    "name": "widget.setLink",
@@ -4981,7 +4917,71 @@
    ]
   },
   {
-   "case": "intent widget.move.left",
+   "case": "intent screener.changeWidget",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "screenerBoard": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "screener.changeWidget",
+      "target": "a1",
+      "args": {
+       "widget": 4,
+       "change": "remove",
+       "other": null
+      }
+     }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screenerBoard"
+    ]
+   },
+   "capabilities": [
+    "screener.changeWidget"
+   ]
+  },
+  {
+   "case": "intent screener.board",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "screenerBoard": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "screener.board",
+      "target": "a1",
+      "args": {}
+     }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screenerBoard"
+    ]
+   },
+   "capabilities": [
+    "screener.board"
+   ]
+  },
+  {
+   "case": "intent chart.linkTab.b",
    "step": 0,
    "interpreter": null,
    "context": {
@@ -4992,7 +4992,7 @@
     ],
     "charts": [
      {
-      "ref": "b2"
+      "ref": "b1"
      }
     ]
    },
@@ -5000,14 +5000,12 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "widget.move",
+      "action": "chart.addTab",
       "target": "a1",
       "args": {
-       "widget": "b2",
-       "x": 0,
-       "y": 0,
-       "w": 8,
-       "h": null
+       "widget": "b1",
+       "timeframe": null,
+       "name": "Swing"
       }
      }
     ]
@@ -5016,178 +5014,27 @@
     "a1": [
      "board"
     ],
-    "b2": [
+    "b1": [
      "chart"
     ]
    },
    "capabilities": [
-    "widget.move"
+    "chart.addTab"
    ]
   },
   {
-   "case": "golden GW-01.symbol-weekly-emas-log-undo",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "charts": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "chart.setSymbol",
-      "target": "a1",
-      "args": {
-       "symbol": "NVDA"
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "chart"
-    ]
-   },
-   "capabilities": [
-    "chart.setSymbol"
-   ]
-  },
-  {
-   "case": "golden GW-05.screen-price-rvol",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "screener": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "screener.run",
-      "target": "a1",
-      "args": {
-       "filters": [
-        {
-         "field": "price",
-         "op": "gte",
-         "value": 10,
-         "max": null,
-         "values": null
-        },
-        {
-         "field": "rel_volume",
-         "op": "gte",
-         "value": 2,
-         "max": null,
-         "values": null
-        }
-       ],
-       "sort_field": null,
-       "sort_dir": null,
-       "mode": "new",
-       "show": null,
-       "as": null,
-       "within": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "screener"
-    ]
-   },
-   "capabilities": [
-    "screener.run"
-   ]
-  },
-  {
-   "case": "golden GW-09.two-new-charts",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "workspace": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "widget.add",
-      "target": "a1",
-      "args": {
-       "type": "chart",
-       "as": "new1"
-      }
-     },
-     {
-      "action": "chart.setSymbol",
-      "target": "new1",
-      "args": {
-       "symbol": "NVDA"
-      }
-     },
-     {
-      "action": "chart.setTimeframe",
-      "target": "new1",
-      "args": {
-       "timeframe": "D"
-      }
-     },
-     {
-      "action": "widget.add",
-      "target": "a1",
-      "args": {
-       "type": "chart",
-       "as": "new2"
-      }
-     },
-     {
-      "action": "chart.setSymbol",
-      "target": "new2",
-      "args": {
-       "symbol": "QQQ"
-      }
-     },
-     {
-      "action": "chart.setTimeframe",
-      "target": "new2",
-      "args": {
-       "timeframe": "D"
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "workspace"
-    ]
-   },
-   "capabilities": [
-    "chart.setTimeframe",
-    "chart.setSymbol",
-    "widget.add"
-   ]
-  },
-  {
-   "case": "golden GW-13.model-undo-is-the-receipt-undo",
+   "case": "intent chart.linkTab.b",
    "step": 1,
    "interpreter": null,
    "context": {
-    "agent": [
+    "board": [
      {
       "ref": "a1"
+     }
+    ],
+    "charts": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -5195,58 +5042,30 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "agent.undo",
+      "action": "chart.linkTab",
       "target": "a1",
       "args": {
-       "scope": "last",
-       "about": null
+       "widget": "b1",
+       "tab": "Swing",
+       "color": "B"
       }
      }
     ]
    },
    "refTargets": {
     "a1": [
-     "about"
+     "board"
+    ],
+    "b1": [
+     "chart"
     ]
    },
    "capabilities": [
-    "agent.undo"
+    "chart.linkTab"
    ]
   },
   {
-   "case": "golden GW-17.live-earnings-next",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "stockData": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "stock.earnings",
-      "target": "a1",
-      "args": {
-       "symbol": "TSLA"
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "market"
-    ]
-   },
-   "capabilities": [
-    "stock.earnings"
-   ]
-  },
-  {
-   "case": "golden GW-25.scan-conversation",
+   "case": "refusal refuse.screener.saveAs.dismissed",
    "step": 0,
    "interpreter": null,
    "context": {
@@ -5265,23 +5084,9 @@
       "args": {
        "filters": [
         {
-         "field": "chg_pct_1m",
-         "op": "gte",
-         "value": 20,
-         "max": null,
-         "values": null
-        },
-        {
-         "field": "dist_52w_high_pct",
-         "op": "gte",
-         "value": -5,
-         "max": null,
-         "values": null
-        },
-        {
-         "field": "vol_ratio",
+         "field": "adr_pct",
          "op": "gt",
-         "value": 1,
+         "value": 5,
          "max": null,
          "values": null
         }
@@ -5306,280 +5111,8 @@
    ]
   },
   {
-   "case": "golden GW-25.scan-conversation",
+   "case": "refusal refuse.screener.saveAs.dismissed",
    "step": 1,
-   "interpreter": null,
-   "context": {
-    "screener": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "screener.run",
-      "target": "a1",
-      "args": {
-       "filters": [
-        {
-         "field": "sector",
-         "op": "in",
-         "value": null,
-         "max": null,
-         "values": [
-          "technology"
-         ]
-        }
-       ],
-       "sort_field": null,
-       "sort_dir": null,
-       "mode": "refine",
-       "show": null,
-       "as": null,
-       "within": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "screener"
-    ]
-   },
-   "capabilities": [
-    "screener.run"
-   ]
-  },
-  {
-   "case": "golden GW-25.scan-conversation",
-   "step": 2,
-   "interpreter": null,
-   "context": {
-    "screener": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "screener.run",
-      "target": "a1",
-      "args": {
-       "filters": [
-        {
-         "field": "price",
-         "op": "gte",
-         "value": 10,
-         "max": null,
-         "values": null
-        }
-       ],
-       "sort_field": null,
-       "sort_dir": null,
-       "mode": "refine",
-       "show": null,
-       "as": null,
-       "within": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "screener"
-    ]
-   },
-   "capabilities": [
-    "screener.run"
-   ]
-  },
-  {
-   "case": "golden GW-25.scan-conversation",
-   "step": 3,
-   "interpreter": null,
-   "context": {
-    "screener": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "screener.run",
-      "target": "a1",
-      "args": {
-       "filters": [],
-       "sort_field": "chg_pct_3m",
-       "sort_dir": "desc",
-       "mode": "refine",
-       "show": null,
-       "as": null,
-       "within": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "screener"
-    ]
-   },
-   "capabilities": [
-    "screener.run"
-   ]
-  },
-  {
-   "case": "golden GW-25.scan-conversation",
-   "step": 4,
-   "interpreter": null,
-   "context": {
-    "watchlists": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "propose",
-    "ops": [
-     {
-      "action": "watchlist.add",
-      "target": "a1",
-      "args": {
-       "symbols": {
-        "from": "lastScreen",
-        "top": null
-       }
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "watchlist"
-    ]
-   },
-   "capabilities": [
-    "watchlist.add"
-   ]
-  },
-  {
-   "case": "golden GW-25.scan-conversation",
-   "step": 5,
-   "interpreter": null,
-   "context": {
-    "workspace": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "propose",
-    "ops": [
-     {
-      "action": "widget.addCharts",
-      "target": "a1",
-      "args": {
-       "symbols": {
-        "from": "lastScreen",
-        "top": 3
-       },
-       "timeframe": null,
-       "chart_type": null,
-       "exact": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "workspace"
-    ]
-   },
-   "capabilities": [
-    "widget.addCharts"
-   ]
-  },
-  {
-   "case": "golden GW-34.watchlist-setFlag-bare",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "flagged": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "watchlist.setFlag",
-      "target": "a1",
-      "args": {
-       "symbols": [
-        "NVDA"
-       ],
-       "flagged": true
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "flaggedList"
-    ]
-   },
-   "capabilities": [
-    "watchlist.setFlag"
-   ]
-  },
-  {
-   "case": "refusal refuse.chart.applyTemplate.dismissed",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "charts": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "chart.applyTemplate",
-      "target": "a1",
-      "args": {
-       "template": "Clean"
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "a1": [
-     "chart"
-    ]
-   },
-   "capabilities": [
-    "chart.applyTemplate"
-   ]
-  },
-  {
-   "case": "refusal refuse.screener.deleteSaved.dismissed",
-   "step": 0,
    "interpreter": null,
    "context": {
     "savedScreenLibrary": [
@@ -5592,10 +5125,10 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "screener.deleteSaved",
+      "action": "screener.saveAs",
       "target": "a1",
       "args": {
-       "screen": "7"
+       "name": "ADR Leaders"
       }
      }
     ]
@@ -5606,87 +5139,15 @@
     ]
    },
    "capabilities": [
-    "screener.deleteSaved"
+    "screener.saveAs"
    ]
   },
   {
-   "case": "refusal refuse.watchlist.delete.dismissed",
+   "case": "refusal refuse.layout.delete.dismissed",
    "step": 0,
    "interpreter": null,
    "context": {
-    "watchlists": [
-     {
-      "ref": "a2"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "watchlist.delete",
-      "target": "a2",
-      "args": {}
-     }
-    ]
-   },
-   "refTargets": {
-    "a2": [
-     "watchlist"
-    ]
-   },
-   "capabilities": [
-    "watchlist.delete"
-   ]
-  },
-  {
-   "case": "refusal refuse.other-chart-ambiguous",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "charts": [
-     {
-      "ref": "a1"
-     }
-    ],
-    "indicatorDrafts": [
-     {
-      "ref": "b1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "propose",
-    "ops": [
-     {
-      "action": "indicator.draft",
-      "target": "b1",
-      "args": {
-       "message": "make an indicator on the QQQ chart that marks days where close is above the 21 EMA and volume is 1.5x the 50-day average",
-       "chart": "a1",
-       "edit": null
-      }
-     }
-    ]
-   },
-   "refTargets": {
-    "b1": [
-     "indicatorDrafts"
-    ],
-    "a1": [
-     "chart"
-    ]
-   },
-   "capabilities": [
-    "indicator.draft"
-   ]
-  },
-  {
-   "case": "refusal refuse.multiChart.cell-grid-closed",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "charts": [
+    "layouts": [
      {
       "ref": "a1"
      }
@@ -5696,21 +5157,76 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "multiChart.cell",
+      "action": "layout.delete",
       "target": "a1",
       "args": {
-       "op": "maximize"
+       "layout": "2"
       }
      }
     ]
    },
    "refTargets": {
     "a1": [
-     "chart"
+     "layouts"
     ]
    },
    "capabilities": [
-    "multiChart.cell"
+    "layout.delete"
+   ]
+  },
+  {
+   "case": "refusal refuse.missing-target",
+   "step": 0,
+   "interpreter": null,
+   "context": {},
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "chart.setTimeframe",
+      "target": "zz-missing-chart",
+      "args": {
+       "timeframe": "W"
+      }
+     }
+    ]
+   },
+   "refTargets": {},
+   "capabilities": [
+    "chart.setTimeframe"
+   ]
+  },
+  {
+   "case": "refusal refuse.exportList-no-menu",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "board": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "watchlist.exportList",
+      "target": "a1",
+      "args": {
+       "widget": "wl1",
+       "format": "csv"
+      }
+     }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "board"
+    ]
+   },
+   "capabilities": [
+    "watchlist.exportList"
    ]
   }
  ]

@@ -467,6 +467,27 @@ def update_intraday(session_date: str, metrics: dict,
     return n
 
 
+def extend_session_start(session_date: str, start: dict, universe: str = DEFAULT_UNIVERSE) -> int:
+    """Give today's LIVE rows the start of the session they missed: `start` = {metric: (open, high, low)} of the
+    minutes before their first sample (`breadth_live_gapfill`). The open becomes the real one, the range widens, the
+    close is untouched. Only rows still marked 'live' move. Returns how many did."""
+    u, n = _uni(universe), 0
+    _ensure_init()
+    with _WRITE_LOCK:
+        with _conn() as c:
+            for metric, vals in (start or {}).items():
+                o, h, l = (_finite(x) for x in vals)
+                if None in (o, h, l):
+                    continue
+                n += c.execute(
+                    "UPDATE breadth_daily_ohlc SET o=?, h=MAX(COALESCE(h, ?), ?), l=MIN(COALESCE(l, ?), ?), "
+                    "updated_at=datetime('now') WHERE universe=? AND date=? AND metric=? AND source='live'",
+                    (o, h, h, l, l, u, session_date, metric)).rowcount
+            if n and u == DEFAULT_UNIVERSE:
+                _rebuild_after_write(c, [session_date])
+    return n
+
+
 def set_ohlc(date: str, metric: str, o: float, h: float, l: float, c: float,
              source: str = "reconstruct", overwrite_live: bool = False,
              universe: str = DEFAULT_UNIVERSE) -> bool:

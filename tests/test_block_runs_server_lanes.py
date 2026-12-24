@@ -125,7 +125,7 @@ def _admit_patched(monkeypatch, definition):
     monkeypatch.setattr(aus, "_gate_requirements", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_repaint", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_budget", lambda d, i: None)
-    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars: {"compared": 1, "rel_tol": 1e-9})
+    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars, tf=None: {"compared": 1, "rel_tol": 1e-9})
 
 
 def test_arming_an_alert_on_a_withheld_plot_is_refused_by_name(monkeypatch):

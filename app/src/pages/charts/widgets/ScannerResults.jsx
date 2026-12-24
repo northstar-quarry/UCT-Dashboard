@@ -309,7 +309,7 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
         <UIcon name="refresh" size={12} gold={false} className={isValidating ? styles.scanRefreshSpin : undefined} />
       </button>
     </div>
-    <CoverageLine coverage={data?.coverage ?? null} density="widget" />
+    <div className={styles.scanReceipt}><CoverageLine coverage={data?.coverage ?? null} density="widget" /></div>
     </>
   )
 

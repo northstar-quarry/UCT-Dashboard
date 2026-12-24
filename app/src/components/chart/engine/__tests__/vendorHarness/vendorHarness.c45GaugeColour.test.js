@@ -50,19 +50,21 @@ const build = (source) => memberPaneDefinition({ source, id: 'u_member-pane-c45g
 const HEAD = '//@version=5\nindicator("t", overlay=true)\n'
 
 describe('C45 · 1 — a variable named `color` is a variable', () => {
-  it('`boundName`: a witnessed type word ALONE before `=` is the name; with a type in front, or unwitnessed, it is not', () => {
+  it('`boundName`: a witnessed type word ALONE before `=` is the name; after its own type too; unwitnessed, it is not', () => {
     const id = (value) => ({ kind: 'ident', value })
     const eq = { kind: 'punct', value: '=' }
     expect(boundName([id('color'), eq], 1).value).toBe('color')
-    // `color c = …` binds `c`; `color color = …` is not witnessed and binds nothing
+    // `color c = …` binds `c`; `color color = …` binds `color` (engine 135: a published script declares it)
     expect(boundName([id('color'), id('c'), eq], 2).value).toBe('c')
-    expect(boundName([id('color'), id('color'), eq], 2)).toBeNull()
+    expect(boundName([id('color'), id('color'), eq], 2).value).toBe('color')
     // ⭐ C45b RE-PIN (2026-12-10): the eight are witnessed now (`vw-type-word-names-spy-1d-2026-10-02`,
     // `vendorHarness.c45TypeWordNames`) and bind as names; a word no capture shows stays refused
     for (const w of ['line', 'label', 'box', 'table', 'float', 'int', 'bool', 'string']) {
       expect(boundName([id(w), eq], 1).value, w).toBe(w)
     }
-    for (const w of ['array', 'matrix', 'map']) expect(boundName([id(w), eq], 1), w).toBeNull()
+    // (small built-ins: `map` and `matrix` are names in published scripts, `smallBuiltins.test.js`)
+    for (const w of ['matrix', 'map']) expect(boundName([id(w), eq], 1).value, w).toBe(w)
+    for (const w of ['array', 'polyline', 'linefill']) expect(boundName([id(w), eq], 1), w).toBeNull()
   })
 
   it('a plot coloured by it builds the document the same script builds with any other name', () => {

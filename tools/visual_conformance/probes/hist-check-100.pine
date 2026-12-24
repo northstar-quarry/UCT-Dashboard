@@ -1,0 +1,48 @@
+//@version=6
+indicator("Hist Check 100", overlay = false, max_lines_count = 50, max_boxes_count = 50, max_labels_count = 50)
+// colours read back as numbers: r + 1000 g + 1000000 b, and the transparency
+num(color c) => na(c) ? -1 : color.r(c) + 1000 * color.g(c) + 1000000 * color.b(c)
+bool up = close > open
+color cut = up ? color.new(#112233, 20) : na
+
+// a na colour given a transparency
+plot(na(color.new(na, na)) ? 1 : 0, "a1")
+plot(na(color.new(na, 50)) ? 1 : 0, "a2")
+plot(num(color.new(na, 50)), "a3")
+plot(num(color.new(cut, 50)), "a4")
+plot(color.t(color.new(cut, 50)), "a5")
+plot(color.t(color.new(#112233, na)), "a6")
+plot(num(color.new(#112233, na)), "a7")
+
+// carried by fixnan and by a request
+kept = fixnan(cut)
+plot(num(kept), "b1")
+plot(color.t(kept), "b2")
+wk = request.security(syminfo.tickerid, "W", close > open ? color.new(#445566, 30) : #778899)
+plot(num(wk), "b3")
+plot(color.t(wk), "b4")
+[w1, w2] = request.security(syminfo.tickerid, "W", [close > open ? #0A141E : na, color.new(#28323C, 70)])
+plot(num(w1), "b5")
+plot(num(w2), "b6")
+plot(color.t(w2), "b7")
+
+// handed on by a function, a tuple and a switch
+soft(c, t) => color.new(c, t)
+pick(a, b) => up ? a : b
+two(a, b) => [up ? a : b, up ? b : a]
+plot(num(soft(pick(#010203, #040506), 40)), "c1")
+[t1, t2] = two(#0B0C0D, #0E0F10)
+plot(num(t1), "c2")
+plot(num(t2), "c3")
+[s1, s2] = switch
+    up => [#111213, #141516]
+    => [#171819, #1A1B1C]
+plot(num(s1), "c4")
+plot(num(s2), "c5")
+plot(s1 == #111213 ? 1 : 0, "c6")
+
+// drawn with a na colour
+if barstate.islast
+    box.new(bar_index - 20, 3, bar_index - 10, 1, border_color = color.new(na, na), bgcolor = color.new(#112233, 50))
+    line.new(bar_index - 20, 4, bar_index - 10, 4, color = color.new(na, 50))
+    label.new(bar_index - 15, 5, "x", color = color.new(na, na), textcolor = color.new(na, 0))

@@ -1,0 +1,69 @@
+//@version=5
+indicator("Hist Check 76")
+type candle
+    float h = high
+    float c = close
+up = close > open
+candle k = candle.new()
+var candle w = candle.new(0, 0)
+w.h := high
+past() => k.h[1]
+pastof(candle x) => x.h[1]
+float p1 = na
+float p2 = na
+float p3 = na
+float p4 = na
+float p5 = na
+float p6 = na
+float p7 = na
+float p8 = na
+float p9 = na
+if up
+    p1 := k.h[1]
+    p2 := k.h[2]
+    p3 := w.h[1]
+    p4 := past()
+    p5 := pastof(k)
+    p6 := ta.highest(k.h, 3)
+    p7 := ta.change(k.h)
+    p8 := (high + 0)[1]
+    p9 := pastof(w)
+float s1 = 0
+for i = 0 to 2
+    s1 := s1 + (i + 1) * nz(k.h[1])
+float s2 = 0
+for i = 0 to 2
+    s2 := s2 + (i + 1) * nz(k.h[i])
+float s3 = 0
+float s4 = 0
+if up
+    for i = 0 to 2
+        s3 := s3 + (i + 1) * nz(k.h[2])
+        s4 := s4 + (i + 1) * nz(w.h[1])
+float s5 = 0
+for i = 0 to 2
+    if i == 1
+        s5 := nz(w.h[1])
+float a1 = up ? k.h[1] : 0
+float n1 = na
+if up
+    candle z = candle.new()
+    n1 := z.h[1]
+plot(p1, "b1")
+plot(p2, "b2")
+plot(p3, "b3")
+plot(p4, "b4")
+plot(p5, "b5")
+plot(p6, "b6")
+plot(p7, "b7")
+plot(p8, "b8")
+plot(p9, "b9")
+plot(s1, "l1")
+plot(s2, "l2")
+plot(s3, "l3")
+plot(s4, "l4")
+plot(s5, "l5")
+plot(a1, "a1")
+plot(n1, "n1")
+plot(high, "z1")
+plot(up ? 1 : 0, "z2")

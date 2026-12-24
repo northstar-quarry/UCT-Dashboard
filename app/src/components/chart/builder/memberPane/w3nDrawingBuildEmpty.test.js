@@ -19,7 +19,12 @@ import * as registry from '../../engine/nativeRegistry'
 
 const H = '//@version=6\nindicator("t", overlay = true)\n'
 const ID = 'u_w3n-d2'
-// the conversion sits inside the DRAWING's argument, which only the drawing build lowers
+// a wall inside the DRAWING's argument, which only the drawing build lowers (engine 135: `bool(x)` of a value the run
+// keeps, the wall this file was written over, is computed now; `ta.rci` of one is not)
+const WALL = `${H}var float acc = 0\nacc += close\nif bar_index % 50 == 0\n`
+  + '    label.new(bar_index, close, str.tostring(ta.rci(acc, 3)))\n'
+const WALL_ARG = `${H}var float acc = 0\nacc += close\nif bar_index % 50 == 0\n`
+  + '    label.new(bar_index, close, str.tostring(acc), size = ta.rci(acc, 3) > 0 ? size.large : size.small)\n'
 const MUT_CONV = `${H}var float acc = 0\nacc += close\nif bar_index % 50 == 0\n`
   + '    label.new(bar_index, close, str.tostring(bool(acc)))\n'
 const MUT_CONV_ARG = `${H}var float acc = 0\nacc += close\nif bar_index % 50 == 0\n`
@@ -49,16 +54,24 @@ describe('W3W4-D2 — the door names the drawing build\'s refusal, not the value
     expect(probeRuntimeProgram(HELD, { objectsInRun: true }).ok).toBe(true)
   })
 
-  it('a drawing behind a mutable conversion declines by that name', () => {
-    const r = door(MUT_CONV)
+  it('a drawing behind a call the run does not hold declines by that name', () => {
+    const r = door(WALL)
     expect(r.ok).toBe(false)
-    expect(r.runtimeDeclined.code).toBe('runtime:call-conversion-state')
+    expect(r.runtimeDeclined.code).toBe('runtime:call-windowed-state')
   })
 
   it('the same wall through another argument of the drawing', () => {
-    const r = door(MUT_CONV_ARG)
+    const r = door(WALL_ARG)
     expect(r.ok).toBe(false)
-    expect(r.runtimeDeclined.code).toBe('runtime:call-conversion-state')
+    expect(r.runtimeDeclined.code).toBe('runtime:call-windowed-state')
+  })
+
+  it('engine 135: a drawing behind `bool(x)` of a kept value is drawn by the run', () => {
+    for (const src of [MUT_CONV, MUT_CONV_ARG]) {
+      const r = door(src)
+      expect(r.ok).toBe(true)
+      expect(r.definition.compute.objects).toBe(true)
+    }
   })
 
   it('control: a drawing the run holds lowers (objectOps > 0) and attaches with run-owned objects', () => {

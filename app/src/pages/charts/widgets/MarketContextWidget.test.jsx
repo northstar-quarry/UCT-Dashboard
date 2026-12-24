@@ -414,6 +414,8 @@ const budgetAttrs = (extra = {}) => ({ widgetId: 'marketcontext', capturedAt: nu
 
 describe('R-T12-C: the budget stamp', () => {
   let realFetch
+  // The member's own look preference (useBoardWidgetLook, 2026-12-23) is not a market read.
+  const marketReads = () => globalThis.fetch.mock.calls.filter(([u]) => u !== '/api/auth/preferences')
   beforeEach(() => { realFetch = globalThis.fetch; mockData.mockReturnValue(OTHER_BREADTH) })
   afterEach(() => { globalThis.fetch = realFetch })
 
@@ -423,7 +425,7 @@ describe('R-T12-C: the budget stamp', () => {
     expect(screen.getByText(BUDGET_SENTENCE)).toBeTruthy()
     expect(screen.queryByText(OLD_SENTENCE)).toBeNull()
     expect(screen.getByRole('button', { name: 'Capture now' })).toBeTruthy()
-    expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(marketReads()).toEqual([])
     expect(mockSwrKeys.every((k) => k === null)).toBe(true)
   })
 
@@ -452,7 +454,7 @@ describe('R-T12-C: the budget stamp', () => {
     render(<MarketContextEmbed attrs={budgetAttrs()} height={280} setParams={setParams} editable />)
     fireEvent.click(screen.getByRole('button', { name: 'Capture now' }))
     await waitFor(() => expect(setParams).toHaveBeenCalledTimes(1))
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(marketReads()).toHaveLength(1)
     expect(globalThis.fetch).toHaveBeenCalledWith(MC_URL, expect.objectContaining({ credentials: 'include' }))
     const patch = setParams.mock.calls[0][0]
     expect(patch).toEqual({ readings: body.readings, wireDate: body.wireDate, updated: body.updated,

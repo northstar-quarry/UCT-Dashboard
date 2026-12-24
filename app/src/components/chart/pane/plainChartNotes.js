@@ -71,7 +71,6 @@ const DRAWING_PARTS = Object.freeze([
   ['plots-only', /plots are shown, but its drawings are not/, () => 'The lines are shown, but the drawings are left out: we can\'t follow what it removes yet.'],
   ['last-bars', /not drawn: it (?:is computed on|runs on) its last bars only/, () => 'Lines, labels, boxes and tables are left out: this script runs on its last bars only.'],
   ['held-back', /^Its (.+?) are not drawn: they differ from TradingView/, (m) => `The ${m[1]} are left out: they don't match TradingView yet.`],
-  ['table-merge', /This table is not shown: the script writes a new value/, () => 'A table is left out: we can\'t match how TradingView draws its merged cells yet.'],
   ['no-family', /No (.+?) (?:is|are) shown(?: on this chart)?:/, (m) => `No ${m[1]} ${/ or |s$/.test(m[1]) ? 'are' : 'is'} shown: we can't match TradingView's exactly on this chart.`],
   ['count', /^(\d+) of (\d+) drawing elements in this script/, (m) => `${m[1]} of ${m[2]} drawing steps aren't supported yet, so the drawings are incomplete.`],
   ['unplaced', /(\d+) of the (\d+) drawings this script holds on this chart could not be placed/, (m) => `${m[1]} of ${m[2]} drawings couldn't be placed on this chart, so the picture is incomplete.`],
@@ -127,6 +126,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('stop:other', MISSING, { has: ['not drawn on this chart'], guarded: true }, 'Not drawn: part of this script can\'t run on this chart.'),
 
   // ─── a value this chart cannot answer (`interpret.js::CHART_CLOCK_WITHHELD`, by code) ─────────────────────
+  E('older-bars', MISSING, { code: 'older-bars' }, 'Not drawn: this needs older bars than this chart has.'),
   E('clock:from-listing', MISSING, { code: LISTING_CODES, has: [FROM_LISTING_UNCHECKED] }, 'Not drawn on this timeframe yet. Switch to a daily chart to see it.'),
   E('clock:early-bars', LIMITED, { code: LISTING_CODES, has: ['The first bars of this indicator are left blank'] }, 'The first bars are left out: they need older bars than this chart has loaded.'),
   E('clock:listing-pass', MISSING, { code: 'var-origin:listing-pass' }, 'Left out here: this value can only be worked out on the chart itself.'),
@@ -214,6 +214,8 @@ export const PLAIN_NOTES = Object.freeze([
     'other-symbol:unspelled', 'other-symbol:framed', 'other-symbol:venue-foreign', 'other-symbol:witness-pending', 'other-symbol:seed-unregistered'] },
   (t) => `${dataOf(t)} is not available here, so what needs it is left out.`),
   E('data:shorter-timeframe', MISSING, { code: 'lower-tf:formula-unsupported' }, 'Left out: this formula reads a shorter timeframe, which is not available here.'),
+  E('months:weeks', LIMITED, { code: 'script:months-from-weeks' }, 'Months are put together from whole weeks here, so each can be a few days off.'),
+  E('months:day', LIMITED, { code: 'script:months-from-day' }, 'Monthly values start where the daily bars start. Older bars are left blank.'),
   E('data:uct-breadth', LIMITED, { code: 'script:uct-breadth' }, 'It uses UCT\'s own breadth counts, which run lower than the official totals.'),
 
   // ─── notes saved with the script (no code) ───────────────────────────────────────────────────────

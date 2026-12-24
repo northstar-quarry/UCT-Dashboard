@@ -396,16 +396,16 @@ describe('⭐ length, resources and what is NOT admitted', () => {
     // `ta.rsi` (`CARRIED.rsiPine`) over runtime state, so the specimens moved to
     // the nearest still-refused calls of the same two kinds: `ta.bbw` (a window
     // COMPOSITE) and `ta.cci` (a SHIPPED-IMPL builtin).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`).guard)
-      .toBe('runtime:call-windowed-state')
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cci(x, 5))\n`).guard)
+    // ⭐ (engine 133) every one of those is executed now, held to TradingView (`historyPerRun.test.js`). `ta.dmiplusleg` is
+    // the windowed call with no reading over a script's own value.
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`).guard)
       .toBe('runtime:call-windowed-state')
     // ⚰️ THE UNDECLARED SPECIMEN WAS `ta.cum` AND STOPPED BEING UNDECLARED.
     // `cum` is a table entry now, so this line was asserting the opposite of the
     // truth while still reading as a general claim about the family. `ta.cog` is
     // genuinely absent from the table — checked by driving it, not by assuming
     // (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cog(x, 3))\n`).guard)
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`).guard)
       .toBe('runtime:call-undeclared-builtin-state')
   })
 
@@ -567,8 +567,9 @@ plot(ta.sma(x, 10))
 
 describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intentionally moved', () => {
   /** ⭐ RMA-SEED (engine 92) — Wilder's seed is the EXACTLY ROUNDED sum of the first `n` values / `n`
-   *  (`exactSum`, SMA-EXACT's own rail `smaExactSum.test.js`); the exponential seed stays the running sum. */
-  const seedOf = (vals, n, wilder) => (wilder ? exactSum(vals, 0, n - 1) / n : vals.reduce((s, x) => s + x, 0) / n)
+   *  (`exactSum`, SMA-EXACT's own rail `smaExactSum.test.js`); and so is the exponential one
+   *  (`hist-check-121`). */
+  const seedOf = (vals, n) => exactSum(vals, 0, n - 1) / n
   /** The loop as it stood BEFORE 2F-2C, transcribed. ⛔ An independent longhand,
    *  not a call into the thing under test. It RESETS on a non-finite value, which
    *  is the behaviour the owner ruled wrong on 2026-09-08. */
@@ -580,8 +581,8 @@ describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intention
       if (!Number.isFinite(v)) { prev = NaN; vals = []; continue }
       if (Number.isNaN(prev)) {
         vals.push(v)
-        if (vals.length === n) { prev = seedOf(vals, n, wilder); out[i] = prev }
-      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev * (1 - k) + v * k; out[i] = prev }
+        if (vals.length === n) { prev = seedOf(vals, n); out[i] = prev }
+      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev + k * (v - prev); out[i] = prev }
     }
     return out
   }
@@ -594,8 +595,8 @@ describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intention
       if (!Number.isFinite(v)) continue
       if (Number.isNaN(prev)) {
         vals.push(v)
-        if (vals.length === n) { prev = seedOf(vals, n, wilder); out[i] = prev }
-      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev * (1 - k) + v * k; out[i] = prev }
+        if (vals.length === n) { prev = seedOf(vals, n); out[i] = prev }
+      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev + k * (v - prev); out[i] = prev }
     }
     return out
   }
@@ -753,7 +754,8 @@ describe('⭐ `ta.change` — lowered into semantics that already ship (§42–�
   it('⛔ the forms it does NOT serve refuse BY NAME, each for its own reason', () => {
     // an expression source INSIDE A BRANCH still has nowhere to put the series
     const branch = `${head}var x = 0.0\nx := close\nvar y = 0.0\nif close > 0\n    y := ta.change(x + 1)\nplot(y)\n`
-    expect(refusalOf(branch).guard).toBe('runtime:history-expression')
+    // ⭐ (engine 133) ⚰️ `runtime:history-expression`: the change of an expression in a branch is served per run
+    sameSeries(runPine(branch).out, pureLane('ta.change(close)'), 'the change of an expression in a branch taken on every bar')
     // ⚰️ THIS ASSERTED `ta.change(x, 3)` REFUSED as "a closed-table gap". It stopped being one on
     // 2026-10-29 (the host's `mom` expansion, `source - source[length]`), and since engine 82
     // (U-STMT PR 1, `taChangeLength.test.js`) this lane serves it too, as the same number the
@@ -761,9 +763,13 @@ describe('⭐ `ta.change` — lowered into semantics that already ship (§42–�
     // fixed before bar 0.
     const { out } = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 3))\n`)
     sameSeries(out, pureLane('ta.change(close, 3)'), 'two-argument change')
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/whole number of bars/)
+    // ⭐ (engine 135) ⚰️ and so was a length read per bar: it is that bar's own change (`hist-check-41` a10)
+    const per = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`).out
+    const by = [1, 2, 3].map((n) => pureLane(`ta.change(close, ${n})`))
+    expect(per).toHaveLength(by[0].length)
+    per.forEach((v, i) => { const w = by[i % 3][i]; if (Number.isFinite(w)) expect(v).toBeCloseTo(w, 9); else expect(v).toBeNaN() })
+    // what is refused: a length no reading of a version covers
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 0))\n`).guard).toBe('runtime:statement')
   })
 
   it('⛔⛔ the cross family is NOT an operator lowering — the NaN reason still stands', () => {

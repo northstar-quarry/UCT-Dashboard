@@ -153,6 +153,8 @@ export const IMPORT_ALLOW = {
   // TERM-033 (swallowedFetch census): toolsApi.js reads a successful response's body as a TAGGED outcome instead of
   // `res.json().catch(() => null)`. Named export only (IMPORT_NAMES below).
   'app/src/lib/responseBody': "readSuccessBody: a tagged read of a response the block file's own request already got; no request of its own, no writes",
+  // Lane A2 (privacy mode): the sizing block's summary line masks the member's dollars while privacy mode is on.
+  'app/src/lib/privacyMode': "hideIfPrivate: reads the html's data-privacy attribute and returns a mask or the text; no imports, no network, no writes",
 }
 
 /**
@@ -168,6 +170,7 @@ export const IMPORT_NAMES = {
   swr: ['default'],
   'react-router-dom': ['Link'],
   'app/src/lib/responseBody': ['readSuccessBody'],
+  'app/src/lib/privacyMode': ['hideIfPrivate'],
 }
 
 /**

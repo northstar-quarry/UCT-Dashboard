@@ -357,9 +357,14 @@ describe('`timeframe.change` is SERVED where it was measured, and REFUSED — te
   it('⛔⛔ by name, with the reason, on a SCREEN and for an unmeasured period', () => {
     const cases = [
       ['plot(timeframe.change("D") ? close : open)', {}, /this is a screen/],
-      ['plot(timeframe.change("60") ? close : open)', { strict: true }, /"60" is not one of the three measured/],
-      ['plot(timeframe.change("3M") ? close : open)', { strict: true }, /"3M" is not one of the three measured/],
-      ['plot(timeframe.change(timeframe.period) ? close : open)', { strict: true }, /does not fold to a literal/],
+      // (engine 139 reads any number of minutes on a chart: `hist-check-57`, `-72`)
+      ['plot(timeframe.change("60") ? close : open)', {}, /"60" is not one of those measured/],
+      // (engine 135 reads 2, 3, 4, 6 and 12 months: `runtime/__tests__/missingTextAndPasts.test.js`)
+      ['plot(timeframe.change("24M") ? close : open)', { strict: true }, /"24M" is not one of those measured/],
+      ['plot(timeframe.change("2D") ? close : open)', { strict: true }, /"2D" is not one of those measured/],
+      ['plot(timeframe.change("3M") ? close : open)', {}, /not one of those measured|this is a screen/],
+      // (engine 139: the chart's own timeframe turns on every bar, `hist-check-57` c8)
+      ['plot(timeframe.change(syminfo.ticker) ? close : open)', { strict: true }, /does not fold to a literal/],
     ]
     for (const [body, opts, why] of cases) {
       const r = refusal(body, opts)

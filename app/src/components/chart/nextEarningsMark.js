@@ -21,6 +21,7 @@
 // newly used export there costs budget bytes; EARLY_CLOSE_ROWS is already exported to other chunks (free).
 import { isTradingDay, EARLY_CLOSE_ROWS } from '../../lib/marketClock/sessionCalendar'
 import { parseTf } from './timeframes'
+import { badgeScale } from './badgeScale'
 
 export const EXT_START_MIN = 4 * 60          // 04:00 ET
 export const RTH_START_MIN = 9 * 60 + 30     // 09:30 ET
@@ -204,7 +205,7 @@ export function nextEarningsLabel(earn) {
 // The chip's look (UCT Signature: muted grey, never gold — gold is only for the current / chosen thing). An
 // OUTLINED chip, so it never reads as one of the filled beat / miss / split / dividend badges on the same row.
 export const NEXT_EARNINGS_GREY = '#93939a'   // Signature "text faint"
-const FONT = "600 10px 'Instrument Sans', sans-serif"
+const FONT_PX = 10
 const ROW_BOTTOM = 6, PAD_X = 5, H = 15, EDGE = 4
 
 // Lightweight Charts v5 SERIES primitive (attached to the candle series = the price pane). Draw-only; hover is
@@ -240,18 +241,20 @@ export function createNextEarningsPrimitive() {
           if (x == null || !Number.isFinite(x)) return
           target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
             ctx.save()
-            ctx.font = FONT
-            const w = Math.ceil(ctx.measureText('E').width || 6) + PAD_X * 2
+            const k = badgeScale(mediaSize.width, mediaSize.height)   // sized for the pane, as the badges beside it
+            const h = Math.round(H * k)
+            ctx.font = `600 ${FONT_PX * k}px 'Instrument Sans', sans-serif`
+            const w = Math.ceil((ctx.measureText('E').width || 6 * k) + PAD_X * 2 * k)
             // Further right than the pane shows: pin to the right edge, so "it's coming" stays visible.
             if (x + w / 2 > mediaSize.width - EDGE) x = mediaSize.width - EDGE - w / 2
             if (x - w / 2 < 0) { ctx.restore(); return }
-            const r = { x: Math.round(x - w / 2) + 0.5, y: Math.round(mediaSize.height - ROW_BOTTOM - H) + 0.5, w, h: H }
+            const r = { x: Math.round(x - w / 2) + 0.5, y: Math.round(mediaSize.height - ROW_BOTTOM * k - h) + 0.5, w, h }
             ctx.globalAlpha = 1
             ctx.fillStyle = 'rgba(147,147,154,0.16)'
             ctx.strokeStyle = 'rgba(147,147,154,0.65)'
             ctx.lineWidth = 1
             ctx.beginPath()
-            if (typeof ctx.roundRect === 'function') ctx.roundRect(r.x, r.y, r.w, r.h, 4)
+            if (typeof ctx.roundRect === 'function') ctx.roundRect(r.x, r.y, r.w, r.h, 4 * k)
             else ctx.rect(r.x, r.y, r.w, r.h)
             ctx.fill()
             ctx.stroke()

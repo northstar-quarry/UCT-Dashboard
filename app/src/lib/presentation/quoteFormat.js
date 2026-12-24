@@ -33,9 +33,9 @@
 // it is in the entry chunk, which is in the Notebook's first open (docs/notebook/perf-budgets.json, promotion-gating).
 
 import { ABSENT, TERMINAL_COMPACT_TIERS, formatCompact } from './presentationPrimitives'
-import { MINUS, grouped, priceDigits, quoteNumber, quotePercent, quoteTone, withSign } from './quoteCore'
+import { MINUS, grouped, priceDigits, quoteChange, quoteNumber, quotePercent, quoteTone } from './quoteCore'
 
-export { MINUS, quoteNumber, quotePrice, quotePercent, quoteTone } from './quoteCore'
+export { MINUS, quoteChange, quoteNumber, quotePrice, quotePercent, quoteTone } from './quoteCore'
 
 export { ABSENT }
 
@@ -50,22 +50,6 @@ export function priceInput(v) {
   const [min, max] = priceDigits(a, null)
   const body = grouped(a, min, max, false)
   return n < 0 && /[1-9]/.test(body) ? `-${body}` : body
-}
-
-/**
- * A signed change in price: "+1.23", "−0.45", "0.00"; "+$1.23" with `dollar`.
- * Written to the PRICE's precision when the price is given (a $0.0045 stock's change reads "+0.0003", a $50 stock's
- * "+0.12"); without one, two decimals from 1 up and four significant digits below.
- *
- * @param {*} v
- * @param {{price?: *, dollar?: boolean, decimals?: number|null, absent?: *}} [options]
- */
-export function quoteChange(v, { price = null, dollar = false, decimals = null, absent = ABSENT } = {}) {
-  const n = quoteNumber(v)
-  if (n == null) return absent
-  const p = quoteNumber(price)
-  const [min, max] = priceDigits(p != null ? Math.abs(p) : Math.abs(n), decimals)
-  return withSign(n, grouped(Math.abs(n), min, max), true, dollar ? '$' : '')
 }
 
 /** The tone of text these helpers wrote ("+1.23" up, "−0.45" down, "0.00" flat, the absent glyph none), for a cell

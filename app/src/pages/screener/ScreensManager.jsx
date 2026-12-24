@@ -5,6 +5,7 @@ import useSavedScreens from './hooks/useSavedScreens'
 import useScreenAlerts from './hooks/useScreenAlerts'
 import { sharedScreenUrl } from './screenShareLink'
 import { useUserDefinitions, deleteUserDefinition } from '../../hooks/useUserDefinitions'
+import { barsFetcher } from './barsFetcher'
 import { scannableScreens, SCAN_TF, defaultSession } from '../../components/screener/scanSession'
 import ScanResults from '../../components/screener/ScanResults'
 import RunNowButton from '../../components/screener/RunNowButton'
@@ -92,10 +93,6 @@ export const SPY_WINDOW = `/api/bars/SPY?tf=D&bars=${SPY_WINDOW_BARS}`
  *  (read finished, market has no bars) are different facts to anyone who later
  *  branches on it — but it protects THIS module's contract, not the server's
  *  gate, and saying otherwise put a false instruction in the file. */
-const barsFetcher = (url) => fetch(url, { credentials: 'include' })
-  .then((r) => (r.ok ? r.json() : null))
-  .then((b) => (b && Array.isArray(b.bars) ? b.bars : null))
-
 // ScreensManager — replaces SaveScreenBar (commit A of the E-4 unification
 // cutover, docs/superpowers/plans/2026-08-22-screener-wave4-e4-unification.md
 // supersession #5). Same trigger, same share-panel behavior (copied verbatim

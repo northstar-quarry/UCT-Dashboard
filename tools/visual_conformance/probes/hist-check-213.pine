@@ -1,0 +1,16 @@
+//@version=5
+indicator("Hist Check 213")
+// a crossing whose previous value is missing
+gap = bar_index % 7 < 3 ? na : close - 1
+gap2 = bar_index % 7 < 3 ? na : close + 1
+lvl = bar_index >= 20 ? low[3] : na
+plot(ta.crossover(close, gap) ? 1 : 0, "a1")
+plot(ta.crossunder(close, gap2) ? 1 : 0, "a2")
+plot(ta.cross(close, gap) ? 1 : 0, "a3")
+plot(ta.crossover(gap2, close) ? 1 : 0, "a4")
+plot(ta.crossover(close, lvl) ? 1 : 0, "a5")
+plot(ta.crossover(close, ta.sma(close, 5)) ? 1 : 0, "a6")
+plot(ta.crossover(close, ta.sma(close, 20)) ? 1 : 0, "a7")
+plot(ta.crossover(close, ta.sma(close, 33)) ? 1 : 0, "a8")
+plot(ta.crossunder(close, ta.sma(close, 9)) ? 1 : 0, "a9")
+plot(ta.crossover(close, gap) == false ? 1 : 0, "b1")

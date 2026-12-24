@@ -123,8 +123,8 @@ describe('⭐⭐ admitted, and equal to Pine\'s own definition', () => {
 
 describe('⛔ still refused, by name', () => {
   it.each([
-    ['a length only known while the bar runs', 5, 'plot(ta.linreg(x, bar_index % 5 + 2, 0))\n'],
-    ['a named argument', 5, 'plot(ta.alma(x, 9, 0.85, sigma = 6))\n'],
+    ['a length only known while the bar runs, where the reference wants a simple one', 5, 'plot(ta.ema(x, bar_index % 5 + 2))\n'],
+    ['a name the function does not have', 5, 'plot(ta.alma(x, 9, 0.85, width = 6))\n'],
     ['`iff` in v5 (Pine removed it)', 5, 'plot(iff(x > open, x, open))\n'],
     ['a `ta.` spelling in a v4 script', 4, 'plot(ta.vwma(x, 6))\n'],
   ])('%s', (_, version, body) => {
@@ -134,6 +134,8 @@ describe('⛔ still refused, by name', () => {
   it('control: the same calls written correctly compile', () => {
     expect(() => run(5, 'plot(ta.linreg(x, 5, 0))\n')).not.toThrow()
     expect(() => run(5, 'plot(ta.alma(x, 9, 0.85, 6))\n')).not.toThrow()
+    expect(() => run(5, 'plot(ta.alma(x, 9, 0.85, sigma = 6))\n')).not.toThrow()
+    expect(() => run(5, 'plot(ta.linreg(x, bar_index % 5 + 2, 0))\n')).not.toThrow()
     expect(() => run(4, 'plot(iff(x > open, x, open))\n')).not.toThrow()
     expect(() => run(4, 'plot(vwma(x, 6))\n')).not.toThrow()
   })

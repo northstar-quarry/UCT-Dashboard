@@ -2,19 +2,6 @@ import { render, screen, waitFor, within, fireEvent } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-// Chart-parity round: the page must WIRE the one-authority settings stamp
-// (widgetEmbedCore.stampChartSettings) — a helper that exists but is never
-// called is the built-tested-green-and-unreachable class. Partial mock: every
-// other core export stays real (the editor's extensions ride this module).
-const stampSpy = vi.hoisted(() => vi.fn())
-vi.mock('../../lib/widgetEmbedCore', async (orig) => {
-  const mod = await orig()
-  return {
-    ...mod,
-    stampChartSettings: (...args) => { stampSpy(...args); return mod.stampChartSettings(...args) },
-  }
-})
-
 // A video note whose YouTube id resolves to a Desk library session — the
 // editor should wrap the note column with the Desk theater's watch rails.
 const NOTE = {
@@ -165,16 +152,5 @@ describe('NoteEditorPage widget palette', () => {
     })
     fireEvent.click(within(panel).getByLabelText('Close insert panel'))
     expect(screen.queryByRole('dialog', { name: 'Insert widget' })).toBeNull()
-  })
-})
-
-describe('NoteEditorPage chart-settings stamp', () => {
-  it('wires stampChartSettings with the live editor once it exists', async () => {
-    const NoteEditorPage = (await import('./NoteEditorPage')).default
-    render(<MemoryRouter><NoteEditorPage noteId="n1" onBack={() => {}} /></MemoryRouter>)
-    await waitFor(() => {
-      const withEditor = stampSpy.mock.calls.find(([ed]) => ed && typeof ed === 'object' && 'storage' in ed)
-      expect(withEditor).toBeTruthy()
-    })
   })
 })

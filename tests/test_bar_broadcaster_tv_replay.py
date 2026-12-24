@@ -127,10 +127,12 @@ def _offline_bars(events, tf, session):
         buckets.setdefault(tv_bucket_start(m, tf, session), []).append(mins[m])
     bars = {}
     for s, rows in buckets.items():
-        priced = [r for r in rows if r[0] is not None]
-        if not priced:
+        # A minute without a last-sale-eligible trade is no minute: the vendor makes no bar of it and its 5m bar is the sum
+        # of its minute bars (measured 2026-12-23: 800 of 800 five-minute bars on 12 names; 0 of 168 such minutes had one).
+        rows = [r for r in rows if r[0] is not None]
+        if not rows:
             continue
-        o, c = priced[0][0], priced[-1][3]
+        o, c = rows[0][0], rows[-1][3]
         hs = [r[1] for r in rows if r[1] is not None] + [o, c]
         ls = [r[2] for r in rows if r[2] is not None] + [o, c]
         bars[s] = {"t": s, "o": o, "h": max(hs), "l": min(ls), "c": c,

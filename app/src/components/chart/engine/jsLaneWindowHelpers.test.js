@@ -16,8 +16,8 @@ const REFERENCE = `
       len = whole(len, "percentile", 1);
       if (typeof p !== "number" || !(p >= 0 && p <= 100)) throw new Error("bar.ta.percentile(src, len, p): p is a percent from 0 to 100");
       var w = sorted(src, len); if (!w) return null;
-      var pos = (w.length - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
-      return lo === hi ? w[lo] : w[lo] + (pos - lo) * (w[hi] - w[lo]);
+      var pos = Math.min(Math.max(w.length * p / 100 - 0.5, 0), w.length - 1), lo = Math.floor(pos), f = pos - lo;
+      return f === 0 ? w[lo] : w[lo] * (1 - f) + w[lo + 1] * f;
     },
     median: function (src, len) {
       len = whole(len, "median", 1);

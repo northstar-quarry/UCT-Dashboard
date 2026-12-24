@@ -51,9 +51,6 @@
     "api/routers/broker_sync.py::admin_redate_equity_snapshots",
     "api/routers/landing_analytics.py::summary",
     "api/routers/landing_analytics.py::track_event",
-    "api/routers/note_sync.py::add_source",
-    "api/schwab_router.py::contract_history",
-    "api/schwab_router.py::earnings_test",
-    "api/schwab_router.py::track_contracts"
+    "api/routers/note_sync.py::add_source"
   ]
 }
