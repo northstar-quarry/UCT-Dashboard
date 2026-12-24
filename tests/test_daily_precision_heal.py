@@ -267,3 +267,18 @@ def test_a_failed_or_unread_ticker_is_asked_again_by_the_catch_up(sq, monkeypatc
     second = dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
     assert [c[0] for c in v.calls] == ["CVX", "DHR", "CVX"] and second["total"]["rows"] == 4
     assert second["tonight"]["late"] == 1, "DHR, answered, is not read again"
+
+
+def test_a_pass_begun_again_begins_its_read_log_again(sq, monkeypatch):
+    """A new UNTIL is a new pass: what the old pass read is no answer of the new one's (a failure in it is asked again)."""
+    monkeypatch.setenv(dp.CATCHUP_ENV, "1")
+    v = Vendor()
+    assert dp.run(NIGHT, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])["done"]
+    monkeypatch.setenv("BARS_D_PRECISION_HEAL_UNTIL", "2026-08-14")
+    v.fail.add("CVX")
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 1)
+    assert dp.run(NIGHT + 1, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])["total"]["failed"] == 1
+    v.fail.clear()
+    monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 2)
+    third = dp.run(NIGHT + 2, clock=lambda: AT, vendor=v, put=_put()[1], symbols=["CVX", "DHR"])
+    assert [c[0] for c in v.calls][-1] == "CVX" and third["tonight"]["late"] == 1
