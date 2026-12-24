@@ -40,6 +40,11 @@ export function phoneStyle(css, classes, within = []) {
   return Object.fromEntries(Object.entries(won).map(([k, x]) => [k, x.v]))
 }
 
+it('the date box in the header is sized from its touch text, so the year is whole', () => {
+  const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/charts/widgets/ChartDateNav.module.css'), 'utf8')
+  expect(phoneStyle(css, ['field']).width).toBe('calc(6.8em + 14px)')
+})
+
 describe('the one-row chart header at phone width', () => {
   it('does not wrap, and clips, so it drops what does not fit', () => {
     const s = phoneStyle(CSS, ['chartHeaderTop', 'chartHeaderTopOneRow'])

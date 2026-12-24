@@ -50,6 +50,10 @@
 .field::placeholder { color: var(--widget-text, var(--text-muted, #6b7280)); font-weight: 500; letter-spacing: 0.2px; }
 .field:hover { border-color: var(--widget-text, var(--text-muted, #6b7280)); }
 .field:focus { border-color: var(--accent, #dcbb5e); color: var(--widget-text-strong, var(--text-bright, #f3f4f6)); }
+/* Touch inputs draw their text at 16px (tokens.css): 92px cut the year off ("12/23/20"). The Breadth page's own width (D13). */
+@media (max-width: 1024px) {
+  .field { width: calc(6.8em + 14px); }
+}
 
 /* ▾ dropdown trigger — mirrors the TF ▾ chevron button */
 .caret {
