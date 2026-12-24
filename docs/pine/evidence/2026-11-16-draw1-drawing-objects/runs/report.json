@@ -1,9 +1,9 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1484,
-   "admitted": 1308,
-   "runtimeLane": 680,
+   "scripts": 1486,
+   "admitted": 1310,
+   "runtimeLane": 682,
    "hostLane": 400,
    "refused": 228,
    "coreOnly": 79
@@ -19,9 +19,9 @@
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 89,
+   "runtimeLane": 90,
    "hostLane": 115,
-   "refused": 56,
+   "refused": 55,
    "coreOnly": 7
   },
   "builtin": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1484,
+  "capture": 1486,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -6807,6 +6807,34 @@
     "if-block",
     "obj:label",
     "realtime-state",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-408-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "max_bars_back",
+    "reassign",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-409-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "max_bars_back",
+    "reassign",
     "ternary"
    ]
   },
@@ -26686,9 +26714,9 @@
   },
   {
    "key": "reference:williams-vix-fix-bottoms-and-tops__f5d5130307",
-   "lane": null,
-   "guard": "pine:reassign",
-   "declined": "runtime:conditional-history",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "for",
