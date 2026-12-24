@@ -3035,16 +3035,18 @@
         "label": "Screener boards",
         "where": "Screener"
       },
-      "status": "dark",
-      "since": "2026-12-22",
-      "where": [],
+      "status": "armed",
+      "since": "2026-12-24",
+      "where": [
+        "web"
+      ],
       "default": "unset (off)",
       "values": [
         "0",
         "admin",
         "1"
       ],
-      "note": "DARK on purpose: the Screener workspace is being built in stages and is armed only at its rollout step. Read PER REQUEST in api/routers/auth.py::_screener_flags (the SCREENER_FLAGS table, parsed by _breadth_dc_scope): unset or 0 = off, admin = admins only, 1 = every member who has the Screener. On: /api/auth/me carries screener_workspace_enabled true and /screener draws boards of widgets in the Charts board's frame (app/src/pages/screener/workspace/), several boards, any number of Results widgets each with a screen of its own (POST /api/screener/scan/batch). Off: /screener is exactly what the other Screener flags make it. The first visit carries the member's scan board and saved layouts over by READING screener_scan_board; that key is never written or deleted by the workspace, so turning this off gives the old board back untouched. The preference keys screener_workspace and screener_workspace_tablet are accepted either way. Rollback: unset or 0, no deploy. Tests: tests/test_screener_focus_flag.py, tests/test_screener_workspace_preference.py. Create (plain words to a checked plan, POST /api/screener/create) shows on these boards only while the plain-English door is open (SCREENER_NL_COMPILE_ENABLED and SCREENER_LOGIC_ENABLED); it calls claude-opus-5-5 unless SCREENER_CREATE_MODEL names another."
+      "note": "ADMINS ONLY: set to admin on web 2026-12-24 at about 02:08Z with --skip-deploys, so it is in the process from the first web deploy after that; `railway variables --kv` read admin. That is the service's configuration, not a read of the running process. 1 for every member is the next step and has not been taken. The boards were built dark from 2026-12-22 (#6171 to #6333). Read PER REQUEST in api/routers/auth.py::_screener_flags (the SCREENER_FLAGS table, parsed by _breadth_dc_scope): unset or 0 = off, admin = admins only, 1 = every member who has the Screener. On: /api/auth/me carries screener_workspace_enabled true and /screener draws boards of widgets in the Charts board's frame (app/src/pages/screener/workspace/), several boards, any number of Results widgets each with a screen of its own (POST /api/screener/scan/batch). Off: /screener is exactly what the other Screener flags make it. The first visit carries the member's scan board and saved layouts over by READING screener_scan_board; that key is never written or deleted by the workspace, so turning this off gives the old board back untouched. The preference keys screener_workspace and screener_workspace_tablet are accepted either way. Rollback: unset or 0, no deploy. Tests: tests/test_screener_focus_flag.py, tests/test_screener_workspace_preference.py. Create (plain words to a checked plan, POST /api/screener/create) shows on these boards only while the plain-English door is open (SCREENER_NL_COMPILE_ENABLED and SCREENER_LOGIC_ENABLED); it calls claude-opus-5-5 unless SCREENER_CREATE_MODEL names another."
     },
     "SCREENER_LAYOUT_GALLERY_ENABLED": {
       "member_facing": {
