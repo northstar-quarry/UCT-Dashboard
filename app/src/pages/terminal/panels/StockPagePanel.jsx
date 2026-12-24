@@ -121,7 +121,7 @@ function Peers({ sym, row }) {
                   <td className={styles.phoneHide}>{cell(r.rs_rank, 0)}</td>
                   {fund ? null : (
                     <>
-                      <td className={styles.phoneHide}>{cell(r.pe_fwd)}</td>
+                      <td className={styles.phoneHide}>{num(r.pe_fwd) !== null && r.pe_fwd <= 0 ? 'loss' : cell(r.pe_fwd)}</td>
                       <td className={`${styles.phoneHide} ${tone(num(r.rev_growth)) || ''}`}>{pct(num(r.rev_growth), 0)}</td>
                     </>
                   )}

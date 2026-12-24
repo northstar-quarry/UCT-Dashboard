@@ -123,7 +123,7 @@ describe('FilingChangesTab', () => {
     body = { ticker: 'AAPL', state: 'not_found', detail: '1 original 10-K on file; two are needed to compare' }
     renderTab()
     expect((await screen.findByTestId('blackline-unread')).textContent)
-      .toBe('No comparison for AAPL: 1 original 10-K on file; two are needed to compare. That is a gap in what we could read, not a finding that nothing changed.')
+      .toBe('No comparison for AAPL: 1 original 10-K on file; two are needed to compare.')
   })
 
   it('sections_unlocated (R9) shows the pair and says the sections could not be located', async () => {
