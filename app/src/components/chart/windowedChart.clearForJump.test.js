@@ -48,7 +48,14 @@ function board() {
     const s = add(def, o, pane)
     const set = s.setData.bind(s)
     s.log = []
-    s.setData = (d) => { s.log.push(Array.isArray(d) ? d.length : -1); return set(d) }
+    s.fail = null   // 'rows': refuse any non-empty rows; 'empty': throw on an empty list after emptying (a library assertion)
+    s.setData = (d) => {
+      s.log.push(Array.isArray(d) ? d.length : -1)
+      if (s.fail === 'rows' && d.length) throw new Error('refused')
+      const r = set(d)
+      if (s.fail === 'empty' && !d.length) throw new Error('refused')   // (emptied, then threw: a later step of the write)
+      return r
+    }
     return s
   }
   const chart = createWindowedChart(raw)
@@ -130,6 +137,50 @@ describe('a date jump empties every series first, and hands back what its pass d
     expect(rawOf(live).data().length).toBe(0)
     await null
     expect(rawOf(live).data()).toEqual([{ time: T(7995), value: 6 }])
+    b.chart.remove()
+  })
+
+  it('a series whose re-set throws (the library refused its rows) is handed back what it held before the clear: the old candles stay drawn', async () => {
+    const b = board()
+    const before = rawOf(b.candles).data()
+    expect(before.at(-1).time).toBe(T(8000))   // its live tail included
+    expect(b.chart.window.clearForJump()).toBe(true)
+    const B = rows(100, 2500)
+    b.chart.window.setWindow(renderWindowRows(300, 0), { span: 300 })
+    rawOf(b.candles).fail = 'rows'
+    expect(() => b.candles.setData(B.c)).toThrow('refused')
+    rawOf(b.candles).fail = null
+    b.vol.setData(B.v)
+    expect(rawOf(b.candles).data().length).toBe(0)
+    await null
+    expect(rawOf(b.candles).data()).toEqual(before)
+    expect(rawOf(b.vol).data().at(-1).time).toBe(B.v.at(-1).time)   // the series re-set keeps its new rows
+    b.chart.remove()
+  })
+
+  it('a write that throws part way through the clear still hands every series back', async () => {
+    const b = board()
+    const before = { candles: rawOf(b.candles).data(), vol: rawOf(b.vol).data(), ma: rawOf(b.ma).data() }
+    rawOf(b.vol).fail = 'empty'
+    expect(b.chart.window.clearForJump()).toBe(true)
+    rawOf(b.vol).fail = null
+    expect(rawOf(b.candles).data().length).toBe(0)
+    expect(rawOf(b.ma).data().length).toBe(0)   // series after the throw were emptied too
+    await null
+    expect(rawOf(b.candles).data()).toEqual(before.candles)
+    expect(rawOf(b.vol).data()).toEqual(before.vol)
+    expect(rawOf(b.ma).data()).toEqual(before.ma)
+    b.chart.remove()
+  })
+
+  it('says it is clearing while it empties the series (the range events the library fires then), and not after', () => {
+    const b = board()
+    const seen = []
+    rawOf(b.chart).timeScale().subscribeVisibleLogicalRangeChange(() => { seen.push(b.chart.window.clearing()) })
+    expect(b.chart.window.clearing()).toBe(false)
+    expect(b.chart.window.clearForJump()).toBe(true)
+    expect(b.chart.window.clearing()).toBe(false)
+    expect(seen).toContain(true)
     b.chart.remove()
   })
 

@@ -18573,6 +18573,9 @@ function StockChartBody({
     if (typeof subscribeTimeRange === 'function') {
       const exact = () => {
         if (applyingExternalRangeRef.current) return
+        // (review of #6418, F3) a date jump emptying its series (chart/windowedChart.js clearForJump): the range the library
+        // reports while some series still hold the old view is no view of this chart; the jump's own frame follows
+        try { if (chartRef.current?.window?.clearing?.()) return } catch { /* no window */ }
         const logical = ts.getVisibleLogicalRange()
         const range = ts.getVisibleRange()
         if (!logical || !range) return

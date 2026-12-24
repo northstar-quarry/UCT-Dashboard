@@ -178,7 +178,7 @@ export function rawOf(x) { return (x && x[RAW]) || x }
 function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
-    ensureFrom() {}, placeFor: () => false, clearForJump: () => false, raw: () => chart,
+    ensureFrom() {}, placeFor: () => false, clearForJump: () => false, clearing: () => false, raw: () => chart,
     onChange: () => () => {}, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
@@ -214,6 +214,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     axisGen: 0,
     passStart: null,     // the epoch when the current synchronous pass of setData calls began (null: no pass open)
     passSkipped: [],     // the setData calls this pass skipped: re-handed at the pass's end if the axis moved
+    clearing: false,     // clearForJump is emptying the series (the library's range events then describe no view)
   }
   /** wrapped series -> { raw, full, tail: Map(time -> item), primary } */
   const series = new Map()
@@ -432,20 +433,37 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       for (const p of chart.panes() || []) for (const s of p.getSeries() || []) if (!byRaw.has(s)) return false
     } catch { return false }
     let any = false
-    for (const rec of series.values()) {
-      // (a series with no rows of its own kept here could not be handed them back: left as it is)
-      if (!rec.full || !((rec.handed && rec.handed.length) || rec.updated)) continue
-      rec.set([])
-      rec.cleared = true
-      any = true
-    }
+    // (review of #6418, F2) the handback is queued BEFORE anything is emptied, so a throw part way through still hands
+    // back every series emptied so far
     queueMicrotask(() => {
       for (const [w, rec] of series) {
         if (!rec.cleared) continue
         rec.cleared = false
-        try { applyOne(w) } catch { /* one series */ }
+        try {
+          // (review of #6418, F1) a series whose own re-set in the pass threw is handed what it held BEFORE the clear (its
+          // rows and its live tail): the library refused the new rows, and the old picture stays, as without the clear
+          if (rec.failed) {
+            rec.set(rec.preClear || [])
+            for (const item of rec.preTail.values()) { try { rec.upd({ ...item }) } catch { /* an older item */ } }
+          } else applyOne(w)
+        } catch { /* one series */ }
+        rec.failed = false
+        rec.preClear = null
+        rec.preTail = null
       }
     })
+    st.clearing = true
+    try {
+      for (const rec of series.values()) {
+        // (a series with no rows of its own kept here could not be handed them back: left as it is)
+        if (!rec.full || !((rec.handed && rec.handed.length) || rec.updated)) continue
+        rec.preClear = rec.handed || []
+        rec.preTail = new Map(rec.tail)
+        rec.cleared = true   // (marked before the write: a write that threw is handed back too, whatever the library kept)
+        any = true
+        try { rec.set([]) } catch { /* handed back in the microtask */ }
+      }
+    } finally { st.clearing = false }
     return any
   }
   /** Make sure full index `from` (and a screen before it) is inside the window. */
@@ -686,7 +704,10 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       rec.full = rows
       rec.paint = paint
       rec.tail.clear()
-      rec.cleared = false   // (clearForJump: this series is handed its rows in the jump's own pass)
+      // (clearForJump) a series emptied for a date jump is re-set here: handed back as it was before the clear if this
+      // write throws (review of #6418, F1), no longer once it returns (below)
+      const reset = rec.cleared
+      if (reset) rec.failed = true
       const before = st.wsTime
       if (w === primary) placeWindow()
       const cut = cutFor(w, rows)
@@ -714,6 +735,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         rec.handed = cut
         st.passSkipped.push({ rec, w, cut })
       } else rec.set(cut)
+      if (reset) { rec.cleared = false; rec.failed = false; rec.preClear = null; rec.preTail = null }
       if ((st.we != null) !== !!rec.labels || (st.we == null && [...series.values()].some((r) => r.labels))) syncCutLabels()
       // the window moved (a new load): the other series are normally re-set in this same pass; any that is
       // not is re-cut before the frame paints
@@ -883,6 +905,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     placeFor: (from, to) => replaceFor(from, to),
     /** (a date jump's full pass) Empty every series before the pass re-sets them; see `clearForJump`. */
     clearForJump: () => clearForJump(),
+    /** Is a clear emptying the series right now? (a range the library reports then is of a half-emptied axis) */
+    clearing: () => st.clearing,
     /** The library chart. */
     raw: chart,
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */

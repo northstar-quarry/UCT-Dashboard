@@ -9,7 +9,8 @@
 //      library holds them, every price scale's range (libraryState), and every canvas call of a full redraw;
 //   2. the clear really ran on the jumps it is for (every series handed no rows, then its rows, in one task) and never
 //      with the switch off;
-//   3. no frame the library paints ever finds a series empty that the series-by-series run did not also find empty;
+//   3. no frame the library paints ever finds a series empty (by series id) that the series-by-series run did not also
+//      find empty, and a linked grid is never sent the range of a half-emptied axis;
 //   4. on a hidden double-buffer layer, whose full pass is split across tasks (the averages land in later tasks), the clear
 //      never runs: they would be empty in between.
 import { useState } from 'react'
@@ -20,7 +21,7 @@ import { loadWithBarStore } from '../testing/barStoreModes'
 import { installRecordingCanvas, libraryState } from '../testing/stockChartLibraryTrace'
 import { etUnix } from '../data/barStore/__fixtures__/seededSeries'
 
-const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, cleared: 0 }))
+const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, cleared: 0, ctl: null, sends: [] }))
 vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
 // every clear the chart asks of its render window, counted when it emptied anything
 vi.mock('./chart/windowedChart', async (orig) => {
@@ -30,6 +31,7 @@ vi.mock('./chart/windowedChart', async (orig) => {
     createWindowedChart: (chart, o) => {
       const f = real.createWindowedChart(chart, o)
       const ctl = f.window
+      S.ctl = ctl
       const clear = ctl.clearForJump
       ctl.clearForJump = () => { const r = clear(); if (r) S.cleared += 1; return r }
       return f
@@ -92,6 +94,8 @@ async function run(off, hidden = false) {
   S.live = new Map()
   S.chart = null
   S.cleared = 0
+  S.ctl = null
+  S.sends = []
   localStorage.clear()
   if (off) localStorage.setItem('uct.dateJumpClear.off', '1')
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
@@ -111,7 +115,7 @@ async function run(off, hidden = false) {
   const frames = []
   const raf = window.requestAnimationFrame
   window.requestAnimationFrame = (cb) => raf.call(window, (ts) => {
-    frames.push([...S.live.values()].filter((e) => e.s.data().length === 0).map((e) => e.kind).sort().join(','))
+    frames.push([...S.live.entries()].filter(([, e]) => e.s.data().length === 0).map(([id]) => id).sort((x, y) => x - y).join(','))
     return cb(ts)
   })
   try {
@@ -131,6 +135,7 @@ async function run(off, hidden = false) {
         <M.vis.BoardVisibilityContext.Provider value={vis}>
           <M.StockChart sym="SYN" tf="15" backgroundWarm={false} showRangeSelector forceExtendedHours={false}
             hideAnchorMarker={a ? true : undefined}
+            subscribeTimeRange={() => () => {}} onTimeRangeChange={() => { S.sends.push(!!S.ctl?.clearing?.()) }}
             anchorDate={a?.date ?? null} anchorWidth={a?.width ?? null} onAnchorRelease={a ? () => sa(null) : undefined} />
         </M.vis.BoardVisibilityContext.Provider>
       )
@@ -140,7 +145,7 @@ async function run(off, hidden = false) {
     const t0 = Date.now()
     while (!(candle()?.s.data().length > 0)) { if (Date.now() - t0 > 30000) throw new Error('the chart never painted'); await wait(30) }
     await wait(1500)
-    const out = { pics: [], clears: [], asked: [], frames }
+    const out = { pics: [], clears: [], asked: [], frames, sends: S.sends }
     for (const [date] of STEPS) {
       const mark = S.calls.length
       const asked = S.cleared
@@ -183,7 +188,10 @@ describe('a date jump empties every series first, and the chart shows exactly wh
     // (switched off, a first jump hands ONE series no rows: the future-axis line, written by its own effect before the pass
     // places the new window, is cut away by the old one; the same happens with the clear: what it holds is compared above)
     expect(off.clears.every((n) => n <= 1), JSON.stringify({ on: on.clears, off: off.clears })).toBe(true)
-    // no frame found a series empty that the series-by-series run never found empty
+    // a linked grid is never sent a range while the clear is emptying the series (review of #6418, F3); it is sent ranges
+    expect(on.sends.length).toBeGreaterThan(0)
+    expect(on.sends.filter(Boolean).length, 'ranges sent mid-clear').toBe(0)
+    // no frame found a series empty (by series id) that the series-by-series run never found empty
     expect(on.frames.length).toBeGreaterThan(10)
     const seen = new Set(off.frames)
     for (const f of on.frames) expect(seen.has(f), `a frame painted with [${f}] empty`).toBe(true)
