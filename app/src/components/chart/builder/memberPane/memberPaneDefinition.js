@@ -3313,7 +3313,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       }
       // ⭐ ENGINE 135 — A HELD CANDLE IS HELD LIKE ANY OTHER TITLED OUTPUT (`heldRunOut` above read the plots only). Its COLOUR held holds it whole:
       // a candle's colours say which way the bar went, so one drawn in a neutral ink would still be saying something.
-      const heldCandle = run.ro.candle && run.ro.candle.title ? heldRunOut.get(run.ro.candle.title) || heldRunColour.get(run.ro.candle.title) : null
+      // An untitled candle is held under the name its row carries (`plotcandle 1`), so a hold on that row is never skipped.
+      const heldCandle = heldRunOut.get(label) || heldRunColour.get(label) || null
       if (heldCandle) {
         withheld.push({ label, why: heldWithholdSentence(heldCandle), o: group[3] && group[3].o })
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: heldWithholdSentence(heldCandle) })
