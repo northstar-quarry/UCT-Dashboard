@@ -40,10 +40,10 @@ describe('the translation reads every `hline` as the level its text states', () 
     expect(lv.value).toBe(70)
     expect(lv.input).toMatchObject({ name: 'ob', call: 'input.int', title: 'Overbought' })
   })
-  it('⛔ a price computed from two settings, or from a series, is withheld by name, never drawn', () => {
-    const t = translatePine(v(5, 'a = input.int(70)\nb = input.int(5)\nplot(close)\nhline(a + b)\nhline(close)'), { strict: true })
-    expect(t.presentation.levels).toEqual([])
-    expect(t.presentation.levelsWithheld.map((w) => w.ordinal)).toEqual([0, 1])
+  it('a price that is a sum of settings is that sum (engine 153); a function of one, or a series, is withheld by name, never drawn', () => {
+    const t = translatePine(v(5, 'a = input.int(70)\nb = input.int(5)\nplot(close)\nhline(a + b)\nhline(math.pow(a, b))\nhline(close)'), { strict: true })
+    expect(t.presentation.levels.map((l) => [l.ordinal, l.value, l.tree.name])).toEqual([[0, 75, '+']])
+    expect(t.presentation.levelsWithheld.map((w) => w.ordinal)).toEqual([1, 2])
     expect(t.presentation.levelsWithheld[0].reason).toMatch(/computed from settings \(`a`, `b`\)/)
   })
   it('linestyle, display and a positional colour are read; display.none is the author hiding it', () => {

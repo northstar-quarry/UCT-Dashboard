@@ -93,7 +93,8 @@ import { evaluateFormula } from '../FormulaField'
 // No module the sheet reaches imports the sheet: `memberDoorNoSheetCycle.test.js`.
 import { BUILDER_INPUT_SCOPE, seriesNamesOf, memberInputKey, inputsFromFolded } from '../builderInputs'
 // ⭐⭐ e96 — a Pine `hline` drawn as the level it is, one authority for both doors.
-import { hlineGuides, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
+import { levelFormula, levelParamPaths } from '../../engine/levelTree.js'
+import { hlineGuides, hlineColourFixedNote, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
 import { hiddenAtLeafDefaults, knobTestAtLeafDefaults } from '../../engine/knobBind.js'
 import { runFillPlan } from './runFills.js'
 // ⭐ e98 E3 — a displacement setting keyed where the old parameter's projected setting was (no member edit is lost)
@@ -531,37 +532,44 @@ function levelNotesOf(plan) {
   for (const n of (plan && plan.notReproduced) || []) {
     out.push({ name: n.title, note: hlineNotReproducedNote(n), line: n.line, withheld: COLOUR_DEFAULT_UNWITNESSED })
   }
+  for (const n of (plan && plan.fixed) || []) out.push({ name: n.title, note: hlineColourFixedNote(n), line: n.line })
   for (const w of (plan && plan.withheld) || []) out.push({ name: w.title, note: hlineWithheldNote(w), line: w.line, withheld: 'pine:chart-only' })
   return out.sort((a, b) => (a.line ?? 1e9) - (b.line ?? 1e9)).map(({ name, note, withheld }) => ({ name, note, withheld }))
 }
 
 /** ⭐⭐ e96 — THE HOST DOCUMENT'S KEY FOR A LEVEL'S SETTING (`hlineLevels.hlineGuides`' `bindInput`): the member
  *  input a value row already declares, or one declared here for the level alone (the setting's own folded entry,
- *  through the same `inputsFromFolded` every member input goes through). ⛔ A setting this document edits as a
- *  PARAMETER of its formulas (`paramManifest`: an edit rewrites the trees) is not a member input, and a level would
- *  not follow that edit: withheld by name, never drawn at a value the member's edit leaves behind. */
-function hostLevelInputKey(entry, { t, declared, extra }) {
+ *  through the same `inputsFromFolded` every member input goes through).
+ *  ⭐⭐ ENGINE 153 — a setting this document edits as a PARAMETER of its formulas (`paramManifest`) is named by that parameter
+ *  (`{param}`, `levelTree.js`): one control, and the level follows it. ⚰️ It was "not drawn". A name that cannot key a setting here
+ *  (`Up`, `_low`) and that no formula reads is declared under the first legal, free spelling, as a displacement's is
+ *  (`settleDisplaceInputs`), titled as the author titled it. */
+function hostLevelInputKey(entry, { manifest, declared, extra, made }) {
   const name = entry && entry.name
-  const key = memberInputKey(name)
-  if (!key) return { withheld: `its price is the setting \`${name}\`, whose name cannot key a setting here` }
-  const has = (list) => (list || []).find((s) => s && s.key === key)
-  const got = has(declared) || has(extra)
+  if (made.has(name)) return made.get(name)
+  const own = memberInputKey(name)
+  const taken = (k) => [...(declared || []), ...extra].some((x) => x && x.key === k)
+  const got = own && [...(declared || []), ...extra].find((x) => x && x.key === own)
   if (got) {
-    return got.type === 'int' || got.type === 'float' ? key
-      : { withheld: `its price is the setting \`${key}\`, which is not a number setting here` }
+    return got.type === 'int' || got.type === 'float' ? own
+      : { withheld: `its price is the setting \`${own}\`, which is not a number setting here` }
   }
-  if ((t.inputParams || []).some((p) => p && p.sourceName === name)) {
-    return { withheld: `its price is the setting \`${key}\`, which this chart changes by rewriting the script's `
-      + 'formulas, and a level does not follow that edit yet' }
+  const param = Object.keys(manifest || {}).find((id) => manifest[id] && manifest[id].sourceName === name)
+  if (param) return { param }
+  const base = String(name || '').replace(/^_+/, '').replace(/[^A-Za-z0-9_]/g, '_')
+  const first = own || memberInputKey(base && base[0].toLowerCase() + base.slice(1)) || 'level'
+  // the level's own formula IS the setting, so the input is admitted where it lands; `_low` cannot be `low`, a price, so it is `low2`
+  let spec = null
+  for (let k = 1; !spec && k < (own ? 2 : 20); k += 1) {
+    const key = k === 1 ? first : `${first}${k}`
+    if (!taken(key)) spec = inputsFromFolded([{ ...entry, name: key, title: entry.title || name }], key).inputs[0]
   }
-  // the level's own formula IS the setting, so the input is admitted where it lands
-  const { inputs } = inputsFromFolded([entry], key)
-  const spec = inputs[0]
   if (!spec || (spec.type !== 'int' && spec.type !== 'float')) {
-    return { withheld: `its price is the setting \`${key}\`, which this chart cannot offer as a number setting` }
+    return { withheld: `its price is the setting \`${name}\`, which this chart cannot offer as a number setting` }
   }
   extra.push(spec)
-  return key
+  made.set(name, spec.key)
+  return spec.key
 }
 
 /** ⭐⭐ e96 — the RUNTIME document's key for a level's setting: the run's own input of that name
@@ -1539,6 +1547,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   for (const p of docPaints) if (p && p.hiddenWhen) seriesNamesOf(p.hiddenWhen, colourRead)
   for (const h of [...((t.presentation || {}).levels || []), ...((t.presentation || {}).levelFills || [])]) {
     if (h && h.hiddenWhen) seriesNamesOf(h.hiddenWhen, colourRead)
+    if (h && h.naWhen) seriesNamesOf(h.naWhen, colourRead)
   }
   // ⭐ e98 E2 — and a setting an input's `active =` reads, ONLY where that input is itself declared (what TradingView
   // greys must be a setting this document offers; a test greying nothing declares nothing). Two rounds: a declared
@@ -1568,9 +1577,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // too. A level bound to a setting names that setting's key; a setting no other line of this document reads is
   // declared here, after every other input, so the inputs a document already declared keep their order.
   const levelSpecs = []
+  const levelKeys = new Map()
   const levelPlan = hlineGuides((t.presentation || {}).levels, {
     version: t.version, neutralInk: WITHHELD_COLOUR_INK, withAlphaByte,
-    bindInput: (entry) => hostLevelInputKey(entry, { t, declared: docInputsBase, extra: levelSpecs }),
+    bindInput: (entry) => hostLevelInputKey(entry, { manifest, declared: docInputsBase, extra: levelSpecs, made: levelKeys }),
   })
   const docInputs = levelSpecs.length ? [...(docInputsBase || []), ...levelSpecs] : docInputsBase
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS (`fill(h1, h2)`, `presentation.levelFills`), ON THE EXISTING BAND MECHANISM:
@@ -1579,25 +1589,27 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⛔ A band one of whose levels is not drawn is not drawn, and says so by name.
   const levelBandNotes = []
   {
-    const guideByOrdinal = new Map(levelPlan.guides.map((g) => [hlineOrdinalOf(g.key), g]))
     const scope = { ...lintScope, ...Object.fromEntries(levelSpecs.map((s) => [s.key, true])) }
     const anchorOf = (g) => {
-      const lv = g.levels[0]
-      const ast = typeof lv === 'string' ? { type: 'series', name: lv.slice(1) }
-        : lv < 0 ? { type: 'op', name: 'u-', args: [{ type: 'num', value: -lv }] } : { type: 'num', value: lv }
+      const lv = g.level
+      let ast = levelFormula(g.levelTree || (typeof lv === 'string' ? { type: 'series', name: lv.slice(1) } : { type: 'num', value: lv }))
+      // (engine 153) a level that is `na` while a setting says so stands at 0 then, for its band (`hist-check-518` f2)
+      if (g.naWhen) ast = { type: 'op', name: '?:', args: [plainTree(g.naWhen), { type: 'num', value: 0 }, ast] }
       const formula = printFormula(ast)
       const ev = evaluateFormula(formula, scope)
       const row = { key: keyAt(rows.length), label: '', source: formula, ast,
         mode: (ev && ev.verdict && ev.verdict.mode) || 'non-repainting', readback: (ev && ev.readback) || '',
         style: 'line', hidden: true, color: COLOUR_NONE }
+      // (engine 153) a parameter the level reads is written into the band's edge with the formulas (`paramManifest` locators)
+      if (g.levelTree) for (const [pid, astPath] of levelParamPaths(g.levelTree)) manifest[pid].locators.push({ treeIndex: row.key, astPath: g.naWhen ? ['args', 2, ...astPath] : astPath })
       rows.push(row)
       return row
     }
     for (const f of ((t.presentation || {}).levelFills || [])) {
       // ⭐ e97 U7 — a band its author keeps off the pane at every setting draws nothing on TradingView, nor here
       if (f && f.hidden === true) continue
-      const ga = guideByOrdinal.get(f.a)
-      const gb = guideByOrdinal.get(f.b)
+      const ga = levelPlan.edges.get(f.a)
+      const gb = levelPlan.edges.get(f.b)
       const name = `\`fill\` (${(ga && ga.label) || `hline ${f.a + 1}`} / ${(gb && gb.label) || `hline ${f.b + 1}`})`
       if (!ga || !gb) { levelBandNotes.push({ name, note: `${name} is not drawn: one of its two levels is not drawn.` }); continue }
       // ⭐ ENGINE 152 — A BAND BETWEEN TWO LEVELS MAY CHANGE COLOUR BAR BY BAR, exactly as one between two plots does
@@ -3634,7 +3646,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const ro = probe.outputs[out] || {}
     if (ro.call === 'hline') {
       const lv = levelEdgesKnown ? levelsReadAll[runLevels.indexOf(out)] : null
-      return lv && lv.hidden !== true ? { ok: true, shift: 0 } : { ok: false, why: 'one of its two levels is not drawn' }
+      // (engine 153: one its author hides still edges its band; one that can be `na` stands at 0 then, which the run's own column does not say)
+      if (lv && (lv.na === true || lv.naWhen)) return { ok: false, why: 'one of its two levels can be missing (`na`)' }
+      return lv ? { ok: true, shift: 0 } : { ok: false, why: 'one of its two levels is not drawn' }
     }
     const row = rowAt.get(out)
     const o = row ? row.o : hostRowOf.get(out)

@@ -60,6 +60,7 @@
 // placement at all.
 import { guidesStyled, withDrawnColours } from './drawnColours'
 import { withLevelNumbers } from './numberSettings.js'
+import { withLevelTree } from './levelTree.js'
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
@@ -248,7 +249,7 @@ export function effectiveColourFor(def, key, value) {
 }
 
 export function resolvePlotForInstance(rawPlot, inputs, { pickReplacesOpacity = false } = {}) {
-  const plot = withLevelNumbers(rawPlot, inputs)
+  const plot = withLevelNumbers(withLevelTree(rawPlot, inputs), inputs)
   const refs = plot && plot.$refs
   if (!refs || !inputs) return plot
 

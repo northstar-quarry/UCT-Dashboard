@@ -28,6 +28,8 @@
 // (solid, width 1) and that is NAMED (`notReproduced`). When the version-default captures land (Q-HLINE-3), each
 // becomes one field of `HLINE_DEFAULTS` and nothing else changes.
 
+import { mapLevelLeaves } from './levelTree.js'
+
 /** TradingView's `hline` defaults, by Pine version and field, each with the capture that witnesses it. A field that
  *  is absent is not witnessed for that version. */
 export const HLINE_DEFAULTS = Object.freeze({
@@ -69,6 +71,22 @@ function drawnColour(color, opacity, withAlphaByte) {
   return color
 }
 
+/** ⭐⭐ ENGINE 153 — a level worked out from settings, on the document's own keys: `{tree}`, or `{withheld}` where one of its settings
+ *  cannot be carried (`bindInput`'s own reason). */
+function boundTreeOf(lv, bindInput) {
+  let withheld = null
+  const byName = new Map((lv.treeInputs || []).map((e) => [e.name, e]))
+  const tree = mapLevelLeaves(lv.tree, (n) => {
+    if (n.type !== 'series') return n
+    const bound = typeof bindInput === 'function' && byName.has(n.name) ? bindInput(byName.get(n.name)) : null
+    if (typeof bound === 'string' && bound) return { type: 'series', name: bound }
+    if (bound && bound.param) return { type: 'num', value: Number(byName.get(n.name).folded), param: bound.param }
+    withheld = withheld || (bound && bound.withheld) || `its price reads the setting \`${n.name}\`, which this chart cannot offer as one value`
+    return n
+  })
+  return withheld ? { withheld } : { tree }
+}
+
 /**
  * The guide plots a document draws for a translation's levels.
  *
@@ -77,8 +95,9 @@ function drawnColour(color, opacity, withAlphaByte) {
  * @param {number|null} o.version          the script's Pine version (null: none declared, v1)
  * @param {string} o.neutralInk            the chart's neutral ink (`WITHHELD_COLOUR_INK`)
  * @param {(c: string, a: number) => string} o.withAlphaByte
- * @param {(entry: object) => (string|null|{withheld: string})} o.bindInput
- *        the document's input key for a level's setting (its folded entry), or `{withheld}` when the
+ * @param {(entry: object) => (string|null|{withheld: string}|{param: string})} o.bindInput
+ *        the document's input key for a level's setting (its folded entry), `{param}` when the document edits it as that
+ *        parameter of its formulas (`levelTree.js`), or `{withheld}` when the
  *        document cannot carry that setting as one value
  * @returns {{guides: object[], withheld: object[], notReproduced: object[]}}
  */
@@ -86,26 +105,39 @@ export function hlineGuides(levels, { version, neutralInk, withAlphaByte, bindIn
   const guides = []
   const withheld = []
   const notReproduced = []
+  const fixed = []
+  const edges = new Map()
   const defaults = defaultsFor(version)
   for (const lv of Array.isArray(levels) ? levels : []) {
     if (!lv || !Number.isFinite(lv.value) || !Number.isInteger(lv.ordinal)) continue
-    // TradingView draws nothing for `display = display.none`; neither does this.
-    if (lv.hidden === true) continue
     const label = typeof lv.title === 'string' && lv.title ? lv.title : `hline ${lv.ordinal + 1}`
     let level = lv.value
-    if (lv.input) {
+    let levelTree = null
+    if (lv.tree) {
+      const b = boundTreeOf(lv, bindInput)
+      if (b.withheld) {
+        withheld.push({ ordinal: lv.ordinal, line: lv.line, title: label, reason: b.withheld })
+        continue
+      }
+      levelTree = b.tree
+    } else if (lv.input) {
       const bound = typeof bindInput === 'function' ? bindInput(lv.input) : null
       if (bound && typeof bound === 'object' && bound.withheld) {
         withheld.push({ ordinal: lv.ordinal, line: lv.line, title: label, reason: bound.withheld })
         continue
       }
       if (typeof bound === 'string' && bound) level = `$${bound}`
+      else if (bound && bound.param) levelTree = { type: 'num', value: lv.value, param: bound.param }
       else {
         withheld.push({ ordinal: lv.ordinal, line: lv.line, title: label,
           reason: `its price is the setting \`${lv.input.name}\`, which this chart cannot offer as one value` })
         continue
       }
     }
+    // (engine 153) what a band between two levels stands on, whether or not the level itself is drawn
+    edges.set(lv.ordinal, { label, level, ...(levelTree ? { levelTree } : {}), ...(lv.naWhen ? { naWhen: lv.naWhen } : {}) })
+    // TradingView draws nothing for `display = display.none`; neither does this.
+    if (lv.hidden === true) continue
     const unread = new Set(Array.isArray(lv.unread) ? lv.unread : [])
     const missing = []
     // ── colour ──
@@ -129,6 +161,7 @@ export function hlineGuides(levels, { version, neutralInk, withAlphaByte, bindIn
       label,
       style: 'hlines',
       levels: [level],
+      ...(levelTree ? { levelTree } : {}),
       // ⛔ A level any of whose style fields is not reproduced is drawn WHOLE in the neutral presentation, never
       // half the author's and half a guess: the member reads one fact ("its style is not reproduced").
       color: neutral ? neutralInk : color,
@@ -139,6 +172,7 @@ export function hlineGuides(levels, { version, neutralInk, withAlphaByte, bindIn
       ...(lv.hiddenWhen ? { hiddenWhen: lv.hiddenWhen } : {}),
     }
     guides.push(guide)
+    if (lv.colourFixed === true && !neutral) fixed.push({ ordinal: lv.ordinal, line: lv.line, title: label })
     if (neutral) {
       const why = missing.map((f) => (unread.has(f)
         ? `its ${FIELD_WORDS[f]} is written in a form this door cannot read`
@@ -147,7 +181,12 @@ export function hlineGuides(levels, { version, neutralInk, withAlphaByte, bindIn
         reason: [...new Set(why)].join('; ') })
     }
   }
-  return { guides, withheld, notReproduced }
+  return { guides, withheld, notReproduced, fixed, edges }
+}
+
+/** (engine 153) The member's sentence for a level in the colour the script's own settings start with. */
+export function hlineColourFixedNote(n) {
+  return `\`${n.title}\` is drawn in the colour the script's settings start with: changing the setting that picks it does not change it here.`
 }
 
 /** The member's sentence for a level drawn in the neutral presentation. */

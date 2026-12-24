@@ -11861,8 +11861,9 @@ export class Resolver {
    *  ⚰️ Only a literal was read, so `linewidth = lw` over `lw = input.int(3)` and `style = pick == "Columns" ? plot.style_columns : …` were each drawn
    *  as a plain 1 px line, and nothing said so (99 and 50 real scripts). Pine takes no per-bar value in these places, so each is known before bar 0:
    *  through a name, a setting at its default, a `? :`, a `switch`, and a one-expression function of the script's own. ⛔ It reads and mints nothing. */
-  settledLookOf(node, env = null) {
-    const kept = { env: this.env, mint: this.paramMint, sink: this.noteSink, knobs: this.knobReads, enums: this.enumInputs }
+  settledLookOf(node, env = null, colour = false) {
+    const kept = { env: this.env, mint: this.paramMint, sink: this.noteSink, knobs: this.knobReads, enums: this.enumInputs, colours: this.lookColours }
+    this.lookColours = colour
     const sets = [this.usedInputs, this.windowBoundInputs, this.displacementBoundInputs]
     const held = sets.map((x) => [...x])
     this.paramMint = null
@@ -11876,6 +11877,7 @@ export class Resolver {
       this.noteSink = kept.sink
       this.knobReads = kept.knobs
       this.enumInputs = kept.enums
+      this.lookColours = kept.colours
       sets.forEach((x, i) => { x.clear(); for (const v of held[i]) if (x instanceof Map) x.set(v[0], v[1]); else x.add(v) })
     }
   }
@@ -11892,6 +11894,12 @@ export class Resolver {
   lookArmOf(node, depth) {
     if (!node || typeof node !== 'object' || depth > 64) return null
     if (node.type === 'number' || node.type === 'string') return node
+    // (engine 153) a level's colour, read the same way: the colour itself, or `color.new` / `color.rgb` of what its parts settle to
+    if (this.lookColours && node.type === 'colour') return node
+    if (this.lookColours && node.type === 'call' && (node.name === 'color.new' || node.name === 'color.rgb')) {
+      const args = node.args.map((a) => ({ ...a, value: this.lookArmOf(a.value, depth + 1) }))
+      return args.every((a) => a.value) ? { ...node, args } : null
+    }
     const through = (b) => {
       if (!b) return null
       if (b.kind === 'switch') return this.fixedSwitchArmOf(b, depth + 1)
@@ -11906,7 +11914,9 @@ export class Resolver {
         this.env = b.colourSwitch.env || prev
         try { return this.lookArmOf(b.colourSwitch.node, depth + 1) } finally { this.env = prev }
       }
+      // (a colour held by a `var` nothing reassigns is that colour, the C37 rule)
       const fixed = this.fixedVarBinding(b, node.name)
+        || (this.lookColours && this.mutatedKnown && b.kind === 'state' ? neverReassignedVarSeed(b, node.name, this.mutated) : null)
       return fixed ? this.lookArmOf(fixed.node, depth + 1) : this.throughBinding(b, through)
     }
     if (node.type === 'ternary') {
@@ -35310,14 +35320,15 @@ function translatePineResult(source, opts = {}) {
   const presentationFills = resolveFillHandles(fills, outputs, resolved, { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS (`h1 = hline(70)`, `h2 = hline(30)`, `fill(h1, h2)`), read by the SAME
   // `resolveFillHandles` a band between two plots is (its colour, its static opacity rule), with each level's call
-  // standing as the edge: `a` / `b` are the two `hline` ordinals. A level that is not read, or hidden by its author,
-  // is not an edge, so the band is not carried and says why. The member door draws it on the existing band mechanism
+  // standing as the edge: `a` / `b` are the two `hline` ordinals. A level that is not read is not an edge, so the band is
+  // not carried and says why. ⭐ ENGINE 153 — one its author hides (`display.none`) IS one, and one that is `na` stands at 0
+  // (`hist-check-518` f3 and f2: TradingView fills to both). ⚰️ Neither band was drawn. The member door draws it on the existing band mechanism
   // (`memberPaneDefinition.js`: two hidden rows at the two levels).
   const levelHandles = new Map(hlineCalls.filter((h) => h.handle).map((h) => [h.handle, h.ordinal]))
   const levelFillRecs = fills.filter((f) => levelHandles.has(f.a) && levelHandles.has(f.b))
   const presentationLevelFills = levelFillRecs.length
     ? resolveFillHandles(levelFillRecs, hlineCalls.map((h) => ({ handle: h.handle })),
-      hlineReads.map((h) => (h.level && !h.level.hidden ? { refusal: null } : { refusal: 'not an edge' })),
+      hlineReads.map((h) => (h.level ? { refusal: null } : { refusal: 'not an edge' })),
       { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
     : []
   for (const p of chartOnlyPending) if (p.fillRec && levelFillRecs.includes(p.fillRec)) p.how.levels = true
@@ -37892,7 +37903,8 @@ const HLINE_POSITIONAL = Object.freeze(['price', 'title', 'color', 'linestyle', 
 const HLINE_STYLE_OF = Object.freeze({
   'hline.style_solid': 'solid', 'hline.style_dotted': 'dotted', 'hline.style_dashed': 'dashed',
 })
-const HLINE_BARE_STYLE_OF = Object.freeze({ solid: 'solid', dotted: 'dotted', dashed: 'dashed' })
+// (`line`, a plot's style word, is number 0 there as `solid` is: a solid level, `hist-check-517`, 9 real scripts)
+const HLINE_BARE_STYLE_OF = Object.freeze({ solid: 'solid', dotted: 'dotted', dashed: 'dashed', line: 'solid' })
 
 /** An `hline(…)` call's arguments (the tokens after its `(`), or null when they do not parse. */
 function hlineArgsOf(toks) {
@@ -37959,6 +37971,133 @@ function resolveInputActives(calls, { makeResolver, notes }) {
   return out
 }
 
+const isNaName = (n) => !!n && ((n.type === 'name' && n.name === 'na')
+  || (n.type === 'call' && n.name === 'color' && Array.isArray(n.args) && n.args.length === 1 && isNaName(n.args[0].value)))
+
+/** What `node` stands for: through plain bindings (`x1 = show ? 70 : na`), never through a variable the script changes. */
+function boundLevelNode(node, env, depth = 0) {
+  if (!node || node.type !== 'name' || depth > 8 || !env) return node
+  const b = env.get(node.name)
+  return b && b.kind === 'expr' && b.node ? boundLevelNode(b.node, env, depth + 1) : node
+}
+
+/** Is `node` one input itself, by its name or written in place? (`math.max(thr, 5)` can equal its setting and is not it.) */
+function readsOneInput(node, env) {
+  const n = boundLevelNode(node, env)
+  return !!n && n.type === 'call' && /^input(\.|$)/.test(String(n.name || ''))
+}
+
+/** ⭐⭐ ENGINE 153 — A LEVEL THAT IS THERE ONLY WHILE A SETTING SAYS SO: `show ? 70 : na`, `mode == "Index" ? na : 0`, one inside
+ *  another. `{node, hiddenWhen, inputs}` (the price itself; the knob test under which it is hidden, the shape `display` writes;
+ *  the settings that test reads), or `{none: true}` when it is `na` at every setting. A choice this cannot read is left to the
+ *  price reader, which names it. */
+function levelChoiceOf(node, env, { makeResolver, notes }) {
+  let at = node
+  let hiddenWhen = null
+  const inputs = []
+  for (let depth = 0; depth < 8; depth += 1) {
+    const n = boundLevelNode(at, env)
+    if (isNaName(n)) return { none: true, node, hiddenWhen, inputs }
+    if (!n || n.type !== 'ternary') break
+    const yes = isNaName(boundLevelNode(n.yes, env))
+    const no = isNaName(boundLevelNode(n.no, env))
+    let r = null
+    try { r = makeResolver(env) } catch { r = null }
+    if (!r) break
+    const n0 = notes.length
+    const minted = r.paramMint
+    r.paramMint = null
+    let choice
+    try {
+      try { r.resolve(n.test) } catch (err) { if (isStackOverflow(err)) throw err }
+      choice = r.settingChoiceTestOf(n, r.displayKnobLeafOf(n.test))
+    } finally {
+      r.paramMint = minted
+      notes.length = n0
+    }
+    if (choice.unread) break
+    if (choice.constant !== undefined) { at = choice.constant ? n.yes : n.no; continue }
+    if (yes === no) break
+    const hides = yes ? choice.test : { type: 'op', name: '!', args: [choice.test] }
+    hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, hides) : hides
+    inputs.push(...r.usedInputs.values())
+    at = yes ? n.no : n.yes
+  }
+  return { node: hiddenWhen || at !== node ? at : node, hiddenWhen, inputs }
+}
+
+const LEVEL_OPS = new Set(['+', '-', '*', '/'])
+
+/** Is this input a whole number to Pine: `input.int`, `input(5)`, `input(5.0, type = input.integer)`? */
+function wholeInput(call) {
+  if (call.name === 'input.int') return true
+  if (call.name !== 'input') return false
+  const args = call.args || []
+  const type = args.find((a) => a.name === 'type')
+  if (type) return !!type.value && (type.value.name === 'input.integer' || type.value.name === 'integer')
+  let d = (args.find((a) => a.name === 'defval') || args.find((a) => !a.name) || {}).value
+  if (d && d.type === 'unary') d = d.arg
+  return !!d && d.type === 'number' && !!d.tok && /^\d+$/.test(String(d.tok.raw))
+}
+
+/** ⭐⭐ ENGINE 153 — a price made of number settings and numbers, as `levelTree.js` holds it: `{tree, value, entries}` (its value at the
+ *  settings' defaults; the settings it reads), or null when any part of it is something else.
+ *  ⭐ Before v6 a whole number over a whole number drops its fraction AT the division, a setting's too (`hist-check-518`, `-520`, `-521`:
+ *  `hline(n / 2 * 2)` over `n = input.int(5)` is 4, where `plot(n / 2)` is 2.5); from v6 it keeps it (`hist-check-519`). */
+function levelSumOf(node, env, { makeResolver, notes, numberOf, version }) {
+  const entries = []
+  const walk = (raw, depth) => {
+    if (!raw || depth > 14) return null
+    let r = null
+    try { r = makeResolver(env) } catch { r = null }
+    if (!r) return null
+    const n0 = notes.length
+    r.paramMint = null
+    let ast = null
+    try { ast = r.resolve(raw) } catch (err) { if (isStackOverflow(err)) throw err } finally { notes.length = n0 }
+    const used = [...r.usedInputs.values()]
+    const num = numberOf(ast)
+    const n = boundLevelNode(raw, env)
+    if (num !== null && !used.length && !(n && n.type === 'binary')) {
+      return { tree: num < 0 ? { type: 'op', name: 'u-', args: [{ type: 'num', value: -num }] } : { type: 'num', value: num }, value: num,
+        whole: pineConstIntValue(n, (k) => (env ? env.get(k) : undefined), { version }) !== null }
+    }
+    const folded = used.length === 1 ? Number(used[0].folded) : NaN
+    if (Number.isFinite(folded) && readsOneInput(raw, env)
+        && (num === folded || (ast && ast.type === 'series' && ast.name === used[0].name))) {
+      const e = used[0]
+      // `input.int(20)` written in the call itself has no name to key a setting by: the level at the number it starts from
+      const whole = wholeInput(n)
+      if (!e.name) return { tree: { type: 'num', value: folded }, value: folded, whole }
+      if (!entries.some((x) => x.name === e.name)) entries.push(e)
+      return { tree: { type: 'series', name: e.name }, value: folded, whole }
+    }
+    if (n && n.type === 'unary' && n.op === '-') {
+      const a = walk(n.arg, depth + 1)
+      return a && { tree: { type: 'op', name: 'u-', args: [a.tree] }, value: -a.value, whole: a.whole }
+    }
+    if (n && n.type === 'call' && /^(math\.)?(max|min)$/.test(n.name) && n.args.length > 1 && !(env && env.get(n.name))) {
+      const parts = n.args.map((a) => walk(a.value, depth + 1))
+      if (!parts.every(Boolean)) return null
+      const name = n.name.replace('math.', '')
+      return parts.reduce((a, b) => ({ tree: { type: 'op', name, args: [a.tree, b.tree] }, value: Math[name](a.value, b.value), whole: a.whole && b.whole }))
+    }
+    if (n && n.type === 'binary' && LEVEL_OPS.has(n.op)) {
+      const a = walk(n.left, depth + 1)
+      const b = a && walk(n.right, depth + 1)
+      if (!b) return null
+      const whole = !!(a.whole && b.whole)
+      const name = n.op === '/' && whole && constIntDivisionTruncates(version) ? 'idiv' : n.op
+      const value = name === '+' ? a.value + b.value : name === '-' ? a.value - b.value : name === '*' ? a.value * b.value
+        : name === 'idiv' ? Math.trunc(a.value / b.value) + 0 : a.value / b.value
+      return { tree: { type: 'op', name, args: [a.tree, b.tree] }, value, whole: whole && (n.op !== '/' || name === 'idiv') }
+    }
+    return n && n !== raw ? walk(n, depth + 1) : null
+  }
+  const got = walk(node, 0)
+  return got && Number.isFinite(got.value) ? { ...got, entries } : null
+}
+
 function resolveHlineLevels(calls, { makeResolver, version, notes }) {
   return calls.map((rec) => {
     const at = locate(rec.tok)
@@ -37973,6 +38112,11 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     const priceArg = byName.get('price')
     if (!priceArg) return { withheld: 'it names no price' }
     // ── the price ──
+    // ⭐⭐ ENGINE 153 — `show ? 70 : na` is the level 70, drawn while the setting says so (the `hiddenWhen` a `display` writes), and a
+    // sum of settings and numbers is the level's own tree (`levelTree.js`). ⚰️ Both were "computed from settings" and not drawn.
+    const chosen = levelChoiceOf(priceArg.value, rec.env, { makeResolver, notes })
+    if (chosen.none) return { level: { value: 0, title: null, hidden: true, na: true, ...(rec.handle ? { handle: rec.handle } : {}), ordinal: rec.ordinal, line } }
+    const priceNode = chosen.node
     let r = null
     try { r = makeResolver(rec.env) } catch { r = null }
     if (!r) return { withheld: 'its price is not a fixed number this door can read' }
@@ -37981,7 +38125,7 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     r.paramMint = null
     const before = new Set(r.usedInputs.keys())
     let ast = null
-    try { ast = r.resolve(priceArg.value) } catch { ast = null } finally {
+    try { ast = r.resolve(priceNode) } catch { ast = null } finally {
       r.paramMint = minted
       notes.length = n0
     }
@@ -37994,9 +38138,14 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
       + '`), and a level follows one setting or none' })
     let value = numberOf(ast)
     let input = null
-    if (value !== null) {
-      if (used.length === 1 && used[0].name && Number(used[0].folded) === value) input = used[0]
-      else if (used.length) return fromSettings()
+    let sum = null
+    if (value !== null && !used.length) {
+      // a plain number
+    } else if (value !== null && used.length === 1 && used[0].name && Number(used[0].folded) === value && readsOneInput(priceNode, rec.env)) {
+      input = used[0]
+    } else if ((sum = levelSumOf(priceNode, rec.env, { makeResolver, notes, numberOf, version }))) {
+      value = sum.value
+      if (sum.tree.type === 'series') { input = sum.entries[0]; sum = null } else if (!sum.entries.length) sum = null
     } else if (ast && ast.type === 'series' && used.length === 1 && used[0].name === ast.name
         && Number.isFinite(Number(used[0].folded))) {
       value = Number(used[0].folded)
@@ -38010,9 +38159,22 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     const titleArg = byName.get('title')
     const title = titleArg && titleArg.value && titleArg.value.type === 'string' ? titleArg.value.value : null
     const unread = []
-    const presArgs = ['color', 'linewidth'].filter((n) => byName.has(n)).map((n) => ({ ...byName.get(n), name: n }))
-    let pres = {}
-    try { pres = outputPresentation(presArgs, { env: rec.env, looks: r }) || {} } catch { pres = {} }
+    // ⭐⭐ ENGINE 153 — `on ? color.gray : na` is the grey, drawn while the setting says so; a colour a setting picks (a theme) is the one
+    // the settings start with, and the member is told. ⚰️ Either drew the whole level in the neutral ink.
+    const tint = byName.has('color') ? levelChoiceOf(byName.get('color').value, rec.env, { makeResolver, notes }) : null
+    if (tint && tint.none) return { level: { value, title, hidden: true, ...(rec.handle ? { handle: rec.handle } : {}), ordinal: rec.ordinal, line } }
+    const looksOf = (colour) => {
+      const presArgs = ['color', 'linewidth'].filter((n) => byName.has(n)).map((n) => ({ ...byName.get(n), ...(n === 'color' ? { value: colour } : {}), name: n }))
+      try { return outputPresentation(presArgs, { env: rec.env, looks: r, themeColours: true }) || {} } catch { return {} }
+    }
+    const drawnColour = (p) => typeof p.color === 'string' && !p.colorWithheld
+    let pres = looksOf(tint && tint.node)
+    let colourFixed = false
+    if (tint && !drawnColour(pres)) {
+      const settled = r.settledLookOf(tint.node, rec.env || null, true)
+      const again = settled ? looksOf(settled) : null
+      if (again && drawnColour(again)) { pres = again; colourFixed = lookReadsInput(tint.node, rec.env) }
+    }
     const colour = {}
     if (byName.has('color')) {
       if (typeof pres.color === 'string' && !pres.colorWithheld) {
@@ -38034,8 +38196,9 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
       if (!lineStyle) unread.push('lineStyle')
     }
     let hidden = false
-    let hiddenWhen = null
-    let displayInputs = null
+    let hiddenWhen = chosen.hiddenWhen
+    if (tint && tint.hiddenWhen) hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, tint.hiddenWhen) : tint.hiddenWhen
+    let displayInputs = chosen.inputs.length || (tint && tint.inputs.length) ? [...chosen.inputs, ...((tint && tint.inputs) || [])] : null
     if (byName.has('display')) {
       // ⭐⭐ e97 U7 — through the ONE display reader (`Resolver.displayOfNode`): off the pane at every setting is hidden;
       // a setting's choice rides as `hiddenWhen` (true = hidden) onto the level's guide row, decided per instance at
@@ -38049,10 +38212,10 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
       if (d.unread) return { withheld: d.unread }
       if (d.hidden === true) hidden = true
       else if (d.when) {
-        hiddenWhen = d.when
+        hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, d.when) : d.when
         // the inputs ONLY the display read: a presentation input, declared by the door as the member's control
         // (`builderInputs.js::withColourInputs`, through `presentation.levels._colourInputs`)
-        displayInputs = [...r.usedInputs.entries()].filter(([k]) => !keysBefore.has(k)).map(([, e]) => e)
+        displayInputs = [...(displayInputs || []), ...[...r.usedInputs.entries()].filter(([k]) => !keysBefore.has(k)).map(([, e]) => e)]
       }
     }
     return {
@@ -38064,8 +38227,11 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
         ...(lineStyle ? { lineStyle } : {}),
         ...(hidden ? { hidden: true } : {}),
         ...(hiddenWhen ? { hiddenWhen } : {}),
+        ...(chosen.hiddenWhen ? { naWhen: chosen.hiddenWhen } : {}),
         ...(input ? { input: { ...input } } : {}),
+        ...(sum ? { tree: sum.tree, treeInputs: sum.entries.map((e) => ({ ...e })) } : {}),
         ...(unread.length ? { unread } : {}),
+        ...(colourFixed ? { colourFixed: true } : {}),
         ...(rec.handle ? { handle: rec.handle } : {}),
         ordinal: rec.ordinal,
         line,
@@ -38672,7 +38838,7 @@ function outputPresentation(args, ctx) {
         pres.opacity = opacityOfTransparency(t)
         stampTransparency(pres, t, 'color')
       }
-    } else if (THEME_COLOUR_KINDS.has(kind) && themePlotColourOf(c.value, ctx && ctx.env, ctx)) {
+    } else if ((THEME_COLOUR_KINDS.has(kind) || (ctx && ctx.themeColours === true)) && themePlotColourOf(c.value, ctx && ctx.env, ctx)) {
       // ⭐⭐ ENGINE 58 — `chart.fg_color` / `chart.bg_color` (optionally through
       // `color.new(…, T)`) on a PLOT is a THEME REFERENCE, carried as the Pine name
       // (`chart.fg_color@85`) and resolved against the chart it is drawn on

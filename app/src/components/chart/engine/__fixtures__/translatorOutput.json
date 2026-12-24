@@ -40,7 +40,8 @@
   "148": "a2e4cb415b38eb13",
   "149": "e030133e5f781ee5",
   "150": "a3409f1523a4f3c0",
-  "152": "3ec99c2b5e070ec6"
+  "152": "3ec99c2b5e070ec6",
+  "153": "246b1f2249eb4753"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -84,7 +85,7 @@
    "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "a7dcc23a263fe651",
+   "c4af469def6bdd1b",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -568,7 +569,7 @@
    "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
-   "868296d4a27b891b",
+   "5d018a7802557c11",
    "refused:pine:request"
   ],
   "committed/mgi-levels-suite__285168ddfb.pine": [

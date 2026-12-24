@@ -924,7 +924,15 @@
  *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js,
  *  __tests__/{pineDrawings,pineBehindCandles}.test.js, runtime/__tests__/drawingWords.test.js;
  *  faults: ci/mutants/{engine152-dec24,engine152-looks}.json. */
-export const SCRIPT_ENGINE_VERSION = 152
+/** 153 = HORIZONTAL LEVELS WORKED OUT FROM SETTINGS (`Hist Check 517`-`521`, NYSE:RDDT 1D, 2026-12-24). Contains 152.
+ *  An `hline` whose price is a sum, a difference, a product, a quotient, `math.max` or `math.min` of settings and numbers is drawn at it and moves
+ *  with them (`plots[].levelTree`, `levelTree.js`); `show ? 70 : na` is the level while the setting says so. ⚰️ Both were named and not drawn.
+ *  Before v6 a whole number over a whole number drops its fraction at the division, a setting's too; from v6 it keeps it.
+ *  A band stands on a level its author hides, and on 0 where the level is `na`. `color = na` is no line; `chart.fg_color` is the theme's;
+ *  `linestyle = line` in versions 1 to 3 is a solid one (`circles`, `cross`, `histogram`, `area` there stay named).
+ *  ⚰️ Editing the length of an indicator with one plot and a band between levels (every RSI) left its line at the old length (`paramEdit.js`).
+ *  Rails: __tests__/levelTree.test.js, tests/test_presentation_level_tree.py; faults: ci/mutants/engine153-levels.json. */
+export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

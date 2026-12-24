@@ -41,7 +41,7 @@ const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)))
  *  builder's own to decide — never carried behind its back. */
 const BUILDER_PLOT_VOCAB = new Set([
   'key', 'label', 'style', 'color', 'width', 'role', 'hidden', 'marker',
-  'displace', 'displaceFrom', 'levels',
+  'displace', 'displaceFrom', 'levels', 'levelTree',
   'colorMode', 'colorUp', 'colorDown', 'colorPalette', 'colorGradient',
   'opacity', 'fill', 'fillColor', 'fillOpacity',
 ])

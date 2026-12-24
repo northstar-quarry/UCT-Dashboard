@@ -74,6 +74,7 @@
 // `compute.ast` is not expressible without a parser, and D-A1 rules that there is
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
+import { levelTreeProblem } from './levelTree.js'
 import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 import { astHash, sameCanonicalTree, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
@@ -3240,6 +3241,15 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // it registers, renders nothing, and the author never learns why.
   if (styleOk && plot.style === 'hlines' && !(Array.isArray(plot.levels) && plot.levels.length > 0)) {
     errors.push(`${path}.levels: style "hlines" requires a non-empty levels array, got ${fmt(plot.levels)}`)
+  }
+  // ⭐ ENGINE 153 — `plots[].levelTree`: the one level of a guide as a sum of settings and numbers (`levelTree.js`, whose checker
+  // this asks), beside its value at the defaults. Mirrored by `presentation_schema.py::level_tree_problem`.
+  if (plot.levelTree !== undefined) {
+    const numbers = new Set([...inputsByKey.values()].filter((i) => i && (i.type === 'int' || i.type === 'float')).map((i) => i.key))
+    const why = plot.style !== 'hlines' ? 'only a level (`style: "hlines"`) carries one'
+      : !(Array.isArray(plot.levels) && plot.levels.length === 1) ? 'a level worked out from settings is one level'
+        : levelTreeProblem(plot.levelTree, numbers)
+    if (why) errors.push(`${path}.levelTree: ${why}`)
   }
 
   // ─ the two colours `colorMode: 'sign'` and `'column:<key>'` need ─
