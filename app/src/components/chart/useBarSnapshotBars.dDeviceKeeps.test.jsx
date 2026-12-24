@@ -10,10 +10,11 @@
 //   K4 a saved copy reaching OLDER rows than the device copy still lands (its depth)
 //   K5 a device copy no longer fresh keeps nothing: the saved copy lands as before
 //   K6 an hourly key is not this rule's: the saved copy lands as before
+//   K7 a key whose device copy a saved copy already JOINED (named 'idb', the device rows kept): not this rule's either
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
-import { keyOf } from '../../data/barStore/types'
+import { keyOf, ACTION } from '../../data/barStore/types'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
 const S = vi.hoisted(() => ({ store: null }))
 // (the device diagnostics trail on: `replaced:<source>` names a saved copy that took the key from the device copy)
@@ -38,7 +39,7 @@ const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 /** `savedAt`: the saved copy's write time; `savedRows`: its rows (default the device copy's); the device copy lands after
  *  `devMs`, the IndexedDB copy after `idbMs`; `through`: the device copy's stamp (default: now). The server never answers. */
-function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, through = null }) {
+function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, through = null, idb = true }) {
   const request = vi.fn(() => new Promise(() => {}))
   const devRows = tf === '60' ? hours() : rowsOf(N)
   const stamp = () => through ?? Math.floor(Date.now() / 1000)
@@ -52,7 +53,7 @@ function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, thro
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
     io: {
       memPeekEntry: (s, t) => (String(t) === tf ? memRec : null),
-      idbGet: (s, t) => new Promise((r) => setTimeout(() => r(String(t) === tf ? rec : null), idbMs)),
+      idbGet: (s, t) => new Promise((r) => setTimeout(() => r(String(t) === tf && idb ? rec : null), idbMs)),
       idbGetHistoryEntry: async () => null,
       // the IndexedDB door promotes the saved copy to mem (persist `_hydrateDevice`): the next chart's hydrate reads it there
       memPutMonotonic: (s, t, bars, o) => { if (String(t) === tf) memRec = { bars, savedAt: o?.savedAt ?? null, meta: o?.meta ?? null } },
@@ -60,7 +61,7 @@ function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, thro
     },
   })
   S.store = store
-  return { store, dev, request, key: keyOf({ sym: SYM, tf }) }
+  return { store, dev, request, key: keyOf({ sym: SYM, tf }), devRows, setMem: (r) => { memRec = r } }
 }
 const ref = (v = null) => ({ current: v })
 const params = (tf) => ({
@@ -73,11 +74,11 @@ const params = (tf) => ({
 })
 /** One chart on the key: what it was handed, render by render, as the source of the rows the store held then (null: nothing). */
 function chart(w, tf) {
-  const seen = []
-  const h = renderHook((q) => { const r = useBarSnapshotBars(q); seen.push(r.bars?.length ? (w.store.peek(w.key)?.source || '?') : null); return r }, { initialProps: params(tf) })
+  const seen = [], held = []
+  const h = renderHook((q) => { const r = useBarSnapshotBars(q); held.push(w.store.peek(w.key)?.source ?? null); seen.push(r.bars?.length ? (w.store.peek(w.key)?.source || '?') : null); return r }, { initialProps: params(tf) })
   /** the distinct sets handed, in order, from the first paint on (a blank after a paint is kept) */
   const paints = () => { const out = []; for (const k of seen) { if (out.at(-1) !== k && (k != null || out.length)) out.push(k) } return out }
-  return { h, seen, paints }
+  return { h, seen, held, paints }
 }
 /** did a saved copy take the key from the device copy (the persist trail, oldest first)? */
 const replaced = (w) => (w.store.persist.deviceTrailOf?.(w.key) || []).some((x) => String(x.why).startsWith('replaced:'))
@@ -146,6 +147,22 @@ describe('a current device D copy and a saved copy', () => {
     const c = await timed(w, '60')
     expect(w.dev.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
     expect(replaced(w), 'the intraday rules decide it, as before').toBe(true)
+    c.h.unmount()
+  })
+  it('K7 a key a saved copy already joined (source no longer the device): the saved copy lands as before', async () => {
+    vi.setSystemTime(EVENING)
+    const w = world({ savedAt: null, idb: false })
+    const first = chart(w, 'D')
+    await wait(100)
+    first.h.unmount()
+    // a saved copy of the device's OLDER rows joins it: the entry keeps the device's rows (`deviceRows`) under the name 'idb'
+    act(() => { w.store.registry.dispatch(w.key, { type: ACTION.IDB_HIT, key: w.key, payload: { bars: w.devRows.slice(0, 80) } }) })
+    expect(w.store.peek(w.key)?.source, 'NON-VACUITY: the joined entry is named for the saved copy').toBe('idb')
+    expect(w.store.peek(w.key)?.deviceRows, 'NON-VACUITY: ...and still holds the device rows').toBe(true)
+    w.setMem({ bars: w.devRows, savedAt: Date.UTC(2026, 11, 22, 19, 0), meta: null })   // 14:00 ET, before the close
+    const c = chart(w, 'D')
+    await wait(150)
+    expect(c.held, 'the mem copy took the key, as before (only a key the DEVICE holds is kept)').toContain('mem')
     c.h.unmount()
   })
 })
