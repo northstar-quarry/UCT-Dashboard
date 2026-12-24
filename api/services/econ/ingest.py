@@ -59,6 +59,8 @@ than the first sighting)
                                       / calendar event); an unsnapped time is capped at
                                       first-seen; never earlier than a matched schedule
   revision found by a history pull -> first-seen ('detected'), never before the superseded vintage
+  a period first seen in a payload WE refused -> that payload's sighting (`place_first_sightings`): the refusal
+                                      was ours, the figure was public
 """
 from __future__ import annotations
 
@@ -490,6 +492,11 @@ def reclassify_backfill(store, now: int, *, entries=None, publisher=None, publis
         log.info("econ.reclass: %s %d backfill row(s) re-classed to %s (%s..%s)", sid, n, ",".join(moved),
                  rows[0][0], rows[-1][0])
         out[sid] = n
+    return _derive_and_publish(store, out, ents, now, "reclass", publisher, publish)
+
+
+def _derive_and_publish(store, out: dict, ents, now: int, what: str, publisher, publish: bool) -> dict:
+    """After a correction appended rows to `out`'s series: the derived series follow, then all of them are published."""
     if not out:
         return out
     for d in downstream_derived(list(out), ents):
@@ -497,14 +504,136 @@ def reclassify_backfill(store, now: int, *, entries=None, publisher=None, publis
         try:
             n = _derive(store, d)
         except Exception as e:  # noqa: BLE001 -- a derivation bug never undoes the parent's correction
-            log.warning("econ.reclass: derive %s failed: %s", d["symbol"], secrets.safe_exc(e))
+            log.warning("econ.%s: derive %s failed: %s", what, d["symbol"], secrets.safe_exc(e))
             continue
         if n:
-            log.info("econ.reclass: %s %d derived row(s) appended", d["symbol"], n)
+            log.info("econ.%s: %s %d derived row(s) appended", what, d["symbol"], n)
         out[d["symbol"]] = n
     if publish:
         publish_symbols(store, list(out), now, publisher)
     return out
+
+
+FIRST_SIGHTING_PREFIX = "firstseen"
+#: distinct refused payloads read back per series and pass (a day's H.15 file is 4.3 MB)
+MAX_REFUSED_PAYLOADS = 60
+#: a late row no archived payload explains is looked at again at every boot, about 4 s a payload; not for ever
+LATE_ROW_DAYS = 120
+
+_LATE_ROWS_SQL = (
+    "SELECT o.period_start, o.period_end, o.value, o.flag, o.available_at, o.pit_class, r.scheduled_at"
+    " FROM observation o JOIN release r USING(release_id) WHERE o.series_id = ? AND r.kind = 'live'"
+    " AND o.available_method = 'detected' AND r.scheduled_at IS NOT NULL AND o.available_at > r.scheduled_at + ?"
+    " AND o.ingested_at >= ?"
+    " AND o.available_at = (SELECT MIN(m.available_at) FROM observation m WHERE m.series_id = o.series_id"
+    " AND m.period_start = o.period_start) ORDER BY o.period_start")
+_REFUSED_SQL = (
+    "SELECT v.at, a.acq_id, a.payload_sha256, a.archive_ref, a.source_published_at FROM validation_event v"
+    " JOIN acquisition a USING(acq_id) WHERE v.series_id = ? AND v.severity IN ('reject', 'quarantine')"
+    " AND a.outcome = 'rejected' AND a.archive_ref IS NOT NULL AND v.at >= ? AND v.at < ? ORDER BY v.at, v.id")
+
+
+class _KeptPayload:
+    """An HttpClient that answers every request with one archived payload: the adapter that read it then reads it again."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+
+    def get(self, url, params=None, headers=None, conditional_key=None, defer_validators=True):
+        from .http import Response
+        return Response(status=200, headers={}, content=self.content, url_redacted="archive")
+
+    def commit_validators(self, conditional_key, resp) -> None:
+        return None
+
+
+def _archived(ref: Optional[str]) -> Optional[bytes]:
+    """The bytes behind an `archive_payload` ref, or None (gone, or not a local ref)."""
+    if not ref or not ref.startswith("local:"):
+        return None
+    root = os.path.realpath(os.environ.get("ECON_ARCHIVE_DIR") or "./econ_archive")
+    path = os.path.realpath(os.path.join(root, ref[len("local:"):]))
+    if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def place_first_sightings(store, spec, adapter, now: int) -> int:
+    """A period whose first stored vintage is LATE only because WE refused the payload that carried it gets a vintage at
+    the refused payload's sighting, append-only. Rows appended.
+
+    2026-12-24: the Fed's quarter point of 2026-12-10 was in our hands at its scheduled minute (12-11 09:00 ET) and
+    quarantined, by a rule of ours, until 12-24. Accepted then, all ten days were 'detected' on 12-24, so every chart put
+    the move two weeks late and an as-of read of 12-15 still answered the old rate. The refusal was ours; the figure was
+    public. The refused payloads are archived (`archive_wanted`), so this is read, not assumed: the FIRST archived
+    payload at or after the period's schedule that carries the period with the SAME value and flag is the sighting, and
+    `live_available_at` places it as it would have placed that poll. A payload that is gone, does not parse, or carries
+    another value proves nothing, and the row stays where it is.
+
+    The late vintage stays as the latest one (same value), so nothing is overwritten; the period's FIRST availability,
+    where a point is drawn, moves. Idempotent: a placed period has no refused payload before its first availability."""
+    sym = spec.symbol
+    late = store.conn.execute(_LATE_ROWS_SQL, (sym, ON_TIME_TOLERANCE_S, int(now) - LATE_ROW_DAYS * 86400)).fetchall()
+    if not late:
+        return 0
+    refused, seen = [], set()
+    for ev in store.conn.execute(_REFUSED_SQL, (sym, min(int(r[6]) for r in late), max(int(r[4]) for r in late))):
+        if ev[2] not in seen:
+            seen.add(ev[2])
+            refused.append(tuple(ev))
+    todo = {r[0]: tuple(r) for r in late}
+    rows = []
+    for at, acq, _sha, ref, published in refused[:MAX_REFUSED_PAYLOADS]:
+        open_ = {ps for ps, r in todo.items() if int(r[6]) <= int(at) < int(r[4])}
+        body = _archived(ref) if open_ else None
+        if not body:
+            continue
+        try:
+            results = adapter.fetch([spec], mode="latest", http=_KeptPayload(body))
+        except Exception as e:  # noqa: BLE001 -- a payload refused for its shape proves nothing
+            log.info("econ.firstseen: %s: an archived payload does not parse (%s)", sym, secrets.safe_exc(e))
+            continue
+        for o in (o for r in results or [] for o in r.observations if o.series_id == sym and o.period_start in open_):
+            ps, pe, value, flag, avail, pit, sched = todo[o.period_start]
+            if not validate._same(value, o.value) or (flag or "") != (o.flag or ""):
+                continue
+            pub = o.source_published_at if o.source_published_at is not None else published
+            seen_at, method = live_available_at(int(sched), int(at), pub)
+            if seen_at < int(avail):
+                rows.append((ps, pe, value, flag or "", seen_at, method, pit, acq, None))
+            todo.pop(o.period_start)
+    if not rows:
+        return 0
+    rid = store.upsert_release(f"{FIRST_SIGHTING_PREFIX}:{sym}:{int(now)}", None, "live", None, None)
+    n = store.append_vintages(sym, [r + (rid,) for r in sorted(rows)], now=now)
+    log.info("econ.firstseen: %s %d period(s) placed at the refused payload that first carried them (%s..%s)", sym, n,
+             min(r[0] for r in rows), max(r[0] for r in rows))
+    return n
+
+
+def place_all_first_sightings(store, now: int, adapter_for: Callable, *, entries=None, publisher=None,
+                              publish: bool = True) -> dict:
+    """`place_first_sightings` for every enabled source series that ever refused an archived payload (the service's boot).
+    {symbol: rows appended}, derived series included."""
+    ents = _registry_entries(entries)
+    ever = {r[0] for r in store.conn.execute(
+        "SELECT DISTINCT v.series_id FROM validation_event v JOIN acquisition a USING(acq_id)"
+        " WHERE v.severity IN ('reject', 'quarantine') AND a.archive_ref IS NOT NULL")}
+    out: dict[str, int] = {}
+    for e in ents:
+        if e["symbol"] not in ever or e.get("derivation") or e.get("status") != "enabled":
+            continue
+        spec = SeriesSpec(e)
+        try:
+            n = place_first_sightings(store, spec, adapter_for(spec.adapter), now)
+        except Exception as ex:  # noqa: BLE001 -- one series never keeps the others
+            log.warning("econ.firstseen: %s failed: %s", e["symbol"], secrets.safe_exc(ex))
+            continue
+        if n:
+            cur.update_series_ops(store, e["symbol"], now, publish_pending_at=now)
+            out[e["symbol"]] = n
+    return _derive_and_publish(store, out, ents, now, "firstseen", publisher, publish)
 
 
 # ─────────────────────────────── the pipeline ────────────────────────────────
@@ -691,6 +820,11 @@ def run_fetch(store, specs, mode: str, now: int, http, adapter, *, start: Option
         if res.inserted or res.revised:
             res.status = "written"
             touched.append(s)
+            if purpose == "live":
+                try:
+                    place_first_sightings(store, spec, adapter, now)
+                except Exception as e:  # noqa: BLE001 -- a placement never loses the rows just written
+                    log.warning("econ.firstseen: %s failed: %s", s, secrets.safe_exc(e))
         elif res.status == "pending":
             res.status = "unchanged"
         cur.note_success(store, s, now, published_at=pub_by_sym.get(s))
