@@ -60,8 +60,8 @@
    "id": "EV-7",
    "mutant": "the host worker's value key forgets the fact",
    "file": "app/src/components/chart/engine/hostLaneAsync.js",
-   "from": "c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.hist",
-   "to": "c.newestBarIsForming ?? null, c.hist",
+   "from": "c.newestBarIsForming ?? null, c.newestBarUnconfirmed === true, c.momentMs ?? null, c.hist",
+   "to": "c.newestBarIsForming ?? null, c.momentMs ?? null, c.hist",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
    "expectRed": "the host worker's values and drawings"
   },
@@ -87,8 +87,8 @@
    "id": "EV-10",
    "mutant": "a read of another symbol inherits the fact",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, withheldBarsSink",
-   "to": "              historyFromListing: undefined, withheldBarsSink",
+   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, momentMs: undefined, withheldBarsSink",
+   "to": "              historyFromListing: undefined, momentMs: undefined, withheldBarsSink",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
    "expectRed": "a read of another symbol keeps its answer"
   }

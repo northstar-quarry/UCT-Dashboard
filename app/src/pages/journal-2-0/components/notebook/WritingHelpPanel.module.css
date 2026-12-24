@@ -23,11 +23,13 @@
   font-size: 12px;
   cursor: pointer;
 }
-.choice:hover:not(:disabled) { border-color: var(--accent); color: var(--text-bright); }
+.choice:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .choice:disabled { opacity: 0.5; cursor: not-allowed; }
 .choiceOn {
-  border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .lang {
@@ -82,9 +84,9 @@
   cursor: pointer;
 }
 .primary {
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--bg);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-weight: 600;
 }
 .secondary {

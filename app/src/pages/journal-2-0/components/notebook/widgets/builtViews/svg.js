@@ -159,6 +159,22 @@ export function clipText(text, maxW, px = 12) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
 
+/** The width of a name at `px`, letter by letter: each group's widest letter in the app's font (Instrument Sans 500), so
+ *  it is never less than what is drawn. One width for every letter (textW) read "Held loser too long" a third too wide,
+ *  and a board cut names that had room. */
+const LETTERS = [[/W/, 1.1], [/[mM%@\u2014]/, 0.94], [/[A-HK-Z0w&#]/, 0.8], [/[iljI.,:;'!| \u00b7]/, 0.28], [/[tfrJ1()/-]/, 0.5]]
+const letterW = (ch) => (LETTERS.find(([re]) => re.test(ch)) || [0, ch > '~' ? 1.1 : 0.62])[1]
+export const nameW = (text, px = 12) => [...String(text ?? '')].reduce((sum, ch) => sum + letterW(ch), 0) * px
+
+/** A name cut to `maxW` px by its letters' own widths; whole when it fits. The full name stays in the mark's title. */
+export function clipName(text, maxW, px = 12) {
+  const all = [...String(text ?? '')]
+  if (nameW(text, px) <= maxW) return all.join('')
+  let n = all.length
+  while (n > 2 && nameW(all.slice(0, n).join(''), px) + letterW('m') * px > maxW) n -= 1
+  return `${all.slice(0, n).join('').trimEnd()}…`
+}
+
 /** `n` evenly spaced positions across [a, b] (one in the middle when there is one). */
 export function spread(n, a, b) {
   if (n <= 1) return [(a + b) / 2]
@@ -195,8 +211,10 @@ export function axisText(v, fmt, step = 0) {
       if (a >= 1e6) return `${sign}$${trim(a / 1e6, step < 1e5 ? 2 : 1)}m`
       if (a >= 1e3) return `${sign}$${trim(a / 1e3, step % 1e3 ? 1 : 0)}k`
       return `${sign}$${trim(a, a < 10 && step < 1 ? 2 : 0)}`
-    case 'pct': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
+    case 'pct': case 'pct_signed': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
     case 'r': return `${v > 0 ? '+' : ''}${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'r_plain': return `${trim(v, step && step < 0.1 ? 2 : 1)}R`
+    case 'points': case 'points_plain': return `${trim(v, step && step < 1 ? 1 : 0)}%`
     case 'private': return ''
     default: return trim(v, step && step < 0.1 ? 2 : step < 1 ? 1 : 0)
   }

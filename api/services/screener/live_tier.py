@@ -543,6 +543,25 @@ def _recover_level(p0: float, d):
     return level if math.isfinite(level) and level > 0 else None
 
 
+def _ytd_level(p0: float, anchor_row: dict, ymd: int):
+    """The close today's year to date is measured from: the last one of the year before.
+
+    The stored `chg_pct_ytd` is measured inside the ANCHOR's year. On the first session of a new year the anchor is still a
+    December bar, so the level it gives back is the end of the year before THAT one, and every live row would carry last
+    year's whole gain. There the base is the anchor's own close, when that bar is the old year's last session; an anchor
+    older than that does not hold the close, and None keeps the nightly value."""
+    d0, d1 = _to_date(anchor_row.get("bars_asof")), _to_date(ymd)
+    if d0 is None or d1 is None or d0.year == d1.year:
+        return _recover_level(p0, anchor_row.get("chg_pct_ytd"))
+    if d0.year != d1.year - 1:
+        return None
+    from api.services.session_calendar import is_trading_day
+    last = date(d0.year, 12, 31)
+    while not is_trading_day(last):
+        last -= timedelta(days=1)
+    return p0 if d0 == last else None
+
+
 def _recover_pattern_level(p0: float, d):
     """``E = P₀ · (1 + d/100)`` — the pattern pair's INVERTED form.
 
@@ -693,7 +712,7 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     s50 = _recover_level(p0, anchor_row.get("pct_vs_sma50"))
     s200 = _recover_level(p0, anchor_row.get("pct_vs_sma200"))
     e20 = _recover_level(p0, anchor_row.get("pct_vs_ema20"))
-    ytd_base = _recover_level(p0, anchor_row.get("chg_pct_ytd"))
+    ytd_base = _ytd_level(p0, anchor_row, ymd)
     h52 = _recover_level(p0, anchor_row.get("dist_52w_high_pct"))
     l52 = _recover_level(p0, anchor_row.get("dist_52w_low_pct"))
     h20 = _recover_level(p0, anchor_row.get("dist_20d_high_pct"))

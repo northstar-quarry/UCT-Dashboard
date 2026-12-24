@@ -123,6 +123,10 @@ SERIES: dict[str, tuple[str, str]] = {
     "GACDISA066MSFRBNY": ("M", "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed)"),
 }
 
+#: Read as `SERIES` is, but not offered to formulas by name: the numbers the registry reads at the agencies, held for the days
+#: an agency's own stop arriving (`api/services/econ_standin.py`; the Labor Department's claims pages answer 403 to this service).
+BACKUPS = ("DFEDTARU", "DFEDTARL", "ICSA", "IC4WSA")
+
 #: Days a value stands with no newer one before it is late, by FRED frequency (`data_freshness.member_due`'s cadence).
 FREQ_DAYS = {"D": 1, "W": 8, "BW": 15, "M": 38, "Q": 100, "SA": 190, "A": 380}
 
@@ -608,7 +612,7 @@ def run(store, http, now: Optional[int] = None, *, publish: bool = True, local_r
         out["status"] = "refused"
         out["why"] = permitted[1] if not permitted[0] else REFUSE_KEY
     else:
-        wanted = {s: now for s in SERIES}
+        wanted = {s: now for s in (*SERIES, *BACKUPS)}
         try:
             asked = demanded(root, use_r2, now)
         except Exception as e:  # noqa: BLE001 -- a failed listing refreshes UCT's own list only
@@ -621,7 +625,7 @@ def run(store, http, now: Optional[int] = None, *, publish: bool = True, local_r
             v = state.series(sid)
             v["askedAt"] = max(int(v.get("askedAt") or 0), int(at))
         for sid, v in state.doc["series"].items():
-            if sid not in SERIES and v.get("askedAt") and now - int(v["askedAt"]) <= DEMAND_TTL_S:
+            if sid not in wanted and v.get("askedAt") and now - int(v["askedAt"]) <= DEMAND_TTL_S:
                 wanted.setdefault(sid, int(v["askedAt"]))
         for sid in due(state, wanted, now):
             st = state.series(sid)

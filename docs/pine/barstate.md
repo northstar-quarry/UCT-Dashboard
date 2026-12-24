@@ -147,6 +147,20 @@ computed where the calendar already lives, and handed to the runtime. Every flag
 pure function of `(bar index, N, newestBarIsForming)` — no clock and no calendar inside the
 runtime at all.
 
+### `timenow` is the moment the chart is computed
+
+`timenow` reads the clock column `nowtime`, and the calendar functions over it read `nowyear` to `nowminute`. The chart
+hands ONE moment in per computation (`app/src/components/chart/chartMoment.js`): the same value on every bar, taken when
+the bars array changes (new data or a new tick), never per repaint. `last_bar_time` keeps `lastbartime`.
+
+- **Nobody hands one in** (alerts, scans, backtests, a document computed offline, a replay or fixed-range view): `timenow`
+  is the newest bar's own time, as it was before 2026-12-23.
+- **Inside a request** (another symbol or timeframe) it is still that bar set's newest bar: no capture shows what
+  TradingView reads there. `hist-check-320.pine` asks.
+- **After a tick**, a script whose history reads `timenow` runs again from bar 0, so one run never holds two moments.
+  TradingView keeps the load moment on its history and moves only the forming bar (`hist-check-88-rddt-30-ext`), which
+  this does not reproduce.
+
 ### ⭐⭐ The seam carries a TRI-STATE, and `null` is not `false`
 
 `newestBarIsForming` is **`true` / `false` / `null`**, and `null` means *nobody told

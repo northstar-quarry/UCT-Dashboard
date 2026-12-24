@@ -361,7 +361,9 @@ def build_study(previous: Optional[dict] = None, *, now: Optional[datetime] = No
     method.update({"observations": OBSERVATIONS, "one_signal_per_run": ONE_PER_RUN, "phase": HINDSIGHT,
                    "window": (f"The newest {HISTORY_YEARS} years of each stock's stored daily bars, or all of them for a younger "
                              f"stock (signals from {frm}); older bars are read only as warm-up. The stocks are today's, so "
-                             "the further back, the more the companies that failed are missing.")})
+                             "the further back, the more the companies that failed are missing. A result measured across a "
+                             f"price that jumps {C.BREAK_TIMES:g} times or more in one session is left out: it is a bad print or a "
+                             "split the history does not show.")})
     universe = bt._universe_block(syms, "current")
     universe.update({"name": UNIVERSE_NAME, "symbols_read": tally["read"], "symbols_not_held": tally["not_held"],
                      "symbols_failed": tally["failed"], "symbols_scanned": study.symbols_scanned})

@@ -15,7 +15,7 @@ export const fmtR = (v) => (isNum(v) ? `${v > 0 ? '+' : ''}${v.toFixed(2)}R` : '
 export const fmtDollar = (v) => {
   if (!isNum(v)) return '—'
   if (v === 0) return '$0.00'
-  return `${v < 0 ? '-' : '+'}$${Math.abs(v).toFixed(2)}`
+  return `${v < 0 ? '-' : '+'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 export const fmtPF = (v) => (isNum(v) ? (v >= 5 ? '5.0+' : v.toFixed(2)) : '—')
 

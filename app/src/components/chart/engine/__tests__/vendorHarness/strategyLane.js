@@ -86,7 +86,7 @@ export function strategyRanView(capture) {
  *  graded DIVERGE at step 7 against TradingView's `ohlc4`, a value our side never computed for the chart. */
 export function laneValueOutputsOf(ours, capture) {
   const times = capture.bars.rows.map((r) => r[0])
-  return (ours.plots || []).filter((p) => VALUE_SLOT_CALLS.has(p.kind)).map((p) => (p.column ? { kind: p.kind, points: times.map((time, i) => {
+  return (ours.plots || []).filter((p) => VALUE_SLOT_CALLS.has(p.kind)).map((p) => (p.column ? { kind: p.kind, ...(p.withheldNewest === true ? { withheldNewest: true } : {}), points: times.map((time, i) => {
     const v = p.column[i]
     return { time, value: Number.isFinite(v) ? v : null }
   }) } : { kind: p.kind, points: null, missing: p.missingReason || 'our side carried no column for it' }))

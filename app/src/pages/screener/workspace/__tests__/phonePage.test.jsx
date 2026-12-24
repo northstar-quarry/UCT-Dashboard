@@ -151,6 +151,15 @@ describe('one widget at a time', () => {
     fireEvent.click(tab('Breakdown'))
     await within(widget('w-g')).findByRole('button', { name: 'Technology: 1, 50% of the list' })
   })
+  test('a list that is not drawn keeps its name, also when it is on the screen it began with', async () => {
+    net.prefs = mine(W('w-r', RESULTS, 0), W('w-2', RESULTS, 1, keep(TWO)))
+    await open()
+    await waitFor(() => expect(tabs()).toEqual([ONE.name, TWO.name]))
+    fireEvent.click(tab(TWO.name))
+    await screen.findByTestId('focus-row-MU')
+    expect(widget('w-r')).toBeNull()
+    expect(tabs()).toEqual([ONE.name, TWO.name])
+  })
   test('the Stocks and Options switch is on the page\'s first line', async () => {
     await open({ modeTabs: <div data-testid="modes" /> })
     expect(screen.getByTestId('modes').nextElementSibling).toBe(screen.getByRole('button', { name: 'Boards, Mine' }))

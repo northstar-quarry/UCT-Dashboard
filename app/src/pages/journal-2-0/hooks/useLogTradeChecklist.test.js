@@ -1,4 +1,4 @@
-// Log Trade's checklist, the dialog's half: N-4 wiring (Notebook P2b Task 8, ruling R-PF-B9). The body
+// Log trade's checklist, the dialog's half: N-4 wiring (Notebook P2b Task 8, ruling R-PF-B9). The body
 // shows a carried rule tick only on a list the member has answered, so the hook must say which lists
 // those are. The saving half is railed through both dialogs (AddTradeModal / AddPositionModal tests).
 import { describe, it, expect, vi } from 'vitest'

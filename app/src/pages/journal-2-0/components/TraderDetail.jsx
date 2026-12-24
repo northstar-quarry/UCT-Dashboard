@@ -9,7 +9,7 @@
 
 import { useMemo } from 'react'
 import StatsGrid from './StatsGrid'
-import { summaryStats, dateShort, percent, rMultiple as fmtR, holdDaysDisplay } from '../../../lib/journal-2-0'
+import { summaryStats, dateWord, percent, rMultiple as fmtR, holdDaysDisplay } from '../../../lib/journal-2-0'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import styles from './TraderDetail.module.css'
 
@@ -97,8 +97,8 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
           </div>
           <div className={styles.heroMeta}>
             {trader.tradeCount} trade{trader.tradeCount === 1 ? '' : 's'}
-            {trader.firstTradeDate && <> · since {dateShort(trader.firstTradeDate)}</>}
-            {trader.lastTradeDate && <> · last {dateShort(trader.lastTradeDate)}</>}
+            {trader.firstTradeDate && <> · since {dateWord(trader.firstTradeDate)}</>}
+            {trader.lastTradeDate && <> · last {dateWord(trader.lastTradeDate)}</>}
           </div>
         </div>
       </div>
@@ -106,7 +106,7 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
       {/* Privacy note: $ cards (Total P&L, Largest Win, Largest Loss, Avg
           P&L/Trade) would render as $0 since shares and pnlDollar are
           server-stripped. We hide them explicitly below via CSS; the other
-          cards (Win Rate, Avg Win %, Avg Loss %, Profit Factor, Avg Hold,
+          cards (Win rate, Avg Win %, Avg Loss %, Profit Factor, Avg Hold,
           streaks) use scale-independent pnlPercent + result + holdDays
           fields which ARE shared. */}
       <div className={styles.statsWrap}>
@@ -135,8 +135,8 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                 <th className={styles.thLeft}>Symbol</th>
                 <th className={styles.thLeft}>Side</th>
                 <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry Date</th>
-                <th className={styles.thRight}>Active Stop</th>
+                <th className={styles.thLeft}>Entry date</th>
+                <th className={styles.thRight}>Active stop</th>
                 <th className={styles.thRight}>Current $</th>
                 <th className={styles.thRight}>Unrealized %</th>
                 <th className={styles.thRight}>Days</th>
@@ -158,7 +158,7 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                     <td className={styles.tdLeft}><strong>{p.symbol}</strong></td>
                     <td className={styles.tdLeft}>{sideBadge(p.side)}</td>
                     <td className={styles.tdRight}>${Number(p.entryPrice).toFixed(2)}</td>
-                    <td className={styles.tdLeft}>{dateShort(p.entryDate)}</td>
+                    <td className={styles.tdLeft}>{dateWord(p.entryDate)}</td>
                     <td
                       className={`${styles.tdRight} ${p.raiseToBreakeven ? styles.beStop : ''}`}
                       title={p.raiseToBreakeven ? 'Raised to breakeven' : ''}
@@ -214,9 +214,9 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                 <th className={styles.thLeft}>Side</th>
                 <th className={styles.thLeft}>Result</th>
                 <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry Date</th>
+                <th className={styles.thLeft}>Entry date</th>
                 <th className={styles.thRight}>Exit $</th>
-                <th className={styles.thLeft}>Exit Date</th>
+                <th className={styles.thLeft}>Exit date</th>
                 <th className={styles.thRight}>P&amp;L %</th>
                 <th className={styles.thRight}>R</th>
                 <th className={styles.thRight}>Hold</th>
@@ -231,9 +231,9 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                   <td className={styles.tdLeft}>{sideBadge(t.side)}</td>
                   <td className={styles.tdLeft}>{resultBadge(t.result)}</td>
                   <td className={styles.tdRight}>${Number(t.entryPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateShort(t.entryDate)}</td>
+                  <td className={styles.tdLeft}>{dateWord(t.entryDate)}</td>
                   <td className={styles.tdRight}>${Number(t.exitPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateShort(t.exitDate)}</td>
+                  <td className={styles.tdLeft}>{dateWord(t.exitDate)}</td>
                   <td
                     className={`${styles.tdRight} ${
                       t.pnlPercent > 0 ? styles.pos : t.pnlPercent < 0 ? styles.neg : ''

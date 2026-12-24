@@ -572,6 +572,15 @@
 .figFoot > * {
   font-size: inherit !important;
 }
+/* A count that is one figure's own stands under that figure; the line for all of them then has nothing to hold. */
+.figUnder {
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
+  line-height: 1.45;
+}
+.figFoot[data-under]:empty {
+  display: none;
+}
 .pair {
   display: grid;
   gap: var(--jb-s-3);
@@ -920,7 +929,7 @@ rect[data-small] {
 .drillList:has(> .drillTrade) {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
-  gap: 0 var(--jb-s-10);
+  gap: 0 var(--space-sm, 8px);
 }
 .drillTrade:last-child {
   border-bottom: 0;
@@ -928,7 +937,8 @@ rect[data-small] {
 .drillName {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--jb-s-6);
+  gap: var(--space-xs, 4px);
+  color: var(--text-bright);
   text-decoration: none !important;
   white-space: nowrap;
 }
@@ -973,10 +983,30 @@ rect[data-small] {
 @media (max-width: 1024px) {
   .drillTrade {
     min-height: var(--tap-min, 44px);
+    font-size: 14px;
   }
   .drillIcon {
     width: var(--tap-min, 44px);
     height: var(--tap-min, 44px);
+  }
+}
+/* A phone has no room for the setup in the row: it is said under the name, and only when the rows differ in it. */
+@media (max-width: 640px) {
+  .drillWhy {
+    display: none;
+  }
+  .drillTrade[data-why] > .drillWhy {
+    display: block;
+    grid-column: 1 / 4;
+    grid-row: 2;
+    align-self: start;
+    font-size: 12px;
+  }
+  .drillTrade[data-why] > .drillWhy ~ * {
+    grid-row: 1 / span 2;
+  }
+  .drillTrade[data-why] > :is(.drillName, .drillPart) {
+    align-self: end;
   }
 }
 :global([data-jboard]) .drillPanel {
@@ -991,6 +1021,52 @@ rect[data-small] {
   border: 1px solid #383b41;
   border-radius: var(--jb-r-10);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+/* It floats over the board, never inside its card (DrillPanel.jsx): a short card would cut the list off. */
+:global([data-jboard]) .drillPanel[data-float] {
+  position: fixed;
+  z-index: 58;
+  background: #111214;
+  overscroll-behavior: contain;
+}
+:global([data-jboard]) .drillPanel[data-float] a:not(.drillName) {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: rgba(248, 247, 243, 0.3);
+  text-underline-offset: 2px;
+}
+:global([data-jboard]) .drillPanel[data-float] a:hover {
+  color: var(--text-bright);
+}
+:global([data-jboard]) .drillPanel[data-float] .drillName {
+  color: var(--text);
+}
+
+/* ── A figure card two rows tall (EngineWidget `data-short`): the figure and its name, in the room there is. ── */
+:global([data-jboard] [data-short]) .numbers:not([data-fig]) .metricValue,
+:global([data-jboard] [data-short]) .progress .metricValue {
+  font-size: clamp(14px, calc(15cqi / var(--jb-n, 1)), 20px);
+  line-height: 1.15;
+}
+:global([data-jboard] [data-short]) .numbers {
+  grid-template-columns: repeat(var(--jb-n, 1), minmax(0, 1fr));
+}
+:global([data-jboard] [data-short]) .metric,
+:global([data-jboard] [data-short]) .metricBody {
+  gap: 0;
+}
+:global([data-jboard] [data-short]) .metricLabel {
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:global([data-jboard] [data-short='two']) .metricLabel { white-space: normal; }
+:global([data-jboard] [data-short]) .figFoot,
+:global([data-jboard] [data-short]) .figUnder,
+:global([data-jboard] [data-short]) .pair {
+  display: none;
 }
 
 :global([data-jboard]) .numbers[data-lone] .metricHidden { font-size: var(--text-md, 13px); }

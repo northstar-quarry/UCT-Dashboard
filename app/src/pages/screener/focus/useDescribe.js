@@ -16,6 +16,7 @@ export function __resetDescribeSession() { hardDownFor = null }
 
 export const DESCRIBE_DOWN = "Describe a setup isn't available on your account right now. Use the filters below instead."
 export const DESCRIBE_BUSY = "Describe a setup couldn't answer just now. Try again shortly."
+export const DESCRIBE_NOT_ALLOWED = 'AI features are off for your account, so nothing was sent. Try again and choose Allow, or turn them on in Settings > Privacy & data.'
 const PLAIN_RETRY = 'Could not read that. Try different words.'
 const SHUT = new Set([402, 403, 404])
 
@@ -26,6 +27,7 @@ const SHUT = new Set([402, 403, 404])
 //    shortly." keeps its own plain sentence; anything naming an exception class ("(RuntimeError)"),
 //    a bare status ("compile 502") or a dropped connection gets plain copy instead of the raw text.
 //    Refusals ("Describe the screen you want.", the daily cap) keep the server's sentence.
+//    428 is the member's own "Not now" to the AI question (lib/aiConsent.js): nothing was read, so it never says so.
 export function describeFailure(err) {
   const msg = String(err?.message || '').trim()
   const bare = /^compile (\d{3})$/.exec(msg)
@@ -33,6 +35,7 @@ export function describeFailure(err) {
   if (SHUT.has(status) || /^not found$/i.test(msg) || /paid plan|not enabled|disabled|forbidden/i.test(msg)) {
     return { hard: true, text: DESCRIBE_DOWN }
   }
+  if (status === 428) return { hard: false, text: DESCRIBE_NOT_ALLOWED }
   const exceptionName = /\b[A-Z][A-Za-z]*(Error|Exception)\b/.test(msg)
   const network = err instanceof TypeError || /failed to fetch|network/i.test(msg)
   if (exceptionName || network || bare && status >= 500) return { hard: false, text: DESCRIBE_BUSY }

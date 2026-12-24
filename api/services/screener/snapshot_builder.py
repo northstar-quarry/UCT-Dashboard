@@ -115,8 +115,9 @@ The ``_read_*`` wrappers reuse data we ALREADY store — NO yfinance:
                 It moves every row's rating columns onto the settled session once
                 that session is stored, stamps ``rs_rating_session`` and fills the
                 exact places (``snapshot_db.POST_PASS_COLUMNS``). It runs at the end
-                of EVERY build because the loop's INSERT OR REPLACE blanks those
-                columns on each row it rebuilds. Its receipt is ``rs_post_pass``.
+                of EVERY build because the loop does not compute those columns:
+                a row it rebuilds holds the last pass's (``_keep_post_pass``), or
+                NULL where its ratings moved. Its receipt is ``rs_post_pass``.
                 Before that session is stored (every 03:00 build) it carries the
                 places from the ratings the rows already hold (unit U4). The same
                 pass keeps UCT RS Leaders' list (unit U12, ``rs_leaders_list``:
@@ -1699,6 +1700,37 @@ def _read_rs_history_fields(targets, failures=None) -> dict:
     return out
 
 
+def _keep_post_pass(batch: list) -> None:
+    """What the RS screens post-pass last wrote on these rows, kept on them while they are
+    rewritten: the pass answers again only when the whole build is done.
+
+    Without it UCT RS Leaders emptied as the nightly went (54 stocks to 5 on prod,
+    2026-12-24), for as long as the build and every restart of it took. Kept only on a row
+    whose rating columns did not move: the session stamp speaks about those numbers. Any
+    other row is blank until the pass, as before. Never raises."""
+    try:
+        from . import rs_post_pass                           # noqa: PLC0415 - lazy: no cycle
+        if not rs_post_pass.enabled():
+            return
+        had = snapshot_db.get_rows([r["ticker"] for r in batch])
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] rs post-pass columns not kept: %s", e)
+        return
+    for row in batch:
+        old = had.get(row["ticker"].upper())
+        if old and all(row.get(c) == old.get(c) for c in _RS_HISTORY_COLUMNS):
+            row.update({c: old.get(c) for c in snapshot_db.POST_PASS_COLUMNS})
+
+
+#: Rows the build loop holds before it writes them.
+_WRITE_EVERY = 200
+
+
+def _write_rows(batch: list) -> None:
+    _keep_post_pass(batch)
+    snapshot_db.upsert_rows(batch)
+
+
 def _rs_post_pass(populated: dict, spy_bars=None):
     """The RS screens post-pass at the end of a build (RS screens unit U1): its
     receipt, or ``None`` while ``RS_SCREENS_ENABLED`` is off (then nothing is read,
@@ -1707,9 +1739,9 @@ def _rs_post_pass(populated: dict, spy_bars=None):
     ``spy_bars`` (unit U8) is this build's own SPY read, handed to the pass for the
     market caution state so SPY is still read once per build.
 
-    ⭐ WHY HERE, EVERY BUILD: ``upsert_rows`` is INSERT OR REPLACE over every column, so
-    a row this build rebuilt holds NULL in every column only the pass writes. A single
-    nightly pass would be wiped by the next resume or admin build.
+    ⭐ WHY HERE, EVERY BUILD: the loop does not compute these columns, so a row this build
+    rebuilt holds the last pass's answer or NULL (``_keep_post_pass``). A single nightly
+    pass would leave them behind after the next resume or admin build.
 
     The pass's own counts replace ``populated`` for the columns it owns (the
     ``sector_rs_pct`` rule: counted over the table it just wrote). Never raises: a
@@ -2581,15 +2613,15 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     populated[col] += 1
             batch.append(row)
             built += 1
-            if len(batch) >= 200:
-                snapshot_db.upsert_rows(batch)
+            if len(batch) >= _WRITE_EVERY:
+                _write_rows(batch)
                 batch = []
                 _store_shadow_inputs(shadow_rows)
         except Exception as e:
             errors += 1
             log.warning("[screener] build %s failed: %s", t, e)
     if batch:
-        snapshot_db.upsert_rows(batch)
+        _write_rows(batch)
     _store_shadow_inputs(shadow_rows)
     # Sector RS over the whole table, from each row's own RS Ret (see
     # snapshot_db.rank_sector_rs). A failure leaves the previous ranks and is

@@ -306,6 +306,50 @@
        "graded": "engine 147, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (641, exact bar), drawn by the run half"
       }
      ]
+    },
+    {
+     "slug": "average-day-range-adr-pivots",
+     "sha256": "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0",
+     "source": "corpus/committed/average-day-range-adr-pivots__38b8c996e9.pine",
+     "evidence": "MATCH on all four committed captures (NYSE:RDDT 1D 2026-09-28 and 2026-11-15, AMEX:SPY 1D 2026-10-03 and 2026-11-15), drawn by the run since engine 148: every plot on every bar, and its lines, boxes and table agree with TradingView's field by field. The two of 2026-11-15 carry the object x table: 8 of 8 positions on the exact bar in each, the newest lines of the SPY chart (bar 8,507) among them, and the text of its table (\"Price near 'D' Support\"). The formula lane still draws that SPY chart with an empty cell, so it stays on the host's known-divergence list and the picture is the run's",
+     "capabilities": [
+      "collections:array",
+      "conditional-ta",
+      "core",
+      "fn-multi",
+      "fn-single",
+      "for",
+      "history-expr",
+      "if-block",
+      "obj:box",
+      "obj:collection",
+      "obj:delete",
+      "obj:label",
+      "obj:line",
+      "obj:table",
+      "realtime-state",
+      "reassign",
+      "request-other",
+      "ternary",
+      "tuple-destructure",
+      "var"
+     ],
+     "captures": [
+      {
+       "id": "average-day-range-adr-pivots-rddt-1d-2026-11-15",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 148, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (8, exact bar), drawn by the run"
+      },
+      {
+       "id": "average-day-range-adr-pivots-spy-1d-2026-11-15",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 148, the corpus harness runtime-on (2026-12-23): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (8, exact bar), drawn by the run"
+      }
+     ]
     }
   ],
   "capabilities": {

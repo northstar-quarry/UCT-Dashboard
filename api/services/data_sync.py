@@ -1860,10 +1860,27 @@ _MERGE_GRID_SQL = """
 """
 
 #: Rows local LACKS above `floor` (forward tail, plus holes when floor < MAX).
+# ⛔ A ROW THIS STORE REMOVED ON PURPOSE IS NOT PUT BACK (2026-12-24, DATA_SYNC_MERGE_TOMBSTONES_ENABLED). Each server
+# removes its OWN store's phantom / junk rows (`bars_daily_phantom`, `bars_junk_remove`), at its own time. The add below
+# copies every snapshot row we lack, so a snapshot the producer built before IT removed the same row put ours back:
+# bars-api removed PSNL's flat W 12-11 / M 12-01 at 2026-12-21 22:28:02Z, the worker at 23:34:24Z, and bars-api's
+# merge at 12-22 00:46:30Z re-added both (44 W, 11 M, 1 D removed rows were back on bars-api, equal to their removed
+# images). A delta carries W / M 45 days, D 10, a base everything: no unlucky timing is needed. The removal logs are
+# the tombstones: a snapshot row EQUAL to a removed pre-image (prices to 4 places, the same volume) that the log has not
+# undone is not added. A different row at that key is new information and lands; an undone removal blocks nothing.
+# Read through `temp._removed_keys` (`_ensure_removed_keys`), inside each chunk's transaction: a pass that removes
+# while a merge runs (it does not wait for one) is honoured by the next chunk.
+_MERGE_REMOVED_SQL = """
+  AND NOT EXISTS (SELECT 1 FROM _removed_keys r WHERE r.ticker = s.ticker AND r.tf = s.tf AND r.ts = s.ts
+                  AND ROUND(r.o, 4) IS ROUND(s.o, 4) AND ROUND(r.h, 4) IS ROUND(s.h, 4)
+                  AND ROUND(r.l, 4) IS ROUND(s.l, 4) AND ROUND(r.c, 4) IS ROUND(s.c, 4)
+                  AND COALESCE(r.v, 0) = COALESCE(s.v, 0))
+"""
+
 _MERGE_ADD_SQL = (
     "INSERT OR IGNORE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s "
-    "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_REMOVED_SQL
 )
 
 # ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
@@ -2004,6 +2021,47 @@ def _ensure_spike_keys(conn) -> None:
     made = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
     conn.execute("CREATE TEMP VIEW _spike_keys AS SELECT ticker, tf, ts FROM main.spike_repaired_keys" if made else
                  "CREATE TEMP TABLE _spike_keys (ticker TEXT, tf TEXT, ts INTEGER, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+    _ensure_removed_keys(conn)                       # every statement that reads one reads the other too
+
+
+#: The removal logs the merge honours (`_MERGE_REMOVED_SQL`): (table, what makes one of its rows a REMOVAL). A phantom
+#: W / M row that was REWRITTEN (`po` set) still holds its key, so it is no tombstone.
+_TOMBSTONE_LOGS = (("daily_phantom_undo", " AND po IS NULL"), ("junk_remove_undo", ""))
+
+
+def _tombstone_ddl() -> dict:
+    """Each log's own CREATE (its owner's `_UNDO_DDL`), by table."""
+    from api.services import bars_daily_phantom, bars_junk_remove
+    return {"daily_phantom_undo": bars_daily_phantom._UNDO_DDL, "junk_remove_undo": bars_junk_remove._UNDO_DDL}
+
+
+def merge_tombstones_on() -> bool:
+    """DATA_SYNC_MERGE_TOMBSTONES_ENABLED = "1": the merge does not re-add a row this store removed (dark: unset / "0",
+    the merge as before). Read when each merge opens its connection."""
+    return os.environ.get("DATA_SYNC_MERGE_TOMBSTONES_ENABLED", "0") == "1"
+
+
+def _ensure_removed_keys(conn) -> None:
+    """`temp._removed_keys` (ticker, tf, ts, o, h, l, c, v): the rows this store removed and has not undone, a view over
+    its own logs (read live, so inside each chunk's transaction), or an empty table when the switch is off. A log this
+    store has not made yet is made now, with its owner's own DDL: a first removal that lands while the merge runs is
+    then in the view too. Each log gets an index on (ticker, tf, ts) once (its key starts with the night), so the check
+    is a seek. A log that cannot be made or indexed now (the store busy) is left out of this merge: the merge as before,
+    never a scan."""
+    parts = []
+    if merge_tombstones_on():
+        ddl = _tombstone_ddl()
+        for t, only in _TOMBSTONE_LOGS:
+            try:
+                conn.execute(ddl[t])
+                conn.execute(f"CREATE INDEX IF NOT EXISTS main.{t}_key ON {t} (ticker, tf, ts)")
+            except sqlite3.OperationalError as e:
+                logger.warning(f"[data_sync] merge: {t} not indexed ({e}); its removals are not honoured this merge")
+                continue
+            parts.append(f"SELECT ticker, tf, ts, o, h, l, c, v FROM main.{t} WHERE undone IS NULL{only}")
+    conn.execute("CREATE TEMP VIEW _removed_keys AS " + " UNION ALL ".join(parts) if parts else
+                 "CREATE TEMP TABLE _removed_keys (ticker TEXT, tf TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, "
+                 "v REAL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")     # keyed: a seek, as every statement stays
 
 
 # ⭐ A COMPLETED W/M PERIOD IS CORRECTED TOO (2026-12-11). Only the intraday tfs were ever `interior`, so a W/M row
@@ -2190,7 +2248,7 @@ _MERGE_HISTORY_SQL = (
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s WHERE s.ticker=? "
     "AND s.tf=? AND s.ts > ? AND s.ts < ? AND NOT EXISTS (SELECT 1 FROM main.ohlcv m "
     "WHERE m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts) AND " + _MERGE_VALID_SQL
-    + _MERGE_GRID_SQL + " UNION ALL "
+    + _MERGE_GRID_SQL + _MERGE_REMOVED_SQL + " UNION ALL "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
     "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? "
     "AND s.ts > ? AND s.ts < ? AND COALESCE(s.v,0) > COALESCE(m.v,0) AND "

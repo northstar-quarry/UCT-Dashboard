@@ -324,7 +324,9 @@ def test_THE_TURN_a_follow_up_checks_what_the_change_added_and_the_reply_names_t
     assert out["ok"] and out["script"]["source"] == ADDED
     assert [(p["key"], p["ok"]) for p in out["verified"]["changed"]] == [("slow", True), ("dn", True), ("floor", True),
                                                                          ("__drawings", True)]
-    assert "`Exit` fired" in out["reply"] and not [w for w in NEVER_SAID if w in out["reply"]], out["reply"]
+    # (2026-12-23) the count is routine: on the answer (`verified.line`), never in the reply (`door_reply_lines`)
+    assert "`Exit` fired" in out["verified"]["line"] and "Exit fired" not in out["reply"]
+    assert not [w for w in NEVER_SAID if w in out["reply"]], out["reply"]
     assert not [w for w in NEVER_SAID if w in (out["verified"]["line"] or "")]
 
 
@@ -333,7 +335,7 @@ def test_THE_TURN_a_follow_up_whose_added_marker_never_fires_says_so_once(model,
     out = _turn(model, monkeypatch, SILENT_EXIT, RARE_PRIOR, "Added a slow average, an exit marker, a floor level and a label.")
     assert out["ok"] and out["script"]["source"] == SILENT_EXIT
     assert dict((p["key"], p["ok"]) for p in out["verified"]["changed"])["dn"] is False
-    assert out["reply"].count("`Exit` has not fired") == 1 and "On the last " in out["reply"]
+    assert out["reply"].count("Exit has not fired") == 1 and "On the last " in out["reply"]   # (2026-12-23) plain
     assert not [w for w in NEVER_SAID if w in out["reply"]], out["reply"]
 
 

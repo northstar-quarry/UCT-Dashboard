@@ -11,7 +11,7 @@
  * threshold. Ticker chips open the Notebook's own ticker filter (`notebookTickerHref`).
  *
  * THE ACCOUNT IS THE ONE THE PAGE WAS OPENED FOR (ruling R-T3-T8-R2): a `?account_id=` on the URL
- * (the Report page door always writes one, `_all_` for All Accounts) wins; with none, the Journal's
+ * (the Report page door always writes one, `_all_` for All accounts) wins; with none, the Journal's
  * own pick (`useJ2SelectedAccount`), as My Playbook reads it. The header names the scope.
  *
  * "Not ready" and "no closed trades" are told apart by the PAYLOAD's `unavailableReason` (ruling
@@ -26,7 +26,7 @@
  */
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import useSWR from 'swr'
-import TileCard from '../../../components/TileCard'
+import TileCard, { TileCardSkin } from '../../../components/TileCard'
 import UIcon from '../../../components/ui/UIcon'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { tier3Enabled } from '../lib/tier3Flag'
@@ -95,7 +95,7 @@ function BestSetups({ rows }) {
                 ) : value}
               </td>
               <td className={styles.sample}>
-                <span className={styles.n} data-n={r.sampleN}>n={r.sampleN}</span>
+                <span className={styles.n} data-n={r.sampleN}>from {r.sampleN}</span>
                 {word.label && !word.hidden ? <span className={styles.word}> {word.label}</span> : null}
                 {r.sample === 'too_few' ? <span className={styles.unranked}> {TOO_FEW_TO_RANK}</span> : null}
               </td>
@@ -138,12 +138,11 @@ function Tickers({ rows, scope, year }) {
 
 function Discipline({ rows }) {
   if (!rows.length) return <p className={styles.nothing}>{NOTHING}</p>
-  // Review Focus 6: a year with no adherence record says so ABOVE the twelve rows, which still each
-  // read "—" with their record count.
-  const none = rows.every((d) => typeof d.adherence !== 'number')
+  // Review Focus 6: a year with no adherence record says so. The sentence stands alone (2026-12-24): twelve empty bars
+  // that each said "0 records" under it told the member nothing more.
+  if (rows.every((d) => typeof d.adherence !== 'number')) return <p className={styles.nothing} data-testid="wrapped-no-adherence">{NO_ADHERENCE}</p>
   return (
     <>
-      {none ? <p className={styles.nothing} data-testid="wrapped-no-adherence">{NO_ADHERENCE}</p> : null}
       <ol className={styles.months} data-testid="wrapped-discipline">
       {rows.map((d) => {
         // Final fix I2: the mean rests on the month's adherence RECORDS (`sampleN`), so the n printed is
@@ -212,7 +211,7 @@ export default function WrappedSurface() {
   if (!on) return <Navigate to="/journal" replace />
 
   const title = `Your ${year} in trading`
-  const accountName = accountId ? accounts.find((a) => a.id === accountId)?.name ?? '—' : 'All Accounts'
+  const accountName = accountId ? accounts.find((a) => a.id === accountId)?.name ?? '—' : 'All accounts'
   // A year the route refuses (or that is not a year at all) gets the server's plain sentence and no
   // retry: asking again cannot change the answer.
   const refused = !validYear || error?.status === 400 || error?.status === 422
@@ -237,7 +236,7 @@ export default function WrappedSurface() {
   } else {
     landing = `${title}, four sections`
     body = (
-      <>
+      <TileCardSkin.Provider value="signature">
         <TileCard title="Best setups" icon="star" className={styles.tile}>
           <BestSetups rows={data.bestSetups || []} />
         </TileCard>
@@ -250,7 +249,7 @@ export default function WrappedSurface() {
         <TileCard title="Lessons you wrote into your rules" icon="book" className={styles.tile}>
           <Lessons rows={data.lessons || []} />
         </TileCard>
-      </>
+      </TileCardSkin.Provider>
     )
   }
 
@@ -260,7 +259,7 @@ export default function WrappedSurface() {
       <Link className={styles.back} to="/journal">Back to the Journal</Link>
       <header className={styles.header}>
         <h1 id="wrapped-title" className={styles.title}>
-          <UIcon name="calendar" size={18} className={styles.titleIcon} />
+          <UIcon name="calendar" size={18} gold={false} className={styles.titleIcon} />
           {title}
         </h1>
         {!refused ? (

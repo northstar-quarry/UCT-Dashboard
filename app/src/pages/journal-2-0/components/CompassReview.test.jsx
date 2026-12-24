@@ -21,7 +21,12 @@ const SAMPLE_REVIEW = {
 describe('CompassReview', () => {
   it('renders the review body as markdown', () => {
     renderReview({ review: SAMPLE_REVIEW, onFeedback: () => {}, onRegenerate: () => {}, onForget: () => {} })
-    expect(screen.getByText(/Week of 2026-05-04/i)).toBeInTheDocument()
+    // the week is said once, in words: the text's own "# Week of 2026-05-04" title is left out
+    expect(screen.getByText(/^Week of May 4/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('2026-05-04')
+    // a list right under its heading is a list, not more heading
+    expect(screen.getByRole('heading', { name: 'Performance' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map(n => n.textContent)).toEqual(['Net P&L: +$500'])
     expect(screen.getByText(/Head coach line/i)).toBeInTheDocument()
     expect(screen.getByText(/Net P&L: \+\$500/i)).toBeInTheDocument()
   })

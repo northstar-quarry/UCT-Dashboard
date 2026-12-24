@@ -331,6 +331,7 @@
       "api/services/options_analytics/tide_history.py",
       "api/services/optionsflow_etf_replica.py",
       "api/services/pack_reconcile.py",
+      "api/services/pass_beat.py",
       "api/services/pine_data_catalog.py",
       "api/services/pine_events.py",
       "api/services/pine_financial.py",

@@ -14,6 +14,7 @@
 // sends the turn to that script's lane as an EDIT. Kept in the transcript, it is restored and kept with the conversation
 // like every entry, with no second store.
 import { rememberCorner } from './tablePlace'
+import { settingsBackWords } from './settingsBack'
 
 /** The transcript kinds that end a script's turn as the working artifact: a formula was built, changed, undone or
  *  asked about (a question, a reading flipped, a setting set), a built-in was offered or added, or the member started
@@ -165,8 +166,12 @@ export function scriptUndoEntry(transcript) {
     // (a went-back entry found here stands for the version it repeated: the chain goes on from THAT version)
     const backOf = e.wentBack && Number.isInteger(e.backOf) && e.backOf < j ? e.backOf : j
     const { id, offer, ...rest } = e        // eslint-disable-line no-unused-vars -- a new entry: the caller numbers it
-    if (e.kind === 'opened') return { role: 'uct', kind: 'opened', carried: e.carried, wentBack: true, backOf, lines: [WENT_BACK_LINE] }
-    return { ...rest, said: WENT_BACK_LINE, wentBack: true, backOf }
+    // ⭐ (2026-12-24) and says, by their labels, which settings came back, went away or had their default put back
+    // (`settingsBack.js`); with nothing to read or nothing different, the line is as it always was
+    const what = settingsBackWords(now, s)
+    const line = what ? `${WENT_BACK_LINE} ${what}` : WENT_BACK_LINE
+    if (e.kind === 'opened') return { role: 'uct', kind: 'opened', carried: e.carried, wentBack: true, backOf, lines: [line] }
+    return { ...rest, said: line, wentBack: true, backOf }
   }
   return { role: 'uct', kind: 'answer', reply: NO_EARLIER_SCRIPT_LINE, lines: [NO_EARLIER_SCRIPT_LINE] }
 }

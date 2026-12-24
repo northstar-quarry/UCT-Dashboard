@@ -1,0 +1,12 @@
+//@version=6
+strategy("Hist Check 436", initial_capital = 3000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100)
+k = bar_index % 7
+if k == 1
+    strategy.entry("S", strategy.short)
+if k == 5
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

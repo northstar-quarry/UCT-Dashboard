@@ -387,6 +387,10 @@ def _rth_rows_of(v) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
 
 
+class _TierHandedBack(Exception):
+    """The tier answered 501: this symbol is web's to serve (`bars_api_main.PAIR_HANDOFF_STATUS`)."""
+
+
 async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session="", rth_rows=0):
     """Forward a /api/bars request to the dedicated bars-serving tier and return its
     response VERBATIM — body + status + the exact Cache-Control/Pragma/Server-Timing
@@ -417,6 +421,11 @@ async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session
     # to deploy in either order.
     if r.status_code in (401, 403):
         raise RuntimeError(f"bars tier refused the service token ({r.status_code})")
+    # ⚰️ (2026-12-24) The tier's "web serves this" was handed on as the answer. A stock shaped like a pair (FUSD, an ETF)
+    # is not a pair HERE, so web proxied it, and a read that did not come through the edge (which asks web itself) got
+    # 501 and no bars, for good.
+    if r.status_code == 501:
+        raise _TierHandedBack(ticker)
     resp = _Response(content=r.content, status_code=r.status_code,
                      media_type=r.headers.get("content-type", "application/json"))
     # retry-after / x-bars-shed: a deliberate tier shed must reach the browser intact.
@@ -957,6 +966,19 @@ def _tier_down_cold_tail(ticker: str, tf: str, to: str):
     return resp
 
 
+def _served_here(ticker: str) -> bool:
+    """True when every `/api/bars` read of `ticker` is answered from THIS pod's store; below 100% some still are.
+    Other modules ask it through `api/services/bars_routed.py::read_here`."""
+    try:
+        if not os.environ.get("BARS_ORIGIN_URL", "").strip():
+            return True
+        if float(os.environ.get("BARS_PROXY_PCT", "0")) < 100:
+            return True
+        return not _bars_proxy_should_route(ticker, 0)
+    except Exception:  # noqa: BLE001 - unsure is "here", as before there was a tier
+        return True
+
+
 def _bars_proxy_should_route(ticker: str, warm: int) -> bool:
     """Canary gate for the hot-path proxy. Routes a real read to the tier ONLY when
     BARS_PROXY_ENABLED=1 AND a per-request draw falls under BARS_PROXY_PCT (0-100).
@@ -1239,7 +1261,7 @@ async def _coin_on_follower(request, _access, ticker, tf, bars, since, to):
     from api.services import crypto_mirror, web_follower_proxy
 
     def _answer():
-        if not crypto_mirror.bars_ok(ticker, tf, to):
+        if not crypto_mirror.bars_ok(ticker, tf, to, bars):
             return web_follower_proxy.hand_off_response()
         return _crypto.pair_bars_response(ticker, tf, bars, since, to)
     if not _crypto.serves(ticker, _access):
@@ -1341,6 +1363,8 @@ async def get_bars(
             _extra = (session,) if session else ()
             return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra,
                                              **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
+        except _TierHandedBack:
+            pass                      # the tier is up and this symbol is ours: the local serve below, never its 503
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.
@@ -3328,6 +3352,11 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
 
     Auth: Bearer PUSH_SECRET. Idempotent — rejects with 409 if a warm is
     already in progress.
+
+    Only tickers THIS pod serves are warmed. ⚰️ The nightly 02:00 ET run kept
+    re-downloading 3,639 daily histories into web long after bars-api served
+    every chart (BARS_PROXY_PCT=100): nobody read them, and the website's loop
+    was late by up to 6.3 s while it ran (2026-12-24 07:00-07:07Z).
     """
     _check_admin_auth(request)
 
@@ -3354,6 +3383,10 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     tickers = _build_universe_ticker_list()
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
+    tickers = [t for t in tickers if _served_here(t)]
+    if not tickers:
+        return {"status": "not-needed", "total_tickers": 0, "total_jobs": 0, "estimated_minutes": 0,
+                "detail": "the bars tier serves every chart; this pod's copy comes from the worker"}
 
     _threading.Thread(
         target=_cpu_pin.bg(_run_universe_warm_multi_tf),

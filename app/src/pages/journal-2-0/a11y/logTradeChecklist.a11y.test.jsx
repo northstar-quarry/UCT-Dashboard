@@ -1,6 +1,6 @@
 // app/src/pages/journal-2-0/a11y/logTradeChecklist.a11y.test.jsx
 //
-// Notebook P2a, Task 8: Log Trade's pre-entry checklist (a body loaded inside AddPositionModal and
+// Notebook P2a, Task 8: Log trade's pre-entry checklist (a body loaded inside AddPositionModal and
 // AddTradeModal, outside the derived population; OUTSIDE_POPULATION_SURFACES names this file) through
 // 8A's axe harness. The recipe renders the body with two items, one ticked, and the soft warning
 // (requireAll yes). The group, both boxes and the status line are proved on screen BEFORE axe runs,

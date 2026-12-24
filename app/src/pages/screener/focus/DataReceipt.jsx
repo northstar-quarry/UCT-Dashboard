@@ -113,7 +113,7 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
         onClick={() => setOpen(o => !o)}>
         <span className={isLive || isPre ? styles.liveDot : styles.idleDot} aria-hidden="true" />
         {isPre
-          ? <>{extLabel}{preClock ? ` · ${preClock}` : ''}</>
+          ? <span>{extLabel}{preClock && <>{' '}<span className={styles.extClock}>{`· ${preClock}`}</span></>}</span>
           : isLive
           ? (stale && nightlyShort
             ? <><span className={styles.liveWords}>Live{clock ? ` · ${clock}` : ''}</span> <span className={styles.liveWords}>·</span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>

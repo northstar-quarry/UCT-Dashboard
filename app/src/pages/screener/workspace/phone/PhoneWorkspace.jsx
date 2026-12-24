@@ -134,7 +134,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const pickBoard = id => { visit.leave(); setNote(null); api.pickBoard(id) }
   const [community, communityDialog] = useCommunity({ workspace, phone: true, onUse: made => { visit.leave(); setNote(null); return api.addPresetBoard(made) } })
   // The list's own title says which screen it has open; two lists are told apart by it here too.
-  const nameOf = w => (w.type === RESULTS && lists.length > 1 && (bus.get(w.id)?.screenName || w.opts?.screen?.name) || typeName(w.type))
+  const nameOf = w => (w.type === RESULTS && lists.length > 1 && (bus.get(w.id)?.screenName || w.opts?.screen?.name || bus.named(w.id)) || typeName(w.type))
   const remove = w => { api.removeWidget(w.id); setNote({ text: `${nameOf(w)} is off this board.`, undo: true }) }
   const boards = () => boardItems({
     workspace, api, presets: presetsFor(TIER), tidy: false, onPick: pickBoard,

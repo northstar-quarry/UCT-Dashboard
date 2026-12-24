@@ -27,12 +27,20 @@ describe('figures say each thing once', () => {
     const v = { ...value, v2: 61 }
     expect(boardFigures({ ...BASE, value: v }, [net, trades], v, 'Net P&L').figures).toHaveLength(2)
   })
-  it('a count true of every figure is said once under them; two that differ are each said', () => {
+  it('a count true of every figure is said once under them; two that differ each stand under their own figure', () => {
     const ms = [M('Best trade', 'money'), M('Worst trade', 'money')]
     expect(boardFigures({ ...BASE, value }, ms, value, 'Best and worst trade').foot).toEqual([{ key: 'all', text: '63 trades' }])
     const v = { ...value, n2: 58 }
-    expect(boardFigures({ ...BASE, value: v }, ms, v, 'Best and worst trade').foot.map(f => f.text))
-      .toEqual(['Best trade: 63 trades', 'Worst trade: 58 trades'])
+    const two = boardFigures({ ...BASE, value: v }, ms, v, 'Best and worst trade')
+    expect([two.figures.map(f => f.under), two.foot]).toEqual([['63 trades', '58 trades'], []])
+  })
+  it('CONTROL: a count too long to stand under its figure is said in the foot, with the figure it is about', () => {
+    const v = { ...value, n2: 58 }
+    const ms = [M('Win rate', 'pct', 'rate'), M('Average R', 'r', 'average')]
+    const p = { ...BASE, value: { ...v, n1: 61 }, coverage: [null, { have: 58, total: 63 }] }
+    const out = boardFigures(p, ms, p.value, 'Edge')
+    expect(out.figures.map(f => f.under)).toEqual(['', ''])
+    expect(out.foot.map(f => f.text)).toEqual(['Win rate: 61 trades', 'Average R: 58 of 63 trades, 5 have no stop'])
   })
   it('with the counts switched off nothing is said about them', () => {
     const out = boardFigures({ ...BASE, value }, [net], value, 'Net P&L', false)
@@ -134,6 +142,17 @@ describe('rows share a card', () => {
     const out = boardTable({ columns: cols, rows }, { measures: [M('Low', 'money', 'avg'), M('High', 'money', 'avg')] })
     expect(out.columns.map(c => c.label)).toEqual(['Setup', 'Trades', 'Low', 'High'])
     expect(out.rows[0].cells.map(c => c.text)).toEqual(['VCP', '8', '-$1', '+$9'])
+  })
+  it('that count is the row\'s trades, not only its losses: a weekday with a worst trade never says 0 trades', () => {
+    const cols = [{ key: 'label', label: 'Weekday' }, { key: 'v1', label: 'Worst trade' }, { key: 'v2', label: 'Average loss' }, { key: 'n2', label: 'Average loss (n)' }]
+    const rows = [
+      { values: [{ n: 6 }, { n: 4 }], cells: ['Monday', '-$1,108', '$900', '4 trades'].map(text => ({ text })) },
+      { values: [{ n: 1 }, { n: 0 }], cells: [{ text: 'Friday' }, { text: '+$11,280' }, { text: '—' }, { text: '0 trades' }] },
+    ]
+    const out = boardTable({ columns: cols, rows }, { measures: [M('Worst trade', 'money', 'extreme'), M('Average loss', 'money', 'average')] })
+    expect(out.columns.map(c => c.label)).toEqual(['Weekday', 'Trades', 'Worst trade', 'Average loss'])
+    expect(out.rows.map(r => r.cells[1].text)).toEqual(['6', '1'])
+    expect(out.rows[0].cells[3].full).toMatch(/4 trades/)      // the figure's own count stays in its tooltip
   })
 })
 
