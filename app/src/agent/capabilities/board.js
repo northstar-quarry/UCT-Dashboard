@@ -50,7 +50,7 @@ const widgetControls = allControls
 // a type is listed for the model only while one of its widgets can take a control (a chart without the panel offers none)
 const offers = (type, raw, doors) => registryControls(type).length > 0 || (AGENT_CONTROLS[type] || []).some(f => raw.some(w => w.type === type && !f.when?.(w.opts, doors?.[w.id])))
 import { boardProblems, fillGaps, tileWidgets, ARRANGE_PATTERNS } from '../../pages/charts/placement/arrange'
-import { BASE_GROUPS, EXTRA_GROUPS, NOT_LINKED, isExtraGroup, linkGroups } from '../../pages/charts/colorGroups'
+import { BASE_GROUPS, EXTRA_GROUPS, GROUP_NAME as LINK_NAME, NOT_LINKED, isExtraGroup, linkGroups } from '../../pages/charts/colorGroups'
 import { PRESET_SCANS } from '../../pages/charts/widgets/ScannerPicker'
 import { CHART_THEMES, CHART_THEME_BY_ID } from '../../components/chart/chartThemes'
 import { positionWord } from '../host'
@@ -73,7 +73,6 @@ const label = (t) => LABEL[t] || t
 // E-H exist only while the extra-groups flag is on (the colour dot's own rule, colorGroups.linkGroups):
 // always in the schema, refused by the check while the board says the flag is off.
 const LINKS = [...BASE_GROUPS, ...EXTRA_GROUPS, NOT_LINKED]
-const LINK_NAME = { A: 'gold', B: 'blue', C: 'green', D: 'purple', E: 'red', F: 'teal', G: 'orange', H: 'pink', N: 'not linked' }
 const extraOff = (env, color) => (isExtraGroup(color) && env?.target?.extraGroups !== true
   ? `Link colors E–H aren't switched on in UCT for your account — use ${linkGroups(false).join(', ')}.` : null)
 const SCAN_KEYS = PRESET_SCANS.map(s => s.key)

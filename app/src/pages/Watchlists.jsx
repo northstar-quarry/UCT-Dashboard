@@ -1120,6 +1120,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   // nothing measured yet counts as on screen, as does everything inside that margin.
   const viewTop = virt.scrollOffset
   const viewH = virt.scrollRect?.height
+  const measured = viewH > 0
   const rowOffscreen = (vi) => {
     if (!Number.isFinite(viewTop) || !(viewH > 0)) return false
     const size = vi.end - vi.start
@@ -1178,6 +1179,9 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
     const idx = items.findIndex((it) => it?.sym === scrollToSym && !it.isGroup)
     if (idx < 0) return                                  // row not rendered yet — retry on next items change
+    // (2026-12-24) NOR BEFORE THE LIST KNOWS ITS OWN HEIGHT (a frame after it mounts): centred in a view of no height, a
+    // list opening on a stock near its top was left scrolled, its first rows under the header. `measured` asks again.
+    if (!measured) return
     // ⭐ (2026-11-26, owner: "jumpy") THE LEAST SCROLL. This re-centred the list on EVERY selection change, so each arrow
     // press moved the whole list under the member's eye. Now (TradingView-like): a row already in view does not move the
     // list; a row in view in part, or one row past an edge (the arrow press at the bottom), scrolls the least
@@ -1201,8 +1205,8 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     } catch { /* mid-mount */ }
     scrolledForRef.current = scrollToSym
   }
-  useEffect(() => { if (!selection) followSelection(scrollToSym) }, [scrollToSym, items]) // eslint-disable-line react-hooks/exhaustive-deps
-  const follower = selection ? <SelectionEffect store={selection} run={followSelection} deps={[items]} /> : null
+  useEffect(() => { if (!selection) followSelection(scrollToSym) }, [scrollToSym, items, measured]) // eslint-disable-line react-hooks/exhaustive-deps
+  const follower = selection ? <SelectionEffect store={selection} run={followSelection} deps={[items, measured]} /> : null
   if (items.length === 0) return <>{follower}<div className={styles.wlEmpty}>{emptyText}</div></>
   return (
     <>

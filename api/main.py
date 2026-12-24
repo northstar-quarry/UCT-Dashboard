@@ -2465,7 +2465,7 @@ def _run_snapshot_resume() -> None:
             # Caught up: the steps the nightly runs after a complete build.
             try:
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: distributions error: {e}")
             try:
@@ -3280,7 +3280,7 @@ def register_screener_jobs(scheduler):
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's
                 # bands go cold with it. Compute them here, not on the first open.
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
                 # The market-wide time-of-day volume curve behind the live
                 # `rvol_live` column ("volume vs usual by now"). Its own job never
                 # raises and keeps the previous curve on a thin night; this
@@ -7382,6 +7382,13 @@ async def lifespan(app: FastAPI):
 
         def _s3_pull_loop():
             import time as _t
+            # The newest delta soon after a deploy: a pod replaced every ~20 min never reached its first cycle.
+            _t.sleep(data_sync.FIRST_DELTA_S)
+            try:
+                if data_sync.DELTA_ENABLED and (ts := data_sync.apply_newest_delta()):
+                    print(f"[data_sync] newest delta after boot: {ts}")
+            except Exception as e:
+                print(f"[data_sync] first delta error (non-fatal): {e}")
             while True:
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
@@ -11921,6 +11928,11 @@ async def lifespan(app: FastAPI):
             print(f"[startup] chart monitor dead-man registration failed (non-fatal): {e}")
 
         _boot_mark("S10265")
+        try:
+            from api.services.job_spread import spread as _job_spread
+            print(f"[startup] {_job_spread(_scheduler)} interval jobs spread over a minute (job_spread)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] job spread failed (non-fatal, they start together): {e}")
         if _light_skip("apscheduler-jobs"):
             _scheduler.start(paused=True)
             print(f"[local-light] APScheduler started PAUSED: {len(_scheduler.get_jobs())} "
@@ -12430,7 +12442,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
-        trade_exchange_news_router.stop_background()
+        await trade_exchange_news_router.stop_background()
     except Exception as e:
         print(f"[shutdown] trade-exchange-news stop failed (non-fatal): {type(e).__name__}")
     # -- Massive WS graceful stop (deploy-survival P1) ---------------------

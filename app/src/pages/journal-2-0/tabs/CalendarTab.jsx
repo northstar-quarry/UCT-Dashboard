@@ -23,7 +23,7 @@ import CalendarHeader from '../components/calendar/CalendarHeader'
 import MonthView from '../components/calendar/MonthView'
 import YearView from '../components/calendar/YearView'
 import WeekView from '../components/calendar/WeekView'
-import { todayET } from '../lib/calendar'
+import { todayET, weekDays, weekOf } from '../lib/calendar'
 import { BoardPartContext } from '../lib/tabHotkey'
 import MenuButton from '../board/MenuButton'
 import styles from './CalendarTab.module.css'
@@ -44,9 +44,11 @@ export default function CalendarTab() {
   }, [today])
 
   const view = searchParams.get('view') || 'month'
-  const year = Number(searchParams.get('y')) || defaultYear
   const month = Number(searchParams.get('m')) || defaultMonth
-  const week = Number(searchParams.get('w')) || undefined
+  // A week with no number in the address is the one we are in.
+  const thisWeek = view === 'week' && !Number(searchParams.get('w')) ? weekOf(today) : null
+  const week = thisWeek ? thisWeek.week : Number(searchParams.get('w')) || undefined
+  const year = thisWeek ? thisWeek.year : Number(searchParams.get('y')) || defaultYear
 
   const { accountId, account } = useJ2SelectedAccount()
   const isBroker = isBrokerAccount(account)
@@ -77,9 +79,17 @@ export default function CalendarTab() {
       const next = new URLSearchParams(prev)
       next.set('view', newView)
       next.delete('m'); next.delete('w')
-      if (newView === 'month') next.set('m', String(defaultMonth))
-      if (newView === 'week') next.set('w', '1')
       next.set('y', String(year))
+      // It opens on what was being looked at: this week from this month, the month's first week from another one, and
+      // the month most of a week is in from that week.
+      if (newView === 'week') {
+        const at = weekOf(year === defaultYear && month === defaultMonth ? today : `${year}-${String(month).padStart(2, '0')}-01`)
+        next.set('y', String(at.year)); next.set('w', String(at.week))
+      }
+      if (newView === 'month') {
+        const [y, m] = view === 'week' ? weekDays(year, week)[3].split('-').map(Number) : [year, defaultMonth]
+        next.set('y', String(y)); next.set('m', String(m))
+      }
       return next
     }, { replace: true })
   }
@@ -152,7 +162,7 @@ export default function CalendarTab() {
         <YearView year={year} days={days} mode={mode} />
       )}
       {view === 'week' && (
-        <WeekView year={year} week={week || 1} days={days} mode={mode} basis={dataBasis} />
+        <WeekView year={year} week={week} days={days} mode={mode} basis={dataBasis} />
       )}
 
       {isLoading && days.length === 0 && (

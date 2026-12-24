@@ -57,6 +57,8 @@ describe('the lines that build a requested value run on the requested bars', () 
   })
   it('a chain of values, each looked back on', () => check(['a = 0.0', 'a := nz(a[1]) * 0.9 + close * 0.1', 'b = ta.change(a)', 'c = 0.0',
     'c := nz(c[1]) + b', 'd = ta.highest(c, 4)'], 'd - c[2] + ta.ema(b, 5)'))
+  it('a function that reads a value the script changes outside it (`hist-check-352`)', () => check(['var float t = 0', 'if close > open', '    t := close',
+    'g(v) => v + t', 'w = 0.0', 'w := g(open)'], 'w'))
   it('several values at once', () => {
     const r = paste(script(5, [...TREND, 'n = 0', 'n := up ? nz(n[1]) + 1 : 0', '[p, q] = request.security("SPY", timeframe.period, [trend, n])', 'plot(p)', 'plot(q)']), { bars: CHART, supply: { SPY } })
     const d = paste(script(5, [...TREND, 'n = 0', 'n := up ? nz(n[1]) + 1 : 0', 'plot(trend)', 'plot(n)']), { bars: SPY })
@@ -115,7 +117,6 @@ describe('⛔ refused by name', () => {
   it('a built-in that looks back inside a block, a list, a request inside it, a name of the block', () => {
     refused(/looks back inside a loop/, 'float e = 0.0', 'for i = 0 to 2', '    e := e + ta.sma(close, 3)', 'plot(request.security("SPY", timeframe.period, e))')
     refused(/a function of the script changes `a`/, 'var a = array.new<float>()', 'add(v) =>', '    array.push(a, v)', '    0', 'z = add(close)', 'plot(request.security("SPY", timeframe.period, array.sum(a)))')
-    refused(/the function `g` reads `t`/, 'var float t = 0', 'if close > open', '    t := close', 'g(v) => v + t', 'w = 0.0', 'w := g(open)', 'plot(request.security("SPY", timeframe.period, w))')
     refused(/only draws|reads the drawing/, 'var label l = na', 'e = 0.0', 'if close > open', '    l := label.new(bar_index, high, "x")', 'if na(l)', '    e := close', 'plot(request.security("SPY", timeframe.period, e))')
     refused(/asks for other bars/, 'float e = 0.0', 'e := request.security("QQQ", timeframe.period, close)', 'plot(request.security("SPY", timeframe.period, e))')
   })

@@ -696,6 +696,17 @@ def tree_at_settings(tree: Any, definition: Mapping[str, Any], params: Mapping[s
     return prune_knob_arms(tree, _inputs_for(definition, params))
 
 
+def symbol_consts_within(consts: Mapping[str, Any], value: Any) -> Mapping[str, Any]:
+    """ENGINE 148 -- the constants a value asked of ANOTHER symbol is folded with (``hist-check-351``): that symbol's
+    ``syminfo.*``, never the chart's. MIRROR of ``bind.js::symbolConstsWithin``."""
+    who = str(value if value is not None else "").strip().upper()
+    if not who or consts.get("syminfo.ticker") == who:
+        return consts
+    out = {k: v for k, v in consts.items() if not k.startswith("syminfo.")}
+    out.update(consts.get(f"sym:{who}") or ({"syminfo.ticker": who} if re.fullmatch(r"[A-Z0-9]+", who) else {}))
+    return out
+
+
 def fold_bound(ast: Any, consts: Mapping[str, Any] = None) -> Any:
     """The tree with every foldable INT-slot argument replaced by its literal.
 
@@ -724,6 +735,10 @@ def fold_bound(ast: Any, consts: Mapping[str, Any] = None) -> Any:
             return node
         if not isinstance(node.get("args"), (list, tuple)):
             return node
+        if node.get("type") == "sym":
+            inside = symbol_consts_within(consts, node.get("value"))
+            if inside is not consts:
+                return {**node, "args": [fold_bound(a, inside) for a in node["args"]]}
         # ⭐⭐ e95 unit 2b -- a knob ternary is the arm this binding picks (``prune_knob_arms``)
         if node.get("type") == "op" and node.get("name") == "?:" and len(node["args"]) == 3:
             v = knob_test_value(node["args"][0], consts)

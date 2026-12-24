@@ -881,6 +881,10 @@ def wm_full_window(sym: str, tf: str, n: int, asof_ymd: int,
             _why(why, "seam")
             return [], False, False
     sel = select_window(join_daily(deep, tail), tf, n, asof_ymd)
+    # ONE AUTHORITY (api/services/wm_source.py, BARS_WM_SOURCE): `d` packs a completed period as THIS store's daily
+    # resamples it where the daily wins; `stored` (the default) packs the window as read
+    from api.services import wm_source
+    sel = wm_source.pack_window(sym, tf, sel, asof_ymd, why=why)
     return sel, raw < n, True
 
 
@@ -2893,15 +2897,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
         return None
-    # (2026-12-22) a thin name's stored 1m read back to the 1m pack's depth, once a symbol, after the night's work
-    # (ffseed_onemin_depth: the next night's pack then covers a 1m view with no network)
-    from api.services import ffseed_onemin_depth as depth_1m
-    deep = depth_1m.due(now)
-    if deep is not None:
-        try:
-            depth_1m.sweep(deep, now=now)
-        except Exception:  # noqa: BLE001
-            log.exception("[ffseed] 1m depth top-up failed (the next tick resumes it)")
+    # (2026-12-24) the 1m depth top-up (ffseed_onemin_depth) is NOT a step of a turn: it runs in the loop's WAIT (`_rest`)
     return None
 
 
@@ -3084,7 +3080,46 @@ def _loop() -> None:
         from api.services import one_writer
         one_writer.publish_eth_due()
         _pinned(share_steps)
-        time.sleep(_SLEEP_SECONDS)
+        _rest(_SLEEP_SECONDS)
+
+
+def _wall() -> float:
+    return time.time()
+
+
+def _rest(seconds: float, *, sleep: Optional[Callable[[float], None]] = None) -> None:
+    """The loop's wait between turns, and (2026-12-24) THE 1m DEPTH TOP-UP'S SLOT (`ffseed_onemin_depth.rest_turn`).
+
+    WHY (measured on the worker, as-of 2026-12-23, FFSEED_1M_DEPTH=1 since 12-23 ~21:17Z): the sweep asked ZERO symbols
+    all night. It was the last step of `tick`, run only on a turn where no earlier step was due, and only once the
+    session's post-market 1m pass was complete, never while the pre-open re-read was due and never past that pass's start
+    (01:30 ET) or 04:00 ET. A turn does ONE step and the loop then waits `_SLEEP_SECONDS` (30 min), so the night's turns
+    were: the build (from 20:15, published 22:38 ET, then its W / M and extended packs), the post-market pass after the
+    packs (FFSEED_1M_DEADLINE_S 45 min a turn; 12-11: 23:31-01:19 ET over two turns), then the first turn past 01:30 is
+    the pre-open re-read's (its reads to 02:54, its main build 20261224T0754Z, the extended packs, its W / M at 03:45
+    ET), and the turn after that falls past 04:00. No turn ever had the sweep's conditions. Its first turn came at
+    ~04:00 ET only because a deploy restarted the worker at 03:45, and its window was then already closed.
+
+    THE SLOT: the wait itself. Once a turn's work is done the sweep may use what is left of the wait (its own bounds
+    still hold: due, the pre-open start, 04:00 ET, PER_NIGHT, FFSEED_1M_DEPTH_SLICE_S), leaving `MARGIN_S` of it clear,
+    and the loop then sleeps only the REST of the wait: the next turn starts when it would have with no sweep at all,
+    so no build, publish, pre-open re-read or W / M step can start later because of it. Nothing due: one plain sleep
+    of `seconds`, as before. Never raises."""
+    sleep = sleep or time.sleep
+    end = _wall() + float(seconds)
+    ran = None
+    try:
+        from api.services import ffseed_onemin_depth as depth_1m
+        ran = depth_1m.rest_turn(float(seconds), now=datetime.fromtimestamp(_wall(), ET))
+    except Exception:  # noqa: BLE001
+        ran = True
+        log.exception("[ffseed] 1m depth top-up failed (the next wait resumes it)")
+    if ran is None:
+        sleep(seconds)
+        return
+    left = end - _wall()
+    if left > 0:
+        sleep(left)
 
 
 def share_steps() -> None:

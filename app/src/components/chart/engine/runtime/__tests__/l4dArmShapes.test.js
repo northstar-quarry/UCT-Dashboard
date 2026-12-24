@@ -98,7 +98,7 @@ describe('L4d — every pair no capture shows keeps runtime:object-op', () => {
   it.each([
     ['a table in the THEN arm', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
     ['a linefill in the THEN arm', 'a = line.new(bar_index, high, bar_index + 1, high)\nb = line.new(bar_index, low, bar_index + 1, low)\nt = close > open ? linefill.new(a, b, color.red) : na'],
-    ['a THEN box inside a function body', 'f() =>\n    close > open ? box.new(bar_index, high, bar_index + 1, low) : na\nt = f()'],
+    ['a THEN box inside a function body, a label beside it', 'f() =>\n    close > open ? box.new(bar_index, high, bar_index + 1, low) : label(na)\nt = f()'],
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')
   })

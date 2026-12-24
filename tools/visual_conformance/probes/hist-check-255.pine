@@ -1,0 +1,71 @@
+//@version=6
+indicator("Hist Check 255", overlay = true, max_polylines_count = 3, max_labels_count = 60)
+// a loop's value where its last pass, or every pass, is skipped or left
+xs = array.from(close, open, high)
+a = for [i, x] in xs
+    if i == 2
+        continue
+    x * 2
+plot(na(a) ? -1 : a, "a1")
+b = for x in xs
+    if x > 0
+        continue
+    x * 2
+plot(na(b) ? -1 : b, "a2")
+c = for x in xs
+    if x > 0
+        break
+    x * 2
+plot(na(c) ? -1 : c, "a3")
+d = for i = 0 to 4
+    if i == 3
+        break
+    i * 10
+plot(na(d) ? -1 : d, "a4")
+e = for i = 0 to 4
+    if i >= 3
+        continue
+    i * 10
+plot(na(e) ? -1 : e, "a5")
+f(n) =>
+    for i = 0 to n
+        if i == 2
+            break
+        i + 100
+plot(f(5), "a6")
+j = 0
+g = while j < 5
+    j += 1
+    if j == 4
+        continue
+    j * 3
+plot(na(g) ? -1 : g, "a7")
+j2 = 0
+h = while j2 < 5
+    j2 += 1
+    if j2 >= 4
+        continue
+    j2 * 3
+plot(na(h) ? -1 : h, "a8")
+k = for x in xs
+    if x > open
+        x + 1
+    else
+        x - 1
+plot(na(k) ? -1 : k, "b1")
+// which one is the oldest
+if bar_index % 100 == 0
+    polyline.new(array.from(chart.point.from_index(bar_index, high), chart.point.from_index(bar_index + 5, low)))
+if bar_index % 250 == 249
+    for [i, q] in polyline.all
+        if i == 0
+            polyline.delete(q)
+plot(polyline.all.size(), "b2")
+plot(array.size(polyline.all), "b3")
+// lists of drawings in their member spelling
+lb = label.new(bar_index, low, "z")
+if label.all.size() > 5
+    label.all.first().delete()
+plot(label.all.size(), "b4")
+plot(label.all.last().get_x(), "b5")
+plot(label.all.get(0).get_x(), "b6")

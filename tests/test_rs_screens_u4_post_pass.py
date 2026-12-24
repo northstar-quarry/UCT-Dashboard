@@ -179,6 +179,50 @@ def test_the_03_00_build_itself_ends_with_places_not_blanks(monkeypatch):
     assert stats["populated"]["rs_rating_pos"] == 1
 
 
+def _halfway(monkeypatch):
+    """A finished build with its pass, then a second one looked at before its pass."""
+    from tests.test_rs_screens_u1_post_pass import _build
+    _build(monkeypatch)
+    b.run_build()
+    with snapshot_db.connect() as conn:
+        conn.execute("UPDATE screener_rows SET rs_leaders_member = 1, rs_leaders_days = 9 WHERE ticker = 'AAA'")
+        conn.commit()
+    monkeypatch.setattr(b, "_rs_post_pass", lambda *a, **k: None)
+    return _rows()
+
+
+@pytest.mark.parametrize("every", [1, 200], ids=["written as it goes", "written at the end"])
+def test_while_a_build_rewrites_the_rows_they_keep_the_last_passes_answers(monkeypatch, every):
+    """UCT RS Leaders fell from 54 stocks to 5 as the nightly went, on prod, 2026-12-24."""
+    monkeypatch.setattr(b, "_WRITE_EVERY", every)
+    before = _halfway(monkeypatch)
+    stats = b.run_build()
+    rows = _rows()
+    assert stats["built"] == 3 and rows["AAA"]["built_at"] >= before["AAA"]["built_at"]
+    assert before["AAA"]["rs_leaders_member"] == 1 and before["AAA"]["rs_rating_pos"] == 1
+    for t in before:
+        assert {c: rows[t][c] for c in snapshot_db.POST_PASS_COLUMNS} == \
+            {c: before[t][c] for c in snapshot_db.POST_PASS_COLUMNS}, t
+
+
+def test_a_rebuilt_row_whose_ratings_moved_waits_for_the_pass(monkeypatch):
+    """The stamp says which session the row's ratings are from, so it does not outlive them."""
+    _halfway(monkeypatch)
+    real = b.build_row
+    monkeypatch.setattr(b, "build_row", lambda t, *a, **k: {**real(t, *a, **k), "rs_rating_ibd": 71})
+    b.run_build()
+    row = _rows()["AAA"]
+    assert row["rs_rating_ibd"] == 71
+    assert {c: row[c] for c in snapshot_db.POST_PASS_COLUMNS} == dict.fromkeys(snapshot_db.POST_PASS_COLUMNS)
+
+
+def test_with_the_rs_screens_off_nothing_is_kept(monkeypatch):
+    _halfway(monkeypatch)
+    monkeypatch.setenv("RS_SCREENS_ENABLED", "0")
+    b.run_build()
+    assert all(r[c] is None for r in _rows().values() for c in snapshot_db.POST_PASS_COLUMNS)
+
+
 # ───────────────────────── 2. shorter boards include young stocks ─────────────────────────
 
 def test_a_young_stock_has_period_places_and_no_overall_place():

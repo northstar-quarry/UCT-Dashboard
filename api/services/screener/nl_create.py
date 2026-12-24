@@ -105,6 +105,7 @@ RULES
 - Use ONLY field keys and list values from the tables, spelled exactly. For a list field write the value in quotes.
 - Two limits on one field are one rule: `field between A and B`. To leave values out write `field not in ["A"]`.
 - Prefer a conventional threshold over asking. Do not add rules the request does not imply.
+- "Stocks" are companies, as on the site's own screens: a new set of stocks gets `security_type not in ["ETF"]`. Not when the request is about funds, ETFs or an index, names tickers, a list or a named screen, or changes the open screen. It needs no note.
 - Leave a part empty ("", [], 0, false) when it does not apply.
 
 LANGUAGE
@@ -174,7 +175,7 @@ def tables() -> str:
     for f in filters.field_catalog():
         if f.get("agent_omit"):
             continue
-        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else ""))
+        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else "") + nl_compile.about(f["key"]))
     lines += ["", "COLUMNS THAT ARE NOT RULES (for columns only)"] + [f"{k} | {v}" for k, v in SHOW_ONLY.items()]
     lines += ["", "VALUES OF THE LIST FIELDS"]
     for key, values in vocab.items():
@@ -418,6 +419,8 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
         try:
             said_tree = grammar.parse(text("criteria"))
             logic.validate(said_tree)
+            if not from_open:  # a member's own rule on the open screen stays as they wrote it
+                nl_compile.check_sides(said_tree)
             tree = settle_values(said_tree, problems)
         except ValueError as e:
             problems.append(f"criteria: {e}")

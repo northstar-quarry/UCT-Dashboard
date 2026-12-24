@@ -22,6 +22,8 @@ import {
   documentSizeSentence, keepAnotherWaySentence, keepStepBudgetSentence,
 } from './memberPaneDefinition'
 import { storedBytesOf, pyJsonBytes } from './storedBytes'
+import { __setHeldWithholdsForTests, __resetHeldWithholds } from '../../engine/heldWithholds.js'
+import { sha256Hex } from '../../engine/ast/parse.js'
 import { retranslateRow } from './savedScriptUpgrade'
 import * as registry from '../../engine/nativeRegistry'
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -73,7 +75,8 @@ describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rid
   // fixture is written here (never vendor source): last-bar labels the host carries push its document past the cap
   // alone, and one loop label the host loses makes it partial — the run half is declined naming the host document,
   // and what Add keeps is decided on the SAME count.
-  it('K1 SYNTHETIC — a host-partial script past the cap: the decline names the host bytes, the keep uses the same count', () => {
+  // ⭐ engine 147 — such a preview showed fewer drawings than the chart Add keeps. Now the door shows the kept form itself.
+  it('K1 SYNTHETIC — a host-partial script past the cap: the preview is the form Add keeps, and it fits', () => {
     runtimeOn()
     const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
       'if barstate.islast',
@@ -81,17 +84,12 @@ describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rid
       '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
     const d = door(src)
     expect(d.ok, d.reason).toBe(true)
-    const bytes = storedBytesOf(d.definition)
-    expect(bytes).toBeGreaterThan(DOCUMENT_BYTE_BUDGET)
-    expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
-    const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half/.exec(d.runHalfDeclined.why)
-    expect(m, d.runHalfDeclined.why).toBeTruthy()
-    expect(Number(m[1])).toBe(bytes)
-    expect(d.oversize).toMatchObject({ guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET })
-    expect(d.oversize.refusal).toBeUndefined()
-    expect(d.oversize.saveAs.definition.compute.kind).toBe('runtime')
-    expect(d.oversize.saveAs.definition.compute.source).toBe(src)
-    expect(d.oversize.saveAs.bytes).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
+    expect(d.definition.compute.kind).toBe('runtime')
+    expect(d.definition.compute.source).toBe(src)
+    expect(d.definition.compute.objects).toBe(true)
+    expect(storedBytesOf(d.definition)).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
+    expect(d.oversize).toBeUndefined()
+    expect(d.runHalfDeclined).toBeFalsy()
   })
   it('K1 — vdubus, runtime pane on: the host preview, and the runtime-lane document Add saves instead, with its notes', () => {
     runtimeOn()
@@ -265,4 +263,24 @@ describe('⭐⭐ the body the store is handed (its pytest twin: tests/test_overs
     const withoutCopy = (b) => ({ ...b, definition: { ...b.definition, meta: { ...b.definition.meta, disclosures: null } } })
     expect(withoutCopy(shared.body), 'regenerate: OVERSIZE_KEEP_WRITE=1 (see the header)').toEqual(withoutCopy(body))
   }, 240000)
+})
+
+describe('engine 147 — the kept form shown as the preview obeys a held withhold', () => {
+  it.each([
+    ['the hold narrows the run', []],
+    ['the hold leaves the run nothing to draw: refused by name', [{ door: 'runtime', scope: 'output', title: 'm', evidence: ['x'] }]],
+  ])('a drawing held on the run is never drawn by going back to the page\'s picture: %s', (_what, more) => {
+    runtimeOn()
+    const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
+      'if barstate.islast',
+      ...Array.from({ length: 450 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "s${k}")`),
+      '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
+    __setHeldWithholdsForTests({ scripts: [{ sha256: sha256Hex(src), withholds: [{ door: 'runtime', scope: 'objectFamily', family: 'label', evidence: ['x'] }, ...more] }] })
+    try {
+      const d = door(src)
+      if (more.length) expect([d.ok, d.guard]).toEqual([false, 'pine:held-divergence'])
+      else expect([d.ok, d.definition && d.definition.compute.kind]).toEqual([true, 'runtime'])
+      expect(d.definition ? d.definition.objects : undefined).toBeUndefined()
+    } finally { __resetHeldWithholds() }
+  })
 })

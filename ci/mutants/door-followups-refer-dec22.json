@@ -78,8 +78,8 @@
    "id": "RF-9",
    "mutant": "the member's earlier words never reach the read",
    "file": "api/services/definition_conversation.py",
-   "from": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None",
-   "to": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=None) if stand_in is not None",
+   "from": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets, unplaced=unplaced)",
+   "to": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=None, unplaced=unplaced)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
    "expectRed": "test_THE_TURN_the_members_earlier_words_reach_the_read_and_the_working_script_is_sent"
   },

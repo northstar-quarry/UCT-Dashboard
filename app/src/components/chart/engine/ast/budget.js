@@ -301,8 +301,25 @@ function holdsWork(value) {
  *  cannot name its tree's document hands `interpret` / `checkBudget` (downward only, so it can only hold a tree to
  *  today's cap). The Pine RUNTIME lane's columnar subtrees pass it: each is a piece of a script whose `var` state
  *  the runtime carries itself, so its class is not readable off the piece, and holding the runtime lane to the
- *  ruling's cap keeps every runtime decline exactly as it was (no script changes lane through the runtime). */
+ *  ruling's cap keeps every runtime decline exactly as it was (no script changes lane through the runtime).
+ *  ⚰️ The runtime lane passes `RUNTIME_COLUMN_BUDGET` now (below); this one is for any other caller that has no tree's document. */
 export const RECURRENCE_CLASS_BUDGET = Object.freeze({ maxLookback: LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE] })
+
+/** ⭐⭐ THE BUDGET OF ONE COLUMN OF THE PER-BAR RUN (2026-12-23). A column of a run is computed once over the chart, by this
+ *  engine only (a run's document holds its source, never a tree the Python lane reads). So the class is read off the
+ *  column itself: a running value (`accum`, …) or a window that costs its square (`rci`, the percentiles) keeps the recurrence class's cap;
+ *  a column that only LOOKS BACK may reach `RUNTIME_LOOKBACK`, the 5,000 bars Pine itself lets a script look back.
+ *  `median` is of the second kind here: this lane keeps its window in order from bar to bar (`interpret.js::rollingMedian`).
+ *  MEASURED over 5,000 daily bars, each at its dearest window (`runtimeLookback.test.js` keeps them small):
+ *  median 1 ms, highestbars 14, highest 9, sma 2, stdev 60, dev 21, percentrank 53; `rci` 39,000.
+ *  ⛔ Known by identity, so no stored budget can ask for it. The node count and the series count are every other tree's: more
+ *  series would open `chart-champions` alone, and its 2-day lines ask whether today is the last bar's day (`timenow`, read
+ *  here as that bar's own time), which TradingView answered "no" on a weekend (its RDDT capture). */
+export const RUNTIME_LOOKBACK = SERVER_WINDOW_BARS
+export const RUNTIME_COLUMN_BUDGET = Object.freeze({ runtimeColumn: true })
+const RUNTIME_KEPT_IN_ORDER = Object.freeze(['median'])
+const RUNTIME_REACH_BUDGET = Object.freeze({ ...DEFAULT_BUDGET, maxLookback: RUNTIME_LOOKBACK })
+const runtimeColumnCaps = (ast) => (workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? RUNTIME_REACH_BUDGET : DEFAULT_BUDGET)
 
 /** ⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER: its stored `compute.budget`, and when ANY
  *  part of the document holds a running value or a superlinear reducer, that budget with the lookback
@@ -530,7 +547,7 @@ function whyOverBudget(key, ast, value) {
 }
 
 export function checkBudget(ast, budget, held) {
-  const caps = effectiveBudget(budget, budgetCeiling(ast))
+  const caps = budget === RUNTIME_COLUMN_BUDGET ? runtimeColumnCaps(ast) : effectiveBudget(budget, budgetCeiling(ast))
   const measured = {}
   for (const key of CAP_ORDER) {
     // ⭐ C19 — `held` reaches ONLY the node count: the columns a pass already

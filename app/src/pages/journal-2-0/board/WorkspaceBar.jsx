@@ -64,10 +64,19 @@ function BoardTabs({ boards, openId, api, onPick }) {
   const end = (save) => { if (save && renaming && draft.trim()) api.renameBoard(renaming, draft); setRenaming(null) }
   useEffect(() => {
     const el = strip.current
-    const tab = el?.querySelector('[role="tab"][aria-selected="true"]')
-    if (!el || !tab) return
-    const next = stripScroll(el.scrollLeft, el.clientWidth, tab.offsetLeft - el.offsetLeft, tab.offsetWidth)
-    if (next !== el.scrollLeft) el.scrollLeft = next
+    if (!el) return undefined
+    const show = () => {
+      const tab = el.querySelector('[role="tab"][aria-selected="true"]')
+      if (!tab) return
+      const next = stripScroll(el.scrollLeft, el.clientWidth, tab.offsetLeft - el.offsetLeft, tab.offsetWidth)
+      if (next !== el.scrollLeft) el.scrollLeft = next
+    }
+    show()
+    // The strip narrows when what is beside it grows (an account with a longer name, a smaller window).
+    if (typeof ResizeObserver !== 'function') return undefined
+    const seen = new ResizeObserver(show)
+    seen.observe(el)
+    return () => seen.disconnect()
   }, [openId, boards.boards.length])
   const reach = openId || boards.boards[0].id      // the one tab the Tab key stops on
   return (

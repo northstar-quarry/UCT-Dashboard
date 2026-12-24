@@ -96,7 +96,7 @@ function ReportNote({ state, reason, retry }) {
 // Key stats, said honestly per state (completeness audit 2026-10-07, DES): a read in flight is
 // "loading", a vendor failure is an error with a Retry, a genuine empty says there is nothing on
 // file -- never the same "—" for all three. `statsState` undefined keeps the old rendering.
-function KeyStats({ sym, stats, statsState, retryStats }) {
+function KeyStats({ sym, stats, statsState, retryStats, fund = false }) {
   if (statsState === 'loading') {
     return <div className={styles.fnote} data-testid="key-stats-loading" role="status">Loading key stats…</div>
   }
@@ -112,21 +112,24 @@ function KeyStats({ sym, stats, statsState, retryStats }) {
   if (statsState === 'empty') {
     return <PanelState compact testId="key-stats-empty" title={`No key stats on file for ${sym}.`}>Every data vendor answered, and none holds market cap, P/E, beta or a 52-week range for it.</PanelState>
   }
-  return (
-    <>
-      <div className={styles.kv}><span>Mkt cap</span><b>{stats?.market_cap ?? '—'}</b></div>
-      <div className={styles.kv}><span>Fwd P/E</span><b>{keyStatsText(stats).forwardPe}</b></div>
-      <div className={styles.kv}><span>Beta</span><b>{keyStatsText(stats).beta}</b></div>
-      <div className={styles.kv}><span>Div yield</span><b>{keyStatsText(stats).divYield}</b></div>
-      <div className={styles.kv}><span>52-wk range</span><b>{keyStatsText(stats).range}</b></div>
-    </>
-  )
+  const text = keyStatsText(stats)
+  const rows = [
+    ['Mkt cap', stats?.market_cap ?? '—'],
+    ['Fwd P/E', text.forwardPe],
+    ['Beta', text.beta],
+    ['Div yield', text.divYield],
+    ['52-wk range', text.range],
+  ]
+  // A fund has no forward earnings, and often no beta here: a row it cannot have is not drawn.
+  return rows.filter(([, v]) => !fund || v !== '—')
+    .map(([label, v]) => <div key={label} className={styles.kv}><span>{label}</span><b>{v}</b></div>)
 }
 
 export default function OverviewTab({ sym, stats, analyst, ai, row, reportState, reportReason, retryReport, analystMissing, error, mutate, statsState, retryStats, loading, aiLoading }) {
   const ct = analyst?.consensus || {}
   const pt = analyst?.price_target || {}
   const mid = targetMid(pt)
+  const fund = reportState === 'not_applicable'
   return (
     <div className={styles.ovWrap}>
       {/* TERM-088 -- a failed read on any of the composing endpoints is not
@@ -190,7 +193,7 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
         </div>
       </section>
       <div className={styles.cardGrid}>
-      <section className={styles.card}>
+      {!fund && <section className={styles.card}>
         <div className={styles.ct}>Latest report{row?.label ? ` · ${row.label}` : ''}</div>
         <table className={styles.tbl} aria-label="Latest report">
           <thead><tr><th scope="col">Metric</th><th scope="col">Est</th><th scope="col">Actual</th><th scope="col">Surp</th></tr></thead>
@@ -213,18 +216,19 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
           <div className={styles.fnote} data-testid="latest-report-currency" data-currency={row.currency}>{row.currency_note}</div>
         )}
         <ReportNote state={reportState} reason={reportReason} retry={retryReport} />
-      </section>
+      </section>}
 
       <section className={styles.card}>
         <div className={styles.ct}>Key stats</div>
-        <KeyStats sym={sym} stats={stats} statsState={statsState} retryStats={retryStats} />
+        <KeyStats sym={sym} stats={stats} statsState={statsState} retryStats={retryStats} fund={fund} />
       </section>
 
       <section className={styles.card}>
-        <div className={styles.ct}>Analyst view</div>
-        {analystMissing || reportState === 'not_applicable' ? (
+        <div className={styles.ct}>{fund ? 'Reports and analysts' : 'Analyst view'}</div>
+        {fund && <ReportNote state={reportState} reason={reportReason} retry={retryReport} />}
+        {analystMissing || fund ? (
           <div className={styles.fnote} data-testid="analyst-missing">
-            {reportState === 'not_applicable'
+            {fund
               ? 'Not applicable to funds: analysts do not rate or target a fund here.'
               : `No earnings record for ${sym}: the source holds no consensus or price target for it.`}
           </div>
@@ -239,12 +243,13 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
         )}
       </section>
 
-      <section className={styles.card}>
+      {/* The snapshot is the earnings analysis: a fund has none to wait for. */}
+      {!fund && <section className={styles.card}>
         <div className={styles.ct}>AI snapshot</div>
         <p className={styles.ai}>
           {ai?.analysis_summary || ai?.preview_text || (error ? '—' : aiLoading ? 'Loading the earnings analysis…' : 'Earnings analysis will appear here once available.')}
         </p>
-      </section>
+      </section>}
       <Suspense fallback={null}>
         <StockContext sym={sym} className={styles.card} />
       </Suspense>

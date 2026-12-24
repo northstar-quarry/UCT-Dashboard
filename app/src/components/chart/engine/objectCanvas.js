@@ -971,9 +971,10 @@ export function paintObjects(ctx, state, m) {
       ctx.fillStyle = pl.fill_color
       ctx.fill()
     }
-    if (pl.line_width > 0 && pl.line_color) {
+    if (pl.line_color) {
       ctx.strokeStyle = pl.line_color
-      ctx.lineWidth = pl.line_width
+      // ⭐ (hist-check-248) a width of 0, below it or missing is TradingView's thinnest line, as for a `line` above
+      ctx.lineWidth = Math.max(1, pl.line_width || 1)
       ctx.setLineDash(DASH[pl.line_style] || [])
       ctx.stroke()
     }
