@@ -13,6 +13,10 @@ Cost discipline (this is the whole point):
 - **Incremental + capped:** only tickers whose metrics are older than
   ``REFRESH_TTL`` are refreshed, at most ``MAX_PER_RUN`` per run — so the
   universe warms over several nights and each night's load is bounded.
+- **The two price legs are re-read for EVERY stored ticker each night** (2026-12-24). They came along
+  with the company figures, so about once in 6 days: MSFT was scored on Dec 23 with its Dec 17 prices
+  (58 on the Screener, 69 on its own card) and ranked against stocks read on other days. Local bars
+  only; 3,745 tickers measured about 1.5 s on the server.
 
 Gated by ``RATINGS_PERCENTILE_ENABLED`` (default off) — when off the scheduler
 never registers this and ``ratings.py`` simply finds no distributions and uses
@@ -37,6 +41,7 @@ _logger = logging.getLogger(__name__)
 REFRESH_TTL = float(os.environ.get("RATINGS_PERCENTILE_REFRESH_TTL", str(6 * 86400)))  # 6 days
 MAX_PER_RUN = int(os.environ.get("RATINGS_PERCENTILE_MAX_PER_RUN", "800"))
 SLEEP_SECONDS = float(os.environ.get("RATINGS_PERCENTILE_SLEEP", "0.1"))
+PRICE_PASS_YIELD_S = 0.02
 FETCH_TIMEOUT = float(os.environ.get("RATINGS_PERCENTILE_FETCH_TIMEOUT", "12"))
 # distributions older than this are considered stale (drives startup catch-up)
 STALE_AFTER = float(os.environ.get("RATINGS_PERCENTILE_STALE_AFTER", str(36 * 3600)))  # 36h
@@ -59,21 +64,35 @@ def _load_universe() -> list[str]:
         return []
 
 
+def _price_legs(sym: str) -> tuple:
+    """(rs_return, accdis_ratio) from the local daily bars; None where there are too few or the read fails."""
+    try:
+        rows = bars_sqlite.get_bars(sym, "D", 300)  # local, no network; oldest-first (ts,o,h,l,c,v)
+    except Exception:
+        return None, None
+    if not rows:
+        return None, None
+    closes, vols = [r[4] for r in rows], [r[5] for r in rows]
+    return _weighted_rs_return(closes), _accdis_ratio(closes, vols)
+
+
+def refresh_price_legs(skip: set | None = None) -> int:
+    """Re-read the price legs of every stored ticker not in `skip` (those the run has just gathered)."""
+    legs = []
+    for i, sym in enumerate(s for s in ratings_db.stored_syms() if s not in (skip or ())):
+        rs, ad = _price_legs(sym)
+        if rs is not None or ad is not None:
+            legs.append((sym, rs, ad))
+        if i % 100 == 99:
+            time.sleep(PRICE_PASS_YIELD_S)        # one web process: let requests through
+    return ratings_db.update_price_legs(legs)
+
+
 def _compute_one(sym: str, bulk_fund: dict | None = None) -> dict | None:
     """Compute one ticker's raw rankable metrics. Local bars + fundamentals.
     Uses the prefetched FMP bulk fundamentals map when provided, else makes the
     per-ticker yfinance ``get_fundamentals`` call."""
-    closes = vols = None
-    try:
-        rows = bars_sqlite.get_bars(sym, "D", 300)  # local, no network; oldest-first (ts,o,h,l,c,v)
-        if rows:
-            closes = [r[4] for r in rows]
-            vols = [r[5] for r in rows]
-    except Exception:
-        pass
-
-    rs_return = _weighted_rs_return(closes) if closes else None
-    accdis_ratio = _accdis_ratio(closes, vols) if (closes and vols) else None
+    rs_return, accdis_ratio = _price_legs(sym)
 
     fund: dict = {}
     if bulk_fund is not None:
@@ -144,6 +163,7 @@ def run_percentile_refresh(max_per_run: int | None = None, force: bool = False) 
                 bulk = {}
 
         processed = 0
+        gathered: set[str] = set()
         for sym in batch:
             bulk_fund = bulk.get(sym)
             try:
@@ -153,16 +173,19 @@ def run_percentile_refresh(max_per_run: int | None = None, force: bool = False) 
             if _has_data(m):
                 ratings_db.upsert_metrics(sym, m)
                 processed += 1
+                gathered.add(sym)
             # Only the per-ticker yfinance path needs the politeness sleep.
             if SLEEP_SECONDS and bulk_fund is None:
                 time.sleep(SLEEP_SECONDS)
 
+        price_legs = refresh_price_legs(skip=gathered)
         summary = ratings_db.rebuild_distributions()
         result = {
             "status": "ok",
             "universe": len(universe),
             "stale": len(stale),
             "processed": processed,
+            "price_legs": price_legs,
             "remaining": max(0, len(stale) - len(batch)),
             "distributions": summary,
         }

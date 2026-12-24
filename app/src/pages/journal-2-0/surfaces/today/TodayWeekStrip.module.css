@@ -121,3 +121,40 @@
 :global([data-jboard-part]) .head {
   display: none;
 }
+:global([data-jboard-part]) .strip {
+  display: flex;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+:global([data-jboard-part]) .row {
+  flex: 1;
+}
+:global([data-jboard-part]) .cell {
+  justify-content: center;
+  min-height: 56px;
+  padding: 4px;
+  border-color: transparent;
+  background: rgba(248, 247, 243, 0.03);
+}
+:global([data-jboard-part]) .cell:hover {
+  background: rgba(248, 247, 243, 0.06);
+}
+:global([data-jboard-part]) .dow {
+  font-size: 11px;
+  font-weight: 500;
+}
+:global([data-jboard-part]) .dayNum {
+  font-size: 14px;
+}
+:global([data-jboard-part]) .pnl {
+  font-size: 12px;
+}
+:global([data-jboard-part]) .count {
+  font-size: 11px;
+}
+:global([data-jboard-part]) .empty {
+  display: none;
+}

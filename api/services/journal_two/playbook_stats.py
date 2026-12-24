@@ -140,7 +140,7 @@ def get_playbook_stats(
             params.append(account_id)
         sql += " " + ANALYTICS_INCLUDED_SQL
         if spec is not None:
-            frag, filter_params = trades_where(spec)
+            frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)

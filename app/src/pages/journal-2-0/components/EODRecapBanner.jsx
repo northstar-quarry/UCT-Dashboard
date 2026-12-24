@@ -10,6 +10,7 @@
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import { todayET } from '../lib/calendar'
 
 export default function EODRecapBanner({ onClick, onDismiss, day }) {
   return (
@@ -29,7 +30,7 @@ export default function EODRecapBanner({ onClick, onDismiss, day }) {
       }}
     >
       <span>
-        <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wrapped {day === todayISO() ? "today's" : `the ${day}`} session — read it →
+        <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wrapped {day === todayET() ? "today's" : `the ${day}`} session — read it →
       </span>
       <span style={{ display: 'flex', gap: 6 }}>
         <button
@@ -67,8 +68,4 @@ export default function EODRecapBanner({ onClick, onDismiss, day }) {
       </span>
     </div>
   )
-}
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10)
 }

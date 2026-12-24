@@ -1,0 +1,22 @@
+//@version=5
+indicator("Hist Check 56")
+type candle
+    float h = high
+    float c = close
+candle k = candle.new()
+past() => k.h[1]
+wide() => ta.highest(k.h, 3)
+diff() => k.c - k.c[2]
+float p1 = na
+float p2 = na
+float p3 = na
+if close > open
+    p1 := past()
+    p2 := wide()
+    p3 := diff()
+plot(k.h[1], "d1")
+plot(past(), "d2")
+plot(p1, "d3")
+plot(p2, "d4")
+plot(p3, "d5")
+plot(ta.sma(k.c, 3), "d6")

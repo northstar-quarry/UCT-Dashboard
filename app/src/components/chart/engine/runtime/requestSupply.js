@@ -817,8 +817,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     if (!aligned) {
       aligned = requestAlignment({
         chartBars: rows, srcBars, code, other, live: target.live === true, gapsOn: target.gapsOn === true,
-        // (measured for a day, a week and a month; on a weekly or monthly chart nothing says it)
-        moments: !!target.moments && (code === null ? chartCode === 'D'
+        // (measured for a day, a week, a month and the long periods; on a weekly or monthly chart nothing says it)
+        moments: !!target.moments && (code === null || long ? chartCode === 'D'
           : TF_RESAMPLABLE.includes(code) && (chartCode === 'D' || INTRADAY_CODES.has(chartCode))),
         opts: {
           tf: ctx && ctx.tf,

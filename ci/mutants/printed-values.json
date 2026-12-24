@@ -32,8 +32,8 @@
    "id": "PV4",
    "mutant": "standardize divides by n - 1",
    "file": "app/src/components/chart/engine/runtime/collections.js",
-   "from": "(v - m) * (v - m), 0) / xs.length)\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
-   "to": "(v - m) * (v - m), 0) / (xs.length - 1))\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
+   "from": "Math.sqrt(varianceOf(a[0], true, 'array.standardize'))",
+   "to": "Math.sqrt(varianceOf(a[0], false, 'array.standardize'))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
    "expectRed": "standardize of 1.0, 2.0"
   },
@@ -86,8 +86,8 @@
    "id": "PV10",
    "mutant": "a blank bool prints false in v5",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
-   "to": "num((islandFnVersion.size > 0) && shown.kind",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && (shown.kind",
+   "to": "num((islandFnVersion.size > 0) && (shown.kind",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
    "expectRed": "a blank one in v5"
   },
@@ -95,8 +95,8 @@
    "id": "PV11",
    "mutant": "a library blank prints false in v6",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
-   "to": "num((pineVersion < 6) && shown.kind",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && (shown.kind",
+   "to": "num((pineVersion < 6) && (shown.kind",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
    "expectRed": "stays `na`"
   },

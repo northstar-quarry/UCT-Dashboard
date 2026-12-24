@@ -110,7 +110,7 @@ def test_market_history_takes_a_newer_answer_another_process_wrote(tmp_path, mon
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(M, "refresh_due", lambda *a, **k: False)
 
-    def write(built_at, tag):
+    def write(built_at, tag):                      # two words of two lengths: a coarse file clock cannot hide the second write
         ans = {"status": "ok", "indexes": {}, "leaders": {"state": "ok"}, "tag": tag}
         with M._lock:
             M._state.update({"answer": ans, "built_for": "2026-12-22", "built_at": built_at})
@@ -121,10 +121,10 @@ def test_market_history_takes_a_newer_answer_another_process_wrote(tmp_path, mon
         M.reset_for_tests()
         assert M.get_market_history()["tag"] == "old"
         held = dict(M._state)
-        write(200.0, "new")                        # "another process": this one's memory is put back as it was
+        write(200.0, "newer")                        # "another process": this one's memory is put back as it was
         with M._lock:
             M._state.clear()
             M._state.update(held)
-        assert M.get_market_history()["tag"] == "new"
+        assert M.get_market_history()["tag"] == "newer"
     finally:
         M.reset_for_tests()

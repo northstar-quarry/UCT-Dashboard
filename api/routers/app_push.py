@@ -7,6 +7,9 @@
   GET  /api/app/push/prefs       -> the member's categories, quiet hours, Time Sensitive choice
   PUT  /api/app/push/prefs       -> a partial update of the same
   POST /api/app/push/test        -> queue one test notification to the caller's phones
+  GET  /api/app/push/chart/<SYM>.png?e&u&s -> the small chart on an alert notification (lane RN): NO cookie, the
+       signed short-lived member-scoped URL is the credential (`push_media.verify`); 403 refused, 404 off / nothing
+       to draw. The phone's Notification Service Extension (iOS) and messaging service (Android) download it.
 
 Unset `APP_PUSH_ENABLED` => every route but /available answers 404 BEFORE identity is read. Paid-gated (402)
 exactly like `/api/push/*` (web push); owner-scoped: every write names the session's own user id,
@@ -24,12 +27,13 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
 from api.services import apns, client_platform, fcm
 from api.services import app_push as svc
+from api.services import push_media
 
 router = APIRouter(prefix="/api/app/push", tags=["app-push"])
 
@@ -156,3 +160,28 @@ def app_push_test(user: dict = Depends(require_paid)):
                           "Notifications are working on this device.", url="/settings",
                           tag="uct-app-push-test", category="account_security")
     return {"queued": queued}
+
+
+#: The chart route's answers: a refusal never says which check failed (an expired link and a forged one read alike).
+_CHART_REFUSED = {"Cache-Control": "no-store"}
+
+
+@router.get("/chart/{sym}.png", dependencies=[Depends(_armed)])
+def app_push_chart(sym: str, e: str = "", u: str = "", s: str = ""):
+    """The alert notification's small intraday chart (lane RN, `api/services/push_media.py`).
+
+    ⛔ NO COOKIE, BY DESIGN: the phone downloads this from a notification extension that runs outside the WebView.
+    The query IS the credential: `s` signs (symbol, expiry, member), minted per push by `push_media.media_url`.
+    Signature first, then expiry (at most 15 minutes out), then the member still existing. The bytes carry no member
+    data (one image per symbol per minute, shared by every member alerted on it), so a forwarded link shows a public
+    market picture for at most its few remaining minutes. Never logs the query."""
+    verdict = push_media.verify(sym, e, u, s)
+    if verdict == push_media.NOT_FOUND:
+        raise HTTPException(status_code=404, detail="Not Found", headers=_CHART_REFUSED)
+    if verdict != push_media.VALID:
+        raise HTTPException(status_code=403, detail="This link has expired", headers=_CHART_REFUSED)
+    png = push_media.chart_png(sym)
+    if png is None:
+        raise HTTPException(status_code=404, detail="No chart yet", headers=_CHART_REFUSED)
+    return Response(content=png, media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=60", "X-Content-Type-Options": "nosniff"})

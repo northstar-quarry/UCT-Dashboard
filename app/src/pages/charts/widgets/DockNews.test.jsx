@@ -47,11 +47,12 @@ function mockFeed(pages) {
 
 // ===========================================================================
 describe('newsFeedModel', () => {
-  it('formats relative time in wire style', () => {
-    expect(relTime('2026-09-07T20:59:30Z', NOW)).toBe('now')
-    expect(relTime('2026-09-07T20:48:00Z', NOW)).toBe('12m')
-    expect(relTime('2026-09-07T16:00:00Z', NOW)).toBe('5h')
-    expect(relTime('2026-09-05T21:00:00Z', NOW)).toBe('2d')
+  it('formats relative time in the one app-wide style (lib/presentation/relativeTime), a date from a week on', () => {
+    expect(relTime('2026-09-07T20:59:30Z', NOW)).toBe('just now')
+    expect(relTime('2026-09-07T20:48:00Z', NOW)).toBe('12m ago')
+    expect(relTime('2026-09-07T16:00:00Z', NOW)).toBe('5h ago')
+    expect(relTime('2026-09-05T21:00:00Z', NOW)).toBe('2d ago')
+    expect(relTime('2026-08-20T21:00:00Z', NOW)).toBe('Aug 20')
     expect(relTime('bad', NOW)).toBe('')
     expect(relTime('', NOW)).toBe('')
   })
@@ -142,7 +143,7 @@ describe('DockNews', () => {
     render(<DockNews sym="MU" />)
     expect(await screen.findByText(/Micron raises fiscal Q4/)).toBeInTheDocument()
     expect(screen.getByText('Reuters')).toBeInTheDocument()
-    expect(screen.getByText('12m')).toBeInTheDocument()
+    expect(screen.getByText('12m ago')).toBeInTheDocument()
     expect(screen.getByText(/12.1/)).toBeInTheDocument()
     expect(screen.getByText('Today')).toBeInTheDocument()
   })

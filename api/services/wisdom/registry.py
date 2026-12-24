@@ -29,6 +29,11 @@ PACKAGES = ("core", "capture", "sources", "extract", "evals", "publish", "archiv
 #: only where no success is on record — measuring a job's staleness with it is G-33.
 _BOOT_WALL = time.time()
 _RUNNING_CLAIM_STALE_S = 6 * 3600
+#: This process has been up this long: the one it replaced is gone (a new one has 10 min to become healthy, the old one
+#: 30 s to stop; railway.json).
+_OWNER_GONE_AFTER_S = 15 * 60
+#: A job that is STILL overdue is paged again this often.
+_REMIND_AFTER_S = 24 * 3600
 _FAILED_RETRY_AFTER_S = 30 * 60
 _SCHEDULER_HEAD_START_S = 120
 _LOG_LINES_MAX = 200
@@ -306,7 +311,7 @@ def claim_slot(job_id: str, due_key: str, now_iso: str) -> Optional[str]:
         if row is not None:
             if row["status"] == "ok":
                 return f"already done for {due_key}"
-            if row["status"] == "running" and not _older_than(row["claimed_at"], _RUNNING_CLAIM_STALE_S):
+            if row["status"] == "running" and not _claim_abandoned(row["claimed_at"]):
                 return f"already running for {due_key}"
         conn.execute(
             "INSERT INTO wisdom_job_claims(job_id, due_key, claimed_at, finished_at, status) "
@@ -367,7 +372,7 @@ def catch_up(now: Optional[datetime] = None) -> dict:
         if row is not None:
             if row["status"] == "ok":
                 continue
-            if row["status"] == "running" and not _older_than(row["claimed_at"], _RUNNING_CLAIM_STALE_S):
+            if row["status"] == "running" and not _claim_abandoned(row["claimed_at"]):
                 continue
             if row["status"] == "failed" and not _older_than(row["finished_at"], _FAILED_RETRY_AFTER_S):
                 continue
@@ -405,8 +410,10 @@ def _staleness_window(spec: JobSpec, last_ok: Optional[datetime], boot: datetime
 
 
 def watchdog(now: Optional[datetime] = None) -> dict:
-    """Page once per episode when an ENABLED job has not succeeded for two of
-    its expected periods (non-trading days excluded for trading-day jobs).
+    """Page when an ENABLED job has not succeeded for two of its expected periods
+    (non-trading days excluded for trading-day jobs), then once a day for as long as
+    that lasts. One page per episode was the rule until 2026-12-23: the daily chain's
+    was sent on 12-08, and nothing said that it was still down 15 days later.
 
     A job with no success on record is measured from this pod's boot and allowed one
     period instead — the bounded boot grace; `_staleness_window` owns both rules and
@@ -433,7 +440,8 @@ def watchdog(now: Optional[datetime] = None) -> dict:
         if age <= allowed:
             continue
         overdue.append(spec.job_id)
-        if hb.get("alerted_at"):
+        alerted = timeutil.parse_iso(hb.get("alerted_at"))
+        if alerted is not None and (now - alerted).total_seconds() < _REMIND_AFTER_S:
             continue
         _page(
             f"wisdom_job_missed:{spec.job_id}",
@@ -448,6 +456,20 @@ def watchdog(now: Optional[datetime] = None) -> dict:
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+
+def _claim_abandoned(claimed_at: Optional[str]) -> bool:
+    """A 'running' claim nobody is working on any more, so the slot may be taken again.
+
+    Only the web leader runs these jobs. A claim from before this process started belongs to a process that a site update
+    ended, and it says 'running' forever. Six hours alone was longer than the daily chain's 4-hour catch-up window, so an
+    interrupted night could never be finished: 17 of the 18 daily chains from 2026-11-27 to 12-22."""
+    if _older_than(claimed_at, _RUNNING_CLAIM_STALE_S):
+        return True
+    from api.services.wisdom.core import timeutil
+
+    up_s = timeutil.now_et().timestamp() - _BOOT_WALL
+    return up_s >= _OWNER_GONE_AFTER_S and timeutil.parse_iso(claimed_at).timestamp() < _BOOT_WALL
+
 
 def _older_than(iso_value: Optional[str], seconds: int) -> bool:
     from api.services.wisdom.core import timeutil

@@ -13,6 +13,7 @@ import { useInRouterContext, useLocation } from 'react-router-dom'
 import { chartsTitle, isChartsSymbolTitle } from './chartsTitle'
 import { APP_BRAND, titleForPath } from '../../surfaces/pageTitle.js'
 import { setPlaceDetail } from '../../lib/places'
+import { noteDesktopTicker } from '../../lib/desktopRecents'
 
 const onChartsPath = () => {
   const p = typeof window !== 'undefined' ? window.location.pathname : ''
@@ -30,6 +31,8 @@ function Sync({ store, active, routePath, tf = null }) {
         next = chartsTitle(sym)
         // Lane Y4: the chart on screen is the member's place ("NVDA 1D chart"), for their other devices (lib/places.js)
         setPlaceDetail(sym ? { path: '/charts', sym, tf: tf || null } : null)
+        // Lane DK: the desktop app's Jump List "Recent tickers" (lib/desktopRecents.js; a no-op outside the app)
+        if (sym) noteDesktopTicker(sym)
       }
       // Off /charts a symbol title must never stay up (a write that raced the page change): the page's own title.
       else if (isChartsSymbolTitle(document.title)) next = titleForPath(window.location.pathname, window.location.search) || APP_BRAND

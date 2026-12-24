@@ -58,7 +58,7 @@ details.section { border: 1px solid var(--border); border-radius: var(--radius-s
 .btn:hover:not(:disabled) { border-color: var(--ut-gold); color: var(--ut-gold); }
 .btn:disabled { opacity: .5; cursor: default; }
 .primary { border-color: var(--ut-gold); color: var(--ut-gold); font-weight: 600; }
-.danger { border-color: var(--loss); color: var(--danger-ink); }
+.danger { border-color: var(--error); color: var(--error-ink); }
 .iconBtn { background: none; border: 1px solid transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; min-height: 30px; padding: 4px 8px; border-radius: var(--radius-sm, 6px); }
 .iconBtn:hover { color: var(--danger-ink); border-color: var(--border); }
 .linkBtn { background: none; border: 0; color: var(--ut-gold); font-size: 12px; cursor: pointer; padding: 2px 0; align-self: flex-start; text-decoration: underline; }
@@ -71,7 +71,7 @@ details.section { border: 1px solid var(--border); border-radius: var(--radius-s
 .ok { margin: 0; color: var(--success-ink); font-size: 12px; }
 .problem { margin: 4px 0 0; color: var(--danger-ink); font-size: 12px; }
 .error {
-  background: var(--loss-bg); border: 1px solid var(--loss); border-radius: var(--radius-sm, 6px); color: var(--danger-ink);
+  background: var(--loss-bg); border: 1px solid var(--error); border-radius: var(--radius-sm, 6px); color: var(--error-ink);
   font-size: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; margin: 0;
 }
 .empty { padding: 20px 4px; color: var(--text); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }

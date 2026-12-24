@@ -2568,7 +2568,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
             from api.services import reply_claims
             if prior:
-                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
+                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name,
+                                                            message=message, earlier=asked_before, trace=trace["js"])
                 name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
@@ -2871,6 +2872,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if hoisted != source and program_check(hoisted)[0] is None:
                     trace["js"]["benchmark_setting"] = True
                     source = answer["source"] = hoisted
+            # ⭐⭐ (2026-12-23, writer shortfalls 9c) a colour setting's opacity cut off and rewritten in code is moved into a
+            # colour setting, with no call, kept only when the run's look is the same (`door_alpha_mend`)
+            if problem is None and not answered and not declined:
+                from api.services import door_alpha_mend   # noqa: PLC0415 -- read where it is used
+                alpha = door_alpha_mend.mended(source, (prior or {}).get("source") if prior else None)
+                if alpha != source:
+                    trace["js"]["alpha_mended"] = True
+                    source = answer["source"] = alpha
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:

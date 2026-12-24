@@ -1,0 +1,76 @@
+//@version=6
+indicator("Hist Check 217", overlay = false)
+type S
+    float p = 1.5
+    string t = "x"
+enc(array<float> a) =>
+    float r = a.size()
+    for [i, v] in a
+        r := r * 10 + (na(v) ? 9 : v)
+    r
+enci(array<int> a) =>
+    float r = a.size()
+    for [i, v] in a
+        r := r * 10 + (na(v) ? 9 : v)
+    r
+// a: what a sized list holds when nothing was given
+array<S> a1 = array.new<S>(2)
+plot(na(a1.get(0)) ? 1 : 0, "a1")
+plot(a1.size(), "a2")
+a1.set(0, S.new(close, "y"))
+S got = a1.get(0)
+plot(got.p, "a3")
+plot(na(a1.get(1)) ? 1 : 0, "a4")
+array<label> a5 = array.new<label>(2)
+plot(na(a5.get(1)) ? 1 : 0, "a5")
+array<line> a6 = array.new<line>(3)
+plot(na(a6.get(1)) ? 1 : 0, "a6")
+array<box> a7 = array.new<box>(1)
+plot(na(a7.get(0)) ? 1 : 0, "a7")
+array<string> a8 = array.new<string>(2)
+plot((na(a8.get(0)) ? 1 : 0) + (a8.get(0) == "" ? 10 : 0) + str.length(a8.get(1) + "ab") * 100, "a8")
+array<bool> a9 = array.new<bool>(2)
+plot(a9.get(0) ? 1 : 0, "a9")
+array<color> a10 = array.new<color>(2)
+plot(na(a10.get(0)) ? 1 : 0, "a10")
+array<chart.point> a11 = array.new<chart.point>(2)
+plot(na(a11.get(0)) ? 1 : 0, "a11")
+array<polyline> a12 = array.new<polyline>(2)
+plot(na(a12.get(0)) ? 1 : 0, "a12")
+// b: sorting a list with missing values
+array<float> b1 = array.from(3.0, na, 1.0, na, 2.0)
+b1.sort()
+plot(enc(b1), "b1")
+array<float> b2 = array.from(3.0, na, 1.0, na, 2.0)
+b2.sort(order.descending)
+plot(enc(b2), "b2")
+array<int> b3 = array.from(3, na, 1, 2)
+b3.sort()
+plot(enci(b3), "b3")
+array<int> b4 = array.from(3, na, 1, 2)
+b4.sort(order.descending)
+plot(enci(b4), "b4")
+array<float> b5 = array.from(3.0, na, 1.0, na, 2.0)
+plot(enci(b5.sort_indices()), "b5")
+plot(enci(b5.sort_indices(order.descending)), "b6")
+array<float> b7 = array.from(na, bar_index % 3 == 0 ? na : 2.0, 1.0)
+b7.sort()
+plot(enc(b7), "b7")
+array<float> b8 = array.from(float(na), float(na))
+b8.sort()
+plot(enc(b8), "b8")
+// c: sorting text
+array<string> c1 = array.from("b", "B", "a", "A", "10", "9", "_", "")
+c1.sort()
+c(array<string> q, string w) => q.indexof(w)
+plot(c(c1, "b") * 1000 + c(c1, "B") * 100 + c(c1, "a") * 10 + c(c1, "A"), "c1")
+plot(c(c1, "10") * 1000 + c(c1, "9") * 100 + c(c1, "_") * 10 + c(c1, ""), "c2")
+array<string> c3 = array.from("b", "B", "a", "A", "10", "9", "_", "")
+c3.sort(order.descending)
+plot(c(c3, "b") * 1000 + c(c3, "B") * 100 + c(c3, "a") * 10 + c(c3, "A"), "c3")
+// d: a label with nothing given
+label d1 = label.new(na, na, na)
+plot(na(d1) ? 1 : 0, "d1")
+plot(d1.get_x(), "d2")
+plot(d1.get_y(), "d3")
+label.delete(d1)

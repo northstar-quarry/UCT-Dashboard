@@ -7,8 +7,12 @@
  *
  * Delete an account: long-press a row on touch, or right-click on desktop.
  * Both open a ContextPopover (bottom-sheet on touch / anchored menu on
- * desktop) with a 44px "Delete account" action that feeds the existing
- * DeleteAccountModal confirmation flow.
+ * desktop) with a 44px "Delete account…" item, which opens the
+ * DeleteAccountModal confirmation. ⛔ Lane M (top-tier audit round 2): a
+ * long-press never deletes. The menu item used to send the DELETE at once
+ * (an account with no trades was gone on the second tap, with no question
+ * asked); now nothing is sent until the member confirms in the dialog, and an
+ * account that still holds trades gets the dialog's move-or-purge choice there.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -29,7 +33,8 @@ import DeleteAccountModal from './DeleteAccountModalDoor'
 import styles from './AccountSelector.module.css'
 
 /* One account row in the dropdown. Long-press (touch) / right-click (desktop)
- * both surface the delete affordance via onRequestDelete. */
+ * both open the row's menu (onRequestDelete), whose "Delete account…" asks first;
+ * the title says "for options" because the press opens that menu, never a delete. */
 function AccountRow({ acc, active, onSelect, onRequestDelete }) {
   const lp = useLongPress((e) => onRequestDelete(e, acc))
   return (
@@ -39,7 +44,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
       aria-selected={active}
       className={`${styles.item} ${active ? styles.itemActive : ''}`}
       onClick={() => onSelect(acc.id)}
-      title="Long-press or right-click to delete"
+      title="Long-press or right-click for options"
       {...lp}
     >
       <span
@@ -48,7 +53,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
         aria-hidden="true"
       />
       <span className={styles.itemName}>{acc.name}</span>
-      <span className={styles.itemBalance}>{money(acc.balance)}</span>
+      <span data-private className={styles.itemBalance}>{money(acc.balance)}</span>
     </button>
   )
 }
@@ -78,7 +83,6 @@ export default function AccountSelector({ onNewAccount }) {
   const [open, setOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
-  const [deleteConflict, setDeleteConflict] = useState(null)
   const wrapRef = useRef(null)
 
   useEffect(() => {
@@ -117,28 +121,6 @@ export default function AccountSelector({ onNewAccount }) {
     })
   }
 
-  const tryDelete = async (acc) => {
-    setContextMenu(null)
-    const res = await fetch(`/api/j2/accounts/${acc.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    })
-    if (res.ok) {
-      mutate('/api/j2/accounts')
-      mutate('/api/j2/accounts/comparison')
-      return
-    }
-    const body = await res.json().catch(() => ({}))
-    if (res.status === 409 && body.detail && typeof body.detail === 'object') {
-      setDeleteTarget(acc)
-      setDeleteConflict(body.detail)
-    } else {
-      setDeleteTarget(acc)
-      setDeleteConflict(null)
-    }
-    setOpen(false)
-  }
-
   const isAll = accountId === null
 
   return (
@@ -166,7 +148,7 @@ export default function AccountSelector({ onNewAccount }) {
             />
             <span className={styles.name}>{account?.name || '—'}</span>
             {account && (
-              <span className={styles.balance}>
+              <span data-private className={styles.balance}>
                 {comparisonError && !(account.id in balanceById) ? "balance didn't load" : money(balanceFor(account))}
               </span>
             )}
@@ -222,10 +204,10 @@ export default function AccountSelector({ onNewAccount }) {
             ? [
                 {
                   key: 'delete',
-                  label: 'Delete account',
+                  label: 'Delete account…',
                   icon: <UIcon name="trash" size={18} />,
                   danger: true,
-                  onClick: () => tryDelete(contextMenu.account),
+                  onClick: () => { setDeleteTarget(contextMenu.account); setOpen(false) },
                 },
               ]
             : []
@@ -236,10 +218,8 @@ export default function AccountSelector({ onNewAccount }) {
         <DeleteAccountModal
           account={deleteTarget}
           allAccounts={accounts}
-          conflict={deleteConflict}
           onClose={() => {
             setDeleteTarget(null)
-            setDeleteConflict(null)
             mutate('/api/j2/accounts')
             mutate('/api/j2/accounts/comparison')
           }}

@@ -157,7 +157,10 @@ export const TOPICS = [
   {
     id: 'screener', title: 'Screener',
     words: [/\bscreen\w*\b/, /\bscan\w*\b/, /\bfilters?\b/, /\bfind (me )?stocks\b/, /\bsort (by|on)\b/],
-    caps: ['screener.run', 'screener.state', 'screener.page', 'screener.openSaved', 'periodSort.run', 'periodSort.dock'], productHas: true,
+    caps: ['screener.run', 'screener.state', 'screener.page', 'screener.openSaved', 'periodSort.run', 'periodSort.dock',
+      'screener.board', 'screener.openBoard', 'screener.addWidget', 'screener.changeWidget', 'screener.arrangeBoard', 'screener.create'], productHas: true,
+    // said on the Screener's page of boards alone: not every member has it, and the boards can only be changed there
+    onBoards: 'on this page, say what is on your board, open another of your boards, a ready-made one or a blank one, add, move, resize, swap, link, copy and remove widgets, arrange the whole board, and open Create with your words to make a screen, a column or a widget',
     canDo: 'run screens on UCT’s numeric, yes/no and category fields (sector, industry, theme…) and the latest session’s close, volume and dollar volume, with one sort, refine the last screen, and send all the results to a watchlist or open them as charts; on the Screener page, say what screen is on it and open one of your saved screens there; and on Charts, run Period Sort (Tools menu) — rank US stocks, themes, sectors or industries by their % change between two dates you give me, in its results panel (a view, not saved; Undo closes it) — and dock that panel onto the board as a widget',
     known: () => ['field-vs-field comparisons', 'formula logic and ranking in new screens', 'preset scans'],
     planned: { when: 'Batch 9', what: 'advanced conditions and ranking' },
@@ -263,12 +266,12 @@ const LEAD = {
 }
 
 /** The deterministic answer for one topic (plain text). */
-export function answerTopic(t, reg = registeredSet()) {
+export function answerTopic(t, reg = registeredSet(), here = null) {
   const status = topicStatus(t, reg)
   const done = plannedDone(t, reg)
   const lines = []
   if (status === 'available' || status === 'partial') {
-    lines.push(`${LEAD[status]} ${t.title}: I can ${canDoOf(t, done)}.`)
+    lines.push(`${LEAD[status]} ${t.title}: I can ${canDoOf(t, done, here)}.`)
   } else if (status === 'known') {
     lines.push(`${LEAD[status]} ${t.title} is in UCT, but I can't do it for you yet.`)
   } else if (status === 'planned') {
@@ -282,39 +285,39 @@ export function answerTopic(t, reg = registeredSet()) {
   return { status, text: lines.join('\n') }
 }
 
-/** What a live topic says it can do: its own `canDo`, plus its delivered planned work's `now`. */
-function canDoOf(t, done) {
-  return [t.canDo, done ? t.planned.now : null].filter(Boolean).join('; and ')
+/** What a live topic says it can do: its own `canDo`, plus its delivered planned work's `now`, plus what `here` (the agent entry) adds. */
+function canDoOf(t, done, here) {
+  return [t.canDo, done ? t.planned.now : null, here?.boards ? t.onBoards : null].filter(Boolean).join('; and ')
 }
 
 /** "What can you do?" — the overview, from the live registry only. */
-export function answerOverview(reg = registeredSet()) {
+export function answerOverview(reg = registeredSet(), here = null) {
   const now = TOPICS.filter(t => ['available', 'partial'].includes(topicStatus(t, reg)))
   const later = TOPICS.filter(t => !['available', 'partial'].includes(topicStatus(t, reg)) && t.planned)
   return {
     status: 'overview',
     text: [
       'Here is what I can do on Charts right now:',
-      ...now.map(t => `• ${t.title}: ${canDoOf(t, plannedDone(t, reg))}.`),
+      ...now.map(t => `• ${t.title}: ${canDoOf(t, plannedDone(t, reg), here)}.`),
       `Not yet (planned, not available today): ${later.map(t => t.title.toLowerCase()).join('; ')}.`,
       'Ask “can you …?” about any of these for details.',
     ].join('\n'),
   }
 }
 
-export function answerUnknown(reg = registeredSet()) {
+export function answerUnknown(reg = registeredSet(), here = null) {
   return {
     status: 'unknown',
-    text: `I'm not sure UCT has that, and I won't guess. ${answerOverview(reg).text}`,
+    text: `I'm not sure UCT has that, and I won't guess. ${answerOverview(reg, here).text}`,
   }
 }
 
 export const TOPIC_IDS = [...TOPICS.map(t => t.id), 'overview', 'other']
 
-export function answerFor(topicId, reg = registeredSet()) {
-  if (topicId === 'overview') return answerOverview(reg)
+export function answerFor(topicId, reg = registeredSet(), here = null) {
+  if (topicId === 'overview') return answerOverview(reg, here)
   const t = TOPICS.find(x => x.id === topicId)
-  return t ? answerTopic(t, reg) : answerUnknown(reg)
+  return t ? answerTopic(t, reg, here) : answerUnknown(reg, here)
 }
 
 // ── the deterministic fast path ──

@@ -1,0 +1,57 @@
+//@version=5
+indicator("Hist Check 229", overlay = false)
+f(x) => x - x[1]
+g(x) => ta.change(x)
+m = 1.0
+m := nz(m[1], 1)
+plot(ta.change(m), "a1")
+plot(ta.change(m, 2), "a2")
+plot(f(m), "a3")
+plot(g(m), "a4")
+plot(ta.mom(m, 1), "a5")
+plot(ta.highest(m, 3), "a6")
+plot(ta.lowest(m, 3), "a7")
+plot(ta.sma(m, 3), "a8")
+plot(ta.ema(m, 3), "a9")
+plot(math.sum(m, 3), "a10")
+plot(ta.rising(m, 1) ? 1 : 0, "a11")
+plot(ta.falling(m, 1) ? 1 : 0, "a12")
+plot(ta.crossover(m, 3.5) ? 1 : 0, "a13")
+plot(ta.cross(m, 3.5) ? 1 : 0, "a14")
+plot(ta.valuewhen(ta.change(m) != 0, bar_index, 0), "a15")
+plot(ta.barssince(ta.change(m) != 0), "a16")
+plot(ta.change(m + 0), "a17")
+plot(ta.roc(m, 1), "a18")
+plot(ta.stdev(m, 3), "a19")
+plot(ta.wma(m, 3), "a20")
+plot(ta.linreg(m, 3, 0), "a21")
+plot(ta.highestbars(m, 3), "a22")
+plot(ta.cum(m), "a23")
+plot(m[1], "a24")
+plot((m + 0)[1], "a25")
+plot(ta.valuewhen(bar_index % 5 == 0, m, 1), "a26")
+plot(fixnan(m), "a27")
+plot(ta.rma(m, 3), "a28")
+m := bar_index % 5 == 0 ? (m == 5 ? 1 : m + 1) : m
+plot(ta.change(m), "b1")
+plot(ta.highest(m, 3), "b2")
+plot(m, "b3")
+var float p = 0
+plot(ta.change(p), "c1")
+plot(close - p, "c2")
+plot(ta.sma(p, 2), "c3")
+p := close
+plot(ta.change(p), "c4")
+bool q = false
+q := (q[1] ? 1 : 0) == 1
+plot(ta.barssince(q), "d1")
+plot(ta.valuewhen(q, bar_index, 0), "d2")
+plot(ta.valuewhen(q, bar_index, 1), "d3")
+q := bar_index % 7 == 0
+plot(ta.barssince(q), "d4")
+h = high
+plot(ta.highest(h, 3), "e1")
+plot(ta.change(h), "e2")
+plot(ta.crossover(h, close) ? 1 : 0, "e3")
+h := bar_index % 2 == 0 ? low : h
+plot(ta.highest(h, 3), "e4")

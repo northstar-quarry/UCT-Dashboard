@@ -1413,7 +1413,10 @@ export function registerScreenerCapabilities() {
     // awaits the catalog and checks `rs_rank` exists then (a failed load is a refusal sentence, never a model
     // call). With the catalog loaded and no `rs_rank`, it is the planner's, exactly as before.
     fast: ({ lower, host, typed = lower }) => {
-      if (/^(?:please )?(?:(?:show(?: me)?|find(?: me)?|list|give me|get(?: me)?|what are|which are) )?(?:my |the )?(?:strongest|rs leaders|relative strength leaders|highest rs(?: rank(?:ed)?)?)(?: stocks| names)?(?: right now| today)?$/.test(lower)) {
+      // The three refusals below send the member to the Screener page. On its page of boards they are there: the model reads
+      // it, and Create makes the screen (screenerBoard.js screener.create; the server holds the same line).
+      const refuses = !host?.screenerBoard
+      if (refuses && /^(?:please )?(?:(?:show(?: me)?|find(?: me)?|list|give me|get(?: me)?|what are|which are) )?(?:my |the )?(?:strongest|rs leaders|relative strength leaders|highest rs(?: rank(?:ed)?)?)(?: stocks| names)?(?: right now| today)?$/.test(lower)) {
         // ⛔ SC-1 §2d (owner F-16 ruling): "strongest" in UCT's vocabulary IS the RS Rank ranking, a proprietary
         // rating. The phrase stays claimed so it never reaches the planner, and answer() refuses it with the §2d
         // sentence: 0 model calls, no screen, nothing substituted (never a return sort in its place).
@@ -1423,7 +1426,7 @@ export function registerScreenerCapabilities() {
       // ONLY a screen or ranking by strength is claimed here: "put the strongest five on my watchlist" (the shown
       // order, memory), "the strongest of those", "stocks looking really strong today" (today's performance) and
       // "which is stronger, NVDA or AMD" are never claimed, so they never get a false refusal.
-      if (/^(?:please )?(?:rank|sort|order)(?: (?:them|these|those|it|my stocks|the results|the list|this screen))? by (?:rs|rs rank|relative strength)(?: rank(?:ing)?)?$/.test(lower)) {
+      if (refuses && /^(?:please )?(?:rank|sort|order)(?: (?:them|these|those|it|my stocks|the results|the list|this screen))? by (?:rs|rs rank|relative strength)(?: rank(?:ing)?)?$/.test(lower)) {
         return { filters: [], sort_field: 'rs_rank', sort_dir: 'desc', mode: 'new', show: null, as: null, within: null }
       }
       // ⛔ W1.1 R-05 (live LT-8, 2026-11-03): a SCREEN-SHAPED request whose own words name a hidden UCT field ("now only
@@ -1436,7 +1439,7 @@ export function registerScreenerCapabilities() {
       // saved screen by its own name; the planner / its fast path keep it)
       const hp = hiddenPhraseIn(lower)
       const flowHere = !!hp && namesFlowWidgetHere(lower, hp.phrase, hp.key, host)
-      if (hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed))) {
+      if (refuses && hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed))) {
         return { filters: [{ field: hp.key, op: 'gte', value: 0, max: null, values: null }], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null }
       }
       if (!cache.meta) return null

@@ -113,7 +113,8 @@ describe('⭐⭐ a daily bar keyed by a DATE opens at its session open — the v
     expect(barOpenInstant('1993-04-30', 'M')).toBe(733674600)
     expect(barOpenInstant('1993-04-05', '60')).toBe(null)
     expect(barOpenInstant('1993-04-05', undefined)).toBe(null) // an absent tf never guesses daily
-    expect(barOpenInstant(19930405, 'D')).toBe(null)          // the screen's YYYYMMDD int
+    expect(barOpenInstant(19930405, 'D')).toBe(734016600)     // the store's YYYYMMDD int is that date too (2026-12-23)
+    expect(barOpenInstant(19930405, '60')).toBe(null)
     expect(barOpenInstant('2025-02-30', 'D')).toBe(null)      // not a date
     // ⚰️ This said `'1989-12-29'` is null, "below the unit floor". The 1990 floor guards a
     // NUMBER (the `YYYYMMDD` int above); applied to a DATE it blanked every clock column of
@@ -163,13 +164,14 @@ describe('⭐⭐ Q-T1 — the session clock on the PRODUCT\'S daily bars, bar fo
     })
   }
 
-  it('⛔ CONTROL — the same probe on the screen\'s `YYYYMMDD` ints still reads `na`, so the bars above went through the gate', () => {
-    // The screen's stored daily bars are DATES as ints and stay behind the unit
-    // gate. If this ever matched the vendor, the test above would no longer be
-    // proving that the ISO date was TRANSLATED — only that something let it by.
+  it('⭐ the same probe on the store\'s `YYYYMMDD` ints reads the vendor too, and ⛔ CONTROL a number that is no time reads `na`', () => {
+    // (2026-12-23) those ints are what an alert and the nightly scan are handed. The control proves the dates were
+    // TRANSLATED, not that something let them by.
     const d = load('harness/vw-bool-cast-spy-1d-2026-09-28.json')
     const asInts = toProductBars(d).map((b) => ({ ...b, t: Number(b.t.replace(/-/g, '')) }))
-    const res = onBars(d, asInts, ['B08_t_is_na_CONTROL'])
-    expect(res.B08_t_is_na_CONTROL.bad).toBeGreaterThan(5000)
+    const inText = onBars(d, toProductBars(d), ['B08_t_is_na_CONTROL']).B08_t_is_na_CONTROL
+    expect(onBars(d, asInts, ['B08_t_is_na_CONTROL']).B08_t_is_na_CONTROL).toEqual(inText)
+    const noTime = toProductBars(d).map((b, i) => ({ ...b, t: i + 1 }))
+    expect(onBars(d, noTime, ['B08_t_is_na_CONTROL']).B08_t_is_na_CONTROL.bad).toBeGreaterThan(5000)
   })
 })

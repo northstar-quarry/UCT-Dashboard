@@ -13,6 +13,9 @@
 }
 
 .addSelect {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--border, #2a2a2e);
   border-radius: var(--radius-lg);
@@ -204,7 +207,7 @@
   color: var(--text-muted, #8a8a8a);
 }
 
-.err { color: var(--loss); font-size: 12.5px; }
+.err { color: var(--error); font-size: 12.5px; }
 .hint { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
 
 

@@ -27,7 +27,7 @@ describe('the market widgets and the title-bar glyphs', () => {
   it('the market widgets come right after the Journal\'s own pieces, and only they are marked as market', () => {
     expect(GROUPS[1]).toBe(MARKET_GROUP)
     const market = PARTS.filter(p => p.group === MARKET_GROUP)
-    expect(market.map(p => p.id).sort()).toEqual(['market-breadth', 'market-context', 'market-indexes'])
+    expect(market.map(p => p.id).sort()).toEqual(['chart', 'market-breadth', 'market-context', 'market-indexes'])
     expect(PARTS.filter(p => p.market).map(p => p.id).sort()).toEqual(market.map(p => p.id).sort())
   })
   it('every widget in the list has a glyph the icon set draws', () => {

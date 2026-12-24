@@ -76,10 +76,10 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
         formatter: (params) => {
           const p = points[params[0]?.dataIndex]
           if (!p) {
-            return `<b>now</b><br/>Live net-liq: ${usd(liveNetLiq)}`
+            return `<b>now</b><br/>Live net-liq: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(liveNetLiq)}`
           }
-          return `<b>${p.date}</b><br/>Equity: ${usd(p.equity)}<br/>` +
-            `Cash: ${usd(p.cash)} · Positions: ${usd(p.marketValue)}`
+          return `<b>${p.date}</b><br/>Equity: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(p.equity)}<br/>` +
+            `Cash: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(p.cash)} · Positions: ${usd(p.marketValue)}`
         },
       },
       xAxis: {
@@ -90,7 +90,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
       yAxis: {
         type: 'value', scale: true,
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
-        axisLabel: { color: MUTED, fontSize: 10, formatter: (v) => `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
+        axisLabel: { color: MUTED, fontSize: 10, formatter: (v) => `$${/* privacy: chart axis; the chart is blurred (data-private-chart) */ (v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
       },
       series: [
         {
@@ -151,7 +151,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
           ))}
         </div>
       </div>
-      <ReactECharts option={option} style={{ height: compact ? 180 : 240 }} notMerge />
+      <div data-private-chart><ReactECharts option={option} style={{ height: compact ? 180 : 240 }} notMerge /></div>
       <p className={styles.footnote}>
         Real broker net-liquidation, one point per synced day
         {liveNetLiq != null ? ' · gold point = live' : ''}.

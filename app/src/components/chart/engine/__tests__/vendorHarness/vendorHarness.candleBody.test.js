@@ -94,6 +94,30 @@ describe('e98 (candle bodies) — institutional-smc\'s three-colour body is draw
   }, 120000)
 })
 
+describe('engine 144 — a candle missing one of its prices has no colour to compare', () => {
+  it('erebor RDDT, runtime lane: the first bar with a close has no open on either side, and every drawn bar is compared', () => {
+    const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8')
+      .match(/source\.(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1]
+    vi.stubEnv(flagOf('src/components/chart/engine/objectsOnlyPaneGate.js'), '1')
+    vi.stubEnv(flagOf('src/components/chart/engine/runtimePaneGate.js'), '1')
+    __permitRuntimePaneForTests()
+    __allowEveryRuntimeScriptForTests()
+    const { capture } = loadCapture(path.join(H, 'heikin-ashi-true-strength-index-and-optimized-trend-tracker-erebor-rddt-1d-2026-11-14.json'))
+    const ours = runOurSide(capture)
+    expect(ours.ok, ours.refusal).toBe(true)
+    const at = (id) => capture.plotValues.rows[19][capture.plotValues.fields.indexOf(id)]
+    expect([at('plot_0'), typeof at('plot_3')]).toEqual([null, 'number'])     // (the open and the close of the first candle)
+    const close = ours.plots.find((p) => p.kind === 'plotcandle' && p.role === 'close')
+    expect([close.colors[19], typeof close.colors[20]]).toEqual([undefined, 'string'])
+    const closes = parts(compareCapture(capture, ours)).filter((p) => /\.close\)$/.test(p.rule))
+    expect(closes.map((c) => [c.verdict, c.color, c.stats.colorCompared >= 598])).toEqual([['MATCH', CANDLE_BODY_COMPARED, true], ['MATCH', CANDLE_BODY_COMPARED, true]])
+    // CONTROL: a wrong colour on a bar both draw still counts
+    const wrong = { ...ours, plots: ours.plots.map((p) => (p === close ? { ...p, colors: p.colors.map((c, i) => (i === 25 ? '#123456ff' : c)) } : p)) }
+    expect(parts(compareCapture(capture, wrong)).find((p) => /\.close\)$/.test(p.rule)).verdict).toBe('DIVERGE')
+    vi.unstubAllEnvs()
+  }, 180000)
+})
+
 describe('e98 P3 — a candle the door draws is graded on its body colour', () => {
   it('kernel-channel RDDT, runtime lane, "Color Bars By Regime" on: the body colour is compared bar for bar', () => {
     const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8')

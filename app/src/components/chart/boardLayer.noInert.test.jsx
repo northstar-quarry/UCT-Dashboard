@@ -114,6 +114,7 @@ const KNOWN_VISIBLE = new Set([
   'pages/journal-2-0/components/notebook/NoteEditorPage.module.css',
   'pages/screener/shell/ScannerShell.module.css',
   'styles/breakpoints.css', // .hoverReveal, coarse pointers; no chart uses the class (checked below)
+  'styles/tokens.css', // privacy mode's dots, [data-private]::after only; no chart marks data-private (components/a11y/privacyMode.test.jsx)
 ])
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -54,7 +54,7 @@ const IDS = [
   'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary',
   // G-040 (wave 10, lane CX): the three CAPTURE-ONLY Notebook kinds. Registered so
   // a capture can store `widgetId` + `params`; bound by the journal host alone.
-  'screener', 'cot', 'modelbook',
+  'screener', 'visual', 'cot', 'modelbook',
   // UCT News V2: a Trade Exchange headline sent to Notebook (capture-only, the G-040 shape).
   'tradeExchangeHeadline',
   // Notebook widgets (Task 6): five capture-only snapshot kinds, frozen by a fetch at insert.
@@ -80,7 +80,7 @@ const IDS = [
   // Wave 9 (Task 9.14): the tracker block, the routine's twin.
   'tracker',
 ]
-const G040_KINDS = ['screener', 'cot', 'modelbook', 'tradeExchangeHeadline']
+const G040_KINDS = ['screener', 'visual', 'cot', 'modelbook', 'tradeExchangeHeadline']
 // Wave 10 (Task 10.14): the ready-made dedicated kinds (WIDGET_KINDS rows with `dedicated: 1`).
 const DEDICATED_KINDS = ['myTiltCheck', 'myRevengeClean', 'myPlanVsActual', 'myRiskLeftToday', 'myPropFirm', 'myGamePlan', 'myAlertsFired']
 // Notebook widgets (Task 6): capture-only snapshot kinds with their own fetch-and-freeze slash items.
@@ -112,7 +112,7 @@ describe('widget registry — metadata pins', () => {
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
       volumescan: 'Volume Surge', scatter: 'Market Map', tradeExchangeNews: 'News', researchLibrary: 'UCT News',
-      screener: 'Screener', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
+      screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
       myRulesCheck: 'My rules check', myMistakes: 'My recurring mistakes',
@@ -146,7 +146,7 @@ describe('widget registry — metadata pins', () => {
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
       volumescan: 'Volume Surge', scatter: 'Market Map', tradeExchangeNews: 'News', researchLibrary: 'Research Library',
-      screener: 'Screener', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
+      screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
       myRulesCheck: 'My rules check', myMistakes: 'My recurring mistakes',
@@ -180,7 +180,7 @@ describe('widget registry — metadata pins', () => {
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Flow',
       periodsort: 'Period Sort', nhnl: 'NH / NL', nhnlPulse: 'H/L Pulse',
       volumescan: 'Volume', scatter: 'Map', tradeExchangeNews: 'News', researchLibrary: 'News',
-      screener: 'Screener', cot: 'COT', modelbook: 'Model Book', tradeExchangeHeadline: 'Headline',
+      screener: 'Screener', visual: 'Picture', cot: 'COT', modelbook: 'Model Book', tradeExchangeHeadline: 'Headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
       myRulesCheck: 'My rules check', myMistakes: 'My recurring mistakes',
@@ -231,6 +231,7 @@ describe('widget registry — metadata pins', () => {
       tradeExchangeNews: { w: 4, h: 10, minW: 2, minH: 4 },
       researchLibrary: { w: 4, h: 10, minW: 2, minH: 4 },
       screener:     { w: 6,  h: 10, minW: 3, minH: 4 },
+      visual:       { w: 6,  h: 8,  minW: 3, minH: 4 },
       cot:          { w: 5,  h: 8,  minW: 3, minH: 4 },
       modelbook:    { w: 6,  h: 8,  minW: 3, minH: 4 },
       tradeExchangeHeadline: { w: 4, h: 3, minW: 2, minH: 2 },
@@ -478,6 +479,7 @@ const CAPTURE_FIXTURES = {
     rows: [{ ticker: 'NVDA', cells: ['NVDA', '$181.20'] }, { ticker: 'AMD', cells: ['AMD', '$160.05'] }],
     total: 57, coverage: null, _stray: true,
   },
+  visual: { view: 'tide', title: 'Market Tide', day: '2026-12-23', clock: null, data: { points: [['09:30', 0, 0], ['09:31', 1, 2]] } },
   cot: {
     market: 'ES', marketName: 'E-mini S&P 500', reportDate: '2026-09-22',
     groups: {
@@ -937,7 +939,7 @@ describe('widget registry — params layer', () => {
     expect(isReconstructable('tradeExchangeHeadline', normalizeParams('tradeExchangeHeadline', CAPTURE_FIXTURES.tradeExchangeHeadline))).toBe(true)
     expect(isReconstructable('tradeExchangeHeadline', { content: 'x', receivedAtMs: 1 })).toBe(false)
     // Every OTHER non-chart type stays image-only.
-    for (const id of WIDGET_IDS.filter(x => !['chart', 'calendar', 'aisearch', 'fundamentals', 'news', 'breadth', 'alerts', 'scanner', 'watchlist', 'themes', 'indexes', 'marketcontext', 'screener', 'cot', 'modelbook', 'tradeExchangeHeadline', ...NOTEBOOK_WIDGET_KINDS].includes(x))) {
+    for (const id of WIDGET_IDS.filter(x => !['chart', 'calendar', 'aisearch', 'fundamentals', 'news', 'breadth', 'alerts', 'scanner', 'watchlist', 'themes', 'indexes', 'marketcontext', 'screener', 'visual', 'cot', 'modelbook', 'tradeExchangeHeadline', ...NOTEBOOK_WIDGET_KINDS].includes(x))) {
       expect(isReconstructable(id, normalizeParams(id, CAPTURE_FIXTURES[id])), id).toBe(false)
     }
     // Unknown/removed widget type: image, never a re-render attempt.

@@ -21,6 +21,7 @@
 import { Link } from 'react-router-dom'
 import useJ2PositionsAttention from '../hooks/useJ2PositionsAttention'
 import UIcon from '../../../components/ui/UIcon'
+import { factDay, factSource } from '../../../lib/attentionWords'
 import styles from './PortfolioAttentionBanner.module.css'
 
 export default function PortfolioAttentionBanner() {
@@ -81,7 +82,7 @@ export default function PortfolioAttentionBanner() {
                       {f.label}
                       {/* Evidence timestamp from the fact itself — never a
                           rendered "now"/client clock. */}
-                      {f.as_of && <span className={styles.factDate}> · {f.as_of}</span>}
+                      {f.as_of && <span className={styles.factDate}> · {factDay(f.as_of) || f.as_of}</span>}
                       {/* Source/freshness — same fields Watchlists.jsx's
                           AttentionFacts popover already renders; this hook
                           fetched them unmodified from the identical backend
@@ -89,8 +90,7 @@ export default function PortfolioAttentionBanner() {
                       {(f.source || (f.freshness && f.freshness !== 'unknown')) && (
                         <span className={styles.factMeta}>
                           {' · '}
-                          {f.source || 'unknown source'}
-                          {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+                          {factSource(f)}
                         </span>
                       )}
                     </li>

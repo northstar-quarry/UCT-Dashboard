@@ -297,7 +297,7 @@ def test_legacy_would_fire_matches_the_real_legacy_function(monkeypatch):
     import api.services.watchlist_alert_service as wal
 
     delivered: list = []
-    monkeypatch.setattr(wal, "_deliver_alert", lambda a, p: delivered.append(a) or {})
+    monkeypatch.setattr(wal, "_deliver_alert", lambda a, p, **k: delivered.append(a) or {})
 
     uid = _user("admin")
     cases = [
@@ -330,7 +330,7 @@ def test_legacy_would_fire_matches_the_real_function_on_a_MOVING_trendline(monke
     `now`, so the two sides must agree about the LEVEL as well as the comparison:
     `_alert_level_now` and `level_at` are separate implementations of one line."""
     import api.services.watchlist_alert_service as wal
-    monkeypatch.setattr(wal, "_deliver_alert", lambda a, p: {})
+    monkeypatch.setattr(wal, "_deliver_alert", lambda a, p, **k: {})
 
     uid = _user("admin")
     # A line rising 100 -> 200 across the day that CONTAINS "now", so its level is
