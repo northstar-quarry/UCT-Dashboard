@@ -248,7 +248,10 @@ def composed(said: Any, before: Any, lines: Sequence[Tuple[str, Any]], cap: int,
         prior = str(before or "")
         # (only what this stage added: a line the reply already held, or one a later step took out, is not its to move)
         cands = [c for c in candidates(lines, _must_said(verdict), _found_said(verdict))
-                 if c["text"] in text and c["text"] not in prior]
+                 if c["text"] in text and c["text"] not in prior
+                 # (2026-12-24) a line the door put FIRST stays first and as written: a build that draws nothing in
+                 # view opens with that fact (`door_in_view_repair`), and it is not this stage's to move to the end
+                 and not text.startswith(c["text"])]
         if not cands or all(c["kind"] == UNKNOWN for c in cands):
             return text
         out = text
