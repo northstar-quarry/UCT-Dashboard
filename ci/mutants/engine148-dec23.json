@@ -93,15 +93,6 @@
    "expectRed": "one chart after the other keeps its own answer"
   },
   {
-   "id": "E148-11",
-   "mutant": "a zone no line chose is New York's",
-   "file": "app/src/components/chart/engine/runtime/text.js",
-   "from": "const z = typeof v === 'string' ? canonicalZone(v) : null",
-   "to": "const z = typeof v === 'string' ? canonicalZone(v) : 'exchange'",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "a zone no line chose, or one not read here"
-  },
-  {
    "id": "E148-12",
    "mutant": "a missing timeframe never turns",
    "file": "app/src/components/chart/engine/ast/pine.js",
@@ -162,7 +153,7 @@
    "from": "if (back < 0 || tfBack !== 1)",
    "to": "if (tfBack !== 1)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "was not read"
+   "expectRed": "a bar ahead with a day back says so"
   },
   {
    "id": "E148-19",

@@ -39,15 +39,6 @@
    "expectRed": "a comma that ends an arm"
   },
   {
-   "id": "ST-2",
-   "mutant": "a method on a bracketed value is no statement",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (objectsInRun && !atObjectDoor && isPunct(first, '(')) {",
-   "to": "if (false) {",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'takes the last bar'",
-   "expectRed": "takes the last bar"
-  },
-  {
    "id": "ST-3",
    "mutant": "the names take the last values, not the first",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
@@ -102,24 +93,6 @@
    "expectRed": "in a loop of a function is what the call saw"
   },
   {
-   "id": "LP-1",
-   "mutant": "a helper in a loop is handed its arguments in the wrong places",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "inl.params.map((p, i) => [p, argNode(given[i])])",
-   "to": "inl.params.map((p, i) => [p, argNode(given[Math.max(0, i - 1)])])",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a one-line helper with a built-in, in a loop'",
-   "expectRed": "a one-line helper with a built-in, in a loop"
-  },
-  {
-   "id": "LP-2",
-   "mutant": "a parameter read twice is worked out twice",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "n === 1 || plain(args.get(p))) ? out : null",
-   "to": "n > 0) ? out : null",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a body of several lines, and a parameter read twice'",
-   "expectRed": "a body of several lines, and a parameter read twice"
-  },
-  {
    "id": "DR-1",
    "mutant": "the drawing is made on the bars its arm is not taken",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
@@ -148,12 +121,12 @@
   },
   {
    "id": "TM-3",
-   "mutant": "a timeframe an if chose is not one",
+   "mutant": "a function's own parameter is no timeframe text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
    "from": "const param = arg.type === 'name' && untypedOrText(arg, scope)",
-   "to": "const param = arg.type === 'name' && c.frameName === arg.name && untypedOrText(arg, scope)",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'chose is that timeframe'",
-   "expectRed": "chose is that timeframe"
+   "to": "const param = false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js -t '134-rddt'",
+   "expectRed": "134-rddt"
   },
   {
    "id": "TM-4",
@@ -163,15 +136,6 @@
    "to": "const code = lowerExpr(arg, scope)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js",
    "expectRed": "one no line chose is the chart"
-  },
-  {
-   "id": "TM-5",
-   "mutant": "the past of a clock value is its value now",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          if (hb === 0) return read(hoisted.slot)\n          slotHistoryGuard(hoisted.slot, offAt)\n          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)\n        }\n        const wordHistory",
-   "to": "          return read(hoisted.slot)\n        }\n        const wordHistory",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'the past of a clock value the run works out'",
-   "expectRed": "the past of a clock value the run works out"
   },
   {
    "id": "TM-6",

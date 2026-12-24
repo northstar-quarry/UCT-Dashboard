@@ -9738,37 +9738,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       + 'argument it reads changes per bar, or is not a value written into the script or an input)'
   }
 
-  /** ⭐ `dot(v, w, p) => sum(v * w, p)` CALLED IN A LOOP is its one line written there: each written call keeps its own state, and a
-   *  built-in in a loop works from the pass's value and the bars before, its last pass the bar's (`PER_LOOP`). → the line with the
-   *  arguments in their parameters' places, or null (the caller refuses by name).
-   *  ⛔ Only a body that is one expression, each parameter handed once unless it is a plain name or a number, and no other name in
-   *  it but the script's own functions: a name of the caller's would answer for a global. */
-  const inLoopAsWritten = (node, scope) => {
-    if (atObjectDoor || inRequestValue || !(versionAt(node.tok, pineVersion) >= 4)) return null
-    // (kept by name: the copy a call site had compiled for its own length carries none)
-    const inl = methodDecls.has(node.name) ? null : inlineBodyByName.get(node.name)
-    const given = node.args || []
-    if (!inl || !inl.result || (inl.lines && inl.lines.length) || inl.body || given.some((a) => !a || a.name) || given.length !== inl.params.length) return null
-    const args = new Map(inl.params.map((p, i) => [p, argNode(given[i])]))
-    const uses = new Map()
-    let whole = true
-    const put = (x, d = 0) => {
-      if (!x || typeof x !== 'object' || !whole) return x
-      if (d > 48) { whole = false; return x }
-      if (Array.isArray(x)) return x.map((y) => put(y, d + 1))
-      if (x.type === 'name' && typeof x.name === 'string') {
-        if (!args.has(x.name)) { whole = false; return x }
-        uses.set(x.name, (uses.get(x.name) || 0) + 1)
-        return args.get(x.name)
-      }
-      const out = {}
-      for (const [k, v] of Object.entries(x)) out[k] = k === 'tok' ? v : put(v, d + 1)
-      return out
-    }
-    const out = put(inl.result)
-    const plain = (a) => a.type === 'name' || a.type === 'number'
-    return whole && [...uses].every(([p, n]) => n === 1 || plain(args.get(p))) ? out : null
-  }
   /** Lower a user function AT THE CALL SITE, substituting its arguments.
    *
    *  ⭐ SUBSTITUTION, NOT A FRAME. Each parameter and each body binding becomes
@@ -14134,24 +14103,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // from that slot's ring, exactly as a variable's past is. ⛔ Where no sink can take it the
         // refusal names the colour, never a column guess.
         // ⭐ ENGINE 135 — and so is an enum's (`now[1]`, `hist-check-35`) and a text's.
-        // ⭐ And the past of a clock value only the run works out (`dayofweek(time, "Asia/Tokyo")[1]`, `t = timestamp(year, month, …)` /
-        // `t[1]`): no column holds one, so it is kept on this line like `(a + b)[1]`. ⛔ Not of a name inside a block that skips
-        // bars, whose past is the place's it was made in (`hoistCommittedSeries`).
-        if (!atObjectDoor && !inRequestValue && runtimeClockCallIn(node.arg, scope)) {
-          const hoisted = hoistCommittedSeries(node.arg, scope, 'clock history')
-          if (!hoisted) {
-            note('runtime:history-expression')
-            throw new RuntimeRefusal('runtime:history-expression', null, offAt)
-          }
-          let hb
-          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {
-            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') slotHistoryGuard(hoisted.slot, offAt)
-            return boundedSlotOffset(hoisted.slot, node.n, offAt, scope, err)
-          }
-          if (hb === 0) return read(hoisted.slot)
-          slotHistoryGuard(hoisted.slot, offAt)
-          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
-        }
         const wordHistory = !atObjectDoor && !holdsColour(node.arg, scope) && (enumOf(node.arg, scope) !== null || holdsText(node.arg, scope))
         if (!atObjectDoor && (wordHistory || holdsColour(node.arg, scope))) {
           const hoisted = hoistCommittedSeries(node.arg, scope, wordHistory ? 'text history' : 'colour history')
@@ -14586,11 +14537,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // copy whose built-ins step when the call runs (`perRunCopy`); no such copy, and the rule below speaks
         let ownRuns = false
         if (fnIndex !== undefined && !requestSpec && (perRunHere(node.tok) || loopPastHere(node.tok)) && !functions[fnIndex].compiling
-          && (inPasses() ? fnLoopUnsafe : fnCondUnsafe)(functions[fnIndex]) && !(loopDepth > 0 && specIndex === null && inLoopAsWritten(node, scope))) {
+          && (inPasses() ? fnLoopUnsafe : fnCondUnsafe)(functions[fnIndex])) {
           const own = perRunCopy(node, scope, specIndex !== null)
           if (own !== null) { fnIndex = own; ownRuns = true }
         } else if (fnIndex !== undefined && !requestSpec && loopDepth > 0 && !atObjectDoor && !inRequestValue && versionAt(node.tok, pineVersion) >= 4
-          && !functions[fnIndex].compiling && fnLoopUnsafe(functions[fnIndex]) && inLoopAsWritten(node, scope) === null) {
+          && !functions[fnIndex].compiling && fnLoopUnsafe(functions[fnIndex])) {
           const own = perRunCopy(node, scope, specIndex !== null)
           if (own !== null) { fnIndex = own; ownRuns = true }
         }
@@ -14807,10 +14758,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.
-          if (loopDepth > 0 && !ownRuns && fnLoopUnsafe(fn)) {
-            const written = inLoopAsWritten(node, scope)
-            if (written) return lowerExpr(written, scope, opts)
-          }
           if (!ownRuns && (inPasses() ? fnLoopUnsafe(fn) : fnCondUnsafe(fn))) {
             r4Guard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
@@ -20961,13 +20908,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
       }
 
-      // `(l[1]).delete()` — a method on a value in brackets, on a line of its own: the same call as `line.delete(l[1])`, asked of
-      // the one reader each spelling goes to.
-      if (objectsInRun && !atObjectDoor && isPunct(first, '(')) {
-        const call = parseWholeExpression(toks)
-        const done = call && call.type === 'method' ? receiverStmtOf(call, scope) || objectStmtOf(call, scope) : null
-        if (done) { out.push(done); continue }
-      }
       // ── a bare call statement ──
       if (word && isPunct(toks[1], '(')) {
         // ⭐⭐ C23 — `alert(message, freq)` IS A PRESENTATION CALL AND DRAWS NOTHING
