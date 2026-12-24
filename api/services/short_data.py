@@ -340,6 +340,23 @@ def pct_of_float(short: Optional[int], float_shares: Optional[float]) -> tuple[O
     return round(pct, 2), False
 
 
+def listing_starts() -> dict[str, str]:
+    """{SYM: the first day of the company that holds the ticker now, YYYY-MM-DD}, from the map the period ranking keeps (memory or
+    disk, never a scan here). A ticker changes hands: SPCX and BNY were funds until 2026, and a report from before the change is
+    another security's. {} when the map cannot be read: every report is then kept, as before."""
+    try:
+        from api.services import scan_period
+        out = {}
+        for sym, ymd in scan_period._held_reuse_map().items():
+            d = str(int(ymd))
+            if len(d) == 8:
+                out[sym] = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+        return out
+    except Exception:  # noqa: BLE001 - a missing map must never cost the report itself
+        _log.warning("[short-data] the listing-start map could not be read", exc_info=True)
+        return {}
+
+
 def history_of(rows: list[dict]) -> list[dict]:
     """One stock's reports, newest first, one per settlement date, each with its change from the
     report before it."""
@@ -362,9 +379,11 @@ def history_of(rows: list[dict]) -> list[dict]:
 
 def assemble_market(day: str, rows: list[dict], prev_day: Optional[str], prev_rows: list[dict], uni,
                     floats: dict[str, float], float_state: str, *, landing: Optional[str] = None,
-                    vendor_rows: int = 0, read_at: Optional[str] = None) -> dict:
+                    vendor_rows: int = 0, read_at: Optional[str] = None, starts: Optional[dict] = None) -> dict:
     """Pure: the held market list. One row per universe stock in the report for `day`, with its
-    previous report beside it. Rows outside the universe are dropped."""
+    previous report beside it. Rows outside the universe are dropped. `starts` (`listing_starts`): a
+    previous report from before the ticker's present company listed is not its previous report."""
+    starts = starts or {}
     before = {}
     for r in prev_rows:
         before.setdefault(house_symbol(r["ticker"]), r)
@@ -375,6 +394,8 @@ def assemble_market(day: str, rows: list[dict], prev_day: Optional[str], prev_ro
         if sym not in uni or sym in out:
             continue
         prev = before.get(sym)
+        if prev and prev_day and starts.get(sym, "") > prev_day:
+            prev = None
         prev_short = prev["short_interest"] if prev else None
         shares, pct = change_of(r["short_interest"], prev_short)
         flt = floats.get(sym)
@@ -517,9 +538,16 @@ def _section(dataset: str, sym: str) -> tuple[dict, str]:
                 _say(dataset, 200, "rows=0 no rows (the vendor answered with an empty list)"))
     tail = f" dropped={dropped}" if dropped else ""
     if dataset == INTEREST:
-        reports = history_of(rows)
+        start = listing_starts().get(sym)
+        own = [r for r in rows if not start or r["settlement_date"] >= start]
+        others = len(rows) - len(own)
+        if not own:
+            return ({"state": "none", "http_status": 200, "reason": None},
+                    _say(dataset, 200, f"rows=0 for the company listed since {start} ({others} older reports are another's)"))
+        reports = history_of(own)
         return ({"state": "ok", "http_status": 200, "reason": None, "reports": reports, "count": len(reports),
-                 "cut": more, "first_date": reports[-1]["settlement_date"]},
+                 "cut": more and not others, "first_date": reports[-1]["settlement_date"],
+                 "ticker_since": start if others else None},
                 _say(dataset, 200, f"rows={len(reports)}{tail}"))
     by_day: dict[str, dict] = {}
     for r in rows:
@@ -784,7 +812,8 @@ def build_market(held_day: Optional[str] = None, held_landing: Optional[str] = N
         raise _Stop("unavailable", 200, "thin", hold=UNAVAILABLE_S,
                     note=f"rows={len(rows)} thin report (only {have} of {len(uni)} universe stocks for {day}; nothing held)")
     floats, float_state = read_floats(uni)
-    held = assemble_market(day, rows, prev_day, prev_rows, uni, floats, float_state, landing=landing, vendor_rows=n_raw)
+    held = assemble_market(day, rows, prev_day, prev_rows, uni, floats, float_state, landing=landing, vendor_rows=n_raw,
+                           starts=listing_starts())
     return "ok", held, _say(INTEREST, 200, (
         f"rows={len(rows)} settlement={day} previous={prev_day or 'none'} universe_rows={held['count']} of {len(uni)} "
         f"float={held['float']['with_float']}{f' landing={landing}' if landing else ''}"))
