@@ -875,7 +875,14 @@
  *  the point lacks as missing (399, 416). (D) NAMED ARGUMENTS of the built-in functions are the call with them in order (417, 418); `ta.alma(..., floor =
  *  true)` rounds its centre down to a whole bar; `time(na)` is the time of the chart's own bar (418). A value may be named `indicator`. Rails:
  *  runtime/__tests__/{engine150,engine150.vendor}.test.js, strategyGrading; faults: ci/mutants/engine150-dec24.json. */
-export const SCRIPT_ENGINE_VERSION = 150
+/** 151 = THE NEWEST POINT OF A WEEKLY OR MONTHLY LINE, OFF THE EXCHANGE'S CALENDAR (`Hist Check 423`, `425`, NYSE:RDDT 1D, 2026-12-24).
+ *  With look-ahead off, a FINISHED newest daily bar inside its week or month reads the last COMPLETED one, and its own where the next
+ *  session stands in another (a Friday, the day before a holiday, a month's end). Withheld until now, so every such line lost its
+ *  newest point each evening. Known only on a daily chart whose bars all stand on the exchange's sessions; a bar that may still be
+ *  forming stays withheld by name. Another symbol's merge is known where its newest bar is the chart's own newest day.
+ *  Rails: ast/sessionAfterNewest.test.js and tests/test_pine_session_after_newest.py (one hand-written table), strategyGrading;
+ *  faults: ci/mutants/calendar-newest-dec24.json. */
+export const SCRIPT_ENGINE_VERSION = 151
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

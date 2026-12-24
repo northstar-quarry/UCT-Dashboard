@@ -337,6 +337,7 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-420-rddt-1d-2026-12-24': 'W9-P3',
   'hist-check-421-rddt-1d-2026-12-24': 'W9-P3',
   'hist-check-422-rddt-1d-2026-12-24': 'W9-P3',
+  'hist-check-423-rddt-1d-2026-12-24': 'W9-P3',
   'hist-check-424-rddt-1d-2026-12-24': 'W9-P3',
   'hist-check-426-rddt-1d-2026-12-24': 'Q-S1d',
   'hist-check-427-rddt-1d-2026-12-24': 'Q-S1d',
