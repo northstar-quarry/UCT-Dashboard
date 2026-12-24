@@ -1,18 +1,18 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1383,
-   "admitted": 1188,
-   "runtimeLane": 582,
-   "hostLane": 383,
+   "scripts": 1385,
+   "admitted": 1191,
+   "runtimeLane": 581,
+   "hostLane": 387,
    "refused": 223,
    "coreOnly": 74
   },
   "committed": {
    "scripts": 266,
-   "admitted": 228,
+   "admitted": 229,
    "runtimeLane": 93,
-   "hostLane": 65,
+   "hostLane": 66,
    "refused": 70,
    "coreOnly": 4
   },
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1383,
+  "capture": 1385,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -2006,6 +2006,60 @@
     "ternary",
     "tuple-destructure",
     "var"
+   ]
+  },
+  {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-09-28",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-spy-1d-2026-10-03",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
    ]
   },
   {
@@ -4447,17 +4501,6 @@
     "obj:line",
     "obj:polyline",
     "obj:table",
-    "realtime-state",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-249-rddt-1d-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
     "realtime-state",
     "ternary"
    ]
@@ -19297,6 +19340,60 @@
     "var",
     "while"
    ]
+  },
+  {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-crcl-1d-2026-12-23",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "dual-view-htf-candlestick-patterns-theultimator5-rddt-1d-2026-12-23",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
   }
  ],
  "admittedUngraded": [
@@ -27156,6 +27253,31 @@
    ]
   },
   {
+   "key": "committed:dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b",
+   "lane": "host",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  },
+  {
    "key": "committed:elliot-wave-detector-pro__ce1cc9553e",
    "lane": null,
    "caps": [
@@ -30056,19 +30178,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "hist-check-249-rddt-1d-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "ternary"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "hist-check-112-rddt-1d-2026-12-23",
