@@ -107,7 +107,9 @@ def compare(new_db: str, old_db: str, allowed: dict | None = None, allowed_ciks:
     }
     passed = not rem_bad and not f2 and not sr
     return {"pass": passed, "authority_latest_session": upto, "categories": cats,
-            "failing": [k for k, v in (("VALUE_REMOVED", rem_bad), ("VALUE_MOVED>=2x", f2), ("SPLIT_INTERPRETATION_CHANGED", sr)) if v]}
+            "failing": [k for k, v in (("VALUE_REMOVED", rem_bad), ("VALUE_MOVED>=2x", f2), ("SPLIT_INTERPRETATION_CHANGED", sr)) if v],
+            # EVERY company behind a failure (the lists above stop at 60): the ones holdback.py keeps at the authority
+            "failing_issuers": sorted({int(x[0]) for x in rem_bad} | {int(x[0]) for x in f2} | {int(x["cik"]) for x in sr})}
 
 
 def impact_rows(new_db: str, old_db: str, out_gz: str) -> int:

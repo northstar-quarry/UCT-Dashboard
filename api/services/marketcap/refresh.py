@@ -754,6 +754,17 @@ class Refresh:
             self.stage("seal", lambda: self._seal(bpath))
             self.stage("suite", lambda: self._suite(bpath))
             val = self.stage("gates", lambda: self._gates(bpath))
+            if val["status"] != "PASS":           # ⭐ holdback.py: only the companies the gates name stay behind
+                hold = self.stage("hold", lambda: self._hold(bpath, val))
+                if hold.get("build_path"):
+                    result.update(raw_build_id=final["build_id"], raw_failed=val.get("failed"), held_issuers=hold["issuers"])
+                    final = {**hold, "stage": "hold"}
+                    bpath = final["build_path"]
+                    self.stage("seal_held", lambda: self._seal(bpath))
+                    self.stage("suite_held", lambda: self._suite(bpath, "reports_held"))
+                    val = self.stage("gates_held", lambda: self._gates(bpath, "reports_held", "seal_held", "_held"))
+                else:
+                    result["hold_refused"] = hold.get("refused")
             result.update(build_id=final["build_id"], gates=val["status"], failed=val.get("failed"))
             if val["status"] != "PASS":
                 L.finish_run(self.run_id, "GATES_FAILED", build_id=final["build_id"], error=f"gates failed: {val.get('failed')}",
@@ -936,22 +947,48 @@ class Refresh:
             nm: {"sha256": P.file_sha(os.path.join(self.data, nm))[0], "bytes": os.path.getsize(os.path.join(self.data, nm))}
             for nm in Q.BUILD_INPUTS if os.path.exists(os.path.join(self.data, nm))}}
 
-    def _suite(self, bpath):
+    def _suite(self, bpath, reports: str = "reports"):
         from .validation import run_suite
-        return run_suite(bpath, self.data, os.path.join(self.rdir, "reports"), self.cfg.review, self.cmd)
+        return run_suite(bpath, self.data, os.path.join(self.rdir, reports), self.cfg.review, self.cmd)
 
-    def _gates(self, bpath):
+    def _hold(self, bpath, val) -> dict:
+        """The build with the companies its failing gates name held at the authority (holdback.py), or why not."""
+        from . import holdback as HB
+        bid, ref = self._authority_build_db()
+        if ref is None:
+            return {"refused": "no authority build on this volume to hold a company at"}
+        full = json.load(open(os.path.join(self.rdir, "validation.json")))
+        hp = os.path.join(self.rdir, "history.json")
+        hist = json.load(open(hp)) if os.path.exists(hp) else None
+        try:
+            who = HB.named(full["gates"], full["failed"], hist, bpath)
+            new_id = f"MCAP_V1-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+            out = os.path.join(os.path.dirname(bpath), f"{new_id}.db")
+            res = HB.apply(bpath, ref, who, out, new_id)
+        except HB.HoldRefused as e:
+            return {"refused": str(e)[:500]}
+        json.dump({"authority": bid, "from_build": os.path.basename(bpath)[:-3], **res},
+                  open(os.path.join(self.rdir, "held.json"), "w"), indent=1)
+        return {"build_path": out, "build_id": new_id, "issuers": res["issuers"], "held_days": res["held_days"],
+                "authority": bid, "tickers": [x["ticker"] for x in res["held"]]}
+
+    def _final_stage(self, name: str, stage: str | None = None) -> str:
+        """The held build's stage (or file) when this run held companies, else the plain one."""
+        return f"{name}_held" if self.ledger.stage_done(self.run_id, f"{stage or name}_held") else name
+
+    def _gates(self, bpath, reports: str = "reports", seal: str = "seal", tag: str = ""):
         from .gates import evaluate
-        v = evaluate(bpath, os.path.join(self.rdir, "reports"), self.cfg.review.get("adjudication_dir"))
-        sealed = self.ledger.stage_done(self.run_id, "seal")
+        v = evaluate(bpath, os.path.join(self.rdir, reports), self.cfg.review.get("adjudication_dir"))
+        sealed = self.ledger.stage_done(self.run_id, seal)
         after = P.file_sha(bpath)[0]
         v["gates"]["SEALED"] = {"pass": after == sealed["db_sha256"], "value": {"sealed": sealed["db_sha256"], "after_suite": after},
                                 "definition": "the build DB is byte-identical before and after the report suite"}
-        v["gates"]["HISTORY"] = self._history_gate(bpath)
+        v["gates"]["HISTORY"] = self._history_gate(bpath, tag)
         v["status"] = "PASS" if all(x["pass"] for x in v["gates"].values()) else "FAIL"
         v["failed"] = [k for k, x in v["gates"].items() if not x["pass"]]
-        json.dump(v, open(os.path.join(self.rdir, "validation.json"), "w"), indent=1, default=str)
-        return {"status": v["status"], "failed": v["failed"], "path": os.path.join(self.rdir, "validation.json")}
+        path = os.path.join(self.rdir, f"validation{tag}.json")
+        json.dump(v, open(path, "w"), indent=1, default=str)
+        return {"status": v["status"], "failed": v["failed"], "path": path}
 
     def _authority_build_db(self) -> tuple[str | None, str | None]:
         """(build id, local DB path) of the CURRENT Market Cap authority, from this root's own runs."""
@@ -967,7 +1004,7 @@ class Refresh:
                 return cur["build_id"], p
         return cur["build_id"], None
 
-    def _history_gate(self, bpath) -> dict:
+    def _history_gate(self, bpath, tag: str = "") -> dict:
         """HISTORY (owner decision 4, 2026-10-06): the candidate vs the CURRENT authority -- ANY accepted valued day
         removed (gap / hold / missing), any >= 2x move, any replaced accepted split interpretation FAILS, unless an
         approved historical correction attached to this candidate lists exactly that change (history.py)."""
@@ -982,7 +1019,7 @@ class Refresh:
         att = self._attached_corrections()
         allowed, ciks, ids = H.load_allowances(att)
         r = H.compare(bpath, ref, allowed, ciks)
-        json.dump(r, open(os.path.join(self.rdir, "history.json"), "w"), indent=1, default=str)
+        json.dump(r, open(os.path.join(self.rdir, f"history{tag}.json"), "w"), indent=1, default=str)
         return {"pass": r["pass"], "value": {"authority": bid, "attached_corrections": ids, "failing": r["failing"],
                                              "authority_latest_session": r["authority_latest_session"],
                                              "categories": r["categories"]}, "definition": d}
@@ -1007,7 +1044,7 @@ class Refresh:
                                       "fetched_at")}
 
     def manifest_fields(self, bpath, build, src, sec) -> dict:
-        sealed = self.ledger.stage_done(self.run_id, "seal")
+        sealed = self.ledger.stage_done(self.run_id, self._final_stage("seal"))
         kn = Q.knowledge(self.data)
         import sqlite3 as _s
         B = _s.connect(f"file:{bpath}?mode=ro", uri=True)
@@ -1049,7 +1086,7 @@ class Refresh:
                               "sec_bulk_last_modified": {k: v.get("last_modified") for k, v in sec.items()}}}
 
     def _publish(self, bpath, build, src, sec):
-        val = json.load(open(os.path.join(self.rdir, "validation.json")))
+        val = json.load(open(os.path.join(self.rdir, self._final_stage("validation", "gates") + ".json")))
         fields = self.manifest_fields(bpath, build, src, sec)
         prices = os.path.join(self.data, "prices.db")
         return P.publish_build(self.cfg.target(), build_db=bpath, prices_db=prices, manifest_fields=fields, validation=val,
