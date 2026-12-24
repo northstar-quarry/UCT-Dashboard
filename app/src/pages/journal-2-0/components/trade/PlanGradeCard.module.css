@@ -76,8 +76,8 @@
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actionBtn,
 .setupChip {
-  border: 1px solid var(--border, #2a2a2e);
-  background: transparent;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   border-radius: var(--radius-md, 8px);
   padding: 6px 12px;
@@ -86,7 +86,7 @@
 }
 .setupChip { margin-top: 10px; }
 .actionBtn:hover:not(:disabled),
-.setupChip:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.setupChip:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .actionBtn:disabled { opacity: 0.6; cursor: default; }
 
 .linkBtn {

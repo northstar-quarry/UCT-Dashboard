@@ -48,8 +48,8 @@
   display: inline-flex;
   align-items: center;
   margin-right: 6px;
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-1, #101013);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   font-size: 12px;
   font-weight: 600;
@@ -63,8 +63,8 @@
 }
 
 .navBtn {
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-1, #101013);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   font-size: 18px;
   line-height: 1;

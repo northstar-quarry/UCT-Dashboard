@@ -24,8 +24,8 @@
 .navBtn {
   width: 22px;
   height: 22px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 0;
   border-radius: var(--radius-sm);
   color: var(--text-bright);
   font-size: 12px;
@@ -33,10 +33,7 @@
   padding: 0;
 }
 
-.navBtn:hover {
-  background: var(--bg-hover);
-  border-color: var(--ut-gold);
-}
+.navBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 
 .dowRow {
   display: grid;
@@ -99,6 +96,11 @@
   color: var(--text-muted);
   font-style: italic;
   text-align: center;
+}
+
+/* A touch screen has no arrow keys to name. */
+@media (max-width: 1024px) {
+  .hint { display: none; }
 }
 
 /* Phone: enlarge the cramped month-nav arrows and day cells for touch. */
