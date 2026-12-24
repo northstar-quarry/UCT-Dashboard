@@ -3,9 +3,10 @@
 // The REAL StockChart on the REAL (patched) library (testing/stockChartLibraryTrace.js), a 250-bar 15m view, the date
 // box's anchor moved through a list of dates: a first jump (its window read), back to the present, the same date again
 // (the window held: the Enter's own commit brings the rows), date to date (read), a date nearby (its own read), and the
-// same date at another span (no rows brought). Run twice: placed once (StockChart's anchor effect leaves a frame on rows a pass is about to hand to that
-// pass, and the pass decides the window at an anchor that arrives on it) and with it switched off
-// (`uct.dateJumpPlaceOnce.off`: the effect re-placed the outgoing rows' window and the pass re-placed or extended it).
+// same date at another span (no rows brought). Run twice: placed once (StockChart's anchor effect, on rows the pass right
+// after it re-hands in full, places the window and sets the view but re-sets only the future axis, the one series that pass
+// does not write) and with it switched off (`uct.dateJumpPlaceOnce.off`: the effect re-placed or extended the outgoing
+// rows' window, every series, before the pass handed the new rows).
 // Per step:
 //   1. the chart draws the same picture: every canvas call of a full redraw, the visible time range, and the rows of every
 //      series the view shows, as the library holds them;
@@ -161,8 +162,7 @@ for (const sameCount of [false, true]) {
         }
         else expect(on.calls[i], what).toBe(off.calls[i])
       })
-      // the held jump (the same date, the same span) holds the window the first jump to that date placed: decided at the
-      // anchor by the pass, never cut by the present's window and then moved
+      // the held jump (the same date, the same span) holds the window the first jump to that date placed
       expect(on.held[2], JSON.stringify(on.held)).toBe(on.held[0])
       // switched off, the first and the held jump re-set the candles twice when the date's rows are not the present's count
       // (the old window, re-placed or extended around the new rows' indices, then the pass): what the rail rules out
