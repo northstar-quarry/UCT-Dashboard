@@ -918,6 +918,8 @@
  *  (G) AN `overlay = true` SCRIPT STANDS BEHIND THE CANDLES, WHOLE (`Hist Check 504`-`507`): plots and marks in the order it plots them, then its
  *  drawings, then the candles (`binder.stackScripts`, `portedUnderlay.js`). `behind_chart = false` puts all of it in front (`placement.inFront`), and so
  *  does `force_overlay = true` from a pane of its own. ⚰️ Its boxes and labels covered the candles.
+ *  (H) `ta.sar` in a script's own function whose every call runs on every bar (`Hist Check 516`), and a drawing in an arm a setting rules out no longer
+ *  costs the script its bar-by-bar half (`runHalfLeftOutArm.test.js`).
  *  Rails: runtime/__tests__/{engine152,engine152.vendor,symbolFacts,movingLengths,plotWords}.test.js, ast/pine.requestResolution.test.js, tests of the
  *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js,
  *  __tests__/{pineDrawings,pineBehindCandles}.test.js, runtime/__tests__/drawingWords.test.js;

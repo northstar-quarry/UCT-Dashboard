@@ -145,13 +145,23 @@ const BLOCK_HEADS = new Set(['if', 'else', 'for', 'while', 'switch'])
 const isPunct = (t, v) => !!t && t.kind === 'punct' && t.value === v
 
 /** Does the call at token `at` run on every bar? ⛔ Only then is it read: in code that skips
- *  bars TradingView's answer (Pine v4 and v5, captured) is neither the every-bar value nor the rule run on the runs alone. Not on an indented line (an `if` or a function's body), not in a one-line function, not under `else` or a
- *  loop, and not after a `?`, `and` or `or` that can leave it out (an earlier ARGUMENT's `?` does not). */
+ *  bars TradingView's answer (Pine v4 and v5, captured) is neither the every-bar value nor the rule run on the runs alone. Not in a block (an `if`, a
+ *  loop), and not after a `?`, `and` or `or` that can leave it out (an earlier ARGUMENT's `?` does not).
+ *  ⭐ ENGINE 152 — in a script's own function it does where it stands on a line of the body itself and every call of that function runs on
+ *  every bar, by this same rule (`hist-check-516`, NYSE:RDDT daily from the listing: one line or many, two levels deep, two calls apart, and
+ *  inside a weekly request, each the plain call's value on all 694 bars). `hist-check-10`'s function called on some bars stays out,
+ *  and so does Pine v1 and v3, where no function was captured. */
 function runsEveryBar(tokens, indents, start, at, version) {
   const head = tokens[start]
+  const fn = functionAt(tokens, start)
+  if (fn) return version >= 4 && fn.arrow < at && runsInBody(tokens, indents, fn, at, version)
   if (indents[head.line - 1] > 0 || ['else', 'for', 'while', 'switch'].includes(String(head.value))) return false
   if (indents[tokens[at].line - 1] > 0 && BLOCK_HEADS.has(String(head.value))) return false
   for (let i = start; i < at; i += 1) if (isPunct(tokens[i], '=>')) return false
+  return alwaysReached(tokens, start, at, version)
+}
+/** Is the token at `at` reached whenever its statement, which starts at `start`, runs? */
+function alwaysReached(tokens, start, at, version) {
   let depth = 0
   let past = false   // an earlier argument of the bracket being read
   for (let i = at - 1; i >= start; i -= 1) {
@@ -164,6 +174,33 @@ function runsEveryBar(tokens, indents, start, at, version) {
     else if (!past && !armsRunEveryBar(version) && (isPunct(t, '?') || isPunct(t, ':'))) return false
   }
   return true
+}
+/** The function a top-level statement defines, `name(…) =>`: its name and where its body starts; null for any other statement. */
+function functionAt(tokens, start) {
+  if (!tokens[start] || tokens[start].kind !== 'ident' || !isPunct(tokens[start + 1], '(') || !definesHere(tokens, start)) return null
+  let i = start + 1
+  while (!isPunct(tokens[i], '=>')) i += 1
+  return { name: String(tokens[start].value), start, arrow: i }
+}
+/** Does the token at `at`, in the body of `fn`, run on every bar: on a line of the body itself, with every call of `fn` running on every bar? */
+function runsInBody(tokens, indents, fn, at, version) {
+  const indentOf = (t) => indents[t.line - 1] || 0
+  const first = tokens[fn.arrow + 1]
+  let line = fn.arrow + 1
+  let depth = 0
+  for (let i = fn.arrow + 1; i <= at; i += 1) {
+    if (depth === 0 && tokens[i].line !== tokens[i - 1].line && indentOf(tokens[i]) <= indentOf(first)) line = i
+    if (isPunct(tokens[i], '(') || isPunct(tokens[i], '[')) depth += 1
+    else if (isPunct(tokens[i], ')') || isPunct(tokens[i], ']')) depth = Math.max(0, depth - 1)
+  }
+  // (a deeper line is a block's, or a wrapped one's: neither is read)
+  const own = [...tokens.slice(line, at)]
+  if (indentOf(tokens[at]) !== indentOf(tokens[line]) || own.some((t) => BLOCK_HEADS.has(String(t.value)) || isPunct(t, '=>'))) return false
+  if (!alwaysReached(tokens, line, at, version)) return false
+  const calls = tokens.flatMap((t, i) => (i !== fn.start && t.kind === 'ident' && String(t.value) === fn.name && isPunct(tokens[i + 1], '(') ? [i] : []))
+  // ⛔ a call spelled as a method (`x.f(…)`), and one above the definition or a second definition (an overload), are not read
+  return calls.every((i) => i > at && !tokens[i].member && !isPunct(tokens[i - 1], '.') && !definesHere(tokens, i)
+    && runsEveryBar(tokens, indents, statementStart(tokens, indents, i, indents.length), i, version))
 }
 /** The index of the top-level statement's first token that holds token `at`: at the margin, opening its line, in no bracket. */
 function statementStart(tokens, indents, at, lines) {
