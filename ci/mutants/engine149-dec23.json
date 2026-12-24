@@ -96,8 +96,8 @@
    "id": "ZONE-1",
    "mutant": "a zone held in a record is New York",
    "file": "app/src/components/chart/engine/runtime/text.js",
-   "from": "      if (z !== null) return z\n      throw new PineRuntimeError(typeof v",
-   "to": "      if (z !== null) return 'exchange'\n      throw new PineRuntimeError(typeof v",
+   "from": "      if (z !== null) return z\n      if (typeof v",
+   "to": "      if (z !== null) return 'exchange'\n      if (typeof v",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
    "expectRed": "each in its own zone"
   },
@@ -469,6 +469,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
    "expectRed": "hist-check-396"
+  },
+  {
+   "id": "ZONE-4",
+   "mutant": "a missing zone is New York for every symbol",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "typeof v !== 'string' && newYork === 1",
+   "to": "typeof v !== 'string'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "a zone no line chose"
   }
  ]
 }
