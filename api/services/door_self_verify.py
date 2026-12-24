@@ -3217,16 +3217,20 @@ def market_read(did: Any) -> bool:
         return False
 
 
-def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
+def market_columns(ids: Sequence[str], sym: str, tf: str, fields: Optional[Mapping[str, Sequence[str]]] = None) -> Any:
     """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18: every JavaScript build reading a
     market's breadth) A MARKET-WIDE SERIES A SCRIPT DECLARES IS READ AS THE CHART READS IT. On the chart each declared
     read is the formula `sym(<id>, close)` (`scriptColumns.js::dataColumns`) over the series the chart is served; the
     alert lane holds none, so the build was never run before it was shown. Here the same formula is run by the chart's
     own engine (`door_verify_engine`) over the series this server HOLDS (`read_other`: held data only, within the
     lookup's limit). ``rows -> {id: one value or None per bar}``; ``door_chart_reads.NotSupplied`` when a series is not
-    held or the engine does not answer (the check is then skipped by name, as before)."""
+    held or the engine does not answer (the check is then skipped by name, as before). (2026-12-23) ``fields``: the
+    prices a ported program reads of a series besides its close (`door_breadth_reads.port_fields`), each under the
+    key the chart hands it (`script_server_lane.data_field_key`)."""
     from api.services import door_chart_reads as der
     from api.services import door_verify_engine as dve
+    from api.services import script_server_lane as ssl
+    plan = [(did, f) for did in ids for f in ((fields or {}).get(did) or ("close",))]
     held: Dict[str, Any] = {}
     done: Dict[tuple, Dict[str, list]] = {}
 
@@ -3245,11 +3249,11 @@ def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
                 if len(got) < 30:
                     raise der.NotSupplied(f"{did} is not held")
                 held[did] = got
-        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]} for did in ids],
+        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": f}]} for did, f in plan],
                              rows, sym, tf, {did: dve.chart_bars(series) for did, series in held.items()})
         if got is None:
             raise der.NotSupplied(f"{','.join(ids)[:80]}: the engine did not answer")
-        out = dict(zip(ids, got))
+        out = {ssl.data_field_key(did, f): col for (did, f), col in zip(plan, got)}
         done[key] = out
         return out
     return columns
@@ -3352,7 +3356,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
     data_ids = [d for d in data_ids if d not in market]
-    market_cols = market_columns(market, sym, tf) if market else None
+    from api.services import door_breadth_reads as dbr   # (2026-12-23) every price a port reads; the breadth door's reads
+    market_cols = market_columns(market, sym, tf, dbr.port_fields(source, market)) if market else None
+    usi = dbr.usi_reads(data_ids) if tf == "D" and market_reads_on() else []
+    data_ids = [d for d in data_ids if d not in usi]
+    usi_cols = dbr.usi_columns(usi, sym, tf) if usi else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -3375,6 +3383,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
         if market_cols is not None:
             out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
+        if usi_cols is not None:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **usi_cols(list(rows))}
         return out
     return kwargs
 
