@@ -57,7 +57,7 @@ MAX_SCRIPT_CALLS = 2
 NAMED_PINE_REPAIR = (
     "The member asked for this IN PINE, so do not decline it for a feature this document does not list: write it in "
     "Pine with what the document lists. A matrix is written as a Pine matrix (`matrix.new<float>(rows, columns, "
-    "value)` and the functions listed under MATRICES); a map is not served here, so it is two arrays, keys and values, "
+    "value)` and the functions listed under MATRICES); a map is not in this document, so it is two arrays, keys and values, "
     "kept in step (array.indexof on the keys finds a value); a type the member names is your own `type` with its "
     "fields, when the document lists types, else parallel arrays. Say in `reply`, in one sentence, how the script holds "
     "what was named when it is not the named kind (\"the counts by weekday are kept as two arrays, days and counts\"). "
@@ -1462,7 +1462,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
             # map in Pine ..." were declined here (the assistant's Pine document listed no matrix or map; it lists matrices since
-            # engine 133, and maps are not served yet) and answered in JavaScript.
+            # engine 133; maps run for a member's own pasted script since engine 145 and are not in it yet) and answered in
+            # JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue

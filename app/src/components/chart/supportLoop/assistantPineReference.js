@@ -146,7 +146,8 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
   // ⛔ no `matrix.*` / `map.*` among the arrays: a matrix is listed apart, only while `collections:matrix` is admitted
-  // (engine 133), and a map is not admitted at all, so none of its names is ever listed
+  // (engine 133); a map is admitted for a member's own script (engine 145) and not offered to the assistant
+  // (`pine_authoring.NOT_FOR_THE_ASSISTANT`), so none of its names is ever listed
   const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => (k.startsWith('array.') || k === 'str.split') && has('collections:array')))
   const matrices = sorted(keysOf(ARRAY_FNS).filter((k) => k.startsWith('matrix.') && has('collections:matrix')))
   const text = sorted([...keysOf(TEXT_FNS), ...keysOf(RUN_TEXT_FNS).filter((k) => !k.includes('/'))])

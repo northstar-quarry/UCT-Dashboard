@@ -305,7 +305,8 @@ def test_an_unreadable_file_is_no_reference(monkeypatch, tmp_path):
 # ═══ engine 133: matrices are offered to the assistant, maps are not ═════════════════════
 #
 # `collections:matrix` was admitted for a member's own script on 2026-12-22 (`pine_runtime_allowlist.json`, evidence
-# `docs/pine/evidence/2026-12-22-matrix-grids`) and held back from the assistant; `collections:map` is not admitted.
+# `docs/pine/evidence/2026-12-22-matrix-grids`) and held back from the assistant. `collections:map` is admitted for a
+# member's own script since engine 145 and is not offered to the assistant (`pa.NOT_FOR_THE_ASSISTANT`).
 
 #: a small matrix script of our own: a 2 x 3 grid of close-to-close changes, one cell a bar, read back into a plot and a table
 MATRIX_SCRIPT = """//@version=5
@@ -328,7 +329,8 @@ plot(counts.size(), "Days seen")
 
 
 def test_matrices_are_offered_with_their_names_and_maps_are_not():
-    assert "collections:matrix" in REF["admitted"] and "collections:map" not in REF["admitted"]
+    assert "collections:matrix" in REF["admitted"] and "collections:map" in REF["admitted"]
+    assert pa.not_offered("collections:map")                     # admitted for the member's own script, not offered
     assert "collections:matrix" not in pa.NOT_FOR_THE_ASSISTANT and not pa.not_offered("collections:matrix")
     assert REF["matrices"] and all(n.startswith("matrix.") for n in REF["matrices"])
     assert {"matrix.new", "matrix.get", "matrix.set", "matrix.rows", "matrix.columns", "matrix.avg"} <= set(REF["matrices"])
@@ -339,10 +341,10 @@ def test_matrices_are_offered_with_their_names_and_maps_are_not():
     assert f"- {words}" in section(doc, "LANGUAGE YOU MAY USE")
     # what the run does not serve is named, so the writer does not use it
     for stop in ("outside the matrix", "an `na` cell in arithmetic", "not symmetric", "`eigenvectors` past 2x2",
-                 "Maps (`map.*`) are not served"):
+                 "Maps (`map.*`) are not offered to you yet"):
         assert stop in words, stop
     # ⛔ no map name is handed over anywhere
-    assert "`map." not in doc.replace("Maps (`map.*`) are not served", "")
+    assert "`map." not in doc.replace("Maps (`map.*`) are not offered to you yet", "")
 
 
 def test_CONTROL_without_the_matrix_admission_nothing_about_matrices_is_printed():
@@ -353,7 +355,7 @@ def test_CONTROL_without_the_matrix_admission_nothing_about_matrices_is_printed(
     assert "## MATRICES" not in doc and pa.CAPABILITY_WORDS["collections:matrix"] not in doc
 
 
-def test_a_matrix_script_the_assistant_writes_passes_every_gate_the_door_runs_and_a_map_script_does_not(monkeypatch):
+def test_a_matrix_script_the_assistant_writes_passes_every_gate_the_door_runs(monkeypatch):
     """The gates a written script meets on the server (`script_conversation`): the first look, the compile check, the
     built-in list, and the capability admission that rides the answer (`script_answer_admission`), each the real one."""
     monkeypatch.setenv(runtime_definitions.CAPABILITY_ADMISSION_ENV, runtime_definitions.CAPABILITY_ADMISSION_ON)
@@ -365,9 +367,14 @@ def test_a_matrix_script_the_assistant_writes_passes_every_gate_the_door_runs_an
     assert "collections:matrix" in caps
     got = runtime_definitions.script_answer_admission(MATRIX_SCRIPT, caps)
     assert got["admitted"] is True and got["missing"] == [], got
-    # CONTROL: a map script is held by the same gate, by name
-    held = runtime_definitions.script_answer_admission(MAP_SCRIPT, pa.script_capabilities(MAP_SCRIPT))
-    assert held["admitted"] is False and "collections:map" in held["missing"], held
+    # CONTROL: the same gate holds the matrix script, by name, once matrices are not admitted
+    monkeypatch.setenv(runtime_definitions.CAPABILITY_DENY_ENV, "collections:matrix")
+    held = runtime_definitions.script_answer_admission(MATRIX_SCRIPT, caps)
+    assert held["admitted"] is False and "collections:matrix" in held["missing"], held
+    # (engine 145) a map script passes the gate too: maps run for a member's own script. The assistant is not offered
+    # them (`pa.NOT_FOR_THE_ASSISTANT`), so no map name is in its document (above)
+    monkeypatch.delenv(runtime_definitions.CAPABILITY_DENY_ENV)
+    assert runtime_definitions.script_answer_admission(MAP_SCRIPT, pa.script_capabilities(MAP_SCRIPT))["admitted"] is True
 
 
 # ═══ 4. the server's first look at a script ══════════════════════════════

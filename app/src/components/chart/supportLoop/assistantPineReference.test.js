@@ -669,11 +669,11 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     expect(ref.arrays).toEqual(expect.arrayContaining(['array.push', 'array.new_float', 'array.size']))
     expect(ref.arrays.some((x) => x.startsWith('map.') || x.startsWith('matrix.') || x.includes(' '))).toBe(false)
     // ⭐ matrices are admitted (engine 133) and offered: every `matrix.*` member the run serves, listed apart, and no
-    // map name anywhere (`collections:map` is not admitted)
+    // map name anywhere (`collections:map` is admitted for a member's own script since engine 145, not offered)
     expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
     expect(ref.matrices).toEqual(Object.keys(ARRAY_FNS).filter((k) => k.startsWith('matrix.')).sort())
     expect(ref.matrices).toEqual(expect.arrayContaining(['matrix.new', 'matrix.get', 'matrix.set', 'matrix.rows', 'matrix.mult']))
-    expect((ALLOWLIST.capabilities['collections:map'] || {}).admitted === true).toBe(false)
+    expect(ALLOWLIST.capabilities['collections:map'].admitted).toBe(true)
     expect(JSON.stringify(ref).includes('"map.')).toBe(false)
     // CONTROL: take the matrix admission away and none is listed
     const noMatrix = { ...ALLOWLIST.capabilities, 'collections:matrix': { admitted: false } }
