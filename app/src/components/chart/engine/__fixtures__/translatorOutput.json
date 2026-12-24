@@ -36,7 +36,7 @@
   "144": "318f906c9b64f63d",
   "145": "74897151b5c69d41",
   "146": "558826e69790f372",
-  "147": "77388b33e1f75043"
+  "147": "434c0304a8caf669"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -93,7 +93,7 @@
   ],
   "committed/atr-god-strategy-by-tradesmart__4369755a29.pine": [
    "refused:pine:block",
-   "refused:runtime:statement"
+   "refused:pine:function"
   ],
   "committed/atr-stepped-pdf-ma-loxx__9b90a3f7bb.pine": [
    "refused:pine:block",
@@ -109,7 +109,7 @@
   ],
   "committed/atr-trailing-stop-by-ceyhun__UMldb6tGLd.pine": [
    "49e608136420b4e4",
-   "3a99849bd514ba2a"
+   "f7526049690e1cc6"
   ],
   "committed/atr-trailing-stoploss-strategy__oayb1wVXkZ.pine": [
    "2d2222cbcf8e6bb1",
@@ -193,7 +193,7 @@
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
    "refused:pine:type",
-   "refused:runtime:history-dynamic-offset"
+   "refused:pine:window-dependent"
   ],
   "committed/candlestick-patterns-identified-update-1-17-26__1082.pine": [
    "def8ae1e395dbb3a",
@@ -433,7 +433,7 @@
   ],
   "committed/ipda-standard-deviations-dexterlab-x-tfo-x-toodegrees__7366c2d2c0.pine": [
    "refused:pine:no-output",
-   "refused:runtime:call-undeclared-builtin-state"
+   "refused:pine:builtin"
   ],
   "committed/k-clustering__8e82f5aa4b.pine": [
    "refused:null",
@@ -724,8 +724,8 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/price-action-as-in-book-fibonacci-supportresistant-trendline__31c2c4b9a7.pine": [
-   "760fd2da768ff2e9",
-   "03197d8a7cce6ae8"
+   "b4c55c326339d5f7",
+   "4e10214ad1062460"
   ],
   "committed/pro-trading-art-double-top-bottom-with-alert__5321f25fcb.pine": [
    "refused:null",
@@ -825,7 +825,7 @@
   ],
   "committed/smart-money-breakouts-chartprime__ea79c79a67.pine": [
    "refused:pine:reassign",
-   "refused:pine:statement"
+   "refused:interpret:bind-time-text"
   ],
   "committed/smart-money-concept-tradingfinder-major-minor-ob-fvg-smc__3a423d6669.pine": [
    "refused:pine:module",
@@ -973,7 +973,7 @@
   ],
   "committed/trend-line-harrybot__vMv5yOQxcA.pine": [
    "refused:pine:block",
-   "refused:runtime:conditional-history"
+   "bb0ffbd464225ed2"
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
@@ -1029,7 +1029,7 @@
   ],
   "committed/volume-delta-hapharmonic__d5748870fd.pine": [
    "refused:pine:type",
-   "refused:runtime:call-text-state"
+   "refused:runtime:presentation"
   ],
   "committed/volume-delta-oi-delta-kioseff-trading__9056fd6b37.pine": [
    "refused:pine:no-output",
