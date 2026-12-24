@@ -141,8 +141,8 @@
    "id": "TM-1",
    "mutant": "timenow is in seconds",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)])",
-   "to": "timenow: () => cSeries('lastbartime')",
+   "from": "timenow: () => cOp('*', [cSeries('nowtime'), cNum(1000)])",
+   "to": "timenow: () => cSeries('nowtime')",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'is milliseconds, as .time. is'",
    "expectRed": "FAIL"
   },
