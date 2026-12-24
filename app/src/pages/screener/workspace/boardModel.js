@@ -45,7 +45,7 @@ export const FALLBACK_TYPE = Object.freeze({ w: 6, h: 8, minW: 2, minH: 3 })
 export const DEFAULT_COLOR = 'A'
 export const MAX_DELETED = 10
 // Where deleted boards wait, newest first: `settings.deleted = [{ at, board }]`, so the server's check needs no change.
-const DELETED = 'deleted'
+export const DELETED = 'deleted'
 
 const COLORS = [...BASE_GROUPS, ...EXTRA_GROUPS, NOT_LINKED]
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -404,7 +404,7 @@ export const clearBoard = (state, id) => withBoard(state, id, board => (board.wi
 
 // `board`, with what each widget and tab has written about itself on `now`. `moved`: { where one is on `board`: where it was
 // on `now` } (`widget` or `widget:tab`), for one that went into or out of tabs.
-function asWritten(board, now, moved = {}) {
+export function asWritten(board, now, moved = {}) {
   const find = key => { const [id, tab] = key.split(':'), w = now?.widgets.find(x => x.id === id); return tab ? w?.wtabs?.find(t => t.id === tab) : w }
   const kept = (part, key) => {
     const is = find(moved[key] || key), { opts: _was, ...rest } = part

@@ -318,7 +318,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const optsChangeRef = useRef(handleActiveOptsChange)
   optsChangeRef.current = handleActiveOptsChange
   const stableOptsChange = useCallback((o) => optsChangeRef.current(o), [])
-  const handleAddTab = onReplaceWidget && !noTabs ? (type) => replace(addWidgetTab(widget, { type, color: active.color })) : undefined
+  const tabsFull = !!host?.maxTabs && (widget.wtabs?.length || 0) >= host.maxTabs // the page keeps no more than that
+  const handleAddTab = onReplaceWidget && !noTabs && !tabsFull ? (type) => replace(addWidgetTab(widget, { type, color: active.color })) : undefined
   // Non-chart widgets follow the app theme when uncustomized: on the light theme
   // the workspace otherwise keeps this .widget dark (border + chrome). This flag
   // lets the CSS re-flip the light tokens (incl. the border) for the whole widget.

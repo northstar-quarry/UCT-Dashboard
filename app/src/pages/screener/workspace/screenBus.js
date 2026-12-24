@@ -29,21 +29,28 @@ export function createScreenBus() {
   let order = []
   let charts = new Set()
   let lastUsed = null
+  let colors = {} // every list on the board, drawn yet or not: its id -> its colour
   const tell = () => subs.forEach(fn => fn())
   const on = color => [...order.filter(id => lists.has(id)), ...[...lists.keys()].filter(id => !order.includes(id))].filter(id => !color || lists.get(id).color === color)
   const same = (a, b) => { const k = Object.keys(b); return !!a && Object.keys(a).length === k.length && k.every(x => Object.is(a[x], b[x])) }
-  const lead = color => (lists.get(used[color])?.color === color ? used[color] : on(color)[0] ?? null)
+  // One behind another tab still leads its colour when no list there is in front; it is not one to open a screen in.
+  const front = ids => ids.filter(id => !lists.get(id).hidden)
+  const lead = color => { const all = on(color), shown = front(all), from = shown.length ? shown : all; return from.includes(used[color]) ? used[color] : from[0] ?? null }
   return {
     subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
     get: id => (id == null ? null : lists.get(id) || null),
     named: id => names.get(id) || null,
     lead,
     // The list a door that names none means (a link, UCT Agent): the last one used, else the first.
-    main: () => (lists.has(lastUsed) ? lastUsed : on(null)[0] ?? null),
+    main: () => { const shown = front(on(null)); return shown.includes(lastUsed) ? lastUsed : shown[0] ?? null },
+    // A list on this colour whose tab has not been opened since the page was: it has said nothing yet.
+    unopened: color => Object.keys(colors).find(id => colors[id] === color && !lists.has(id)) ?? null,
     // This list's stock is on a chart, so its next stocks are worth fetching ahead.
     drives: id => { const c = lists.get(id)?.color; return !!c && charts.has(c) && lead(c) === id },
     say(id, value) { if (!same(lists.get(id), value)) { lists.set(id, value); names.set(id, value.screenName); tell() } },
     drop(id) { if (lists.delete(id)) tell() },
+    // Its tab went behind another (or the widget left: `arrange` says so next). What it last said stands.
+    hide(id) { const v = lists.get(id); if (v && !v.hidden) { lists.set(id, { ...v, hidden: true }); tell() } },
     use(id) { const c = lists.get(id)?.color; if (c && (used[c] !== id || lastUsed !== id)) { used[c] = id; lastUsed = id; tell() } },
     parts: id => parts.get(id) || WHOLE,
     // `by`: the widget it was pressed in; its last part goes. Without a part that is all; without `by` the whole list is back.
@@ -56,9 +63,11 @@ export function createScreenBus() {
       tell()
     },
     // The board's own facts: its lists in reading order, the colours that have a chart, and every widget on it
-    // (a part whose widget has left goes with it).
-    arrange(ids, chartColors, all = null) {
+    // (a list, or a part whose widget has left, goes with it). `listColors`: { list: its colour }.
+    arrange(ids, chartColors, all = null, listColors = {}) {
       order = ids
+      colors = listColors
+      if (all) for (const id of [...lists.keys()]) if (!all.includes(id)) lists.delete(id)
       charts = new Set(chartColors)
       if (all) for (const [id, had] of [...parts]) { const left = had.filter(p => all.includes(p.by)); if (left.length !== had.length) { if (left.length) parts.set(id, left); else parts.delete(id) } }
       tell()
@@ -69,7 +78,7 @@ export function createScreenBus() {
 // The same bus to look through but not speak on: a second drawing of a widget (the settings window's
 // preview) has that widget's id, and must not answer for it or take it off when it goes.
 const nothing = () => {}
-export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: nothing, show: nothing, arrange: nothing })
+export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, hide: nothing, use: nothing, show: nothing, arrange: nothing })
 
 // { bus, ask, askAbout, wanted, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board.
 // `askAbout` asks the questions of the widgets that draw a list (analysis/askAbout.js); `wanted`: colour -> the fields

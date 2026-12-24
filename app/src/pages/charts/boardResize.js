@@ -162,7 +162,7 @@ export const CUSTOM_RESIZE_HANDLES = [
 
 /**
  * The gesture. `getWidgets()`: the widgets on the board as the resize starts. `onCommit(widgets)`: those widgets with
- * their final boxes, once, on release. `gap`: the grid's gap in px. Returns { startResize(e, widget, dir), resizingId }.
+ * their final boxes, once, on release; false from it puts them back. `gap`: the grid's gap in px. Returns { startResize(e, widget, dir), resizingId }.
  */
 export function useBoardResize({ getWidgets, onCommit, gap, defs = WIDGET_DEFAULTS }) {
   const [resizingId, setResizingId] = useState(null)   // the widget being resized: its host draws the placeholder
@@ -323,11 +323,11 @@ export function useBoardResize({ getWidgets, onCommit, gap, defs = WIDGET_DEFAUL
       // skip a no-op style write (a neighbour that ended where it began), and must never
       // be left showing an interim drag box. Then restore transitions — ⭐ (2026-11-29) only once the first frame has
       // painted the snapped box (resizeCommit.js): restored in this task, the snap ANIMATED over 200 ms after release.
-      const landed = []
+      const landed = [], were = []
       for (const w of resolved) {
         if (w.id !== st.id && !st.touched.has(w.id)) continue
         const node = elOf(w.id)
-        if (node) landed.push([node, boxOf(w)])
+        if (node) { landed.push([node, boxOf(w)]); were.push([node, boxOf(st.baseWidgets.find(b => b.id === w.id))]) }
       }
       commitResizeBoxes(landed, { stillOff: () => resizeRef.current != null })
       window.removeEventListener('pointermove', onMove)
@@ -335,7 +335,9 @@ export function useBoardResize({ getWidgets, onCommit, gap, defs = WIDGET_DEFAUL
       window.removeEventListener('pointercancel', onUp)
       resizeRef.current = null
       setResizingId(null)
-      onCommit(resolved)
+      // Refused (false: the Screener takes no board with two widgets over each other): back where they were. Nothing saved
+      // changed, so nothing would be drawn again and the boxes written above would stay.
+      if (onCommit(resolved) === false) commitResizeBoxes(were, { stillOff: () => resizeRef.current != null })
     }
     resizeRef.current = st
     setResizingId(widget.id)
