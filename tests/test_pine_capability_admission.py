@@ -1215,9 +1215,8 @@ DRAW1_KILLED_SLUGS = {"heat-map-seasons", "multicator-table", "htf-candle-footpr
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",
                       "vw-tf-tostring-built-fmt",
                       # E105 (2026-11-28): a table script its minute request no longer refuses at the door
-                      "advanced-custom-multi-ma-signals-emasmavwmavwap",
-                      # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                      "mtf-key-levels-support-and-resistance"}
+                      # (mtf-key-levels-support-and-resistance lifted by engine 150: `timenow` is the moment of the reading)
+                      "advanced-custom-multi-ma-signals-emasmavwmavwap"}
 
 
 #: The contraction-box-doji-lines kill (DRAW-1: SPY daily held one line more than TradingView, 205 vs 204 and 201 vs
@@ -1412,9 +1411,8 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro",
                               # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
                               "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment",
                               # engine 135: the run draws it; it reads a week and a month still forming
-                              "vw-request-htf-forming",
-                              # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                              "mtf-key-levels-support-and-resistance"}
+                              # (mtf-key-levels-support-and-resistance lifted by engine 150: both captures MATCH)
+                              "vw-request-htf-forming"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day
