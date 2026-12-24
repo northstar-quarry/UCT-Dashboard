@@ -3,6 +3,7 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch from './SymbolSearch'
+import { isKnownTicker, __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
 
 let calls
 beforeEach(() => {
@@ -43,4 +44,24 @@ test('CONTROL: on the All tab BTC is still the fund', () => {
   fireEvent.change(input, { target: { value: 'BTC' } })
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(onSymbolChange).toHaveBeenCalledWith('BTC')
+})
+
+// (2026-12-24, his /charts board: a coin typed and opened at once waited for its bars, a stock had them) A coin is told to the
+// chart at the U of USD, two keys before it is whole, and once. Mutation proof (local): typedCompletion.js `pairBegun`
+// answering null -> red (nothing told at ATOMU).
+test('a coin is prepared while its USD is still being typed', async () => {
+  __resetTickerUniverseForTests()
+  globalThis.fetch = vi.fn(async (url) => ({ ok: true, status: 200, json: async () => (String(url).endsWith('/api/ticker-universe') ? { v: 't', symbols: ['AAPL', 'ATOM', 'NVDA'] } : { results: [], symbols: [] }) }))
+  const onTypedIntent = vi.fn(), onTypedCandidates = vi.fn()
+  render(<SymbolSearch sym="AAPL" onSymbolChange={vi.fn()} onTypedIntent={onTypedIntent} onTypedCandidates={onTypedCandidates} />)
+  fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
+  await waitFor(() => expect(isKnownTicker('NVDA')).toBe(true))
+  const input = within(screen.getByRole('dialog')).getByPlaceholderText(/Search symbol/)
+  fireEvent.change(input, { target: { value: 'atomu' } })
+  await waitFor(() => expect(onTypedCandidates).toHaveBeenCalled())
+  expect(onTypedIntent.mock.calls.map((c) => [c[0], c[1].decided])).toEqual([['ATOMUSD', true]])
+  expect(onTypedCandidates.mock.calls.at(-1)[0]).toEqual(['ATOMUSD'])
+  for (const t of ['atomus', 'atomusd']) fireEvent.change(input, { target: { value: t } })
+  await new Promise((r) => setTimeout(r, 120))
+  expect(new Set(onTypedIntent.mock.calls.map((c) => c[0]))).toEqual(new Set(['ATOMUSD']))
 })

@@ -149,8 +149,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     #    as before, without a pass through this process's app ──
     "/api/bars/{ticker}": "HIT-ONLY, COINS ONLY: crypto_mirror.bars_ok (the leader's live prices, read from RAM, the "
                           "coin's own files and the recorder's journal; asks no vendor, starts no job, names what is due "
-                          "to the leader); a feed that is not current, a copy with a hole, a scroll-back or any other "
-                          "symbol hands off. Rail: tests/test_crypto_mirror.py",
+                          "to the leader); a feed that is not current, a copy with a hole, a scroll-back past the "
+                          "oldest bar held or any other symbol hands off. Rail: tests/test_crypto_mirror.py",
     "/api/crypto/quote/{symbol}": "HIT-ONLY: crypto_mirror.quote_ok, the same stores: a quote the leader read within "
                                   "4 minutes with the live price laid over it; else hands off",
     "/api/crypto/pairs": "with symbol=: the pair list's file and the site's tickers, one lookup; the whole list (it "
