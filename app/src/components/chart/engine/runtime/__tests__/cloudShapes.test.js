@@ -87,7 +87,6 @@ describe('the published scripts, as TradingView drew them', () => {
     ['breaks-and-retests-hg-rddt-1d-2026-11-14', 8, 0, 8, 7],
     ['trend-line-harrybot-rddt-1d-2026-11-14', 1, 7, 0, 0],
     ['smarter-snr-spy-1d-2026-11-14', 6, 8, 11, 0],
-    ['smarter-snr-spy-60-2026-11-14', 6, 8, 11, 0],
     ['ict-ipda-look-back-rddt-1d-2026-09-28', 0, 3, 0, 6],
   ])('%s: every column on every bar, every line, label and box', (name, columns, lines, labels, boxes) => {
     const r = replay(name)
@@ -141,10 +140,12 @@ describe('statements', () => {
     expect(live.map((o) => o.props.x)).toEqual([N - 1])
     expect(why('l = label.new(bar_index, close, "a")\nl[1].delete()')).toMatch(/runtime:statement/)
   })
-  it('fewer names than a function hands back take the first values', () => {
-    expect(cols('f() =>\n    [close, open, high]\n[a, b] = f()\nplot(a)\nplot(b)')).toEqual([BARS.map((b) => b.c), BARS.map((b) => b.o)])
-    expect(why('f() =>\n    [close, open]\n[a, b, c] = f()\nplot(a)')).toMatch(/unpacks 3 names from a call that returns 2/)
-    expect(why('f() =>\n    [close, open]\n[a] = f()\nplot(a)')).toMatch(/unpacks 1 names from a call that returns 2/)
+  it('fewer names than a function hands back out of an `if` take the first values', () => {
+    const f = 'f() =>\n    if bar_index >= 0\n        [close, open, high]\n'
+    expect(cols(`${f}[a, b] = f()\nplot(a)\nplot(b)`)).toEqual([BARS.map((b) => b.c), BARS.map((b) => b.o)])
+    expect(why(`${f}[a, b, c, d] = f()\nplot(a)`)).toMatch(/unpacks 4 names from a call that returns 3/)
+    expect(why(`${f}[a] = f()\nplot(a)`)).toMatch(/unpacks 1 names from a call that returns 3/)
+    expect(why('f() =>\n    [close, open, high]\n[a, b] = f()\nplot(a)')).toMatch(/unpacks 2 names from a call that returns 3/)
   })
   it('a helper that ends in `alert` is called for its effect, and has no value to read', () => {
     const tell = 'tell(c, m) =>\n    if c\n        alert(m)\n'

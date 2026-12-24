@@ -14408,7 +14408,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // this chart's.
           if (!inRequestValue && given[0] && !needsRuntime(given[0], scope) && !node.args.some((a) => a && a.name)) {
             const len = constValueOf(given[1], scope)
-            if (len && typeof len.frameName === 'string' && frameParameter(len.frameName, scope)) {
+            if (len && typeof len.frameName === 'string' && (atObjectDoor || frameParameter(len.frameName, scope))) {
               throw frameBoundRefusal(len.frameName, at, `sizes the window of \`${node.name}\``)
             }
             if (len && Number.isInteger(len.value) && len.value >= 1) {
@@ -14544,7 +14544,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               + 'so the ring it needs cannot be sized before bar 0', scope, node.name)
           } catch (err) {
             if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset'
-              || (typeof err.frameName === 'string' && frameParameter(err.frameName, scope)) || !seriesLengthFn(node.name, node)) throw err
+              || (typeof err.frameName === 'string' && (atObjectDoor || frameParameter(err.frameName, scope))) || !seriesLengthFn(node.name, node)) throw err
             // a length that FOLDS to a number which is no whole length (2.5, -3) is a mistake, not a per-bar
             // length: it keeps the build refusal
             const folded = constValueOf(given[1], scope)
@@ -19240,11 +19240,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         } else if (lowered && lowered.kind === EXPR.CALL) {
           const fnRec = functions[lowered.fn]
           const gives = fnRec && fnRec.returns ? fnRec.returns : 1
-          // ⭐ Fewer names than the function hands back take the first values, in order, and the rest are dropped:
-          // `[retValid, retEvent] = retestEvent(…)` over `[retValid, retEvent, retValue]`, read on every bar of the published
-          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ More names than values, and one name of
-          // several (no capture holds it: Hist Check 308): refused.
-          if (!atObjectDoor && nameToks.length > 1 && gives > nameToks.length) {
+          // ⭐ Fewer names than the function hands back take the first values, in order, and the rest are dropped, where the values
+          // come out of an `if` that ends its body: `[retValid, retEvent] = retestEvent(…)`, read on every bar of the published
+          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ Refused: a body that ends in the bracket list
+          // itself (`hist-check-69` holds one and did not compile), one name of several, and more names than values.
+          const fnBody = !atObjectDoor && rhs && rhs.type === 'call' && fnSourceByName.get(rhs.name)
+          const tail = fnBody && fnBody.st && fnBody.st.sub && fnBody.st.sub[fnBody.st.sub.length - 1]
+          const outOfIf = !!tail && blockKeywordOf(tail) === 'if'
+          if (outOfIf && nameToks.length > 1 && gives > nameToks.length) {
             for (let k = nameToks.length; k < gives; k += 1) nameToks.push({ ...first, kind: 'ident', value: `value ${k + 1} of line ${first.line}, dropped` })
           }
           if (gives !== nameToks.length) {

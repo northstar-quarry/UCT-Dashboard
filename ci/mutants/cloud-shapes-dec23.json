@@ -87,7 +87,7 @@
    "id": "LN-2",
    "mutant": "a window sized so is refused",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (len && typeof len.frameName === 'string' && frameParameter(len.frameName, scope)) {",
+   "from": "if (len && typeof len.frameName === 'string' && (atObjectDoor || frameParameter(len.frameName, scope))) {",
    "to": "if (len && typeof len.frameName === 'string') {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'a pivot and a window sized by what a helper'",
    "expectRed": "a pivot and a window sized by what a helper"
