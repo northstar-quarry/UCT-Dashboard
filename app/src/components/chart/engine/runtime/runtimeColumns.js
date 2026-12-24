@@ -20,6 +20,8 @@
 // ⛔ THE CLOCK IS THREADED, NEVER ASSUMED. `runtimeClockOpts` fills both halves
 // of the forming-bar tri-state from ONE value, the pair `pineRuntimeFrontendGate
 // .test.js` requires every live importer of the front end to reach.
+import { LOWER_TF_SOURCE, lowerTfSignature } from '../lowerTf.js'
+import { lowerTfServingEnabled } from '../lowerTfServing.js'
 import { beginAlertLog, takeAlertLog } from './collections.js'
 import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, columnSinkRefusal, columnBlankRefusal,
   buildBarCountClass } from '../ast/pineRuntimeFrontend.js'
@@ -472,6 +474,12 @@ function runKey(def, ctx, withSupply = true) {
  *  new run, never the memo of the run that was still waiting for it. '' for a script with no
  *  request (its key is unchanged byte for byte). */
 function requestSupplyKey(compute, ctx) {
+  const plain = requestSeriesKey(compute, ctx)
+  // ⭐⭐ and a script that reads lists of intraday bars: those bars (`requestSupply.js::listRead`)
+  if (!lowerTfServingEnabled() || !/\brequest\.security_lower_tf\b/.test(String((compute && compute.source) || ''))) return plain
+  return `${plain}|ltf${lowerTfSignature({ meta: { lowerTf: Object.keys(LOWER_TF_SOURCE) } }, ctx && ctx.lowerTf)}`
+}
+function requestSeriesKey(compute, ctx) {
   // ⭐⭐ T4 E2 — and the chart's own corporate events (`request.earnings` / `dividends` / `splits`, read through the same
   // other-symbol supply under `pineEvents.EVENTS_KEY`)
   if (!/\brequest\.(security|seed|earnings|dividends|splits|financial)\b/.test(String((compute && compute.source) || ''))) return ''

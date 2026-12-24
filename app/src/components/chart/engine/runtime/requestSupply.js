@@ -32,6 +32,7 @@ import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRun
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
+import { LOWER_TF_REFUSAL, resolveLowerTf } from '../lowerTf.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -608,6 +609,7 @@ export function requestTargetsUnservable(targets, count) {
         + 'so which bars it needs is unknown'
     }
     if (target.unread === true) return unreadOwnSentence(target, null)
+    if (target.list === true) continue   // (a list of intraday bars was admitted when it was built: `lowerTfListRefusal`)
     // ⭐ RS RATING L11 — a daily read of another symbol below a weekly chart is the supply's, per chart
     if (target.below === true && ladderCode(target.code) === 'D' && target.ticker) continue
     // ⭐ RS RATING L12 PR 2 — a daily read above an intraday chart is the supply's, per chart
@@ -627,6 +629,66 @@ export function requestTargetsUnservable(targets, count) {
     }
   }
   return null
+}
+
+/** The symbol's first trading day as yyyymmdd, where this chart knows it: its own first bar when its history reaches the
+ *  listing, else the listing date the app holds. Null: not known. */
+function listingDayOf(rows, ctx) {
+  const said = ctx && ctx.historyFromListing === true && rows.length ? barDays([rows[0]])[0]
+    : ctx && ctx.symbol && typeof ctx.symbol.firstTradeDate === 'string' ? ctx.symbol.firstTradeDate : null
+  return said && /^\d{4}-\d{2}-\d{2}$/.test(said) ? Number(said.replaceAll('-', '')) : null
+}
+
+/** ⭐⭐⭐ THE INTRADAY BARS INSIDE EACH CHART BAR, for a list request (`request.security_lower_tf`). Every rule is
+ *  `lowerTf.js`'s: which bars there are (`intrabarSeries`), which of them each chart bar holds and which chart bars are
+ *  UNKNOWN (`intrabarGroups`). This only says what an unknown bar means for a run that carries state from bar to bar:
+ *    · before the first known bar: the supply does not reach that far, and the run starts where it does (`knownFrom`);
+ *    · from some bar to the newest one: they have not arrived, or are still forming: the run is cut there (`cutAt`);
+ *    · between known bars: a hole, and the run is refused by name.
+ *  ⛔ Never an empty list and never `na` for such a bar: TradingView's list there has items.
+ *  @returns {{refusal: object}|{pending: true}|{supply: object}} */
+function listRead(target, rows, ctx, where) {
+  const n = rows.length
+  if (target.code === null) {
+    // the chart's own timeframe: one item, the chart bar's own value (`hist-check-407` f1, f2)
+    return { supply: { runBars: rows, lists: Array.from({ length: n }, (_, i) => [i]) } }
+  }
+  const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
+    lowerTf: ctx && ctx.lowerTf }, { list: true, listedOn: listingDayOf(rows, ctx) })
+  const no = got && got.refused[0]
+  const what = `\`request.security_lower_tf\`${where} reads this symbol's \`${target.code}\`-minute bars`
+  if (!got || no) {
+    const e = ctx && ctx.lowerTf && typeof ctx.lowerTf.values === 'function' ? [...ctx.lowerTf.values()] : []
+    if (no && no.refusal === LOWER_TF_REFUSAL.NO_BARS && e.some((x) => x && x.status === 'loading')) return { pending: true }
+    return { refusal: { guard: no ? no.refusal : LOWER_TF_REFUSAL.NO_BARS, message: `${what}: ${no ? no.reason : 'they are not in hand'}` } }
+  }
+  const { bars, groups } = got.supply[target.code]
+  const lists = groups(rows, target.reach === null ? Infinity : target.reach)
+  const first = lists.findIndex(Boolean)
+  if (first < 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and the ones we hold do not cover any bar of this chart`
+      + `${target.reach === null ? ' from the first one the symbol ever traded, which this expression reads back to' : ''}, so nothing is drawn rather than a guess` } }
+  }
+  if (first > 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, knownFrom: first, message: `${what}, and the ones we hold do not reach the bars of this chart `
+      + `before ${String(rows[first].t)}, so what it reads there is not known.${CARRIES}` } }
+  }
+  let end = n
+  while (!lists[end - 1]) end -= 1
+  const hole = lists.findIndex((g, i) => !g && i < end)
+  if (hole >= 0) {
+    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and some of the ones inside ${String(rows[hole].t)} are missing, `
+      + `so what it reads there is not known.${CARRIES}` } }
+  }
+  if (end < n) {
+    // (one bar: the one still forming, or whose last intraday bar has not arrived. More than one: we are behind)
+    const soon = n - end === 1 && !(ctx && ctx.newestBarIsForming === false)
+    return { refusal: { guard: soon ? REQUEST_GUARD : LOWER_TF_REFUSAL.NO_BARS, cutAt: end, series: [`${target.code}-minute bars`], tailWait: true, tailPending: soon,
+      message: `${what}, and the ones we hold do not reach the bars of this chart from ${String(rows[end].t)} on, so those are not drawn` } }
+  }
+  const moments = target.moments === undefined ? null
+    : { open: Float64Array.from(bars, (b) => b.t * 1000), close: new Float64Array(bars.length).fill(NaN) }
+  return { supply: { runBars: bars, lists, ...(moments ? { moments } : {}) } }
 }
 
 /**
@@ -680,6 +742,22 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     }
     // ⭐ RS RATING L8 (4b) — the chart's own symbol at a timeframe the host does not read
     if (target.unread === true) return refuse(unreadOwnSentence(target, ctx && ctx.tf, at(site)))
+    if (target.list === true) {
+      const read = listRead(target, rows, ctx, at(site))
+      if (read.pending) { out.pending = true; return out }
+      if (read.refusal) { out.refusal = read.refusal; return out }
+      if (target.code !== null) { supply.push(read.supply); continue }
+      // (its own timeframe: what the chart's own bars can say of themselves is every other request's question, below)
+      if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
+        return refuse(`a \`request.security_lower_tf\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
+          + 'and this chart\'s history does not reach it')
+      }
+      const own = target.moments ? requestAlignment({ chartBars: rows, srcBars: rows, code: null, other: null, live: false, moments: chartCode === 'D',
+        opts: { tf: ctx && ctx.tf } }).moments : null
+      if (target.moments && !own) return refuse(momentsUnknown(site))
+      supply.push({ ...read.supply, ...(own ? { moments: own } : {}) })
+      continue
+    }
     // ⭐⭐ RS RATING L11 (Q-RS7) — a daily read of ANOTHER symbol below a weekly chart (`pine.js::
     // dailyOnWeeklyTargetOf`): held and sampled per week (`belowChartRead`), withheld by the rules below
     let aligned = null
