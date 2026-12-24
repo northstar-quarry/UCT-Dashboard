@@ -147,8 +147,9 @@
 
 .cellToday {
   background: color-mix(in srgb, var(--text) 10%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
 }
+/* Today as the Journal's own calendar marks it: a short gold line under the number, never a gold frame. */
+.cellToday .dayNum { align-self: flex-start; color: var(--text-bright); box-shadow: 0 2px 0 var(--ut-gold); }
 
 .dayNum {
   font-size: 10px;
@@ -243,6 +244,7 @@
   .by { margin-left: 0; }
   .cell, .padCell { min-height: 48px; align-items: center; justify-content: center; }
   .dayNum { font-size: var(--text-base); }
+  .cellToday .dayNum { align-self: center; }
   .agendaNotes .chip { font-size: var(--text-md); padding: var(--space-xs) var(--space-md); }
 }
 

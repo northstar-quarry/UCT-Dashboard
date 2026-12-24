@@ -35,9 +35,11 @@ const goldText = r => PLAIN.test(r.selector) && !CHOSEN.test(r.selector) && !/:f
 
 // A gold line drawn ROUND a thing: a chosen thing is a soft square with one thin gold line under it or beside it, so
 // only the few things that have no inside of their own to shade keep a frame.
-const MAY_FRAME = /[dD]rag|dropzone|columnOver|[sS]elected|selectWrapOn|swatch|today|Today|tour-active|MathInput|ribbon|Ribbon|sticky|warning|Anchored|:focus/
+const MAY_FRAME = /[dD]rag|dropzone|columnOver|[sS]elected|selectWrapOn|cellOver|swatch|^\.today$|tour-active|MathInput|ribbon|Ribbon|sticky|warning|Anchored|:focus/
 const goldFrame = r => !MAY_FRAME.test(r.selector) && !/data-variant/.test(r.selector)
   && [...r.body.matchAll(/(?:^|[;\s])(?:border(?:-(?:color|left|right|top)(?:-color)?)?|outline|accent-color)\s*:\s*([^;]*)/g)].some(m => /var\(--(?:ut-gold|accent)\)|#dcbb5e|#c9a84c/i.test(m[1]))
+// The same frame drawn as a shadow with no blur ("0 0 0 1px"): today's cell in the Notebook calendar was one.
+const goldRing = r => !MAY_FRAME.test(r.selector) && /box-shadow\s*:[^;]*\b0 0 0 [\d.]+px var\(--(?:ut-gold|accent)\)/.test(r.body)
 
 const sheets = readdirSync(ROOT, { recursive: true }).map(String).filter(f => f.endsWith('.css')).map(f => ({ file: f.replaceAll('\\', '/'), rules: rulesOf(readFileSync(resolve(ROOT, f), 'utf8')) }))
 const found = test => sheets.flatMap(s => s.rules.filter(test).map(r => `${s.file} ${r.selector}`))
@@ -50,7 +52,7 @@ describe('gold in the Journal', () => {
     expect(found(goldFill).filter(name => !name.split(' ').some(part => MAY_FILL.test(part)))).toEqual([])
   })
   it('a heading, a ticker, a figure or a tag is never gold', () => { expect(found(goldText)).toEqual([]) })
-  it('nothing is framed in gold, and no tick box, circle or side line is gold', () => { expect(found(goldFrame)).toEqual([]) })
+  it('nothing is framed in gold, and no tick box, circle or side line is gold', () => { expect(found(goldFrame)).toEqual([]); expect(found(goldRing)).toEqual([]) })
   it('a window opened from the Journal gets its soft buttons, and its circles show which one is chosen', () => {
     const layout = sheets.find(s => s.file === 'JournalLayout.module.css').rules
     const soft = layout.find(r => /\[role='dialog'\] \.btn-primary\)$/.test(r.selector))
@@ -93,6 +95,8 @@ describe('gold in the Journal', () => {
     expect(goldFrame(one('.quote { border-left: 2px solid var(--ut-gold); }'))).toBe(true)
     expect(goldFrame(one('.tick { accent-color: var(--ut-gold); }'))).toBe(true)
     expect(goldFrame(one('.tabOn { box-shadow: inset 0 -2px 0 var(--ut-gold); }'))).toBe(false)
+    expect(goldRing(one('.cellToday { box-shadow: inset 0 0 0 1px var(--ut-gold); }'))).toBe(true)
+    expect(goldRing(one('.tabOn { box-shadow: inset 0 -2px 0 var(--ut-gold); }'))).toBe(false)
     expect(goldButton(one('.saveBtn:focus-visible { outline: 2px solid var(--ut-gold); }'))).toBe(false)
   })
 })
