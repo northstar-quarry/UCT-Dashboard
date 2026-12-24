@@ -808,7 +808,8 @@ export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
   const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
   // Pine's reference lists `time(timeframe, bars_back, timeframe_bars_back)` beside the session form, so a number standing second
-  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe: not read.
+  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe
+  // (`pineRuntimeFrontend.js::barsBackPlanOf`).
   const second = named < 0 && node.args && node.args.length === 2 && node.args[1] && !node.args[1].name ? node.args[1].value : null
   const at = second && second.type === 'number' ? 1 : named
   const v = at < 0 ? null : node.args[at].value
@@ -11955,6 +11956,8 @@ export class Resolver {
     if (!node || typeof node !== 'object') return null
     const lit = this.stringValueOf(node)
     if (lit !== null) return { type: 'str', value: lit }
+    // ⭐ ENGINE 148 — `syminfo.session == session.regular`: the texts `regular` and `extended` (`hist-check-304`)
+    if (node.type === 'name' && SESSION_CONSTANTS[node.name] && !this.env.get(node.name)) return { type: 'str', value: node.name.slice(8) }
     // ⚰️ THIS RETURNED NULL FOR AN UNSERVED FIELD AND THE MEMBER GOT THE WRONG
     // SENTENCE. `str.length(syminfo.mintick)` fell out of the text branch, hit
     // the `str` namespace guard, and refused *"`str.length`"* — naming the one
@@ -14211,6 +14214,11 @@ export class Resolver {
         if (settled === 0 || settled === 1) return cNum(settled)
         return { type: 'series', name: BUILTIN_TIMEFRAME_ALIAS[name] }
       }
+      // ⭐ ENGINE 148 — before the open and after the close: false on every bar of a daily chart (`vw-bi-session-isfirstbar-spy-1d`,
+      // `vw-req-extended-own-{rddt,spy}-1d`; the manual: "on "1D" and above, this variable is always `false`"). ⛔ On an intraday
+      // chart it follows the market's own hours, which no column here holds: refused by name below.
+      if ((name === 'session.ispremarket' || name === 'session.ispostmarket') && this.chartConsts && !this.requestPeriod
+          && this.chartConsts().isdaily === 1) return cNum(0)
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
       if (own(BUILTIN_SESSION_ALIAS, name)) {
         return { type: 'series', name: BUILTIN_SESSION_ALIAS[name] }
@@ -15491,11 +15499,13 @@ export class Resolver {
       }
       // ⭐⭐ ENGINE 139 — a number of minutes: the bar that begins the next bar of that length (`hist-check-57` c1 to c8: 5 to 1440
       // minutes on 15-minute, hourly and extended-hours bars); a length the chart's bars reach begins one on every bar
-      const own = this.ownTimeframeOf(raw) !== null || lit === ''
+      // ⭐ ENGINE 148 — a missing timeframe is the chart's own (`hist-check-300` a3)
+      const own = this.ownTimeframeOf(raw) !== null || lit === '' || (lit === null && this.missingTextOf(raw))
       const mins = own || lit === null ? null : minutesOfTf(lit)
       if (this.strict && (own || (mins !== null && mins < 1440))) {
         // (the first bar loaded has no bar before it: TradingView answers there whether the length began after the bar before would have)
-        if (own) return cNum(1)
+        // ⭐ ENGINE 148 — the first bar loaded: false on days (`hist-check-300` a3, a4), true on minutes and hours (`hist-check-57` c8)
+        if (own) return cOp('?:', [clockLeaf('isfirst'), cOp('<', [clockLeaf('periodseconds'), cNum(86400)]), cNum(1)])
         const began = cOp('<', [cOp('-', [cSeries('time'), minuteBarOpenNode(mins)]), clockLeaf('periodseconds')])
         return cOp('?:', [clockLeaf('isfirst'), began,
           cOp('!=', [minuteBarOpenNode(mins), { type: 'offset', value: 1, args: [minuteBarOpenNode(mins)] }])])
@@ -16036,6 +16046,13 @@ export class Resolver {
     this.frames.push(args.map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
     this.env = bodyEnv
     try { return fn(s.node) } finally { this.frames.pop(); this.env = callerEnv; this.stack.delete(s) }
+  }
+
+  /** ⭐ ENGINE 148 — a name the script gave no text (`string none = na`). */
+  missingTextOf(node, depth = 0) {
+    if (!node || node.type !== 'name' || depth > 8) return false
+    const bound = this.env.get(node.name)
+    return bound ? this.throughBinding(bound, (b) => this.missingTextOf(b.node, depth + 1)) === true : node.name === 'na'
   }
 
   timeframeLiteralOf(node, depth = 0, reach = undefined) {

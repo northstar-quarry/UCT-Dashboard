@@ -11158,7 +11158,14 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   }
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of each requested bar, where the request reads them (`requestedBarMoments`)
   const when = moments ? requestedBarMoments(code !== null ? runBars.map((b) => b.t) : barDays(runBars), code === null ? 'D' : code) : null
-  if (when && code !== null) when.confirmed = periodsOver(when.close, chartBars, o)
+  if (when && code !== null) {
+    when.confirmed = periodsOver(when.close, chartBars, o)
+    // ⭐⭐ ENGINE 148 — `barstate.islast` there is 1 on the requested series' newest bar, over or not, and `isrealtime` asks whether that
+    // bar is still trading: 0 through an unfinished week or month once the day is over (`hist-check-350`, NYSE:RDDT 1D, a Wednesday evening)
+    const last = (v) => new Float64Array(when.close.length).fill(v, Math.max(0, when.close.length - 1))
+    when.newest = last(1)
+    when.live = typeof o.newestBarIsForming === 'boolean' ? last(o.newestBarIsForming ? 1 : 0) : null
+  }
   return { runBars, index, withheld, ...(when ? { moments: when } : {}) }
 }
 

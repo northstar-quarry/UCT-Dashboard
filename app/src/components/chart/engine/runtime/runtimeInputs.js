@@ -374,7 +374,8 @@ export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
   // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
   // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
-  /^[A-Z][a-z]{2} \d{2} \d{4} \d{2}:\d{2}:\d{2}$/,
+  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0
+  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{2}:\\d{2}(?::\\d{2})?)?$`),
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
@@ -394,7 +395,7 @@ const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1,
   + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`, and by the spellings capture: '
   + '`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`); the captured forms are '
   + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"D MMM YYYY hh:mm[:ss] ±hhmm"`, `"D MMM YYYY hh:mm[:ss] GMT±h"`, '
-  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"`, `"YYYY-MM-DDThh:mm[:ss]±hh:mm"` and those of `hist-check-64`'
+  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"`, `"YYYY-MM-DDThh:mm[:ss]±hh:mm"`, `"MMM D YYYY[ hh:mm[:ss]]"` and those of `hist-check-64`'
 /** Why an ISO default with a `Z` suffix is refused: TradingView does not compile it. */
 export const TIME_ISO_Z_SKIP = 'its default ends in `Z`, which TradingView does not compile ("timestamp(s): unrecognized '
   + 'datetime format"; RULING-0927 r3 follow-up, the spellings capture: `docs/pine/evidence/2026-12-10-ruling-0927-spellings/batch-results/'

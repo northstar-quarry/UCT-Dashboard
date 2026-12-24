@@ -268,7 +268,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   // pruned for THIS binding's inputs, before anything below decides per binding (the static gates, the other-symbol
   // and event decisions, the block-run check, the evaluator). An arm the member's setting does not pick never
   // withholds or refuses the chart. `savedDef` itself when the document holds no knob ternary.
-  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol })
+  const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol, bars, others: savedDef && savedDef.meta && savedDef.meta.otherSymbols })
   const def = boundDocument(savedDef, bindConsts)
   const keys = astPlotKey(def)
   const trees = astTrees(def)

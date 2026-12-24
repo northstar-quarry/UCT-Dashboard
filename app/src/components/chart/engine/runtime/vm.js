@@ -215,7 +215,8 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const bars = supply.runBars
   const n = bars.length
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
-  const moments = supply.moments ? [supply.moments.open, supply.moments.close, supply.moments.confirmed || new Float64Array(n).fill(NaN)] : null
+  const { confirmed, newest, live } = supply.moments || {}
+  const moments = supply.moments ? [supply.moments.open, supply.moments.close, ...[confirmed, newest, live].map((x) => x || new Float64Array(n).fill(NaN))] : null
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -348,7 +349,8 @@ function regionScope(program, entry) {
       else if (op === OP.WINDOW) {
         const win = wins[w.windowBase + a]
         if (!win) return null
-        if (Number.isInteger(win.historySlot)) rings.add(w.historyBase + win.historySlot)
+        // (an average keeps the values it saw itself: in a program that holds no ring there is none to read)
+        if (Number.isInteger(win.historySlot) && hist.length) rings.add(w.historyBase + win.historySlot)
       } else if (op === OP.CALL) {
         const fn = fns[a]
         const site = sites[w.callBase + code[pc * 3 + 2]]

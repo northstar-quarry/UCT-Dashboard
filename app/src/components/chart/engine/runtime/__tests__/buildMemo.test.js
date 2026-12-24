@@ -305,6 +305,12 @@ describe('the front end\'s reads of the bars', () => {
     const KNOWN = [
       'const bars = opts.bars || []',
       '? opts.columnInterpret(folded, bars, inputs, columnOpts)',
+      // (engine 147: a total from the listing is held from a drawing only on a chart that has bars and starts later)
+      'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
+      // engine 148: does the chart show extended hours (`bind.js::showsExtendedHours`), one of the binding's constants: a kept build compares
+      // it (`readsHold`) and a session is keyed by it (`|xh`)
+      'bars: opts.bars,',
+      'const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : bindConstsFor({ tf: lanePeriod, inputs, symbol: opts.symbol, bars: opts.bars })',
       ': interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',

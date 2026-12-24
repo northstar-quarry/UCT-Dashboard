@@ -116,7 +116,7 @@ describe('is the requested week or month over?', () => {
     expect(why(`${RUN}plot(n)\nplot(request.security(syminfo.tickerid, "W", high, lookahead = barmerge.gaps_on))`)).toMatch(/request/)
     const ask = (sym, tf) => `${RUN}plot(n)\nplot(request.security(${sym}, "${tf}", barstate.isconfirmed ? high : low, lookahead = barmerge.lookahead_on))`
     expect(why(ask('"SPY"', 'W'))).toMatch(/barstate\.isconfirmed/)
-    expect(why(ask('syminfo.tickerid', '3M'))).toMatch(/barstate\.isconfirmed/)
+    expect(why(ask('syminfo.tickerid', '6M'))).toMatch(/barstate\.isconfirmed/) // (a quarter was read: `hist-check-350`)
   })
 
   it('refused by name on an hourly chart', () => {
@@ -170,16 +170,16 @@ describe('a value a function builds in names of its own', () => {
     }
   }, 60000)
 
-  it('refused by name: a name of the block, one the script changes, a list, a loop', () => {
+  it('refused by name: a name two blocks declare, one the script changes, a list, a loop', () => {
     const cases = {
-      block: `${RUN}plot(n)\nf(tf) =>\n    float r = na\n    if close > 0\n        float v = na\n        v := ta.sma(close, 3)\n        r := request.security(syminfo.tickerid, tf, v)\n    r\nplot(f("W"))`,
+      block: `${RUN}plot(n)\nf(tf) =>\n    float r = na\n    float v = open\n    if close > 0\n        float v = na\n        v := ta.sma(close, 3)\n        r := request.security(syminfo.tickerid, tf, v)\n    r\nplot(f("W"))`,
       global: `${RUN}plot(n)\nf(tf) =>\n    float v = na\n    if close > open\n        v := close + n\n    request.security(syminfo.tickerid, tf, v)\nplot(f("W"))`,
       list: `${RUN}plot(n)\nf(tf) =>\n    v = array.new_float(0)\n    v.push(close)\n    request.security(syminfo.tickerid, tf, v.get(0))\nplot(f("W"))`,
       loop: `${RUN}plot(n)\nf(tf) =>\n    float v = na\n    v := ta.sma(close, 3)\n    float s = 0\n    for i = 0 to 1\n        s += request.security(syminfo.tickerid, tf, v)\n    s\nplot(f("W"))`,
     }
     const said = Object.fromEntries(Object.entries(cases).map(([k, b]) => [k, why(b)]))
     for (const [k, w] of Object.entries(said)) expect(w, k).toMatch(/^pine:state .*(request|v\.get)/)
-    expect(said.block).toContain('block the request stands in')
+    expect(said.block).toContain('`v`')
     expect(said.global).toContain("a value of this chart's run")
   })
 })

@@ -315,7 +315,7 @@ export const SERIES_NAMES = Object.freeze(['open', 'high', 'low', 'close', 'volu
  *  milliseconds as Pine's `time` and `time_close` are (`requestPeriods.js`). Appended, so every number above keeps its place.
  *  ⛔ Only `vm.js::runRequest` hands them; the front end writes them in a request's value alone. */
 // ⭐ and after them `confirmed`: 1 on a requested bar whose period is over, 0 on the newest while it is not
-export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'confirmed'])
+export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'confirmed', 'newest', 'live'])
 
 /** The ET clock fields the runtime lane serves, in the order it indexes them.
  *  ⛔ A wire fact like `SERIES_NAMES`: appending is safe, reordering re-points

@@ -75,15 +75,6 @@
    "expectRed": "and where the lines that build it alone read what the call hands in"
   },
   {
-   "id": "RQ-9",
-   "mutant": "a name of the inner block is taken for one of the function",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        else if (fnLines.scope.lookup(n) !== s) { noSlice(`\\`${n}\\` belongs to the block the request stands in`); return false }\n",
-   "to": "",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
-   "expectRed": "refused by name: a name of the block, one the script changes, a list, a loop"
-  },
-  {
    "id": "RQ-10",
    "mutant": "a function whose last line is `x := …` hands nothing to a request",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
