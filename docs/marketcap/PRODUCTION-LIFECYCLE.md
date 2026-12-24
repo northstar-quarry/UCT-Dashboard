@@ -737,3 +737,35 @@ missed (CTO +11%, MNRO +4%, the rest under 5%).
 STILL FOR A PERSON: gate HISTORY needs an approved historical correction for these, gate R an attestation for OLOX (its covers
 said SGBX until 2025-11-14) and AXNX (its 2026 annual report states a second class with no established ratio), and a new
 methodology is never advanced automatically.
+
+## 22. One unresolved company no longer holds the others back (owner decision 2026-12-24) -- `hold_back.py`
+
+**Why.** From 2026-10-06 to 2026-12-24 no refresh was released: about 50 of 5,605 issuers (renames, a merger, new share classes)
+failed gates B, R and HISTORY, so every ticker stayed on 2026-10-05.
+
+**Rule.** When the only failed gates are ones that name issuers (B, C, R, HISTORY), the refresh composes a second build:
+
+- an issuer no gate names: the candidate's rows, untouched;
+- a named ("held") issuer: the current authority's rows, row for row, and every later session it trades in is a gap with reason
+  `QUARANTINED` (members read "held back after a check failed");
+- a held issuer the authority never valued: all its days are `QUARANTINED`;
+- an issuer this build gives a held issuer's accepted symbol to is held too.
+
+The composed build runs the same suite and the same gates again (stages `hold_back`, `held_seal`, `held_suite`, `held_gates`), none of
+them told about the hold, and is released only when all pass. It is then the authority's build DB, so the next night compares with
+exactly what members read. Methodology files are untouched, so `METHODOLOGY` and the human cutover for a methodology change
+(section 8) stand as they were.
+
+**Fails closed.** Any other failed gate, a failure that names nobody, more than `MCAP_PIT_MAX_HELD` (150) issuers, or no local copy of
+the authority's build: `GATES_FAILED`, nothing published, as before.
+
+**Coming back.** Each night judges a held issuer again against its accepted rows. It returns by itself when it no longer
+contradicts them; otherwise a person approves its correction (section 18.4). Nothing here approves a change of accepted history.
+
+**Where to look.** `held_back` in the release manifest (issuer, gates, accepted through), in `status.json` for the current authority,
+and `validation_candidate.json` / `history_candidate.json` in the run folder for the candidate's own verdict.
+
+**Measured on production's run of 2026-12-24 (dark, nothing published).** 50 of 5,605 held; every gate passes on the composed build;
+4,114 companies valued on 2026-12-23 (4,265 were on 2026-10-05); 0 accepted days removed; 3,771 accepted days of 79 companies
+changed, by at most 11%; 95% of the values within 10% of the vendor's figure of that day. Composing takes 14 s; the second suite and gates about as
+long as the first (6 to 11 minutes).

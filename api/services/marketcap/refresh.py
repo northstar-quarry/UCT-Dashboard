@@ -755,6 +755,15 @@ class Refresh:
             self.stage("suite", lambda: self._suite(bpath))
             val = self.stage("gates", lambda: self._gates(bpath))
             result.update(build_id=final["build_id"], gates=val["status"], failed=val.get("failed"))
+            if val["status"] != "PASS":           # hold_back.py: single issuers the gates name keep their accepted rows
+                hb = self.stage("hold_back", lambda: self._hold_back(bpath, final))
+                result["held_back"] = hb
+                if hb.get("build_path"):
+                    final, bpath = hb, hb["build_path"]
+                    self.stage("held_seal", lambda: self._seal(bpath))
+                    self.stage("held_suite", lambda: self._suite(bpath, "reports_held"))
+                    val = self.stage("held_gates", lambda: self._gates(bpath, "reports_held", "held_seal"))
+                    result.update(build_id=final["build_id"], gates=val["status"], failed=val.get("failed"))
             if val["status"] != "PASS":
                 L.finish_run(self.run_id, "GATES_FAILED", build_id=final["build_id"], error=f"gates failed: {val.get('failed')}",
                              result=result)
@@ -778,7 +787,7 @@ class Refresh:
     def _final(self):
         hb = {"in_progress": False, "run_id": None, "at": now_iso(), "last_run": self._last_summary(),
               "last_success_at": (self.ledger.last(("ADVANCED", "PUBLISHED_NOT_ADVANCED")) or {}).get("finished_at"),
-              "host": socket.gethostname()}
+              "host": socket.gethostname(), "held_back": self._held_now()}
         self._write_status(hb)
         try:
             pr = self.prune()
@@ -793,6 +802,17 @@ class Refresh:
                 self.ledger.event(self.run_id, "divergence_compacted", z)
         except Exception as e:  # noqa: BLE001 -- the reports stay as they are; tried again after the next run
             self.ledger.event(self.run_id, "divergence_compact_failed", str(e)[:500])
+
+    def _held_now(self) -> list | None:
+        """The companies members read at their accepted values (hold_back.py), of the CURRENT authority; None = unreadable."""
+        try:
+            t = self.cfg.target()
+            cur = P.read_pointer(t)
+            m = P.read_manifest(t, cur["build_id"], cur["manifest_sha256"]) if cur else {}
+        except Exception:  # noqa: BLE001 -- the heartbeat never fails a run
+            return None
+        return [{k: i.get(k) for k in ("cik", "ticker", "candidate_ticker", "gates", "accepted_through")}
+                for i in (m.get("held_back") or {}).get("issuers") or []]
 
     # ── retention (measured 2026-10-06: a run keeps ~3.4 GB data + ~2.9 GB SEC bulk; the worker volume has ~77 GB) ──
     def prune(self) -> dict:
@@ -936,14 +956,38 @@ class Refresh:
             nm: {"sha256": P.file_sha(os.path.join(self.data, nm))[0], "bytes": os.path.getsize(os.path.join(self.data, nm))}
             for nm in Q.BUILD_INPUTS if os.path.exists(os.path.join(self.data, nm))}}
 
-    def _suite(self, bpath):
-        from .validation import run_suite
-        return run_suite(bpath, self.data, os.path.join(self.rdir, "reports"), self.cfg.review, self.cmd)
+    def _hold_back(self, bpath, build) -> dict:
+        """The composed build (hold_back.py), or {"refused": why}: the run then ends GATES_FAILED, as without it."""
+        from . import hold_back as HB
+        rep = os.path.join(self.rdir, "reports")
+        v = json.load(open(os.path.join(self.rdir, "validation.json")))
+        hp = os.path.join(self.rdir, "history.json")
+        aid, ref = self._authority_build_db()
+        try:
+            if ref is None:
+                raise HB.CannotHold("the authority's build DB is not on this volume")
+            held = HB.named(v, rep, json.load(open(hp)) if os.path.exists(hp) else None, bpath)
+            held = HB.close_over_tickers(held, bpath, ref)
+            bid = datetime.now(timezone.utc).strftime("MCAP_V1-%Y%m%dT%H%M%SZ")
+            out = os.path.join(os.path.dirname(bpath), f"{bid}.db")
+            block = HB.compose(bpath, ref, held, out, bid)
+        except HB.CannotHold as e:
+            return {"refused": str(e)[:500]}
+        for n in ("validation", "history"):       # the candidate's own verdict stays readable beside the held build's
+            p = os.path.join(self.rdir, f"{n}.json")
+            if os.path.exists(p):
+                shutil.copyfile(p, os.path.join(self.rdir, f"{n}_candidate.json"))
+        return {"build_path": out, "build_id": bid, "stage": build["stage"], "n": len(held), "authority": aid,
+                "issuers": block["issuers"]}
 
-    def _gates(self, bpath):
+    def _suite(self, bpath, sub="reports"):
+        from .validation import run_suite
+        return run_suite(bpath, self.data, os.path.join(self.rdir, sub), self.cfg.review, self.cmd)
+
+    def _gates(self, bpath, sub="reports", seal="seal"):
         from .gates import evaluate
-        v = evaluate(bpath, os.path.join(self.rdir, "reports"), self.cfg.review.get("adjudication_dir"))
-        sealed = self.ledger.stage_done(self.run_id, "seal")
+        v = evaluate(bpath, os.path.join(self.rdir, sub), self.cfg.review.get("adjudication_dir"))
+        sealed = self.ledger.stage_done(self.run_id, seal)
         after = P.file_sha(bpath)[0]
         v["gates"]["SEALED"] = {"pass": after == sealed["db_sha256"], "value": {"sealed": sealed["db_sha256"], "after_suite": after},
                                 "definition": "the build DB is byte-identical before and after the report suite"}
@@ -1007,13 +1051,14 @@ class Refresh:
                                       "fetched_at")}
 
     def manifest_fields(self, bpath, build, src, sec) -> dict:
-        sealed = self.ledger.stage_done(self.run_id, "seal")
+        sealed = self.ledger.stage_done(self.run_id, "held_seal") or self.ledger.stage_done(self.run_id, "seal")
         kn = Q.knowledge(self.data)
         import sqlite3 as _s
         B = _s.connect(f"file:{bpath}?mode=ro", uri=True)
         man = dict(B.execute("SELECT key, value FROM manifest"))
         last = B.execute("SELECT MAX(d) FROM cap_daily").fetchone()[0]
         B.close()
+        held = json.loads(man["held_back"]) if man.get("held_back") else None
         files = sealed["inputs"]
         pa = (src or {}).get("prices") or {}
         price_block = ({k: pa.get(k) for k in ("price_version", "kind", "parent", "content_sha256", "rows", "symbols",
@@ -1030,7 +1075,8 @@ class Refresh:
         stages = {r[0]: (r[1], r[2]) for r in self.ledger.db.execute(
             "SELECT stage, started_at, finished_at FROM stage WHERE run_id=?", (self.run_id,))}
         git = lambda *a: subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True).stdout.strip()
-        return {"format": C.MANIFEST_FORMAT, "dataset": "MCAP_V1", "build_id": build["build_id"], "methodology": M.identity(),
+        return {**({"held_back": held} if held else {}),
+                "format": C.MANIFEST_FORMAT, "dataset": "MCAP_V1", "build_id": build["build_id"], "methodology": M.identity(),
                 "code": {"commit": man.get("code_commit"), "tree": git("rev-parse", "HEAD^{tree}") or None,
                          "dirty": bool(git("status", "--porcelain", "--", "api/services/marketcap"))},
                 "inputs": {"snapshot_id": snap, "files": files, "price_authority": {**price_block, "version": price_block["price_version"]} if price_block else None,
