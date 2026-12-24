@@ -806,7 +806,11 @@ export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regul
  *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
 export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
-  const at = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  // Pine's reference lists `time(timeframe, bars_back, timeframe_bars_back)` beside the session form, so a number standing second
+  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe: not read.
+  const second = named < 0 && node.args && node.args.length === 2 && node.args[1] && !node.args[1].name ? node.args[1].value : null
+  const at = second && second.type === 'number' ? 1 : named
   const v = at < 0 ? null : node.args[at].value
   if (!v || v.type !== 'number' || !Number.isInteger(v.value) || v.value < 0) return null
   return { call: { ...node, args: node.args.filter((_, i) => i !== at) }, back: v.value }
@@ -2693,7 +2697,9 @@ function pivotAtConfirmation(name, args) {
  *  a versioned script's `time` began reconciling to `time * 1000`
  *  (`PINE_CLOCK_TRANSFORM`) — `year(time)` then arrived and refused as "that
  *  argument". It is now its own identity: see `isPineBarTime` below. */
-const isLastBarTime = (node) => !!node && node.type === 'series' && node.name === 'lastbartime'
+// (in a script that declares a version it arrives in Pine's milliseconds, as `time` does: asked of the transform, as `isPineBarTime` is)
+const isLastBarTime = (node) => !!node && ((node.type === 'series' && node.name === 'lastbartime')
+  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.timenow()))
 
 /** The five clock fields Pine spells both as a bare global and as a
  *  one-argument function of a timestamp, for the ONE timestamp this door
@@ -4086,6 +4092,14 @@ const danglesIntoNextLine = (tok) => {
 const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
 const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
 
+/** Does the line that starts at token `i` hold a `=>` outside brackets? */
+const startsArm = (toks, i) => {
+  const { line } = toks[i]
+  let end = i
+  while (end < toks.length && toks[end].line === line) end += 1
+  return findTop(toks.slice(i, end), (t) => isPunct(t, '=>')) >= 0
+}
+
 /**
  * Tokens → a TREE of statements: `{header, body, sub}` at every level.
  *
@@ -4116,6 +4130,11 @@ export function blockStatements(toks, indents, indent) {
       const ln = indents[tok.line - 1] || 0
       const last = header[header.length - 1]
       const firstOnLine = header.length > 0 && tok.line !== last.line
+      // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
+      // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
+      // after a comma, so the line below can only be the next arm.
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',') && startsArm(toks, i)
+        && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
@@ -19883,6 +19902,9 @@ const PINE_CLOCK_TRANSFORM = Object.freeze({
   // ⭐ (2026-09-28) exact for the same reason: `timeclose` is whole seconds.
   time_close: () => cOp('*', [cSeries('timeclose'), cNum(1000)]),
   last_bar_time: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
+  // `timenow` is milliseconds too (`hist-check-88`, `now`). ⚰️ Handed on in seconds, so `time > timenow - 100 * 86400000` was true on
+  // every bar. The instant itself stays the newest bar's (`PINE_TO_CLOCK_SPELLING`).
+  timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
 })
 
 /** The reconciliation decision, in ONE place because there are TWO doors.

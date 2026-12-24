@@ -330,6 +330,7 @@ export const RUN_TEXT_FNS = Object.freeze({
     returns: 'string',
     fn: (v, f, tick) => {
       if (typeof v === 'string') return enumTitleOf(v)
+      if (v !== null && typeof v === 'object') throw new PineRuntimeError('`str.tostring` of a list or a record with a format chosen while running: TradingView was not asked what that prints')
       if (typeof v !== 'number') return ''
       if (f === '') throw new PineRuntimeError('`str.tostring` with an empty format: TradingView was not asked what that prints')
       return f === 'mintick' ? runTickText(v, tick) : runNumberText(v, f)
@@ -427,6 +428,12 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   'length/zero': { args: ['string'], returns: 'number',
     fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
+  // a timeframe an `if` or a `switch` chose, handed on as it is
+  'timeframe/chosen': { args: ['any'], returns: 'string',
+    fn: (v) => {
+      if (typeof v === 'string') return v
+      throw new PineRuntimeError('a timeframe no line chose (`na`): TradingView was not asked what a missing one is')
+    } },
   'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
     fn: (text, name, missing, ...values) => {
       const i = pickedTfAt(text)

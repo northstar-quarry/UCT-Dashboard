@@ -76,11 +76,12 @@ function bars() {
 }
 
 describe('⭐ timenow and its five calendar fields are declared, fetch-anchored clock entries', () => {
-  it('bare timenow clears the host lane and reads lastbartime', () => {
+  // `lastbartime` counts seconds and Pine's `timenow` milliseconds, as `time` does (`hist-check-88`)
+  it('bare timenow clears the host lane and reads lastbartime, in milliseconds', () => {
     const t = translatePine(S('timenow'), { strict: true })
     expect(t.ok, JSON.stringify(t.refusal)).toBe(true)
     expect(t.mode).toBe('host')
-    expect(t.outputs[t.selected].formula).toBe('lastbartime')
+    expect(t.outputs[t.selected].formula).toBe('lastbartime * 1000')
   })
 
   it.each([
