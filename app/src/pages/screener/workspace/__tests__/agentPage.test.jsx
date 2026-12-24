@@ -237,6 +237,18 @@ describe('asked in the panel', () => {
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Boards' })).getByRole('tab', { name: /^Swing/ }))
     await waitFor(() => expect(listed('w-9')).toEqual(['MU', 'PFE']), { timeout: 4000 })
   })
+  test('Create opens once the board is done, wherever the plan had it; Undo takes the board back', async () => {
+    const { say, said } = await panel()
+    model('apply', ['openBoard', { board: 'Earnings', start: 'blank' }], ['create', { words: 'stocks near their highs' }], ['addWidget', { ...NEW, widget: 'Chart', follow: 1 }])
+    await say('a board called earnings with stocks near their highs and a chart')
+    await waitFor(() => expect(boardMenu()).toHaveAccessibleName('Layouts, Earnings'), { timeout: 4000 })
+    await screen.findByRole('region', { name: 'The plan' })
+    expect(asked.map(a => a.text)).toEqual(['stocks near their highs'])
+    expect(made()).toHaveLength(1)
+    expect(said()).not.toMatch(/didn’t|not this part/)
+    await say('undo')
+    await waitFor(() => expect(boardMenu()).toHaveAccessibleName('Layouts, Mine'), { timeout: 4000 })
+  })
   test('a screen for the board that is opened first is not refused for want of a list on this one', async () => {
     const { say, said } = await panel({ [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-2', settings: {}, boards: [named('b-1', 'Mine', LIST, CHART), named('b-2', 'Only a chart', CHART)] }) }, 'chart-A')
     model('apply', ['openSaved', { screen: TWO.name, choose: null }, 'screenerPage'])

@@ -796,7 +796,7 @@ export const groupOfAction = (name) => {
 }
 /** An action's group on the page `names` (routingNames) is of. On the Screener's boards, opening a screen in the list is one of
  *  the things done to the board, so it is sent with those; without it the model adds a second list. */
-export const groupOn = (names, groupOf = groupOfAction) => (names?.screenerBoard === true ? (name) => (name === 'screener.openSaved' ? 'workspace' : groupOf(name)) : groupOf)
+export const groupOn = (names, groupOf = groupOfAction) => (names?.screenerBoard === true ? (name) => groupOf(name === 'screener.openSaved' ? 'screener.openBoard' : name) : groupOf)
 
 /**
  * ⭐ (AUDIT of #3066) A GUEST ACTION: `action` joins (on) or leaves (off) the existing group `id` while its capability is

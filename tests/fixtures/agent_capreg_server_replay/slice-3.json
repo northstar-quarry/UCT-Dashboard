@@ -1959,7 +1959,7 @@
    "domain": "screener",
    "target": "screenerBoard",
    "summary": "Open Create on the Screener with the member's own words: it reads them into a plan for a new or changed screen, columns, a widget about a list or a formula, and puts it on the board when they agree.",
-   "hints": "target = the ref of the Screener board entry. words = what they asked for, in their words, whole. Use it when they want something MADE on the board (\"make me a screen of…\", \"add a column for…\", \"a chart of RS by sector\"), and for every new screen on RS, a UCT rating or a theme, which screener.run cannot use. A question about stocks that wants an answer here is not this. It asks for itself what is unclear, so do not ask first. A widget that is in canAdd is screener.addWidget, never this. It is the only step of its plan.",
+   "hints": "target = the ref of the Screener board entry. words = what they asked for, in their words, whole. Use it when they want something MADE on the board (\"make me a screen of…\", \"add a column for…\", \"a chart of RS by sector\"), and for every new screen on RS, a UCT rating or a theme, which screener.run cannot use. A question about stocks that wants an answer here is not this. It asks for itself what is unclear, so do not ask first. A widget that is in canAdd is screener.addWidget, never this; so is a list on a screen that is there by its name (savedScreens, UCT's own): widget Results, screen = that name. Once in a plan; it opens after the other steps.",
    "args": {
     "type": "object",
     "properties": {

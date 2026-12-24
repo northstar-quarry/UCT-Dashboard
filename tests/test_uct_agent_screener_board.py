@@ -106,9 +106,23 @@ def test_a_question_about_which_list_is_asked(message):
     assert [o["action"] for o in e["ops"]] == ["screener.changeWidget"]
 
 
-def test_the_board_half_of_a_request_is_done_and_the_other_half_said():
-    e = ask("open my Swing board and show me stocks with rs rank over 90", env("apply", reply=NAMES, ops=[OPEN, RUN]))
+BOTH = "open my Swing board and show me stocks with rs rank over 90"
+
+
+def test_the_board_half_of_a_request_is_done_and_create_gets_the_other():
+    e = ask(BOTH, env("apply", reply=NAMES, ops=[OPEN, RUN]))
+    assert [o["action"] for o in e["ops"]] == ["screener.openBoard", "screener.create"] and e["reply"] == ""
+    assert e["ops"][1]["args"] == {"words": BOTH} and e["ops"][1]["target"] == "s4"
+    e = ask(BOTH, env("apply", reply=NAMES, ops=[OPEN, RUN, _op("create", words="leaders")]))
+    assert [o["args"] for o in e["ops"] if o["action"] == "screener.create"] == [{"words": BOTH}]      # once, in their words
+
+
+def test_the_half_nobody_can_do_is_said():
+    e = ask(BOTH, env("apply", reply=NAMES, ops=[OPEN, RUN]), ALL + [c for c in BOARD if c["name"] != "screener.create"])
     assert [o["action"] for o in e["ops"]] == ["screener.openBoard"] and e["reply"] == turn.BOARD_HALF_ONLY
+    # a screen of the model's own beside a step on the list they named: they asked for no stocks, so nothing is made
+    e = ask("make the list with the rs leaders wider", env("apply", reply=NAMES, ops=[_op("changeWidget", widget=1, change="wider", other=None), RUN]))
+    assert [o["action"] for o in e["ops"]] == ["screener.changeWidget"] and e["reply"] == turn.BOARD_HALF_ONLY
 
 
 RS_LIST = _op("addWidget", widget="Results", screen="UCT RS Leaders", follow=None, tab_of=None)
@@ -125,9 +139,10 @@ def test_a_new_list_on_a_rating_goes_to_create_and_no_other_screen_stands_in_for
 
 @pytest.mark.parametrize("planned,left", [([OPEN], ["openBoard"]), ([OPEN, RS_LIST], ["openBoard"]), ([OPEN, RS_LIST, RIGHT], ["openBoard"]), ([OPEN, LEADERS], ["openBoard"]),
                                           ([OPEN, RS_LIST, A_CHART], ["openBoard", "addWidget"])])
-def test_the_half_that_is_not_done_is_said_even_when_the_model_left_it_out(planned, left):
-    e = ask("open my Swing board and show me stocks with rs rank over 90", env("apply", reply=NAMES, ops=planned))
-    assert [o["action"] for o in e["ops"]] == [f"screener.{n}" for n in left] and e["reply"] == turn.BOARD_HALF_ONLY
+def test_create_gets_the_other_half_even_when_the_model_left_it_out(planned, left):
+    e = ask(BOTH, env("apply", reply=NAMES, ops=planned))
+    assert [o["action"] for o in e["ops"]] == [*(f"screener.{n}" for n in left), "screener.create"] and e["reply"] == ""
+    assert e["ops"][-1]["args"] == {"words": BOTH}
 
 
 def test_a_list_named_by_its_rating_is_added_and_changed_without_a_word_more():

@@ -102,7 +102,7 @@ export function registerScreenerBoardCapabilities() {
       if (!s) return undefined
       return [{
         ref: refFor('screenerBoard', REF), label: 'The Screener board (the widgets on it, the member\'s other boards, the ready-made ones)',
-        board: s.name, widgets: s.widgets, myBoards: s.boards, readyMade: s.ready, canAdd: s.canAdd, notHere: s.notHere,
+        board: s.name, widgets: s.widgets, ...(s.widgets.some((w) => w.widget === 'Results') ? { anotherScreenInTheListThatIsThere: 'screener.openSaved' } : {}), myBoards: s.boards, readyMade: s.ready, canAdd: s.canAdd, notHere: s.notHere,
         ...(s.phone ? { phone: 'one widget at a time, in this order: left / right move it one place, top / bottom to the first / last. Pressing a stock opens its chart and news', onAComputerOrTablet: s.wider } : {}), ...(s.writable ? {} : { readOnly: true }),
       }]
     },
@@ -170,8 +170,9 @@ export function registerScreenerBoardCapabilities() {
     ...common,
     name: 'screener.create',
     undo: 'none',
+    deferred: true,                  // it opens a window over the board, so the board's own steps are done first
     summary: 'Open Create on the Screener with the member\'s own words: it reads them into a plan for a new or changed screen, columns, a widget about a list or a formula, and puts it on the board when they agree.',
-    hints: `${entry}words = what they asked for, in their words, whole. Use it when they want something MADE on the board ("make me a screen of…", "add a column for…", "a chart of RS by sector"), and for every new screen on RS, a UCT rating or a theme, which screener.run cannot use. A question about stocks that wants an answer here is not this. It asks for itself what is unclear, so do not ask first. A widget that is in canAdd is screener.addWidget, never this. It is the only step of its plan.`,
+    hints: `${entry}words = what they asked for, in their words, whole. Use it when they want something MADE on the board ("make me a screen of…", "add a column for…", "a chart of RS by sector"), and for every new screen on RS, a UCT rating or a theme, which screener.run cannot use. A question about stocks that wants an answer here is not this. It asks for itself what is unclear, so do not ask first. A widget that is in canAdd is screener.addWidget, never this; so is a list on a screen that is there by its name (savedScreens, UCT's own): widget Results, screen = that name. Once in a plan; it opens after the other steps.`,
     args: obj({ words: { type: 'string' } }),
     check: (st, { words }, env) => (!env?.target?.canCreate ? 'Create is not available on your account right now.' : !String(words || '').trim() ? 'Say what to make.'
       : Object.keys(st.plan.set).length || st.plan.open !== env.target.open ? 'Create opens by itself. Ask for it once the board is the way you want it.' : null),

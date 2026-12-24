@@ -461,6 +461,11 @@ describe('Create', () => {
     expect(res.undo).toBe(null)
     expect(st.taken).toEqual([])
   })
+  it('follows a list that is not there yet on an empty board, and no missing one on another', async () => {
+    expect((await run(['openBoard', { board: 'Earnings', start: 'blank' }], add('chart', { follow: 1 }))).res.ok).toBe(true)
+    expect(st.board().widgets).toMatchObject([{ type: 'chart', color: 'A' }])
+    expect((await run(add('chart', { follow: 9 }))).why).toMatch(/^There is no widget 9 on “Earnings”/)
+  })
   it('goes by itself, and is refused where it is switched off', async () => {
     expect((await run(add('chart'), create('a list'))).why).toMatch(/^Create opens by itself/)
     expect((await run(create('a list'), add('chart'))).why).toMatch(/^Create opens by itself/)

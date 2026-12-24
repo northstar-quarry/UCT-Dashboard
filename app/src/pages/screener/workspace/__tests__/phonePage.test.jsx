@@ -1,7 +1,7 @@
 // The Screener's boards on a phone, whole: one widget on show, the list in use kept behind it, a pressed stock over both.
 // The server is the stand-in the other page tests use; the chart is one that shows which stock it was handed.
 import { useEffect } from 'react'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -425,6 +425,19 @@ describe('the rest of the page', () => {
     expect(await screen.findByTestId('scan-builder')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back to my boards' }))
     await screen.findByTestId('focus-row-NVDA')
+  })
+  test('UCT Agent opens from the Tools of a member who has it, and is not named to another', async () => {
+    agent = agentOnBoard({ open: false })
+    agent.app.setOpen = vi.fn()
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    press(await sheet('Tools'), /^UCT Agent/)
+    expect(agent.app.setOpen).toHaveBeenCalledWith(true)
+    cleanup()
+    agent = agentOnBoard({ allowed: false })
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    expect(within(await sheet('Tools')).queryByRole('button', { name: /UCT Agent/ })).toBeNull()
   })
   test('the joystick steps the list both ways, and opens its screens', async () => {
     hub.eligible = true

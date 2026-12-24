@@ -145,7 +145,7 @@ export function step(kind, now, plan, args, ctx) {
       opts = { spec: spec || { filters: [] }, screen: { id, name, kind: of, spec: spec || { filters: [] } } }
     }
     const beside = args.follow ? at(args.follow) : null, host = args.tab_of ? at(args.tab_of) : null
-    if (args.follow && !beside) return notThere(args.follow)
+    if (args.follow && !beside && count) return notThere(args.follow) // (on an empty board there is nothing to follow yet)
     if (args.tab_of && !host) return notThere(args.tab_of)
     const free = freeColor()
     if (type === RESULTS && args.follow === 0 && !free && !phone) return no(NO_COLOR)

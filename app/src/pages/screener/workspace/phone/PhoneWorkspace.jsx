@@ -18,6 +18,7 @@ import '../../focus/FocusMenus.module.css'
 import focus from '../../focus/FocusScreener.module.css'
 import useDescribe from '../../focus/useDescribe'
 import { useNameDialog } from '../../focus/useNameDialog'
+import { useAgentApp } from '../../../../agent/agentApp'
 import AgentBridge from '../AgentBridge'
 import { handToBuilder } from '../arrival'
 import { boardColors, dress, undress } from '../boardColors'
@@ -154,7 +155,9 @@ export default function PhoneWorkspace({ modeTabs = null }) {
     ] }]
   }
   const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
+  const agent = useAgentApp()
   const tools = () => [{ label: '', rows: [
+    ...(agent?.allowed ? [{ key: 'agent', icon: 'compass', label: 'UCT Agent', hint: 'Say what to change on this board', run: () => agent.setOpen(true) }] : []),
     { key: 'builder', icon: 'screener', label: 'Scan builder', hint: 'Write a screen rule by rule', run: () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) }) },
     ...help.rows,
   ] }]

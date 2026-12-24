@@ -1761,16 +1761,20 @@ def on_a_board(env: dict, msg: str, offered: set, ref: str | None) -> dict | Non
             and ((of(o) in offered and o.get("target") == ref) or of(o) == "screener.openSaved")]
     screens = [o for o in ops if of(o).startswith("screener.") and o not in ours]
     quiet = {**env, "reply": "", "question": None, "research": None, "need_groups": None}
+    create = {"action": "screener.create", "target": ref, "args": {"words": msg}}
     # a new widget or another board is not an answer to words that ask for stocks: at most the other half of them
     beside = picks and all(of(o) in ("screener.addWidget", "screener.openBoard", "screener.board") for o in ours)
     if env.get("disposition") in MUTATING and not (wants and beside) and (ours or (ops and names_a_thing and not screens)):
-        return {**quiet, "ops": [o for o in ops if o not in screens], "reply": BOARD_HALF_ONLY if screens or beside else ""}
+        kept, half = [o for o in ops if o not in screens], bool(screens or beside)
+        if half and picks and "screener.create" in offered:      # the stocks they ask for: Create opens once the board is done
+            return {**quiet, "ops": [*(o for o in kept if of(o) != "screener.create"), create]}
+        return {**quiet, "ops": kept, "reply": BOARD_HALF_ONLY if half else ""}
     if not screens and not wants:
         return env
     if names_a_thing and not screens and (env.get("disposition") == "clarify" or _LOSES_OR_KEEPS.search(msg)):
         return {**env, "research": None}          # "which one: left or right?"
     if (wants or picks) and "screener.create" in offered:
-        return {**quiet, "disposition": "apply", "ops": [{"action": "screener.create", "target": ref, "args": {"words": msg}}]}
+        return {**quiet, "disposition": "apply", "ops": [create]}
     return None
 
 
