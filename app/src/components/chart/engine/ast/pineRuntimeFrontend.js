@@ -10663,7 +10663,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const node1 = positionaliseRequest(node0)
     settledReadAt = owner === null && node1.tok && Number.isInteger(node1.tok.index) ? node1.tok.index : -1
     let nth = -1
-    const node = atObjectDoor || list ? node1 : { ...node1, args: node1.args.map((x) => {
+    // (the host's reader of whose bars and which period: `hostTarget`'s, below)
+    const makeTargetReader = () => {
+      // ⭐ RS RATING L12 PR 2 — this reader alone reads a daily read above an intraday chart (`above`)
+      const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
+        intradayHtfReads: intradayHtfAdmitted(),
+        aboveDailyExpressions: dailyExpressionAdmitted() })
+      // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
+      // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
+      // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
+      if (inputs && typeof inputs === 'object') reader.inputValues = inputs
+      return reader
+    }
+    const node2 = atObjectDoor || list ? node1 : { ...node1, args: node1.args.map((x) => {
       if (x && x.name) return x
       nth += 1
       if (nth > 1) return x
@@ -10671,6 +10683,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const word = settledRequestWord(was, scope, nth === 0)
       return word === was ? x : x && x.value !== undefined ? { ...x, value: word } : word
     }) }
+    // ⛔ and only where that is a request the reader can answer: `US10Y` or a spread put in the name's place refused the whole script,
+    // where the name itself is asked for at the bind and leaves its own lines empty
+    const node = node2 !== node1 && node2.args.some((x, i) => x !== node1.args[i]) && (() => {
+      try {
+        const reader = makeTargetReader()
+        return !!reader.requestTargetOf(node2) && !reader.otherSymbolStaticDeclineOf(node2)
+      } catch { return false }
+    })() ? node2 : node1
     const at = locate(node.tok)
     requestTokAt = node.tok && Number.isInteger(node.tok.index) ? node.tok.index : -1
     const positional = node.args.filter((x) => !x || !x.name)
@@ -10756,14 +10776,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const identity = list ? null : (() => {
       let t = null
       try {
-        // ⭐ RS RATING L12 PR 2 — this reader alone reads a daily read above an intraday chart (`above`)
-        targetReader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
-          intradayHtfReads: intradayHtfAdmitted(),
-          aboveDailyExpressions: dailyExpressionAdmitted() })
-        // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
-        // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
-        // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
-        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs
+        targetReader = makeTargetReader()
         t = targetReader.requestTargetOf(node)
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)

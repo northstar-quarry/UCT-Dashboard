@@ -102,6 +102,15 @@
       "expectRed": "a symbol kept in a `var`, looking ahead"
     },
     {
+      "id": "SY-2",
+      "mutant": "a symbol no reader can answer is put in the place of its name",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!!reader.requestTargetOf(node2) && !reader.otherSymbolStaticDeclineOf(node2)",
+      "to": "true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "CONTROL: a symbol no reader can answer is still asked for by its name"
+    },
+    {
       "id": "PA-1",
       "mutant": "what a call wrote into its copy is never the run's",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",

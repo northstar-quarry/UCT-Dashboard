@@ -94,6 +94,10 @@ describe('a list no line changes, a name no line writes again', () => {
     }
     expect(refusal(`${L}${g('tfs.get(2)')}`)).not.toBeNull()
   })
+  it('CONTROL: a symbol no reader can answer is still asked for by its name: the script draws its other lines', () => {
+    expect(refusal('var string S = "US10Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()
+    expect(refusal('plot(request.security("US10Y", timeframe.period, close))\nplot(close)')).toBe('pine:request')
+  })
   it('CONTROL: a symbol written again is not settled', () => {
     expect(refusal('var string S = syminfo.tickerid\nif close > open\n    S := "AMEX:SPY"\nplot(request.security(S, "W", close[1], lookahead = barmerge.lookahead_on))')).not.toBeNull()
   })
