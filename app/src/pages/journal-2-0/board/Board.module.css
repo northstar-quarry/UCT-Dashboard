@@ -371,6 +371,7 @@
   .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
   .wInner.wInner th { white-space: normal; vertical-align: bottom; }
   .wInner.wInner th:not(:first-child) { padding-left: 4px; padding-right: 4px; }
+  .wInner.wInner td:first-child { white-space: normal; line-height: 1.25; }
 }
 @container (max-width: 260px) {
   .wInner.wInner :is(th, td) { padding-left: 3px !important; padding-right: 3px !important; font-size: 12px; }
