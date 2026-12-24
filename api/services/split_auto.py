@@ -88,7 +88,6 @@ PACK_WAIT_S = 1500.0
 TOL = 0.02
 #: ...and to this much in a COARSE stretch (`_intraday_plan`), where the factors are at least COARSE_APART times apart
 COARSE, COARSE_APART = 0.15, 1.5
-MISSED, MISSED_APART = 0.1, 4.0           # a second source's step this near (ln) the factor of a later split of 1-for-4 or more
 PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
@@ -548,31 +547,17 @@ def _scaled(rows: list, factors: Sequence) -> list:
     return [bars_sanitize.scale_bar(dict(b), f) for b, f in zip(rows, factors) if abs(f - 1.0) >= 1e-9]
 
 
-def _whole_until(days: Sequence, events: Sequence) -> list:
-    """The newest of a second source's `days` [(YYYYMMDD, close)] (oldest first) that carry every later split. It can
-    miss one on its oldest days alone: then its close steps by that split's whole factor on a day no split was made
-    (BTLN's 1-for-8 of 2026-09-28: 0.926 on 2025-12-31, 7.60 on 01-02; NEXR's 1-for-14). What is older than such a step
-    is not taken. Splits of MISSED_APART or more: a thin stock really does double or triple in a day (JAGX x2.9 on
-    2019-03-18, SMX x2.9 on 2025-11-26, IMMP x3.1 on 2015-05-19), and those are the days this source is asked for."""
-    for i in range(len(days) - 1, 0, -1):
-        k, move = days[i][0], math.log(days[i][1] / days[i - 1][1])
-        if any(int(d.replace("-", "")) > k and abs(math.log(f)) >= math.log(MISSED_APART)
-               and abs(move + math.log(f)) <= MISSED for d, f in events):
-            return list(days[i:])
-    return list(days)
-
-
-def _second_source(sym: str, before: int, events: Sequence) -> dict:
+def _second_source(sym: str, before: int) -> dict:
     """{YYYYMMDD: close} of `sym`'s days older than the vendor's first (`before`), on the vendor's scale: the app's own
-    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`; an
-    unproven join is `AddOnlyBar`s, not taken). {} when there is none or it cannot be read: `older` judges alone."""
+    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`). Its
+    `AddOnlyBar`s are not taken: an unproven join, or days older than a split it misses (`bars_fetch._miss_a_split`).
+    {} when there is none or it cannot be read: `older` judges alone."""
     from api.services import bars_fetch, bars_sqlite
     try:
         _take()
-        full = sorted((int(str(b["t"]).replace("-", "")), float(b["c"])) for b in bars_fetch._fetch_daily(
-            sym, 12500, deep=True) if b.get("c") and not isinstance(b, bars_sqlite.AddOnlyBar))
-        n = sum(1 for k, _c in full if k < before)                       # (and the vendor's first: a step may be there)
-        return {k: c for k, c in _whole_until(full[:n + 1], events) if k < before}
+        full = bars_fetch._fetch_daily(sym, 12500, deep=True)
+        return {k: float(b["c"]) for b in full for k in [int(str(b["t"]).replace("-", ""))]
+                if k < before and b.get("c") and not isinstance(b, bars_sqlite.AddOnlyBar)}
     except Exception as e:  # noqa: BLE001 - a second opinion: without it the check is what it was
         _log.info("[split-auto] %s: no second source for its older days: %s", sym, type(e).__name__)
         return {}
@@ -587,7 +572,7 @@ def _older_days(sym: str, rows: Sequence, after: tuple, events: Sequence) -> tup
     a right W or M refused night after night for not agreeing with it. The second source holds those very days, on the
     vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it, or older than what
     it holds whole: `older`, as before."""
-    theirs = _second_source(sym, rows[-1][1] + 1, events)
+    theirs = _second_source(sym, rows[-1][1] + 1)
     n = next((i for i, r in enumerate(rows) if r[1] in theirs), len(rows))
     if n < len(rows):
         try:
