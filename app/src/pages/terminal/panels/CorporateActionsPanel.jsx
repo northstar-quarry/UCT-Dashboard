@@ -77,7 +77,7 @@ function ActionTable({ sym, kind, rows, shown, total, table = null }) {
           {(sorted ? sorted.rows : rows.slice(0, shown)).map((r) => (
             <tr key={r.date} data-testid={`terminal-cact-${splits ? 'split' : 'dividend'}-${r.date}`}>
               <td>{dateWords(r.date)}</td>
-              <td className={styles.phoneWrap}>{splits ? splitWords(r.ratio) : amountWords(r.amount)}</td>
+              <td className={styles.phoneWrap}>{splits ? splitWords(r.ratio, r.factor) : amountWords(r.amount)}</td>
             </tr>
           ))}
         </tbody>

@@ -904,4 +904,15 @@ export function valuationNote(metrics) {
 }
 
 /** The metric's unit and its one-line method, as a picker or a row shows it. */
-export const metricSub = (m) => [unitWords(m.unit), m.subtitle].filter(Boolean).join(', ')
+export const metricSub = (m, unit = unitWords(m.unit)) => [unit, m.subtitle].filter(Boolean).join(', ')
+
+/** The unit of one table row, in the currency its companies report in: "US dollars" sat over TSMC's TWD figures.
+ *  Two companies in two currencies: "each in its own currency". */
+export function rowUnitWords(metric, rows) {
+  if (!isMoney(metric)) return unitWords(metric.unit)
+  const codes = [...new Set((rows || []).filter((r) => !r.words).map((r) => r.currency))]
+  if (!codes.length || (codes.length === 1 && codes[0] === 'USD')) return unitWords(metric.unit)
+  const one = codes.length === 1
+  const money = one ? (isKnownCurrency(codes[0]) ? codes[0] : 'the reporting currency') : 'each in its own currency'
+  return metric.unit === 'usd_per_share' ? (one ? `${money} per share` : `per share, ${money}`) : money
+}

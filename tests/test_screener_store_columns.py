@@ -437,7 +437,7 @@ def test_the_client_text_states_the_owners_numbers():
     assert f"at least {sd.FLOOR_SHARES:,} shares" in block("short_interest_chg_pct")
     for c in SC.EPS_REV_COLUMNS:
         assert f"more than {ER.HELD_TOLERANCE_PCT:g}%" in block(c) and f"last {SC.EPS_REV_WINDOW} days" in block(c)
-        assert f"at most {EH.MAX_SYMBOLS}" in block(c)
+        assert f"at most {EH.MAX_SYMBOLS:,}" in block(c)
 
 
 def test_every_column_publishes_a_method_with_its_source_and_rule():
