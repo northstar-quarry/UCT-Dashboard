@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { createElement } from 'react'
-import { COIN_LOGO_VERSION, LOGO_ASSET_VERSION, logoVersion } from './logoVersion'
-import CompanyLogo from '../components/CompanyLogo'
+import { COIN_LOGO_VERSION, LOGO_ASSET_VERSION } from './logoVersion'
+import CompanyLogo, { logoVersion } from '../components/CompanyLogo'
 import { prefetchLogos } from '../utils/prefetchLogos'
 
 describe('logo addresses', () => {

@@ -2125,7 +2125,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
-import { logoVersion, looksLikeCoin } from '../lib/logoVersion'
+import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
@@ -6034,7 +6034,7 @@ function StockChartBody({
     img.onload = () => { if (!cancelled) show(img.naturalWidth > 2 ? img : null) }
     img.onerror = () => { if (!cancelled) show(null) }
     // UCT pseudo-tickers use the bundled compass mark; real tickers use the proxy.
-    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}${looksLikeCoin(s) ? `?v=${logoVersion(s)}` : ''}`
+    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}${looksLikeCoin(s) ? `?v=${COIN_LOGO_VERSION}` : ''}`
     return () => { cancelled = true }
   }, [sym, watermark, wmLogoEnabled, watermarkBrandMark])
   // Push the badge state to the primitive (redraws; block re-lays-out to include it).

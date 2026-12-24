@@ -9,7 +9,7 @@
 // zero-network read. Low-priority, deduped for the session, and bounded so a giant
 // scan list can't fire thousands at once.
 import { expandRatioTickers } from '../lib/ratioSymbol'
-import { logoVersion } from '../lib/logoVersion'
+import { logoVersion } from '../components/CompanyLogo'
 
 const _warmed = new Set()          // session-dedup: never warm the same symbol twice
 const MAX_PER_CALL = 300           // bound a single call (huge scan lists)
