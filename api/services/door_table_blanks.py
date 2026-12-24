@@ -87,6 +87,9 @@ def mostly_blank(record: Any) -> List[Any]:
         read = ((record or {}).get("drawings") or {}).get("blank") if isinstance(record, Mapping) else None
         if not isinstance(read, Mapping):
             return []
+        from api.services import door_table_dates  # (2026-12-23) n/a only on rows dated before the check's bars
+        if read.get(door_table_dates.MARK):
+            return []
         blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
         if blank < MIN_BLANK or blank < values:
             return []

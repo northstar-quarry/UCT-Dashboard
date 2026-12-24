@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23, rig set n capability-N288) a table's n/a on rows dated before the check's first bar, which the member's chart holds, is not sent back as a mostly blank table.",
+ "mutants": [
+  {
+   "id": "TD-1",
+   "mutant": "the mark on the record's table read is ignored",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if read.get(door_table_dates.MARK):",
+   "to": "        if False and read.get(door_table_dates.MARK):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
+   "expectRed": "THE_CASE_rows_dated_before_the_bars"
+  },
+  {
+   "id": "TD-2",
+   "mutant": "a date the member's chart does not reach either is moved too",
+   "file": "api/services/door_table_dates.py",
+   "from": "reach <= d.strip() < first",
+   "to": "d.strip() < first",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
+   "expectRed": "CONTROL_a_date_the_chart_does_not_reach"
+  },
+  {
+   "id": "TD-3",
+   "mutant": "the moved run is not read: every dated table is marked",
+   "file": "api/services/door_table_dates.py",
+   "from": "        if not isinstance(got, Mapping) or _mostly(got):",
+   "to": "        if not isinstance(got, Mapping):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
+   "expectRed": "CONTROL_blanks_that_are_not_the_dates"
+  },
+  {
+   "id": "TD-4",
+   "mutant": "the check never marks the record it hands on",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if not tried.get(\"drew\"):                      # ⭐⭐ (2026-12-23, set n N288) n/a dated before these bars",
+   "to": "        if False:                      # ⭐⭐ (2026-12-23, set n N288) n/a dated before these bars",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
+   "expectRed": "the_check_marks_the_record"
+  }
+ ]
+}

@@ -3678,6 +3678,12 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                             spent=time.monotonic() - started, carried=probed[2]))
         if kept_newest:                                # (2026-12-22) more of a kind than the chart keeps: said
             v.facts = {**v.facts, door_dropped_drawings.FACT: kept_newest}
+        if not tried.get("drew"):                      # ⭐⭐ (2026-12-23, set n N288) n/a dated before these bars
+            from api.services import door_table_dates
+            v.record, dated = door_table_dates.marked(v.record, reached[0], probed[0], sym, tf,
+                                                      lambda on: ssl.run(source, probed[0], inputs=on, **probed[1]))
+            if dated:
+                v.facts = {**v.facts, door_table_dates.FACT: dated}
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
