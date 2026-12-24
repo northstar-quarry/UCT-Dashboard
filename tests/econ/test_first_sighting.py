@@ -180,3 +180,39 @@ def test_the_boot_of_the_service_runs_it():
     src = inspect.getsource(service.EconService.boot)
     assert src.index("republish_pending") < src.index("place_all_first_sightings") < src.index("_refresh_states")
     assert SeriesSpec(registry.get("USEFFR")).adapter == "nyfed"
+
+
+def test_a_kept_file_answers_every_request_the_real_client_can_make():
+    """2026-12-24, production: the Labor Department's adapter asks by POST, the kept file only knew GET, so 65 refused files
+    'did not parse' and three periods of USPPIFDNSA and USIMPPRICE stayed on the day they were let through."""
+    import inspect
+    from api.services.econ.http import HttpClient
+    kept = ingest._KeptPayload(b"{}")
+    asks = [n for n, f in vars(HttpClient).items() if inspect.isfunction(f) and not n.startswith("_") and "url" in inspect.signature(f).parameters]
+    assert {"get", "post_json", "post_form"} <= set(asks)
+    for n in asks:
+        want = list(inspect.signature(getattr(HttpClient, n)).parameters)[1:]
+        assert list(inspect.signature(getattr(kept, n)).parameters) == want, n
+        assert getattr(kept, n)(*(["https://x"] + [{}] * (len(want) - 1))).content == b"{}", n
+
+
+def test_the_labor_departments_kept_file_is_read_again():
+    from api.services.econ.adapters.bls import BlsAdapter, series_id_of
+    spec = SeriesSpec(registry.get("USIMPPRICE"))
+    rows = [{"year": "2026", "period": "M10", "periodName": "October", "value": "153.8", "footnotes": [{}]},
+            {"year": "2026", "period": "M09", "periodName": "September", "value": "152.2", "footnotes": [{}]}]
+    body = json.dumps({"status": "REQUEST_SUCCEEDED", "responseTime": 1, "message": [],
+                       "Results": {"series": [{"seriesID": series_id_of(spec), "data": rows}]}}).encode()
+    got = BlsAdapter(clock=lambda: LANDED).fetch([spec], mode="latest", http=ingest._KeptPayload(body))
+    assert {o.period_start: o.value for r in got for o in r.observations} == {"2026-10-01": 153.8, "2026-09-01": 152.2}
+
+
+def test_files_that_do_not_parse_are_one_log_line(s, monkeypatch, tmp_path, caplog):
+    refused_for_two_weeks(s, monkeypatch)
+    for f in (tmp_path / "arch" / "nyfed").glob("*.bin"):
+        f.write_bytes(b"<html>")
+    with caplog.at_level("INFO", logger=ingest.log.name):
+        poll(s, LANDED, (HIST + LATE)[-12:])
+    lines = [r.getMessage() for r in caplog.records if "do not parse" in r.getMessage()]
+    assert len(lines) == len(SYMS) and all(f"{len(LATE)} archived payload(s)" in x for x in lines), lines
+    assert {a for a, _ in firsts(s).values()} == {LANDED}
