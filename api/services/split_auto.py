@@ -85,6 +85,8 @@ BREAKER = 10
 PACK_WAIT_S = 1500.0
 #: a stored close over the vendor's is a factor, to this much
 TOL = 0.02
+#: ...and to this much in a COARSE stretch (`_intraday_plan`), where the factors are at least COARSE_APART times apart
+COARSE, COARSE_APART = 0.15, 1.5
 PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
@@ -289,7 +291,7 @@ def _bracketed(rows: Sequence, out: Sequence, seen: set, cands: Sequence, todo: 
     return sum(1 for n in sides.values() if n == 2)
 
 
-def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
+def judge(rows: Sequence, vendor: dict, events: Sequence, tol: float = TOL) -> tuple:
     """([factor of each row], rows the vendor proved, rows inferred). `rows` = [(session iso, key, close)], oldest first;
     `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
     from api.services import split_heal_rows as shr
@@ -308,7 +310,7 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
             continue
         v = vendor.get(k)
         held += 1 if v else 0
-        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= TOL] if v else []
+        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= tol] if v else []
         if len(hit) == 1:
             out[i] = hit[0]
     old = [i for i in range(n) if cands[i] != [1.0]]
@@ -380,6 +382,16 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
             break
         out[i] = last                                      # a stray one: the day after's
     return out
+
+
+def _far_apart(rows: Sequence, events: Sequence) -> bool:
+    """Every two factors a row of `rows` could be on are COARSE_APART times apart: COARSE cannot take one for another."""
+    from api.services import split_heal_rows as shr
+    for s in {r[0] for r in rows}:
+        c = sorted({float(f"{f:.10g}") for f in shr.candidates(s, events)})
+        if any(b / a < COARSE_APART for a, b in zip(c, c[1:])):
+            return False
+    return True
 
 
 def spans(rows: Sequence, factors: Sequence) -> list:
@@ -465,7 +477,13 @@ def _session(ts: int) -> str:
 
 
 def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tuple:
-    """(the series' rev when read, its spans, its _Facts)."""
+    """(the series' rev when read, its spans, its _Facts).
+
+    A COARSE STRETCH (2026-12-23). The oldest rows of a series can come from another source (whole cents, no volume, a few
+    percent beside the vendor's bar of the same minute). At TOL they prove nothing, and that one stretch refused the whole
+    series every night: INVZ's 1m (26% of the rows of its first stretch within 2%, 90% within 15%) and MDXH's 5m stood 20x
+    too low for good. A stretch refused at TOL is judged once more at COARSE, by the same rules, and ONLY where the factors
+    are so far apart that COARSE cannot take one for another and the stretch right AFTER it is proven at TOL."""
     from api.services import bars_sqlite
     rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
     cut = datetime.fromisoformat(events[-1][0]).replace(tzinfo=_ET).timestamp()
@@ -475,10 +493,26 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
     facts = _Facts()
     at, memo = None, {}
 
+    refused: list = []                                    # the stretch just refused at TOL: (rows, vendor's, why)
+
     def flush() -> None:
-        f, proven, inferred = judge(window, vendor.closes(tf, at), events)
-        out.extend(spans(window, f))
-        facts.add(window, f, proven, inferred)
+        held = vendor.closes(tf, at)
+        try:
+            got = [(window, judge(window, held, events))]
+        except ValueError as e:
+            if refused or not _far_apart(window, events):
+                raise refused[0][2] if refused else e
+            refused.append((window, held, e))
+            return
+        if refused:
+            old, theirs, why = refused.pop()
+            try:
+                got.insert(0, (old, judge(old, theirs, events, COARSE)))
+            except ValueError:
+                raise why from None
+        for w, (f, proven, inferred) in got:
+            out.extend(spans(w, f))
+            facts.add(w, f, proven, inferred)
     for ts, c in bars_sqlite.iter_ts_close(sym, tf):
         if not c or c <= 0:
             continue
@@ -494,6 +528,8 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
         window.append((day, int(ts), float(c)))
     if window:
         flush()
+    if refused:
+        raise refused[0][2]
     return rev, out, facts
 
 
