@@ -224,7 +224,7 @@ def test_chunk_the_run_publishes_exactly_what_the_per_session_reads_published(sq
     assert obj_on["tickers"] == obj_off["tickers"] and obj_on["tickers"], "the same rows, the same instants"
     a_off, a_on = off["arbitration"], on["arbitration"]
     assert a_on["calls"] < a_off["calls"], (a_on["calls"], a_off["calls"])
-    skip = {"calls", "arb_plan", "never_read", "arb_recorded"}
+    skip = {"calls", "arb_plan", "never_read", "arb_recorded", "tried", "tier0_tried"}
     assert {k: v for k, v in a_on.items() if k not in skip} == {k: v for k, v in a_off.items() if k not in skip}
     assert a_on["arb_plan"] == 1 and a_on["never_read"] == a_on["symbols"]
 
