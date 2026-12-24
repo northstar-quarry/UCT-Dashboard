@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-23) Two of the build's own marks that look alike are a finding (`door_marks_alike`): the side and pane, the measured colour distance, the text that tells marks apart, a mark at a price, the member's colour words, the first build only, the one colour a bar-coloured mark draws, the kill switch, the repair's words, the run and the turn's tags. Every rule, broken once, must turn its rail red.",
+ "about": "(2026-12-23) Two of the build's own marks that look alike are a finding (`door_marks_alike`): the side and pane, the measured colour distance, the text that tells marks apart, a mark at a price, the member's colour words, the first build only, the one colour a bar-coloured mark draws, the kill switch, the repair's words (the colour alone: never the side, a shape, text or a new drawing), the run and the turn's tags. Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "MA-1",
@@ -144,6 +144,33 @@
    "from": "            door_marks_alike.tag(trace[\"js\"], verdict)",
    "to": "            door_marks_alike.tag({}, verdict)",
    "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"IN_THE_TURN\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-17",
+   "mutant": "the repair offers the other side of the bar as the fix again",
+   "file": "api/services/door_marks_alike.py",
+   "from": "Keep `{b}` on the same side of the bar, in the same shape, size and text; ",
+   "to": "Or draw `{b}` on the other side of the bar; ",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-18",
+   "mutant": "the repair no longer forbids new text, labels or drawings",
+   "file": "api/services/door_marks_alike.py",
+   "from": "add no text, \"\n          \"label or other drawing; ",
+   "to": "\"\n          \"",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-19",
+   "mutant": "the repair lets the writer change any part of the look",
+   "file": "api/services/door_marks_alike.py",
+   "from": "Change one thing only, the colour of `{b}`: give",
+   "to": "Change the look only: give",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
    "expectRed": "failed"
   }
  ]

@@ -5,8 +5,8 @@ signals of different meaning drawn in nearly the same red above the bar, or the 
 symbol a build tracks. Nothing in the door said so, and the writer's contract sends every bearish mark to red. The contract now says it (rule 33: two marks meaning different things never share both colour and
 side); this check holds the build to it.
 
-`findings` makes such a pair ONE finding for the turn's one self-check repair: give one of the two another colour or the
-other side of the bar, and keep every signal as it is. A repair that keeps them alike ships with the fact said in the
+`findings` makes such a pair ONE finding for the turn's one self-check repair: give one of the two another colour and
+change nothing else (`REPAIR`). A repair that keeps them alike ships with the fact said in the
 door's one line ("the marks `A` and `B` are the same colour on the same side of the bar, so they are hard to tell apart").
 
 PRECISION FIRST:
@@ -40,10 +40,17 @@ CODE = "marks-alike"
 #: tables) and on 1 of the 124 others, a build with the same pair the grader did not mention
 NEAR = 40.0
 
+#: (2026-12-24, rig P6257 set n) the repair changes ONE thing, the colour of the second mark. Offered "a colour or the
+#: other side", the writer did both on one ask, and the grader then faulted the two marks for sitting on different sides
+#: with no reason given. On another ask the writer recoloured the mark alone and the look-alike fault went away. A
+#: colour is always free to give here (`colours_given` keeps the check off where the member chose them). So the note
+#: asks for nothing else: not the side, shape, size or text, and no new text, label or drawing, which would crowd a
+#: chart that may already carry many
 REPAIR = ("TO FIX: `{a}` and `{b}` mean different things but are drawn in the same colour on the same side of the bar, "
-          "so the member cannot tell them apart. Keep every signal, condition and bar they mark exactly as it is; change "
-          "the look only: give `{b}` a colour clearly different from `{a}` (and from the candles), or draw it on the "
-          "other side of the bar.")
+          "so the member cannot tell them apart. Change one thing only, the colour of `{b}`: give `{b}` a colour clearly "
+          "different from `{a}` (and from the candles), and if the two read one colour setting, give `{b}` a colour "
+          "setting of its own. Keep `{b}` on the same side of the bar, in the same shape, size and text; add no text, "
+          "label or other drawing; keep every signal, condition and bar they mark exactly as it is.")
 
 
 #: words that give two marks one colour: "the same colour", "one colour", "both in red", "all of them yellow"

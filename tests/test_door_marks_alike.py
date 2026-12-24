@@ -38,7 +38,7 @@ def test_THE_CASE_two_marks_in_one_red_on_one_side_are_one_finding_with_one_repa
     assert found[0].sentence == ("the marks `Exhaustion gap` and `Volume climax` are the same colour on the same side of "
                                  "the bar, so they are hard to tell apart")
     assert "give `climax` a colour clearly different from `gap`" in found[0].detail
-    assert "Keep every signal" in found[0].detail
+    assert "keep every signal, condition and bar they mark exactly as it is" in found[0].detail
 
 
 def test_the_shape_does_not_tell_them_apart():
@@ -139,10 +139,31 @@ def test_the_member_reads_the_fact_and_the_repair_reads_the_fix():
     assert said == f.sentence and dsv.member_safe(said) and list(words.machine_words(said)) == []
     assert "\u2014" not in said and "\u2013" not in said
     note = dsv.repair_note({"bars": 200, "sym": "AAPL", "tf": "D"}, [f], "js")
-    assert "same colour on the same side" in note and "other side of the bar" in note
+    assert "same colour on the same side" in note and "Change one thing only, the colour of `climax`" in note
     assert dsv.off_line({"bars": 200, "sym": "AAPL", "tf": "D"}, [f]) == (
         "UCT's check on 200 AAPL daily bars: the marks `Exhaustion gap` and `Volume climax` are the same colour on the "
         "same side of the bar, so they are hard to tell apart.")
+
+
+# ── the repair asks for the colour alone ────────────────────────────────────────────────────────────────────────────
+def test_THE_REPAIR_asks_for_the_colour_of_one_mark_and_nothing_else():
+    note = _found()[0].detail
+    assert "Change one thing only, the colour of `climax`" in note
+    assert "Keep `climax` on the same side of the bar, in the same shape, size and text" in note
+    assert "add no text, label or other drawing" in note
+    assert "if the two read one colour setting, give `climax` a colour setting of its own" in note
+
+
+def test_CONTROL_THE_REPAIR_never_offers_the_other_side_a_shape_or_a_label_as_the_fix():
+    note = _found()[0].detail.lower()
+    for offer in ("other side", "draw it on", "shape instead", "add a label", "add text", "text label", " or draw"):
+        assert offer not in note, offer
+
+
+def test_THE_REPAIR_a_colour_only_fix_clears_the_finding_and_a_side_only_fix_is_not_asked_for():
+    assert _found(climax={"color": "#A78BFA"}) == []                 # what the note asks for: the finding goes
+    assert _found(climax={"position": "below"}) == []                # also clear, but not what the note asks for
+    assert "side of the bar" in _found()[0].detail and "other side" not in _found()[0].detail
 
 
 # ── on a real run ────────────────────────────────────────────────────────────────────────────────────────────────────
