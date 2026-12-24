@@ -4,7 +4,6 @@
 // written yet can be asked for here.
 import { useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
-import { dateShort } from '../../../lib/journal-2-0'
 import { todayET } from '../lib/calendar'
 import useJ2CoachReviews from '../hooks/useJ2CoachReviews'
 import useJ2EODRecaps from '../hooks/useJ2EODRecaps'
@@ -28,7 +27,7 @@ export const WORDS = Object.freeze({
 })
 
 // One list, newest first: the latest is shown and the arrows reach the older ones.
-function Reads({ list, isLoading, error, none, draw, onWrite, write, when }) {
+function Reads({ list, isLoading, error, none, draw, onWrite, write }) {
   const [at, setAt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
@@ -49,7 +48,7 @@ function Reads({ list, isLoading, error, none, draw, onWrite, write, when }) {
         {list.length > 1 && <>
           <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Older" disabled={i >= list.length - 1} onClick={() => setAt(i + 1)}><UIcon name="chevronLeft" size={14} gold={false} /></button>
           <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Newer" disabled={i <= 0} onClick={() => setAt(i - 1)}><UIcon name="chevronRight" size={14} gold={false} /></button>
-          <span className={s.rowCount}>{`${when(list[i])} · ${i + 1} of ${list.length}`}</span>
+          <span className={s.rowCount}>{`${i + 1} of ${list.length}`}</span>
         </>}
         <span className={s.wSpace} />
         {ask}
@@ -60,14 +59,13 @@ function Reads({ list, isLoading, error, none, draw, onWrite, write, when }) {
   )
 }
 
-const day = iso => (iso ? dateShort(iso) : '')
 export function WeekReview({ accountId }) {
   const { reviews, isLoading, error, generate, regenerate, feedback, forget } = useJ2CoachReviews(accountId)
   const week = lastClosedWeek(todayET())
   const have = reviews.some(r => (r.week_start || r.metadata?.week_start) === week)
-  return <Reads list={reviews} isLoading={isLoading} error={error} none={WORDS.weekNone} when={r => `Week of ${day(r.week_start || r.metadata?.week_start)}`}
+  return <Reads list={reviews} isLoading={isLoading} error={error} none={WORDS.weekNone}
     onWrite={have ? null : () => generate(week)} write={WORDS.writeWeek} draw={r => (
-      <CompassReview key={r.id} review={r} accountId={accountId} onFeedback={v => feedback(r.id, v)}
+      <CompassReview key={r.id} alone review={r} accountId={accountId} onFeedback={v => feedback(r.id, v)}
         onRegenerate={() => regenerate(r.id).catch(() => {})} onForget={() => forget(r.id)} />
     )} />
 }
@@ -76,9 +74,9 @@ export function DayRecap({ accountId }) {
   const { recaps, isLoading, error, generate, regenerate, feedback, forget } = useJ2EODRecaps(accountId)
   const today = todayET()
   const have = recaps.some(r => (r.day || r.metadata?.day) === today)
-  return <Reads list={recaps} isLoading={isLoading} error={error} none={WORDS.dayNone} when={r => day(r.day || r.metadata?.day)}
+  return <Reads list={recaps} isLoading={isLoading} error={error} none={WORDS.dayNone}
     onWrite={have ? null : () => generate()} write={WORDS.writeDay} draw={r => (
-      <EODRecap key={r.id} recap={r} accountId={accountId} onFeedback={v => feedback(r.id, v)}
+      <EODRecap key={r.id} alone recap={r} accountId={accountId} onFeedback={v => feedback(r.id, v)}
         onRegenerate={() => regenerate(r.id).catch(() => {})} onForget={() => forget(r.id)} />
     )} />
 }

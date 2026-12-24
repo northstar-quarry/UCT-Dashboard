@@ -212,6 +212,7 @@ def put(ticker: str, tf: str, bars: int, payload: dict):
         return
 
     clean_bars: list[dict] = []
+    recorded: list[int] = []
     prior_close = None
     source = payload.get("source") or "unknown"
     for bar in raw_bars:
@@ -227,8 +228,8 @@ def put(ticker: str, tf: str, bars: int, payload: dict):
         if ok:
             clean_bars.append(bar)
             prior_close = bar.get("c")
-            # Record provenance for the clean bar — observability sidecar.
-            # Must NEVER break the cache write path.
+            # The clean bar's provenance key — recorded for the whole series
+            # after the loop (one write, not one per bar).
             #
             # ⚰️ This was the SECOND instance of the bug 7500777a2 fixed one line
             # below: int() on an ISO daily date raises, the bare except swallows it,
@@ -240,7 +241,7 @@ def put(ticker: str, tf: str, bars: int, payload: dict):
             try:
                 _pt = bar_quarantine.norm_bar_time(bar.get("t"))
                 if _pt is not None:
-                    bar_provenance.record(ticker, tf, _pt, source)
+                    recorded.append(_pt)
             except Exception:
                 pass
         else:
@@ -255,6 +256,12 @@ def put(ticker: str, tf: str, bars: int, payload: dict):
             except Exception:
                 # Quarantine table issues must never break the cache write path
                 pass
+
+    # Observability sidecar: must NEVER break the cache write path.
+    try:
+        bar_provenance.record_many(ticker, tf, recorded, source)
+    except Exception:
+        pass
 
     if not clean_bars:
         return  # don't cache empty

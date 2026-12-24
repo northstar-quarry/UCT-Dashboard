@@ -1,40 +1,40 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1486,
-   "admitted": 1310,
-   "runtimeLane": 682,
+   "scripts": 1522,
+   "admitted": 1348,
+   "runtimeLane": 718,
    "hostLane": 400,
-   "refused": 228,
+   "refused": 230,
    "coreOnly": 79
   },
   "committed": {
    "scripts": 266,
-   "admitted": 245,
-   "runtimeLane": 103,
-   "hostLane": 66,
+   "admitted": 246,
+   "runtimeLane": 105,
+   "hostLane": 65,
    "refused": 76,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 90,
-   "hostLane": 115,
-   "refused": 55,
+   "runtimeLane": 93,
+   "hostLane": 114,
+   "refused": 53,
    "coreOnly": 7
   },
   "builtin": {
    "scripts": 142,
    "admitted": 139,
-   "runtimeLane": 37,
+   "runtimeLane": 38,
    "hostLane": 79,
-   "refused": 23,
+   "refused": 22,
    "coreOnly": 30
   }
  },
  "populationSizes": {
-  "capture": 1486,
+  "capture": 1522,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -5692,8 +5692,8 @@
   },
   {
    "capture": "hist-check-290-crcl-1d-2026-12-23",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -6777,6 +6777,66 @@
    ]
   },
   {
+   "capture": "hist-check-398-rddt-1d-2026-12-24",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-398-rddt-60-2026-12-24",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "typed-array",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-399-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "method-call",
+    "obj:box",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "var"
+   ]
+  },
+  {
    "capture": "hist-check-4-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -6808,6 +6868,93 @@
     "obj:label",
     "realtime-state",
     "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-400-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-401-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-403-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-404-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-405-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-406-rddt-1d-2026-12-24",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "history-expr",
+    "ternary",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-407-rddt-1d-2026-12-24",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "method-call",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
    ]
   },
   {
@@ -6860,6 +7007,122 @@
    ]
   },
   {
+   "capture": "hist-check-410-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-411-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-412-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-413-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-414-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-415-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-416-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "method-call",
+    "obj:box",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-417-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "history-expr",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-418-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-419-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "request-other",
+    "strategy-decl"
+   ]
+  },
+  {
    "capture": "hist-check-42-rddt-1d-2026-12-22",
    "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
@@ -6871,6 +7134,105 @@
    ]
   },
   {
+   "capture": "hist-check-420-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "history-expr",
+    "if-block",
+    "realtime-state",
+    "request-other",
+    "strategy-decl",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-421-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "realtime-state",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-422-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "if-block",
+    "realtime-state",
+    "strategy-decl",
+    "ternary",
+    "varip"
+   ]
+  },
+  {
+   "capture": "hist-check-424-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "request-other",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-425-rddt-1d-2026-12-24",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-426-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-427-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-429-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
    "capture": "hist-check-43-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -6879,6 +7241,94 @@
     "core",
     "request-other",
     "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-430-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-432-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-433-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-434-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-435-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-436-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-437-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-438-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
    ]
   },
   {
@@ -9375,6 +9825,48 @@
     "ternary",
     "tuple-destructure",
     "typed-array",
+    "var"
+   ]
+  },
+  {
+   "capture": "mtf-key-levels-support-and-resistance-rddt-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "mtf-key-levels-support-and-resistance-spy-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
     "var"
    ]
   },
@@ -14208,8 +14700,8 @@
   },
   {
    "capture": "tradingview-alerts-to-mt4-mt5-strategy-example-rddt-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "MATCH",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
    "production": "MATCH",
    "caps": [
     "core",
@@ -14224,8 +14716,8 @@
   },
   {
    "capture": "tradingview-alerts-to-mt4-mt5-strategy-example-spy-1d-2026-10-03",
-   "lane": "host",
-   "runtimeOn": "MATCH",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
    "production": "MATCH",
    "caps": [
     "core",
@@ -21318,9 +21810,9 @@
   },
   {
    "capture": "vw-alma-spy-1d-2026-09-27",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
    "caps": [
     "core",
     "ternary"
@@ -21805,7 +22297,7 @@
    "key": "committed:inside-bar-strategy-w-sl__b39f395d5d",
    "lane": null,
    "guard": "pine:tuple",
-   "declined": "runtime:strategy-option",
+   "declined": "pine:collection",
    "caps": [
     "core",
     "fn-multi",
@@ -22826,7 +23318,7 @@
   },
   {
    "key": "reference:bollinger-rsi-double-strategy-by-chartart-v11__2187",
-   "lane": "host",
+   "lane": "runtime",
    "guard": null,
    "declined": null,
    "caps": [
@@ -22915,9 +23407,9 @@
   },
   {
    "key": "reference:camarillastrategyv1__1913",
-   "lane": null,
-   "guard": "pine:no-output",
-   "declined": "runtime:strategy-repaint",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -25084,7 +25576,7 @@
    "key": "reference:qqe-mod-ssl-hybrid-waddah-attar-explosion__6092fcc4e7",
    "lane": null,
    "guard": "pine:strategy-call",
-   "declined": "pine:named-argument",
+   "declined": "runtime:strategy-value",
    "caps": [
     "compound-assign",
     "conditional-ta",
@@ -26004,9 +26496,9 @@
   },
   {
    "key": "reference:swing-parabolic-sar-strategy__i5Ni9xpTee",
-   "lane": null,
-   "guard": "pine:state",
-   "declined": "runtime:strategy-repaint",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -27024,9 +27516,9 @@
   },
   {
    "key": "builtin:bollinger-bands-strategy-directed__Bollinger1Ba",
-   "lane": null,
-   "guard": "pine:no-output",
-   "declined": "runtime:strategy-option",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -30715,6 +31207,25 @@
    ]
   },
   {
+   "key": "committed:mtf-key-levels-support-and-resistance__29f470a089",
+   "lane": "runtime",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
    "key": "committed:mtf-watchlist-charts-anan__3453680ea1",
    "lane": null,
    "caps": [
@@ -32069,7 +32580,7 @@
   },
   {
    "key": "committed:tradingview-alerts-to-mt4-mt5-strategy-example__LclqojYSOA",
-   "lane": "host",
+   "lane": "runtime",
    "caps": [
     "core",
     "if-block",

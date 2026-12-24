@@ -152,6 +152,7 @@ describe('CoachStrip — deep-links', () => {
   it('EOD recap row navigates to Compass AND marks the recap viewed', () => {
     unviewed = { id: 'r9', day: '2026-07-10' }
     render(<CoachStrip />)
+    expect(screen.getByText('Compass wrote up Jul 10.')).toBeInTheDocument()   // the day in words, not 2026-07-10
     fireEvent.click(screen.getByRole('button', { name: /read recap/i }))
     expect(markViewed).toHaveBeenCalledWith('r9')
     expect(navSpy).toHaveBeenCalledWith('/journal/compass')

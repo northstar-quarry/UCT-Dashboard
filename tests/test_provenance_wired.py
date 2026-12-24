@@ -59,11 +59,23 @@ def test_put_does_not_record_for_corrupt_bars(tmp_setup):
     assert bar_provenance.get("QQQ", "30", 1715080900) is None
 
 
+def test_a_whole_series_is_recorded_in_one_write(tmp_setup, monkeypatch):
+    """One connection to the accounts database a series, not one a bar (80 million by 2026-12-24)."""
+    opened, real = [], bar_provenance._conn
+    monkeypatch.setattr(bar_provenance, "_conn", lambda: opened.append(1) or real())
+    bars = [{"t": f"2026-{m:02d}-{d:02d}", "o": 700, "h": 705, "l": 698, "c": 702, "v": 1500000}
+            for m in range(1, 7) for d in range(1, 29)]
+    bars_disk_cache.put("QQQ", "D", 5000, {"source": "massive", "bars": bars})
+    assert len(opened) == 1
+    assert bar_provenance.count_by_source() == {"massive": len(bars)}
+    assert bar_provenance.get("QQQ", "D", 20260628)["source"] == "massive"
+
+
 def test_put_provenance_failure_does_not_break_cache_write(tmp_setup, monkeypatch):
     """Provenance write errors must NEVER break the cache write path."""
     def boom(*a, **k):
         raise RuntimeError("simulated DB failure")
-    monkeypatch.setattr(bar_provenance, "record", boom)
+    monkeypatch.setattr(bar_provenance, "record_many", boom)
     payload = {
         "source": "massive",
         "bars": [{"t": 1715080800, "o": 700, "h": 705, "l": 698, "c": 702, "v": 1500000}],

@@ -957,6 +957,19 @@ def _tier_down_cold_tail(ticker: str, tf: str, to: str):
     return resp
 
 
+def _served_here(ticker: str) -> bool:
+    """True when every `/api/bars` read of `ticker` is answered from THIS pod's store; below 100% some still are.
+    Other modules ask it through `api/services/bars_routed.py::read_here`."""
+    try:
+        if not os.environ.get("BARS_ORIGIN_URL", "").strip():
+            return True
+        if float(os.environ.get("BARS_PROXY_PCT", "0")) < 100:
+            return True
+        return not _bars_proxy_should_route(ticker, 0)
+    except Exception:  # noqa: BLE001 - unsure is "here", as before there was a tier
+        return True
+
+
 def _bars_proxy_should_route(ticker: str, warm: int) -> bool:
     """Canary gate for the hot-path proxy. Routes a real read to the tier ONLY when
     BARS_PROXY_ENABLED=1 AND a per-request draw falls under BARS_PROXY_PCT (0-100).
@@ -3328,6 +3341,11 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
 
     Auth: Bearer PUSH_SECRET. Idempotent — rejects with 409 if a warm is
     already in progress.
+
+    Only tickers THIS pod serves are warmed. ⚰️ The nightly 02:00 ET run kept
+    re-downloading 3,639 daily histories into web long after bars-api served
+    every chart (BARS_PROXY_PCT=100): nobody read them, and the website's loop
+    was late by up to 6.3 s while it ran (2026-12-24 07:00-07:07Z).
     """
     _check_admin_auth(request)
 
@@ -3354,6 +3372,10 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     tickers = _build_universe_ticker_list()
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
+    tickers = [t for t in tickers if _served_here(t)]
+    if not tickers:
+        return {"status": "not-needed", "total_tickers": 0, "total_jobs": 0, "estimated_minutes": 0,
+                "detail": "the bars tier serves every chart; this pod's copy comes from the worker"}
 
     _threading.Thread(
         target=_cpu_pin.bg(_run_universe_warm_multi_tf),
