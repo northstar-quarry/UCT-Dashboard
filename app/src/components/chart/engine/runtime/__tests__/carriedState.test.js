@@ -567,8 +567,9 @@ plot(ta.sma(x, 10))
 
 describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intentionally moved', () => {
   /** ⭐ RMA-SEED (engine 92) — Wilder's seed is the EXACTLY ROUNDED sum of the first `n` values / `n`
-   *  (`exactSum`, SMA-EXACT's own rail `smaExactSum.test.js`); the exponential seed stays the running sum. */
-  const seedOf = (vals, n, wilder) => (wilder ? exactSum(vals, 0, n - 1) / n : vals.reduce((s, x) => s + x, 0) / n)
+   *  (`exactSum`, SMA-EXACT's own rail `smaExactSum.test.js`); and so is the exponential one
+   *  (`hist-check-121`). */
+  const seedOf = (vals, n) => exactSum(vals, 0, n - 1) / n
   /** The loop as it stood BEFORE 2F-2C, transcribed. ⛔ An independent longhand,
    *  not a call into the thing under test. It RESETS on a non-finite value, which
    *  is the behaviour the owner ruled wrong on 2026-09-08. */
@@ -580,8 +581,8 @@ describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intention
       if (!Number.isFinite(v)) { prev = NaN; vals = []; continue }
       if (Number.isNaN(prev)) {
         vals.push(v)
-        if (vals.length === n) { prev = seedOf(vals, n, wilder); out[i] = prev }
-      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev * (1 - k) + v * k; out[i] = prev }
+        if (vals.length === n) { prev = seedOf(vals, n); out[i] = prev }
+      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev + k * (v - prev); out[i] = prev }
     }
     return out
   }
@@ -594,8 +595,8 @@ describe('⭐⭐ §49/§47 — the refactor, and the ONE semantic that intention
       if (!Number.isFinite(v)) continue
       if (Number.isNaN(prev)) {
         vals.push(v)
-        if (vals.length === n) { prev = seedOf(vals, n, wilder); out[i] = prev }
-      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev * (1 - k) + v * k; out[i] = prev }
+        if (vals.length === n) { prev = seedOf(vals, n); out[i] = prev }
+      } else { prev = wilder ? (prev * (n - 1) + v) / n : prev + k * (v - prev); out[i] = prev }
     }
     return out
   }
@@ -762,9 +763,13 @@ describe('⭐ `ta.change` — lowered into semantics that already ship (§42–�
     // fixed before bar 0.
     const { out } = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 3))\n`)
     sameSeries(out, pureLane('ta.change(close, 3)'), 'two-argument change')
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/whole number of bars/)
+    // ⭐ (engine 135) ⚰️ and so was a length read per bar: it is that bar's own change (`hist-check-41` a10)
+    const per = runPine(`${head}var x = 0.0\nx := close\nplot(ta.change(x, bar_index % 3 + 1))\n`).out
+    const by = [1, 2, 3].map((n) => pureLane(`ta.change(close, ${n})`))
+    expect(per).toHaveLength(by[0].length)
+    per.forEach((v, i) => { const w = by[i % 3][i]; if (Number.isFinite(w)) expect(v).toBeCloseTo(w, 9); else expect(v).toBeNaN() })
+    // what is refused: a length no reading of a version covers
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.change(x, 0))\n`).guard).toBe('runtime:statement')
   })
 
   it('⛔⛔ the cross family is NOT an operator lowering — the NaN reason still stands', () => {

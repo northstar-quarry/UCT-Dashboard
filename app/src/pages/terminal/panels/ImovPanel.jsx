@@ -8,7 +8,7 @@
 //                     unique prefix opens it; several or none get a visible "did you mean")
 //   IMOV THEME SEMIS  the form the panel writes back when you pick a theme, so the pick survives a
 //                     reload, the URL and history (one ticker-shaped word alone is a ticker)
-//   SPY IMOV          refused: an index moves on cap weights UCT does not hold
+//   SPY IMOV          an index fund or ETF: its holdings, each by its weight in the fund (ImovFund.jsx)
 //
 // ⭐ EQUAL WEIGHT, SAID OUT LOUD. A UCT theme is an equal-weight basket, so each name contributes
 // its return ÷ N and the contributions add up to the theme's equal-weight return (imovModel.js).
@@ -26,8 +26,8 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import Select from '../../../components/ui/Select'
 import { sessionModel } from '../../../components/dashboard/sessionModel'
-import { PanelSkeleton, PanelState, WatchMark, useInTerminalPanel, usePanelFreshness, usePanelLinkedSym } from '../../../components/terminal'
-import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
+import { PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
+import { formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import {
   DEFAULT_WINDOW, IMOV_WINDOWS, INDEX_FUNDS, POLL_MS, THEMES_URL, TOP_N,
   biggestMover, contributionRead, imovCommand, matchTheme, normSym, refusalFor, splitRead, themeKey, themesHolding,
@@ -36,6 +36,9 @@ import {
 import { canRetry, failureText as sharedFailureText, isWarmingBody } from './marketRead'
 import useWarmingPoll from './warmingPoll'
 import WarmingState from './WarmingState'
+import ImovFund from './ImovFund'
+import ContribTable from './imovTable'
+import { formatPts, tone } from './imovFormat'
 import styles from './imovPanel.module.css'
 
 const SWR_OPTS = { refreshInterval: POLL_MS, marketHoursOnly: true, keepPreviousData: true, revalidateOnFocus: false }
@@ -47,49 +50,14 @@ let lastThemeKey = null
 /** Tests only: forget the remembered theme. */
 export function resetImovMemory() { lastThemeKey = null }
 
-/** Percentage points, signed: the unit a contribution is in. */
-export function formatPts(v) {
-  if (!Number.isFinite(v)) return formatNumber(null)
-  const r = Math.abs(v) < 0.005 ? 0 : v
-  return `${r > 0 ? '+' : ''}${formatNumber(r, { decimals: 2 })} pts`
-}
-
-const tone = (v) => (v > 0 ? styles.up : v < 0 ? styles.down : undefined)
-
 const failureText = (err) => sharedFailureText(err, 'Theme performance')
 
-function ContribTable({ title, rows, start, n, sym, onLoad, testId }) {
-  const linked = usePanelLinkedSym()
-  if (!rows.length) return null
+/** A fund with no list of stocks to break down: bonds, metal, futures, or another fund. */
+function NoFundHoldings({ sym, action = null }) {
   return (
-    <div className={styles.tableBox}>
-      <table className={styles.table} data-testid={testId}>
-        <caption className={styles.caption}>{title}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Symbol</th>
-            <th scope="col" title="The name's own return over the window">Return</th>
-            <th scope="col" title={`Return ÷ ${n} (equal weight)`}>Contribution</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.sym} data-testid={`terminal-imov-row-${r.sym}`} className={r.sym === sym ? styles.mine : undefined}>
-              <td>
-                <button type="button" className={styles.rowBtn} onClick={() => onLoad(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
-                  title={`Load ${r.sym} into the linked panels`}>
-                  <span className={styles.rowNum}>{start + i + 1}</span>
-                  <span className={styles.sym}>{r.sym}</span>
-                  <WatchMark sym={r.sym} overlay />
-                </button>
-              </td>
-              <td className={tone(r.ret)}>{formatPercent(r.ret, { decimals: 2, signed: true })}</td>
-              <td className={tone(r.contrib)}>{formatPts(r.contrib)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <PanelState kind="empty" title={`UCT has no list of stocks for ${sym}.`} testId="terminal-imov-refused" action={action}>
+      IMOV shows which stocks moved a fund. {sym} may hold bonds, metals, futures or another fund instead.
+    </PanelState>
   )
 }
 
@@ -100,8 +68,8 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
   const [win, setWin] = useState(IMOV_WINDOWS[winProp] ? winProp : DEFAULT_WINDOW)
   const [picked, setPicked] = useState(null)
 
-  // An index fund is refused before anything is read: there is nothing to wait for (unless a
-  // theme was named, which is a different, answerable question).
+  // An index fund is broken down by its own holdings, so the theme payload is not read for it
+  // (unless a theme was named, which is a different question).
   const indexRefusal = sym && INDEX_FUNDS.includes(sym) && !picked && !themeQuery
   const perf = useMobileSWR(indexRefusal ? null : THEMES_URL, jsonFetcher, SWR_OPTS)
   const themes = useMemo(() => themesOf(perf.data), [perf.data])
@@ -177,15 +145,7 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
     .sort((a, b) => String(a.name).localeCompare(String(b.name)))
     .map((t) => ({ value: themeKey(t), label: t.name || themeKey(t) })), [themes])
 
-  if (indexRefusal) {
-    return (
-      <PanelState kind="locked" title={`IMOV does not break down ${sym}.`} testId="terminal-imov-refused">
-        {sym} is an index fund. Its move is driven by each holding&apos;s market-cap weight, and UCT does not hold
-        index weights, so IMOV will not show an index contribution rather than make one up. IMOV works on UCT&apos;s
-        own themes, which are equal-weighted: type <kbd>IMOV</kbd> to pick one.
-      </PanelState>
-    )
-  }
+  if (indexRefusal) return <ImovFund sym={sym} win={win} onRun={onRun} onRows={onRows} fallback={<NoFundHoldings sym={sym} />} />
   if (!perf.data && !perf.error) return <PanelSkeleton label="Loading theme returns" testId="terminal-imov-loading" />
   if (!perf.data && perf.error) {
     const locked = !canRetry(perf.error)
@@ -217,26 +177,15 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
   )
 
   if (refusal) {
-    return (
-      <div className={styles.wrap} data-testid="terminal-imov">
-        <PanelState kind="locked" title={`IMOV does not break down ${refusal.sym}.`} testId="terminal-imov-refused"
-          action={refusal.proxies.length ? (
-            <span className={styles.group}>
-              {refusal.proxies.map((t) => (
-                <button key={themeKey(t)} type="button" className={styles.chip} onClick={() => choose(themeKey(t))}
-                  data-testid={`terminal-imov-proxy-${themeKey(t)}`}>Open the {t.name} theme</button>
-              ))}
-            </span>
-          ) : null}>
-          {refusal.sym} is {refusal.kind === 'index' ? 'an index fund' : 'an ETF'}. Its move is driven by each
-          holding&apos;s weight in the fund, and UCT does not hold those weights, so IMOV will not show the
-          fund&apos;s contribution rather than make one up.
-          {refusal.proxies.length
-            ? ` UCT's ${refusal.proxies.map((t) => t.name).join(' and ')} theme uses ${refusal.sym} as its reference; it is UCT's own equal-weight basket, a different question you can open instead.`
-            : ' IMOV works on UCT\'s own themes, which are equal-weighted.'}
-        </PanelState>
-      </div>
-    )
+    const chips = refusal.proxies.length ? (
+      <span className={styles.group}>
+        {refusal.proxies.map((t) => (
+          <button key={themeKey(t)} type="button" className={styles.chip} onClick={() => choose(themeKey(t))}
+            data-testid={`terminal-imov-proxy-${themeKey(t)}`}>Open the {t.name} theme</button>
+        ))}
+      </span>
+    ) : null
+    return <ImovFund sym={refusal.sym} win={win} onRun={onRun} onRows={onRows} themes={chips} fallback={<NoFundHoldings sym={refusal.sym} action={chips} />} />
   }
 
   if (!theme && named && named.status !== 'ok') {
@@ -263,7 +212,7 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
     // One ticker-shaped word is read as a ticker (`IMOV SEMIS`); when no theme holds it but a theme
     // is CALLED that, offer the theme instead of leaving the member on a dead end.
     const byName = sym ? matchTheme(themes, sym) : null
-    return (
+    const unheld = (
       <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-imov">
         <div className={styles.toolbar}>{picker}</div>
         <PanelState kind="input" compact testId="terminal-imov-unheld"
@@ -275,6 +224,8 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
         </PanelState>
       </div>
     )
+    // A name in no theme may be a fund (ARKK, SCHD): then its own holdings answer.
+    return sym && !picked && !themeQuery ? <ImovFund sym={sym} win={win} onRun={onRun} onRows={onRows} fallback={unheld} quiet /> : unheld
   }
 
   const nTotal = read.n

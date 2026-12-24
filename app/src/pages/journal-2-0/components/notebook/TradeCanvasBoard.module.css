@@ -85,7 +85,7 @@
 .btnGhost:focus-visible,
 .btnPrimary:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 .toolZoom { min-width: 56px; font-variant-numeric: tabular-nums; }
-.toolDanger { color: var(--danger-ink); }
+.toolDanger { color: var(--error-ink); }
 .btnPrimary { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
 .sep { width: 1px; height: 22px; background: var(--border); }
 
@@ -295,7 +295,7 @@
 .input:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 .levelLabel::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--level-color); }
 .formNote { margin: 0; color: var(--text-muted); font-size: 13px; }
-.formError { margin: 0; color: var(--danger-ink); font-size: 13px; }
+.formError { margin: 0; color: var(--error-ink); font-size: 13px; }
 .formActions { display: flex; justify-content: flex-end; gap: 8px; }
 .arrowList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .arrowList li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

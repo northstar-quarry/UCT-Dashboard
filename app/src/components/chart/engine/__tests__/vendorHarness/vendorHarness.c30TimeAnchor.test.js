@@ -382,7 +382,9 @@ describe('C30 — refused by name, everything the capture does not witness', () 
   const S = (body, opts) => translatePine(`//@version=6\nindicator("t")\n${body}\n`, opts)
   it('any other period, on a daily chart', () => {
     // `"60"` left this list with C36: the probe asked it (T06) and it is served.
-    for (const tf of ['"6M"', '"2W"', '"1Y"', '"240"', '"15"', '"1H"']) {
+    // engine 139: any number of minutes left this list too (`hist-check-51`, `-57`); "1H" is no spelling a capture shows
+    for (const tf of ['"240"', '"15"']) expect(S(`plot(time(${tf}))`, { strict: true, basePeriod: 'D' }).ok, tf).toBe(true)
+    for (const tf of ['"6M"', '"2W"', '"1Y"', '"1H"', '"4H"']) {
       const t = S(`plot(time(${tf}))`, { strict: true, basePeriod: 'D' })
       expect(t.ok, tf).toBe(false)
       expect(t.refusal.guard, tf).toBe('pine:function')

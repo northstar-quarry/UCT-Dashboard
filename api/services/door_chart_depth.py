@@ -211,7 +211,8 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
                     "the %d-bar run (%s); the facts are the deep run's", sym, tf, len(deep), int(took * 1000), window,
                     ", ".join(what[:6]))
         return {"facts": deep_facts, "record": dsv.run_record(meta, cols, full.get("drawings")), "meta": meta,
-                "columns": cols, "rows": deep, "given": {**given, "max_bars": len(deep)}}
+                "columns": cols, "rows": deep, "given": {**given, "max_bars": len(deep)},
+                "drawings": full.get("drawings")}      # (2026-12-23) where its drawings stand: `door_in_view_repair`
     except Exception:                                  # noqa: BLE001 -- the shorter run stands
         logger.exception("[self-verify] the run at the chart's depth failed")
         return None

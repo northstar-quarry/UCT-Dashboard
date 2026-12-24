@@ -19,6 +19,7 @@ import { PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness, usePa
 import { formatDateTimeEt, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { money } from '../alertModel'
 import { ALERTS_URL, revalidateAlerts } from '../alertCommand'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './myNamesPanel.module.css'
 
 /** The widget's read: active AND recently triggered alerts. Its key starts with ALERTS_URL, so
@@ -61,6 +62,17 @@ export function distancePct(target, last) {
 }
 
 const KIND_TEXT = { line: 'chart line', trendline: 'trendline' }
+
+const alertColumns = (prices) => [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true, title: 'Click a symbol to load it into the linked panels' },
+  { key: 'target', label: 'Alert', sort: (r) => Number(r.target) },
+  { key: 'last', label: 'Last', sort: (r) => { const v = Number(prices[r.sym]?.price); return v > 0 ? v : null } },
+  // the nearest alert first: the size of the move left, whichever way
+  { key: 'toGo', label: 'To go', firstDir: 'asc', phoneHide: true, title: 'How far the price has to move to reach the alert',
+    sort: (r) => { const d = r.active ? distancePct(r.target, prices[r.sym]?.price) : null; return d == null ? null : Math.abs(d) } },
+  { key: 'status', label: 'Status', type: 'text', sort: (r) => (r.active ? 'Active' : `Triggered ${r.triggeredAt || ''}`) },
+  { key: 'delete', label: <span className="sr-only">Delete</span>, required: true },
+]
 
 export default function AlertsPanel({ sym = null, onRun, onRows }) {
   const inPanel = useInTerminalPanel()
@@ -131,20 +143,10 @@ export default function AlertsPanel({ sym = null, onRun, onRows }) {
         </PanelState>
       ) : (
         <div className={styles.tableBox} data-fold="590">
-          <table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-alerts-table"
-            aria-label={sym ? `Price alerts on ${sym}` : 'Your price alerts'}>
-            <thead>
-              <tr>
-                <th scope="col" title="Click a symbol to load it into the linked panels">Symbol</th>
-                <th scope="col">Alert</th>
-                <th scope="col">Last</th>
-                <th scope="col" className={styles.phoneHide} title="How far the price has to move to reach the alert">To go</th>
-                <th scope="col">Status</th>
-                <th scope="col"><span className="sr-only">Delete</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => {
+          <SortedTable className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-alerts-table"
+            aria-label={sym ? `Price alerts on ${sym}` : 'Your price alerts'}
+            columns={alertColumns(prices)} rows={rows}>
+            {(r, i) => {
                 const last = prices[r.sym]?.price
                 const dist = r.active ? distancePct(r.target, last) : null
                 return (
@@ -175,9 +177,8 @@ export default function AlertsPanel({ sym = null, onRun, onRows }) {
                     </td>
                   </tr>
                 )
-              })}
-            </tbody>
-          </table>
+              }}
+          </SortedTable>
         </div>
       )}
 

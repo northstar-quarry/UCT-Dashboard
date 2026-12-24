@@ -197,7 +197,7 @@
 .catalogError {
   font-size: 11px;
   line-height: 1.4;
-  color: var(--loss, #f55);
+  color: var(--error, #f55);
   border: 1px solid rgba(255, 85, 85, 0.35);
   background: rgba(255, 85, 85, 0.08);
   border-radius: 3px;

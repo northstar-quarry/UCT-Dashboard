@@ -1,0 +1,7 @@
+//@version=6
+indicator("Hist Check 221", overlay = true)
+var t = table.new(position.top_right, 2, 2, border_width = 1)
+table.cell(t, 0, 0, "head " + str.tostring(bar_index))
+table.merge_cells(t, 0, 0, 1, 0)
+table.cell(t, 0, 1, "E01")
+plot(bar_index, "P01_bar_index_CONTROL")

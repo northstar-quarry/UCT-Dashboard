@@ -155,8 +155,8 @@
 }
 
 .smallBtnDanger:not(:disabled):hover {
-  border-color: var(--loss);
-  color: var(--danger-ink);
+  border-color: var(--error);
+  color: var(--error-ink);
 }
 
 .inlineForm {
@@ -227,7 +227,7 @@
 
 .errorMsg {
   font-size: var(--text-base);
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .confirmText {

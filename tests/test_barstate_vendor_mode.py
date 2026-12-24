@@ -216,16 +216,15 @@ def test_an_unknown_mode_RAISES_rather_than_defaulting():
         ic.compute_clock(bars, "D", newest_bar_is_forming=False, mode="vendorr")
 
 
-def test_the_confirmation_hour_is_a_HYPOTHESIS_and_says_so():
-    """⚠️ The literal must keep announcing that it is not measured. If somebody
-    promotes it to a fact, they have to delete this test to do it — which is the
-    point.
+def test_the_confirmation_hour_is_measured_and_the_early_close_one_says_it_is_not():
+    """20:00 was read on TradingView on 2026-12-23 (``test_bars_evening_confirmation.py`` replays the record). ⚠️ The
+    early-close hour must keep announcing that nobody has read it.
     """
     src = io.open(ROOT / "api" / "services" / "nyse_calendar.py",
                   encoding="utf-8").read()
     assert nyse_calendar.EXTENDED_CLOSE_HOUR == 20
     assert nyse_calendar.EARLY_EXTENDED_CLOSE_HOUR == 17
-    assert "HYPOTHESIS, NOT A MEASUREMENT" in src
+    assert "17:00 IS STILL A GUESS" in src
     assert "(19:22, 20:55)" in src, "the bracket the hour has to sit inside"
 
 

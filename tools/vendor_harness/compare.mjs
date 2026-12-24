@@ -2389,7 +2389,11 @@ export function compareObjectsV2(v1, pairing, oursWithheldFamilies = []) {
     row.agreeWithoutX = row.graded === 0 ? null : row.differing === 0
     // ⛔ A record one side holds and the other does not is a difference a member
     // sees (for lines … cells v1's counts already say so; for linefills only v2 does).
-    if (partialFams.has(f) && p.unpairedVendor && !p.unpairedOurs) {
+    // ⚰️ (engine 147) a capture taken before `dwgpolylines()` was read holds no polyline count at all (`counts.polylines` absent):
+    // our one polyline read "vendor 0, ours 1" (vw-w6-forin-polyline-all). Not recorded is not none: ungraded, by name.
+    if (f === 'polylines' && p.unpairedOurs && (v1.counts || []).some((r) => r && r.family === f && r.vendor === null && !r.withheld)) {
+      row.unrecorded = p.unpairedOurs
+    } else if (partialFams.has(f) && p.unpairedVendor && !p.unpairedOurs) {
       row.withheldUnpaired = p.unpairedVendor
     } else if (p.unpairedVendor || p.unpairedOurs) {
       row.agreeWithoutX = false
@@ -2431,6 +2435,10 @@ export function compareObjectsV2(v1, pairing, oursWithheldFamilies = []) {
   let verdict = v1.verdict
   if (v1.verdict === 'MATCH' && diverging.length) verdict = 'DIVERGE'
   else if (v1.verdict === 'MATCH' && incomplete.length) verdict = 'INCONCLUSIVE'
+  const unrecorded = families.reduce((n, r) => n + (r.unrecorded || 0), 0)
+  if (unrecorded && verdict === 'MATCH') verdict = 'INCONCLUSIVE'
+  if (unrecorded && verdictWithoutX === 'MATCH') verdictWithoutX = 'INCONCLUSIVE'
+  const unrecordedSaid = unrecorded ? `; we draw ${unrecorded} polyline(s) and the capture was taken before polylines were recorded, so they are not graded` : ''
   const fieldsSaid = graded || xt.graded
     ? (first
       ? `${diverging.length} object ${diverging.length === 1 ? 'family differs' : 'families differ'} field by field (first: ${first.family} ${first.field} of ${first.where} — vendor ${JSON.stringify(first.vendor)}, ours ${JSON.stringify(first.ours)})${diverging.every((r) => r.differsOnlyByCreationOrder) ? ' — ONLY in creation order: paired by equal ids, every field agrees' : ''}`
@@ -2450,7 +2458,7 @@ export function compareObjectsV2(v1, pairing, oursWithheldFamilies = []) {
     v1: v1.verdict,
     pairedNothing: false,
     differsOnlyByCreationOrder: diverging.length > 0 && diverging.every((r) => r.differsOnlyByCreationOrder),
-    reason: `${fieldsSaid}${orphansSaid}; ${xSaid}; v1: ${v1.reason}; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)`,
+    reason: `${fieldsSaid}${orphansSaid}${unrecordedSaid}; ${xSaid}; v1: ${v1.reason}; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)`,
     first,
     firstWithoutX,
     x: { ...xt, incompleteFamilies: incomplete.map((r) => r.family) },

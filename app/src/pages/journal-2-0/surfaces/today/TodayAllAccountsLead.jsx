@@ -14,11 +14,11 @@ import { moneySigned } from '../../../../lib/journal-2-0'
 import UIcon from '../../../../components/ui/UIcon'
 import styles from '../TodaySurface.module.css'
 
-function StatBlock({ label, value, tone }) {
+function StatBlock({ label, value, tone, money = false }) {
   return (
     <div className={styles.statBlock}>
       <div className={styles.statLabel}>{label}</div>
-      <div className={`${styles.statValue} ${tone || ''}`}>{value}</div>
+      <div className={`${styles.statValue} ${tone || ''}`} data-private={money || undefined}>{value}</div>
     </div>
   )
 }
@@ -46,12 +46,14 @@ export default function TodayAllAccountsLead({ overview }) {
           label="Today’s P&L"
           value={today.net_pnl_dollar == null ? '—' : moneySigned(today.net_pnl_dollar)}
           tone={toneOf(today.net_pnl_dollar)}
+          money
         />
         <StatBlock label="Week trades" value={wtd.trade_count ?? 0} />
         <StatBlock
           label="Week P&L"
           value={wtd.net_pnl_dollar == null ? '—' : moneySigned(wtd.net_pnl_dollar)}
           tone={toneOf(wtd.net_pnl_dollar)}
+          money
         />
       </div>
 

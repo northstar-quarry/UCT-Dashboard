@@ -94,10 +94,12 @@ describe('/indexes (Task 16)', () => {
     latchNotebookFlags(W4)
     localStorage.setItem(CAPTURE_FLAG_KEY, '0')
     expect(captureEnabled()).toBe(false)
-    expect(snapshotWidgetItems('indexes')).toEqual([])
+    // The picture card named "Indexes" (visualStudies.js) is another kind, and is offered.
+    const held = () => snapshotWidgetItems('indexes').filter((i) => i.title === 'Index levels')
+    expect(held()).toEqual([])
     expect(snapshotWidgetItems('').some((i) => i.title === 'Index levels')).toBe(false)
     localStorage.removeItem(CAPTURE_FLAG_KEY)                     // the shipped default is dark too
-    expect(snapshotWidgetItems('indexes')).toEqual([])
+    expect(held()).toEqual([])
     localStorage.setItem(CAPTURE_FLAG_KEY, '1')                   // control: the switch releases it
     expect(item()).toBeTruthy()
   })

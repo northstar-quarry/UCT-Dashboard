@@ -383,7 +383,6 @@ class TestAFailedProviderReadIsNotNothingOnFile:
                             holders or (lambda ticker, *, year, quarter, limit=12: _result([])))
         monkeypatch.setattr(own.fmp_client, "get_shares_float",
                             share_float or (lambda ticker: _result([{"floatShares": 9.0, "outstandingShares": 10.0}])))
-        cache.invalidate(own._TF_QUARTER_HINT_KEY)
         out = own.get_ownership("test")
         return out, seen.get("ttl")
 

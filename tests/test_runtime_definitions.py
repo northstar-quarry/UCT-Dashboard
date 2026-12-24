@@ -245,8 +245,9 @@ def test_the_preview_reads_the_kill_list_and_the_save_switch(client, monkeypatch
     # Its run-half evidence (L8) IS served since Q-RS8 (2026-11-16): the three captures were re-taken
     # with the x table and grade objects v2 MATCH_SUBSTITUTED on master b7cd7a0e63.
     served = {"substituted": rt.substituted_inputs(), "run_half_evidence": rt.run_half_evidence()}
-    # (2026-12-18, engine 118) ...and trend-lines-supports-and-resistances' on the plain path: two records
-    assert served["substituted"] and len(served["run_half_evidence"]) == 2
+    # (2026-12-18, engine 118) ...and trend-lines-supports-and-resistances' on the plain path; (2026-12-23, engine 147) ...and
+    # dual-view-htf-candlestick-patterns-theultimator5': three records
+    assert served["substituted"] and len(served["run_half_evidence"]) == 3
     want = {"kill": committed, "allow": allow, "save_enabled": False, **served}
     assert client.get("/api/user-definitions/runtime-kill").json() == want
     monkeypatch.setenv(rt.KILL_ENV, f"{DEF_ID}, not-an-entry, {'A' * 64}")

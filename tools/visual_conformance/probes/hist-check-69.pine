@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 69")
+f() => [open, high, low]
+[a, b] = f()
+plot(a, "a1")
+plot(b, "a2")
+[c] = request.security(syminfo.tickerid, "W", [open, high, low])
+plot(c, "a3")

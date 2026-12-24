@@ -4,6 +4,7 @@
 // measure names, and its `measures` list says how each slot reads (`label`, `unit`, `kind`, `fmt`). Rows are
 // grouped with `Map` elsewhere, never plain objects, so a label like "__proto__" is an ordinary string here.
 import { money, moneySigned, percent, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import { PRIVACY_MASK } from '../../../../../../lib/privacyMode'
 
 export const SLOTS = 3
 
@@ -88,12 +89,39 @@ export function cellSpeech(cell, measure) {
   return `${cell?.text ?? NO_DATA}${cell?.small ? `, ${SMALL_SAMPLE}` : ''}${from ? `, ${from}` : ''}`
 }
 
+/** A payload with the member's dollars taken out of its words (privacy mode, lib/privacyMode.js): every money figure
+ *  reads "••••" wherever a view writes it, the spoken labels and tooltips included. The payload is never changed, and
+ *  one with no money in it is returned as it is. Percents, R and counts stay. */
+export function withoutMoney(p) {
+  const ms = Array.isArray(p?.measures) ? p.measures : []
+  const own = x => x?.fmt === 'money' || x?.fmt === 'money_plain'
+  return ms.some(own) ? { ...p, measures: ms.map(x => (own(x) ? { ...x, fmt: 'private' } : x)) } : p
+}
+
+/** On a board, dollars are read across a room: from $1,000 the cents are noise ("+$48,056", not "+$48,055.77"). A
+ *  widget drops them on EVERY amount as soon as one of them is that large, so no card mixes the two. The payload is
+ *  not changed: the trades behind a figure (DrillPanel) still show their cents. */
+export const WHOLE_FROM = 1000
+const WHOLE = { money: 'money_whole', money_plain: 'money_plain_whole' }
+export function wholeDollars(p) {
+  const ms = Array.isArray(p?.measures) ? p.measures : []
+  if (!ms.some(m => Object.hasOwn(WHOLE, m?.fmt ?? ''))) return p
+  const rows = [p.value, p.compare, ...[p.rows, p.series, p.cells, p.points].flatMap(l => (Array.isArray(l) ? l : []))].filter(isRecord)
+  const dollars = m => Object.hasOwn(WHOLE, m?.fmt ?? '')
+  const large = ms.some((m, k) => dollars(m) && rows.some(r => finite(r[`v${k + 1}`]) && Math.abs(r[`v${k + 1}`]) >= WHOLE_FROM))
+  return large ? { ...p, measures: ms.map(m => (dollars(m) ? { ...m, fmt: WHOLE[m.fmt] } : m)) } : p
+}
+const whole = v => `$${Math.round(Math.abs(v)).toLocaleString('en-US')}`
+
 /** One value as text, by the measure's `fmt`. Never throws; a non-finite value is "no data". */
 export function fmtValue(v, fmt) {
   if (!finite(v)) return NO_DATA
   switch (fmt) {
     case 'money': return moneySigned(v)
     case 'money_plain': return money(v)
+    case 'money_whole': return `${Math.round(Math.abs(v)) === 0 ? '' : v > 0 ? '+' : '-'}${whole(v)}`
+    case 'money_plain_whole': return `${v < 0 && Math.round(Math.abs(v)) !== 0 ? '-' : ''}${whole(v)}`
+    case 'private': return PRIVACY_MASK
     case 'pct': return percent(v, { isRatio: true, dp: 1 })
     case 'ratio': return v.toFixed(2)
     case 'pf': return v >= PF_CAP ? '5+' : v.toFixed(2)
@@ -123,8 +151,11 @@ export function compactValue(v, fmt) {
   }
   const signed = (x) => { const t = short(x); return t === null ? tiny() : `${sign}${t}` }
   switch (fmt) {
-    case 'money': return signed(a)
-    case 'money_plain': return short(a) ?? '<0.01'   // unsigned by design
+    case 'private': return PRIVACY_MASK
+    case 'money':
+    case 'money_whole': return signed(a)
+    case 'money_plain':
+    case 'money_plain_whole': return short(a) ?? '<0.01'   // unsigned by design
     case 'pct': { const r = Math.round(v * 100); return r === 0 && v !== 0 ? (v < 0 ? '>-1%' : '<1%') : `${r}%` }
     case 'r':
       if (v === 0) return '0R'
@@ -220,7 +251,7 @@ export function measureSlotOf(p, key) {
 }
 
 /** A goal amount reads unsigned ("$1,000.00"): a goal is a size, not a gain. */
-export const goalText = (target, fmt) => fmtValue(target, fmt === 'money' ? 'money_plain' : fmt)
+export const goalText = (target, fmt) => fmtValue(target, fmt === 'money' ? 'money_plain' : fmt === 'money_whole' ? 'money_plain_whole' : fmt)
 /** "30%" of a target, or '' when either is unknown (never "0%" for an unknown). A share that is not zero but rounds
  *  to it reads "<1%" (">-1%" below zero), compactValue's rule: real progress never reads as none. */
 export const shareText = (value, target) => {
@@ -405,9 +436,69 @@ export function boardModel(model) {
     rows: model.rows.map((r) => {
       const label = short(r.label)
       const label2 = short(r.label2)
-      if (label === r.label && label2 === r.label2) return r
+      if (label === r.label && label2 === r.label2 && ![...r.cells, ...(r.values || [])].some(c => tooFew(c) !== c)) return r
       // tableModelOf gives every row its cells; the first one is the row's own name
-      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
+      return { ...r, label, label2, values: r.values?.map(tooFew), cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : tooFew(c))) }
     }),
   }
+}
+
+/** On a board "Not enough trades yet (3)" is "Too few (3)": the whole sentence in a cell pushed the columns after it
+ *  off the card. `full` keeps the sentence for the cell's tooltip. */
+const NOT_ENOUGH = /^Not enough .+ yet \((\d+)\)$/
+export function tooFew(c) {
+  const n = c?.hidden ? NOT_ENOUGH.exec(c.text) : null
+  return n ? { ...c, text: `Too few (${n[1]})`, full: c.text } : c
+}
+/** Whether anything a board view draws rests on a small sample (it then says what the mark means, once). */
+export const anySmall = model => model.rows.some(r => r.cells.some(c => c.small) || r.values?.some(c => c?.small))
+
+/** A board table says "Too few (3)" once a row: a second figure with too few trades is a dash. (A small sample is not
+ *  said in words at all: its figure is faded, and what that means is said once under the table, `SmallKey`.) */
+export function sayOnce(model) {
+  return {
+    ...model,
+    rows: model.rows.map((r) => {
+      const hidden = r.cells.findIndex(c => c.hidden)
+      if (hidden < 0) return r
+      return { ...r, cells: r.cells.map((c, i) => (c.hidden && i !== hidden ? { ...c, text: '—' } : c)) }
+    }),
+  }
+}
+
+/** A board table without the columns that only repeat a count. An average carries its count in a column beside it
+ *  (spec 5.2); when the table already has a Trades (or Days) column and the two agree on every row, that second
+ *  column says nothing. One that differs on any row stays, because there it does: headed by what it counts
+ *  ("Trades", "Days"), its cells the number alone. Off a board nothing changes. */
+export function boardTable(raw, p) {
+  const ms = measuresOf(p)
+  const counts = new Map(ms.map((m, k) => [`n${k + 1}`, m]))
+  const heads = new Set(raw.columns.map(c => c.label))
+  const head = (m) => { const t = unitWord(m.unit); const word = t[0].toUpperCase() + t.slice(1); return heads.has(word) ? 'From' : word }
+  const isCount = raw.columns.map(c => counts.get(c.key) || null)
+  const model = !isCount.some(Boolean) ? raw : {
+    ...raw,
+    columns: raw.columns.map((c, i) => (isCount[i] ? { ...c, label: head(isCount[i]) } : c)),
+    rows: raw.rows.map(r => ({ ...r, cells: r.cells.map((c, i) => (isCount[i] ? { ...c, text: String(c.text).replace(/^(\d+) .*$/, '$1'), count: true } : c)) })),
+  }
+  const keep = model.columns.map(() => true)
+  const at = key => model.columns.findIndex(c => c.key === key)
+  let known = null
+  ms.forEach((m, k) => { if (known === null && m.kind === 'count') known = r => r.values[k]?.value })
+  ms.forEach((m, k) => {
+    const i = at(`n${k + 1}`)
+    if (i < 0) return
+    if (known && model.rows.every(r => r.values[k]?.n === known(r))) keep[i] = false
+    else if (!known) known = r => r.values[k]?.n
+  })
+  // The one count left is about the row, not about the figure it happened to be asked with: it stands beside the name.
+  const order = model.columns.map((_, i) => i).filter(i => keep[i])
+  const left = order.filter(i => isCount[i])
+  if (left.length === 1 && known && !ms.some(m => m.kind === 'count') && model.columns[0]?.key === 'label') {
+    order.splice(order.indexOf(left[0]), 1)
+    order.splice(1, 0, left[0])
+  }
+  if (order.length === model.columns.length && order.every((v, i) => v === i)) return model
+  const cut = list => order.map(i => list[i])
+  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells) })) }
 }

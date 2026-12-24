@@ -147,7 +147,13 @@ describe('⭐⭐ v2:249 clears when the IR lane is told the symbol', () => {
     const intraday = build({ symbol: SYMBOL, basePeriod: '60' })
     expect(intraday.refusal.guard).toBe('runtime:request')
     expect(intraday.refusal.line).toBe(261)
-    expect(intraday.refusal.message).toMatch(/lookahead/)
+    // ⭐ ENGINE 138 — the first thing that stops it is named: a daily read of a function's value above an intraday chart is
+    // not served, look-ahead or not. Look-ahead is the NEXT wall and stays one: without the function it is the reason given.
+    expect(intraday.refusal.message).toMatch(/it calls `f_getDailyData`, which a daily read above an intraday chart does not serve yet/)
+    const bare = buildRuntimeIr('//@version=5\nindicator("t")\nplot(request.security(syminfo.tickerid, "D", close, lookahead=barmerge.lookahead_on))\n',
+      { bars: [], inputs: {}, symbol: SYMBOL, basePeriod: '60' })
+    expect(bare.ok).toBe(false)
+    expect(bare.refusal.message).toMatch(/it looks ahead and reads the day the bar is inside/)
     // ⭐ AND THE FUNCTIONS BEHIND IT WERE ALREADY REPORTED, so the two facts
     // agree: nothing was swallowed on the way to the blocker.
     // ⭐ The skip list moves with the capabilities too, so this asserts the

@@ -323,7 +323,7 @@ def _costs(conn: sqlite3.Connection, start: date, end: date) -> dict:
            "to_date": totals(),
            "budget_cap_usd": cap["budget_cap_usd"] if cap else None,
            "budget_cap_source": "latest wisdom_batches row" if cap else "no batch submitted yet",
-           "not_tracked_here": "R2 storage and X/TwitterAPI.io spend are not recorded in wisdom.db"}
+           "not_tracked_here": "R2 storage and X (SocialData) spend are not recorded in wisdom.db"}
     fn = _optional_callable("api.services.wisdom.extract.budget", "budget_status")
     if fn is not None:
         try:

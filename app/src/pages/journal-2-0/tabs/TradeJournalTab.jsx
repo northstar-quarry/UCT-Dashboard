@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useTabHotkey from '../lib/tabHotkey'
+import { invalidateJournal } from '../lib/invalidateJournal'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -23,7 +24,7 @@ import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import StatsGrid from '../components/StatsGrid'
 import TradesTable, { buildTradesColumns } from '../components/TradesTable'
 import ColumnsPicker from '../components/ColumnsPicker'
-import ScopeBar from '../components/scope/ScopeBar'
+import ScopeBar, { ExportMenu } from '../components/scope/ScopeBar'
 import AddTradeModal from '../components/AddTradeModal'
 import DeleteAllModal from '../components/DeleteAllModal'
 import ImportCsvModal from '../components/ImportCsvModal'
@@ -31,7 +32,7 @@ import Toast from '../components/Toast'
 import BrokerImportingBanner from '../components/BrokerImportingBanner'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import { summaryStats } from '../../../lib/journal-2-0'
-import { DEFAULT_PAGE_SIZE } from '../../../lib/journal-2-0/scope'
+import { DEFAULT_PAGE_SIZE, scopeToSearchParams } from '../../../lib/journal-2-0/scope'
 import { optionClosedToRow } from '../lib/optionCalcs'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './TradeJournalTab.module.css'
@@ -95,7 +96,8 @@ async function jsonFetch(url, method, body) {
 function optionRowMatchesScope(row, scope) {
   if (scope.symbol) {
     const s = String(scope.symbol).trim().toUpperCase()
-    if (s && (!row.symbol || !row.symbol.toUpperCase().startsWith(s))) return false
+    const own = String(row.symbol || '').toUpperCase()
+    if (s && !(scope.exact ? own === s : own.startsWith(s))) return false
   }
   if (scope.from || scope.to) {
     const d = (row.exitDate || '').slice(0, 10)
@@ -108,7 +110,8 @@ function optionRowMatchesScope(row, scope) {
 export default function TradeJournalTab({ settings }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { scope, apiParams, clearScope } = useScope()
+  // On a journal board the filters are the board's and its tiles already say the totals, so the log is only the log.
+  const { scope: ownScope, apiParams, clearScope, isActive, onBoard = false } = useScope()
 
   // ── Server-side pagination (B5) ────────────────────────────────────────────
   // `apiParams` (from the codec) already carries limit=DEFAULT_PAGE_SIZE + offset=0;
@@ -125,7 +128,7 @@ export default function TradeJournalTab({ settings }) {
     [apiParams, offset],
   )
 
-  const { trades, total, isLoading, error, refresh, mutate: mutateTrades } =
+  const { trades, total, window: days, isLoading, error, refresh, mutate: mutateTrades } =
     useJ2Trades(pagedParams)
 
   // ── Full-book KPI summary (B5 pagination-leak fix) ──────────────────────────
@@ -147,6 +150,14 @@ export default function TradeJournalTab({ settings }) {
   }, [apiParams])
   const { trades: summaryShares, refresh: refreshSummary } =
     useJ2Trades(summaryParams)
+
+  // A board's range has a name ("90 days", "Last 20 trades"); the server answers with the days it came to. Closed
+  // options are added here, so they are held to the same days: for "last N trades", back to the oldest of the N.
+  const scope = useMemo(() => {
+    if (!onBoard) return ownScope
+    const oldest = days?.lastN ? summaryShares.reduce((a, t) => { const d = String(t.exitDate || '').slice(0, 10); return d && (!a || d < a) ? d : a }, null) : null
+    return { ...ownScope, exact: true, from: days?.from ?? oldest, to: days?.to ?? null }
+  }, [onBoard, ownScope, days, summaryShares])
 
   const {
     strategies: closedStrategies,
@@ -174,7 +185,7 @@ export default function TradeJournalTab({ settings }) {
 
   // "Loud active" = any FILTER facet set (EXCLUDING account) — matches ScopeBar.
   const filterActive = !!(
-    scope.from || scope.to || scope.symbol ||
+    (onBoard ? scope.range && scope.range !== 'all' : scope.from || scope.to) || scope.symbol ||
     scope.sides.length || scope.setups.length || scope.tags.length
   )
 
@@ -265,12 +276,13 @@ export default function TradeJournalTab({ settings }) {
     const res = await jsonFetch('/api/j2/trades', 'POST', { ...payload, accountId: acctId })
     await refresh()
     refreshSummary()  // KPI summary reads a separate (unpaged) key — revalidate it too
+    invalidateJournal(mutate)
     const acctName = accounts.find((a) => a.id === acctId)?.name
     showToast(
       `Added ${res.symbol} ${res.side.toLowerCase()} — ${res.result}${acctName ? ` (${acctName})` : ''}`,
       'success',
     )
-  }, [refresh, refreshSummary, showToast, selectedAccountId, accounts])
+  }, [refresh, refreshSummary, mutate, showToast, selectedAccountId, accounts])
 
   // Inline setup tagging from the table (equity trades only — option rows are
   // backed by a strategy id, not a j2_trades row). Optimistic + reconciled.
@@ -289,8 +301,7 @@ export default function TradeJournalTab({ settings }) {
           : cur),
         { revalidate: false },
       )
-      // Setup attribution feeds the Analytics tab — let it recompute.
-      mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
+      invalidateJournal(mutate)   // every number by setup
       showToast(
         setup ? `Tagged ${trade.symbol} → ${setup}` : `Cleared setup on ${trade.symbol}`,
         'success',
@@ -306,11 +317,21 @@ export default function TradeJournalTab({ settings }) {
     const res = await jsonFetch('/api/j2/trades', 'DELETE', { confirm: 'DELETE' })
     await refresh()
     refreshSummary()  // KPI summary reads a separate (unpaged) key — revalidate it too
-    // Also invalidate any positions cache just in case future filter logic
-    // relies on shared data.
-    await mutate('/api/j2/positions')
+    invalidateJournal(mutate)
     showToast(`Deleted ${res.deleted} trade${res.deleted === 1 ? '' : 's'}.`, 'success')
   }, [refresh, refreshSummary, mutate, showToast])
+
+  const deleteAllButton = (
+    <button
+      type="button"
+      className="btn btn-danger"
+      onClick={() => setDeleteAllOpen(true)}
+      disabled={trades.length === 0}
+      title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
+    >
+      <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all{onBoard ? ' trades' : ''}
+    </button>
+  )
 
   if (error) {
     return (
@@ -334,7 +355,7 @@ export default function TradeJournalTab({ settings }) {
   return (
     <div className={styles.wrap}>
       {warming && <BrokerImportingBanner broker={warmingBroker} />}
-      <StatsGrid summary={summary} />
+      {!onBoard && <StatsGrid summary={summary} />}
 
       <ScopeBar
         surface="journal"
@@ -342,6 +363,7 @@ export default function TradeJournalTab({ settings }) {
         totalCount={total}
       />
 
+      <div className={onBoard ? styles.oneRow : styles.rows}>
       {showPager && !loadingTrades && (
         <div className={styles.pager} role="navigation" aria-label="Trades pages">
           <span className={styles.pagerInfo}>
@@ -380,7 +402,7 @@ export default function TradeJournalTab({ settings }) {
               aria-haspopup="dialog"
               aria-expanded={pickerOpen}
             >
-              ▦ Columns
+              <UIcon name="columns" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Columns
             </button>
             <ColumnsPicker
               open={pickerOpen}
@@ -393,24 +415,15 @@ export default function TradeJournalTab({ settings }) {
               onClose={() => setPickerOpen(false)}
             />
           </div>
-          {showShares && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => setDeleteAllOpen(true)}
-              disabled={trades.length === 0}
-              title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
-            >
-              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all
-            </button>
-          )}
+          {onBoard && <ExportMenu apiParams={apiParams} label="More" icon="more">{showShares && deleteAllButton}</ExportMenu>}
+          {showShares && !onBoard && deleteAllButton}
           {showShares && (
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => setImportOpen(true)}
             >
-              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
             </button>
           )}
           {showShares && (
@@ -419,10 +432,11 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add trade
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
             </button>
           )}
         </div>
+      </div>
       </div>
 
       {(showShares || showOptions) && (
@@ -437,17 +451,18 @@ export default function TradeJournalTab({ settings }) {
               <UIcon name="screener" size={22} />
               <p style={EMPTY_TITLE}>No trades match this scope</p>
               <p style={EMPTY_HINT}>
-                No closed trades fall inside the active filter. Widen it, or clear
-                the filter to see all your trades.
+                {onBoard
+                  ? 'No closed trades fall inside this board\'s range and filters. Widen them above to see more.'
+                  : 'No closed trades fall inside the active filter. Widen it, or clear the filter to see all your trades.'}
               </p>
-              <button
+              {(!onBoard || isActive) && <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={clearScope}
               >
                 <UIcon name="x" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                 Clear filters
-              </button>
+              </button>}
             </div>
           ) : (
             <div style={EMPTY_WRAP} role="status">
@@ -463,6 +478,7 @@ export default function TradeJournalTab({ settings }) {
             trades={allClosed}
             visibleColumns={visibleColumns}
             reviewedIds={reviewedIds}
+            quietPlans={onBoard}
             setups={settings?.setups || []}
             onUpdateSetup={handleUpdateSetup}
             onRowAction={(action, trade) => {
@@ -472,7 +488,9 @@ export default function TradeJournalTab({ settings }) {
               // rows navigate to the full unified detail page, preserving the
               // active scope params so prev/next honors the same set.
               if (trade.isOption) { setDrawerTrade(trade); return }
-              navigate(`/journal-2-0/trade/${trade.id}${location.search}`)
+              // From a board the scope is the board's, so it is written into the link the trade page reads.
+              const search = onBoard ? `?${scopeToSearchParams(scope)}` : location.search
+              navigate(`/journal-2-0/trade/${trade.id}${search}`)
             }}
           />
         )
@@ -500,6 +518,7 @@ export default function TradeJournalTab({ settings }) {
           onConfirmed={(imported, skipped) => {
             refresh()
             refreshSummary()  // KPI summary reads a separate (unpaged) key
+            invalidateJournal(mutate)
             showToast(
               skipped > 0
                 ? `Imported ${imported} trade${imported === 1 ? '' : 's'} (${skipped} skipped)`

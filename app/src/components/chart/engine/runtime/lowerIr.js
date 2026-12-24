@@ -12,7 +12,7 @@
 // whole program exists to stop: a script that imports, saves, reopens and draws
 // while quietly losing what it asked for.
 
-import { OP, SERIES_NAMES, CLOCK_FIELDS, makeProgram } from './program.js'
+import { OP, REQUEST_SERIES_NAMES, CLOCK_FIELDS, makeProgram } from './program.js'
 import { STMT, EXPR, SLOT } from './ir.js'
 import { isVoid } from './collections.js'
 import { pineNaConditionIsFalse } from '../ast/interpret.js'
@@ -43,6 +43,15 @@ const isBoolIr = (e) => {
   if (e.kind === EXPR.BINARY && (e.op === '&&' || e.op === '||')) return isBoolIr(e.left) && isBoolIr(e.right)
   if (e.kind === EXPR.UNARY && e.op === '!') return isBoolIr(e.of)
   return false
+}
+
+/** ⭐ ENGINE 139 — can evaluating `e` STOP the script: a field of a record that may be `na`, or an element of a list, map or matrix that may
+ *  not be there? */
+const canStop = (e) => {
+  if (!e || typeof e !== 'object') return false
+  if (Array.isArray(e)) return e.some(canStop)
+  if (e.kind === EXPR.FIELD || e.kind === EXPR.ARRAY) return true
+  return Object.keys(e).some((k) => canStop(e[k]))
 }
 
 /** ⭐ RT1 — how many value ternaries a lowered program carries whose test is
@@ -89,6 +98,10 @@ export function lowerIrProgram(ir, opts = {}) {
    *  rule. The rule and its evidence live in ONE place (`interpret.js::pineBool`,
    *  `naConditionIsFalse`); this lowering only asks it. */
   const naFalse = !!(opts && opts.historyFromListing === true) && pineNaConditionIsFalse(ir && ir.version)
+  /** ⭐⭐ ENGINE 144 — does a comparison with a missing side answer `na` here (`pineRuntimeFrontend.js::boolNaFaithfulness`)?
+   *  Only where its VALUE is kept: read as a condition the two answers are the same one, and it stays 0. */
+  const keepsNa = !!(ir && ir.keepBoolNa === true) && naFalse
+  let asTest = null
   let naTests = 0
   const code = []
   const consts = []
@@ -201,6 +214,7 @@ export function lowerIrProgram(ir, opts = {}) {
    *  pins the two equal on `NaN`, 0, ±1, fractions and ±Infinity). A test this
    *  lane can show is 0/1 already (`isBoolIr`) is left as it is. */
   const asCondition = (x) => {
+    asTest = x
     expr(x)
     if (!isBoolIr(x)) { emit(OP.CONST, constIndex(0)); emit(OP.NE) }
   }
@@ -298,8 +312,8 @@ export function lowerIrProgram(ir, opts = {}) {
         emit(OP.FIELD_GET, fieldIndex(e.name))
         return
       case EXPR.SERIES: {
-        const i = SERIES_NAMES.indexOf(e.name)
-        if (i < 0) throw new LoweringGap('series', `\`${e.name}\` is not one of ${SERIES_NAMES.join(', ')}`)
+        const i = REQUEST_SERIES_NAMES.indexOf(e.name)
+        if (i < 0) throw new LoweringGap('series', `\`${e.name}\` is not one of ${REQUEST_SERIES_NAMES.join(', ')}`)
         emit(OP.READ_SERIES, i)
         return
       }
@@ -340,7 +354,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // with the PREVIOUS bar, one bar wrong in the one case a reader would
         // never think to check.
         if (e.of.kind === EXPR.SERIES) {
-          const si = SERIES_NAMES.indexOf(e.of.name)
+          const si = REQUEST_SERIES_NAMES.indexOf(e.of.name)
           if (si < 0) throw new LoweringGap('series', `\`${e.of.name}\``)
           if (e.back === 0) { emit(OP.READ_SERIES, si); return }
           emit(OP.READ_SERIES_HIST, si, e.back)
@@ -375,7 +389,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // here, because a ring's depth is fixed before bar 0.
         expr(e.back)
         if (e.of.kind === EXPR.SERIES) {
-          const si = SERIES_NAMES.indexOf(e.of.name)
+          const si = REQUEST_SERIES_NAMES.indexOf(e.of.name)
           if (si < 0) throw new LoweringGap('series', `\`${e.of.name}\``)
           // (A1's strict read is built over a COLUMN only, `pineRuntimeFrontend.js` `offset`: never here)
           emit(OP.READ_SERIES_HIST_DYN, si, e.limit || 0)
@@ -465,6 +479,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // listing each operand is read AS A CONDITION (`asCondition`, `pineBool`)
         // — the same rule the host lane writes (`pine.js::naOperandReadAsFalse`) —
         // and nothing is counted. Off the listing the shared `logical` stands.
+        if (keepsNa && CMP_OPS.has(e.op) && asTest !== e) { expr(e.left); expr(e.right); emit(op, 1); return }
         if ((e.op === '||' || e.op === '&&') && naFalse) {
           asCondition(e.left); asCondition(e.right); emit(op)
           return
@@ -500,7 +515,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // door declines a listing program that carries one, `runtime:na-test`), and
         // `JUMP_IF_FALSE` takes the else arm on an `na` test.
         if (e.lazy === true) {
-          if (isBoolIr(e.test)) expr(e.test)
+          if (isBoolIr(e.test)) asCondition(e.test)
           else if (naFalse) asCondition(e.test)
           else { naTests += 1; expr(e.test) }
           const toElse = here()
@@ -526,7 +541,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // `SELECT` does on every bar — `SELECT`'s `na` test cannot occur — and the
         // unpicked arm is not evaluated. Any other test keeps `SELECT`.
         if (isBoolIr(e.test)) {
-          expr(e.test)
+          asCondition(e.test)
           const toElse = here()
           emit(OP.JUMP_IF_FALSE, 0)
           expr(e.then)
@@ -543,6 +558,20 @@ export function lowerIrProgram(ir, opts = {}) {
         // a `NaN` test and takes the else arm, as TradingView does. ⛔ BOTH ARMS
         // STILL EVALUATE, exactly as before — only the `na` test changes answer;
         // the jump form above is for a test this lane can PROVE is 0/1.
+        // ⭐⭐ ENGINE 139 — AND THE JUMP FORM WHERE AN ARM CAN STOP THE SCRIPT, whatever the test: `na(k[1]) ? na : (k[1]).h` is the guard
+        // every record script writes, and TradingView draws it (`hist-check-73`, NYSE:RDDT 1D: 692 bars, no stop).
+        if (naFalse && (canStop(e.then) || canStop(e.else))) {
+          asCondition(e.test)
+          const toElse = here()
+          emit(OP.JUMP_IF_FALSE, 0)
+          expr(e.then)
+          const toEnd = here()
+          emit(OP.JUMP, 0)
+          patch(toElse, 1, here())
+          expr(e.else)
+          patch(toEnd, 1, here())
+          return
+        }
         if (naFalse) {
           asCondition(e.test); expr(e.then); expr(e.else); emit(OP.SELECT)
           return
@@ -996,6 +1025,8 @@ export function lowerIrProgram(ir, opts = {}) {
     callSites: (ir.callSites || []).map((c) => ({
       fn: c.fn, persistBase: c.persistBase, historyBase: c.historyBase || 0,
       carriedBase: c.carriedBase || 0, carried2Base: c.carried2Base || 0, windowBase: c.windowBase || 0, at: c.at || null,
+      // ⭐ where this path's inner calls start in this table, and an entry no path uses (`callPaths.js`)
+      ...(c.callBase ? { callBase: c.callBase } : {}), ...(c.idle ? { idle: true } : {}),
     })),
     // ⭐ CARRIED THROUGH, NOT RE-DERIVED. The front end's static demand analysis
     // decided which values bear history and how deep; this only copies it, so the

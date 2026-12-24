@@ -33,12 +33,22 @@ describe('⭐⭐ `str.tostring(x, format.volume)` on the runtime lane', () => {
     // 10,801,234,567 / 1e9 = 10.801234567 → three decimals 10.801, `B`
     expect(run(SRC('10.801B'), mk([10801234567]))[0]).toEqual([1])
   })
-  it('⛔ below one million (no capture shows `K` or none): the run stops BY NAME', () => {
-    expect(() => run(SRC('x'), mk([12345]))).toThrow(/format:volume-uncaptured/)
+  it('⭐ thousands: `K` (`hist-check-40`)', () => {
+    expect(run(SRC('12.345K'), mk([12345]))[0]).toEqual([1])
   })
-  it('⛔ CONTROL: `format.percent` (its rounding is not pinned) is still refused by name', () => {
+  it('⛔ a tie at the third decimal: the run stops BY NAME', () => {
+    expect(() => run(SRC('x'), mk([3125500]))).toThrow(/format:volume-uncaptured/)
+  })
+  it('⭐ `format.percent`, and a format chosen as the script runs (`hist-check-40` rows 1 and 57)', () => {
+    const src = (f, want) => ['//@version=6', 'indicator("t")', 'var acc = 0.0', 'acc := volume', `plot(str.tostring(acc, ${f}) == "${want}" ? 1 : 0)`].join('\n')
+    expect(run(src('format.percent', '33.33%'), mk([33.333]))[0]).toEqual([1])
+    expect(run(src('acc > 2 ? "#.0" : "#.##"', '12.3'), mk([12.3456]))[0]).toEqual([1])
+    expect(run(src('acc > 2 ? format.volume : "#.##"', '1.5K'), mk([1500]))[0]).toEqual([1])
+    expect(() => run(src('acc > 2 ? "" : "#"', 'x'), mk([5]))).toThrow(/an empty format/)
+  })
+  it('⛔ CONTROL: a format this lane does not read is still refused by name', () => {
     const built = buildRuntimeIr(['//@version=6', 'indicator("t")', 'var acc = 0.0', 'acc := volume',
-      'plot(str.tostring(acc, format.percent) == "1" ? 1 : 0)'].join('\n'), { bars: mk([1]), inputs: {} })
+      'plot(str.tostring(acc, "0.00E0") == "1" ? 1 : 0)'].join('\n'), { bars: mk([1]), inputs: {} })
     expect(built.ok).toBe(false)
     expect(built.refusal.guard).toBe('runtime:call-text-state')
   })

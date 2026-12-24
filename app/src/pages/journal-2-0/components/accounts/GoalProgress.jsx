@@ -88,7 +88,7 @@ export default function GoalProgress({ account, progress: progressProp = null })
           onClick={() => beginEdit('daily')}
           data-testid="goal-nudge"
         >
-          <UIcon name="patterns" size={13} />
+          <UIcon name="patterns" size={13} gold={false} />
           <span className={styles.nudgeText}>
             Set a daily or weekly goal to track progress.
           </span>
@@ -136,7 +136,7 @@ export default function GoalProgress({ account, progress: progressProp = null })
                       aria-label={`Edit ${p.label} target`}
                       title="Edit target"
                     >
-                      <UIcon name="edit" size={13} />
+                      <UIcon name="edit" size={13} gold={false} />
                     </button>
                   </span>
                 )}
@@ -148,11 +148,11 @@ export default function GoalProgress({ account, progress: progressProp = null })
                 />
               </div>
               <div className={styles.cardFoot}>
-                <span className={`${styles.pnl} ${pnl >= 0 ? styles.pos : styles.neg}`}>
+                <span data-private className={`${styles.pnl} ${pnl >= 0 ? styles.pos : styles.neg}`}>
                   {moneySigned(pnl)}
                 </span>
                 <span className={styles.target}>
-                  / {money(target)} {isDefault && <span className={styles.defaultTag}>default</span>}
+                  / <span data-private>{money(target)}</span> {isDefault && <span className={styles.defaultTag}>default</span>}
                 </span>
               </div>
             </div>

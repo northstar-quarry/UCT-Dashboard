@@ -95,10 +95,10 @@ describe('B — literal words around a pattern (Java DecimalFormat prefix / suff
     }
   })
 
-  it('the pattern parses into prefix, plain core, suffix and a group size', () => {
-    expect(tostringPatternOf('Swing H  (#,###.####)')).toEqual({ prefix: 'Swing H  (', suffix: ')', core: '####.####', grouping: 3 })
-    expect(tostringPatternOf('$#.##')).toEqual({ prefix: '$', suffix: '', core: '#.##', grouping: 0 })
-    expect(tostringPatternOf('#.## pts')).toEqual({ prefix: '', suffix: ' pts', core: '#.##', grouping: 0 })
+  it('the pattern parses into words, digits and a group size', () => {
+    expect(tostringPatternOf('Swing H  (#,###.####)')).toMatchObject({ prefix: 'Swing H  (', suffix: ')', minInt: 1, minFrac: 0, maxFrac: 4, group: 3 })
+    expect(tostringPatternOf('$#.##')).toMatchObject({ prefix: '$', suffix: '', maxFrac: 2, group: 0 })
+    expect(tostringPatternOf('#.## pts')).toMatchObject({ prefix: '', suffix: ' pts', maxFrac: 2, group: 0 })
   })
 
   it('⛔ a plain pattern keeps its own path (unchanged C13 rendering)', () => {
@@ -110,15 +110,19 @@ describe('B — literal words around a pattern (Java DecimalFormat prefix / suff
   })
 })
 
-describe('C — WITHHELD where no capture pins the rendering (and what CBC-FMT\'s S10 capture now pins)', () => {
-  it('a grouping separator: by three it is witnessed (S10 T20 "1,234.5"); any other size that would APPEAR is withheld', () => {
+describe('C — what CBC-FMT\'s S10 capture and `hist-check-40` pin, and what is still WITHHELD', () => {
+  it('a grouping separator, by the size the pattern spells', () => {
     expect(formatPatternedNumber(999.5, 'H (#,###.##)')).toBe('H (999.5)')
     expect(formatPatternedNumber(1000, 'H (#,###.##)')).toBe('H (1,000)')
     expect(formatPatternedNumber(1234.5, '#,###.##')).toBe('1,234.5')
+    // threes are what the readings show; any other count is withheld where a separator would appear
     expect(formatPatternedNumber(12345, '#,##')).toBeNull()
+    expect(formatPatternedNumber(12, '#,##')).toBe('12')
+    expect(formatPatternedNumber(1234.5678, '#,####.###')).toBe('1234.568')
   })
   it('a negative value under a literal prefix (Java puts the minus before it)', () => {
-    expect(formatPatternedNumber(-2.5, 'H (#.##)')).toBeNull()
+    expect(formatPatternedNumber(-2.5, 'H (#.##)')).toBe('-H (2.5)')
+    expect(formatPatternedNumber(-2.5, '+#.##;-#.##')).toBe('-2.5')
     expect(formatPatternedNumber(-2.5, '#.## pts')).toBe('-2.5 pts')
   })
   it('a value that rounds to zero prints unsigned (S10 T11 / T13)', () => {
@@ -139,8 +143,8 @@ describe('C — WITHHELD where no capture pins the rendering (and what CBC-FMT\'
     expect(tickNumberText(10.2, 'x')).toBeNull()
     expect(tickNumberText(NaN, '0.01')).toBe('NaN')
   })
-  it('a special character in the affix, or a malformed core', () => {
-    for (const f of ['#.##%', '#.##‰', "'x'#.##", '#.##;(#.##)', '¤#.##', '1#.##', '#,,###', '#,', 'no digits']) {
+  it('⛔ a quote, a per-mille or currency sign, an exponent, digits after the closing words, a malformed group', () => {
+    for (const f of ['#.##‰', "'x'#.##", '¤#.##', '0.00E0', '1#.##0x0', '#,', '0#.# x', '', '#;#;#', '#.#.#', '%#%']) {
       expect(tostringPatternOf(f), f).toBeNull()
       expect(formatPatternedNumber(12.5, f), f).toBeNull()
     }
@@ -171,14 +175,13 @@ describe('D — the translator: `format.mintick` becomes a tick node; any other 
     expect(num.fmt).toBeUndefined()
   })
   // ⭐ H5 (step 84) re-pin: `format.volume` is READ now (`volumeNumberText`, the M / B
-  // renderings multicator-table's capture pins); `format.percent` is the format
-  // still carried as unread.
-  it('⛔ str.tostring(volume, format.percent) is carried with the format NAMED as unread, never as ten decimals', () => {
+  // renderings multicator-table's capture pins); `format.percent` is the
+  // text "percent" (`hist-check-40`).
+  it('⭐ str.tostring(volume, format.percent) is carried as the text it is, never as ten decimals', () => {
     const { t, create } = textOfLabel('//@version=6\nindicator("t", overlay=true)\nif barstate.islast\n    label.new(bar_index, close, "V " + str.tostring(volume, format.percent))\n')
     expect(create).toBeTruthy()
-    expect(findNum(create.props)).toMatchObject({ t: 'num', fmtUnread: 'tostring:format.percent' })
-    expect(findNum(create.props).fmt).toBeUndefined()
-    expect(t.objectDiagnostics.textFormatUnread).toMatchObject({ 'tostring:format.percent': 1 })
+    expect(findNum(create.props)).toMatchObject({ t: 'num', fmt: 'percent' })
+    expect(t.objectDiagnostics.textFormatUnread).toBeUndefined()
   })
   it('⭐ H5 — str.tostring(volume, format.volume) is a VOLUME node (no ten decimals, nothing unread)', () => {
     const { t, create } = textOfLabel('//@version=6\nindicator("t", overlay=true)\nif barstate.islast\n    label.new(bar_index, close, "V " + str.tostring(volume, format.volume))\n')
@@ -238,21 +241,16 @@ describe('F — the object runtime draws what the vendor draws, and holds back t
     expect(held.map((o) => o.props.text)).toEqual(['Swing H  (10,362.5)'])
     expect(state.labels.map((l) => l.text)).toEqual(['Swing H  (10,362.5)'])
   })
-  it('⛔ a grouping of another size that would appear: HELD, NOT DRAWN, counted (and named)', () => {
-    const { r, held, state } = run('str.tostring(close * 100, "Swing H  (#,##.####)")') // 10362.5
-    expect(Object.keys(r.stats.textsWithheldWhy || {})).toEqual(['format:grouping-uncaptured'])
-    expect(held).toHaveLength(1)
-    expect(held[0].props.text).toBeNull()
-    expect(state.labels).toHaveLength(0)
-    expect(state.dropped.label).toBe(1)
-    expect(r.stats.textsWithheld).toBeGreaterThan(0)
+  it('⭐ `format.percent`: two decimals and a sign, `na` included (`hist-check-40` rows 1-2)', () => {
+    expect(run('str.tostring(close / 3, format.percent)').state.labels.map((l) => l.text)).toEqual(['34.54%'])
+    expect(run('str.tostring(close / 0 * 0, format.percent)').held[0].props.text).toBe('NaN%')
   })
-  it('⛔ an unread format (format.percent) withholds a finite value; `na` prints NaN', () => {
-    const fin = run('str.tostring(volume, format.percent)')
+  it('⛔ a format chosen as the script runs withholds a finite value here (the bar-by-bar run prints it); `na` prints NaN', () => {
+    const f = '(close > open ? "#.#" : "#")'
+    const fin = run(`str.tostring(volume, ${f})`)
     expect(fin.held[0].props.text).toBeNull()
     expect(fin.state.labels).toHaveLength(0)
-    const na = run('str.tostring(close / 0 * 0, format.percent)')
-    expect(na.held[0].props.text).toBe('NaN')
+    expect(run(`str.tostring(close / 0 * 0, ${f})`).held[0].props.text).toBe('NaN')
   })
   it('⭐ through the member door: position-size-calculator RDDT still MATCHES ("Position Size : NaN" under a computed format)', () => {
     const v = gradeCapture(capture('position-size-calculator-rddt-1d-2026-09-28')).verdict
@@ -260,18 +258,21 @@ describe('F — the object runtime draws what the vendor draws, and holds back t
   }, 600000)
 })
 
-describe('⭐ H5 — `format.volume` (`volumeNumberText`): the witnessed M / B rendering, the rest withheld', () => {
+describe('⭐ H5 — `format.volume` (`volumeNumberText`): the witnessed letters, the rest withheld', () => {
   it('the multicator-table witnesses, each its own value computed off the capture bars', () => {
     expect(volumeNumberText(3125951)).toBe('3.126M') // RDDT volume, last bar
     expect(volumeNumberText(46335295)).toBe('46.335M') // SPY volume, last bar
     expect(volumeNumberText(-29983517)).toBe('-29.984M') // RDDT OBV from the listing
     expect(volumeNumberText(10801000123)).toBe('10.801B') // SPY OBV: the suffix and three decimals
   })
-  it('withheld: below a million, a trailing zero, an exact tie, a unit roll-over, 10^12', () => {
-    expect(volumeNumberText(999999)).toBeNull()
-    expect(volumeNumberText(3100000)).toBeNull()
+  it('⭐ `hist-check-40` rows 54-55: `K`, zeros dropped, below a thousand a whole number', () => {
+    expect([999, 1000, 1234, 12345, 999999, 1000000, 15500000, 1000000000, 2345678901, 0, -1500, 0.5].map(volumeNumberText))
+      .toEqual(['999', '1K', '1.234K', '12.345K', '999.999K', '1M', '15.5M', '1B', '2.346B', '0', '-1.5K', '1'])
+  })
+  it('withheld: an exact tie, a unit roll-over, 10^12', () => {
     expect(volumeNumberText(3125500)).toBeNull()
     expect(volumeNumberText(999999600)).toBeNull()
+    expect(volumeNumberText(999.7)).toBeNull()
     expect(volumeNumberText(1e12)).toBeNull()
     expect(volumeNumberText(NaN)).toBe('NaN')
   })

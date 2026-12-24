@@ -1,28 +1,6 @@
 /* A currency pair in a terminal panel (BTCUSD GP / DES). App tokens only; nothing has a fixed
    width, so the panel reads the same at 390px and at 640px. */
 
-.chartWrap {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
-.chart {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.strip {
-  margin: 0;
-  padding: 2px var(--space-sm);
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--lh-normal);
-  overflow-wrap: anywhere;
-}
-
 .lead {
   margin: 0;
   display: flex;

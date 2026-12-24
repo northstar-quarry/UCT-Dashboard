@@ -167,7 +167,7 @@ class JobContext:
   (interval), `id=spec.job_id`, calling `run_job`. Local imports of the trigger classes inside the function.
 - Core ships two jobs: `wisdom_core_catchup` (interval 300 s: runs due-but-unclaimed `catch_up_grace_s`
   jobs) and `wisdom_core_watchdog` (interval 300 s: pages `wisdom_job_missed:<job_id>` when an enabled job's
-  `last_ok_at` is older than `2 × expected_every_s`, once per miss episode, stamped in `alerted_at`).
+  `last_ok_at` is older than `2 × expected_every_s`, then once a day while that lasts, stamped in `alerted_at`).
 
 **Staleness has two clocks, and the bullet above is only the first of them.**
 `_staleness_window(spec, last_ok, boot)` returns the `(reference, allowed_s)` pair the watchdog

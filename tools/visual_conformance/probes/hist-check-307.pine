@@ -1,0 +1,12 @@
+//@version=6
+indicator("Hist Check 307")
+// written dates without a zone, month first
+int d1 = input.time(timestamp("Jan 1 2023 00:00:00"), "d1")
+int d2 = input.time(timestamp("Jan 01 2023"), "d2")
+int d3 = input.time(timestamp("Jan 01 2023 00:00"), "d3")
+int d4 = input.time(timestamp("January 01 2023 09:30:15"), "d4")
+plot(d1, "a1 one digit of a day", display = display.data_window)
+plot(d2, "a2 no time", display = display.data_window)
+plot(d3, "a3 no seconds", display = display.data_window)
+plot(d4, "a4 the month in full", display = display.data_window)
+plot(timestamp("Jan 01 2023 00:00:00"), "a5 as a value", display = display.data_window)

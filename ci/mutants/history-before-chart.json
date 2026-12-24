@@ -78,8 +78,8 @@
    "id": "H9",
    "mutant": "JS: a formula document's x[1] judged as Pine's (another symbol's read in a formula document reaches the walk)",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "  if (!opts || opts.varOriginAbsolute !== true) return null",
-   "to": "  if (!opts) return null",
+   "from": "  if (!opts || opts.varOriginAbsolute !== true || opts.varOriginOnly === true) return null",
+   "to": "  if (!opts || opts.varOriginOnly === true) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/historyBeforeChart.test.js",
    "expectRed": "CONTROL nz(sym('SPY', close[1])) in a formula document"
   },
@@ -168,8 +168,8 @@
    "id": "PH8",
    "mutant": "Python: FINDING 3 reverted (the sym arm keeps the chart's listing for the other symbol)",
    "file": "api/services/ast_interpret.py",
-   "from": "                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, **(",
-   "to": "                          scalars=scalars, opts=dict(opts or {}, **(",
+   "from": "                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, newest_bar_unconfirmed=None, **(",
+   "to": "                          scalars=scalars, opts=dict(opts or {}, newest_bar_unconfirmed=None, **(",
    "rail": "python -m pytest tests/test_pine_history_before_chart.py -q -p no:cacheprovider",
    "expectRed": "FINDING-3 sym('SPY', barindex)"
   },

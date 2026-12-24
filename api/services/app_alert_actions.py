@@ -173,6 +173,28 @@ def clean(actions: Any) -> Optional[dict]:
     return out
 
 
+def symbol_of(actions: Any) -> Optional[str]:
+    """The one ticker a notification with buttons is about (its View chart path's `sym`), or None. Lane RN threads
+    those notifications by symbol and draws that symbol's small chart on them: a notification earns both by being
+    about ONE real ticker, which is exactly what `describe` already decided when it gave it a chart button."""
+    acts = clean(actions)
+    if not acts:
+        return None
+    try:
+        from urllib.parse import parse_qs, urlsplit
+        sym = (parse_qs(urlsplit(acts["chart"]).query).get("sym") or [None])[0]
+    except Exception:  # noqa: BLE001
+        return None
+    sym = str(sym or "").strip().upper()
+    return sym if re.match(r"^[A-Z0-9^][A-Z0-9.\-^:]{0,19}$", sym) else None
+
+
+def thread_of(actions: Any) -> Optional[str]:
+    """`sym:NVDA` for a notification about one ticker (iPhone `thread-id`, Android group), else None (the category)."""
+    sym = symbol_of(actions)
+    return f"sym:{sym}" if sym else None
+
+
 def device_draws_buttons(device: Optional[dict]) -> bool:
     """True when this registered phone's binary draws notification buttons (see `MIN_BRIDGE_VERSION`)."""
     try:
@@ -199,6 +221,18 @@ def _mark_read(alert_id: Optional[str], user_id: str) -> bool:
         return False
 
 
+def _sync_other_phones(user_id: str, read: bool) -> None:
+    """A Dismiss on one phone (or the desktop toast) read a bell row: the member's other phones' badges follow
+    (lane RN). The phone that pressed it sets its own badge from this call's `unread`. Never raises."""
+    if not read:
+        return
+    try:
+        from api.services import app_push
+        app_push.sync_badge(user_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None,
             minutes: Any = None) -> dict[str, Any]:
     """Run one notification button for `user`. Raises ActionError(400 / 404).
@@ -223,6 +257,7 @@ def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None
         if aid is None:
             raise ActionError(400, "dismiss needs alert_id")
         read = _mark_read(aid, uid)
+        _sync_other_phones(uid, read)
         return {"ok": True, "read": read, "unread": _unread(uid)}
 
     if action == "snooze":
@@ -241,6 +276,7 @@ def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None
         except ValueError as e:
             raise ActionError(400, str(e)) from e
         read = _mark_read(aid, uid)
+        _sync_other_phones(uid, read)
         return {"ok": True, "read": read, "snooze_until": out.get("snooze_until"), "unread": _unread(uid)}
 
     raise ActionError(400, "action must be dismiss or snooze")

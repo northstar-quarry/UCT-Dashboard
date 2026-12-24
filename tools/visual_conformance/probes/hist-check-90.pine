@@ -1,0 +1,13 @@
+//@version=5
+indicator("Hist Check 90")
+// a list read and written at a place that is na on some bars
+a = array.from(10.0, 20.0, 30.0)
+int i = bar_index % 2 == 0 ? na : 1
+plot(array.get(a, i), "a1")
+b = array.from(10.0, 20.0, 30.0)
+array.set(b, i, 7.0)
+plot(array.get(b, 0), "a2")
+plot(array.get(b, 1), "a3")
+float g = bar_index % 2 == 0 ? na : 2.0
+plot(array.get(a, int(g)), "a4")
+plot(int(g), "a5")

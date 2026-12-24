@@ -214,14 +214,14 @@ describe('property 2: provenance on every number', () => {
     renderAt('/terminal')
     expect(await within(panel(0)).findByTestId('terminal-grade-verdict')).toHaveTextContent('GO')
     const source = await within(panel(0)).findByTestId('terminal-panel-source-0')
-    expect(source).toHaveTextContent('Source: Compass grade_ticker')
+    expect(source).toHaveTextContent('Source: Compass grade')
     // Click the citation: it resolves to the named source and an instant, not a bare badge.
     fireEvent.click(within(source).getByTestId('provenance-detail-toggle'))
     const detail = within(source).getByTestId('provenance-detail-panel')
-    expect(detail).toHaveTextContent('Compass grade_ticker')
+    expect(detail).toHaveTextContent('Compass grade')
     expect(detail).toHaveTextContent('10:13:20 AM ET')        // as_of 1_790_000_000 s, on the ET clock
     // The body's own sources are listed too (what the verdict was computed from).
-    expect(within(panel(0)).getByTestId('terminal-grade-sources')).toHaveTextContent('pattern engine: VCP')
+    expect(within(panel(0)).getByTestId('terminal-grade-sources')).toHaveTextContent('Chart pattern: VCP')
   })
 
   it('CONTROL: a panel that has not landed data claims no source', async () => {

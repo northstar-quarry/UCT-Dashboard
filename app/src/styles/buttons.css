@@ -65,8 +65,8 @@
 .btn-ghost:hover { background: var(--bg-hover); color: var(--text-bright); }
 
 /* ── Danger: destructive ── */
-.btn-danger { background: transparent; color: var(--loss); border-color: var(--loss-border); }
-.btn-danger:hover { background: var(--loss-bg); border-color: var(--loss); }
+.btn-danger { background: transparent; color: var(--error); border-color: var(--loss-border); }
+.btn-danger:hover { background: var(--loss-bg); border-color: var(--error); }
 
 /* ── Disabled ── */
 .btn:disabled, .btn[disabled], .btn.is-disabled {

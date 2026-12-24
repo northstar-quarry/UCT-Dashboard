@@ -406,3 +406,20 @@ def test_host_cap_never_raises_the_budget_and_transport_errors_count():
     with pytest.raises(SourceUnavailable):
         c2.get("https://api.bls.gov/a")
     assert c2.stats()["by_host"]["api.bls.gov"] == {"error:TransportError": 2}
+
+
+def test_a_header_of_none_leaves_the_name_to_the_library_that_sends_the_request(monkeypatch):
+    requests = pytest.importorskip("requests")
+    sent = []
+
+    def send(self, prepared, **kw):
+        sent.append(prepared.headers.get("User-Agent"))
+        r = requests.Response()
+        r.status_code, r._content, r.url = 200, b"{}", prepared.url
+        return r
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    http = HttpClient(sleep=lambda s: None, default_interval=0, host_intervals={})
+    http.get("https://example.test/a", headers={"User-Agent": None})
+    http.get("https://example.test/a")
+    assert sent == [requests.utils.default_user_agent(), econ_http.DEFAULT_USER_AGENT]

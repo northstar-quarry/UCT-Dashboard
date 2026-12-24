@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { pickComparisonColor } from '../../components/chart/comparisonUtils'
@@ -29,6 +29,23 @@ test('adds a symbol on Enter and writes it to the active chart', () => {
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(api.setComparison).toHaveBeenCalledWith([expect.objectContaining({ sym: 'QQQ', enabled: true })])
   expect(screen.getByText('QQQ')).toBeInTheDocument()
+})
+
+test('a symbol typed twice is there once, and the chart is told once, from the press and not while the panel is drawn', () => {
+  const api = makeApi()
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  function Host() {
+    const [n, setN] = useState(0) // the chart's own page changes when a comparison is written, as the real one does
+    const [own] = useState(() => ({ ...api, setComparison: arr => { api.setComparison(arr); setN(x => x + 1) } }))
+    return <div data-n={n}><Wrap api={own} /></div>
+  }
+  render(<Host />)
+  const input = screen.getByPlaceholderText(/Add symbol/i)
+  for (let i = 0; i < 2; i += 1) { fireEvent.change(input, { target: { value: 'qqq' } }); fireEvent.keyDown(input, { key: 'Enter' }) }
+  expect(api.setComparison).toHaveBeenCalledTimes(1)
+  expect(screen.getAllByText('QQQ')).toHaveLength(1)
+  expect(said.mock.calls.filter(c => String(c[0]).includes('while rendering a different component'))).toEqual([])
+  said.mockRestore()
 })
 
 test('loads existing comparisons from the chart', () => {
@@ -118,5 +135,21 @@ describe('group controls', () => {
     expect(api.setComparison).toHaveBeenLastCalledWith([...SEMI.map(x => ({ ...x, scaleMode: 'same' })), QQQ, ...SOFT])
     fireEvent.click(screen.getAllByText('New price scale')[0])
     expect(api.setComparison).toHaveBeenLastCalledWith([...SEMI, QQQ, ...SOFT])
+  })
+})
+
+// ROUND-3 #7 (lane CH): the Compare panel opens from the phone chart's More sheet too, so its words follow the
+// device: "tap" on a coarse pointer (phone, iPad, the apps), "click" with a mouse.
+describe('Group only wording follows the pointer', () => {
+  let savedMM
+  beforeEach(() => { savedMM = window.matchMedia })
+  afterEach(() => { window.matchMedia = savedMM })
+  const coarse = (on) => { window.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' ? on : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) }
+  const api = () => ({ ...makeApi([{ sym: 'QQQ', enabled: true, color: '#60a5fa', scaleMode: 'new' }]), setBaseHidden: vi.fn(), getBaseHidden: vi.fn(() => false) })
+  test.each([[true, 'tap'], [false, 'click']])('coarse=%s says "%s to bring it back"', (on, verb) => {
+    coarse(on)
+    render(<Wrap api={api()} />)
+    fireEvent.click(screen.getByText('Group only — hide the base chart'))
+    expect(screen.getByText(`Group only — base chart hidden (${verb} to bring it back)`)).toBeInTheDocument()
   })
 })

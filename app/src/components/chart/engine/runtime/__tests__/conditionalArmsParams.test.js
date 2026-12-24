@@ -174,9 +174,10 @@ describe('3 — `ta.rma` in a block, served per call site', () => {
     const [every] = run(v6('plot(ta.rma(close, 4))\n'))
     expect(BARS.filter((b, i) => UP[i] && i > 20 && !same(y[i], every[i])).length).toBeGreaterThan(150)
   })
-  it('a LOOP still refuses it (several steps a bar, never witnessed)', () => {
-    const r = refusalOf(v6('float s = 0.0\nfor i = 0 to 1\n    s += ta.rma(close, 3)\nplot(s)\n'))
-    expect(r && r.guard).toBe(R4)
+  it('⭐ (engine 135, ⚰️ refused) in a LOOP it keeps one value a bar: each pass answers the every-bar number (`hist-check-10` `l_rma`)', () => {
+    const [y] = run(v6('float s = 0.0\nfor i = 0 to 1\n    s += ta.rma(close, 3)\nplot(s)\n'))
+    const [every] = run(v6('plot(ta.rma(close, 3))\n'))
+    y.forEach((v, i) => expect(same(v, 2 * every[i]), `bar ${i}`).toBe(true))
   })
 })
 

@@ -13,6 +13,9 @@
 }
 
 .addSelect {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--border, #2a2a2e);
   border-radius: var(--radius-lg);
@@ -204,7 +207,7 @@
   color: var(--text-muted, #8a8a8a);
 }
 
-.err { color: var(--loss); font-size: 12.5px; }
+.err { color: var(--error); font-size: 12.5px; }
 .hint { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
 
 
@@ -228,6 +231,14 @@
 
 .card[draggable='true'] { cursor: grab; }
 .card[draggable='true']:active { cursor: grabbing; }
+
+/* The day a figure belongs to, quiet beside it. */
+.statDay {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
 
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
    text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page

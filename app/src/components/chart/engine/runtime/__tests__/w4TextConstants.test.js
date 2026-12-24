@@ -103,10 +103,12 @@ describe('the chart own timeframe is fixed for the call site', () => {
   it('CONTROL: a rebound `period` is what it was bound to, never the chart timeframe', () => {
     // v4 lets a script bind `period`; `period = "15"` means fifteen minutes, and this is a
     // 5-minute chart. Reading it as the chart's own timeframe would serve the 5-minute answer.
-    const r = refuse5(`${HEAD4}${STATE}period = "15"\ntimeinrange(res, sess) => time(res, sess) != 0\n`
-      + `plot(timeinrange(period, "0930-1000:23456") ${FLAG})\n`)
-    expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/OWN timeframe/)
+    // (engine 139 reads a session on 15-minute bars, on a chart whose bars are the day's: these run through the night)
+    const src = `${HEAD4}${STATE}period = "15"\ntimeinrange(res, sess) => time(res, sess)\nplot(time - timeinrange(period, "0930-1000:23456"))\n`
+    expect(refuse5(src).guard).toBe('runtime:chart-clock')
+    // on the 15-minute bar's own open: 0, 5 and 10 minutes into it, twice; as the chart's own it would be 0 on every bar
+    const [o] = run(BARS5.slice(0, 8), '5', src)
+    expect(o.slice(0, 6)).toEqual([0, 300000, 600000, 0, 300000, 600000])
   })
   it('CONTROL: a `period` bound to an expression this lane cannot fix is not the chart timeframe', () => {
     // the binding is read FIRST (`pine.js::ownTimeframeOf` states the same rule): `period` bound to
@@ -116,7 +118,9 @@ describe('the chart own timeframe is fixed for the call site', () => {
       + `timeinrange(res, sess) => time(res, sess) != 0
 plot(timeinrange(period, "0930-1000:23456") ? 1 : 0)
 `)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    // (engine 135 settles the choice for the symbol: "15", engine 139 reads it where the chart's bars are the day's)
+    expect(r.guard).toBe('runtime:chart-clock')
+    expect(r.message).toMatch(/time-day:/)
   })
   it('CONTROL: a v4 `var period` is a slot the script writes, never the chart timeframe', () => {
     const r = refuse5(`${HEAD4}${STATE}var string period = "15"
@@ -185,26 +189,23 @@ describe('two fixed texts joined, and a `var` nothing reassigns', () => {
     const [o] = run5(`${HEAD5}${STATE}var string SESS = "0930-1000:23456"\nplot(not na(time(timeframe.period, SESS)) ${FLAG})\n`)
     expect(head(o)).toEqual(WANT)
   })
-  it('CONTROL: a `var` written per bar is not fixed', () => {
-    const r = refuse5(`${HEAD5}var string s = "0930-1000:23456"\ns := close > 0 ? "0930-1000:23456" : "1000-1100:23456"\n`
+  // ⚰️ (engine 139) the three below were refused: the run reads the session on each bar now, so the answer is that bar's
+  // own window: 09:30-10:00 on the even bars (0, 2, 4), 10:00-11:00 on the odd ones (7)
+  const TURNS = [1, 0, 1, 0, 1, 0, 0, 1]
+  it('CONTROL: a `var` written per bar is read per bar', () => {
+    const [o] = run5(`${HEAD5}var string s = "0930-1000:23456"\ns := bar_index % 2 == 0 ? "0930-1000:23456" : "1000-1100:23456"\n`
       + `plot(not na(time(timeframe.period, s)) ? 1 : 0)\n`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/a session has to reach the engine as a literal/)
+    expect(head(o)).toEqual(TURNS)
   })
-  it('CONTROL: a join with a per-bar text is not fixed', () => {
-    const r = refuse5(`${HEAD5}var string s = "0930-1000"\ns := close > 0 ? "0930-1000" : "1000-1100"\n`
+  it('CONTROL: a join with a per-bar text is read per bar', () => {
+    const [o] = run5(`${HEAD5}var string s = "0930-1000"\ns := bar_index % 2 == 0 ? "0930-1000" : "1000-1100"\n`
       + `plot(not na(time(timeframe.period, s + ":23456")) ? 1 : 0)\n`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/a session has to reach the engine as a literal/)
+    expect(head(o)).toEqual(TURNS)
   })
-  it('CONTROL: a join whose RIGHT half is per-bar is not fixed either', () => {
-    const r = refuse5(`${HEAD5}var string s = "1000"
-s := close > 0 ? "1000" : "1100"
-`
-      + `plot(not na(time(timeframe.period, "0930-" + s + ":23456")) ? 1 : 0)
-`)
-    expect(r.guard).toBe('runtime:statement')
-    expect(r.message).toMatch(/a session has to reach the engine as a literal/)
+  it('CONTROL: a join whose RIGHT half is per-bar is read per bar too', () => {
+    const [o] = run5(`${HEAD5}var string s = "1000"\ns := bar_index % 2 == 0 ? "1000" : "1100"\n`
+      + `plot(not na(time(timeframe.period, "0930-" + s + ":23456")) ? 1 : 0)\n`)
+    expect(head(o)).toEqual([1, 1, 1, 1, 1, 1, 0, 1])
   })
   it('CONTROL: a function parameter named like a constant `var` is the call value in a branch test', () => {
     // `s` the constant is "x"; `f(s)` decides a history branch on its OWN `s`, which the call passes. Read as the constant
@@ -228,6 +229,8 @@ plot(ta.sma(close, 3))
       expect(r.guard).toMatch(/^runtime:(statement|history-dynamic-offset)$/)
       return r
     }
+    // ⭐ (engine 139) the run reads the text the name holds THERE: the inner window, "0945-1000"
+    const reads = (body, want) => expect(head(run5(`${HEAD5}${STATE}${G}${VAR}${body}`)[0])).toEqual(want)
     it('a tuple in an `if` block: the read there is the inner text, never the outer literal', () => {
       // Pine reads "0945-1000" there (0,0,0,1,1,1); the outer literal would read 1,1,1,1,1,1
       const r = refused(`c = close > 0
@@ -253,40 +256,40 @@ plot(acc + x * 0)
 plot(f() + x * 0)
 `)
     })
-    it('a tuple in a block counts as a rebinding even when the read is OUTSIDE it (conservative)', () => {
-      refused(`c = close > 0
+    it('a tuple in a block counts as a rebinding even when the read is OUTSIDE it (the outer text there)', () => {
+      reads(`c = close > 0
 r = if c
     [SESS, k] = g()
     1
 plot((${USE}) + x * 0)
-`)
+`, WANT)
     })
     it('a `:=` in a nested block', () => {
-      refused(`c = close > 0
+      reads(`c = close > 0
 r = if c
     SESS := "0945-1000:23456"
     ${USE}
 plot(r + x * 0)
-`)
+`, LATE)
     })
     it('a same-name local in an `if` block, a loop and a function', () => {
-      refused(`c = close > 0
+      reads(`c = close > 0
 r = if c
     SESS = "0945-1000:23456"
     ${USE}
 plot(r + x * 0)
-`)
-      refused(`acc = 0
+`, LATE)
+      reads(`acc = 0
 for i = 0 to 1
     SESS = "0945-1000:23456"
     acc += ${USE}
 plot(acc + x * 0)
-`)
-      refused(`f() =>
+`, LATE.map((v) => v * 2))
+      reads(`f() =>
     SESS = "0945-1000:23456"
     ${USE}
 plot(f() + x * 0)
-`)
+`, LATE)
     })
     it('a loop counter named like the `var`', () => {
       refused(`acc = 0
@@ -296,8 +299,8 @@ plot(acc + x * 0)
 `)
     })
     it('a typed local, a `var` local and a `varip` local in a block', () => {
-      refused(`c = close > 0\nr = if c\n    string SESS = "0945-1000:23456"\n    ${USE}\nplot(r + x * 0)\n`)
-      refused(`c = close > 0\nr = if c\n    var string SESS = "0945-1000:23456"\n    ${USE}\nplot(r + x * 0)\n`)
+      reads(`c = close > 0\nr = if c\n    string SESS = "0945-1000:23456"\n    ${USE}\nplot(r + x * 0)\n`, LATE)
+      reads(`c = close > 0\nr = if c\n    var string SESS = "0945-1000:23456"\n    ${USE}\nplot(r + x * 0)\n`, LATE)
     })
     it('CONTROL: with no rebinding the same shape is served', () => {
       const [o] = run5(`${HEAD5}${STATE}${VAR}c = close > 0
@@ -309,10 +312,10 @@ plot(r + x * 0)
       expect(head(o)).toEqual(WANT)
     })
   })
-  it('CONTROL: a `var` reassigned anywhere is not a constant', () => {
-    const r = refuse5(`${HEAD5}var string s = "0930-1000:23456"\nif close > 1000000\n    s := "1000-1100:23456"\n`
+  it('CONTROL: a `var` reassigned anywhere is what it holds on the bar', () => {
+    const [o] = run5(`${HEAD5}var string s = "0930-1000:23456"\nif bar_index == 2\n    s := "0945-1000:23456"\n`
       + `plot(not na(time(timeframe.period, s)) ? 1 : 0)\n`)
-    expect(r.guard).toBe('runtime:statement')
+    expect(head(o)).toEqual([1, 1, 0, 1, 1, 1, 0, 0])
   })
   it('CONTROL: a parameter named like a constant `var` is the call value, not the `var`', () => {
     // the constant `s` is "0930-1000:23456"; the function own `s` is what the call passes
@@ -325,18 +328,19 @@ plot(r + x * 0)
 describe('what stays refused BY NAME', () => {
   // ⚰️ (feat/time-session-iana-zone) was "Asia/Tokyo": a zone that keeps ONE offset 1970-2100 is that fixed offset now
   // (`clockFns.js::constantZoneOffsetMin`, `ast/timeSessionZone.test.js`); a zone that keeps daylight saving stays refused
-  it('another timezone (one that keeps daylight saving)', () => {
-    const r = refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s, "Europe/London"))\nplot(inS(timeframe.period, "0930-1000:23456") ? 1 : 0)\n`)
-    expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/Europe\/London/)
+  // ⚰️ (engine 139) and one that keeps daylight saving is read by the run, at that day's own offset
+  it('SERVED: another timezone, one that keeps daylight saving: 14:30-15:00 in London is 09:30-10:00 in New York', () => {
+    const at = (s) => head(run5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s, "Europe/London"))\nplot(inS(timeframe.period, "${s}") ? 1 : 0)\n`)[0])
+    expect(at('1430-1500:23456')).toEqual(WANT)
+    expect(at('0930-1000:23456')).toEqual(WANT.map(() => 0))
   })
   // ⚰️ (bt, Engine 66 (#1473)) was `HEAD4`: a v4 session with no day list is Monday to Friday (the v4
   // reference and the v4->v5 migration guide, `pine.js::sessionClockOf`); v1-v3 keep the refusal.
-  it('a session with no day list before Pine v4 (no reference text states the default days)', () => {
+  // ⚰️ (engine 139) and v1-v3 answer the same (`hist-check-53`, `-58`, `-59`)
+  it('SERVED: a session with no day list before Pine v4 is Monday to Friday', () => {
     // (v3 has no `var`: the state is a plain mutable name)
-    const r = refuse5(`//@version=3\nstudy("t")\nx = 0.0\nx := close\ntimeinrange(res, sess) => time(res, sess) != 0\nplot(timeinrange(period, "0930-1000") ? 1 : 0)\n`)
-    expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/has no day list/)
+    const [o] = run5(`//@version=3\nstudy("t")\nx = 0.0\nx := close\ntimeinrange(res, sess) => time(res, sess) != 0\nplot(timeinrange(period, "0930-1000") ? 1 : 0)\n`)
+    expect(head(o)).toEqual(WANT)
   })
   it('bare `period` in v4 (TradingView: "Undeclared identifier"), by name', () => {
     const r = refuse5(`${HEAD4}${STATE}timeinrange(res, sess) => time(res, sess) != 0\nplot(timeinrange(period, "0930-1000:23456") ? 1 : 0)\n`)
@@ -350,10 +354,11 @@ describe('what stays refused BY NAME', () => {
     const want = BARS5.map((_, i) => (i >= 102 && i < 198 ? 1 : 0))
     expect(o).toEqual(want)
   })
-  it('a timeframe that is not the chart (a 15-minute literal on a 5-minute chart)', () => {
-    const r = refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("15", "0930-1000:23456") ? 1 : 0)\n`)
-    expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/OWN timeframe/)
+  it('a week in the session clock, by name; 15 minutes on a chart that runs through the night, by its clock (engine 139)', () => {
+    const at = (tf) => refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("${tf}", "0930-1000:23456") ? 1 : 0)\n`)
+    expect(at('W').guard).toBe('pine:function')
+    expect(at('W').message).toMatch(/this asks for "W"/)
+    expect(at('15').guard).toBe('runtime:chart-clock')
   })
   it('a malformed day list', () => {
     const r = refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS(timeframe.period, "0930-1000:8") ? 1 : 0)\n`)

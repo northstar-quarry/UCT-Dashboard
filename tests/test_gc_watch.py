@@ -1,0 +1,163 @@
+"""gc_watch: a full collection is timed, named in the log, and it runs on this module's clock, never on Python's."""
+from __future__ import annotations
+
+import gc
+import importlib.util
+from datetime import datetime
+
+import pytest
+
+from api.services import gc_watch as w
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    monkeypatch.setattr(w, "_stats", {"passes": [0, 0, 0], "ms": [0.0] * 3, "max_ms": [0.0] * 3, "freezes": 0,
+                                      "deep": 0, "cycles_freed": 0})
+    monkeypatch.setattr(w, "_next_full", None)
+    monkeypatch.setattr(w, "_next_deep", None)
+    monkeypatch.setattr(w, "_LOG_MS", 200.0)
+    monkeypatch.setattr(w, "_market_hours", lambda: False)
+    w._slow.clear()
+    did = []
+    for name in ("collect", "freeze", "unfreeze"):
+        monkeypatch.setattr(w.gc, name, lambda name=name: did.append(name))
+    yield did
+    w._slow.clear()
+
+
+def passed(monkeypatch, gen: int, ms: float) -> None:
+    clock = iter([10.0, 10.0 + ms / 1000.0])
+    monkeypatch.setattr(w.time, "thread_time", lambda: next(clock))
+    w._note("start", {"generation": gen})
+    w._note("stop", {"generation": gen, "collected": 0, "uncollectable": 0})
+
+
+def test_a_long_pass_is_named(clean, monkeypatch):
+    passed(monkeypatch, 2, 1003)
+    passed(monkeypatch, 1, 40)
+    lines = w._tick(1000.0)
+    assert len(lines) == 1 and "generation 2 held the process 1003 ms" in lines[0] and "MainThread" in lines[0]
+    assert w._tick(1002.0) == []
+    assert w.stats()["max_ms"][2] == pytest.approx(1003, abs=0.2) and w.stats()["passes"] == [0, 1, 1]
+
+
+def test_the_full_pass_runs_on_its_own_clock_and_sets_the_survivors_aside(clean):
+    ran = []
+    for t in range(0, 401, 2):
+        n = len(clean)
+        w._tick(1000.0 + t)
+        ran += [t] if len(clean) > n else []
+    assert ran == [60, 180, 300]
+    assert clean == ["collect", "freeze"] * 3                      # collected first: no dead cycle is set aside
+    assert w.stats()["freezes"] == 3 and w.stats()["deep"] == 0
+
+
+def test_everything_is_looked_through_again_but_never_while_the_market_is_open(clean, monkeypatch):
+    monkeypatch.setenv("GC_DEEP_EVERY_S", "300")
+    is_open = [True]
+    monkeypatch.setattr(w, "_market_hours", lambda: is_open[0])
+    for t in range(0, 700, 2):
+        w._tick(1000.0 + t)
+    assert "unfreeze" not in clean
+    is_open[0], n = False, len(clean)
+    for t in range(700, 1000, 2):
+        w._tick(1000.0 + t)
+    assert clean[n:n + 3] == ["unfreeze", "collect", "freeze"] and clean.count("unfreeze") == 1
+    assert w.stats()["deep"] == 1
+
+
+def test_the_market_hours_are_new_yorks():
+    real = importlib.util.spec_from_file_location("gcw", w.__file__)
+    m = importlib.util.module_from_spec(real)
+    real.loader.exec_module(m)
+    at = lambda d, h, mi: m._market_hours(datetime(2026, 12, d, h, mi))      # noqa: E731
+    assert [at(23, 9, 24), at(23, 9, 25), at(23, 16, 4), at(23, 16, 5), at(26, 12, 0)] == [False, True, True, False, False]
+
+
+def test_the_switch_keeps_the_timing_and_drops_the_relief(clean, monkeypatch):
+    monkeypatch.setenv("GC_RELIEF", "0")
+    passed(monkeypatch, 2, 1003)
+    lines = [x for t in range(0, 400, 2) for x in w._tick(1000.0 + t)]
+    assert len(lines) == 1 and clean == [] and w.stats()["relief"] is False
+
+
+def test_python_starts_no_full_pass_of_its_own(monkeypatch):
+    """What the first version got wrong: set aside, the heap looks small, and Python walks it again and again."""
+    monkeypatch.undo()
+    was, seen = gc.get_threshold(), []
+    note = lambda phase, info: seen.append(info["generation"]) if phase == "stop" else None      # noqa: E731
+    gc.collect()
+    gc.freeze()
+    gc.callbacks.append(note)
+    try:
+        def churn():
+            seen.clear()
+            held = []
+            for i in range(600_000):
+                held.append([i])
+                if len(held) > 200_000:
+                    held = held[100_000:]
+            return seen.count(2)
+        gc.set_threshold(700, 10, 10)
+        by_itself = churn()
+        gc.set_threshold(*w.THRESHOLDS)
+        assert by_itself >= 1 and churn() == 0
+        assert 0 in seen and 1 in seen                             # the young ones still run
+    finally:
+        gc.callbacks.remove(note)
+        gc.set_threshold(*was)
+        gc.unfreeze()
+
+
+def test_the_callback_only_notes_numbers(monkeypatch):
+    """It runs inside the collection, on a thread that may hold stdout's lock: no print, no thread, no lock there."""
+    import inspect
+    src = inspect.getsource(w._note)
+    assert not any(x in src for x in ("print(", "logging", "_lock", "open(", "gc.freeze"))
+
+
+def test_it_times_a_real_collection_and_real_objects_leave_the_walk(monkeypatch):
+    monkeypatch.undo()
+    w._slow.clear()
+    before = w._stats["passes"][2]
+    gc.callbacks.append(w._note)
+    keep = [{"t": i, "v": [i]} for i in range(200_000)]
+    try:
+        gc.collect()
+        assert w._stats["passes"][2] >= before + 1             # building the rows sets off some of its own
+        n0 = gc.get_freeze_count()
+        gc.freeze()
+        assert gc.get_freeze_count() - n0 >= 400_000
+        assert len(gc.get_objects(generation=2)) < 200_000         # the next full pass does not walk them
+    finally:
+        gc.unfreeze()
+        gc.callbacks.remove(w._note)
+        w._slow.clear()
+    assert len(keep) == 200_000
+
+
+def test_the_website_starts_it_and_the_status_shows_it():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    assert "gc_watch.start()" in (root / "api" / "main.py").read_text(encoding="utf-8")
+    from api import event_loop_watchdog
+    assert set(event_loop_watchdog.get_status()["gc"]) >= {"passes", "max_ms", "freezes", "relief"}
+
+
+def test_waiting_in_line_is_not_holding(monkeypatch):
+    """A pass that spent 9.5 s by the clock and 90 ms of its own CPU held nobody up for 9.5 s: not a line, not a number."""
+    w._slow.clear()
+    before = w._stats["ms"][2]
+    cpu, clock = iter([5.0, 5.09]), iter([100.0, 109.5])
+    monkeypatch.setattr(w.time, "thread_time", lambda: next(cpu))
+    monkeypatch.setattr(w.time, "perf_counter", lambda: next(clock))
+    w._note("start", {"generation": 2})
+    w._note("stop", {"generation": 2, "collected": 0, "uncollectable": 0})
+    assert not w._slow and round(w._stats["ms"][2] - before) == 90
+    cpu, clock = iter([5.0, 5.4]), iter([100.0, 101.5])
+    w._note("start", {"generation": 2})
+    w._note("stop", {"generation": 2, "collected": 0, "uncollectable": 0})
+    monkeypatch.setattr(w, "relief_on", lambda: False)
+    (line,) = w._tick(0.0)
+    assert "held the process 400 ms (by the clock 1500)" in line

@@ -96,6 +96,17 @@ describe('engine 102 — polylines graded field by field', () => {
     expect(g.v1.verdict).toBe('DIVERGE')
   })
 
+  it('a capture taken before polylines were recorded leaves ours ungraded, by name: neither a difference nor a MATCH', () => {
+    const old = captureOf('vw-polyline-gaps-probe', [])
+    delete old.objects.records.polylines
+    delete old.objects.counts.polylines
+    const g = grade(old, gaps)
+    expect(g.v2.verdict).toBe('INCONCLUSIVE')
+    expect(g.v2.reason).toMatch(/taken before polylines were recorded/)
+    // one that counted none is a difference still
+    expect(grade(captureOf('vw-polyline-gaps-probe', []), gaps).v1.verdict).toBe('DIVERGE')
+  })
+
   it('ZIGZAG on the window alone: 39 of TradingView\'s 40 points; the 40th is a pivot left of the window, so not a MATCH', () => {
     const run = ourLive('vw-zigzag-polyline')
     const g = grade(captureOf('vw-zigzag-polyline'), run)

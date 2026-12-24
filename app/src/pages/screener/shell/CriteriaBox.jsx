@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { grammarAvailable, parseCriteria, compileAvailable, compileEnglish } from './criteriaApi'
 import styles from './CriteriaBox.module.css'
 import Input from '../../../components/ui/Input'
@@ -19,6 +19,7 @@ import Input from '../../../components/ui/Input'
 //
 // Renders nothing until the server says the grammar exists.
 export default function CriteriaBox({ logic, onApply, fetcher }) {
+  const uid = useId()   // two Terminal tables can both show this box
   const [available, setAvailable] = useState(false)
   const [canCompile, setCanCompile] = useState(false)
   const [english, setEnglish] = useState('')
@@ -85,8 +86,8 @@ export default function CriteriaBox({ logic, onApply, fetcher }) {
     <section className={styles.box} aria-label="Typed criteria">
       {canCompile && (
         <>
-          <label className={styles.label} htmlFor="screener-english">Describe it</label>
-          <Input id="screener-english" className={styles.input} value={english}
+          <label className={styles.label} htmlFor={`${uid}-english`}>Describe it</label>
+          <Input id={`${uid}-english`} className={styles.input} value={english}
             placeholder="liquid tech leaders up 20% this quarter, no utilities"
             onChange={e => setEnglish(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); write() } }} />
@@ -97,8 +98,8 @@ export default function CriteriaBox({ logic, onApply, fetcher }) {
           </div>
         </>
       )}
-      <label className={styles.label} htmlFor="screener-criteria">Criteria</label>
-      <textarea id="screener-criteria" className={styles.input} rows={3} value={text}
+      <label className={styles.label} htmlFor={`${uid}-criteria`}>Criteria</label>
+      <textarea id={`${uid}-criteria`} className={styles.input} rows={3} value={text}
         placeholder="price > 10 and (rs_rank >= 90 or eps_growth > 25%)"
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); apply() } }} />

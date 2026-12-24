@@ -5,12 +5,14 @@
 //   D2 Enter on it FLIPS: the chart that drew it while the member typed is the one shown (no chart drawn anew in Enter's
 //      task, no third chart), the old one goes under it; the panel reports the new security as on screen
 //   D3 CONTROL: with nothing typed there is no hidden layer and the same switch is no flip
-//   D4 a currency pair keeps its one chart (no layers)
+//   D4 a coin typed over a stock flips as a stock does
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
 
 const st = vi.hoisted(() => ({ mounts: 0 }))
 const SETTINGS = vi.hoisted(() => ({ look: 1 }))
+vi.mock('../../../lib/cryptoPairs', async (orig) => ({ ...(await orig()), useCryptoPair: () => null }))
+vi.mock('./marketRead', async (orig) => ({ ...(await orig()), useMarketRead: () => ({ body: null }) }))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
 vi.mock('../../../components/chart/paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
@@ -35,8 +37,8 @@ vi.mock('../../../components/StockChart', async () => {
     const report = useContext(LayerPaintContext)
     const [n] = useState(() => { st.mounts += 1; return st.mounts })
     useEffect(() => { p.onDateNavApi?.({ getDateMeta: meta, restoreView: () => {}, finishSplit: () => false }) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => { if (p.sym) report?.({ sym: p.sym, tf: String(p.tf), ext: false, bars: globalThis.__dbBars?.(p.sym), cutoff: null }) }, [p.sym, p.tf, report])   // eslint-disable-line react-hooks/exhaustive-deps
-    return <div data-testid="chart" data-n={n}>{p.sym}</div>
+    useEffect(() => { if (p.sym) report?.({ sym: p.sym, tf: String(p.tf), ext: !!p.forceExtendedHours, forced: p.forceExtendedHours != null, bars: globalThis.__dbBars?.(p.sym), cutoff: null }) }, [p.sym, p.tf, report])   // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-testid="chart" data-n={n} data-how={[p.liveUpdates !== false && 'live', p.forceExtendedHours && 'every hour', p.roundTheClock && 'round the clock', p.breadthSeries && 'series'].filter(Boolean).join()}>{p.sym}</div>
   } }
 })
 
@@ -50,7 +52,7 @@ const { chartKeyFor } = await import('../../../components/chart/useBarSnapshotBa
 const dbm = await import('../../../components/chart/doubleBuffer')
 const nf = await import('../../../components/chart/neighborFrames')
 
-const SYMS = ['AAPL', 'NVDA']
+const SYMS = ['AAPL', 'NVDA', 'ETHUSD']
 const bars = {}
 const report = vi.fn()
 const el = (props) => <PanelShownSymContext.Provider value={report}><ChartPanel {...props} /></PanelShownSymContext.Provider>
@@ -112,11 +114,18 @@ describe('GP: the typed security flips', () => {
     expect(document.querySelectorAll('[data-testid="chart"]')).toHaveLength(1)
   })
 
-  it('D4 a currency pair keeps its one chart', async () => {
-    render(el({ sym: 'BTCUSD', tf: 'D', liveUpdates: false, chartProps: { breadthSeries: true, watermarkName: 'Bitcoin' } }))
+  it('D4 a coin typed over a stock is drawn under it, and Enter flips to it', async () => {
+    const { rerender } = render(el({ sym: 'AAPL', tf: 'D' }))
+    await tick(30)
     act(() => { typedSoloCharts('ETHUSD') })
     await tick(TYPED_LOCAL_SETTLE_MS + 20)
-    expect(document.querySelector('[data-db-layer]')).toBeNull()
-    expect(screen.getAllByTestId('chart')).toHaveLength(1)
+    await tick(30)
+    expect([layer('front').textContent, layer('shadow')?.textContent]).toEqual(['AAPL', 'ETHUSD'])
+    expect([layer('front'), layer('shadow')].map((l) => l.getAttribute('data-how')), 'each layer by its own symbol').toEqual(['live', 'every hour,round the clock,series'])
+    act(() => { typedSoloCharts(null) })
+    rerender(el({ sym: 'ETHUSD', tf: 'D' }))
+    await tick(30)
+    expect(layer('front').textContent).toBe('ETHUSD')
+    expect([st.mounts, dbm.doubleBufferStats().flips]).toEqual([2, 1])
   })
 })

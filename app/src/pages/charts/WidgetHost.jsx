@@ -59,6 +59,7 @@ import {
   patchActiveTabColor, patchActiveTabOpts,
 } from './widgetTabs'
 import { labelMap, THEME_FOLLOW_TYPES, catalogMeta } from '../../widgets/registry'
+import { HostWidgetsContext } from './hostWidgets'
 import { menuVarsForCanvas, luminance, parseColor } from '../../utils/dividerColor'
 import styles from './ChartsWorkspace.module.css'
 
@@ -134,7 +135,8 @@ export const WORKSPACE_WIDGETS = {
 // failed — so it draws a bare bar: still a drag handle, still a way to remove the
 // panel. A panel that loses its header on error is a worse failure than the error.
 function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
-  const label = TYPE_LABEL[type] || type || 'widget'
+  const host = useContext(HostWidgetsContext)
+  const label = TYPE_LABEL[type] || host?.types[type]?.label || type || 'widget'
   const message = (
     <div className={styles.unknownWidget} role="alert" data-widget-error-type={type || ''}>
       This {label} hit an error. Remove and re-add it, or reload the page.
@@ -160,7 +162,8 @@ function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
 // re-throws any other error to the widget's ErrorBoundary. The widget itself is read at render time (DoorBody), so a retry
 // never re-renders the rejected lazy.
 function WidgetLoadRetry({ type, retry }) {
-  const label = TYPE_LABEL[type] || type || 'widget'
+  const host = useContext(HostWidgetsContext)
+  const label = TYPE_LABEL[type] || host?.types[type]?.label || type || 'widget'
   return (
     <div className={styles.unknownWidget} role="alert" data-widget-load-failed={type || ''}>
       This {label} could not load. <button type="button" onClick={retry}>Try again</button>
@@ -200,7 +203,8 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
   // widget stops sharing an unnamed fifth group.
   const extraGroupsOn = useExtraGroupsEnabled()
   const key = effectiveGroup(color, extraGroupsOn) === 'N' ? `N:${groupId}` : color
-  const binding = WORKSPACE_WIDGETS[type]
+  const host = useContext(HostWidgetsContext)
+  const binding = WORKSPACE_WIDGETS[type] || host?.types[type]
   // (review of #3845) a kept tab shown again resets a tripped boundary (resetKey); its widget elements are the same
   // objects across that render (memoized below), so showing a tab re-renders nothing of the widget
   const shown = useContext(TabShownContext)
@@ -245,6 +249,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // identity row becomes the title bar, hosting the link dot + window controls and acting
   // as the drag handle (WidgetChromeContext). Every other host is unaffected.
   integratedChartHeader = false,
+  // A host outside /charts that has controls of its own (a Journal board): what its integrated chart header holds in
+  // place of the link dot and window controls, `{ left, right, dragHandleClass }`. Unset on /charts.
+  hostChrome = null,
   // UCT frame (owner 11-13) — opt-in, passed by the /charts board (grid, floating, pop-out
   // windows): every non-merged widget wears the chart widget's style — a titled one-surface
   // header (icon + link badge · name · quiet window controls), rounded corners, soft shadow.
@@ -269,10 +276,12 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const widget = pressedTab && pressedTab.from === widgetProp ? setActiveWidgetTab(widgetProp, pressedTab.index) : widgetProp
   const slotReady = useCallback(() => onPanelReady?.(widget.id), [onPanelReady, widget.id])
   const ws = useWorkspace()
+  const host = useContext(HostWidgetsContext)   // the page's own widget types (hostWidgets.js); null on /charts
   // The slot can hold several widgets of different types as tabs; resolve the one
   // currently showing. A tab-less slot resolves to the base widget unchanged.
   const active = resolveActiveTab(widget)
-  const tabList = orderedWidgetTabList(widget)   // strip order (owner 11-14); each tab carries its storage index
+  // strip order (owner 11-14); each tab carries its storage index. A tab of the page's own type goes by that type's name.
+  const tabList = orderedWidgetTabList(widget, host?.types)
   // ⚡ (2026-12-04, the owner's board: a widget tab click 64-112 ms, 21-78 ms of it mounting the tab's whole widget again)
   // A VISITED TAB STAYS MOUNTED, HIDDEN, IN AN <Activity> (the board keep-alive's idiom, ChartsWorkspace): its state and
   // DOM are kept and every effect of it is disconnected while hidden (no feed, poll or listener runs, and nothing it
@@ -423,7 +432,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const [latest] = useState(makeLatestFns)
   const header = (
     <WidgetHeader
-      label={TYPE_LABEL[active.type] || active.type}
+      label={TYPE_LABEL[active.type] || host?.types[active.type]?.label || active.type}
       color={active.color}
       onColorChange={latest('onColorChange', handleActiveColorChange)}
       onRemove={latest('onRemove', onRemove)}
@@ -448,7 +457,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       slotRef={uct ? setSlotEl : null}
       ctrlSlotRef={uct ? setCtrlSlotEl : null}
       iconOnly={uct && UCT_ICON_ONLY_TITLE.includes(active.type)}
-      icon={uct ? catalogMeta(active.type).icon : null}
+      icon={uct ? (WORKSPACE_WIDGETS[active.type] ? null : host?.types[active.type]?.icon) || catalogMeta(active.type).icon : null}
     />
   )
   const integrated = integratedChartHeader && (uct || !merged) && !floating
@@ -469,7 +478,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
     return () => { try { item.removeAttribute('data-uct-frame'); item.removeAttribute('data-uct-merged') } catch { /* gone */ } }
   }, [uctFramed, mergedOn])
   useFrameHold(widgetRootRef, uctFramed)   // the hover bars' keep-open state (density/frameHold.js)
-  const integratedChromeNow = integrated
+  const integratedChromeNow = integrated && hostChrome
+    ? { left: hostChrome.left, right: hostChrome.right, dragHandleClass: hostChrome.dragHandleClass }
+    : integrated
     ? {
         left: cloneElement(header, { part: 'dot' }),
         right: cloneElement(header, { part: 'controls' }),

@@ -26,14 +26,22 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy, volumeNumberText } from '../pineTextFormat.js'
-import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, messageDateText } from '../pineTextFormat.js'
+import { timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, PICKED_TFS, pickedTfAt } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
 // exactly that name; a second class here would be retried WITHOUT drawings and draw the
 // plots where TradingView stops the script.
 import { PineRuntimeError } from './collections.js'
+import { timeText } from './dateText.js'
+import { isMatrix } from './matrices.js'
+import { byteTransparency } from './colours.js'
+import { unpackColor } from '../colorInt.js'
+import { themeColourOfPacked } from '../objectTheme.js'
+
+/** An enum value is a key ending in its title (`pineRuntimeFrontend.js::enumValueKey`): text prints the title. */
+const enumTitleOf = (v) => (v.startsWith('\u0001enum:') ? v.slice(v.lastIndexOf('\u0001') + 1) : v)
 
 // ⭐⭐ W4-T11 INDEX RULES, ONE PLACE. Pine's `str.substring` is 0-BASED with an
 // EXCLUSIVE end (`begin_pos` is the first character kept, `end_pos - 1` the last).
@@ -50,6 +58,40 @@ function substringOf(s, begin, end) {
       `\`str.substring\` positions ${begin}..${end} are outside a text of length ${s.length}; Pine stops the script here`)
   }
   return s.slice(begin, end)
+}
+
+/** ⭐⭐ ENGINE 135 — `timeframe.from_seconds(s)`, read on TradingView for 84 numbers of seconds (`hist-check-24`,
+ *  `hist-check-30`, `hist-check-32`, NYSE:RDDT 1D). Up to 30 seconds: the next of 1, 5, 10, 15, 30 (zero and below: `1S`).
+ *  Up to a day: whole minutes, rounded up (3601 is `61`). From a day: `12M` from 365 days on; else weeks when the
+ *  number is an exact count of weeks (604800 is `1W`, 604799 is `7D`); else months when it is an exact count of
+ *  2,628,003 seconds; else days, rounded up. ⛔ `na` answers some two-letter text TradingView was not asked to spell. */
+const SECOND_FRAMES = [1, 5, 10, 15, 30]
+const DAY_SECONDS = 86400
+const WEEK_SECONDS = 604800
+const MONTH_SECONDS = 2628003
+export function timeframeText(s) {
+  if (!Number.isFinite(s)) {
+    throw new PineRuntimeError('`timeframe.from_seconds` of `na`: the text TradingView answers there has not been read')
+  }
+  if (s <= 30) return `${SECOND_FRAMES.find((n) => s <= n)}S`
+  if (s < DAY_SECONDS) return String(Math.ceil(s / 60))
+  if (s >= 365 * DAY_SECONDS) return '12M'
+  if (s % WEEK_SECONDS === 0) return `${s / WEEK_SECONDS}W`
+  if (s % MONTH_SECONDS === 0) return `${s / MONTH_SECONDS}M`
+  return `${Math.ceil(s / DAY_SECONDS)}D`
+}
+/** ⭐⭐ ENGINE 135 — the seconds in one bar of the timeframe `text` names (`hist-check-24`: 31 spellings; a month is
+ *  2,628,003). `""` is the chart's own. ⛔ A text that names no timeframe stops the run, as TradingView does. */
+const FRAME_UNIT = { S: 1, '': 60, D: DAY_SECONDS, W: WEEK_SECONDS, M: MONTH_SECONDS }
+const FRAME_MOST = { S: 45, '': 1440, D: 365, W: 52, M: 12 }
+export function timeframeTextSeconds(text, own) {
+  if (text === '') return own
+  const m = /^(\d*)([SDWM]?)$/.exec(text)
+  const n = m ? (m[1] === '' ? 1 : Number(m[1])) : 0
+  if (!m || n < 1 || n > FRAME_MOST[m[2]]) {
+    throw new PineRuntimeError(`\`timeframe.in_seconds\`: "${text}" names no timeframe`)
+  }
+  return n * FRAME_UNIT[m[2]]
 }
 
 // ⭐ `str.replace` replaces the Nth occurrence (0-BASED, left to right) of a
@@ -92,65 +134,35 @@ const toNumber = (s) => {
   return DECIMAL.test(t) ? Number(t) : NaN
 }
 
+// ⭐⭐ ENGINE 135 — `str.repeat(s, n, separator)` and `str.match(s, regex)`: the first match, "" when there is none
+// (`hist-check-40` rows 32-33). A pattern is Java's; what JavaScript reads another way (possessive counts, atomic groups,
+// flags inside, `\\p{…}`, class arithmetic) stops the run by name.
+const REPEAT_MOST = 4096
+function repeatText(s, n, sep) {
+  if (!Number.isInteger(n) || n < 0) throw new PineRuntimeError(`\`str.repeat\` takes a whole number of copies from 0, got ${n}`)
+  if (n * (s.length + sep.length) > REPEAT_MOST * 4) throw new PineRuntimeError('`str.repeat` makes a text longer than TradingView holds')
+  return n === 0 ? '' : s + (sep + s).repeat(n - 1)
+}
+function matchText(s, regex) {
+  const flag = /^\(\?([is]+)\)/.exec(regex)
+  const body = flag ? regex.slice(flag[0].length) : regex
+  if (/[*+?}]\+|\(\?>|\(\?[a-z-]+[):]|\\[pPQEAzZGhHvVRX]|&&|\[[^\]]*\[/.test(body)) {
+    throw new PineRuntimeError(`\`str.match\`: the pattern "${regex}" uses a form this engine does not read as TradingView does`)
+  }
+  let re
+  try { re = new RegExp(body, flag ? [...new Set(flag[1])].join('') : '') } catch { throw new PineRuntimeError(`\`str.match\`: "${regex}" is not a pattern`) }
+  const m = re.exec(s)
+  return m ? m[0] : ''
+}
+
 // ⭐ `str.pos`: 0-based index of the FIRST occurrence, `na` when absent.
 const posOf = (s, sub) => { const i = s.indexOf(sub); return i < 0 ? NaN : i }
 
-/**
- * ⭐ `str.format_time` over the EXCHANGE's zone (America/New_York) with a literal
- * pattern: the SimpleDateFormat letters this lane answers exactly, as tokens.
- * `yyyy yy MM M dd d HH H mm m ss s`, `'quoted text'` (`''` is one quote) and any
- * non-letter separator. Any other letter returns `null` (the front end refuses it
- * by name; the run answers it with a runtime error).
- */
-const FMT_RUNS = { y: ['yyyy', 'yy'], M: ['MM', 'M'], d: ['dd', 'd'], H: ['HH', 'H'], m: ['mm', 'm'], s: ['ss', 's'] }
-export function compileTimeFormat(fmt) {
-  if (typeof fmt !== 'string' || fmt === '') return null
-  const out = []
-  let i = 0
-  while (i < fmt.length) {
-    const ch = fmt[i]
-    if (ch === "'") {
-      let lit = ''
-      let closed = false
-      i += 1
-      while (i < fmt.length) {
-        if (fmt[i] === "'") {
-          if (fmt[i + 1] === "'") { lit += "'"; i += 2; continue }
-          closed = true; i += 1; break
-        }
-        lit += fmt[i]; i += 1
-      }
-      if (!closed) return null
-      out.push({ lit })
-    } else if (/[A-Za-z]/.test(ch)) {
-      let j = i
-      while (fmt[j] === ch) j += 1
-      const run = fmt.slice(i, j)
-      if (!FMT_RUNS[ch] || !FMT_RUNS[ch].includes(run)) return null
-      out.push({ f: run })
-      i = j
-    } else {
-      out.push({ lit: ch }); i += 1
-    }
-  }
-  return out
-}
-
-const FMT_FIELD = { y: 'year', M: 'month', d: 'dayofmonth', H: 'hour', m: 'minute', s: 'second' }
-function formatTimeNy(ms, fmt) {
-  if (!Number.isFinite(ms)) return ''
-  const toks = compileTimeFormat(fmt)
-  if (toks === null) throw new PineRuntimeError(`\`str.format_time\` does not read the pattern "${fmt}"`)
-  let o = ''
-  for (const t of toks) {
-    if (t.lit !== undefined) { o += t.lit; continue }
-    const v = instantField(FMT_FIELD[t.f[0]], ms, 'exchange')
-    if (!Number.isFinite(v)) return ''
-    if (t.f === 'yyyy') o += String(v).padStart(4, '0')
-    else if (t.f === 'yy') o += String(v % 100).padStart(2, '0')
-    else o += t.f.length === 2 ? String(v).padStart(2, '0') : String(v)
-  }
-  return o
+/** `str.format_time` (`dateText.js`): a pattern or a zone TradingView or this engine does not read stops the run by name. */
+function formatTime(ms, fmt, zone) {
+  const r = timeText(ms, fmt, zone)
+  if (r.text === undefined) throw new PineRuntimeError(`\`str.format_time\`: ${r.why}`)
+  return r.text
 }
 
 /**
@@ -181,6 +193,9 @@ export const TEXT_FNS = Object.freeze({
   // space — a `.replace(/\s+/g, '')` would pass a naive fixture and mangle
   // every multi-word string a member has.
   'str.trim': { args: ['string'], returns: 'string', fn: (s) => s.trim() },
+  // ⭐⭐ ENGINE 135 — A MISSING TEXT IS THE EMPTY TEXT (`hist-check-48` v5, `-49` v6: `na("")` is true, `s == ""` is true of an
+  // `na` `s`, its length is 0, it prints nothing). The run holds an unset text slot as a number's `na`; this is that value read.
+  'text/held': { args: ['any'], returns: 'string', fn: (v) => (typeof v === 'string' ? v : '') },
   'str.upper': { args: ['string'], returns: 'string', fn: (s) => s.toUpperCase() },
   'str.lower': { args: ['string'], returns: 'string', fn: (s) => s.toLowerCase() },
 
@@ -224,10 +239,14 @@ export const TEXT_FNS = Object.freeze({
   },
   'str.tonumber': { args: ['string'], returns: 'number', fn: toNumber, afterDoor: true },
   'str.pos': { args: ['string', 'string'], returns: 'number', fn: posOf, afterDoor: true },
+  'str.repeat': { args: ['string', 'number', 'string'], returns: 'string', fn: repeatText, afterDoor: true, variants: { 2: 'str.repeat/plain' } },
+  'str.match': { args: ['string', 'string'], returns: 'string', fn: matchText, afterDoor: true },
+  // ⭐⭐ ENGINE 135 — a number of seconds as a timeframe's text (`timeframeText`)
+  'timeframe.from_seconds': { args: ['number'], returns: 'string', fn: timeframeText, afterDoor: true },
 })
 
 /** The shorter spellings of the optional-argument entries above, and the
- *  exchange-zone `str.format_time` (the front end canonicalises its zone and pattern). */
+ *  `str.format_time` with all three arguments (the front end writes the ones left out). */
 export const WS_TEXT_FNS = Object.freeze({
   'str.substring/from': {
     args: ['string', 'number'], returns: 'string', fn: (s, b) => substringOf(s, b, s.length),
@@ -235,7 +254,11 @@ export const WS_TEXT_FNS = Object.freeze({
   'str.replace/first': {
     args: ['string', 'string', 'string'], returns: 'string', fn: (s, t, r) => replaceNth(s, t, r, 0),
   },
-  'str.format_time/ny': { args: ['number', 'string'], returns: 'string', fn: formatTimeNy },
+  'str.repeat/plain': { args: ['string', 'number'], returns: 'string', fn: (s, n) => repeatText(s, n, '') },
+  'str.format_time/zone': { args: ['number', 'string', 'string'], returns: 'string', fn: formatTime },
+  // ⭐⭐ ENGINE 135 — `timeframe.in_seconds(tf)` of a text the run works out; the front end hands the chart's own
+  // seconds beside it, which is what `""` answers (`hist-check-24`)
+  'timeframe.in_seconds/run': { args: ['string', 'number'], returns: 'number', fn: timeframeTextSeconds },
 })
 
 /**
@@ -248,19 +271,70 @@ export const WS_TEXT_FNS = Object.freeze({
  *
  * ⭐ ONE FORMATTER: `objectRuntime.formatNumber`, the host object lane's own
  * (`#`/`0` patterns; no format = ten decimals trimmed, C43). A text argument is
- * itself. ⛔ The format must be a literal `#`/`0` pattern — the front end refuses
- * `format.mintick` / `format.percent` / a pattern with a comma by name.
+ * itself.
  */
 export const RUN_TEXT_FNS = Object.freeze({
   'str.tostring': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v) : ''),
+    // (engine 135: a collection printed nothing at all; a list of numbers is its elements, anything else stops by name)
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runNumberText(v) : v ? listText(v, '', 0) : ''),
   },
+  // ⭐⭐ ENGINE 135 — a `bool` (`hist-check-25`, `-26`) and a list of numbers (`hist-check-24`)
+  'str.tostring/bool': {
+    args: ['number', 'number'], returns: 'string', fn: (v, na) => (na && Number.isNaN(v) ? 'NaN' : v ? 'true' : 'false'),
+  },
+  // one `{N}` of `str.format`
+  'str.format/part': {
+    args: ['any', 'string'], returns: 'string',
+    fn: (v, f) => {
+      if (typeof v === 'string') return enumTitleOf(v)
+      const s = typeof v === 'number' ? formatMessageNumber(v, f || undefined) : null
+      if (s === null) throw new PineRuntimeError(`\`str.format\` of ${typeof v === 'number' ? v : 'this value'}: no reading settles its text (${typeof v === 'number' ? messageNumberWhy(v, f || undefined) : 'format:value'})`)
+      return s
+    },
+  },
+  // `{N,date,…}` (`hist-check-39`, `-40`): UTC
+  'str.format/date': {
+    args: ['number', 'string'], returns: 'string',
+    fn: (v, f) => {
+      const s = messageDateText(v, f)
+      if (s === null) throw new PineRuntimeError(`\`str.format\` of a date: ${v} is not a time TradingView was asked to print`)
+      return s
+    },
+  },
+  // `color.r/g/b/t` of a colour the run holds (`hist-check-36`)
+  'color.channel/run': {
+    args: ['number', 'number'], returns: 'number',
+    fn: (c, i) => {
+      if (Number.isNaN(c)) return i === 3 ? 100 : 0
+      if (themeColourOfPacked(c) !== null) {
+        throw new PineRuntimeError('a part of the chart\'s own background or text colour, which the computation does not know')
+      }
+      const u = unpackColor(c >>> 0)
+      return i === 3 ? byteTransparency(u.transparencyByte) : [u.r, u.g, u.b][i]
+    },
+  },
+  'str.tostring/list': { args: ['any', 'string', 'number'], returns: 'string', fn: listText },
+  // `bool(x)` of a number in v5: a blank number is a blank bool (`hist-check-34`)
+  'bool/v5': { args: ['number'], returns: 'number', fn: (v) => (Number.isNaN(v) ? NaN : v !== 0 ? 1 : 0) },
   'str.tostring/fmt': {
     args: ['any', 'string'],
     returns: 'string',
     fn: (v, f) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v, f) : ''),
+  },
+  // ⭐⭐ ENGINE 135 — a format the run chooses (`dp == 0 ? "#" : "#.##"`, `big ? format.volume : "#"`; `hist-check-40` row 57);
+  // the third is the symbol's tick, for `format.mintick`
+  'str.tostring/any': {
+    args: ['any', 'string', 'string'],
+    returns: 'string',
+    fn: (v, f, tick) => {
+      if (typeof v === 'string') return enumTitleOf(v)
+      if (v !== null && typeof v === 'object') throw new PineRuntimeError('`str.tostring` of a list or a record with a format chosen while running: TradingView was not asked what that prints')
+      if (typeof v !== 'number') return ''
+      if (f === '') throw new PineRuntimeError('`str.tostring` with an empty format: TradingView was not asked what that prints')
+      return f === 'mintick' ? runTickText(v, tick) : runNumberText(v, f)
+    },
   },
   // ⭐⭐ TC — `str.tostring(x, format.mintick)`: the binding's own tick TEXT (the front end hands
   // `syminfo.mintick`'s witnessed decimal text, `bind.js::SYMBOL_TICK_SIZE`, or '' where the
@@ -279,7 +353,7 @@ export const RUN_TEXT_FNS = Object.freeze({
   'str.tostring/volume': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runVolumeText(v) : ''),
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runVolumeText(v) : ''),
   },
 })
 
@@ -308,6 +382,22 @@ function runNumberText(v, f) {
   throw err
 }
 
+/** ⭐⭐ ENGINE 135 — `[a, b]`; a matrix is one such row to a line (`hist-check-24`, `-33`, `-34`: numbers, texts without quotes,
+ *  `true` / `false`, `NaN` for a blank number, `[]` for an empty list, the number pattern in each place). */
+function listText(v, f, bools) {
+  const cell = (x) => (typeof x === 'string' ? x : bools ? (Number.isNaN(x) ? 'NaN' : x ? 'true' : 'false')
+    : typeof x === 'number' ? runNumberText(x, f || undefined) : null)
+  const row = (xs) => {
+    const out = Array.from(xs, cell)
+    if (!out.includes(null)) return `[${out.join(', ')}]`
+    const err = new Error('`str.tostring` of a list of drawings, colours or records is not printed here')
+    err.guard = 'format:withheld'
+    throw err
+  }
+  if (!isMatrix(v)) return row(v)
+  return v.cells.map(row).join('\n')
+}
+
 /** ⭐ TC — a number at the symbol's tick, or a NAMED stop (`runNumberText`'s rule). */
 function runTickText(v, tick) {
   const s = tickNumberText(v, tick)
@@ -334,9 +424,45 @@ function runTickText(v, tick) {
 const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
+  // (engine 141) a length of 0 stops the script where the call runs, and only there (`Hist Check 68`: in an arm not taken it raises nothing)
+  'length/zero': { args: ['string'], returns: 'number',
+    fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
+  // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
+  // a timeframe an `if` or a `switch` chose, handed on as it is
+  'timeframe/chosen': { args: ['any'], returns: 'string',
+    fn: (v) => {
+      if (typeof v === 'string') return v
+      throw new PineRuntimeError('a timeframe no line chose (`na`): TradingView was not asked what a missing one is')
+    } },
+  'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
+    fn: (text, name, missing, ...values) => {
+      const i = pickedTfAt(text)
+      const why = i < 0 ? 'it is not one of the timeframes read here' : missing === '' ? undefined : JSON.parse(missing)[PICKED_TFS[i]]
+      if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)
+      return values[i]
+    } },
+  // (engine 139) the bar's opening instant, the chart's own bar length in seconds, minutes, the open of its day (0 for the chart's own timeframe), session, zone, 1 for `time_close`, 1 before v5
+  'time/session': { args: ['number', 'number', 'number', 'number', 'string', 'string', 'number', 'number'], returns: 'number',
+    fn: (t, own, minutes, day, text, zone, closing, weekdays) => {
+      const session = sessionOf(text, weekdays === 1)
+      if (typeof session === 'string') throw new PineRuntimeError(`\`${closing === 1 ? 'time_close' : 'time'}\`: ${session}`)
+      return Number.isNaN(day) ? NaN : sessionInstant(t, own, minutes, session, zone, closing === 1)
+    } },
   ...Object.fromEntries(INSTANT_FIELDS.map((f) => [`${f}/instant`, {
     args: ['number', 'string'], returns: 'number', fn: (t, z) => instantField(f, t, z),
   }])),
+  // ⭐⭐ SMALL BUILT-INS — the week of the year is ISO 8601's: Monday weeks, week 1 the one that holds the year's first Thursday,
+  // on the zone's calendar (`vw-bi-weekofyear-spy-1d-2026-11-19`: 8,511 bars and all five of its columns).
+  'weekofyear/instant': {
+    args: ['number', 'string'], returns: 'number',
+    fn: (t, z) => {
+      const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, z))
+      if (!Number.isFinite(y)) return NaN
+      const day = Date.UTC(y, m - 1, d) / 86400000
+      const thursday = day - ((day + 3) % 7) + 3 // 1970-01-01, day 0, was a Thursday
+      return Math.floor((thursday - Date.UTC(new Date(thursday * 86400000).getUTCFullYear(), 0, 1) / 86400000) / 7) + 1
+    },
+  },
 })
 
 /** Every text op the VM can execute: the shared table plus the run-only ones. */

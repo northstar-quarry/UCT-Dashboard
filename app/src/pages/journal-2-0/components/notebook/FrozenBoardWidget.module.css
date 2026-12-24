@@ -1,0 +1,3 @@
+/* A saved copy: its rows do nothing when pressed, so they do not show the hand. A real link still does. */
+.still { overflow: hidden; }
+.still *:not(a, a *) { cursor: default !important; }

@@ -178,7 +178,7 @@ describe('supertrend from the listing (S6 builtin `supertrend`)', () => {
     for (const [i, v] of Object.entries(ST_DOWN)) expect(near(down[i], v), `Down ${i}`).toBe(true)
   })
 
-  it('the member door serves the same columns, and off the listing it still withholds bars < 400', () => {
+  it('the member door serves the same columns, and off the listing it draws them once the average has settled and the trend was last set on the chart', () => {
     const on = doorColumns(ST_SRC)
     const host = [hostColumn(ST_SRC, 0).col, hostColumn(ST_SRC, 1).col]
     for (let k = 0; k < 2; k += 1) for (let i = 0; i < N; i += 1) expect(Object.is(on.cols[k][i], host[k][i]) || (Number.isNaN(on.cols[k][i]) && Number.isNaN(host[k][i])), `plot ${k} bar ${i}`).toBe(true)
@@ -187,12 +187,14 @@ describe('supertrend from the listing (S6 builtin `supertrend`)', () => {
     const plain = ST_SRC.replace(/barstate\.isfirst \? na : /g, '')
     const onPlain = doorColumns(plain)
     const off = doorColumns(plain, RDDT, { ...CTX, historyFromListing: false })
+    // engine 134: the first bars drawn are 213 (Up) and 227 (Down); before, none under bar 400
+    expect([0, 1].map((k) => firstDrawn(off.cols[k]))).toEqual([213, 227])
+    expect([0, 1].map((k) => drawn(off.cols[k]))).toEqual([208, 245])
     for (let k = 0; k < 2; k += 1) {
-      expect(off.cols[k].slice(0, 400).every(Number.isNaN)).toBe(true)
-      // wherever the off-listing replay draws, the listing replay draws the same number
-      for (let i = 0; i < N; i += 1) if (Number.isFinite(off.cols[k][i])) expect(onPlain.cols[k][i], `plot ${k} bar ${i}`).toBe(off.cols[k][i])
+      // from there on it is the listing replay bar for bar, to the last digit: nothing missing, nothing of its own
+      for (let i = 227; i < N; i += 1) expect(Object.is(off.cols[k][i], onPlain.cols[k][i]) || (Number.isNaN(off.cols[k][i]) && Number.isNaN(onPlain.cols[k][i])), `plot ${k} bar ${i}`).toBe(true)
+      for (let i = 0; i < 227; i += 1) if (Number.isFinite(off.cols[k][i])) expect(onPlain.cols[k][i], `plot ${k} bar ${i}`).toBe(off.cols[k][i])
     }
-    expect(drawn(off.cols[0]) + drawn(off.cols[1])).toBeGreaterThan(200)
     // (the screen refuses `barstate.isfirst` by name, `pine:window-dependent`, as on master; the
     // supertrend itself translates at all four doors)
     expect(doors(plain)).toEqual(['OK', 'OK', 'OK', 'OK'])

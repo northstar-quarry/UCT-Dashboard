@@ -69,7 +69,7 @@ import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
-import { storedBytesOf, sentDocument, pyJsonBytes } from './storedBytes'
+import { storedBytesOf, sentDocument, pyJsonBytes, storeCapOf, hostPartBytesOf, RUNTIME_DOCUMENT_BYTE_BUDGET } from './storedBytes'
 import { DEFAULT_LIMITS, LIMIT_PLAIN } from '../../engine/runtime/limits'
 import { runHalfProgramDigest, isGraphForm, RUN_HALF_PROGRAM_STAMP, RUN_HALF_PROGRAM_GRAPH_STAMP } from '../../engine/runHalfProgram'
 import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
@@ -2010,7 +2010,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // ⭐⭐ ENGINE 54 — the program the run half rides beside, stamped (`runHalfProgram.js`)
     docOut = withRunHalfProgramStamps(definition)
     const bytes = storedBytesOf(docOut)
-    if (bytes > DOCUMENT_BYTE_BUDGET) {
+    // ⭐ engine 147 — the run half may take the document to a run document's 128 KiB; the host part keeps its 64
+    const cap = storeCapOf(docOut)
+    if (bytes > cap || hostPartBytesOf(docOut) > DOCUMENT_BYTE_BUDGET) {
       docOut = withoutRunHalf(definition, t)
       notesOut = notes.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
@@ -2023,7 +2025,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ? `the document is ${hostBytes} bytes as the store counts it WITHOUT the run half, already past its `
           + `${DOCUMENT_BYTE_BUDGET}-byte cap; the run half would add ${share} bytes`
         : `with the run half the document is ${bytes} bytes as the store counts it, past its `
-          + `${DOCUMENT_BYTE_BUDGET}-byte cap (${hostBytes} without it; the run half adds ${share})` } }
+          + `${cap}-byte cap (${hostBytes} without it; the run half adds ${share})` } }
     }
   }
   // ⛔⛔ DOOR-ROBUSTNESS — A DOCUMENT THE INSTALL DOOR WILL REFUSE IS REFUSED HERE, BY NAME.
@@ -2072,9 +2074,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
 /** ⭐⭐ ITEM 2 — the guard a host document the store cannot hold is refused at ADD by. */
 export const DOCUMENT_SIZE_GUARD = 'pine:document-size'
 
-/** Mirrors `api/services/runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES` (a runtime document's store cap;
- *  `oversizeKeep.test.js` reads the server's line and holds the two equal). */
-export const RUNTIME_DOCUMENT_BYTE_BUDGET = 128 * 1024
+/** A runtime document's store cap (its home: `storedBytes.js`). */
+export { RUNTIME_DOCUMENT_BYTE_BUDGET }
 
 /** The member's sentence for a host document past the store's cap, the bytes as the store counts them. */
 export function documentSizeSentence(bytes, cap = DOCUMENT_BYTE_BUDGET) {
@@ -2106,6 +2107,7 @@ export function keepAnotherWaySentence(bytes, cap = DOCUMENT_BYTE_BUDGET) {
  * cap is 65,536, and no tree encoding fits (its 149 drawing ops alone are ~60 KB). The door drew it, offered Add, and
  * the store then answered 400 with its own internal sentence: a picture a member could preview and never keep.
  *
+ * (engine 147: untouched where it is whole; see `run-half:size` below for one that lost drawings.)
  * `oversize` rides on such an answer, measured by the store's own count (`storedBytesOf`):
  *   · `saveAs` — with the runtime pane on, the RUNTIME-lane document of the same script (`runtimeLaneDefinition`,
  *     offered as any host refusal is), when that lane builds it and it fits ITS cap: Add saves it, and the pane shows
@@ -2119,13 +2121,20 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
   const doc = answer && answer.ok ? answer.definition : null
   if (!doc || !doc.compute || doc.compute.kind !== 'ast') return answer
   const bytes = storedBytesOf(doc)
-  if (bytes <= DOCUMENT_BYTE_BUDGET) return answer
+  if (bytes <= storeCapOf(doc)) return answer   // (one with a run half was measured in both its parts when it was minted)
   const why = documentSizeSentence(bytes)
   const base = { guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET }
   if (!runtimePaneEnabled()) return { ...answer, oversize: { ...base, refusal: why } }
-  const run = runtimeLaneDefinition({
-    source, id, name, t, no, routed: false, hostReason: why, hostGuard: DOCUMENT_SIZE_GUARD,
+  const { heldFull, ...run } = runtimeLaneDefinition({
+    source, id, name, t, no, routed: false, hostReason: why, hostGuard: DOCUMENT_SIZE_GUARD, keepHeldFull: true,
   }) || {}
+  // ⭐ engine 147 — a host picture that lost drawings, whose run half the size alone kept out, is not shown beside a kept
+  // form that draws them all: the preview IS the kept form (camarilla: 45 plots of 45, its bar colours too). ⛔ Decided
+  // without the held withholds, as `routeByCost` is: the list narrows the kept form or refuses the script by name, and
+  // never hands back the picture that draws the held element.
+  const whole = heldFull || run
+  if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size' && whole.ok
+    && whole.definition.compute.kind === 'runtime' && pyJsonBytes(whole.definition) <= RUNTIME_DOCUMENT_BYTE_BUDGET) return run
   const keep = run.ok ? run.definition : null
   if (keep && keep.compute && keep.compute.kind === 'runtime') {
     // the store counts a runtime document as written (`user_definitions._save_runtime`); the id it mints may move
@@ -2290,9 +2299,11 @@ export function hostInstallRefusalOf(doc, rows = []) {
   // ⭐ e95 unit 2b — the install measured the trees at the knobs' defaults (`nativeRegistry.validateAstLane`)
   const atDefaults = defaultBoundDocument(doc)
   const boundTreeOf = (key) => (key === null ? atDefaults.compute.ast : atDefaults.compute.trees[key])
+  let docBudget = null // one answer for the document: asked once, not once per plot
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(doc.compute) }; return docBudget.is }
   for (const [key] of trees) {
     let b = null
-    try { b = checkBudget(boundTreeOf(key), documentBudget(doc.compute)) } catch { b = null }
+    try { b = checkBudget(boundTreeOf(key), budgetOfDocument()) } catch { b = null }
     if (!b || b.ok || !BUDGET_PLAIN[b.guard]) continue
     const capKey = BUDGET_CAP_OF[b.guard]
     const row = (rows || []).find((r) => r && r.key === key) || (key === null ? (rows || [])[0] : null)
@@ -2377,7 +2388,7 @@ export function pineTreeStamps(t) {
  *      timeframe, has no unsettled `na` test, and holds no strategy broker;
  *    · every visible host row pairs one to one with a run output (`pairRunRows`, the
  *      runtime document's own pairing) — the column rail at bind compares exactly these;
- *    · the document still fits the store's 64 KiB.
+ *    · the document still fits the store: 128 KiB with the run half, 64 KiB without it (`storedBytes.js`).
  *  ⛔ IT NEVER CREATES A REFUSAL: a decline is the host document as it always was. */
 function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, routeHostPartial }) {
   const loss = objectsGate && objectsGate.loss
@@ -2444,7 +2455,7 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // never be compared, and a run half that cannot be compared is not drawn.
   const sites = runHalfSites(t, definition.objects, probe.objectSites)
   if (!sites.ok) return declined('run-half:site-unpaired', sites.why)
-  // ⛔ The store's 64 KiB cap is asked of the FINISHED document, as the store will count it
+  // ⛔ The store's cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).
   return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) },
     otherSymbols: otherSymbolsOfRun(t, probe.requestTargets) }
@@ -3307,6 +3318,15 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         authorSkipped.add(kind)
         // ⭐ e97 U5 — WHICH candle, by its four host output indexes, for a reader that grades it (the vendor harness)
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'author', why: 'its author hides it (`display`)' })
+        return
+      }
+      // ⭐ ENGINE 135 — A HELD CANDLE IS HELD LIKE ANY OTHER TITLED OUTPUT (`heldRunOut` above read the plots only). Its COLOUR held holds it whole:
+      // a candle's colours say which way the bar went, so one drawn in a neutral ink would still be saying something.
+      // (engine 147) one written without a title is held by the name it is shown under, `plotcandle 1`
+      const heldCandle = heldRunOut.get(label) || heldRunColour.get(label) || null
+      if (heldCandle) {
+        withheld.push({ label, why: heldWithholdSentence(heldCandle), o: group[3] && group[3].o })
+        candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: heldWithholdSentence(heldCandle) })
         return
       }
       const pres = runtimeCandlePresentation(kind, t && t.version, run.ro, !!(t.presentation && t.presentation.overlay === true),

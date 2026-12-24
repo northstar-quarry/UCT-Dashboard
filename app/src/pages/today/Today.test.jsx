@@ -29,7 +29,7 @@ describe('Today', () => {
 
   test('renders every default widget, each with a door to its page where it has one', async () => {
     const { container } = renderWithProviders(<Today />)
-    await waitFor(() => expect(container.querySelectorAll('[data-today-widget]').length).toBe(7))
+    await waitFor(() => expect(container.querySelectorAll('[data-today-widget]').length).toBe(8))
     expect(screen.getByRole('link', { name: /Read the Wire/ })).toHaveAttribute('href', '/morning-wire')
     expect(screen.getByRole('link', { name: /Full list/ })).toHaveAttribute('href', '/uct-20')
     await screen.findByText(/Breadth improved into the close/)
