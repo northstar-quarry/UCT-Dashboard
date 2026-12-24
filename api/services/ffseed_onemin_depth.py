@@ -21,9 +21,18 @@ of the window, split-adjusted, one page), stored by the 1m pass's own write (`ff
 transaction), in at most ROUNDS reads, each sized from the density the store shows (x1.5) and bounded in reach (MAX_DAYS,
 the symbol's current run, the first day of its served daily). The next night's pack then holds up to the full depth for
 it: a copy that covers the view paints at once on the device's own rule (rows >= need), with no proof needed.
-Bounded: paced at `ffseed_onemin.eth_per_min()`; a turn of the builder loop gives it at most SLICE_S (300 s), never while
-the pre-open re-read is due, never past that pass's start or the next session's 04:00 ET; PER_NIGHT symbols a session
-(spreads the one-time growth of the store's deltas and of the packs over a few nights).
+Bounded: paced at `ffseed_onemin.eth_per_min()`; it runs in the builder loop's WAIT between turns (`rest_turn`, from
+`ffseed._rest`), never as a step of a turn, using what is left of the wait less MARGIN_S (at most `slice_s()`), so the
+next turn starts when it would have without it; never while the pre-open re-read is due, never past that pass's start
+or the next session's 04:00 ET; PER_NIGHT symbols a session (spreads the one-time growth of the store's deltas and of
+the packs over a few nights).
+
+THE SLOT (2026-12-24). Armed 12-23 ~21:17Z, the sweep asked ZERO symbols that night: as the last step of `ffseed.tick` it
+needed a turn with no earlier step due, after the post-market pass and outside the pre-open re-read's hours, and a
+normal night has none (the post-market pass's turns end near 01:20 ET, the next turn is the pre-open re-read's, which
+ends ~03:45 with its W / M, and the turn after that is past 04:00; see `ffseed._rest`). In the wait it gets, on such a
+night, the end of the wait after the post-market pass (up to the pre-open start less MARGIN_S) and the wait after the
+pre-open re-read (03:45 to 03:58 ET: ~13 min, ~1,950 reads at 150 a minute), and on weekends and holidays every wait.
 
 EVERY RULE HERE GUARDS A BAR; NONE MAKES A CLAIM.
   * PREPEND ONLY: only rows older than the store's first 1m row are written. Nothing held is rewritten.
@@ -97,7 +106,8 @@ MIN_DENSITY = 0.25
 #: symbol's carry is written before the next symbol starts, so a SIGKILL (a deploy) loses none; one small JSON write a
 #: topped symbol, under a paced read (150 a minute).
 CARRY_EVERY = 1
-#: Seconds kept clear before the pre-open re-read's start and before the next session's 04:00.
+#: Seconds kept clear before the pre-open re-read's start, before the next session's 04:00, and at the end of a
+#: loop wait (`rest_turn`).
 MARGIN_S = 120
 #: The daily rows read for the served daily's first day (`daily_start`): more than MAX_DAYS of sessions.
 DAILY_READ = 320
@@ -133,8 +143,9 @@ def per_night() -> int:
 
 
 def slice_s() -> int:
-    """The longest one turn of the builder loop gives the sweep (default 300 s)."""
-    return max(1, _int_env("FFSEED_1M_DEPTH_SLICE_S", 300))
+    """The longest one wait of the builder loop gives the sweep (default 1800 s: the loop's whole wait,
+    `ffseed._SLEEP_SECONDS`, less MARGIN_S; FFSEED_1M_DEPTH_SLICE_S lowers it)."""
+    return max(1, _int_env("FFSEED_1M_DEPTH_SLICE_S", 1800))
 
 
 # ---- the ledger: a JSON file and the append log written before every read ---------------------------------------------
@@ -459,6 +470,29 @@ def due(now: Optional[datetime] = None) -> Optional[date]:
     return asof
 
 
+def room(asof: date, wall: float, limit: float) -> float:
+    """The seconds a sweep of `asof` begun at `wall` (epoch) may read: `limit`, never past the pre-open re-read's start
+    (while it is ahead) or the next session's 04:00 ET, less MARGIN_S; never below 0."""
+    ends = [onemin.session_start_ts(ffseed.next_session(asof))]
+    pre = _preopen_start(asof)
+    if pre is not None and wall < pre:
+        ends.append(pre)                              # the pre-open re-read's hour is its own
+    return max(0.0, min(float(limit), min(ends) - MARGIN_S - wall))
+
+
+def rest_turn(wait_s: float, now: Optional[datetime] = None) -> Optional[dict]:
+    """THE SLOT (module doc): the sweep inside one wait of the builder loop of `wait_s` seconds (`ffseed._rest`), when it
+    is due (`due`), given at most the wait less MARGIN_S (and `slice_s()`); `sweep` adds its own bounds. Returns its stats,
+    or None when nothing ran (the caller then sleeps the whole wait)."""
+    asof = due(now)
+    if asof is None:
+        return None
+    budget = min(float(slice_s()), float(wait_s) - MARGIN_S)
+    if budget <= 0:
+        return None
+    return sweep(asof, now=now, deadline=budget)
+
+
 def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Callable[[str, date], Optional[Held]] = None,
           n_workers: Optional[int] = None, deadline: Optional[float] = None, now: Optional[datetime] = None,
           clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None, **top_kw) -> dict:
@@ -477,12 +511,7 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
     t0 = clock()
     limit = float(deadline if deadline is not None else slice_s())
     wall = (now or datetime.now(ffseed.ET)).timestamp()
-    ends = [onemin.session_start_ts(ffseed.next_session(asof))]
-    pre = _preopen_start(asof)
-    if pre is not None and wall < pre:
-        ends.append(pre)                              # the pre-open re-read's hour is its own
-    left = min(ends) - MARGIN_S - wall
-    stop_at = t0 + max(0.0, min(limit, left))
+    stop_at = t0 + room(asof, wall, limit)
     count = [topped(st, iso)]
     pacer = onemin.Pacer(onemin.eth_per_min() if per_min is None else per_min)
     carry = ProofCarry(asof)
