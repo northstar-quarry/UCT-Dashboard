@@ -37,7 +37,7 @@
   cursor: pointer;
 }
 
-.csvBtn:hover:not(:disabled) { border-color: #dcbb5e; color: var(--accent); }
+.csvBtn:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .csvBtn:disabled { opacity: 0.5; cursor: default; }
 
 .totalsRow {

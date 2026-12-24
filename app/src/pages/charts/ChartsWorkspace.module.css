@@ -1971,6 +1971,15 @@
   .cellHead .headerTopRight { width: auto; margin-left: auto; flex-wrap: nowrap; }
 }
 
+/* The ONE-ROW header (ChartPane with its timeframes in the title row, every pane since 2026-12-19) stays one row on a phone
+   too: it has a fixed height and sheds what does not fit (useRowLadder reads the clip). Allowed to wrap, it never clipped, so
+   it never shed: the timeframes, the session switch and the settings gear stood on lines two and three, behind the chart, and
+   a phone could not change the timeframe on the Journal's trade and position pages (2026-12-24, 390px: 9 controls of 9). */
+@media (max-width: 640px) {
+  .chartHeaderTop.chartHeaderTopOneRow { flex-wrap: nowrap; overflow: hidden; row-gap: 0; padding-bottom: 0; }
+  .chartHeaderTopOneRow .headerTopRight { width: auto; margin-left: auto; flex-wrap: nowrap; }
+}
+
 /* ── Ticker Hub sheet, phone: the identity row is ALWAYS two lines, at a height it declares ──
    The wrap above made the row's height depend on what it holds. In the hub (compact ChartPane:
    no session toggle, no clock, so `.headerTopRight` is empty) the row was ONE line in a regular
@@ -2100,6 +2109,10 @@
 .widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
 .widgetIntegrated [data-sym-name]:not([data-sym-custom]) { color: var(--widget-text, var(--text-muted, #cfcac0)); }
 .widgetIntegrated .chartHeaderTop .chartDayGain { font-size: 13px; font-weight: 600; }
+/* whose numbers a header shows (a coin's price and source, a provisional breadth series): the quiet company-name ink, from
+   the header's own canvas, never the page's text colour */
+.chartHeaderTop [data-source-note] { font-weight: 500; color: var(--widget-text, var(--text-muted)); }
+.widgetIntegrated .chartHeaderTop [data-source-note] { font-size: 12px; font-weight: 500; }
 .widgetIntegrated .headerTopRight { gap: 12px; cursor: auto; }
 .widgetIntegrated .headerTopRight .ctrlGroup {
   padding-left: 10px;

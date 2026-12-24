@@ -7,6 +7,7 @@ import { WIDGET_TAB_PICKER_TYPES, orderedWidgetTabList, tabLabel } from './widge
 
 vi.mock('./widgets/ThemesWidget', () => ({ default: () => <div>the Charts themes widget</div> }))
 import WidgetHost from './WidgetHost'
+import styles from './ChartsWorkspace.module.css'
 
 const Mine = ({ color, id }) => <div>{`mine ${color} ${id}`}</div>
 const HOST = Object.freeze({
@@ -42,6 +43,14 @@ describe('the page\'s own types', () => {
     expect(orderedWidgetTabList(w, HOST.types).map(t => t.label)).toEqual(['My list', 'Gaps', tabLabel('chart')])
     expect(orderedWidgetTabList(w)[0].label).toBe('screenX')
   })
+})
+it('a type the page adds wears the page\'s light or dark as it is now, until it has a background of its own', () => {
+  const frame = opts => { const { container, unmount } = draw({ type: 'screenX', opts }); const c = container.firstChild.className; unmount(); return [c.includes(styles.widgetThemeFollow), c.includes(styles.widgetFrozenLight)] }
+  expect(styles.widgetThemeFollow).toBeTruthy()
+  expect(frame({})).toEqual([true, false])
+  expect(frame({ settings: { fontSize: 13 } })).toEqual([true, false])
+  expect(frame({ placedTheme: 'light' })).toEqual([true, false]) // its words follow the page, so its frame is never held back
+  expect(frame({ settings: { bg: '#102030' } })).toEqual([false, false])
 })
 it('without a page adding any, the frame offers what it always did', () => {
   draw({ type: 'themes' }, null)

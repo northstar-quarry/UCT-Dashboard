@@ -253,7 +253,7 @@ describe('the toolbar names the daily note', () => {
   })
 })
 
-// Go-live wave 1 (D5): a selected row's tint is on the accent token and stays under hover and keyboard focus.
+// Go-live wave 1 (D5): a selected row's tint is on the text token (a soft square, never gold) and stays under hover and keyboard focus.
 describe('the selected row: a token tint that hover does not paint over', () => {
   const tabCss = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/tabs/NotebookTab.module.css'), 'utf8')
   const cardCss = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/NoteCard.module.css'), 'utf8')
@@ -278,11 +278,12 @@ describe('the selected row: a token tint that hover does not paint over', () => 
   }
   const beats = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]
 
-  it('the tint is on the accent token (no raw colour), and a hovered or focused selected row has its own', () => {
-    expect(bg(tabCss, SELECTED)).toMatch(/var\(--accent\)/)
+  it('the tint is on the text token (no raw colour), and a hovered or focused selected row has its own', () => {
+    expect(bg(tabCss, SELECTED)).toMatch(/var\(--text\)/)
     expect(bg(tabCss, SELECTED)).not.toMatch(/rgba?\(|#[0-9a-f]{3,8}\b/i)
-    expect(bg(tabCss, `${SELECTED}:hover`)).toMatch(/var\(--accent\)/)
-    expect(bg(tabCss, `${SELECTED}:has(:focus-visible)`)).toMatch(/var\(--accent\)/)
+    expect(bg(tabCss, `${SELECTED}:hover`)).toMatch(/var\(--text\)/)
+    expect(bg(tabCss, `${SELECTED}:has(:focus-visible)`)).toMatch(/var\(--text\)/)
+    expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, SELECTED))
     expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, '.rows > [data-note-row]:hover'))
   })
 

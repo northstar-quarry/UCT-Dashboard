@@ -24,7 +24,7 @@
 
 .chip:hover,
 .chip:focus-visible {
-  border-color: var(--accent, #c9a84c);
+  border-color: var(--field-edge);
 }
 
 .dot {

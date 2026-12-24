@@ -9,7 +9,7 @@
 
 import { useMemo } from 'react'
 import StatsGrid from './StatsGrid'
-import { summaryStats, dateShort, percent, rMultiple as fmtR, holdDaysDisplay } from '../../../lib/journal-2-0'
+import { summaryStats, dateWord, percent, rMultiple as fmtR, holdDaysDisplay } from '../../../lib/journal-2-0'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import styles from './TraderDetail.module.css'
 
@@ -97,8 +97,8 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
           </div>
           <div className={styles.heroMeta}>
             {trader.tradeCount} trade{trader.tradeCount === 1 ? '' : 's'}
-            {trader.firstTradeDate && <> · since {dateShort(trader.firstTradeDate)}</>}
-            {trader.lastTradeDate && <> · last {dateShort(trader.lastTradeDate)}</>}
+            {trader.firstTradeDate && <> · since {dateWord(trader.firstTradeDate)}</>}
+            {trader.lastTradeDate && <> · last {dateWord(trader.lastTradeDate)}</>}
           </div>
         </div>
       </div>
@@ -158,7 +158,7 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                     <td className={styles.tdLeft}><strong>{p.symbol}</strong></td>
                     <td className={styles.tdLeft}>{sideBadge(p.side)}</td>
                     <td className={styles.tdRight}>${Number(p.entryPrice).toFixed(2)}</td>
-                    <td className={styles.tdLeft}>{dateShort(p.entryDate)}</td>
+                    <td className={styles.tdLeft}>{dateWord(p.entryDate)}</td>
                     <td
                       className={`${styles.tdRight} ${p.raiseToBreakeven ? styles.beStop : ''}`}
                       title={p.raiseToBreakeven ? 'Raised to breakeven' : ''}
@@ -231,9 +231,9 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                   <td className={styles.tdLeft}>{sideBadge(t.side)}</td>
                   <td className={styles.tdLeft}>{resultBadge(t.result)}</td>
                   <td className={styles.tdRight}>${Number(t.entryPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateShort(t.entryDate)}</td>
+                  <td className={styles.tdLeft}>{dateWord(t.entryDate)}</td>
                   <td className={styles.tdRight}>${Number(t.exitPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateShort(t.exitDate)}</td>
+                  <td className={styles.tdLeft}>{dateWord(t.exitDate)}</td>
                   <td
                     className={`${styles.tdRight} ${
                       t.pnlPercent > 0 ? styles.pos : t.pnlPercent < 0 ? styles.neg : ''

@@ -1938,7 +1938,7 @@ function _mentionSeek(m) {
 }
 // Watermark "Interval" field label — the display timeframe (e.g. code 'D' → '1D').
 const TF_WM_LABELS = { 1: '1m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', D: '1D', W: '1W', M: '1M' }
-function tfWatermarkLabel(tf) { return TF_WM_LABELS[tf] || (tf ? String(tf) : '') }
+function tfWatermarkLabel(tf) { return TF_WM_LABELS[tf] || (tf ? tfLabel(tf) : '') }   // (4h, never its code 240)
 
 export function buildDeskMentionMarkers(mentions, resolvedTf) {
   if (parseTf(resolvedTf).minutes != null) return []
@@ -2125,6 +2125,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
+import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
@@ -6033,7 +6034,7 @@ function StockChartBody({
     img.onload = () => { if (!cancelled) show(img.naturalWidth > 2 ? img : null) }
     img.onerror = () => { if (!cancelled) show(null) }
     // UCT pseudo-tickers use the bundled compass mark; real tickers use the proxy.
-    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}`
+    img.src = watermarkBrandMark ? brandMark : `/api/ticker-logo/${encodeURIComponent(s)}${looksLikeCoin(s) ? `?v=${COIN_LOGO_VERSION}` : ''}`
     return () => { cancelled = true }
   }, [sym, watermark, wmLogoEnabled, watermarkBrandMark])
   // Push the badge state to the primitive (redraws; block re-lays-out to include it).
@@ -7407,7 +7408,7 @@ function StockChartBody({
     if (prevBarsTfRef.current !== resolvedTfRef.current) return null
     const last = bars[bars.length - 1]
     let o = last.o, h = last.h, l = last.l
-    let c = last.c
+    let c = last.c, vol = last.v
     // SYMBOL GUARD: lastBarRef (and prevBarsRef, read above) carry no symbol, and on a
     // ticker switch symRef updates BEFORE the bars do — so overlaying livePrices[symRef]
     // (the NEW sym) onto the OLD sym's bar mixes tickers into an impossible candle (the
@@ -7420,6 +7421,7 @@ function StockChartBody({
     const lb = devOnScreen.tail()
     if (_legendSymOk && lb && lb.time === adjustTime(last.t) && Number.isFinite(lb.close)) {
       o = lb.open; h = lb.high; l = lb.low; c = lb.close
+      if (!LEGACY_LIVE && lb.volume > 0) vol = lb.volume   // the bar the volume pane draws (its axis label read 7.37M beside a legend at 4.6M)
     }
     const lp = livePricesRef.current?.[symRef.current]
     // Fast Massive tick (ref, no re-render) wins for the close when RECENT +
@@ -7449,7 +7451,6 @@ function StockChartBody({
       // candle shows — never a second quote feed folded on top; liveTickRef is never set there.)
       c = lp.price
     }
-    let vol = last.v
     // The developing bar's volume comes from /api/bars and does NOT tick live —
     // it only refreshes on the slow SWR interval, so the legend/pane lagged the
     // (live, 2s) watchlist by millions of shares intraday. The live feed's day
@@ -13058,6 +13059,14 @@ function StockChartBody({
   }
   const _drawMetaRef = useRef(null)
   _drawMetaRef.current = _drawMeta
+  // (2026-12-24) A HOST'S NAME FOR THE SYMBOL (a coin's, a delisted company's) that changes after the symbol was drawn is
+  // written at once. updateChart does not key on it, so "BTCUSD, 5m" kept the last coin's "XRP" beneath it until the next
+  // full pass. Only for the symbol the mark already names: before that the switch's own pass writes the lines.
+  const wmDrawnSymRef = useRef(null)
+  useLayoutEffect(() => {
+    if (!wmCtrlRef.current || wmDrawnSymRef.current !== sym) return
+    try { wmCtrlRef.current.setOptions({ lines: _watermarkLinesOf(_metaNowRef.current().watermarkMeta) }) } catch { /* the next pass */ }
+  }, [watermarkName, watermarkSector, watermarkIndustry])  // eslint-disable-line react-hooks/exhaustive-deps -- the names are what changed; the rest is this render's
 
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
@@ -13834,6 +13843,7 @@ function StockChartBody({
           if (_tw > 0) _wmCenterX = (_tw + _aw) / 2
         } catch { /* keep fallback */ }
       }
+      wmDrawnSymRef.current = sym
       wmCtrlRef.current.setOptions({
         lines: wmLines,
         // The ENABLED fields (not merely the ones this ticker has data for) size the

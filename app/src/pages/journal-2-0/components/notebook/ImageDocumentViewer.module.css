@@ -82,7 +82,7 @@
   font-size: 12px;
   cursor: pointer;
 }
-.retry:hover { color: var(--ut-gold); }
+.retry:hover { color: var(--text-bright); }
 
 @media (max-width: 1024px) {
   .wrap {

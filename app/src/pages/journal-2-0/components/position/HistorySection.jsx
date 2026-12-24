@@ -14,7 +14,7 @@
  * e.g. after a broker position fully closes and later reopens, this list
  * shows BOTH lifecycles' trades together, not just the current one's.
  */
-import { money, moneySigned, dateShort } from '../../../../lib/journal-2-0'
+import { money, moneySigned, dateWord } from '../../../../lib/journal-2-0'
 import styles from './PositionDetailPage.module.css'
 
 export default function HistorySection({ trades, positions, onRowAction }) {
@@ -36,7 +36,7 @@ export default function HistorySection({ trades, positions, onRowAction }) {
               <div className={styles.histTitle}>
                 Opened {p.side === 'Short' ? 'short' : 'long'} · <span data-private>{p.shares}</span> @ {/* privacy: price; the share count is marked */ money(p.entryPrice)}
               </div>
-              <div className={styles.histMeta}>{dateShort(p.entryDate)}</div>
+              <div className={styles.histMeta}>{dateWord(p.entryDate)}</div>
             </div>
             <span className={styles.histOpenChip}>Open</span>
           </li>
@@ -57,7 +57,7 @@ export default function HistorySection({ trades, positions, onRowAction }) {
                 {t.side === 'Short' ? 'Short' : 'Long'} · <span data-private>{t.shares}</span> @ {/* privacy: price; the share count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}
               </div>
               <div className={styles.histMeta}>
-                {dateShort(t.entryDate)} – {dateShort(t.exitDate)}
+                {dateWord(t.entryDate)} – {dateWord(t.exitDate)}
                 {t.setup ? ` · ${t.setup}` : ''}
               </div>
             </div>

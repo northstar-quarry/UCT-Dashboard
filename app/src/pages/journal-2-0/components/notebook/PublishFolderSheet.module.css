@@ -45,9 +45,9 @@
   padding: 6px 12px;
   cursor: pointer;
 }
-.action:hover { border-color: var(--accent); }
+.action:hover { border-color: var(--border-accent); }
 .action:disabled { opacity: 0.55; cursor: default; }
-.primary { border-color: var(--accent); font-weight: 600; }
+.primary { border-color: transparent; font-weight: 600; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .action:focus-visible,
 .field:focus-visible {
   outline: 2px solid var(--accent);

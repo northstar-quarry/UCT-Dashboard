@@ -138,7 +138,7 @@
   text-decoration: none;
 }
 
-.cfoot a:hover { color: var(--ut-gold); }
+.cfoot a:hover { color: var(--text-bright); }
 
 .stamp {
   display: flex;

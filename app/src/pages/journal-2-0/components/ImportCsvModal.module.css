@@ -47,12 +47,7 @@
   font-size: 11px;
 }
 
-.formats {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
-}
+.formats { padding: 0 2px; }
 
 .formatsTitle {
   font-size: 11px;
@@ -127,7 +122,6 @@
 }
 
 .previewTableWrap {
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: auto;
   max-height: 280px;

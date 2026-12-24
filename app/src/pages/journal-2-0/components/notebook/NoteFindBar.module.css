@@ -94,7 +94,7 @@
   padding: 3px 8px;
   cursor: pointer;
 }
-.textBtn:hover:not(:disabled) { border-color: var(--ut-gold); }
+.textBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .textBtn:disabled { opacity: 0.4; cursor: default; }
 
 /* Touch-target sizing at the codebase's TOUCH tier (<=1024px, NOT <=640px --

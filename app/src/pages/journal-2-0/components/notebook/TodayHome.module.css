@@ -107,7 +107,7 @@
   border: 1px solid var(--text-muted);
   border-radius: 3px;
 }
-.boxDone { background: var(--ut-gold); border-color: var(--ut-gold); }
+.boxDone { background: var(--text-bright); border-color: var(--text-bright); }
 .doneText { color: var(--text-muted); text-decoration: line-through; }
 
 .row {
@@ -127,7 +127,7 @@
   text-align: left;
 }
 button.row { cursor: pointer; }
-button.row:hover { background: var(--bg-hover); border-color: rgba(220, 187, 94, 0.3); }
+button.row:hover { background: var(--bg-hover); border-color: var(--border-accent); }
 .list .box { margin-top: 0; }
 .list button.row:has(.box) { grid-template-columns: 14px minmax(0, 1fr) auto; }
 .tk { font-weight: 600; color: var(--ut-gold); }
@@ -171,7 +171,7 @@ button.row:hover { background: var(--bg-hover); border-color: rgba(220, 187, 94,
   align-items: center;
 }
 .action { background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-bright); }
-.action:hover { border-color: rgba(220, 187, 94, 0.5); }
+.action:hover { border-color: var(--border-accent); }
 @media (max-width: 1024px) {
   .action { min-height: var(--tap-min); }
 }

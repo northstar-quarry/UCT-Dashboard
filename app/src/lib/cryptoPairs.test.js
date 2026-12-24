@@ -16,7 +16,7 @@ import { SWRConfig } from 'swr'
 vi.mock('../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../utils/jsonFetcher'
 import {
-  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, pairAsOfText, pairCandidate, pairDirection,
+  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
   pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
 } from './cryptoPairs'
 
@@ -31,6 +31,23 @@ const wrapper = ({ children }) => createElement(SWRConfig, { value: { provider: 
 
 beforeEach(() => { jsonFetcher.mockReset() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe("a pair's day change for a chart header", () => {
+  it('is measured from the close the percent is, in the price\'s own decimals', () => {
+    const up = pairDayGain(QUOTE)
+    expect(up.abs).toBeCloseTo(494.81, 6)
+    expect(up).toMatchObject({ pct: 1.2, up: true, digits: 2 })
+    const pepe = pairDayGain({ price: 0.000003612, change_pct: -2, prev_close: 0.000003686 })
+    expect(pepe.abs.toFixed(pepe.digits)).toBe('-0.000000074')
+    expect(pepe.up).toBe(false)
+  })
+  it('with no close it follows from the percent', () => {
+    expect(pairDayGain({ price: 101, change_pct: 1 }).abs).toBeCloseTo(1, 9)
+  })
+  it('no price or no change: null, never a zero', () => {
+    for (const q of [null, {}, { price: 0, change_pct: 1 }, { price: 5, change_pct: null }, { price: 5, change_pct: -100 }]) expect(pairDayGain(q)).toBe(null)
+  })
+})
 
 describe('which symbols are asked about', () => {
   it('a candidate is BTCUSD or any symbol shaped like a USD pair, and BTC alone is not one', () => {
@@ -101,6 +118,20 @@ describe('what the server admits', () => {
 
   it('a row with no name falls back to the symbol', () => {
     expect(admittedPair({ pairs: [{ symbol: 'btcusd', name: '  ' }] }, 'BTCUSD')).toEqual({ symbol: 'BTCUSD', name: 'BTCUSD', base: '', quote: '', source: '' })
+  })
+})
+
+describe('a switch between two coins', () => {
+  it("never hands the new coin the last coin's price, and keeps a coin's own price between its reads", async () => {
+    let answerEth
+    jsonFetcher.mockImplementation((u) => (String(u).endsWith('BTCUSD') ? Promise.resolve(QUOTE) : new Promise((r) => { answerEth = r })))
+    const { result, rerender } = renderHook(({ s }) => useCryptoQuote(s), { wrapper, initialProps: { s: 'BTCUSD' } })
+    await waitFor(() => expect(result.current.quote?.price).toBe(41234.5))
+    rerender({ s: 'ETHUSD' })
+    expect(result.current.quote).toBe(null)
+    expect(result.current.loading).toBe(true)
+    answerEth({ ...QUOTE, symbol: 'ETHUSD', price: 2100 })
+    await waitFor(() => expect(result.current.quote?.price).toBe(2100))
   })
 })
 

@@ -44,7 +44,7 @@
   border-radius: 50%;
   border: 1px solid var(--border, #2a2a2e);
   background: var(--surface-2, #17171a);
-  color: var(--accent, #dcbb5e);
+  color: var(--text-bright);
   cursor: pointer;
 }
 

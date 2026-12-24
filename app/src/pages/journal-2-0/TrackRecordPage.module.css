@@ -121,17 +121,18 @@
 .tagline { font-style: italic; font-size: 13px; color: var(--text-muted); }
 
 .cta {
-  color: var(--accent);
+  color: var(--text-bright);
   font-weight: 600;
   font-size: 14px;
   text-decoration: none;
-  border: 1px solid #dcbb5e;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   padding: 8px 18px;
   margin-top: 6px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
-.cta:hover { background: rgba(220, 187, 94, 0.1); }
+.cta:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
 
 .missing {
   margin: auto;
