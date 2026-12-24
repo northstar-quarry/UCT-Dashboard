@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, a plain source setting, an unused built-in value, the preview of a script too large to store, the size cap of a document with a run half, clocks of the run and their past, totals from the listing in drawings, loop values, lists of drawings, and small statement shapes.",
+ "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, a plain source setting, an unused built-in value, the preview of a script too large to store, the size cap of a document with a run half, clocks of the run and their past, totals from the listing in drawings, loop values, lists of drawings, a symbol's text under a name, and small statement shapes.",
  "mutants": [
   {
    "id": "LB-1",
@@ -208,6 +208,42 @@
    "to": "&& i === 0)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "hist-check-244"
+  },
+  {
+   "id": "ST-1",
+   "mutant": "a name carries no symbol text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return bound && bound.kind === 'expr' ? symbolTextOf(bound.node, scope, depth + 1) : null\n",
+   "to": "    return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "compared"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "a name bound to the exchange's zone is no zone",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return !!(bound && bound.kind === 'expr' && isExchangeZoneNode(bound.node, scope, depth + 1))\n",
+   "to": "    return false\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "as a zone"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "a choice with `ticker.standard` is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!asked && !atObjectDoor && node.type === 'ternary'\n",
+   "to": "    if (false && node.type === 'ternary'\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "or the standard one"
+  },
+  {
+   "id": "BD-2",
+   "mutant": "a polyline in brackets is no drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(ty ? ty.kind === 'drawing' : node.name === 'delete')",
+   "to": "(!!ty && ty.kind === 'drawing')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a polyline made on every bar leaves one"
   }
  ]
 }

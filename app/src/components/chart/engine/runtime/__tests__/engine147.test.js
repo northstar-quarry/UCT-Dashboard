@@ -212,3 +212,53 @@ describe('lists of drawings asked in their member spelling', () => {
     expect(at('label.all.tidy()').ok).toBe(false)
   })
 })
+
+describe('a name given a text of the chart\'s symbol is that text', () => {
+  const sym = { ticker: 'RDDT', exchange: 'NYSE', securityType: 'Stock' }
+  const at = (src, symbol = sym) => buildRuntimeIr(`//@version=6\nindicator("t")\n${src}`, { bars: BARS, inputs: {}, tf: 'D', basePeriod: 'D',
+    objectsInRun: true, pane: true, symbol, interpretOpts: { tf: 'D', symbol } })
+  const first = (src) => {
+    const b = at(src)
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+    const p = lowerIrProgram(b.ir)
+    return execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true, barTimes: BARS.map((x) => x.t) }).outputs[0][0]
+  }
+  it.each([
+    ['compared', 'k = syminfo.ticker\nplot(k == "RDDT" ? 1 : 0)', 1],
+    ['compared with another text', 'k = syminfo.type\nplot(k == "forex" ? 1 : 0)', 0],
+    ['joined', 'k = syminfo.tickerid\nm = "A " + k\nplot(str.length(m))', 11],
+    ['through two names, in a function', 'a = syminfo.ticker\nb = a\nf() => b == "RDDT" ? 1 : 0\nplot(f())', 1],
+    ['put in a list', 'k = syminfo.ticker\nxs = array.from(k, "b")\nplot(xs.indexof("RDDT"))', 0],
+    ['as a zone', 'z = syminfo.timezone\nvar t = 0\nt := hour(time, z)\nplot(t - hour(time, "America/New_York"))', 0],
+    ['or the standard one', 's = chart.is_standard ? syminfo.tickerid : ticker.standard(syminfo.tickerid)\nplot(s == "NYSE:RDDT" ? 1 : 0)', 1],
+  ])('%s', (_what, src, want) => { expect(first(src)).toBe(want) })
+  it('a field nobody settled is still refused by its name, under any other', () => {
+    const b = at('k = syminfo.type\nplot(k == "stock" ? 1 : 0)', { ticker: 'RDDT', exchange: 'NYSE' })
+    expect(b.ok).toBe(false)
+    expect(b.refusal.message).toMatch(/syminfo\.type/)
+  })
+  it('a name the script changes is what it was last given', () => {
+    expect(first('k = syminfo.ticker\nif close > 0\n    k := "x"\nplot(k == "x" ? 1 : 0)')).toBe(1)
+  })
+})
+
+describe('the last drawing deleted through brackets', () => {
+  it.each(['line', 'polyline'])('a %s made on every bar leaves one', (kind) => {
+    const make = kind === 'line' ? 'line.new(bar_index, low, bar_index + 1, high)'
+      : 'polyline.new(array.from(chart.point.from_index(bar_index, high), chart.point.from_index(bar_index + 1, low)))'
+    expect(build(`${kind} a = na\na := ${make}\n(a[1]).delete()\nplot(close)`).ok).toBe(false) // no drawings on this build
+    const b = buildRuntimeIr(`//@version=6\nindicator("t")\n${kind} a = na\na := ${make}\n(a[1]).delete()\nplot(${kind}.all.size())`,
+      { bars: BARS, inputs: {}, objectsInRun: true, pane: true })
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+    const p = lowerIrProgram(b.ir)
+    const out = execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true, barTimes: BARS.map((x) => x.t) }).outputs[0]
+    expect(Array.from(out)).toEqual([1, 1, 1, 1, 1, 1])
+  })
+})
+
+it('a request of that choice is still a request of the chart\'s own symbol', () => {
+  const at = (s) => buildRuntimeIr(`//@version=6\nindicator("t")\nplot(request.security(${s}, "W", close))`, { bars: BARS, inputs: {}, tf: 'D', basePeriod: 'D',
+    symbol: { ticker: 'RDDT', exchange: 'NYSE' }, interpretOpts: { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' } } })
+  const [plain, chosen] = ['syminfo.tickerid', 'chart.is_standard ? syminfo.tickerid : ticker.standard(syminfo.tickerid)'].map(at)
+  expect([plain.ok, chosen.ok], JSON.stringify(chosen.refusal)).toEqual([true, true])
+})

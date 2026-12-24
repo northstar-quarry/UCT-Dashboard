@@ -7042,25 +7042,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  lane DOES answer — `str.length` / `contains` / `startswith` / `endswith` over string literals,
    *  folded statically — keeps its route, so no build it already served changes. */
   const COLUMNAR_FOLDED_STR = new Set(['str.length', 'str.contains', 'str.startswith', 'str.endswith'])
-  const containsServedText = (node, depth = 0) => {
+  const containsServedText = (node, depth = 0, asked = false) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
     // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
     if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
     if (isSymbolTickerCall(node) || isTextCast(node)) return true
+    // (engine 147) a choice that may be a `ticker.standard(…)` is text; inside a request it stays that request's own symbol
+    if (!asked && !atObjectDoor && node.type === 'ternary'
+      && [node.yes, node.no].some((x) => x && x.type === 'call' && x.name === 'ticker.standard')) return true
     if (!atObjectDoor && node.name === 'tostring' && isRunTostring(node)) return true // (engine 144) Pine 4's own spelling, as `str.tostring` below
     if (node.type === 'name') { // and a name bound to one, whose text the columnar lane does not fold either
       const bound = env.get(node.name)
-      return !!(bound && bound.kind === 'expr' && containsServedText(bound.node, depth + 1))
+      return !!(bound && bound.kind === 'expr' && containsServedText(bound.node, depth + 1, asked))
     }
+    if (node.type === 'call' && /^(request\.|security$)/.test(String(node.name))) asked = true
     if (node.type === 'call' && Object.prototype.hasOwnProperty.call(TEXT_FNS, node.name)
         && !definedNames.has(node.name)) {
       const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
       if (!(COLUMNAR_FOLDED_STR.has(node.name) && given.every((g) => g && g.type === 'string'))) return true
     }
     for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
-      if (containsServedText(node[k], depth + 1)) return true
+      if (containsServedText(node[k], depth + 1, asked)) return true
     }
-    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1, asked)) return true
     return false
   }
   /** `<family>.all` — the family's live objects, oldest first. */
@@ -11623,7 +11627,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const isUnboundBuiltinName = (n, nm, scope) => !!(n && n.type === 'name' && n.name === nm
     && (!scope || scope.lookup(nm) === null) && !env.has(nm))
   const isBarTimeNode = (n, scope) => isUnboundBuiltinName(n, 'time', scope)
-  const isExchangeZoneNode = (n, scope) => isUnboundBuiltinName(n, 'syminfo.timezone', scope)
+  const isExchangeZoneNode = (n, scope, depth = 0) => {
+    if (isUnboundBuiltinName(n, 'syminfo.timezone', scope)) return true
+    // (engine 147) or a name bound to it: `tz = syminfo.timezone`
+    const bound = !atObjectDoor && depth < 32 && n && n.type === 'name' && scope && lookupReadable(n.name, scope) === null ? env.get(n.name) : null
+    return !!(bound && bound.kind === 'expr' && isExchangeZoneNode(bound.node, scope, depth + 1))
+  }
   /** ⭐⭐ P3 WS-B review M2 — THE EXCHANGE'S ZONE IS NEW YORK ONLY WHERE THAT IS
    *  WITNESSED. `clockFns.js` answers "the exchange's zone" in America/New_York,
    *  which is TradingView's answer for NYSE, NASDAQ and NYSE Arca
@@ -12218,8 +12227,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // did not settle is absent and falls through to that refusal, by name, unchanged. ⛔ TEXT FIELDS ONLY: the
     // binding also holds the NUMBER fields as decimal text (`syminfo.mintick`, `pointvalue`, `mincontract`), and those
     // must stay numbers (a strategy's broker reads them).
-    if (node.type === 'name' && SYMINFO_TEXT_FIELDS.has(node.name) && typeof bindConsts[node.name] === 'string') {
-      return str(bindConsts[node.name])
+    // ⭐ (engine 147) and a NAME given that text (`tick = syminfo.tickerid`, then `"SL " + tick`, `if tick == "x"`) is it too
+    {
+      const symbolText = symbolTextOf(node, scope)
+      if (symbolText !== null) return str(symbolText)
     }
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
@@ -16624,6 +16635,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const SYMINFO_TEXT_FIELDS = new Set(['syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix', 'syminfo.root',
     'syminfo.currency', 'syminfo.basecurrency', 'syminfo.timezone', 'syminfo.session', 'syminfo.description',
     'syminfo.type', 'syminfo.industry', 'syminfo.sector'])
+  /** The text of the chart's symbol this name is (`syminfo.ticker`, or a name bound to it and never reassigned), else null. */
+  const symbolTextOf = (node, scope, depth = 0) => {
+    if (!node || node.type !== 'name' || depth > 32) return null
+    if (SYMINFO_TEXT_FIELDS.has(node.name)) return typeof bindConsts[node.name] === 'string' ? bindConsts[node.name] : null
+    if (atObjectDoor || !scope || lookupReadable(node.name, scope) !== null) return null
+    const bound = env.get(node.name)
+    return bound && bound.kind === 'expr' ? symbolTextOf(bound.node, scope, depth + 1) : null
+  }
   const TYPE_WORDS = new Set(['float', 'int', 'string', 'color', 'bool'])
   const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4',
     'bar_index', 'time', 'time_close', 'last_bar_index', 'timenow',
@@ -20200,8 +20219,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const bracketedDrawingStmt = (toks, scope) => {
     let node = null
     try { node = parseWholeExpression(toks) } catch { return null }
-    const ty = node && node.type === 'method' && node.recv && node.recv.type === 'offset' ? exprType(node.recv, scope) : null
-    return ty && ty.kind === 'drawing' ? objectStmtOf(node, scope) : null
+    if (!node || node.type !== 'method' || !node.recv || node.recv.type !== 'offset') return null
+    const ty = exprType(node.recv, scope)
+    // a polyline's name carries no type in this lane, and `.delete()` is a member of drawings only (a script's own method of
+    // that name is asked first, `objectMethodTarget`)
+    return (ty ? ty.kind === 'drawing' : node.name === 'delete') ? objectStmtOf(node, scope) : null
   }
 
   /** What a definition says, its brackets and the words `int` and `float` apart (one number in this lane). */
