@@ -34,7 +34,8 @@
   "142": "e5e303fb55af77b0",
   "143": "e5e303fb55af77b0",
   "144": "318f906c9b64f63d",
-  "145": "74897151b5c69d41"
+  "145": "74897151b5c69d41",
+  "146": "558826e69790f372"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -851,7 +852,7 @@
   ],
   "committed/smc-structures-and-multi-timeframe-fvg-ma-py__fd50b245b6.pine": [
    "refused:pine:state",
-   "refused:runtime:object-op"
+   "refused:lower-tf:lookahead"
   ],
   "committed/smoothed-gaussian-trend-filter-algoalpha__69de2e99a0.pine": [
    "refused:pine:state",

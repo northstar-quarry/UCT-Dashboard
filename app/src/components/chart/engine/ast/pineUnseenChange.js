@@ -90,6 +90,9 @@ const closeOf = (toks, open) => {
   return -1
 }
 const identOf = (t) => (t && t.kind === 'ident' ? String(t.value) : null)
+/** Is this the header of a walk (`for v in a`), its value taken (`z = for v in a`, 244 a17) or not? */
+const walks = (l) => l.toks.some((t, i) => identOf(t) === 'for' && (i === 0 || isP(l.toks[i - 1], '=') || isP(l.toks[i - 1], ':=')))
+  && l.toks.some((t) => identOf(t) === 'in')
 const plain = (v) => v !== null && !v.includes('.')
 
 const rootOf = (v) => (v === null ? null : v.split('.')[0])
@@ -294,7 +297,7 @@ export function withoutUnseenChanges(stmts, version) {
       size = group.size
       for (const l of lines) {
         if (l.owner !== owner || isChange.has(l)) continue
-        const overList = l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')
+        const overList = walks(l)
         const op = overList || l.st === owner ? -1 : topAt(l.toks, ['=', ':='])
         if (op > 0) {
           const left = l.toks.slice(0, op)
@@ -342,7 +345,8 @@ export function withoutUnseenChanges(stmts, version) {
 
   /** Does this read, make or change a drawing, itself or through a script function? */
   const drawers = new Set()
-  const draws = (toks) => toks.some((t, i) => identOf(t) !== null && isP(toks[i + 1], '(')
+  // (`label.all.size()` counts drawings and reads none: 242 a20)
+  const draws = (toks) => toks.some((t, i) => identOf(t) !== null && isP(toks[i + 1], '(') && !/^\w+\.all\./.test(identOf(t))
     && (DRAWS.test(identOf(t)) || GETS.test(identOf(t)) || drawers.has(identOf(t))))
   for (let size = -1; size !== drawers.size;) {
     size = drawers.size
@@ -404,7 +408,7 @@ export function withoutUnseenChanges(stmts, version) {
     if (readers === null) continue
     const sees = (l) => reads(l, group) || l.toks.some((t) => readers.has(identOf(t)))
     const later = lines.some((l) => l.at > line.at && l.owner === line.owner && !isChange.has(l) && sees(l))
-    const again = line.loops.some((l) => !(l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')) && sees(l))
+    const again = line.loops.some((l) => !walks(l) && sees(l))
       || line.blocks.some((l) => l.word === 'else' && sees(l))
     if (!later && !again && !pastADrawing(line) && handsOn(line, group)) gone.add(line.st)
   }
