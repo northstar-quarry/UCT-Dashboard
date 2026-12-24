@@ -1,6 +1,6 @@
-// The eager half of Log Trade's pre-entry checklist (Notebook P2a, Task 8): the lazy import, a
+// The eager half of Log trade's pre-entry checklist (Notebook P2a, Task 8): the lazy import, a
 // boundary that renders nothing, and the Suspense. The body (LogTradeChecklist.jsx) is fetched only
-// when a Log Trade dialog shows it.
+// when a Log trade dialog shows it.
 // ⛔ S15: `lazyLeaf`, never `lazyChunk`. A second chunk failure under lazyChunk reloads the page, and
 // that would lose a half-filled trade. A checklist that cannot load is simply absent: the trade must
 // still be loggable, and with no body nothing reports items up, so nothing is written.

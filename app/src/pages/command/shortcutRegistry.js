@@ -569,6 +569,20 @@ export const SHORTCUTS = Object.freeze([
     why: 'PageDown / PageUp turn the page of charts on the screener Charts view from anywhere '
       + 'in the view. The handler leaves the key alone while typing in a field.',
   }),
+  // the Screener's boards: "?" opens their list of keys (workspace/useHelp.jsx: never from a chart in use or a field)
+  decl({
+    id: 'screener.boardKeys',
+    chord: { keys: ['?'], ctrl: false, meta: false, alt: false },
+    target: 'document', capture: true, inEditable: false, repeat: false,
+    why: 'Screener board keys.',
+  }),
+  decl({
+    id: 'multichart.page',
+    chord: { keys: ['PageDown', 'PageUp'] },
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'PageDown / PageUp turn the page of a Multi Chart grid that is flipping through a list. Bound only while a '
+      + 'list is on; it stands down while the board is hidden and while typing in a field.',
+  }),
   decl({
     id: 'drill.primary',
     chord: { keys: ['Enter'] },
@@ -674,6 +688,12 @@ const SURFACE_WHAT = {
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
+  Object.freeze({
+    ids: ['multichart.page', 'screener.gridPage'],
+    kind: 'layer',
+    why: 'PageDown / PageUp match both. Only one board is on screen: Multi Chart stands down while its board is hidden '
+      + '(the route keep-alive holds /charts mounted under the screener), so on the screener only the screener answers.',
+  }),
   Object.freeze({
     ids: ['palette.close', 'video.escape'],
     kind: 'focus',

@@ -186,9 +186,9 @@ describe('the Styles manager', () => {
 
   // NVDA row 28 (2026-10-14, production, NVDA 2026.2): with focus on the Sheet panel itself, NVDA spoke
   // "Journal styles" with no "dialog". It announces the role when focus ENTERS a dialog through a
-  // descendant -- the Keyboard Shortcuts dialog (focuses Close) and ConfirmModal (focuses Cancel) both
+  // descendant -- the Keyboard shortcuts dialog (focuses Close) and ConfirmModal (focuses Cancel) both
   // read "... dialog" in the 10/09 runs. So opening puts focus on the dialog's first tabbable control (its
-  // Close button, the Keyboard Shortcuts dialog's own pattern). Review of the first fix: a tabIndex=-1
+  // Close button, the Keyboard shortcuts dialog's own pattern). Review of the first fix: a tabIndex=-1
   // heading is not in useFocusTrap's list, so a first Shift+Tab escaped to the page behind the modal.
   const settleFocus = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r())) })   // past the Sheet's frame
   const dialogTabbables = (dialog) => [...dialog.querySelectorAll(FOCUSABLE_SELECTOR)].filter((n) => !isHiddenForFocus(n))

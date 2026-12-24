@@ -6,6 +6,8 @@ import { render, screen, within, fireEvent, act, cleanup } from '@testing-librar
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import BuiltWidgetEmbed from '../BuiltWidgetEmbed'
+import { wholeDollars } from './builtModel'
+import { clipName, nameW } from './svg'
 import BarView, { VALUE_MAX, VALUE_SLACK, valueLines, lineWidth } from './BarView'
 import HeatView, { TEXT_MIN_CELL, MAX_CELL, SNAP_SLOP, cellLines } from './HeatView'
 import LineView, { nearestIndex, readoutPlace } from './LineView'
@@ -1597,5 +1599,32 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     const link = screen.getByRole('link', { name: 'Why I sized down' })
     fireEvent.click(link, { ctrlKey: true })
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook?note=here')
+  })
+})
+
+describe('a row name on a board: whole when it fits', () => {
+  // The two that were cut: a phone card (342 px, seen live) and a tablet's third (235 px). A board shows whole dollars.
+  const rows = [['Held loser too long', -353], ['Chased the entry', -1393], ['FOMO entry', -44]].map(([label, v1]) => ({ label, v1, n1: 2, s1: 'small', v2: 2, n: 2 }))
+  const show = (props) => render(<BarView params={wholeDollars(P({ view: 'bar', measures: [MONEY[0], M('Trades', 'int', 'trades', 'count')], value: {}, rows }))} {...props} />)
+  const names = (c) => [...c.querySelectorAll('g[role] > text:not([data-value-line]):not([data-aside])')].map((n) => n.textContent)
+  it.each([342, 235])('at %i px', (width) => {
+    expect(names(show({ board: true, width }).container)).toEqual(['Held loser too long', 'Chased the entry', 'FOMO entry'])
+  })
+  it('one that cannot fit is cut to its room, at a word\'s end when it falls there', () => {
+    expect(clipName('Held loser too long', 60)).toBe('Held lo…')
+    expect(clipName('Held loser too long', 44)).toBe('Held…')
+    for (const w of [40, 45, 60, 90]) expect(nameW(clipName('MMMM WWWW illicit', w).replace('…', 'm'))).toBeLessThanOrEqual(w)
+  })
+  it('wide letters are counted wide and thin ones thin', () => {
+    expect(nameW('WWWW')).toBeGreaterThan(nameW('illicit fil'))
+    expect(nameW('\u00c9')).toBeGreaterThan(nameW('E'))      // an accented letter takes the widest allowance
+  })
+  it('takes no more room than the longest name needs: the bars get the rest', () => {
+    const { container } = show({ board: true, width: 600 })
+    const zero = Number(container.querySelector('line').getAttribute('x1'))
+    expect(zero).toBe(Math.ceil(nameW('Held loser too long')) + 6 * 3)
+  })
+  it('CONTROL: in a note a name keeps its old share', () => {
+    expect(names(show({ width: 235 }).container)[0]).toMatch(/…$/)
   })
 })

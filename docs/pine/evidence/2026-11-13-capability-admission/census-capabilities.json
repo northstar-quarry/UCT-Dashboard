@@ -4,7 +4,9 @@
 "sees (tools/pine_coverage/capability_admission.py::census_capabilities over coverage_map.usage_of",
 "and the TradingView v6 reference inventory). api/services/pine_capabilities.py::capabilities_of",
 "must declare at least these for every script (tests/test_pine_capabilities.py). Hashes only: the",
-"reference and builtin sources are a local cache and are never committed."
+"reference and builtin sources are a local cache and are never committed.",
+"2026-12-23: volume-delta-hapharmonic lost `conditional-ta`. No ta.* call of it is in a branch: the line scan both",
+"sides use read its one-quote text over a line break as code (detector 8, engine 149)."
 ],
 "populations":{
 "builtin":142,
@@ -6353,7 +6355,6 @@
 "ternary"
 ],
 "c72538d0f04f957cb937a07dc2c38e6793fd37f952de8c943598037832f6035a":[
-"conditional-ta",
 "core",
 "fn-multi",
 "fn-single",

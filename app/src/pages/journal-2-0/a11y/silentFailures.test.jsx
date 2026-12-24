@@ -278,23 +278,23 @@ describe("one write's success never erases the other write's failure", () => {
   }, 15_000)
 })
 
-// ⛔ F7 fix round 1 (review I1): GET /api/j2/accounts/comparison under "All Accounts". The pill
+// ⛔ F7 fix round 1 (review I1): GET /api/j2/accounts/comparison under "All accounts". The pill
 // carries NO comparison value in that state (no balance is drawn there, loaded or not), so the
 // failure is said where the comparison lives: in the opened account menu. The walk declares the
 // endpoint in SILENT_EXEMPT with this rail as its proof (tools/notebook_proof_walk.py).
-describe('the account comparison under "All Accounts" is said in the menu, where it lives', () => {
+describe('the account comparison under "All accounts" is said in the menu, where it lives', () => {
   const ACCOUNTS = { accounts: [
     { id: 'a1', name: 'Main', color: 'gold', startingBalance: 1000 },
     { id: 'a2', name: 'IRA', color: 'blue', startingBalance: 2000 },
   ] }
   const SENTENCE = "Couldn't load your current balances."
   const renderSelector = () => render(<Providers><AccountSelector onNewAccount={() => {}} /></Providers>)
-  const pill = () => screen.getByRole('button', { name: /All Accounts/ })
+  const pill = () => screen.getByRole('button', { name: /All accounts/ })
 
   beforeEach(() => { localStorage.setItem('uct.j2.selectedAccountId', '_all_') })
   afterEach(() => { localStorage.removeItem('uct.j2.selectedAccountId') })
 
-  it('a failed comparison read with All Accounts selected puts the sentence in the opened menu', async () => {
+  it('a failed comparison read with All accounts selected puts the sentence in the opened menu', async () => {
     const spy = installFetch([
       [/^\/api\/j2\/accounts\/comparison$/, FAIL],
       [/^\/api\/j2\/accounts$/, ACCOUNTS],
@@ -303,7 +303,7 @@ describe('the account comparison under "All Accounts" is said in the menu, where
     await waitFor(() => expect(spy.mock.calls.some(([u]) => String(u).includes('/accounts/comparison'))).toBe(true))
     await settle(40)
     // the pill shows the aggregate and NO balance, loaded or not: nothing is withheld there
-    expect(pill()).toHaveTextContent('All Accounts')
+    expect(pill()).toHaveTextContent('All accounts')
     expect(pill().textContent).not.toMatch(/\$|balance/i)
     fireEvent.click(pill())
     const menu = await screen.findByRole('listbox')

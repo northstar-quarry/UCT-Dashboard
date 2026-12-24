@@ -230,7 +230,7 @@ def test_THE_TURN_a_build_that_marks_far_more_than_the_picture_goes_back_once_an
     assert [c["tools"][0]["name"] for c in client.calls] == [sjs.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
     repair = client.calls[1]["messages"][-1]["content"][0]["content"]
     assert "marks 6 times" in repair and "the picture shows it once" in repair and "ASSUMED" in repair
-    assert r["ok"] is True and r["script"]["source"] == TIGHT and "Against your picture" not in r["reply"]
+    assert r["ok"] is True and r["script"]["source"] == TIGHT and "our picture" not in r["reply"]
 
 
 def test_THE_TURN_a_writer_that_insists_ships_with_the_difference_said(conv, clean_env, model, vision_on, lane, run_on_the_chart):
@@ -238,18 +238,21 @@ def test_THE_TURN_a_writer_that_insists_ships_with_the_difference_said(conv, cle
                     js_answer(LOOSE, "Blue triangles mark volume above 2 times its 50-day average; the 2 is assumed.", reads=None)])
     r = picture_turn(conv)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == LOOSE
-    assert "Against your picture: `Volume spike` marks 6 times on the bars your picture shows, where your picture shows it once" in r["reply"]
+    # (2026-12-22, `door_picture_facts.mismatch_said`) both figures and the one setting the marker is computed from
+    # (2026-12-23) and the door's one line is said in plain words, with no code-style backticks (`door_reply_lines`)
+    assert ("Your picture shows Volume spike once on these bars and mine marks it 6 times: changing "
+            "Volume multiple (2) in the settings moves it.") in r["reply"]
 
 
 def test_CONTROL_THE_TURN_a_build_that_agrees_with_the_picture_is_one_call_and_says_nothing(
         conv, clean_env, model, vision_on, lane, run_on_the_chart):
     client = model([js_answer(TIGHT, "Blue triangles mark volume above 4 times its 50-day average; the 4 is assumed.")])
     r = picture_turn(conv)
-    assert len(client.calls) == 1 and r["ok"] is True and "Against your picture" not in r["reply"]
+    assert len(client.calls) == 1 and r["ok"] is True and "our picture" not in r["reply"]
 
 
 def test_CONTROL_THE_TURN_a_picture_of_another_symbol_is_never_compared(conv, clean_env, model, vision_on, lane, run_on_the_chart):
     other = dict(READS, symbol="MSFT")
     client = model([js_answer(LOOSE, "Blue triangles mark volume above 2 times its 50-day average; the 2 is assumed.", reads=other)])
     r = picture_turn(conv)
-    assert len(client.calls) == 1 and r["ok"] is True and "Against your picture" not in r["reply"]
+    assert len(client.calls) == 1 and r["ok"] is True and "our picture" not in r["reply"]

@@ -1,0 +1,29 @@
+{
+ "_about": "Our own programs: each built-name program and the same program with literal names (tests/test_door_shape_built_names.py, app/src/components/chart/builder/authoring/pastBuiltName.test.js). Both engines must agree bar for bar.",
+ "pairs": [
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    const L = [5, 10, 20]\n    for (let i = 0; i < 3; i++) bar.set('m' + i, bar.ta.sma('close', L[i]))\n    return { a: bar.past('m' + 0, 1), b: bar.past('m' + 1, 1), c: bar.past('m' + 2, 1) }\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    bar.set('m0', bar.ta.sma('close', 5)); bar.set('m1', bar.ta.sma('close', 10))\n    bar.set('m2', bar.ta.sma('close', 20))\n    return { a: bar.past('m0', 1), b: bar.past('m1', 1), c: bar.past('m2', 1) }\n  } })"
+  },
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    const out = {}, K = ['a', 'b', 'c']\n    for (let i = 0; i < 3; i++) { bar.set(`c${i}`, bar.close * (i + 1)); out[K[i]] = bar.past(`c${i}`, i + 1) }\n    return out\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    bar.set('c0', bar.close); bar.set('c1', bar.close * 2); bar.set('c2', bar.close * 3)\n    return { a: bar.past('c0', 1), b: bar.past('c1', 2), c: bar.past('c2', 3) }\n  } })"
+  },
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    for (const k of ['x', 'y']) bar.set(k + '_hi', k === 'x' ? bar.high : bar.low)\n    const ks = ['x', 'y']\n    return { a: bar.past(ks[0] + '_hi', 2), b: bar.past(ks[1] + '_hi', 3), c: bar.close }\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    bar.set('x_hi', bar.high); bar.set('y_hi', bar.low)\n    return { a: bar.past('x_hi', 2), b: bar.past('y_hi', 3), c: bar.close }\n  } })"
+  },
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) bar.set('r' + i + '_' + j, bar.open * i + bar.close * j)\n    return { a: bar.past('r' + 1 + '_' + 0, 1), b: bar.past('r' + 0 + '_' + 1, 1), c: bar.past('r' + 1 + '_' + 1, 4) }\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    bar.set('r0_0', 0); bar.set('r0_1', bar.close); bar.set('r1_0', bar.open); bar.set('r1_1', bar.open + bar.close)\n    return { a: bar.past('r1_0', 1), b: bar.past('r0_1', 1), c: bar.past('r1_1', 4) }\n  } })"
+  },
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: { back: { type: 'int', default: 2, min: 0, label: 'Back' } },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    const I = bar.input\n    for (let i = 0; i < 3; i++) bar.set('v' + i, bar.ta.ema('close', 3 + i))\n    return { a: bar.past('v' + 0, 0), b: bar.past('v' + 1, I.back), c: bar.past('v' + 2, I.back + 1) }\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: { back: { type: 'int', default: 2, min: 0, label: 'Back' } },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    const I = bar.input\n    bar.set('v0', bar.ta.ema('close', 3)); bar.set('v1', bar.ta.ema('close', 4))\n    bar.set('v2', bar.ta.ema('close', 5))\n    return { a: bar.past('v0', 0), b: bar.past('v1', I.back), c: bar.past('v2', I.back + 1) }\n  } })"
+  },
+  {
+   "built": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    const back = (n, k) => bar.past('s_' + n, k)\n    bar.set('s_fast', bar.ta.sma('close', 3)); bar.set('s_slow', bar.ta.sma('close', 8))\n    const f = back('fast', 0), p = back('fast', 5)\n    return { a: f === null || p === null ? null : f - p, b: back('slow', 1), c: back('fast', 2) }\n  } })",
+   "literal": "indicator({ name: 'Built names', pane: 'own',\n  inputs: {  },\n  outputs: { a: { type: 'line' }, b: { type: 'line' }, c: { type: 'line' } },\n  compute(bar) {\n    bar.set('s_fast', bar.ta.sma('close', 3)); bar.set('s_slow', bar.ta.sma('close', 8))\n    const f = bar.past('s_fast', 0), p = bar.past('s_fast', 5)\n    return { a: f === null || p === null ? null : f - p, b: bar.past('s_slow', 1), c: bar.past('s_fast', 2) }\n  } })"
+  }
+ ]
+}

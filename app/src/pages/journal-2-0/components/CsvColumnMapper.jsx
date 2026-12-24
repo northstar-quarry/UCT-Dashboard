@@ -15,16 +15,16 @@ const REQUIRED_FIELDS = [
   { key: 'symbol', label: 'Symbol' },
   { key: 'side', label: 'Side (Long / Short)' },
   { key: 'shares', label: 'Shares' },
-  { key: 'entry_price', label: 'Entry Price' },
-  { key: 'entry_date', label: 'Entry Date (YYYY-MM-DD)' },
-  { key: 'exit_price', label: 'Exit Price' },
-  { key: 'exit_date', label: 'Exit Date (YYYY-MM-DD)' },
+  { key: 'entry_price', label: 'Entry price' },
+  { key: 'entry_date', label: 'Entry date (YYYY-MM-DD)' },
+  { key: 'exit_price', label: 'Exit price' },
+  { key: 'exit_date', label: 'Exit date (YYYY-MM-DD)' },
 ]
 
 const OPTIONAL_FIELDS = [
   { key: 'setup', label: 'Setup' },
   { key: 'notes', label: 'Notes' },
-  { key: 'original_stop', label: 'Original Stop' },
+  { key: 'original_stop', label: 'Original stop' },
 ]
 
 function guessMapping(headers) {

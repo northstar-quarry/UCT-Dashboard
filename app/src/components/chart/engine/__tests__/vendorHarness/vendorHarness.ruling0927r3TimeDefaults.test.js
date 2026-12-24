@@ -115,7 +115,7 @@ describe('RULING-0927 r3 — what stays refused, by name', () => {
     '18 May 2022 00:00 GMT',          // zone name with no offset
     '18 May 2022 00:00 EST',          // a named zone
     'Wed, 18 May 2022 00:00 +0000',   // a weekday
-    'Jan 01 2023 00:00:00',           // month first (`vw-input-time-month-first.pine`, not yet captured)
+    // (month first, 'Jan 01 2023 00:00:00', was here until engine 147: read since, midnight UTC)
     '01 Jan 2023 00:00:00',           // seconds with no zone
   ])('⛔ CONTROL timestamp("%s") is not a witnessed form and refuses by name', (text) => {
     expect(witnessedTimeDefault(text), text).toBe(false)

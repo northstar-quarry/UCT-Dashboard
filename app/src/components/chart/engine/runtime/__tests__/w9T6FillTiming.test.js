@@ -151,12 +151,12 @@ describe('W9-T6 [B-POC] process_orders_on_close', () => {
     expect(eachRuleStops(src(104.4))).toContain('B-POC-PRICE')
     expect(attempt(src(104.4), { pins: (id) => id !== 'B-POC-PRICE' }).err.message).toMatch(/B-POC-PRICE.*W9-P1/)
   })
-  it('two market orders on one closing tick are refused by name (Q-S1d), never ordered by a guess', () => {
+  it('two market entries on one closing tick fill in the order they were called ([B-PLACED-ORDER], hist-check-432)', () => {
     const src = ['//@version=5', 'strategy("t", process_orders_on_close = true, pyramiding = 2)', 'if bar_index == 2',
       '    strategy.entry("A", strategy.long)', '    strategy.entry("B", strategy.long)', 'plot(strategy.position_size)', ''].join(NL)
-    const { err } = attempt(src)
-    expect(err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.message).toMatch(/closing tick.*Q-S1d/)
+    const { record } = served(src).broker
+    expect(record.orders.filter((o) => o.status === 'filled').map((o) => o.id)).toEqual(['A', 'B'])
+    expect(record.rulesUsed).toContain('B-PLACED-ORDER')
   })
 })
 

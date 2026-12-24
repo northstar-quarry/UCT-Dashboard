@@ -21,8 +21,6 @@
   border: 0;
   color: var(--text-muted);
   font-size: 11px;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
   cursor: pointer;
 }
 .toggle:hover { color: var(--text); }

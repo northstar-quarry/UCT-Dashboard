@@ -81,6 +81,17 @@ describe('useBarSnapshotBars — data.newest_bar_is_forming', () => {
     expect(result.current.data.newest_bar_is_forming).toBeNull()
   })
 
+  it('the evening fact reaches `data` while the route sends it, and the field is absent otherwise', () => {
+    const { result } = renderHook(() => useBarSnapshotBars(params()))
+    const rows = fiveMin(9, 30, 13, 15)
+    dispatch(answer(rows, { newest_bar_is_forming: false, newest_bar_unconfirmed: true }))
+    expect(result.current.data.newest_bar_unconfirmed).toBe(true)
+    const before = result.current.data
+    dispatch(answer(rows, { newest_bar_is_forming: false }))
+    expect('newest_bar_unconfirmed' in result.current.data).toBe(false)
+    expect(result.current.data).not.toBe(before)
+  })
+
   it('CONTROL: no statement at all is unknown (null), as the chart reads a payload without the field', () => {
     const { result } = renderHook(() => useBarSnapshotBars(params()))
     dispatch(answer(fiveMin(9, 30, 13, 15)))

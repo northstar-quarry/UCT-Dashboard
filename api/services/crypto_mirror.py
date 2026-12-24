@@ -17,7 +17,9 @@ HOW
     exactly as one viewed through the leader.
   * ⛔ FAIL CLOSED. `answer` / `quote` give None, and the request goes to the leader as before, unless everything the
     leader would have used is here: the feed current, a price for the pair, its file, and a copy that is recent or whose
-    gap the record covers. A scroll-back (`to=`) and a pair with no file are always the leader's.
+    gap the record covers. A pair with no file is always the leader's, and so is a scroll-back (`to=`) that reaches past
+    the oldest bar held: that one starts a deeper read. (2026-12-24) One the file covers is answered here: scrolling back
+    on his /charts board waited 0.5 to 3.8 s on the busy leader for rows that were already in the file.
 
 ⛔ No env var: it is on wherever there are followers (`WEB_WORKERS` > 1). One process: nothing here writes, reads or runs.
 """
@@ -334,10 +336,11 @@ def _file_copy(key: str) -> Optional[dict]:
         with cb._lock:
             cb._held.pop(key, None)
             cb._packed.pop(key, None)
-        entry = cb._read_disk_key(key)
-        if entry is None:
-            return None
-        cb._pack(key, entry)
+        if not cb._load_packed_file(key):          # the whole file: 10 to 45 ms of the first answer
+            entry = cb._read_disk_key(key)
+            if entry is None:
+                return None
+            cb._pack(key, entry)
         _mtimes[key] = at
     return cb._unpack(key, 1) or cb._load_disk_key(key)
 
@@ -376,12 +379,26 @@ def _ready_for(symbol) -> Optional[str]:
     return pair if current() and cb.is_pair(pair) else None
 
 
-def bars_ok(symbol, tf, to="") -> bool:
+def _holds_back(pair: str, tf: str, to: str, bars) -> bool:
+    """Does the copy here hold all the leader would send for the `bars` rows ending at `to`, with no deeper read to start?"""
+    from api import crypto_bars as cb
+    if tf not in cb.INTRADAY:                     # the whole daily history is one copy: nothing older to ask for
+        return cb._parse_to(to) is not None
+    end = cb._ny_day_end(to)
+    series = (cb._ientry(pair, tf) or {}).get("series") or []
+    if end is None or not series:
+        return False
+    return len(series) >= cb.INTRADAY[tf][2] or sum(1 for b in series if b["t"] < end) >= max(1, int(bars))
+
+
+def bars_ok(symbol, tf, to="", bars=200) -> bool:
     """May this follower answer the bars of `symbol` on `tf`? Every No sends the request to the leader. Never raises."""
     try:
         from api import crypto_bars as cb
         pair = _ready_for(symbol)
-        if pair is None or (isinstance(to, str) and to.strip()) or tf not in cb.SERVED_TFS or not _good(pair, tf, _now()):
+        if pair is None or tf not in cb.SERVED_TFS or not _good(pair, tf, _now()):
+            return bool(_handed())
+        if isinstance(to, str) and to.strip() and not _holds_back(pair, tf, to, bars):
             return bool(_handed())
         _keep_daily(pair if tf in cb.DAILY_TFS else None)
         with _lock:

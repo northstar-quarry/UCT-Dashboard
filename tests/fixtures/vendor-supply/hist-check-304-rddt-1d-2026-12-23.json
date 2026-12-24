@@ -1,0 +1,10 @@
+{
+ "schema": "uct.harness-supply/v1",
+ "capture": "hist-check-304-rddt-1d-2026-12-23",
+ "store": {
+  "securityType": {
+   "value": "Stock",
+   "source": "not read from our store: NYSE:RDDT is a common stock, stated here so that `syminfo.type` has a class"
+  }
+ }
+}

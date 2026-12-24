@@ -11,9 +11,11 @@ const PHASE_WORDS = Object.freeze({ correction: 'In a correction', after_low: 'F
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const fin = (v) => typeof v === 'number' && Number.isFinite(v)
-export const pct = (v) => (fin(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : '—')
+/** One decimal with its sign; what rounds to nothing is 0.0, never +0.0 or -0.0. */
+const signed = (v) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : ''}${v.toFixed(1)}`)
+export const pct = (v) => (fin(v) ? `${signed(v)}%` : '—')
 export const share = (v) => (fin(v) ? `${Math.round(v)}%` : '—')
-export const points = (v) => (fin(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)} pts` : '—')
+export const points = (v) => (fin(v) ? `${signed(v)} pts` : '—')
 export const signOf = (v) => (!fin(v) || Math.abs(v) < 0.05 ? null : v > 0 ? 'up' : 'down')
 export const count = (n) => Number(n || 0).toLocaleString('en-US')
 

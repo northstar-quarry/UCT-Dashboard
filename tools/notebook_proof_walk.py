@@ -224,7 +224,7 @@ SILENT_EXEMPT = {
         "comparison lives, in the opened account menu (AccountSelector's LoadFailed line, "
         "\"Couldn't load your current balances.\"). The walk does not open that menu. Proved by "
         "app/src/pages/journal-2-0/a11y/silentFailures.test.jsx, 'the account comparison under "
-        "\"All Accounts\" is said in the menu, where it lives'."),
+        "\"All accounts\" is said in the menu, where it lives'."),
 }
 
 

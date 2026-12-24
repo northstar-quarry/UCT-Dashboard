@@ -93,10 +93,10 @@ export function AddWidgetMenu({ widgets, onAdd, open, setOpen }) {
               <div className={styles.addMenuGroupLabel}>{g.label}</div>
               <div className={styles.wAddGrid}>
                 {g.items.map(t => (
-                  <button key={t} type="button" className={styles.wAddChip} data-add-widget={t} disabled={!room} title={typeMeta(t).blurb || typeName(t)}
+                  <button key={t} type="button" className={styles.wAddChip} data-add-widget={t} disabled={!room} title={typeMeta(t).blurb || typeMeta(t).label}
                     onMouseEnter={() => setHover(t)} onFocus={() => setHover(t)} onClick={() => { onAdd(t); close() }}>
                     <UIcon name={typeMeta(t).icon} size={15} gold={false} />
-                    <span className={styles.wAddChipLbl}>{typeName(t)}</span>
+                    <span className={styles.wAddChipLbl}>{typeMeta(t).label}</span>
                     {count[t] > 0 && (
                       <span className={styles.wOnBoard}>
                         {count[t] > 1 && <span className={styles.wOnBoardN} aria-hidden="true">{count[t]}</span>}
@@ -123,7 +123,7 @@ export function ToolsMenu({ items }) {
   const running = items.some(([, , , on]) => on) // a mode that is on is marked on the button too, as on /charts
   return (
     <BarMenu open={open} setOpen={setOpen} label="Tools" triggerClass={`${styles.tbSoft}${running ? ` ${styles.tbModeOn}` : ''}`} guide="screener.tools" trigger={<>Tools<UIcon name="chevronDown" size={12} gold={false} /></>}>
-      {close => items.map(([icon, label, fn, on]) => <BarItem key={label} icon={icon} label={label} on={on && 'on'} onClick={() => { close(); fn() }} />)}
+      {close => items.map(([icon, label, fn, on, hint]) => <BarItem key={label} icon={icon} label={label} hint={hint} on={on && 'on'} onClick={() => { close(); fn() }} />)}
     </BarMenu>
   )
 }

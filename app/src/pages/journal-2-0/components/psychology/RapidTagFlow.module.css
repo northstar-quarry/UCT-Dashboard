@@ -35,7 +35,7 @@
 
 .progressFill {
   height: 100%;
-  background: var(--ut-gold, #dcbb5e);
+  background: var(--text-bright);
   border-radius: var(--radius-pill);
   transition: width 0.25s ease;
 }
@@ -63,8 +63,7 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  text-transform: capitalize;
 }
 
 .pnl {
@@ -169,14 +168,14 @@
 }
 
 .primaryBtn {
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
-  color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
+  color: var(--text-bright);
 }
 
 .primaryBtn:hover:not(:disabled) {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.2));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .secondaryBtn:disabled,

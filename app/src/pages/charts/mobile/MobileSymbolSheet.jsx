@@ -3,7 +3,7 @@ import Sheet from '../../../components/mobile/Sheet'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
-import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from '../../../components/chart/symbolSearchModel'
+import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker, coinRows, CRYPTO_PRESET } from '../../../components/chart/symbolSearchModel'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
 import { buildingRatio, ratioRows, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS, RATIO_PRESETS } from '../../../components/chart/ratioSearch'
 import { isRatioSymbol } from '../../../lib/ratioSymbol'
@@ -114,6 +114,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
     // round trip can improve an answer we already hold in full.
     if (chip === 'index') { put(INDICES_PRESET.filter((r) => matchQ(r, q))); return undefined }
     if (chip === 'breadth') { put(breadthAll.filter((r) => matchQ(r, q))); return undefined }
+    if (chip === 'crypto') put(coinRows(null, q))   // the known coins now, the server's list under them when it lands
     const typeParam = chip === 'ratio' ? '' : (chips.find((c) => c.key === chip)?.type || '')
     const t = setTimeout(async () => {
       try {
@@ -129,7 +130,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
         // `type` must not make the chip look broken.
         if (typeParam && arr.some((x) => x.type)) arr = arr.filter((x) => x.type === typeParam)
         rememberNames(arr)
-        put(arr)
+        put(chip === 'crypto' ? coinRows(arr, q) : arr)
       } catch { /* aborted / offline — keep whatever is showing */ }
     }, 150)
     return () => clearTimeout(t)
@@ -148,7 +149,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
   }
 
   const q = query.trim().toUpperCase()
-  const goTo = TICKERISH.test(q) || isRatioSymbol(q)
+  const goTo = (chip !== 'crypto' && TICKERISH.test(q)) || isRatioSymbol(q)   // ("BTC" under Crypto is BTCUSD: coinRows)
   // an operator key: added to the text (1/x wraps it), the keyboard staying up
   const putOp = (op) => {
     haptics.tap()
@@ -171,7 +172,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
   const [, setSyncTick] = useState(0)
   const onRecentsSynced = useCallback(() => setSyncTick((n) => n + 1), [])
   const recents = q ? [] : listRecents().slice(0, SHEET_RECENTS)
-  const browseRows = q ? [] : (chip === 'all' ? POPULAR_RESULTS : [])
+  const browseRows = q ? [] : (chip === 'all' ? POPULAR_RESULTS : chip === 'crypto' ? CRYPTO_PRESET : [])
   /* ⭐ Top-tier audit #9: PRICE AND DAY CHANGE ON EVERY RESULT ROW, for the rows on screen (useRowQuotes: the shared
      REST quote store, never the stream). A row whose quote is not known yet shows its reserved slot empty: no
      placeholder, no row that grows when the number lands. */
@@ -317,6 +318,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
               : chip === 'breadth' ? breadthAll
               : (chip === 'economic' && econ) ? econ.browseEconomicRows()
               : chip === 'ratio' ? RATIO_PRESETS
+              : chip === 'crypto' ? CRYPTO_PRESET
               : chip === 'all' ? POPULAR_RESULTS
               : POPULAR_RESULTS.filter((r) => r.type === chips.find((c) => c.key === chip)?.type)
             ).map((r) => row(r, 'p-'))}

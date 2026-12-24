@@ -88,7 +88,7 @@ function Timeline({ about, days: all, live, moves, size }) {
   const keys = e => {
     const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : by ? (at < 0 ? all.length - 1 : Math.max(0, Math.min(all.length - 1, at + by))) : null
-    if (next !== null) { e.preventDefault(); setOver(all[next].d) } else if (e.key === 'Enter' && seen) { e.preventDefault(); go(seen) }
+    if (next !== null) { e.preventDefault(); e.stopPropagation(); setOver(all[next].d) } else if (e.key === 'Enter' && seen) { e.preventDefault(); go(seen) }
   }
   const bar = (d, i, v, kind) => v > 0 && (
     <path key={`${d.d}${kind}`} data-day={d.d} className={css.stick} data-kind={kind} data-on={i === mine ? '' : undefined} data-over={i === at ? '' : undefined}
@@ -110,7 +110,7 @@ function Timeline({ about, days: all, live, moves, size }) {
         {moves && <><text className={css.axisName} x={left + 4} y={12}>New</text><text className={css.axisName} x={left + 4} y={top + h - 5}>Gone</text></>}
         {mine >= 0 && <rect className={css.picked} x={left + slot * mine} y={top + h + 1} width={Math.max(3, slot)} height={2} />}
       </svg>
-      {seen && <Tip x={X(at)} y={Math.max(0, Math.min(height - 96, Y(moves ? most : seen.n ?? 0) - 14))} width={width}><Told day={seen} moves={moves} /></Tip>}
+      {seen && <Tip x={X(at)} y={Y(moves ? most : seen.n ?? 0) - 14} width={width}><Told day={seen} moves={moves} /></Tip>}
       <span className="sr-only" role="status">{seen ? sayDay(seen) : ''}</span>
     </div>
   )

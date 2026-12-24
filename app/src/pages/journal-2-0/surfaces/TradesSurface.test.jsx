@@ -1,5 +1,5 @@
 /**
- * TradesSurface — Open Positions | Closed Trades | All segment toggle.
+ * TradesSurface — Open positions | Closed Trades | All segment toggle.
  *
  * The two existing tabs are NOT merged; the segment toggle picks which renders.
  * B5 adds the `All` segment, which (for v1) renders the SAME paginated closed-
@@ -43,7 +43,7 @@ describe('TradesSurface — segment toggle', () => {
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
   })
 
-  it('defaults to Open Positions (no ?seg)', () => {
+  it('defaults to Open positions (no ?seg)', () => {
     renderSurface('/journal')
     expect(screen.getByTestId('open-tab')).toBeInTheDocument()
     expect(screen.queryByTestId('closed-tab')).not.toBeInTheDocument()

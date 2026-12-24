@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
+import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
 
 const emptyFilters = () => ({
   dateFrom: '', dateTo: '', symbol: '', sides: new Set(), setups: new Set(),
@@ -148,6 +148,103 @@ describe('buildTradeMarkers', () => {
       { mfePrice: null, maePrice: null, dataQuality: 'insufficient' },
     )
     expect(priceLines.map((l) => l.title).sort()).toEqual(['Entry', 'Stop'])
+  })
+})
+
+// A fill logged with a date and no time is stored as exactly midnight UTC
+// (trades.py _combine_manual_datetime): 7 or 8 pm in New York the evening
+// BEFORE. Read as an instant, its daily arrow sat one session early and its
+// intraday arrow fell where no bar exists, so the chart library moved it onto
+// the first bar of the entry day.
+describe('buildTradeMarkers — a fill logged with a date and no time', () => {
+  // 2026-05-01 is a Friday, 2026-05-04 the Monday after.
+  const stored = {
+    side: 'Long', shares: 100, entryPrice: 50, exitPrice: 60, originalStop: 47, result: 'Win',
+    entryDate: '2026-05-01T00:00:00+00:00', exitDate: '2026-05-04T00:00:00+00:00',
+  }
+  const timesOf = (trade, tf) => Object.fromEntries(
+    buildTradeMarkers(trade, tf).markers.map((mk) => [mk.text.split(' ')[0], mk.time]),
+  )
+
+  it('on the daily chart the entry and the exit land on their own dates', () => {
+    expect(timesOf(stored, 'D')).toEqual({ BUY: '2026-05-01', SELL: '2026-05-04' })
+  })
+
+  it('a bare date and a Z stamp read the same as the stored +00:00 stamp', () => {
+    expect(timesOf({ ...stored, entryDate: '2026-05-01', exitDate: '2026-05-04' }, 'D'))
+      .toEqual({ BUY: '2026-05-01', SELL: '2026-05-04' })
+    expect(timesOf({ ...stored, entryDate: '2026-05-01T00:00:00Z', exitDate: '2026-05-04T00:00:00Z' }, 'D'))
+      .toEqual({ BUY: '2026-05-01', SELL: '2026-05-04' })
+  })
+
+  it('on the weekly chart each lands on its own week (bars are labelled by their Friday)', () => {
+    // The Monday exit read as Sunday evening New York: the week BEFORE.
+    expect(timesOf(stored, 'W')).toEqual({ BUY: '2026-05-01', SELL: '2026-05-08' })
+  })
+
+  it('on the monthly chart a first-of-month date stays in its own month', () => {
+    expect(timesOf({ ...stored, entryDate: '2026-06-01T00:00:00+00:00', exitDate: '2026-07-01T00:00:00+00:00' }, 'M'))
+      .toEqual({ BUY: '2026-06-01', SELL: '2026-07-01' })
+  })
+
+  it('on an intraday chart it draws no arrow, and the price lines stay', () => {
+    for (const tf of ['1', '5', '15', '30', '60']) {
+      const { markers, priceLines } = buildTradeMarkers(stored, tf)
+      expect(markers, tf).toEqual([])
+      expect(priceLines.map((l) => l.title).sort(), tf).toEqual(['Entry', 'Stop'])
+    }
+  })
+
+  it('a timed entry with a date-only exit draws only the entry arrow on an intraday chart', () => {
+    const mixed = { ...stored, entryDate: '2026-05-01T14:31:00+00:00' }   // 10:31 New York
+    expect(timesOf(mixed, '5')).toEqual({ BUY: Date.UTC(2026, 4, 1, 10, 30) / 1000 })
+    expect(timesOf(mixed, 'D')).toEqual({ BUY: '2026-05-01', SELL: '2026-05-04' })
+  })
+})
+
+describe('buildTradeMarkers — a fill with a time still lands on its own bar', () => {
+  // US daylight saving began on 2026-03-08: the Friday before is UTC-5, the
+  // Monday after UTC-4. An intraday bar's time is its New York wall clock read
+  // as UTC (barTime.js), so 10:31 is the 10:30 bar on both sides of the change.
+  const timed = {
+    side: 'Long', shares: 100, entryPrice: 50, exitPrice: 60, originalStop: 47, result: 'Win',
+    entryDate: '2026-03-06T15:31:00+00:00',   // Fri 10:31 New York (UTC-5)
+    exitDate: '2026-03-09T14:31:00+00:00',    // Mon 10:31 New York (UTC-4)
+  }
+  const times = (trade, tf) => buildTradeMarkers(trade, tf).markers.map((mk) => mk.time)
+
+  it('5m and 30m: the 10:30 New York bar, before and after the daylight-saving change', () => {
+    const want = [Date.UTC(2026, 2, 6, 10, 30) / 1000, Date.UTC(2026, 2, 9, 10, 30) / 1000]
+    expect(times(timed, '5')).toEqual(want)
+    expect(times(timed, '30')).toEqual(want)
+  })
+
+  it('daily and weekly: the New York date and its week', () => {
+    expect(times(timed, 'D')).toEqual(['2026-03-06', '2026-03-09'])
+    expect(times(timed, 'W')).toEqual(['2026-03-06', '2026-03-13'])
+  })
+
+  it('an after-hours fill past midnight UTC keeps its New York date', () => {
+    // 19:45 New York on Thu 2026-01-15 is 00:45 UTC on the 16th: a real time, not a date-only stamp.
+    const late = { ...timed, entryDate: '2026-01-16T00:45:00+00:00', exitDate: '2026-01-16T15:00:00+00:00' }
+    expect(times(late, 'D')).toEqual(['2026-01-15', '2026-01-16'])
+    expect(times(late, '5')).toEqual([Date.UTC(2026, 0, 15, 19, 45) / 1000, Date.UTC(2026, 0, 16, 10, 0) / 1000])
+  })
+})
+
+describe('hasDateOnlyFill — the chart card caption\'s test', () => {
+  it('true when the entry or the exit was logged with a date and no time', () => {
+    const timed = '2026-05-01T14:31:00+00:00'
+    expect(hasDateOnlyFill({ entryDate: '2026-05-01T00:00:00+00:00', exitDate: '2026-05-04T00:00:00+00:00' })).toBe(true)
+    expect(hasDateOnlyFill({ entryDate: '2026-05-01', exitDate: '2026-05-04' })).toBe(true)
+    expect(hasDateOnlyFill({ entryDate: '2026-05-01T00:00:00+00:00', exitDate: timed })).toBe(true)
+    expect(hasDateOnlyFill({ entryDate: timed, exitDate: '2026-05-04T00:00:00+00:00' })).toBe(true)
+  })
+
+  it('false when both carry a time, and for a trade that is not there', () => {
+    expect(hasDateOnlyFill({ entryDate: '2026-05-01T14:31:00+00:00', exitDate: '2026-05-04T18:02:00+00:00' })).toBe(false)
+    expect(hasDateOnlyFill({})).toBe(false)
+    expect(hasDateOnlyFill(null)).toBe(false)
   })
 })
 

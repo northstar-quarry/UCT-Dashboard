@@ -150,8 +150,9 @@ const MODIFIER = /Active$/
 const NOT_IN_EMBED = {
   'styles.goLivePill': { why: 'renders only under showGoLive, which the embed never passes', absent: /\bshowGoLive\b/ },
   'styles.rangeBtn': { why: 'the embed passes showRangeSelector: false', present: /showRangeSelector:\s*false/ },
-  // The legend's fold arrow hangs on `legendRowHandlers`, null without the drawing tools (both halves asserted below).
-  'styles.studyToggle': { why: 'the embed passes showDrawingTools: false', present: /showDrawingTools:\s*false/ },
+  // The legend's fold arrow hangs on `legendRowHandlers` (null without the drawing tools) OR the host's opt-in `studyFold`
+  // (Multi Chart cells, owner 2026-12-23) — the embed passes neither (all halves asserted below).
+  'styles.studyToggle': { why: 'the embed passes showDrawingTools: false and no studyFold', present: /showDrawingTools:\s*false/, absent: /\bstudyFold\b/ },
 }
 
 describe('a Notebook chart block clears --tap-min on phone AND tablet (wave 14, item 3)', () => {
@@ -214,7 +215,7 @@ describe('a Notebook chart block clears --tap-min on phone AND tablet (wave 14, 
   })
 
   it('the excluded buttons really are unreachable from an embed', () => {
-    expect(STOCK_JSX).toMatch(/const studyFoldable = !!legendRowHandlers &&/)
+    expect(STOCK_JSX).toMatch(/const studyFoldable = \(!!legendRowHandlers \|\| studyFold\) &&/)
     expect(STOCK_JSX).toMatch(/const studyToggle = studyFoldable \? \(/)
     for (const [ref, rule] of Object.entries(NOT_IN_EMBED)) {
       if (rule.absent) expect(EMBED_JSX, `${ref}: ${rule.why}`).not.toMatch(rule.absent)

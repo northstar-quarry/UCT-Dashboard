@@ -10,7 +10,7 @@ import {
   EVERY_STOCK, MAX_FIGURES, MOST_DOTS, MOST_TILES, STATS, askCompare, askGroups, askNumber, askPoints, askSpread,
   barPart, barsLit, boxPart, groupPart, nameIn, namesPart, sayMeasure, yesPart,
 } from './asks'
-import { isList, isSigned, labelOf, midLabel, sayTick, sayValue, stocks, tileColor, wordOf } from './fields'
+import { isList, isSigned, labelOf, lastClose, midLabel, sayTick, sayValue, stocks, tileColor, wordOf } from './fields'
 import Frame, { Picture, Say } from './Frame'
 import { Down, Tip } from './marks'
 import { axisOf, barPath, placeEnd, placeNames, squarify, ticksOf, wideOf } from './geometry'
@@ -42,6 +42,7 @@ const stepMarks = e => {
   const i = marks ? marks.indexOf(e.target) : -1
   if (i < 0) return
   e.preventDefault()
+  e.stopPropagation() // a Watchlist on the board takes the arrow keys from anywhere on the page
   marks[Math.max(0, Math.min(marks.length - 1, i + by))].focus()
 }
 
@@ -70,6 +71,7 @@ function Figure({ about, figure, onPick, onRemove }) {
   const label = sayMeasure(about.fields, figure)
   const failed = here.error && (!here.answer || here.late)
   const shown = failed ? 'Not available' : say(here.answer)
+  const old = !failed && lastClose(here.answer, about.fields, [figure.field])
   const refused = failed && (here.error.status === 400 || here.error.status === 422) // the same answer every time
   const again = failed && !refused // then Retry stands where the number would
   const picture = (
@@ -80,7 +82,7 @@ function Figure({ about, figure, onPick, onRemove }) {
       </>}>
       <span className={css.figureName}>{label}</span>
       <span className={css.figureValue} data-late={here.late ? '' : undefined} data-small={refused ? '' : undefined} data-way={figure.stat === 'share' ? undefined : way(field, here.answer?.value)}>{again ? '' : shown}</span>
-      <span className={css.figureOf}>{all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`}</span>
+      <span className={css.figureOf} title={old?.text}>{[all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`, old?.day].filter(Boolean).join(' · ')}</span>
     </PickMeasure>
   )
   return again ? <div className={css.missed}>{picture}<button type="button" className={focus.linkBtn} aria-label={`Retry: ${label}`} onClick={about.retry}>Retry</button></div> : picture
@@ -204,7 +206,7 @@ function Histogram({ about, a, field, size }) {
           onFocus={() => setOver(i)} onBlur={() => setOver(null)} onPointerEnter={e => { setOver(i); if (e.buttons === 1 && from.current != null && there(from.current)) setDrag([from.current, i]) }}
           onPointerDown={e => { if (e.pointerType !== 'touch' && !e.shiftKey) from.current = i }} onClick={e => press(i, e.shiftKey)} />
       ))}
-      {over != null && !drag && <Tip x={middleOf(over)} y={Math.max(0, up(bins[over][2]) - 14)} width={width}><b>{stocks(bins[over][2])}</b><span>{say(over)}</span><span>{formatPercent(100 * bins[over][2] / (a.n - a.blank), { decimals: 0 })} of the list</span></Tip>}
+      {over != null && !drag && <Tip x={middleOf(over)} y={up(bins[over][2]) - 14} width={width}><b>{stocks(bins[over][2])}</b><span>{say(over)}</span><span>{formatPercent(100 * bins[over][2] / (a.n - a.blank), { decimals: 0 })} of the list</span></Tip>}
     </div>
   )
 }
@@ -264,7 +266,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
   const keys = e => {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
     const i = dots.findIndex(d => d.t === over)
-    if (by) { e.preventDefault(); setOver(dots[i < 0 ? 0 : (i + by + dots.length) % dots.length].t) } else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); about.setStock(over) } else if (e.key === 'Escape' && about.lit) about.whole()
+    if (by) { e.preventDefault(); e.stopPropagation(); setOver(dots[i < 0 ? 0 : (i + by + dots.length) % dots.length].t) } else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); about.setStock(over) } else if (e.key === 'Escape' && about.lit) about.whole()
   }
   const seen = dots.find(d => d.t === over) || null // by its name: the list is live, and dots come and go
   const say = d => [[fx, d.vx], [fy, d.vy], ...(fs ? [[fs, d.vs]] : [])].map(([f, v]) => [labelOf(f), sayValue(f, v)])
@@ -284,7 +286,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
         {mine && <>{dot(mine, { className: css.mineDot })}{!names.some(n => dots[n.i] === mine) && <text className={css.dotName} x={Math.min(mine.x + mine.r + 4, width - 4 - wideOf(mine.t, 11 * size.text))} y={mine.y + 4}>{mine.t}</text>}</>}
         {rect && <rect className={css.brush} x={Math.min(rect[0], rect[2])} y={Math.min(rect[1], rect[3])} width={Math.abs(rect[2] - rect[0])} height={Math.abs(rect[3] - rect[1])} />}
       </svg>
-      {seen && <Tip x={seen.x} y={Math.min(Math.max(0, seen.y - 24), height - 80)} width={width}><b>{seen.t}</b>{say(seen).map(([l, v]) => <span key={l}>{l} <em>{v}</em></span>)}</Tip>}
+      {seen && <Tip x={seen.x} y={seen.y - 24} width={width}><b>{seen.t}</b>{say(seen).map(([l, v]) => <span key={l}>{l} <em>{v}</em></span>)}</Tip>}
       <span className="sr-only" role="status">{seen ? `${seen.t}, ${say(seen).map(p => p.join(' ')).join(', ')}` : ''}</span>
     </div>
   )

@@ -97,14 +97,15 @@ def test_W5_the_build_asks_for_the_history_it_could_not_prove(store, on, monkeyp
     for sym, n in (("OLD", 300), ("OLDER", 200), ("DEEP", N + 50)):
         _seed(sym, n)
     asked = []
-    monkeypatch.setattr(bf, "kick_history_deep_warm", lambda s, tf: asked.append((s, tf)) or s == "OLD")
+    monkeypatch.setattr(bf, "history_warm_kick",
+                        lambda s, tf: asked.append((s, tf)) or ("started" if s == "OLD" else "marked"))
     _tr, st, _d = _pack(["DEEP", "OLD", "OLDER"])
     assert ffseed.ask_history("D", st) == 0 and asked == [], "not the worker: nothing is asked"
     monkeypatch.setenv("WORKER_ENABLED", "1")
-    assert ffseed.ask_history("D", st) == 1, "how many warms were taken"
+    assert ffseed.ask_history("D", st) == 1, "how many warms STARTED"
     assert asked == [("OLD", "D"), ("OLDER", "D")], "each unproven copy, never a proven or deeper one"
     assert ffseed.ask_history("5", st) == 0 and ffseed.ask_history("D", {}) == 0 and ffseed.ask_history("D", None) == 0
-    monkeypatch.setattr(bf, "kick_history_deep_warm", lambda s, tf: 1 / 0)
+    monkeypatch.setattr(bf, "history_warm_kick", lambda s, tf: 1 / 0)
     assert ffseed.ask_history("D", st) == 0, "a warm that fails costs nothing"
     # the build itself asks, for the main pack's and the ext pack's (ffseed `_build_loop`)
     import inspect

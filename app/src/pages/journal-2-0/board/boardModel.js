@@ -83,6 +83,16 @@ export function cleanWidget(w, types) {
 // Reading order: top to bottom, then left to right. The phone's single column and the keyboard's
 // order are both this.
 export const inOrder = widgets => [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)
+/** Which of `list` stand two to a row on a phone: small ones that follow each other, two by two. One left over keeps the
+ *  whole row, so nothing ever sits beside a hole. */
+export function pairsOf(list, small) {
+  const out = new Set()
+  for (let i = 0; i + 1 < list.length; i++) {
+    if (!small(list[i]) || !small(list[i + 1])) continue
+    out.add(list[i].id); out.add(list[i + 1].id); i++
+  }
+  return out
+}
 
 // ── off the grid: a tab in another widget's slot, or a widget floating over the board ──
 // Both live in the widget's own flat options, so a stored board keeps its shape (the server checks shape only):
@@ -600,4 +610,11 @@ export function stripScroll(scrollLeft, stripWidth, itemLeft, itemWidth, pad = 2
   if (itemLeft - pad < scrollLeft) return Math.max(0, itemLeft - pad)
   if (itemLeft + itemWidth + pad > scrollLeft + stripWidth) return Math.max(0, itemLeft + itemWidth + pad - stripWidth)
   return scrollLeft
+}
+
+/** Which ends of a scrolling strip hide something: '' (all of it shows), 'left', 'right' or 'both'. */
+export function stripMore(scrollLeft, clientWidth, scrollWidth) {
+  const left = scrollLeft > 1
+  const right = scrollLeft + clientWidth < scrollWidth - 1
+  return left && right ? 'both' : left ? 'left' : right ? 'right' : ''
 }

@@ -99,10 +99,10 @@ describe('W4-T15 a function ending in a loop returns the loop\'s last value', ()
   it('a value-position block (a function arm) ending in a loop is the same rule', () => {
     expect(out0('f(n) =>\n    x = n * 2\n    for i = 1 to n\n        x + i\nplot(f(3))\n')).toEqual(all(9))
   })
-  it('a loop with `break` keeps the by-name refusal when its value is read', () => {
-    const r = refusalOf('f(n) =>\n    for i = 1 to n\n        if i > 1\n            break\n        i\nplot(f(3))\n')
-    expect(r.guard).toBe('runtime:function')
-    expect(r.message).toMatch(/ends in a loop/)
+  // engine 147: read on TradingView (`hist-check-255`), where it was refused by name before
+  it('a loop left by `break` hands back the last pass that finished', () => {
+    expect(out0('f(n) =>\n    for i = 1 to n\n        if i > 1\n            break\n        i\nplot(f(3))\n')).toEqual(all(1))
+    expect(out0('f(n) =>\n    for i = 1 to n\n        x = i * 10\n        if i > 2\n            break\n        x\nplot(f(5))\n')).toEqual(all(20))
   })
   it('an inner loop ending in a void call keeps the whole function valueless and runnable for effect', () => {
     const src = 'var a = array.new<float>()\nload(n) =>\n    for i = 1 to n\n        for j = 1 to 2\n            array.push(a, j)\n'

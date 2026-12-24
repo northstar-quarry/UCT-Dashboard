@@ -101,7 +101,7 @@ function drawCard(ctx, edgeScore) {
       color: GOLD_BRIGHT,
     })
     // ── Formula line ──────────────────────────────────────────────────────
-    drawText(ctx, '= Win Rate  ×  Profit Factor  ×  R-Consistency', PAD, 348, {
+    drawText(ctx, '= Win rate  ×  Profit Factor  ×  R-Consistency', PAD, 348, {
       font: `600 22px ${FACE}`,
       color: MUTED,
     })
@@ -122,7 +122,7 @@ function drawCard(ctx, edgeScore) {
     })
   }
 
-  // ── Component row (Win Rate · Profit Factor · R-Consistency · Trades) ────
+  // ── Component row (Win rate · Profit Factor · R-Consistency · Trades) ────
   const statsY = 468
   const cellW = (W - PAD * 2) / 4
   const cells = [

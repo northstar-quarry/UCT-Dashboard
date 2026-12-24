@@ -724,6 +724,11 @@ export function rowWords(metric, company, prices) {
   const absent = seriesOfMetric(metric).filter((s) => !company.series.points[s])
   if (absent.length) {
     if (metric.cadence === 'daily' && !metric.compose) return `No ${metric.name} is held for ${company.sym} yet: it needs about a year of daily prices.`
+    // A company with fewer than four quarters filed (a new listing, a spin-off) reports the figure; the twelve-month one cannot exist yet.
+    const filed = company.quarters.byBucket.size
+    if (filed > 0 && filed < 4 && absent.some((x) => /_ttm$/.test(x))) {
+      return `${company.sym} has only ${filed} quarter${filed === 1 ? '' : 's'} on file here: a twelve-month figure needs four.`
+    }
     if (!metric.compose) return 'Not reported in its filings.'
     return `Not reported in its filings: ${absent.map((s) => INPUT_WORDS[s] || s).join(' and ')}, which ${metric.name} is worked out from.`
   }

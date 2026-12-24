@@ -232,7 +232,7 @@
 }
 
 .toggle:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .toggleOn {
@@ -281,7 +281,7 @@
   font-family: var(--font-mono);
   font-size: 28px;
   font-weight: 700;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-variant-numeric: tabular-nums;
 }
 
@@ -450,9 +450,12 @@
     align-items: flex-start;
     gap: 12px;
   }
+  /* Two by two: four in a row were wider than the card, which cut the last one off. */
   .edgeBreakdown {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
     margin-left: 0;
-    overflow-x: auto;
   }
   /* Range presets scroll horizontally rather than wrapping; targets ≥44px. */
   .rangePills {

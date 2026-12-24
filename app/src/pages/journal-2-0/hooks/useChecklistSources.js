@@ -1,5 +1,5 @@
 /**
- * The pre-entry checklist's ONE read seam (Notebook P2a, Task 7; Log Trade's checklist, Task 8, reads
+ * The pre-entry checklist's ONE read seam (Notebook P2a, Task 7; Log trade's checklist, Task 8, reads
  * through it too).
  *
  * It composes the Journal's own SWR read hooks and hands back DATA ONLY. Those hooks also carry
@@ -12,7 +12,7 @@
  * nothing", so the checklist never tells a member "you have no setups" or "no rules are marked"
  * while it simply has not heard back.
  *
- * ⛔ R-M2-1 (c), the C-1 class: with no SPECIFIC account selected (accountId == null: All Accounts, the
+ * ⛔ R-M2-1 (c), the C-1 class: with no SPECIFIC account selected (accountId == null: All accounts, the
  * first pick not made yet, accounts loading or failing) useJ2Settings reads the frozen legacy
  * j2_settings row, which is not any account's setups. The seam never hands it on: `settings` is absent
  * and `settingsState` names the reason, the same one `rulesState` carries.
@@ -36,8 +36,8 @@ export const RETURN_KEYS = Object.freeze(['settings', 'settingsState', 'retrySet
 
 /**
  * WHY no specific account is selected, or null when one is (M-3): accounts failed, still loading,
- * "All Accounts" chosen, no account at all, or the first pick not made yet (a frame between accounts
- * arriving and the selection effect). Only "All Accounts" is "no-account"; the pending first pick
+ * "All accounts" chosen, no account at all, or the first pick not made yet (a frame between accounts
+ * arriving and the selection effect). Only "All accounts" is "no-account"; the pending first pick
  * reads as loading. Shared by the two read seams (this one and useMyRulesSources.js, P2b ruling
  * R-PF-B8), so those blocks agree; useJ2Settings.js's noAccountReason still restates it in its own words.
  * @param {{ accountId: string|null, isLoading: boolean, isAllAccounts: boolean, accountsError: any,
@@ -51,7 +51,7 @@ export function selectedAccountState({ accountId, isLoading, isAllAccounts, acco
   const noAccounts = !Array.isArray(accounts) || accounts.length === 0
   if (!!accountsError && noAccounts) return 'accounts-error'
   if (isLoading) return 'loading'
-  if (Array.isArray(accounts) && accounts.length === 0) return 'no-accounts'   // before All Accounts: "All" of none is not a choice
+  if (Array.isArray(accounts) && accounts.length === 0) return 'no-accounts'   // before All accounts: "All" of none is not a choice
   if (isAllAccounts) return 'no-account'
   return 'loading'
 }

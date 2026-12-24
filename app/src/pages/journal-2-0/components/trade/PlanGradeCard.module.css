@@ -35,12 +35,10 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .chipUnplanned {
-  border: 1px solid var(--warn, #d4a017);
-  color: var(--warn, #d4a017);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text, #e8e6e1);
 }
 
 .source { margin: 0 0 10px; font-size: 13px; color: var(--text, #e8e6e1); }
@@ -78,17 +76,17 @@
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actionBtn,
 .setupChip {
-  border: 1px solid var(--border, #2a2a2e);
-  background: transparent;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   border-radius: var(--radius-md, 8px);
   padding: 6px 12px;
   font-size: 13px;
   cursor: pointer;
 }
-.setupChip { margin-top: 10px; border-color: var(--accent, #dcbb5e); color: var(--accent, #dcbb5e); }
+.setupChip { margin-top: 10px; }
 .actionBtn:hover:not(:disabled),
-.setupChip:hover { border-color: var(--accent, #dcbb5e); }
+.setupChip:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .actionBtn:disabled { opacity: 0.6; cursor: default; }
 
 .linkBtn {
@@ -116,7 +114,7 @@
   padding: 8px 10px;
   cursor: pointer;
 }
-.candidate:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.candidate:hover:not(:disabled) { border-color: var(--border-accent); }
 .candidateTitle { font-size: 13px; font-weight: 600; }
 .candidateMeta { font-size: 12px; color: var(--text-muted, #8a8a8a); }
 

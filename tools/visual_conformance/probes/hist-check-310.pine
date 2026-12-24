@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 310")
+// one name, three values, out of an if (it may not compile: that is an answer too)
+three() =>
+    if bar_index >= 0
+        [close, open, high]
+[a] = three()
+plot(a, "a1 the one name", display = display.data_window)
