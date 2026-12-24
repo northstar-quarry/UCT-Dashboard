@@ -204,8 +204,8 @@
    "id": "PV-4",
    "mutant": "`developing` is read as if it were not there",
    "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
-   "from": "(held[t.value].args === undefined || held[t.value].args === argsGiven(tokens, i))",
-   "to": "true",
+   "from": "return e.byArgs ? e.byArgs[argsGiven(tokens, i)] || null : e }",
+   "to": "return e.byArgs ? Object.values(e.byArgs)[0] : e }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'still being built'",
    "expectRed": "cloudShapes2"
   },
@@ -240,8 +240,8 @@
    "id": "AR-1",
    "mutant": "a line switched off still asks for its built-in",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "value.type === 'ternary') value = withoutArmNeverTaken(value, scope)",
-   "to": "value.type === 'ternary') value = value",
+   "from": "const left = withoutArmNeverTaken(value, scope)\n",
+   "to": "const left = value\n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a line switched off'",
    "expectRed": "cloudShapes2"
   },
