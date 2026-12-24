@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
+import { MQ } from '../../../../styles/breakpoints'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -51,8 +52,9 @@ const FAKE_BLOB = new Blob(['png'], { type: 'image/png' })
 // pane forwards through stockChartProps land on this stub unchanged.
 // `data-markers` = the arrows the page hands the chart ("TEXT@time", in order), for the date-only rails below.
 vi.mock('../../../../components/StockChart', () => ({
-  default: ({ sym, tf, markers }) => (
-    <div data-testid="chart" data-markers={(markers || []).map((m) => `${m.text}@${m.time}`).join('|')}>{sym}:{tf}</div>
+  default: ({ sym, tf, markers, ...rest }) => (
+    <div data-testid="chart" data-markers={(markers || []).map((m) => `${m.text}@${m.time}`).join('|')}
+      data-cover={['hideWatermark', 'hideLegend', 'hideScaleToggle'].filter((k) => rest[k]).concat(rest.showRangeSelector === false ? 'noRange' : []).join(' ')}>{sym}:{tf}</div>
   ),
 }))
 vi.mock('../TradeReviewCard', () => ({ default: () => <div data-testid="review" /> }))
@@ -302,11 +304,30 @@ describe('TradeDetailPage', () => {
   })
 })
 
+// What the page takes off its chart: the big faded name at every size, and on a phone also the averages, the scale
+// buttons and the range buttons, which stood on top of the arrows (2026-12-24, 390px).
+describe('TradeDetailPage — nothing stands on the arrows', () => {
+  const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
+  afterEach(() => vi.restoreAllMocks())
+
+  it('computer and tablet: no faded name, the rest stays', async () => {
+    renderPage()
+    expect(await cover()).toBe('hideWatermark')
+  })
+
+  it('phone: the averages, the scale buttons and the range buttons leave too', async () => {
+    const real = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === MQ.phone, addEventListener() {}, removeEventListener() {} }))
+    renderPage()
+    expect(await cover()).toBe('hideWatermark hideLegend hideScaleToggle noRange')
+  })
+})
+
 // A trade saved with a date and no time: its arrows belong to its own dates on the daily chart and to no bar of
 // an intraday chart, and the chart card says why. The caption used to test the stamp for a missing 'T', which a
 // SAVED stamp always has, so it never showed; and the arrow was drawn on the first intraday bar of the entry day.
 describe('TradeDetailPage — a trade logged with a date and no time', () => {
-  const CAPTION = /Daily chart — no execution times logged\./
+  const CAPTION = /No execution times logged, so the arrows show on daily and weekly charts\./
   const chart = () => screen.findByTestId('chart', {}, { timeout: 8000 })
 
   it('daily chart: the arrows sit on the trade\'s own dates, and the caption shows', async () => {

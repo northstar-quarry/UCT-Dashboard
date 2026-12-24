@@ -780,8 +780,12 @@ export default function TradeDetailPage() {
                 liveUpdates: false,
                 showDrawingTools: false,
                 hideJournalOverlay: true,
-                // The page names the symbol just above; on a phone the big faded name covered the candles.
-                hideWatermark: onPhone,
+                // The page names the symbol just above, and the big faded name lay over the candles and the arrows' words.
+                hideWatermark: true,
+                // On a phone the averages and the range buttons covered the arrows this chart is here to show.
+                hideLegend: onPhone,
+                hideScaleToggle: onPhone,
+                ...(onPhone ? { showRangeSelector: false } : {}),
               }}
             />
           </Suspense>
@@ -790,7 +794,7 @@ export default function TradeDetailPage() {
           <span className={styles.legendHint} title={legendHint.title}>{legendHint.text}</span>
           {isDateOnly && (
             <span className={styles.caption}>
-              Daily chart — no execution times logged.
+              No execution times logged, so the arrows show on daily and weekly charts.
               {storyShown && (
                 <>
                   {' '}
