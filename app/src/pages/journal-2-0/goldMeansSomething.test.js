@@ -23,6 +23,11 @@ const goldButton = r => BUTTON.test(r.selector) && !CHOSEN.test(r.selector) && !
 
 const goldFill = r => [...r.body.matchAll(/(?:^|[;\s])background(?:-color|-image)?\s*:\s*([^;]*)/g)].some(m => GOLD.test(m[1]))
 
+// A heading, a ticker, a figure or a tag is text, not a place you are. (UCT Intelligence's own mark stays gold: .eyebrow.)
+const PLAIN = /\.(?:[a-z]*(?:[tT]itle|[hH]eading|[tT]icker|[sS]ymbol|[vV]alue|[sS]core|[mM]eta|[sS]etup)|head|sym|tk|cash|tag|statHero|headline|kpiValue|expNum|cardWhen|suggested)(?![\w-])/
+const goldText = r => PLAIN.test(r.selector) && !CHOSEN.test(r.selector) && !/:focus|mark\b|\.warn\b/.test(r.selector)
+  && [...r.body.matchAll(/(?:^|[;\s])color\s*:\s*([^;]*)/g)].some(m => GOLD.test(m[1]))
+
 const sheets = readdirSync(ROOT, { recursive: true }).map(String).filter(f => f.endsWith('.module.css')).map(f => ({ file: f.replaceAll('\\', '/'), rules: rulesOf(readFileSync(resolve(ROOT, f), 'utf8')) }))
 const found = test => sheets.flatMap(s => s.rules.filter(test).map(r => `${s.file} ${r.selector}`))
 
@@ -33,12 +38,15 @@ describe('gold in the Journal', () => {
   it('nothing else is a gold block: a chosen thing is a soft square, with a thin gold line at most', () => {
     expect(found(goldFill).filter(name => !name.split(' ').some(part => MAY_FILL.test(part)))).toEqual([])
   })
+  it('a heading, a ticker, a figure or a tag is never gold', () => { expect(found(goldText)).toEqual([]) })
   it('CONTROL: both are seen when they are there, and a chosen thing is left alone', () => {
     const one = css => rulesOf(css)[0]
     expect(goldHover(one('.row:hover { color: var(--accent); }'))).toBe(true)
     expect(goldHover(one('.tabActive:hover { color: var(--ut-gold); }'))).toBe(false)
     expect(goldButton(one('.saveBtn { background: var(--ut-gold); }'))).toBe(true)
     expect(goldButton(one('.primary { border: 1px solid #dcbb5e; }'))).toBe(true)
+    expect(goldText(one('.cardTitle { color: var(--accent); }'))).toBe(true)
+    expect(goldText(one('.ticker { color: var(--text-bright); }'))).toBe(false)
     expect(goldFill(one('.rowActive { background: rgba(220, 187, 94, 0.15); }'))).toBe(true)
     expect(goldFill(one('.rowActive { box-shadow: inset 2px 0 0 var(--ut-gold); }'))).toBe(false)
     expect(MAY_FILL.test('.rowActive')).toBe(false)

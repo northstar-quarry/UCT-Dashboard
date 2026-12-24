@@ -281,7 +281,7 @@
   font-family: var(--font-mono);
   font-size: 28px;
   font-weight: 700;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-variant-numeric: tabular-nums;
 }
 

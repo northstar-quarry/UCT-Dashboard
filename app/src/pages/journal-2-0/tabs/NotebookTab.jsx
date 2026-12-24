@@ -3175,8 +3175,9 @@ export default function NotebookTab() {
             <div className={styles.menuSlot}>
               <button {...viewMenu.triggerProps} type="button" className={`btn btn-secondary btn-sm ${styles.toolBtn}`}
                 data-tour="view-switcher" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
-                {/* the visible words ARE the name: "View: List" (a menu button, so a reader hears "menu") */}
-                View: {currentView.short}
+                {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"). On a phone "View:" is
+                    read out but not drawn: with it, "Calendar" pushed ⋯ onto a line of its own. */}
+                <span><span className={styles.viewWord}>View:{' '}</span>{currentView.short}</span>
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {viewMenu.open && (
@@ -3205,10 +3206,10 @@ export default function NotebookTab() {
             <span className={styles.trashLabel}>Trash</span>
           ) : (
             // VIS-6 (live finding, 390 px): the touch tier's `select { font-size: 16px !important }` (tokens.css, it
-            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. At <=1024 px the
-            // select stays 16 px but is a transparent layer over `.sortFace`, a face drawn with the SAME button classes
-            // as View. The select is still the control (its name, its keyboard, the native picker); the face is
-            // aria-hidden. Above 1024 px the face is not drawn and the select renders as before.
+            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. The select is a
+            // transparent layer over `.sortFace`, a face drawn with the SAME button classes as View. The select is still
+            // the control (its name, its keyboard, the native picker); the face is aria-hidden. At every width: on a
+            // computer the bare select was the one outlined box in a row of soft buttons.
             <span className={styles.sortWrap} data-sort-wrap="">
             <span className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.sortFace}`} aria-hidden="true" data-sort-face="">
               {SORT_OPTIONS.find((o) => o.value === sortField)?.[onPhone ? 'short' : 'label'] || 'Sort'}

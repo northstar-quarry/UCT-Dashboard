@@ -62,8 +62,6 @@
 
 .statusLabel {
   font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-muted, #8a8a8a);
 }
 

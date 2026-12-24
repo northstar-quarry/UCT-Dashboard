@@ -13,8 +13,6 @@
   margin: 0;
   font-weight: inherit;
   font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .grid {
@@ -56,9 +54,7 @@
 }
 .cardWhen {
   font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
+  color: var(--text-muted);
 }
 .cardLabel {
   font-size: 13px;

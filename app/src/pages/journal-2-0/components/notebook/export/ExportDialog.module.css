@@ -26,8 +26,6 @@
   margin-bottom: 6px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: var(--ls-wide);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .option {

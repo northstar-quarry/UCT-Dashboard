@@ -263,7 +263,7 @@
   user-select: text;
 }
 .levelsHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.levelsTitle { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.levelsTitle { margin: 0; font-size: 13px; color: var(--text-muted); }
 .levelList { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .levelRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .levelDot { width: 10px; height: 10px; border-radius: 50%; background: var(--level-color); flex: none; }

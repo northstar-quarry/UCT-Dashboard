@@ -396,9 +396,7 @@
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.5px;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 
 /* ≥16px kills iOS focus-zoom; ≥44px = comfortable tap target. */
@@ -441,7 +439,7 @@
   background: var(--bg-hover);
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-lg);
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 600;

@@ -73,7 +73,7 @@
 
 .previewValue {
   font-variant-numeric: tabular-nums;
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .createMissing {

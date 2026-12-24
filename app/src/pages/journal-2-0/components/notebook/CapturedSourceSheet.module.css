@@ -52,9 +52,7 @@
   gap: 5px;
 }
 .label {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
 }
 /* ⛔ The quotation is VISUALLY a quotation. A member must never mistake a

@@ -63,9 +63,7 @@
   padding: 6px 0 6px 10px;
 }
 .sinceTitle {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
 }
 .sinceList {
@@ -83,9 +81,7 @@
 }
 
 .label {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
   margin-top: 4px;
 }

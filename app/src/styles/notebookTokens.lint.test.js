@@ -70,7 +70,7 @@ function currentTally() {
 const readBaseline = () => JSON.parse(readFileSync(BASELINE_PATH, 'utf8'))
 
 /** Fix round 1 (review 2): the per-rule ceiling (see the test that reads it). Only ever lowered. */
-const CEILING = Object.freeze({ 'font-size': 201, 'border-radius': 75, 'transition-all': 0, 'raw-duration': 0, spacing: 1200, 'icon-size': 214 })
+const CEILING = Object.freeze({ 'font-size': 189, 'border-radius': 75, 'transition-all': 0, 'raw-duration': 0, spacing: 1198, 'icon-size': 213 })
 
 describe('VIS-6: Notebook token rail', () => {
   it('covers the Notebook (the walk finds the editor, the tab and its CSS modules)', () => {

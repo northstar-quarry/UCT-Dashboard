@@ -25,8 +25,7 @@
   gap: 3px;
 }
 .title {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 17px;
+  font-size: var(--text-xl);
   font-weight: 600;
   line-height: 1.25;
   color: var(--text-bright);
@@ -52,7 +51,7 @@
 }
 .date { color: var(--text-muted); }
 .ticker {
-  color: var(--accent);
+  color: var(--text-bright);
   font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: 0.5px;
