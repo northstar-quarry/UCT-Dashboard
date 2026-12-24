@@ -32,9 +32,9 @@ def test_the_nightly_computes_the_bands_only_after_a_real_build(monkeypatch, sta
 
     calls = []
     monkeypatch.setattr(snapshot_builder, "run_build", lambda *a, **k: stats)
-    monkeypatch.setattr(distribution, "distributions", lambda: calls.append(1) or {})
+    monkeypatch.setattr(distribution, "distributions", lambda fresh=False: calls.append(fresh) or {})
     _nightly_job(monkeypatch)()
-    assert bool(calls) is expect_warm
+    assert calls == ([True] if expect_warm else [])  # tonight's rows, not the bands served while they were written
 
 
 def test_the_boot_warm_computes_the_screener_bands(monkeypatch):
