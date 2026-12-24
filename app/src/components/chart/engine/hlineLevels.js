@@ -18,7 +18,7 @@
 //   · v6 (`vw-hline-written-rddt-1d-2026-11-20`, H5): colour #808080, line style 2 = dashed, width 1;
 //   · v1-v3 (`transparency-defaults-by-version-rddt-1d-2026-11-14`, the S1 probes `vw-cs1-transp-v{1,2,3}`): a WRITTEN
 //     colour is kept opaque (`bands` carry no transparency key), line style dashed, width 1. The default COLOUR of an
-//     unstyled v1-v2 hline is not captured (each S1 hline names one).
+//     unstyled v1-v2 hline is the same grey (`hist-check-497` v1, `hist-check-498` v2; pictures and `bandDefaults`).
 //   · v3, v4, v5 (Q-HLINE-3, #2596: `vw-hline-defaults-v{3,4,5}-rddt-1d-2026-11-23-preopen`, an unstyled `hline` and
 //     one per missing field; `bandDefaults` null -> `bandState`): colour #808080, line style 2 = dashed, width 1.
 //     ⭐ e96 (coordinator ruling 2026-11-24): #2548's band grading needs them, or those witnessed captures fall
@@ -28,12 +28,11 @@
 // (solid, width 1) and that is NAMED (`notReproduced`). When the version-default captures land (Q-HLINE-3), each
 // becomes one field of `HLINE_DEFAULTS` and nothing else changes.
 
-const S1 = 'transparency-defaults-by-version-rddt-1d-2026-11-14'
 /** TradingView's `hline` defaults, by Pine version and field, each with the capture that witnesses it. A field that
  *  is absent is not witnessed for that version. */
 export const HLINE_DEFAULTS = Object.freeze({
-  1: Object.freeze({ lineStyle: 'dashed', width: 1, witness: S1 }),
-  2: Object.freeze({ lineStyle: 'dashed', width: 1, witness: S1 }),
+  1: Object.freeze({ color: '#808080', lineStyle: 'dashed', width: 1, witness: 'hist-check-497-rddt-1d-2026-12-24b' }),
+  2: Object.freeze({ color: '#808080', lineStyle: 'dashed', width: 1, witness: 'hist-check-498-rddt-1d-2026-12-24b' }),
   3: Object.freeze({ color: '#808080', lineStyle: 'dashed', width: 1, witness: 'vw-hline-defaults-v3-rddt-1d-2026-11-23-preopen' }),
   4: Object.freeze({ color: '#808080', lineStyle: 'dashed', width: 1, witness: 'vw-hline-defaults-v4-rddt-1d-2026-11-23-preopen' }),
   5: Object.freeze({ color: '#808080', lineStyle: 'dashed', width: 1, witness: 'vw-hline-defaults-v5-rddt-1d-2026-11-23-preopen' }),

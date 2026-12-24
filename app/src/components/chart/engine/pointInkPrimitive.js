@@ -25,7 +25,8 @@
 
 import { xReader } from './aheadOfNewest'
 
-const DASH = Object.freeze({ dotted: [1, 1], dashed: [2, 2], largeDashed: [6, 6], sparseDotted: [1, 4] })
+/** (only a Pine script's plot is drawn here: its dashes are TradingView's, `tvDashes.js`) */
+const DASH = Object.freeze({ dotted: [1, 3], dashed: [5, 6], largeDashed: [6, 6], sparseDotted: [1, 4] })
 export const HALO_ALPHA = 0.15
 export const diamondReach = (width) => 1.75 * width + 3
 export const haloReach = (width) => 4.5 * width + 8

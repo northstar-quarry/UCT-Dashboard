@@ -4130,9 +4130,16 @@ const danglesIntoNextLine = (tok) => {
 
 /** ⭐ SMALL BUILT-INS — and the same fact from the other side: no statement BEGINS with an operator that needs a left operand, so
  *  such a line is the rest of the one above, whatever its indent (`if a` / ` and b` / ` or c`, as published scripts wrap a
- *  condition). `+` and `-` may begin an expression and `not` does, so they are not asked. */
-const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
+ *  condition). `+` and `-` may begin an expression and `not` does, so they are not asked here.
+ *  ⭐ ENGINE 152: `:` too, how old scripts wrap a chain of colours in a function (`? lime` / `     :red`). ⚰️ It was read as a
+ *  statement of its own there: the whole ribbon lost its colours, and a function of values was refused (`hist-check-492`, `-495`). */
+const NEEDS_LEFT = new Set(['and', 'or', '?', ':', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
 const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
+
+/** ⭐⭐ ENGINE 152: a line that begins with `+` or `-` is the rest of the line above when its indent is not a multiple of four: Pine never
+ *  starts a statement there (User Manual, "Line wrapping"; `hist-check-492` and `-495`, functions `p` and `q`). ⚰️ `m` / `     + r` as a
+ *  function's last lines returned `+ r` alone, a wrong number with nothing said. */
+const wrapsBySign = (tok, indent) => tok.kind === 'punct' && (tok.value === '+' || tok.value === '-') && indent % 4 !== 0
 
 /** Does the line that starts at token `i` hold a `=>` outside brackets? */
 const startsArm = (toks, i) => {
@@ -4181,7 +4188,7 @@ export function blockStatements(toks, indents, indent) {
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
       if (firstOnLine && depth === 0 && (ln <= indent || opened)
-        && !danglesIntoNextLine(last) && !continuesLineAbove(tok)) break
+        && !danglesIntoNextLine(last) && !continuesLineAbove(tok) && (opened || !wrapsBySign(tok, ln))) break
       header.push(tok)
       if (tok.kind === 'punct') {
         if (tok.value === '(' || tok.value === '[') depth += 1
@@ -35678,6 +35685,17 @@ const PINE_PLOT_STYLES = Object.freeze({
   'plot.style_stepline_diamond': 'stepline',
 })
 
+/** ⭐⭐ ENGINE 152: v1 to v3 write a plot's style as a bare word (`style=histogram`; `hist-check-489` v3, `-490` v1, where `stepline` does not exist
+ *  yet). It means what `plot.style_histogram` means. ⚰️ Each was drawn as a plain line, with a note. A name the script itself declares is that
+ *  variable and never a style (`-493`). */
+const PINE_BARE_STYLES = Object.freeze(new Set(['line', 'linebr', 'stepline', 'histogram', 'columns', 'area', 'areabr', 'circles', 'cross']))
+function fullStyleArg(arg, version, env) {
+  const v = arg && arg.value
+  if (!v || v.type !== 'name' || !PINE_BARE_STYLES.has(v.name) || (Number.isInteger(version) ? version > 3 : version !== null)) return arg
+  if (env && typeof env.get === 'function' && env.get(v.name)) return arg
+  return { ...arg, value: { ...v, name: `plot.style_${v.name}` } }
+}
+
 /** The plot styles whose `na` bars are a BREAK, not a bridge (User Manual, `plot()`
  *  `style`): `linebr` and `areabr`; and `steplinebr`, seen on TradingView's own chart (hist-check-461 D1; the diamond step
  *  line beside it, D3, bridges as the plain one does). */
@@ -38600,7 +38618,7 @@ function outputPresentation(args, ctx) {
   }
   /** ⭐⭐⭐ ENGINE 152 — …and what it settles to at the script's own settings (`Resolver.settledLookOf`); as written where that is unknown. */
   const look = (n) => {
-    const a = arg(n)
+    const a = n === 'style' && !MARKER_CALLS.has(kind) ? fullStyleArg(arg(n), seriesVersion, ctx && ctx.env) : arg(n)
     if (!a || !a.value || a.value.type === 'number' || a.value.type === 'string' || !(ctx && (ctx.looks || ctx.resolver))) return a
     const settled = (ctx.looks || ctx.resolver).settledLookOf(a.value, ctx.env || null)
     // …and the member is told of one this could not read, and of one a setting they can move would change (`lookNotesOf`)

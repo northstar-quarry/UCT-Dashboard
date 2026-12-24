@@ -78,8 +78,8 @@ export function xReader(ts) {
   }
 }
 
-/** By lightweight-charts' own `LineStyle` numbers: solid, dotted, dashed, large dashed, sparse dotted. */
-const DASH = Object.freeze([null, [1, 1], [2, 2], [6, 6], [1, 4]])
+/** By lightweight-charts' own `LineStyle` numbers: solid, dotted, dashed, large dashed, sparse dotted; then the two of `tvDashes.js`. */
+const DASH = Object.freeze([null, [1, 1], [2, 2], [6, 6], [1, 4], [5, 6], [1, 3]])
 
 /**
  * Paint a line's points from the newest bar on. @param pts `[{ x, y, color }]`, `y` null on a bar without a value

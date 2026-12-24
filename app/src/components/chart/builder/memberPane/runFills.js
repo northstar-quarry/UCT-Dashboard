@@ -73,7 +73,10 @@ export function runFillPlan({ outputs, version, displays = [], edgeOf }) {
     const b = edgeOf(ro.lower)
     const bad = !a.ok ? a : !b.ok ? b : null
     if (bad) { no(bad.why); return }
-    fills.push({ out, line, upper: ro.upper, lower: ro.lower, ...colour, ...(hiddenWhen ? { hiddenWhen } : {}) })
+    // (engine 152) one colour between two levels fills the whole pane, past the newest bar too (`hist-check-478`, `-497`)
+    const level = (k) => !!outputs[k] && outputs[k].call === 'hline'
+    const across = !colour.packed && level(ro.upper) && level(ro.lower)
+    fills.push({ out, line, upper: ro.upper, lower: ro.lower, ...colour, ...(across ? { across } : {}), ...(hiddenWhen ? { hiddenWhen } : {}) })
   })
   return { fills, withheld, hidden }
 }

@@ -3808,7 +3808,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper, pane)
       const other = host === edges[1] ? edges[0] : edges[1]
       bandOf.set(host, {
-        fill: { with: other, ...(when ? { hiddenWhen: when } : {}),
+        fill: { with: other, ...(f.across ? { across: true } : {}), ...(when ? { hiddenWhen: when } : {}),
           ...(f.packed ? { colorMode: `column:${(pane ? priceKeyByOutput : colourKeyByOutput).get(f.out) || mint(f.out, pane)}`, colorPacked: f.packed } : {}) },
         ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
       })

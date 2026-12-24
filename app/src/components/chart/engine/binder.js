@@ -160,6 +160,8 @@ import { isRthBar } from '../barTime'
 import { windowedPoints, firstIndexAtOrAfter, PLOT_WINDOW_STEP } from './plotWindow'
 import { FIRST_PAINT_MAX } from '../../../utils/barsBackfill'
 import { tvRunStartSignature } from './tvRunWindow.js'
+import { isPineDocument, tvLineStyle } from './tvDashes.js'
+import { hlineOrdinalOf } from './hlineLevels.js'
 import { lwcSafeData } from '../renderPlan'
 
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
@@ -1147,7 +1149,9 @@ function runSeriesOptions(options) {
  */
 function guideSpecs(plot, LineStyle) {
   const specs = []
-  const style = lineStyleValue(plot.lineStyle, LineStyle)
+  // (a Pine `hline` is spaced as TradingView spaces it, `tvDashes.js`)
+  const named = lineStyleValue(plot.lineStyle, LineStyle)
+  const style = hlineOrdinalOf(plot.key) === null ? named : tvLineStyle(named)
   for (const price of (plot.levels || [])) {
     if (!Number.isFinite(price)) continue
     const spec = { price, axisLabelVisible: false }
@@ -3549,6 +3553,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           : null,
       })
       if (!options) { orphan(b); continue }
+      if (options.lineStyle && isPineDocument(b.def)) options = { ...options, lineStyle: tvLineStyle(options.lineStyle) }
       // (2026-12-22) a mark at a price of its own is no value the indicator has now, so it writes no axis tag
       const ownPrice = standsAtOwnPrice(b.plot, placementValue, _priceIdx) && !!columns.get(bindingKey(b.instanceId, b.plot.marker.at))
       if (options.lastValueVisible === true && (ownPrice || newestBarEmpty(b, columns.get(b.key), bars.length))) {

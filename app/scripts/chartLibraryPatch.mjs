@@ -179,6 +179,15 @@ export const PATCHES = [
     find: 'if(n&&t.Na())throw new Error("Historical updates are not supported when conflation is enabled. Conflation requires data to be processed in order.");',
     replace: '/*uct: a historical update under conflation is applied*/',
   },
+  // ── TradingView's own dashes ──
+  // Two more line styles beside the library's five: 5 = dashes of 5 widths, 6 apart; 6 = dots of 1 width, 3 apart. A level or a plot
+  // of a Pine script asks for them (`engine/tvDashes.js`, read off TradingView's own pixels). A number the library does not know is a
+  // solid line, so a chart on the shipped build still draws the line.
+  {
+    name: 'two more line styles: the dashes and dots TradingView draws',
+    find: 'case 4:return[i,4*i]}',
+    replace: 'case 4:return[i,4*i];case 5:return[5*i,6*i];case 6:return[i,3*i]}',
+  },
 ]
 
 const occurrences = (code, needle) => code.split(needle).length - 1

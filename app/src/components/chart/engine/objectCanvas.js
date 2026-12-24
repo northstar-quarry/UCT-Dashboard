@@ -71,6 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
+import { drawingDash } from './tvDashes.js'
 import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
@@ -131,6 +132,7 @@ export const fontStyleOf = (fmt) => {
   return `${f.includes('italic') ? 'italic ' : ''}${f.includes('bold') ? 'bold ' : ''}`
 }
 
+/** A pasted Deepvue indicator's dashes; a Pine script's are TradingView's (`tvDashes.js`). */
 const DASH = Object.freeze({
   solid: [], dashed: [6, 4], dotted: [2, 3], arrow_left: [], arrow_right: [], arrow_both: [],
 })
@@ -688,6 +690,7 @@ const STACK_GAP = 2
  * @returns {{drawn:object, skipped:object}}
  */
 export function paintObjects(ctx, state, m) {
+  const dashOf = state && state.ported ? (style) => DASH[style] || [] : drawingDash
   // ⛔ the polyline counters appear only when the state HOLDS a polyline: the painter's report is pinned by
   // golden (labelSingleLine / objectNonLabel), and a state with no polyline paints and reports exactly as before.
   const hasPolylines = !!(state && Array.isArray(state.polylines) && state.polylines.length > 0)
@@ -823,7 +826,7 @@ export function paintObjects(ctx, state, m) {
     if (b.border_width > 0 && b.border_color) {
       ctx.strokeStyle = b.border_color
       ctx.lineWidth = b.border_width
-      ctx.setLineDash(DASH[b.border_style] || [])
+      ctx.setLineDash(dashOf(b.border_style, b.border_width))
       ctx.strokeRect(x1, a.y, x2 - x1, c.y - a.y)
     }
     // ⭐⭐ UIE PHASE 2 (M5) — A BOX'S TEXT, where its author put it (`text_halign` /
@@ -896,7 +899,7 @@ export function paintObjects(ctx, state, m) {
     ctx.save()
     ctx.strokeStyle = l.color
     ctx.lineWidth = Math.max(1, l.width || 1)
-    ctx.setLineDash(DASH[l.style] || [])
+    ctx.setLineDash(dashOf(l.style, Math.max(1, l.width || 1)))
     ctx.beginPath()
     ctx.moveTo(x1, y1)
     ctx.lineTo(x2, y2)
@@ -975,7 +978,7 @@ export function paintObjects(ctx, state, m) {
       ctx.strokeStyle = pl.line_color
       // ⭐ (hist-check-248) a width of 0, below it or missing is TradingView's thinnest line, as for a `line` above
       ctx.lineWidth = Math.max(1, pl.line_width || 1)
-      ctx.setLineDash(DASH[pl.line_style] || [])
+      ctx.setLineDash(dashOf(pl.line_style, Math.max(1, pl.line_width || 1)))
       ctx.stroke()
     }
     ctx.restore()
