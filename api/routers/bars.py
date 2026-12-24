@@ -1252,7 +1252,7 @@ async def _coin_on_follower(request, _access, ticker, tf, bars, since, to):
     from api.services import crypto_mirror, web_follower_proxy
 
     def _answer():
-        if not crypto_mirror.bars_ok(ticker, tf, to):
+        if not crypto_mirror.bars_ok(ticker, tf, to, bars):
             return web_follower_proxy.hand_off_response()
         return _crypto.pair_bars_response(ticker, tf, bars, since, to)
     if not _crypto.serves(ticker, _access):

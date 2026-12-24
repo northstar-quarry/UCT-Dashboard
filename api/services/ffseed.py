@@ -831,7 +831,11 @@ def drain_paused() -> bool:
 
 
 def ask_drain_seconds() -> int:
-    return max(0, _int_env("FFSEED_ASK_HISTORY_DRAIN_S", 0))
+    # literal name, so the knob ledger's AST scan sees it read (tests/test_flag_ledger_knobs.py); `_int_env` hides it
+    try:
+        return max(0, int(os.environ.get("FFSEED_ASK_HISTORY_DRAIN_S", "") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _ymd_day(v) -> date:
