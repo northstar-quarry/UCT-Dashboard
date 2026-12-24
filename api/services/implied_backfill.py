@@ -127,7 +127,7 @@ def _expiry_for(sym: str, report_date: str, as_of: str) -> str | None:
         _log.warning("implied_backfill: contract discovery failed for %s: %s", sym, exc)
         return None
     expirations = {c.get("expiration_date") for c in (data.get("results") or [])
-                   if polygon_options.is_ordinary_contract(c.get("ticker"))}
+                   if polygon_options.is_standard_contract(c.get("ticker"))}
     # Reuses the LIVE selection rule rather than taking the first row back:
     # same tie-breaking, same "report beyond every listed expiry -> None".
     return select_report_expiry(sorted(e for e in expirations if e), report_date)
@@ -148,7 +148,7 @@ def _contracts_near_spot(sym: str, expiry: str, as_of: str, spot: float) -> list
     for c in (data.get("results") or []):
         strike, kind, tick = c.get("strike_price"), c.get("contract_type"), c.get("ticker")
         if (not isinstance(strike, (int, float)) or not tick or kind not in ("call", "put")
-                or not polygon_options.is_ordinary_contract(tick)):
+                or not polygon_options.is_standard_contract(tick)):
             continue
         rows.append({"strike": float(strike), "kind": kind, "ticker": tick})
     if not rows:

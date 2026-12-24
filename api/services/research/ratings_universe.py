@@ -54,11 +54,12 @@ def is_enabled() -> bool:
 
 
 def _load_universe() -> list[str]:
-    """Full cap_universe ticker list (deduped, uppercased). Mirrors ticker_search."""
+    """The cap_universe tickers and every other company the Screener lists at $300M+ (deduped, uppercased)."""
     try:
         with open(_UNIVERSE_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return sorted({str(t).upper() for t in data if t})
+        from api.services.screener import listed_companies
+        return sorted(listed_companies.with_listed({str(t).upper() for t in data if t}))
     except Exception as exc:
         _logger.warning("ratings_universe: cap_universe load failed: %s", exc)
         return []
