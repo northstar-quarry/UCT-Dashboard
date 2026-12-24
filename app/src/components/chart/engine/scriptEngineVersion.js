@@ -938,6 +938,14 @@
  *  AND FORMS THAT STOPPED A SCRIPT: a past that begins with a number (`close[1 + n]`, `529`), `switch` as a name before v5, `iff` of texts, a
  *  text an input is given by name, a library's own type inside `array<…>`, a block whose arms show their kind only once lowered, a
  *  method of the script's asked of `line.all`. Rail: runtime/__tests__/engine153Forms.test.js; faults: engine153-forms.json.
+ *  A STRATEGY'S OWN RESULTS AND THE EXITS OF SEVERAL TRADES (`531`-`549`, 694 bars each; Strategy Tester reports kept with them).
+ *  Drawdown and run-up, a trade's own two, averages, percents, contracts held at most, the liquidation price (at margins of 100 and 50), the
+ *  profit of one open trade; a trade number with no trade behind it; an order without a comment has its id for one, and the report and the
+ *  exit texts name a trade a reversing entry closed. An exit bound to a newer trade takes ITS size from the oldest, and the others keep
+ *  theirs; an exit already past where a mid-bar entry fills closes it there. A trade number the script works out as it runs is answered.
+ *  ⛔ Still by name: `calc_on_order_fills`, a margin call or an `immediately` close before a drawdown; an exit of a newer trade beside one
+ *  exit for every trade, a trailing stop, or two exits on one trade. The rule a limit entry asked is two now: its fills (`B-LIMIT-LEVEL`,
+ *  witnessed) and its percent size (`B-LIMIT-ENTRY`, not). Rail: runtime/__tests__/engine153Strategy.test.js; faults: engine153-strategy.json.
  *  `barstate.isnew` IS THE BAR'S OWN `ishistory`, THE NEWEST BAR'S TOO. ⚰️ A script that reads it lost its whole newest bar. Rail: ast/ruling0927.test.js; faults: barstate-isnew-closed.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 

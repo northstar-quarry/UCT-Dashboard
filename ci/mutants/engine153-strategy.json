@@ -1,0 +1,195 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: what a strategy reads of its own results, and what the exits of several trades sell (hist-check-531 to -549, every plot of every bar).",
+ "mutants": [
+  {
+   "id": "SF-1",
+   "mutant": "a fall is measured from running equity too",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "high = Math.max(high, Math.min(closed, equity))",
+   "to": "high = Math.max(high, equity)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-532"
+  },
+  {
+   "id": "SF-2",
+   "mutant": "a rise is measured from the lowest running equity",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "if (closedThisBar || entry) low = Math.min(low, Math.max(closed, equity))",
+   "to": "if (closedThisBar || entry) low = Math.min(low, equity)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-532"
+  },
+  {
+   "id": "SF-3",
+   "mutant": "later prices of an entry's bar leave the low alone",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "else if (enteredThisBar && equity > closed) low = Math.min(low, equity)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-542"
+  },
+  {
+   "id": "SF-4",
+   "mutant": "later prices of an entry's bar move the low whatever they are",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "else if (enteredThisBar && equity > closed)",
+   "to": "else if (enteredThisBar)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-532"
+  },
+  {
+   "id": "SF-5",
+   "mutant": "a fall's percent is of the capital",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "(fall / high) * 100",
+   "to": "(fall / capital) * 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-53"
+  },
+  {
+   "id": "SF-6",
+   "mutant": "a rise's percent is of the low",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "(rise / equity) * 100",
+   "to": "(rise / low) * 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-53"
+  },
+  {
+   "id": "SF-7",
+   "mutant": "a trade's worst leaves its fee out",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "Math.max(t.worst, t.fee - gain)",
+   "to": "Math.max(t.worst, -gain)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-532"
+  },
+  {
+   "id": "SF-8",
+   "mutant": "of two fills on one tick the sell counts first",
+   "file": "app/src/components/chart/engine/runtime/brokerExtremes.js",
+   "from": "b.side - a.side",
+   "to": "a.side - b.side",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-539"
+  },
+  {
+   "id": "SF-9",
+   "mutant": "part of a trade keeps the whole fall",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "worst: t.worst * part",
+   "to": "worst: t.worst",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-538"
+  },
+  {
+   "id": "SF-10",
+   "mutant": "what is left of a trade keeps the whole rise",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "    t.best *= 1 - part\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-538"
+  },
+  {
+   "id": "SF-11",
+   "mutant": "a trade that is not there reads na in money too",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "return NO_TRADE_ZERO.test(fn) ? 0 : NaN",
+   "to": "return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-535"
+  },
+  {
+   "id": "SF-12",
+   "mutant": "an open trade's profit leaves the fee of leaving out",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "* pointvalue - t.fee - rawFee(t.qty, mark)",
+   "to": "* pointvalue - t.fee",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-53"
+  },
+  {
+   "id": "SF-13",
+   "mutant": "a trade's percent is of its price alone",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "t.price * t.qty * pointvalue + t.fee",
+   "to": "t.price * t.qty * pointvalue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-53"
+  },
+  {
+   "id": "SF-14",
+   "mutant": "the average trade leaves the open fees out",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "closed.length ? value('strategy.netprofit', a, bar) / closed.length",
+   "to": "closed.length ? sum(closed, (t) => netOf(t)) / closed.length",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-536"
+  },
+  {
+   "id": "SF-15",
+   "mutant": "a short is liquidated on the tick below",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "Math.ceil(at / mintick - 1e-6)\n        return",
+   "to": "Math.floor(at / mintick + 1e-6)\n        return",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-535"
+  },
+  {
+   "id": "SF-16",
+   "mutant": "an entry whose own exit sold its size takes another exit",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "claimAll([lo.t])",
+   "to": "claimAll([])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "a further exit on an entry"
+  },
+  {
+   "id": "SF-17",
+   "mutant": "the other trades' exits lose their size when an exit sells older units",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "for (const t of open) if (!claims.has(t)) claims.set(t, t.qty)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-54"
+  },
+  {
+   "id": "SF-18",
+   "mutant": "an exit placed again after its trade was used up is dropped",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "for (const [t, left] of claims) if (left > 0 && t.entryId === from && !open.includes(t)) bindExit(x, t)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-54"
+  },
+  {
+   "id": "SF-19",
+   "mutant": "an exit already past at a mid-bar entry waits for the next price",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "        checkActivation(madeAt, made, bar, 'entry')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-534"
+  },
+  {
+   "id": "SF-20",
+   "mutant": "the order with no comment has none",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-NO-COMMENT'); return idOfRow(r, fn)",
+   "to": "rule('B-NO-COMMENT'); return ''",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "hist-check-535"
+  },
+  {
+   "id": "SF-21",
+   "mutant": "the report leaves the exits TradingView names itself without a name",
+   "file": "app/src/components/chart/engine/runtime/strategyRecord.js",
+   "from": "exitIdOf(order) ?? (witnessedExitIdOf(order) || {}).text",
+   "to": "exitIdOf(order)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9T7F1OrderLog.test.js",
+   "expectRed": "a close itself"
+  }
+ ]
+}

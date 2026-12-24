@@ -26,8 +26,9 @@
 // bar at all (`vm.js`), so no realtime tick ever reaches this file.
 
 import { pinned } from './brokerPins.js'
+import { createExtremes } from './brokerExtremes.js'
 import { ruleCapture, UNPINNED_GUARD, COMMISSION_NET_VALUES, commissionRulesOf, RISK_RULES, BROKER_UNSETTLED_GUARD } from './brokerRules.js'
-import { exitIdOf, witnessedExitIdOf, EXIT_LABEL_ROW } from './strategyRecord.js'
+import { exitIdOf, witnessedExitIdOf } from './strategyRecord.js'
 
 // declared in brokerRules.js (one authority); re-exported here under its old name for every importer
 export { BROKER_UNSETTLED_GUARD }
@@ -110,6 +111,32 @@ export const BROKER_OPS = Object.freeze({
   'strategy.openprofit': { params: [], returns: 'number' },
   'strategy.equity': { params: [], returns: 'number' },
   'strategy.initial_capital': { params: [], returns: 'number' },
+  // ⭐⭐ ENGINE 153 — the worst fall and best rise, the averages and what was held at most (`brokerExtremes.js`, `hist-check-531` to `-540`)
+  'strategy.max_drawdown': { params: [], returns: 'number' },
+  'strategy.max_drawdown_percent': { params: [], returns: 'number' },
+  'strategy.max_runup': { params: [], returns: 'number' },
+  'strategy.max_runup_percent': { params: [], returns: 'number' },
+  'strategy.avg_trade': { params: [], returns: 'number' },
+  'strategy.avg_winning_trade': { params: [], returns: 'number' },
+  'strategy.avg_losing_trade': { params: [], returns: 'number' },
+  'strategy.openprofit_percent': { params: [], returns: 'number' },
+  'strategy.grossprofit_percent': { params: [], returns: 'number' },
+  'strategy.grossloss_percent': { params: [], returns: 'number' },
+  'strategy.margin_liquidation_price': { params: [], returns: 'number' },
+  'strategy.max_contracts_held_all': { params: [], returns: 'number' },
+  'strategy.max_contracts_held_long': { params: [], returns: 'number' },
+  'strategy.max_contracts_held_short': { params: [], returns: 'number' },
+  'strategy.opentrades.profit': { params: ['trade_num'], returns: 'number' },
+  'strategy.opentrades.profit_percent': { params: ['trade_num'], returns: 'number' },
+  'strategy.opentrades.max_drawdown': { params: ['trade_num'], returns: 'number' },
+  'strategy.opentrades.max_drawdown_percent': { params: ['trade_num'], returns: 'number' },
+  'strategy.opentrades.max_runup': { params: ['trade_num'], returns: 'number' },
+  'strategy.opentrades.max_runup_percent': { params: ['trade_num'], returns: 'number' },
+  'strategy.closedtrades.profit_percent': { params: ['trade_num'], returns: 'number' },
+  'strategy.closedtrades.max_drawdown': { params: ['trade_num'], returns: 'number' },
+  'strategy.closedtrades.max_drawdown_percent': { params: ['trade_num'], returns: 'number' },
+  'strategy.closedtrades.max_runup': { params: ['trade_num'], returns: 'number' },
+  'strategy.closedtrades.max_runup_percent': { params: ['trade_num'], returns: 'number' },
   'strategy.opentrades.entry_price': { params: ['trade_num'], returns: 'number' },
   'strategy.opentrades.entry_bar_index': { params: ['trade_num'], returns: 'number' },
   'strategy.opentrades.size': { params: ['trade_num'], returns: 'number' },
@@ -373,6 +400,15 @@ export function makeBroker(cfg, data) {
   const exitDone = new Map()
   /** ⭐ W9-T7 [B-IMMEDIATELY] the bar an `immediately = true` close filled on, if any */
   let immediateBar = -1
+  /** ⭐⭐ ENGINE 153 [B-EXTREMES] the worst fall and the best rise so far; `unmeasured` names what happened in this run that no reading
+   *  of them covers, and a script that asks for one then stops by that name */
+  const extremes = finite(cfg.initialCapital) ? createExtremes(cfg.initialCapital) : null
+  let unmeasured = null
+  const track = (fn) => {
+    if (extremes === null) return
+    if (!finite(pointvalue)) { unmeasured = unmeasured || 'a symbol whose point value is unknown to this run'; return }
+    fn(extremes)
+  }
 
   const needSymbol = () => {
     if (!finite(mintick) || !finite(pointvalue)) {
@@ -425,7 +461,7 @@ export function makeBroker(cfg, data) {
     // s1q-b-immediate-rddt-1d-2026-12-10: take-profits at opens of 114.725, 141.875, 155.775 and 244.804 fill at 114.73,
     // 141.88, 155.78 and 244.80
     const limit = () => rule('B-ROUND-LIMIT')
-    const limitEntry = () => rule('B-LIMIT-ENTRY')
+    const limitEntry = () => rule('B-LIMIT-LEVEL')
     for (const m of markets) if (m.immediate && m.type !== 'stop') { if (m.type === 'limit') limitEntry(); else unwitnessed(`the ${m.type} entry \`${m.id}\``) }
     for (const g of gaps) {
       if (g.kind === 'entry' && g.o.type === 'stop') continue
@@ -533,14 +569,45 @@ export function makeBroker(cfg, data) {
     riskFill(bar)
     // ⭐ W9-T5: the exit fill's fee; `commission` is the trade's entry fee plus it (0 with no commission)
     const exitFee = feeOf(t.qty, price)
+    track((x) => x.leaving(open, price, pointvalue))
     open.splice(i, 1)
     closed.push({ ...t, exitPrice: price, exitBar: bar, exitRule: fillRule, exact: t.exact && exact, profit: (price - t.price) * t.dir * t.qty,
       commission: t.fee + exitFee, xid: closingRow })
+    track((x) => x.left(open, price, pointvalue, t, t.qty, (price - t.price) * t.dir * t.qty * pointvalue - exitFee))
+    if (open.length === 0 && claims.size) dropClaims()
+    // (an exit whose trade another exit used up keeps its own size: `claims`)
+    if (claims.get(t) > 0) return
     for (const x of exits) {
       x.trades.delete(t); x.maybe.delete(t); x.res.delete(t)
       // W9-T7-F1: the bracket an exit placed for this trade goes with it (the row that filled is already `filled`)
       endRow(x.rows.get(t), 'cancelled', 'trade-closed')
     }
+  }
+  /** ⭐⭐ ENGINE 153 [B-EXIT-FIFO] the units each entry's OWN exits may still sell, once an exit has taken its size from trades of other names:
+   *  an exit bound to `A` keeps A's size while the position is open, placed before or after, although `B`'s exit used A's trade up, and then
+   *  takes it from whatever is oldest (`hist-check-534`, `-544`, `-545`, `-546`, NYSE:RDDT 1D). Empty until that happens. */
+  const claims = new Map()
+  /** why the exits now waiting are not the witnessed ones (one exit a trade, each with its own `from_entry`), or null */
+  const oddExits = () => {
+    if (exits.some((x) => x.all)) return 'one exit for every trade'
+    if (exits.some((x) => x.trail)) return 'a trailing stop'
+    if (open.some((t) => exits.filter((x) => x.trades.has(t)).length > 1)) return 'two exits on one trade'
+    return null
+  }
+  /** an order takes its size from the oldest trades: from here every entry's own exits keep theirs, and `spent` have none left */
+  const claimAll = (spent) => {
+    for (const t of open) if (!claims.has(t)) claims.set(t, t.qty)
+    for (const t of spent) claims.set(t, 0)
+  }
+  const dropClaims = () => {
+    for (const [t] of claims) {
+      for (const x of exits) {
+        if (!x.trades.has(t)) continue
+        x.trades.delete(t); x.res.delete(t)
+        endRow(x.rows.get(t), 'cancelled', 'trade-closed')
+      }
+    }
+    claims.clear()
   }
   /** ⭐ W9-T7 — close `units` of trade `t`: the whole trade, or a split (a closed trade of `units`,
    *  the open one keeps the rest, its entry price, bar and id). [B-EXIT-QTY] [B-CLOSE-QTY] [B-ORDER] */
@@ -553,10 +620,17 @@ export function makeBroker(cfg, data) {
     // ⭐⭐ [B-PART-COST] (2026-12-22) the trade's entry fee is split by units: the part closed takes its share and its own exit
     // fee, the rest stays with what is open. 0 with no commission (`t.fee` is 0 and `feeOf` asks nothing)
     const share = t.fee * units / t.qty
+    const exitFee = feeOf(units, price)
+    track((x) => x.leaving(open, price, pointvalue))
+    // (a trade's own worst and best are split by units too: `hist-check-538`)
+    const part = units / t.qty
     closed.push({ ...t, qty: units, exitPrice: price, exitBar: bar, exitRule: fillRule, exact: t.exact && exact,
-      profit: (price - t.price) * t.dir * units, commission: share + feeOf(units, price), xid: closingRow })
+      profit: (price - t.price) * t.dir * units, commission: share + exitFee, xid: closingRow, fee: share, worst: t.worst * part, best: t.best * part })
     t.fee -= share
     t.qty -= units
+    t.worst *= 1 - part
+    t.best *= 1 - part
+    track((x) => x.left(open, price, pointvalue, t, units, (price - t.price) * t.dir * units * pointvalue - exitFee))
   }
   /** ⭐ W9-T7 — close `units` of the position, OLDEST trade first ([B-FIFO]; R6 `strategy.close`
    *  remarks: "exits from the position starting with the first open trade"). `allowed`, when given, are
@@ -802,6 +876,7 @@ export function makeBroker(cfg, data) {
     marginCallFill(t, units, fill, bar)
   }
   const marginCallFill = (t, units, fill, bar) => {
+    unmeasured = unmeasured || 'a margin call'
     const row = logRow({ kind: 'margin_call', id: null, side: t.dir > 0 ? 'sell' : 'buy', qty: units, qtyPercent: null, type: 'market',
       limit: null, stop: null, from: null, oca: null, comment: MARGIN_CALL_COMMENT, commentRecorded: true })
     const keep = fillRule
@@ -858,6 +933,7 @@ export function makeBroker(cfg, data) {
     const t = { entryId: o.id, dir: o.dir, qty: o.qty, price, bar, exact, seq: (seq += 1), entryRule: fillRule, fee: feeOf(o.qty, price),
       oid: o.row ? o.row.n : null }
     open.push(t)
+    track((x) => x.entered(open, t, pointvalue))
     entrySize.set(t, t.qty)
     for (const x of exits) {
       if (x.orders.has(o)) { x.orders.delete(o); bindExit(x, t) } else if (x.all) {
@@ -1045,6 +1121,10 @@ export function makeBroker(cfg, data) {
   /** ⭐⭐ W9-T7 bind exit `x` to trade `t`: check its trailing stop, then reserve its share. */
   const bindExit = (x, t) => {
     if (x.done.has(t)) return
+    if (claims.has(t) && (claims.get(t) === 0 || x.all || (x.qtySpec && !x.res.has(t)) || x.trail || exits.some((y) => y !== x && y.trades.has(t)))) {
+      throw new BrokerRefusal(`exit \`${x.id}\` is placed on \`${t.entryId}\` after another exit took its units from trades of other names, and what is left to it `
+        + 'then is not witnessed', 'Q-S1h')
+    }
     x.trades.add(t)
     x.maybe.delete(t)
     if (x.trail) {
@@ -1069,7 +1149,7 @@ export function makeBroker(cfg, data) {
         x.trailState.set(t, { best: c })
       }
     }
-    reserve(x, t)
+    if (!claims.has(t)) reserve(x, t)
     logBracket(x, t)
   }
   /**
@@ -1269,7 +1349,7 @@ export function makeBroker(cfg, data) {
         + `${level} off the tick grid of ${mintick}, and the tick it would fill at, ${px}, is past the bar's `
         + `${lo.up ? 'high' : 'low'} ${segEnd}: what TradingView fills then is not witnessed`, 'Q-S1l')
     }
-    rule(longTrail ? 'B-ROUND-TRAIL' : longExit ? 'B-ROUND-LONG' : entry ? (lo.o.type === 'limit' ? 'B-LIMIT-ENTRY' : 'B-ROUND-ENTRY') : 'B-ROUND-LEVEL')
+    rule(longTrail ? 'B-ROUND-TRAIL' : longExit ? 'B-ROUND-LONG' : entry ? (lo.o.type === 'limit' ? 'B-LIMIT-LEVEL' : 'B-ROUND-ENTRY') : 'B-ROUND-LEVEL')
     return { px, exact: true }
   }
   const fire = (lo, price, bar, exact) => {
@@ -1303,15 +1383,30 @@ export function makeBroker(cfg, data) {
     else if (lo.leg === 'tp') noPriceOrderSlippage(`the take-profit of exit \`${lo.x.id}\``, 'limit')
     const keep = fillRule
     if (lo.leg === 'trail') fillRule = 'B-TRAIL'
-    requireOldest([lo.t])
-    const units = lo.x.res.has(lo.t) ? lo.x.res.get(lo.t) : lo.t.qty
-    if (units > lo.t.qty) {
+    const byAge = open[0] !== lo.t || claims.has(lo.t)
+    if (!byAge) requireOldest([lo.t])
+    const units = claims.has(lo.t) ? Math.min(lo.x.res.has(lo.t) ? lo.x.res.get(lo.t) : claims.get(lo.t), sum(open, (t) => t.qty)) : lo.x.res.has(lo.t) ? lo.x.res.get(lo.t) : lo.t.qty
+    if (!byAge && units > lo.t.qty) {
       throw new BrokerRefusal(`exit \`${lo.x.id}\` reserved ${units} of a trade that now holds ${lo.t.qty}, and what `
         + 'TradingView fills then is not stated', 'W9-X2')
     }
     const xrow = lo.x.rows.get(lo.t)
     const leg = lo.leg === 'tp' ? 'profit' : lo.leg === 'sl' ? 'loss' : 'trailing'
-    if (units < lo.t.qty) {
+    if (byAge) {
+      // ⭐⭐ ENGINE 153 [B-EXIT-FIFO] an exit bound to a trade that is not the oldest sells ITS units, and takes them from the oldest trades
+      // first, whatever their names: 25 of `B` closes the 10 of `A` and 15 of `B`, 10 of `B` stay open and that exit is done with them
+      // (`hist-check-541` and `-542`, NYSE:RDDT 1D, longs and shorts, 29 times each)
+      const odd = oddExits()
+      if (odd !== null) {
+        throw new BrokerRefusal(`exit \`${lo.x.id}\` takes its units from older trades of other names beside ${odd}, and what is left to each then is not witnessed`, 'Q-S1h')
+      }
+      claimAll([lo.t])
+      rule('B-EXIT-FIFO'); fillRule = 'B-EXIT-FIFO'
+      lo.x.done.add(lo.t)
+      logFill(xrow, bar, price, units, leg)
+      lo.x.trades.delete(lo.t); lo.x.res.delete(lo.t)
+      closingWith(xrow, () => reduceFifo(units, price, bar, exact))
+    } else if (units < lo.t.qty) {
       // [B-EXIT-QTY] a partial exit closes its reserved part; that command is done with the trade
       fillRule = lo.leg === 'trail' ? 'B-TRAIL' : 'B-EXIT-QTY'
       logFill(xrow, bar, price, units, leg)
@@ -1334,6 +1429,15 @@ export function makeBroker(cfg, data) {
     if (mode === 'open') {
       const past = liveOrders().filter((lo) => lo.kind === 'exit' && lo.t === fresh && reachedAt(lo, p))
       if (past.length === 1) { rule('B-PAST-AT-ENTRY'); fillRule = 'B-PAST-AT-ENTRY'; fire(past[0], p, bar, true); return }
+    }
+    // ⭐⭐ ENGINE 153 [B-PAST-MID-BAR] an entry that fills inside the bar at its own level, the one exit it has already past there: that exit
+    // fills at once at the entry's price, and the trade makes nothing (`hist-check-534`: a buy stop at 57.76 with a target of 57.72, a buy
+    // limit at 45.58 with a stop of 46.32; `-541` the same two of shorts)
+    if (mode === 'entry') {
+      const past = liveOrders().filter((lo) => lo.kind === 'exit' && lo.t === fresh && reachedAt(lo, p))
+      if (past.length === 1 && past[0].leg !== 'trail') {
+        rule('B-PAST-MID-BAR'); fillRule = 'B-PAST-MID-BAR'; fire(past[0], p, nowBar, true); return
+      }
     }
     for (const lo of liveOrders()) {
       if (lo.kind === 'exit' && lo.t === fresh && reachedAt(lo, p)) {
@@ -1433,6 +1537,13 @@ export function makeBroker(cfg, data) {
    *  More than one order on one tick (other than one exit command's legs) is refused (Q-S1d).
    *  Returns `{ filled, fresh }`: whether any order filled, and the trade an entry opened. */
   const tickFill = (px, bar, mode, rawOpen = px) => {
+    if (extremes === null || !open.length) return fillTick(px, bar, mode, rawOpen)
+    extremes.beginTick(open)
+    const r = fillTick(px, bar, mode, rawOpen)
+    extremes.endTick(pointvalue)
+    return r
+  }
+  const fillTick = (px, bar, mode, rawOpen) => {
     const atClose = mode === 'poc'
     costTick = mode
     // [B-POC-PRICE] HYPOTHESIS, the R6 reading (W9-P1 / W9-P1b grade it): "an additional attempt to
@@ -1473,7 +1584,9 @@ export function makeBroker(cfg, data) {
     const stopOrder = n > 1 && mode === 'open' && markets.length + cls.length === 0 ? sameStop(gaps) : null
     let gapOrder = null
     if (n > 1 && !oneCommand && mode === 'open' && markets.length + cls.length === 0
-      && gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))
+      && (gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))
+        // (ENGINE 153: or of exits each on its own trade, `hist-check-549`: XC, XB, XA, each its own size, 2024-05-08 and 2024-10-30)
+        || (oddExits() === null && !gaps.some((g) => g.kind !== 'exit' || g.leg !== 'tp' || g.maybe || g.x.qtySpec) && new Set(gaps.map((g) => g.t)).size === gaps.length))
       && new Set(gaps.map((g) => g.x)).size === gaps.length) {
       const byCall = gaps.slice().sort((a, b) => exits.indexOf(b.x) - exits.indexOf(a.x))
       const byNear = gaps.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level))
@@ -1496,7 +1609,14 @@ export function makeBroker(cfg, data) {
     // ⛔ Never where the script runs again after a fill (`calc_on_order_fills`): w9-p1b-on-close-fills-nv fills another set there
     const inTurn = n > 1 && !coof && mode !== 'vertex' && gaps.length === 0 && markets.every((m) => m.kind === 'entry' && m.type === 'market' && !m.immediate)
       && cls.every((c) => !c.spec)
-    if (n > 1 && !oneCommand && !gapOrder && !stopOrder && !closeEnter && !enterClose && !inTurn) {
+    // ⭐⭐ ENGINE 153 [B-GAP-BESIDE-ENTRY] the open that fills a market entry also gaps through the one level of an exit bound to another trade
+    // of the same side: each fills its own size at that open (`hist-check-546`, 2025-07-31 and 2026-07-20: XA sells its 10, B is bought).
+    // ⛔ Only where neither can change the other: the entry is within the pyramiding limit and the margin with the exit's units still held
+    const gapBeside = n === 2 && mode === 'open' && !coof && gaps.length === 1 && markets.length === 1 && gaps[0].kind === 'exit' && !gaps[0].x.all && !gaps[0].maybe
+      && gaps[0].leg !== 'trail' && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && open.length > 0
+      && open[0].dir === markets[0].dir && gaps[0].x.fromEntry !== markets[0].id && open.length < maxEntries && !exits.some((x) => x.all)
+      && !fundsShort({ ...markets[0], qty: markets[0].qty + sum(open, (t) => t.qty) }, px)
+    if (n > 1 && !oneCommand && !gapOrder && !stopOrder && !closeEnter && !enterClose && !inTurn && !gapBeside) {
       const where = atClose ? 'closing tick' : mode === 'vertex' ? 'tick' : 'opening tick'
       throw new BrokerRefusal(`${n} orders fill on the same ${where}, and the order TradingView fills them in is not stated`, 'Q-S1d')
     }
@@ -1512,6 +1632,12 @@ export function makeBroker(cfg, data) {
       fillRule = 'B-CLOSE'; rule(fillRule)
       executeClose(cls[0], fpx, bar, true)
       return { filled: true, fresh }
+    }
+    if (gapBeside) {
+      rule('B-GAP-BESIDE-ENTRY'); fillRule = 'B-GAP'; rule(fillRule)
+      fire(gaps[0], fpx, bar, true)
+      fillRule = 'B-MARKET'; rule(fillRule)
+      return { filled: true, fresh: fillEntry(markets[0], fpx, bar, true) || null }
     }
     if (inTurn && !(closeEnter && !finite(markets[0].sizeEquity) && !finite(markets[0].reverseEquity))) {
       return takeInTurn(markets, cls, fpx, bar, atClose)
@@ -1572,6 +1698,7 @@ export function makeBroker(cfg, data) {
   }
   function* barTicks(bar) {
     nowBar = bar
+    if (extremes !== null) extremes.beginBar()
     if (bar <= 0) return
     if (entries.length || closes.length || exits.length) rule('B-FILL')
     const raw = { o: O[bar], h: H[bar], l: L[bar], c: C[bar] }
@@ -1602,6 +1729,7 @@ export function makeBroker(cfg, data) {
     if (marginCallServes()) marginTick(o, bar, false)
     else marginCheckBar(bar)
     checkActivation(o, opened.fresh, bar, 'open')
+    if (open.length) track((x) => x.reach(open, o, pointvalue))
     ratchetTrails(raw.o)
     if (coof && opened.filled) { tickPx = o; yield o; afterExtra(o) }
     // ── the path through the bar ([B-PATH]) ──
@@ -1626,7 +1754,12 @@ export function makeBroker(cfg, data) {
       }
       // [B-MARGIN-CALL] with no order to fill on the path, the order of the two extremes cannot move a short's margin
       // call: it can fall due only at the high (Available Funds falls as the price rises), so either order gives it
-      for (const v of [h, l, c]) if (marginCallServes()) marginTick(v, bar, false)
+      // (nor which extreme sets a fall or a rise, unless a trade closed at this open: then either order gives its own)
+      if (open.length && opened.filled) unmeasured = unmeasured || 'a fill at the open of a bar exactly half-way between its high and low'
+      for (const v of [h, l, c]) {
+        if (open.length) track((x) => x.reach(open, v, pointvalue))
+        if (marginCallServes()) marginTick(v, bar, false)
+      }
       return
     }
     // [B-FILLS] a fill on the CLOSING tick under calc_on_order_fills: whether that is one execution or two is
@@ -1667,14 +1800,16 @@ export function makeBroker(cfg, data) {
           filledAtVertex = true
         }
         let made = null
+        let madeAt = best // (the tick the entry took, its level put on the grid)
         costTick = 'path'
         // [B-ROUND-LEVEL] a witnessed buy level off the grid fills on the grid (`levelFill`); every other fill as before
         for (const x of hit) {
           const lf = levelFill(x, best, target)
           made = fire(x, lf.px, bar, lf.exact) || made
+          if (made) madeAt = lf.px
         }
         riskTick(best) // W9-T8: a fill level on the path (a reversal there is an equity extreme no vertex holds)
-        checkActivation(best, made)
+        checkActivation(madeAt, made, bar, 'entry')
         if (coof) {
           if (last && best === target) closingTick()
           tickPx = best; yield best; afterExtra(best)
@@ -1682,6 +1817,7 @@ export function makeBroker(cfg, data) {
       }
       p = target
       riskTick(target) // W9-T8: each vertex the path reaches (the bar's last is its close)
+      if (open.length) track((x) => x.reach(open, target, pointvalue))
       ratchetTrails(own.get(target))
       // [B-MARGIN-CALL] the margin check on this tick of the path (the witnessed shape only)
       if (marginCallServes()) marginTick(target, bar, filledAtVertex)
@@ -1755,14 +1891,27 @@ export function makeBroker(cfg, data) {
     afterPositionChange()
   }
   const executeCloseOn = (cl, targets, price, bar, exact) => {
+    if (claims.size && cl.kind !== 'all') {
+      throw new BrokerRefusal(`\`strategy.close\` \`${cl.id}\` after an exit took its units from trades of other names, and what it closes then is not witnessed`, 'Q-S1h')
+    }
     // ⭐⭐ [B-CLOSE-FIFO] (2026-12-24) a whole `strategy.close` is one order for the units its trades held when it was called, and takes them
     // from the OLDEST open trades, whatever their names (hist-check-428: `C` of 4 closed takes A's 1, B's 2 and one of C's own, and 3 of C
     // stay; two closes on one bar empty the position between them). Asked where that is not simply its own trades, whole
     const own = !cl.spec && cl.units > 0 && open.length > 0 && open[0].dir === cl.dir
     if (own && (sum(targets, (t) => t.qty) !== cl.units || targets.some((t, i) => t !== open[i]))) {
       if (exits.length) {
-        throw new BrokerRefusal(`\`strategy.close\` \`${cl.id}\` closes trades that are not its own beside a waiting \`strategy.exit\`, and what `
-          + 'the exit covers then is not witnessed', 'Q-S1h')
+        // ⭐⭐ ENGINE 153 — beside waiting exits: B's own ends, A's keeps its size and sells it from what is left (`hist-check-549`, 2024-08-22:
+        // the close of B takes A's 10 and 15 of B, then XA sells the 10 of B still open at its own target)
+        const odd = oddExits()
+        if (odd !== null || !targets.length) {
+          throw new BrokerRefusal(`\`strategy.close\` \`${cl.id}\` closes trades that are not its own beside ${odd || 'a waiting `strategy.exit`'}, and what `
+            + 'the exit covers then is not witnessed', 'Q-S1h')
+        }
+        rule('B-EXIT-FIFO')
+        claimAll(targets)
+        for (const x of exits) {
+          for (const t of targets) if (x.trades.delete(t)) { x.res.delete(t); endRow(x.rows.get(t), 'cancelled', 'trade-closed') }
+        }
       }
       rule('B-CLOSE-FIFO')
       reduceFifo(Math.min(cl.units, sum(open, (t) => t.qty)), price, bar, exact)
@@ -1954,6 +2103,7 @@ export function makeBroker(cfg, data) {
    *  in the SAME execution sees it is not stated: such a read refuses (W9-X4, `value`). */
   const closeNow = (cl, bar) => {
     rule('B-IMMEDIATELY')
+    unmeasured = unmeasured || 'a close filled `immediately`'
     t7DefaultTimingOnly('a close with `immediately = true`')
     cl.row = closeRow(cl)
     const keep = fillRule
@@ -2116,6 +2266,7 @@ export function makeBroker(cfg, data) {
     for (const t of open) {
       if (from === '' || t.entryId === from) bindExit(x, t)
     }
+    for (const [t, left] of claims) if (left > 0 && t.entryId === from && !open.includes(t)) bindExit(x, t)
     if (from !== '') for (const o of entries) if (o.id === from) x.orders.add(o)
   }
   const cancel = (a) => {
@@ -2300,6 +2451,8 @@ export function makeBroker(cfg, data) {
   /** ⛔ `strategy.grossprofit` / `grossloss` while an open trade has paid a fee: the K probes do not plot them, so
    *  which of the two (if either) the paid entry fee is counted in is not witnessed. Refused by name. */
   const noOpenFee = (what) => {
+    // ⭐ ENGINE 153 — a percent's is in the gross loss from the bar it is paid, and in no profit (`hist-check-539`, `-540`: 692 bars each)
+    if (costOn && comm.type === 'percent') { if (openFees() > 0) rule('B-AVERAGES'); return }
     if (costOn && openFees() > 0) {
       throw new BrokerRefusal(`${what} is read while an open trade has paid its entry fee, and whether TradingView counts `
         + 'that fee in it before the trade closes is not witnessed', COMM_ROW[comm.type])
@@ -2577,28 +2730,21 @@ export function makeBroker(cfg, data) {
     // captures (`strategyRecord.js::witnessedExitIdOf`): served behind the rule of its own witness, asked here
     const w = asExit ? witnessedExitIdOf(r) : null
     if (!w) {
-      if (asExit && r.kind === 'entry') {
-        throw new BrokerRefusal(`\`${fn}\` reads a trade closed by a reversing entry that carries a comment, and the exit id `
-          + 'TradingView gives it is witnessed only for an entry placed without one', EXIT_LABEL_ROW)
-      }
       throw new BrokerRefusal(`\`${fn}\` reads a trade closed by \`strategy.${r.kind}\`, `
         + 'whose exit id TradingView generates itself, and that text is not stated', 'W9-V1')
     }
     rule(w.rule)
     return w.text
   }
-  /** ⭐ W9-T7-F1 — an order's comment as a trade reads it. No comment: R6 says the function returns `na` only "if
-   *  there is no entry with this `trade_num`", so whether an order without a comment reads `na` or "" is not stated. */
+  /** ⭐ W9-T7-F1 — an order's comment as a trade reads it. */
   const commentOfRow = (r, fn) => {
     if (!r) throw new BrokerRefusal(`\`${fn}\` reads a trade with no order in this broker's log`)
     if (!r.commentRecorded) {
       throw new BrokerRefusal(`\`${fn}\` reads a comment the script computes, and this broker keeps only a comment written `
         + 'as a text literal')
     }
-    if (r.comment === null) {
-      throw new BrokerRefusal(`\`${fn}\` reads an order placed without a comment, and whether that reads na or an empty `
-        + 'text is not stated', 'W9-V1')
-    }
+    // ⭐⭐ ENGINE 153 [B-NO-COMMENT] an order placed without a comment has its id for one (`hist-check-535`, entries and closes alike)
+    if (r.comment === null) { rule('B-NO-COMMENT'); return idOfRow(r, fn) }
     return r.comment
   }
   /** The `time` of bar `bar` as Pine reads it (UNIX milliseconds; the run's bar times are each bar's opening
@@ -2611,6 +2757,36 @@ export function makeBroker(cfg, data) {
     if (!finite(t)) throw new BrokerRefusal(`\`${fn}\` reads the time of a bar this run was given no time for`)
     return t * 1000
   }
+  /** ⭐⭐ ENGINE 153 [B-NO-TRADE] a trade number with no trade behind it (`-1`, one past the last, any on a chart with none yet): what is
+   *  counted in units or money reads 0; a price, a bar, a time, an id or a comment reads `na` (`hist-check-535`, 25 functions, 694 bars). */
+  const NO_TRADE_ZERO = /\.(?:size|commission|profit|profit_percent|max_drawdown|max_drawdown_percent|max_runup|max_runup_percent)$/
+  const absentTrade = (fn, k) => {
+    const list = fn.startsWith('strategy.opentrades.') ? open : fn.startsWith('strategy.closedtrades.') ? closed : null
+    return list !== null && Number.isInteger(k) && (k < 0 || k >= list.length)
+  }
+  /** [B-EXTREMES] the kept extremes, or the reason this run has none that were measured */
+  const extremesFor = (fn) => {
+    capital(); needSymbol(); exactOpen(`\`${fn}\``); exactClosed(`\`${fn}\``)
+    const why = coof ? '`calc_on_order_fills`' : unmeasured
+    if (why !== null) {
+      throw new BrokerRefusal(`\`${fn}\` in a run with ${why}, where TradingView's own was never read`, 'W9-V1')
+    }
+    rule('B-EXTREMES')
+    return extremes
+  }
+  /** what a trade's percents are taken of: its entry's worth and the fee paid on it (`hist-check-532`, `-535`) */
+  const staked = (t) => t.price * t.qty * pointvalue + t.fee
+  /** [B-TRADE-OPEN] an open trade's profit has its entry fee AND the fee of leaving at this close taken off (`hist-check-532`, `-536`, `-537`) */
+  const openTradeProfit = (t, bar, fn) => {
+    exactOpen(`\`${fn}\``); needSymbol()
+    if (costOn && comm.type !== 'percent') {
+      throw new BrokerRefusal(`\`${fn}\` under a commission of ${comm.type}, and only a percent one was read`, COMM_ROW[comm.type])
+    }
+    rule('B-TRADE-OPEN')
+    const mark = markPx(bar)
+    return (mark - t.price) * t.dir * t.qty * pointvalue - t.fee - rawFee(t.qty, mark)
+  }
+  const ofTrade = (fn, k) => (fn.startsWith('strategy.open') ? tradeAt(open, k, fn) : tradeAt(closed, k, fn))
   const value = (fn, a, bar) => {
     rule('B-VAL')
     if (immediateBar === bar) {
@@ -2619,6 +2795,10 @@ export function makeBroker(cfg, data) {
     }
     // [B-DEFAULTS] every figure net of commission rests on the commission's rules (`brokerRules.js`)
     if (COMMISSION_NET_VALUES.includes(fn)) askCommission()
+    if (absentTrade(fn, a[0])) {
+      rule('B-NO-TRADE')
+      return NO_TRADE_ZERO.test(fn) ? 0 : NaN
+    }
     switch (fn) {
       case 'strategy.position_size': return sum(open, (t) => t.dir * t.qty)
       case 'strategy.position_avg_price': {
@@ -2644,7 +2824,7 @@ export function makeBroker(cfg, data) {
         return sum(closed, (t) => (t.profit > 0 ? t.profit : 0)) * pointvalue
       case 'strategy.grossloss':
         exactClosed('`strategy.grossloss`'); needSymbol(); noOpenFee('`strategy.grossloss`')
-        if (costOn) return sum(closed, (t) => (netOf(t) < 0 ? -netOf(t) : 0))
+        if (costOn) return sum(closed, (t) => (netOf(t) < 0 ? -netOf(t) : 0)) + openFees()
         return sum(closed, (t) => (t.profit < 0 ? -t.profit : 0)) * pointvalue
       case 'strategy.openprofit': {
         exactOpen('`strategy.openprofit`'); needSymbol()
@@ -2653,6 +2833,61 @@ export function makeBroker(cfg, data) {
         return sum(open, (t) => (mark - t.price) * t.dir * t.qty) * pointvalue
       }
       case 'strategy.equity': return equityAt(bar, '`strategy.equity`')
+      case 'strategy.max_drawdown': return extremesFor(fn).most.drawdown
+      case 'strategy.max_drawdown_percent': return extremesFor(fn).most.drawdownPercent
+      case 'strategy.max_runup': return extremesFor(fn).most.runup
+      case 'strategy.max_runup_percent': return extremesFor(fn).most.runupPercent
+      case 'strategy.max_contracts_held_all': { const m = extremesFor(fn).most; return Math.max(m.long, m.short) }
+      case 'strategy.max_contracts_held_long': return extremesFor(fn).most.long
+      case 'strategy.max_contracts_held_short': return extremesFor(fn).most.short
+      case 'strategy.margin_liquidation_price': {
+        // R6: (equity / units - direction x average price) / (margin / 100 - direction); flat, and a long at a margin of 100, have none.
+        // A short's is on the tick above (`hist-check-535`: 17 shorts, 204 bars). A long's is on the tick below, with no allowance for
+        // a price a hair under one (`w9-d1-margin50-rpt`, 372 bars: -199998.68000000002 reads -199998.69 on six of them)
+        capital(); needSymbol()
+        if (!open.length) return NaN
+        const dir = open[0].dir
+        const margin = dir > 0 ? cfg.marginLong : cfg.marginShort
+        if (cfg.marginUnread === true || !(margin > 0)) {
+          throw new BrokerRefusal(`\`${fn}\` in a strategy with no margin, and what it reads there was never read`, 'W9-V1')
+        }
+        rule('B-LIQUIDATION')
+        if (margin / 100 - dir === 0) return NaN
+        const units = sum(open, (t) => t.qty)
+        const at = ((capital() + value('strategy.netprofit', a, bar)) / (units * pointvalue) - dir * sum(open, (t) => t.qty * t.price) / units) / (margin / 100 - dir)
+        const tick = dir > 0 ? Math.floor(at * (1 / mintick)) : Math.ceil(at / mintick - 1e-6)
+        return Number((tick * mintick).toFixed(tickDecimals(mintick)))
+      }
+      case 'strategy.openprofit_percent':
+        // (of the equity its trades stand on: capital, closed profit and the fees paid, `hist-check-536` to `-540`)
+        rule('B-AVERAGES')
+        return value('strategy.openprofit', a, bar) / (capital() + value('strategy.netprofit', a, bar)) * 100
+      case 'strategy.grossprofit_percent': rule('B-AVERAGES'); return value('strategy.grossprofit', a, bar) / capital() * 100
+      case 'strategy.grossloss_percent': rule('B-AVERAGES'); return value('strategy.grossloss', a, bar) / capital() * 100
+      // the net profit over the trades closed, an open trade's entry fee included in it (`hist-check-536`)
+      case 'strategy.avg_trade': rule('B-AVERAGES'); return closed.length ? value('strategy.netprofit', a, bar) / closed.length : NaN
+      case 'strategy.avg_winning_trade':
+      case 'strategy.avg_losing_trade': {
+        rule('B-AVERAGES')
+        const won = fn === 'strategy.avg_winning_trade'
+        const count = value(won ? 'strategy.wintrades' : 'strategy.losstrades', a, bar)
+        return count > 0 ? value(won ? 'strategy.grossprofit' : 'strategy.grossloss', a, bar) / count : NaN
+      }
+      case 'strategy.opentrades.profit': return openTradeProfit(tradeAt(open, a[0], fn), bar, fn)
+      case 'strategy.opentrades.profit_percent': { const t = tradeAt(open, a[0], fn); return openTradeProfit(t, bar, fn) / staked(t) * 100 }
+      case 'strategy.closedtrades.profit_percent': {
+        const t = tradeAt(closed, a[0], fn)
+        rule('B-TRADE-OPEN')
+        return value('strategy.closedtrades.profit', a, bar) / staked(t) * 100
+      }
+      case 'strategy.opentrades.max_drawdown':
+      case 'strategy.closedtrades.max_drawdown': extremesFor(fn); return ofTrade(fn, a[0]).worst
+      case 'strategy.opentrades.max_runup':
+      case 'strategy.closedtrades.max_runup': extremesFor(fn); return ofTrade(fn, a[0]).best
+      case 'strategy.opentrades.max_drawdown_percent':
+      case 'strategy.closedtrades.max_drawdown_percent': { extremesFor(fn); const t = ofTrade(fn, a[0]); return t.worst / staked(t) * 100 }
+      case 'strategy.opentrades.max_runup_percent':
+      case 'strategy.closedtrades.max_runup_percent': { extremesFor(fn); const t = ofTrade(fn, a[0]); return t.best / staked(t) * 100 }
       case 'strategy.initial_capital': return capital()
       case 'strategy.opentrades.entry_price': {
         const t = tradeAt(open, a[0], fn)
@@ -2704,13 +2939,9 @@ export function makeBroker(cfg, data) {
       case 'strategy.closedtrades.exit_comment': {
         const r = rowOf(tradeAt(closed, a[0], fn).xid)
         if (!r) throw new BrokerRefusal(`\`${fn}\` reads a trade with no order in this broker's log`)
-        // the exit of a trade an ENTRY closed (a reversal, an allow_entry_in close) is that entry's fill. With a
-        // comment on the entry, whether that comment is the closed trade's exit comment is not stated (R6
-        // `strategy.entry` `comment` speaks of "the filled order") and no capture witnesses it: refused by name.
-        if (r.kind === 'entry' && (r.comment !== null || !r.commentRecorded)) {
-          throw new BrokerRefusal(`\`${fn}\` reads a trade a reversing entry closed, and whether that entry's comment is the `
-            + "closed trade's exit comment is not stated", EXIT_LABEL_ROW)
-        }
+        // the exit of a trade an ENTRY closed (a reversal, an allow_entry_in close) is that entry's fill, its comment that entry's own
+        // (`hist-check-535`: `Lo2` closed by `Sho`, placed with `in`, reads `in`)
+        if (r.kind === 'entry' && r.commentRecorded && r.comment !== null) rule('B-TXT-ENTRY-CLOSE-COMMENT')
         if (!r.commentRecorded || r.comment !== null) return commentOfRow(r, fn)
         // ⭐⭐ [B-TXT-NO-COMMENT] a closing order placed WITHOUT a comment: the exit comment reads the trade's exit
         // id, whatever names it. WITNESSED by every std-set label (`entry_id > exit_id : exit_comment`): `L>X:X`

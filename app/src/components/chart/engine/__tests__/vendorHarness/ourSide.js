@@ -1742,6 +1742,8 @@ function hostObjectsOf(def, bars, ctx, cols, built = null, inputs = undefined) {
  *  the bind path the chart takes), or what the translation and the door said instead (hidden by the author, or
  *  withheld by name). Nothing is re-derived: the guide drawn IS the level graded. */
 export function bandsOf(def, built, inputs) {
+  // the chart draws at the document's own settings, the capture's over them: a level worked out from a setting nobody changed has them too
+  const at = { ...Object.fromEntries(((def && def.inputs) || []).filter((i) => i && i.key).map((i) => [i.key, i.default])), ...(inputs || {}) }
   const t = built && built.translation
   const pres = (t && t.presentation) || {}
   const guides = new Map(((def && def.plots) || []).filter((p) => p && p.style === 'hlines')
@@ -1759,7 +1761,8 @@ export function bandsOf(def, built, inputs) {
     const said = notes.find((n) => n && n.name === label && typeof n.note === 'string')
     const g = guides.get(lv.ordinal)
     if (!g) { out.push({ ordinal: lv.ordinal, title, withheld: said ? said.note : 'our document carries no level for it' }); continue }
-    const r = resolvePlotForInstance(g, inputs || {})
+    if (plotHiddenAt(g, def, at)) { out.push({ ordinal: lv.ordinal, title, hidden: true }); continue }
+    const r = resolvePlotForInstance(g, at)
     const neutral = r.color === WITHHELD_COLOUR_INK
     out.push({ ordinal: lv.ordinal, title, value: Number((r.levels || [])[0]), color: r.color, lineStyle: r.lineStyle, width: r.width,
       ...(neutral ? { neutral: true, reason: said ? said.note : 'its style is not reproduced' } : {}) })

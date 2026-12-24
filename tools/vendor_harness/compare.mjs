@@ -2662,11 +2662,14 @@ export function compareBands(capture, ours) {
     const row = (state, extra = {}) => rows.push({ id, ordinal: i, ...(title ? { title } : {}), state, ...extra })
     if (!v) { row('vendorMissing', { reason: 'TradingView reports no band at this position' }); continue }
     if (!o) { row('oursMissing', { reason: 'our side reads no level at this position' }); continue }
-    const vendorDraws = v.visible !== false
-    if (o.hidden) { if (vendorDraws) row('hiddenOursOnly'); else row('undrawn'); continue }
+    // ⭐ (2026-12-24, hist-check-518 to -521) a level TradingView holds with no value, or in no colour at all, is not on its chart
+    const vendorDraws = v.visible !== false && v.value !== null
+    if (o.hidden) { if (vendorDraws && canonicalColour(normalizeColor(v.color)) !== NO_COLOUR) row('hiddenOursOnly'); else row('undrawn'); continue }
     if (!vendorDraws) { row(o.withheld ? 'undrawn' : 'drawnOursOnly'); continue }
     if (o.withheld) { row('withheld', { reason: o.withheld }); continue }
     const vv = Number(v.value)
+    // TradingView keeps a level it could not put to a number as its own text (`(/ n 2)`, hist-check-521): nothing to compare with
+    if (typeof v.value === 'string' && !Number.isFinite(vv)) { row('vendorText', { reason: `TradingView holds it as the text ${v.value}` }); continue }
     if (!(Number.isFinite(o.value) && Number.isFinite(vv) && Math.abs(o.value - vv) <= 1e-9 * Math.max(1, Math.abs(vv)))) {
       row('value', { vendor: v.value, ours: o.value })
       continue
@@ -2674,15 +2677,17 @@ export function compareBands(capture, ours) {
     if (o.neutral) { row('styleNotReproduced', { reason: o.reason || 'its style is not reproduced' }); continue }
     const diffs = []
     const vc = normalizeColor(v.color)
-    const oc = normalizeColor(o.color)
-    if (!(vc && oc && coloursAgree(oc, vc))) diffs.push(`colour TradingView ${v.color} ours ${o.color}`)
+    // ⭐ (hist-check-518) a level in the chart's own text or background colour is graded as a plot's is: on its transparency (`alphaOnlyColour`)
+    const themed = /^chart\.[fb]g_color(?:@(\d+(?:\.\d+)?))?$/.exec(String(o.color))
+    const oc = themed ? normalizeColor(`rgba(0,0,0,${1 - Number(themed[1] || 0) / 100})`) : normalizeColor(o.color)
+    if (!(vc && oc && coloursAgree(oc, themed ? alphaOnlyColour(vc) : vc))) diffs.push(`colour TradingView ${v.color} ours ${o.color}`)
     if (BAND_STYLE_CODE[o.lineStyle] !== v.linestyle) diffs.push(`style TradingView ${v.linestyle} ours ${o.lineStyle}`)
     if (Number(o.width) !== Number(v.linewidth)) diffs.push(`width TradingView ${v.linewidth} ours ${o.width}`)
     if (diffs.length) row('style', { reason: diffs.join('; ') })
     else row('agrees')
   }
   const DIFFER = new Set(['vendorMissing', 'oursMissing', 'hiddenOursOnly', 'drawnOursOnly', 'value', 'style'])
-  const NAMED = new Set(['withheld', 'styleNotReproduced'])
+  const NAMED = new Set(['withheld', 'styleNotReproduced', 'vendorText'])
   const KNOWN = new Set([...DIFFER, ...NAMED, 'agrees', 'undrawn'])
   for (const r of rows) {
     // ⛔ FAIL CLOSED: a state this table does not name is never read as agreeing.

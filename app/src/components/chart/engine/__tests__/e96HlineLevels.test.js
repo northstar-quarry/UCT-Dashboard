@@ -305,6 +305,15 @@ describe('the band grade', () => {
     expect(compareBands(cap([S(70)]), [O(0, 69, { neutral: true })]).verdict).toBe('DIVERGE')
   })
   it('counts and hiding: a missing or extra band DIVERGEs; a band neither side draws is not graded', () => {
+    // (engine 153, hist-check-518 to -521) no value or no colour on TradingView's side is not drawn: hidden on ours agrees, drawn on ours does not
+    const beside = (v, o) => compareBands(cap([S(70), v]), [O(0, 70), o]).verdict
+    const hidden = { ordinal: 1, hidden: true }
+    expect([beside(S(null), hidden), beside(S(5, { color: 'rgba(0,0,0,0)' }), hidden), beside(S(5), hidden)]).toEqual(['MATCH', 'MATCH', 'DIVERGE'])
+    expect([beside(S(null), O(1, 5)), beside(S(5, { color: 'rgba(0,0,0,0)' }), O(1, 5))]).toEqual(['DIVERGE', 'DIVERGE'])
+    // a level TradingView holds as text is compared with nothing; the chart's own colour is graded on its transparency
+    expect(beside(S('(/ n 2)'), O(1, 5))).toBe('INCONCLUSIVE')
+    expect(['chart.fg_color@50', 'chart.fg_color@40', 'chart.fg_color'].map((color) => beside(S(5, { color: 'rgba(0,0,0,0.5)' }), O(1, 5, { color }))))
+      .toEqual(['MATCH', 'DIVERGE', 'DIVERGE'])
     expect(compareBands(cap([S(70), S(30)]), [O(0, 70)]).verdict).toBe('DIVERGE')
     expect(compareBands(cap([S(70)]), [O(0, 70), O(1, 30)]).verdict).toBe('DIVERGE')
     expect(compareBands(cap([S(70, { visible: false })]), [{ ordinal: 0, hidden: true }])).toBe(null)

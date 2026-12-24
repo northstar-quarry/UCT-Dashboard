@@ -12656,6 +12656,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  DIAGNOSTIC — a mislabel here misfiles a refusal in the completion matrix, it
    *  never changes a number — and saying so is cheaper than pretending the
    *  mapping is authoritative. */
+  /** ⭐⭐ S1 — a per-trade broker function (`strategy.opentrades.entry_price(0)`), or null.
+   *  W9-T7-F1: an order id / comment read is TEXT (`BROKER_OPS[...].returns`, the one table) */
+  const brokerTradeRead = (node, scope) => {
+    if (!brokerMode || !BROKER_TRADE_FNS.includes(node.name) || definedNames.has(node.name) || (node.args || []).length !== 1) return null
+    // (an argument is `{name, value}`, or the value itself once a call has been read through)
+    const a = node.args[0]
+    if (!a.type && a.name && a.name !== 'trade_num') return null
+    return brokerCall(node.name, [lowerExpr(a.type ? a : a.value, scope)], BROKER_OPS[node.name].returns)
+  }
   const builtinStateFamily = (rawName) => {
     const name = String(rawName || '')
     // ⭐ AN INPUT ANSWERS FOR ITSELF, and it is read BEFORE the namespace strip
@@ -14883,12 +14892,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ S1 — a per-trade broker function (`strategy.opentrades.entry_price(0)`).
         if (brokerMode && typeof node.name === 'string' && node.name.startsWith('strategy.')
             && !definedNames.has(node.name)) {
-          const args = node.args || []
-          if (BROKER_TRADE_FNS.includes(node.name) && args.length === 1
-              && (!args[0].name || args[0].name === 'trade_num')) {
-            // W9-T7-F1: an order id / comment read is TEXT (`BROKER_OPS[...].returns`, the one table)
-            return brokerCall(node.name, [lowerExpr(args[0].value, scope)], BROKER_OPS[node.name].returns)
-          }
+          const held = brokerTradeRead(node, scope)
+          if (held) return held
           note('runtime:strategy-value')
           throw new RuntimeRefusal('runtime:strategy-value', `\`${node.name}()\``, locate(node.tok))
         }
@@ -16699,7 +16704,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             return lowerExpr({ ...dv, tok: node.tok }, scope)
           }
         }
-                // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
+        // ⭐ ENGINE 153 — a trade asked for by a number the script works out as it runs (`strategy.opentrades.profit(i)` in a loop had always
+        // built; a `switch`, an `if` or a `var` in the number's place had not)
+        { const held = brokerTradeRead(node, scope); if (held) return held }
+        // (in the build without the broker it is the read every other one is there, `pine:strategy-call`, and the broker's build follows)
+        if (!brokerMode && BROKER_TRADE_FNS.includes(node.name) && !definedNames.has(node.name)) makeResolver().resolve({ ...node, args: [{ name: null, value: { type: 'number', value: 0, tok: node.tok } }] })
+        // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
         const g = builtinStateFamily(node.name)
         note(g)
         throw new RuntimeRefusal(g, `\`${node.name}\``, locate(node.tok))

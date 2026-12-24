@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 845) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 156 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 851) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 158 graded on their trades, 0 broker run(s)
 
-Graded at script engine **152**.
+Graded at script engine **153**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -1049,17 +1049,29 @@ hist-check-245-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-246-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `label.get_y`
 hist-check-247-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `label.get_y`
 hist-check-248-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.all.size`
-hist-check-249-rddt-1d-2026-12-23            NYSE:RDDT 1D     10     DIVERGE           a6 isnew: bar 692 t=1798036200 value vendor=1 ours=0
+hist-check-249-rddt-1d-2026-12-23            NYSE:RDDT 1D     10     MATCH             all 11 items agree
     a1 islast                                MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a2 isrealtime                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a3 ishistory                             MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a4 isconfirmed                           MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     a5 islastconfirmedhistory                MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    a6 isnew                                 DIVERGE           cmp 693 ok 692 warm 0/0 steady 1/693 maxRel 1.00e+0 — 1 steady-state bars disagree; first at bar 692 (value: vendor 1 vs ours 0) — persistent, last at bar 692
+    a6 isnew                                 MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b1 bars after this one                   MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b2 timenow                               MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 5.56e-13
     b3 time_close                            MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b4 last_bar_time                         MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-249-rddt-1d-2026-12-24e           NYSE:RDDT 1D     10     MATCH             all 11 items agree
+    a1 islast                                MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2 isrealtime                            MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3 ishistory                             MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4 isconfirmed                           MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5 islastconfirmedhistory                MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a6 isnew                                 MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1 bars after this one                   MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2 timenow                               MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 5.56e-13
+    b3 time_close                            MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b4 last_bar_time                         MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-250-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `sm` builds on its own previous bar without ever forgetting where it started, and this engine's accumulator re-seeds a fixed number of bars back, so it would become a rolling sum rather than a running total
 hist-check-251-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:undefined): this Pine name was never given a value in the pasted script — `method`
@@ -1292,6 +1304,7 @@ hist-check-420-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-421-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
 hist-check-422-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function): this Pine function maps to nothing the engine grammar declares — `timestamp`. This table declares abs, accum, accum2, accum3, accum4, acos, adx, alma, aroonDown, aroonUp, asin, atan, atr, atrPine, avwap, barsAgo, barssince, bbw, boolNaWithheld, bop, cci, ceil, change, cos, crossAny, crossOver, crossUnder, cum, cumFrom, cumSince, cummax, cummaxSince, cummin, cumminSince, dev, donchianLower, donchianMiddle, donchianUpper, ema, exp, falling, floor, highest, highestbars, hma, ichimokuChikou, ichimokuKijun, ichimokuSpanA, ichimokuSpanB, ichimokuTenkan, idiv, ln, log10, lowest, lowestbars, macd, max, median, mfi, mfiPine, min, minusDI, mod, na, nz, obvN, openingRangeHigh, openingRangeLow, percentileLinearInterpolation, percentileNearestRank, percentrank, pivothigh, pivotlow, plusDI, pow, pvtN, rci, refusedArm, rising, rma, round, rsi, sessionHigh, sessionLow, sessionOpen, sign, sin, sinh, sma, sqrt, stdev, stoch, stochPine, sum, tan, tieNewest, valuewhen, valuewhenOccurrence, vwap, vwapAnchor, vwapAnchorDev, vwapOf, williamsR, wma; strategy EXPECTED-REFUSAL at step 1: refused by door
 hist-check-423-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+hist-check-423-rddt-1d-2026-12-24e           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested
 hist-check-424-rddt-1d-2026-12-24            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
 hist-check-425-rddt-1d-2026-12-24            NYSE:RDDT 1D     10     MATCH             all 11 items agree
     a1                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
@@ -2041,6 +2054,15 @@ hist-check-515-rddt-1d-2026-12-24b           NYSE:RDDT 1D     2      INCONCLUSIV
     T                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     objects                                  INCONCLUSIVE  our drawing is a disclosed partial (labels 6 of 40 drawn): each one drawn pairs with a record of TradingView's and agrees field by field, and the rest are withheld by name (objects:partial); every other object family's counts and texts agree
 hist-check-516-rddt-1d-2026-12-24b           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function): this Pine function maps to nothing the engine grammar declares — `ta.sar`, and this table has RULED on that name: NOT A TABLE ENTRY — AND SINCE 2026-10-30 THE NATIVE FORMULA LANGUAGE HAS IT AS AN EXPANSION.
+hist-check-517-rddt-1d-2026-12-24c           NYSE:RDDT 1D     1      INCONCLUSIVE      1 of 3 items could not be compared
+    C                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-518-rddt-1d-2026-12-24c           NYSE:RDDT 1D     1      DIVERGE           1 of 3 compared items diverge
+    C                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-519-rddt-1d-2026-12-24c           NYSE:RDDT 1D     1      DIVERGE           1 of 3 compared items diverge
+    C                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-52-btcusd-60-2026-12-23           BITSTAMP:BTCUSD  14     DIVERGE           a1: bar 3 t=1793260800 value vendor=1 ours=0
     a1                                       DIVERGE           cmp 1322 ok 936 warm 0/0 steady 386/1322 maxRel 1.00e+0 — 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
     a2                                       DIVERGE           cmp 1322 ok 778 warm 0/0 steady 544/1322 maxRel 1.00e+0 — 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
@@ -2057,6 +2079,28 @@ hist-check-52-btcusd-60-2026-12-23           BITSTAMP:BTCUSD  14     DIVERGE    
     z1                                       DIVERGE           cmp 1322 ok 0 warm 0/0 steady 1322/1322 maxRel 2.00e+1 — 1322 steady-state bars disagree; first at bar 0 (value: vendor 500 vs ours 100) — persistent, last at bar 1321
     z2                                       DIVERGE           cmp 1322 ok 1050 warm 0/0 steady 272/1322 maxRel 6.00e+0 — 272 steady-state bars disagree; first at bar 19 (value: vendor 6 vs ours 5) — scattered, last at bar 1319
     objects                                  MATCH         neither side draws an object
+hist-check-520-rddt-1d-2026-12-24c           NYSE:RDDT 1D     2      DIVERGE           1 of 4 compared items diverge
+    C                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    p                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-521-rddt-1d-2026-12-24c           NYSE:RDDT 1D     2      DIVERGE           1 of 4 compared items diverge
+    C                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    p                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-525-rddt-1d-2026-12-24d           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested
+hist-check-526-rddt-1d-2026-12-24d           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:text-value): this script uses a text feature our chart does not render yet. The numeric plots still run; the text output is skipped and named here
+hist-check-527-rddt-1d-2026-12-24d           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `s` — a running total built inside a `for` is not folded into one expression on this lane — of 1,004 counted `for` loops in the reference corpus 379 do this, and only 1 of 379 has a seed, an update shape, an iteration count and a scope this engine can settle all at once (ruling R7). The binding constraint is the ITERATION COUNT: just 63 of 379 have a bound that folds before the chart runs
+hist-check-528-rddt-1d-2026-12-24f           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function-def): a Pine function definition introduces a name this engine has nowhere to keep — `f` is defined more than once (an overload), and this engine would apply one body to every call
+hist-check-529-rddt-1d-2026-12-24f           NYSE:RDDT 1D     8      MATCH             all 9 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-53-btcusd-60-2026-12-23           BITSTAMP:BTCUSD  12     DIVERGE           a1: bar 3 t=1793260800 value vendor=1 ours=0
     a1                                       DIVERGE           cmp 1322 ok 936 warm 0/0 steady 386/1322 maxRel 1.00e+0 — 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
     a2                                       DIVERGE           cmp 1322 ok 778 warm 0/0 steady 544/1322 maxRel 1.00e+0 — 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
@@ -2071,6 +2115,7 @@ hist-check-53-btcusd-60-2026-12-23           BITSTAMP:BTCUSD  12     DIVERGE    
     z1                                       DIVERGE           cmp 1322 ok 0 warm 0/0 steady 1322/1322 maxRel 2.00e+1 — 1322 steady-state bars disagree; first at bar 0 (value: vendor 500 vs ours 100) — persistent, last at bar 1321
     z2                                       DIVERGE           cmp 1322 ok 1050 warm 0/0 steady 272/1322 maxRel 6.00e+0 — 272 steady-state bars disagree; first at bar 19 (value: vendor 6 vs ours 5) — scattered, last at bar 1319
     objects                                  MATCH         neither side draws an object
+hist-check-530-rddt-1d-2026-12-24g           NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function-def): a Pine function definition introduces a name this engine has nowhere to keep — `f` is defined more than once (an overload), and this engine would apply one body to every call
 hist-check-54-btcusd-60-2026-12-23           BITSTAMP:BTCUSD  14     DIVERGE           a1: bar 3 t=1793260800 value vendor=1 ours=0
     a1                                       DIVERGE           cmp 1322 ok 778 warm 0/0 steady 544/1322 maxRel 1.00e+0 — 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
     a2                                       DIVERGE           cmp 1322 ok 778 warm 0/0 steady 544/1322 maxRel 1.00e+0 — 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312
@@ -5999,16 +6044,16 @@ vw-mintick-bac-pl-1d-2026-10-02              NYSE:BAC/PL 1D   4      INCONCLUSIV
     M02_pricescale_over_minmove              MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     M03_close                                MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-mintick-dfliw-1d-2026-10-02               NASDAQ:DFLIW 1D  4      DIVERGE           M01_mintick: bar 0 t=1752067800 value vendor=0.0001 ours=0.01
+vw-mintick-dfliw-1d-2026-10-02               NASDAQ:DFLIW 1D  4      INCONCLUSIVE      1 of 5 items could not be compared
     M00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
-    M01_mintick                              DIVERGE           cmp 300 ok 0 warm 0/0 steady 300/300 maxRel 9.90e+1 — 300 steady-state bars disagree; first at bar 0 (value: vendor 0.0001 vs ours 0.01) — persistent, last at bar 299
-    M02_pricescale_over_minmove              DIVERGE           cmp 300 ok 0 warm 0/0 steady 300/300 maxRel 9.90e-1 — 300 steady-state bars disagree; first at bar 0 (value: vendor 10000 vs ours 100) — persistent, last at bar 299
+    M01_mintick                              MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
+    M02_pricescale_over_minmove              MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     M03_close                                MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-mintick-grrrw-1d-2026-10-02               NASDAQ:GRRRW 1D  4      DIVERGE           M01_mintick: bar 0 t=1753363800 value vendor=0.0001 ours=0.01
+vw-mintick-grrrw-1d-2026-10-02               NASDAQ:GRRRW 1D  4      INCONCLUSIVE      1 of 5 items could not be compared
     M00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it
-    M01_mintick                              DIVERGE           cmp 300 ok 0 warm 0/0 steady 300/300 maxRel 9.90e+1 — 300 steady-state bars disagree; first at bar 0 (value: vendor 0.0001 vs ours 0.01) — persistent, last at bar 299
-    M02_pricescale_over_minmove              DIVERGE           cmp 300 ok 0 warm 0/0 steady 300/300 maxRel 9.90e-1 — 300 steady-state bars disagree; first at bar 0 (value: vendor 10000 vs ours 100) — persistent, last at bar 299
+    M01_mintick                              MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
+    M02_pricescale_over_minmove              MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     M03_close                                MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 vw-mintick-imo-1d-2026-10-02                 AMEX:IMO 1D      4      INCONCLUSIVE      3 of 5 items could not be compared
@@ -7764,10 +7809,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1595 captures — MATCH 409 · DIVERGE 167 · INCONCLUSIVE 1019
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 214 captures) — MATCH 412 · DIVERGE 164 · INCONCLUSIVE 1019
+TOTAL 1608 captures — MATCH 412 · DIVERGE 168 · INCONCLUSIVE 1028
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 214 captures) — MATCH 415 · DIVERGE 165 · INCONCLUSIVE 1028
 CHANGED BY OBJECT COLOUR (3): hist-check-500-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-502-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-513-rddt-1d-2026-12-24b MATCH → DIVERGE
-WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 419 · DIVERGE 167 · INCONCLUSIVE 1009
+WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 422 · DIVERGE 168 · INCONCLUSIVE 1018
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 
