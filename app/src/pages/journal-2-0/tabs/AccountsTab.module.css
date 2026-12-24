@@ -139,7 +139,7 @@
 }
 
 .smallBtn:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 /* The account in use: the Selected tone, not a button that does something. */

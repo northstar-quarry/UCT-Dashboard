@@ -39,8 +39,8 @@ export default function SetupStatsPanel({ stats, isAPlus = false }) {
             style={{
               padding: '0 6px',
               fontSize: 10, fontWeight: 700, letterSpacing: 0.5,
-              color: 'var(--ut-gold, #c9a84c)',
-              border: '1px solid var(--ut-gold, #c9a84c)',
+              color: 'var(--text-bright)',
+              border: '1px solid var(--border-accent)',
               borderRadius: 4,
             }}
           >

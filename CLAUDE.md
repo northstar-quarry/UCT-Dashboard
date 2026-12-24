@@ -5585,11 +5585,13 @@ The member-facing Discord charts and `/flow` cards. **Runbook and evidence:**
   and the single bars gate queues (13 s seen). Do NOT shrink below `PAGE_BARS` to fix it — measured
   worse (blank charts) on 2026-08-26; needs its own session.
 
-## Discord `/buzz` — ticker-mention board (LIVE in #main-chat, 2026-09-02)
+## Discord `/buzz` — ticker-mention board (ON DEMAND ONLY since 2026-12-24)
 
 Counts ticker mentions in `#main-chat` and reports which names the room is
-actually talking about — on demand via `/buzz`, and on a schedule as a rendered
-board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
+actually talking about — on demand via `/buzz`. ⛔ **The scheduled posts are OFF**
+(owner, 2026-12-24: "I still want it to be called upon for folks whenever they
+want. Just not auto sent"). Do not re-arm them without the owner asking. The
+schedule notes below describe the switched-off path.
 
 - **Source:** `api/services/buzz_{store,extract,universe,boards,image,reply,ingest}.py`
   + `api/services/discord_buzz_digest.py`; board page
@@ -5599,12 +5601,12 @@ board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
   message text** — `message_id` + `channel_id` reconstruct a jump link, which
   stays true when a member edits or deletes; a stored copy would not. The
   composite PK makes re-ingesting an overlapping window a no-op.
-- **Schedule:** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
+- **Schedule (OFF since 2026-12-24):** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
   11:30, 12:30, 14:00, 16:15, 17:30 ET. ⛔ **Read it there.** `BUZZ_DIGEST_TIMES`
   is deliberately UNSET in production so the schedule has ONE authority.
   One `add_job` per slot: a CronTrigger with a list of times fires the cross
   product, which is seven jobs' worth of posts per slot.
-- **Env (web):** `BUZZ_DIGEST_ENABLED=1` · `BUZZ_DIGEST_CHANNEL` (bot token, not
+- **Env (web):** `BUZZ_DIGEST_ENABLED=0` (`1` turns the posts back on) · `BUZZ_DIGEST_CHANNEL` (bot token, not
   a webhook) · `BUZZ_CHANNELS`. Rollback is the flag alone. The **ingest poller
   and `/buzz` are NOT gated on it** — turning posting off never stops counting.
 

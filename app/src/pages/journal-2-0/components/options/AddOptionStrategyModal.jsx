@@ -1,5 +1,5 @@
 /**
- * Add Option Strategy modal.
+ * Add option strategy modal.
  *
  * Two-step flow:
  *   1. Pick strategy template (icon grid)
@@ -239,7 +239,7 @@ export default function AddOptionStrategyModal({
 
               <div className={styles.grid2}>
                 <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Entry Date *</span>
+                  <span className={styles.fieldLabel}>Entry date *</span>
                   <input
                     type="date"
                     value={entryDate}
@@ -508,8 +508,8 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
 
 function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   const entryLabel =
-    creditDebit === 'credit' ? 'Net Credit' :
-    creditDebit === 'debit'  ? 'Net Debit'  : 'Net Entry'
+    creditDebit === 'credit' ? 'Net credit' :
+    creditDebit === 'debit'  ? 'Net debit'  : 'Net Entry'
   // No sign prefix — the label tells direction. Tone reserved for P&L.
   return (
     <div className={styles.liveCalc}>
@@ -522,7 +522,7 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
         value={money(fees || 0)}
       />
       <Cell isPrivate
-        label="Max Risk"
+        label="Max risk"
         value={maxRisk == null ? '—' : money(maxRisk)}
         warn={maxRisk == null}
         warnTitle={maxRisk == null ? 'Undefined (naked short / custom)' : undefined}

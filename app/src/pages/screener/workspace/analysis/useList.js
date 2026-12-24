@@ -40,7 +40,7 @@ export function useAbout({ type, id, color, opts }) {
   const { bus, places, addResults, phone } = useScreenerBoard()
   const { groupSyms, setGroupSym } = useWorkspace()
   const listId = useBus(bus, b => b.lead(color))
-  const list = useBus(bus, b => b.get(listId))
+  const list = useBus(bus, b => b.get(listId)), unopened = useBus(bus, b => b.unopened(color)) != null
   const parts = useBus(bus, b => b.parts(listId))
   const { meta, error, retry } = useScreenerMeta()
   const fields = useMemo(() => readFields(meta), [meta])
@@ -73,7 +73,7 @@ export function useAbout({ type, id, color, opts }) {
   return {
     id, color, fields, screens, spec, own, list, lit, press, whole, stock: linked || places.get(listId) || null, setStock: t => { setGroupSym(color, t); phone?.stock(t) },
     name: own ? own.name : list?.screenName || null, day: own ? null : list?.day || null, onDay: onIt ? list.day || null : null, goDay, narrowed: !own && parts.length > 0, noFields: !!error && !meta, retryFields: retry,
-    addList: () => addResults(color), set: useMemo(() => shownBy(type, opts), [type, opts]),
+    unopened, addList: () => addResults(color), set: useMemo(() => shownBy(type, opts), [type, opts]),
   }
 }
 

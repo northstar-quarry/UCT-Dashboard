@@ -52,6 +52,7 @@ describe('the drag', () => {
     const point = (type, dx, dy) => act(() => { window.dispatchEvent(new MouseEvent(type, { clientX: 100 + dx, clientY: 100 + dy })) })
     return { result, onCommit, point, el }
   }
+  const frame = () => new Promise(r => requestAnimationFrame(() => r())) // the neighbours give way a frame after the pointer
   const two = [W('a', 'chart', 0, 0, 14, 20), W('b', 'list', 14, 0, 10, 20)]
   test('is saved once, on release, to the nearest cell', () => {
     const d = start(two, 'a', 'e')
@@ -69,6 +70,17 @@ describe('the drag', () => {
     const d = start([W('m', 'list', 6, 0, 8, 20)], 'm', 'w')
     d.point('pointerup', 900, 0)
     expect(say(d.onCommit.mock.calls[0][0])).toEqual(['m 9,0 5x20'])
+  })
+  test('refused on release: every widget it moved is back where it was', async () => {
+    const d = start(two, 'a', 'e'), other = d.el.parentElement.querySelector('[data-widget-id="b"]')
+    d.onCommit.mockReturnValue(false)
+    d.point('pointermove', 130, 0); await frame(); d.point('pointerup', 130, 0)
+    expect([d.el, other].map(e => [e.style.left, e.style.width])).toEqual([['0px', '700px'], ['700px', '500px']])
+  })
+  test('taken on release: they are drawn where they land', async () => {
+    const d = start(two, 'a', 'e'), other = d.el.parentElement.querySelector('[data-widget-id="b"]')
+    d.point('pointermove', 130, 0); await frame(); d.point('pointerup', 130, 0)
+    expect([d.el, other].map(e => [e.style.left, e.style.width])).toEqual([['0px', '850px'], ['850px', '350px']])
   })
   test('nor its neighbour', () => {
     const d = start(two, 'a', 'e')

@@ -154,7 +154,7 @@
 }
 
 .checkbox {
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 
@@ -195,7 +195,7 @@
 }
 
 .ghost:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .primary {

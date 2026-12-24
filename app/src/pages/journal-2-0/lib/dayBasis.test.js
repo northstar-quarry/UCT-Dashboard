@@ -8,7 +8,7 @@ describe('effectiveDayBasis', () => {
     expect(effectiveDayBasis({ balanceSource: 'manual' }, { j2_calendar_pnl_basis: JSON.stringify('account') })).toBe('closed')
   })
 
-  it('no account (All Accounts) is the closed basis', () => {
+  it('no account (All accounts) is the closed basis', () => {
     expect(effectiveDayBasis(null, { j2_calendar_pnl_basis: JSON.stringify('account') })).toBe('closed')
     expect(effectiveDayBasis(undefined, {})).toBe('closed')
   })

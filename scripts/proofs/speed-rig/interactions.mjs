@@ -982,14 +982,21 @@ export async function runActs(ctx) {
       } else {
         const login = async (email, password) => run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ email, password }))}}).then(r=>r.status)`)
         const firstUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
-        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
-        const st = await login(altEmail, altPass)
-        if (st !== 200) throw new Error(`wrong-member step: the second bench member's sign-in answered ${st}`)
-        const secondUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
-        await openCharts()
-        await take('wrong member', { firstUser, secondUser })
-        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
-        const back = await login(process.env.BENCH_EMAIL, process.env.BENCH_PASSWORD)
+        const signOut = async () => { return run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`) }
+        await signOut()
+        let back = null
+        try {
+          const st = await login(altEmail, altPass)
+          if (st !== 200) throw new Error(`wrong-member step: the second bench member's sign-in answered ${st}`)
+          const secondUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
+          await openCharts()
+          await take('wrong member', { firstUser, secondUser })
+        } finally {
+          // however the step ended: the second member's session goes, and the first member is back before the run's
+          // own teardown puts THEIR board back
+          await signOut()
+          back = await login(process.env.BENCH_EMAIL, process.env.BENCH_PASSWORD)
+        }
         if (back !== 200) throw new Error(`wrong-member step: the first member's sign-in back answered ${back}`)
         await openCharts()
       }

@@ -58,6 +58,16 @@ describe('New note: pick a kind', () => {
     expect(btn.textContent).toContain('Trade plan (starter)')
   })
 
+  it('never prints the same name twice: a default named like its type says whose it is', async () => {
+    const plain = { ...listBody, styles: listBody.styles.map((s) => {
+      if (s.id === 'builtin:trade_plan') return { ...s, name: 'Trade plan' }
+      return s.id === 'builtin:daily_prep' ? { ...s, name: 'Daily prep', builtin: false } : s
+    }) }
+    renderSection({}, { list: plain })
+    expect((await screen.findByRole('button', { name: 'New Trade plan' })).textContent).toBe('Trade planBuilt-in template')
+    expect(screen.getByRole('button', { name: 'New Daily prep' }).textContent).toBe('Daily prepYour template')
+  })
+
   it('Choose another template lists that kind’s styles, previews one with my data, and uses it', async () => {
     const { onCreate } = renderSection()
     fireEvent.click(await screen.findByRole('button', { name: 'Choose another template for Trade plan' }))

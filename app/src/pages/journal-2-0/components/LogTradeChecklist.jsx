@@ -1,4 +1,4 @@
-// Log Trade's pre-entry checklist, the body (Notebook P2a, Task 8; spec §P2 item 1, §7.5). Loaded on
+// Log trade's pre-entry checklist, the body (Notebook P2a, Task 8; spec §P2 item 1, §7.5). Loaded on
 // demand by LogTradeChecklistSlot inside AddPositionModal / AddTradeModal, and only when the journal
 // styles switch is on and the member opted in. It never writes: ticks go up through `onChange`, and
 // the ids of the items on screen through `onItems`, so the dialog can save them under the row it

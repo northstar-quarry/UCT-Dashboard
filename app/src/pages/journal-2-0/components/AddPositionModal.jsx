@@ -1,5 +1,5 @@
 /**
- * Add Position modal — Journal 2.0.
+ * Add position modal — Journal 2.0.
  * Spec §8.
  *
  * Manual entry only in Phase 4. Stop-price prefill logic honors
@@ -65,7 +65,7 @@ function positionChartWindow(entryDateIso) {
 export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false }) {
   const titleId = useId()
   // `prefill` arrives from chart right-click (§8.2) — locks Symbol,
-  // seeds Entry Price + Entry Date from the clicked bar, and stamps a
+  // seeds Entry price + Entry date from the clicked bar, and stamps a
   // stop-source badge based on settings.defaultStop.
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
@@ -120,7 +120,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   const [disciplineOverrideArmed, setDisciplineOverrideArmed] = useState(false)
   const { stats: setupStats } = useJ2SetupStats(accountId, setup)
 
-  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log Trade doors pass
+  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log trade doors pass
   // `preEntryChecklist` (IR-S7: they resolve the row they create); the member's preference turns it
   // on. The hook owns the ticks and the one save after the row exists (R-T8-1: "touched" per setup
   // list, a 10 s ceiling on the write, Try again for no answer / a timeout / a 5xx only).
@@ -458,7 +458,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {prefill?.symbol ? `Add ${prefill.symbol} to Portfolio` : 'Add Position'}
+            {prefill?.symbol ? `Add ${prefill.symbol} to Portfolio` : 'Add position'}
           </h2>
           <button type="button" className={styles.xBtn} onClick={handleClose} aria-label="Close">×</button>
         </div>
@@ -516,7 +516,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Price *</span>
+              <span className={styles.fieldLabel}>Entry price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -533,7 +533,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
           </div>
 
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>Entry Date *</span>
+            <span className={styles.fieldLabel}>Entry date *</span>
             <input
               type="date"
               value={entryDate}
@@ -545,7 +545,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
 
           <label className={styles.field}>
             <span className={styles.fieldLabel}>
-              Stop Price
+              Stop price
               {prefill && stopSourceBadge && (
                 <span className={styles.sourceBadge}> {stopSourceBadge}</span>
               )}
@@ -567,7 +567,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
           {suggestedTarget != null && (
             <p
               className={styles.helper}
-              style={{ color: 'var(--ut-gold, #c9a84c)', marginTop: 4 }}
+              style={{ marginTop: 4 }}
             >
               Suggested target ({settings.defaultRMultipleTarget}R):{' '}
               <strong>${suggestedTarget.toFixed(2)}</strong>
@@ -668,7 +668,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                       style={{
                         display: 'block', width: '100%', textAlign: 'left', background: 'none',
                         border: 'none', padding: '6px 10px', fontSize: 13, cursor: 'pointer',
-                        color: 'var(--ut-gold, #c9a84c)',
+                        color: 'var(--text-bright)',
                       }}
                     >
                       + Create new note: "{thesisQuery.trim()}"
@@ -778,7 +778,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                 || (overCap && !overrideArmed)
                 || (disciplineState?.locked && !disciplineOverrideArmed)
               }>
-              {saving ? 'Saving…' : 'Add Position'}
+              {saving ? 'Saving…' : 'Add position'}
             </button>
           </div>
           </>

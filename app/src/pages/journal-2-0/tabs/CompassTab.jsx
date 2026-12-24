@@ -33,7 +33,7 @@ import { todayET } from '../lib/calendar'
 
 export default function CompassTab() {
   const { accountId } = useJ2SelectedAccount()
-  // accountId === null → "All Accounts" selected → unified coaching identity.
+  // accountId === null → "All accounts" selected → unified coaching identity.
   const isUnified = accountId === null
   const { accounts } = useJ2Accounts()
   const inScope = (accounts || []).filter((a) => a.compassEnabled !== false)
@@ -72,7 +72,7 @@ export default function CompassTab() {
   const onBoard = useContext(BoardPartContext)
   const heading = onBoard
     ? { fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', margin: '0 0 8px' }
-    : { fontSize: 16, color: 'var(--ut-gold, #c9a84c)', marginBottom: 8 }
+    : { fontSize: 16, color: 'var(--text-bright)', marginBottom: 8 }
   if (!compassEnabled) {
     return (
       <div style={{ padding: 24, color: 'var(--text-muted)' }}>
@@ -161,14 +161,14 @@ export default function CompassTab() {
       {profileSuggestions.length > 0 && (
         <div style={{
           margin: '8px 0', padding: '10px 14px',
-          background: onBoard ? 'var(--bg-elevated)' : 'rgba(201,168,76,0.08)',
-          border: onBoard ? '1px solid var(--border)' : '1px solid rgba(201,168,76,0.5)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border)',
           borderRadius: 6,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
           gap: 10,
         }}>
           <div style={{ fontSize: 12 }}>
-            <strong style={{ color: onBoard ? 'var(--text-bright)' : 'var(--ut-gold, #c9a84c)' }}><UIcon name="compass" size={13} gold={!onBoard} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wants to refine its understanding of you.</strong>
+            <strong style={{ color: 'var(--text-bright)' }}><UIcon name="compass" size={13} gold={!onBoard} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wants to refine its understanding of you.</strong>
             <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
               {profileSuggestions.length} pending suggestion{profileSuggestions.length === 1 ? '' : 's'} from your recent feedback. Start a chat to walk through them.
             </div>
@@ -228,8 +228,8 @@ export default function CompassTab() {
                 style={{
                   margin: '8px 0',
                   padding: '10px 14px',
-                  background: onBoard ? 'var(--bg-elevated)' : 'rgba(201,168,76,0.06)',
-                  border: onBoard ? '1px solid transparent' : '1px solid rgba(201,168,76,0.3)',
+                  background: 'var(--bg-elevated)',
+                  border: onBoard ? '1px solid transparent' : '1px solid var(--border)',
                   borderRadius: 6,
                   fontSize: 13,
                   display: 'flex',
@@ -259,7 +259,7 @@ export default function CompassTab() {
                   disabled={generating}
                   style={{
                     padding: '4px 12px', fontSize: 12, fontWeight: 600,
-                    ...(onBoard ? { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text)', padding: '8px 14px' } : { background: 'var(--ut-gold, #c9a84c)', color: '#000' }),
+                    ...(onBoard ? { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text)', padding: '8px 14px' } : { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text-bright)' }),
                     border: 'none', borderRadius: 6, cursor: 'pointer',
                   }}
                 >

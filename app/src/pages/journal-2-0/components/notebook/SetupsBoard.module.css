@@ -48,9 +48,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.2px;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 .scope {
   font-size: 12px;
@@ -89,7 +87,7 @@
 .symbol {
   font-size: 14px;
   font-weight: 600;
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .stateChip {
   font-size: 11px;
@@ -180,7 +178,7 @@
   white-space: nowrap;
 }
 .action:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  border-color: var(--border-accent);
 }
 .action:disabled {
   opacity: 0.6;

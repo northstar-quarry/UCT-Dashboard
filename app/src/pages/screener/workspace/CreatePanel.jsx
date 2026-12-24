@@ -10,6 +10,7 @@ import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { capToTopN } from '../focus/counts'
 import DataReceipt from '../focus/DataReceipt'
 import { emptyReason, presenceKeys, reasonBody, usePresence } from '../focus/emptyReason'
+import { plainColumnLabel } from '../focus/plainWords'
 import { fmtChg } from '../focus/rowNumbers'
 import { DESCRIBE_BUSY, DESCRIBE_DOWN } from '../focus/useDescribe'
 import useScreenerMeta from '../hooks/useScreenerMeta'
@@ -38,7 +39,7 @@ const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
 /** A past day has a list of its own (PastDay.jsx): said when the plan asks for something that list does not do. */
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
-const named = columns => columns.map(c => COLUMN_DEFS[c]?.label || c).join(', ')
+const named = columns => columns.map(c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words), done?() }.
  *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). */

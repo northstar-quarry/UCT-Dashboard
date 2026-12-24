@@ -1,7 +1,7 @@
 /**
- * Log Trade's pre-entry checklist, the dialog's half (Notebook P2a, Task 8; fix round 1, R-T8-1).
+ * Log trade's pre-entry checklist, the dialog's half (Notebook P2a, Task 8; fix round 1, R-T8-1).
  * AddPositionModal and AddTradeModal each call this once. It owns the switch (the `preEntryChecklist`
- * prop only the two Log Trade doors pass, the journal styles switch and the member's preference),
+ * prop only the two Log trade doors pass, the journal styles switch and the member's preference),
  * the ticks, and the one save after the row exists. The body (components/LogTradeChecklist.jsx)
  * renders the list; lib/blocks/logTradeChecklist.js is the one file that writes.
  *

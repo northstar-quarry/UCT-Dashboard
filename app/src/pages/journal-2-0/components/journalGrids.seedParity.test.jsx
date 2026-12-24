@@ -39,7 +39,7 @@
 //
 // RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (privacy mode, top-tier audit round 2 Lane A). The member's own size and
 // dollars are wrapped in `<span data-private="true">` (lib/privacyMode.js masks them as dots while the mode is on):
-// Positions' Shares, P&L $, Risk $, B/E Sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read
+// Positions' Shares, P&L $, Risk $, B/E sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read
 // off the snapshot diff tag by tag. Nothing else differs: the digests moved because they hash the whole table.
 //
 // RE-RECORDED ONCE, BY CAUSE, 2026-12-23 (the Journal boards' polish pass). PositionsTable's side badge says the side as
@@ -52,6 +52,10 @@
 // in a <span>, which is red once the price is through the stop: three in this fixture, none of them through. Read off the
 // snapshot diff tag by tag: the same days, the same order, and nothing else; the 31 and 33 per-click digests moved because
 // they hash the whole table. The empty states are untouched. The clock is pinned below: a date word depends on the year.
+//
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-24 (plain sentence-case labels across the Journal). Two PositionsTable headers:
+// "Stop Dist" -> "Stop dist", "B/E Sell" -> "B/E sell". Read off the snapshot diff line by line; nothing else differs:
+// the per-click digests moved because they hash the whole table. TradesTable and the empty states are untouched.
 //
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the

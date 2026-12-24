@@ -215,7 +215,9 @@ function OpenScreen({ id, color, opts, setOpts }) {
       spec: x.landed ? s.baseSpec : null, // the list as it is asked for, for the widgets that draw it
     })
   })
-  useEffect(() => () => bus.drop(id), [bus, id])
+  // Behind another tab it is still a list of this board. (A phone draws one widget at a time, and only that one counts.)
+  const drawnAlone = !!phone
+  useEffect(() => () => (drawnAlone ? bus.drop(id) : bus.hide(id)), [bus, id, drawnAlone])
 
   const row = useUctHeaderSlotAlways('screenResults'), moreSlot = useContext(UctHeaderSlotContext).more, screensDoor = useRef(null), List = phone?.List || ResultList
   const openSettings = useOpenSettings()
@@ -276,6 +278,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         {phone && <><MenuDivider /><MenuItem onSelect={() => phone.widget(id)}>Move, copy or remove</MenuItem></>}
       </Menu>
   )
+  const counts = !past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn)
   const bar = (
     <div className={css.bar}>
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
@@ -284,8 +287,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
       {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
-      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
-      {!past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn) && x.newLine}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts ? css.beforeCounts : ''} />}
+      {counts && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}

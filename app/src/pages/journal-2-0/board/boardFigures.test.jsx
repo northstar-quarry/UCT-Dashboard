@@ -143,6 +143,17 @@ describe('rows share a card', () => {
     expect(out.columns.map(c => c.label)).toEqual(['Setup', 'Trades', 'Low', 'High'])
     expect(out.rows[0].cells.map(c => c.text)).toEqual(['VCP', '8', '-$1', '+$9'])
   })
+  it('that count is the row\'s trades, not only its losses: a weekday with a worst trade never says 0 trades', () => {
+    const cols = [{ key: 'label', label: 'Weekday' }, { key: 'v1', label: 'Worst trade' }, { key: 'v2', label: 'Average loss' }, { key: 'n2', label: 'Average loss (n)' }]
+    const rows = [
+      { values: [{ n: 6 }, { n: 4 }], cells: ['Monday', '-$1,108', '$900', '4 trades'].map(text => ({ text })) },
+      { values: [{ n: 1 }, { n: 0 }], cells: [{ text: 'Friday' }, { text: '+$11,280' }, { text: '—' }, { text: '0 trades' }] },
+    ]
+    const out = boardTable({ columns: cols, rows }, { measures: [M('Worst trade', 'money', 'extreme'), M('Average loss', 'money', 'average')] })
+    expect(out.columns.map(c => c.label)).toEqual(['Weekday', 'Trades', 'Worst trade', 'Average loss'])
+    expect(out.rows.map(r => r.cells[1].text)).toEqual(['6', '1'])
+    expect(out.rows[0].cells[3].full).toMatch(/4 trades/)      // the figure's own count stays in its tooltip
+  })
 })
 
 describe('a widget named for one side holds that side', () => {

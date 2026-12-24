@@ -2743,13 +2743,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
+            before_check = said                        # (2026-12-23) the reply before the self-check stage's lines
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
             from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
             checked = door_self_verify.line_for(verdict) or door_selfcheck_data.unchecked_line(verdict, source)
             checked = door_reply_facts.symbol_none_line(checked, source, chart)   # (2026-12-22) a fund has no earnings
-            for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
+            started = None if prior else door_self_verify.data_start_line(source)
+            for note in (checked, started):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
             # ⭐⭐ (2026-12-22) nothing it draws is on the bars a member sees on open: the reply opens with that fact
@@ -2777,6 +2779,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["picture_mismatch_said"] = True
                 said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
+            # ⭐⭐ (2026-12-23) at most one plain door line of that stage, and only one the member acts on (`door_reply_lines`)
+            from api.services import door_reply_lines   # noqa: PLC0415
+            said = door_reply_lines.composed(said, before_check, [
+                ("check", checked), ("data", started), ("moved", moved), ("picture", told),
+                ("blanks", door_table_blanks.said_with("", getattr(verdict, "record", None)))],
+                REPLY_MAX_CHARS, verdict, trace["js"])
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
             said = reply_voice.offer_last(said, offer)
@@ -2786,16 +2794,20 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["said_once"] = True
                 said = once
             trace["js"]["chars"] = len(source)
+            from api.services import door_crowded_marks   # noqa: PLC0415 -- (2026-12-23) shading on most bars: repaired or said
+            door_crowded_marks.tag(trace["js"], verdict)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
-            return output_budget.next_parts(
+            from api.services import door_deferred_parts   # noqa: PLC0415 -- (2026-12-22) a list entry the build has
+            return door_deferred_parts.traced(output_budget.next_parts(
                 {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                  **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                  "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                  "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                               "disposition": "answer", "reply": said},
                  "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()},
-                None if picture else answer, lambda reply, line: _sc.said_with_line(reply, line, REPLY_MAX_CHARS), message)
+                None if picture else answer, lambda reply, line: _sc.said_with_line(reply, line, REPLY_MAX_CHARS), message),
+                trace["js"])
 
         def hold(answer: Any, reply: str, source: str) -> None:
             kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js",
@@ -3264,6 +3276,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["spec_repair"] = "tried"
                         messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
                         continue
+                # (2026-12-23) a repair of an unasked shade that no longer shows its state on the bars of its runs is not
+                # shipped: the draft is, with its line said (`door_crowded_marks.keep_draft`)
+                from api.services import door_crowded_marks   # noqa: PLC0415
+                if (verify_repaired and fallback is not None
+                        and door_crowded_marks.keep_draft(verified(fallback[2]), verdict)):
+                    trace["js"]["crowded_marks_lost"] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041: a draft that marked every day over the member's own level
                 # was sent back and came back as a crossing that never fired, which shipped) A SELF-CHECK REPAIR THAT
                 # COMES BACK WORSE BY THE CHECK'S OWN FINDINGS IS NOT SHIPPED: the draft is, with its own honest line

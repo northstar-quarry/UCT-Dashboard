@@ -9,7 +9,7 @@
 /* the open screen's name, in the frame's title row */
 .head { display: flex; align-items: center; min-width: 0; flex: 1; }
 .head > :global(*) { min-width: 0; }
-.head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 0 7px; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
+.head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 1px 7px 0; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
 
 /* One line of controls; in a narrow widget it takes a second line rather than cutting anything off. */
 .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; flex: none; min-height: 34px; box-sizing: border-box; padding: 2px 8px 2px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); white-space: nowrap; }
@@ -61,6 +61,10 @@
   .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
   .day:not([data-past]) > button > :not(:first-child) { display: none; }
 }
+/* "Save" beside the last words, not on a line of its own */
+@container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
+/* "Min RS Rating: 80" and "7 new" are two things. The room is after the choice, so counts on a line of their own start at its edge. */
+@container screener-results (max-width: 460px) { .bar .beforeCounts { margin-right: 8px; } }
 @container screener-results (max-width: 270px) {
   .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
   .note > :global([role='note']) > :first-child { flex: 1 0 100%; }

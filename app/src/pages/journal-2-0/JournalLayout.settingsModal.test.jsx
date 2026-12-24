@@ -53,19 +53,19 @@ function renderLayout() {
 beforeEach(() => { S.noSpecificAccount = false; S.noAccountReason = null })
 
 describe('JournalLayout -> PortfolioSettingsModal: no specific account', () => {
-  it('All Accounts chosen: the REAL modal shows the All Accounts sentence and Save is disabled', async () => {
+  it('All accounts chosen: the REAL modal shows the All accounts sentence and Save is disabled', async () => {
     S.noSpecificAccount = true
     S.noAccountReason = 'all'
     renderLayout()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Portfolio Settings' }))
-    const save = await screen.findByRole('button', { name: 'Save Settings' }, { timeout: 5000 })
-    expect(screen.getByRole('status').textContent).toMatch(/^All Accounts is selected\./)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open portfolio settings' }))
+    const save = await screen.findByRole('button', { name: 'Save settings' }, { timeout: 5000 })
+    expect(screen.getByRole('status').textContent).toMatch(/^All accounts is selected\./)
     expect(save).toBeDisabled()
   })
   it('control: one account selected opens the real modal with no banner and Save enabled', async () => {
     renderLayout()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Portfolio Settings' }))
-    const save = await screen.findByRole('button', { name: 'Save Settings' }, { timeout: 5000 })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open portfolio settings' }))
+    const save = await screen.findByRole('button', { name: 'Save settings' }, { timeout: 5000 })
     expect(screen.queryByRole('status')).toBeNull()
     expect(save).not.toBeDisabled()
   })
