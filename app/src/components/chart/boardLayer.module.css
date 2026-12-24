@@ -55,7 +55,10 @@
      closing such an overlay repaints the slot once; hover and focus change nothing (review of #6232, F2).
    - the rest: in a painted slot the hidden layer takes `visibility: hidden` only at once (window blur: the find bar; a
      hidden tab; focus landing in it), never on the 5 s timer (boardLayer.js useLayerRest), so a press after a pause flips
-     a painted layer too. */
+     a painted layer too.
+   - ⛔ (2026-12-24, cloud A/B c-r3g) NOT ON A SLOW DEVICE: painted, the slow tier was worse on every trigger (the hidden
+     layer repainted and rastered on every re-target, on a saturated main thread and a CPU raster). boardLayer.js
+     PAINTED_SLOT_MIN_DEVICE_GB (8) and the measured-slow latch keep such a page on the clip above. */
 .paintedSlot:not(:has([data-layer-overlay], [aria-modal="true"], [data-escape-layer], [data-sheet-panel])) > * {
   will-change: opacity;
   z-index: 1;

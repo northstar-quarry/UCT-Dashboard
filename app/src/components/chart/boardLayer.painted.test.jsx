@@ -10,10 +10,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   boardLayerProps, swapLayerDom, SLOT_HIDDEN_CLASS, PAINTED_SLOT_CLASS, PAINTED_SLOTS_MAX, PAINTED_SLOT_KEY,
-  PAINTED_SLOT_MIN_DEVICE_GB, paintedSlotAllowed, acquirePaintedSlot, paintedSlotCount, paintedSlotWaiting, usePaintedSlot,
+  PAINTED_SLOT_MIN_DEVICE_GB, paintedSlotAllowed, paintedSlotMeasuredSlow, acquirePaintedSlot, paintedSlotCount, paintedSlotWaiting, usePaintedSlot,
   __resetPaintedSlotsForTests, useLayerRest, LAYER_REST_MS, LAYER_REST_ATTR, restLayersNow, __resetLayerRestForTests,
 } from './boardLayer'
-import { noteBoardInput, __resetKeptCatchUpForTests } from './boardVisibility'
+import { noteBoardInput, __resetKeptCatchUpForTests, notePressRenderCost, __resetPressRenderForTests } from './boardVisibility'
+import { slowPressDevice, PRESS_RENDER_SLOW_MS } from './pressBoard'
 import { createLegendInk } from './engine/legendInk'
 
 function rules(file) {
@@ -36,8 +37,8 @@ const BOTH = `${GATE} > *`
 const HIDDEN = `${GATE} > .slotLayerHidden`
 const fakeStorage = (v) => ({ getItem: (k) => (k === PAINTED_SLOT_KEY ? v : null) })
 
-beforeEach(() => { __resetPaintedSlotsForTests() })
-afterEach(() => { cleanup(); __resetPaintedSlotsForTests() })
+beforeEach(() => { __resetPressRenderForTests(); __resetPaintedSlotsForTests() })
+afterEach(() => { cleanup(); __resetPressRenderForTests(); __resetPaintedSlotsForTests() })
 
 describe('the painted slot CSS', () => {
   it('C1 exactly two rules name the painted slot, both only while the slot holds no open in-place overlay', () => {
@@ -140,6 +141,28 @@ describe('the GPU-memory budget', () => {
     expect(paintedSlotAllowed({ deviceMemory: 8 }, null)).toBe(true)
     expect(paintedSlotAllowed({}, null)).toBe(true)
   })
+  it('B3b (2026-12-24, cloud A/B c-r3g) the slow device class (4 GB, the rig\'s slow tier) keeps the clip', () => {
+    expect(PAINTED_SLOT_MIN_DEVICE_GB).toBe(8)
+    expect(paintedSlotAllowed({ deviceMemory: 4 }, null)).toBe(false)
+    expect(acquirePaintedSlot({}, { nav: { deviceMemory: 4 }, storage: null })).toBe(null)
+  })
+  it('B4 a page that MEASURES slow paints none from then on, even if the measure dips back (latched until reload)', () => {
+    let slow = false
+    const probe = () => slow
+    expect(paintedSlotAllowed({}, null, probe)).toBe(true)
+    slow = true
+    expect(paintedSlotAllowed({}, null, probe)).toBe(false)
+    expect(acquirePaintedSlot({}, { nav: {}, storage: null, probe })).toBe(null)
+    slow = false
+    expect(paintedSlotAllowed({}, null, probe)).toBe(false)
+    expect(paintedSlotMeasuredSlow(probe)).toBe(true)
+  })
+  it('B5 the default probe is pressBoard.slowPressDevice (the hidden pre-renders\' median over PRESS_RENDER_SLOW_MS)', () => {
+    expect(paintedSlotAllowed({}, null)).toBe(true)
+    for (let i = 0; i < 3; i++) notePressRenderCost(PRESS_RENDER_SLOW_MS + 30)
+    expect(slowPressDevice()).toBe(true)
+    expect(paintedSlotAllowed({}, null)).toBe(false)
+  })
 })
 
 function Slot({ on }) {
@@ -180,6 +203,20 @@ describe('usePaintedSlot', () => {
     expect('deviceMemory' in globalThis.__uctPaintedSlots).toBe(true)
     r.unmount()
     expect(globalThis.__uctPaintedSlots.count).toBe(0)
+  })
+  it('H6 a page that measures slow drops the class and the token at the slot\'s next render (the clip again)', () => {
+    const r = render(<Slot on />)
+    const slot = () => r.container.querySelector('[data-slot]').className
+    expect(slot()).toBe(PAINTED_SLOT_CLASS)
+    expect(paintedSlotCount()).toBe(1)
+    for (let i = 0; i < 3; i++) notePressRenderCost(PRESS_RENDER_SLOW_MS + 30)
+    act(() => { r.rerender(<Slot on />) })
+    expect(slot()).toBe('')
+    expect(paintedSlotCount()).toBe(0)
+    expect(globalThis.__uctPaintedSlots).toMatchObject({ count: 0, allowed: false, measuredSlow: true })
+    // a fresh slot on the same page is refused too
+    const r2 = render(<Slot on />)
+    expect(r2.container.querySelector('[data-slot]').className).toBe('')
   })
   it('H3 (negative) past the budget a slot stays clipped (no class); turning the buffer off drops class and token', () => {
     const r = render(<div>{Array.from({ length: PAINTED_SLOTS_MAX + 1 }, (_, i) => <Slot key={i} on />)}</div>)
