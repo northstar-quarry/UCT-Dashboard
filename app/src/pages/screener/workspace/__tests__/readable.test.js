@@ -83,6 +83,11 @@ it('the words over a list stand over its numbers: both keep the scrollbar\'s wid
   expect(css).toMatch(/\n\.cols \{ overflow: hidden; scrollbar-width: thin; \}/) // no gutter without the overflow
   expect(read('focus/FocusScreener.module.css')).toMatch(/\n\.list \{[^}]*overflow-y: auto;[^}]*scrollbar-width: thin;/)
 })
+it('what floats over the page has a scrollbar of the Screener\'s, not Windows\' white one', () => {
+  const own = /scrollbar-color: color-mix\(in srgb, var\(--scr-text\) 28%, transparent\) transparent;/.source
+  expect(read('focus/FocusScreener.module.css')).toMatch(new RegExp(`\\n\\.menu, \\.drawerBody \\{ ${own} \\}`))
+  expect(read('workspace/Workspace.module.css')).toMatch(new RegExp(`\\n\\.builder \\{ ${own}`))
+})
 it('in a short list and on a phone, what slides under Save does not show again at its right', () => {
   const css = read('workspace/Widgets.module.css')
   const px = (rule, prop) => Number(new RegExp(`(?:^|[;{ ])${prop}: (-?\\d+)(?:px)?;`).exec(rule)?.[1])

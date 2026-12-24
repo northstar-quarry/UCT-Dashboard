@@ -62,7 +62,7 @@
   .day:not([data-past]) > button > :not(:first-child) { display: none; }
 }
 /* "Save" beside the last words, not on a line of its own */
-@container screener-results (max-width: 340px) { .bar { column-gap: 4px; } }
+@container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
 @container screener-results (max-width: 270px) {
   .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
   .note > :global([role='note']) > :first-child { flex: 1 0 100%; }
