@@ -212,6 +212,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // member door can prove every host create site has the same call in the run.
     objectSites: (program.objectOps || []).filter((o) => typeof o.site === 'string')
       .map((o) => ({ site: o.site, fn: o.fn })),
+    // ⭐ ENGINE 152 — …and those in an arm a settled test leaves out: calls the run read and never makes
+    ...((built.diagnostics || {}).objectSitesLeftOut ? { objectSitesLeftOut: built.diagnostics.objectSitesLeftOut } : {}),
     // ⭐⭐ W9-T11 — the program holds a strategy broker (only when the broker gate is on:
     // `buildRuntimeIr` retries into broker mode only then), so the member door stamps the
     // document `STRATEGY_WINDOW_HISTORY`.

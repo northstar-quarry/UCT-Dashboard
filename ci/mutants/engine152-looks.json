@@ -177,7 +177,7 @@
    "id": "DS-2",
    "mutant": "a pasted indicator's drawings take TradingView's dashes",
    "file": "app/src/components/chart/engine/objectCanvas.js",
-   "from": "state && state.ported ? (style) => DASH[style] || [] : drawingDash",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
    "to": "drawingDash",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
    "expectRed": "keeps its own"
@@ -559,6 +559,33 @@
    "to": "const underOf = () => UNDER",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
    "expectRed": "polylines go behind"
+  },
+  {
+   "id": "LO-1",
+   "mutant": "the arm a declaration leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (left !== value) noteLeftOut(",
+   "to": "if (false) noteLeftOut(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "of two arms that each make a table"
+  },
+  {
+   "id": "LO-2",
+   "mutant": "the arm a settled test leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    noteLeftOut(yes ? node.no : node.yes)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "LO-3",
+   "mutant": "the arm taken is the one named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "noteLeftOut(yes ? node.no : node.yes)",
+   "to": "noteLeftOut(yes ? node.yes : node.no)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
   }
  ]
 }

@@ -2491,7 +2491,7 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // object only through this map, so a host site with no source call, or whose call the run did
   // not lower as a drawing of the same family, declines the run half here: that site could
   // never be compared, and a run half that cannot be compared is not drawn.
-  const sites = runHalfSites(t, definition.objects, probe.objectSites)
+  const sites = runHalfSites(t, definition.objects, [...(probe.objectSites || []), ...(probe.objectSitesLeftOut || [])])
   if (!sites.ok) return declined('run-half:site-unpaired', sites.why)
   // ⛔ The store's cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).

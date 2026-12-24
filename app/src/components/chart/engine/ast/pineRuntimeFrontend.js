@@ -6992,6 +6992,25 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return node && node.type === 'ternary' ? (find(node.yes, 0) || find(node.no, 0)) : null
   }
+  /** ⭐⭐ ENGINE 152 — THE DRAWING CALLS OF AN ARM A SETTLED TEST LEAVES OUT, by their source call (`diagnostics.objectSitesLeftOut`): the run
+   *  never makes them, and the member door has to tell that from a call the run did not understand (`runHalfSites`).
+   *  ⚰️ risk-reward-calculator (`rulesA ? line.new(…) : na`, the capital 0 as it comes): its whole run half was declined. */
+  const noteLeftOut = (arm) => {
+    if (objectsInRun) {
+      const find = (n, d) => {
+        if (!n || typeof n !== 'object' || d > 64) return
+        if (Array.isArray(n)) { for (const x of n) find(x, d + 1); return }
+        const site = drawArmCreateFamily(n) ? objectSiteKey(n.tok) : null
+        if (site) (diagnostics.objectSitesLeftOut || (diagnostics.objectSitesLeftOut = [])).push({ site, fn: n.name })
+        for (const [k, v] of Object.entries(n)) if (k !== 'tok') find(v, d + 1)
+      }
+      find(arm, 0)
+    }
+  }
+  const leaveOutArm = (node, yes, scope) => {
+    noteLeftOut(yes ? node.no : node.yes)
+    return lowerExpr(yes ? node.yes : node.no, scope)
+  }
   /** ⭐ A6 — `fixedTestOf` inside a copy compiled for its call site (`frameConsts`): each of the frame's
    *  parameters the call site fixed is its constant; any other frame name leaves the test unfixed (null). */
   const fixedFrameTestOf = (test, scope) => {
@@ -14398,7 +14417,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // refusal by name (`pine:builtin`), never the default's answer.
         {
           const fixed = fixedTestOf(node.test, scope)
-          if (fixed !== null) return lowerExpr(fixed ? node.yes : node.no, scope)
+          if (fixed !== null) return leaveOutArm(node, fixed, scope)
         }
         // ⭐⭐ A6 — A DRAWING MADE IN ONE ARM OF A `?:` IN A FUNCTION BODY, ON A TEST ITS CALL SITE FIXES.
         // fibonacci-retracement-mtflog: `f_ret(s, k, c) => … ln := s ? line.new(…) : na`, called with
@@ -14414,7 +14433,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         let nameArmParam = null
         if (owner !== null && !atObjectDoor && !inRequestValue && armMakesDrawing(node)) {
           const fixedHere = frameConsts ? fixedFrameTestOf(node.test, scope) : null
-          if (fixedHere !== null) return lowerExpr(fixedHere ? node.yes : node.no, scope)
+          if (fixedHere !== null) return leaveOutArm(node, fixedHere, scope)
           const prevSeen = r4CulpritSeen
           r4CulpritSeen = null
           let culprit = null
@@ -21324,7 +21343,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // (`b = off ? #112233 : na` is a colour that is missing, which `color.new` turns black: `hist-check-103` a4. The bare `na` would
           // have lost its type.)
           const left = withoutArmNeverTaken(value, scope)
-          if (!(isPlainNa(left, scope) && holdsColour(value, scope))) value = left
+          if (!(isPlainNa(left, scope) && holdsColour(value, scope))) {
+            if (left !== value) noteLeftOut(left === value.yes ? value.no : value.yes)
+            value = left
+          }
         }
         // ⭐⭐ ENGINE 49 — the host's v3+ `pine:cycle` refusal of a declaration that reads its own
         // history (`pine.js::selfReferencingDeclaration`), with its one sentence. This lane binds
