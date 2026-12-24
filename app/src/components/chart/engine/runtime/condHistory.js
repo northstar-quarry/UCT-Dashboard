@@ -122,14 +122,18 @@ function runCogStep(st, off, bar, value, n) {
 /** `ta.alma(source, n, offset, sigma)` (`m`): `source[k]` by BARS. */
 function runAlmaStep(st, off, bar, value, n, _third, m) {
   const cur = ringPush(st, off, bar, value, n)
+  const back = new Float64Array(n)
+  if (Number.isNaN(sumBarsBack(st, off, cur, bar, n, n, (v, q) => { back[q] = v; return v }))) return NaN
+  return almaOf(back, n, m)
+}
+/** The Gaussian mean of `back` (newest first), `m`: offset and sigma. */
+function almaOf(back, n, m) {
   const centre = m[0] * (n - 1)
   const wide = n / m[1]
   // (each weight a share of the whole first: `interpret.js::almaCol`)
   const share = new Float64Array(n)
   let norm = 0
   for (let k = 0; k < n; k += 1) { share[k] = Math.exp(-1 * Math.pow(k - centre, 2) / (2 * Math.pow(wide, 2))); norm += share[k] }
-  const back = new Float64Array(n)
-  if (Number.isNaN(sumBarsBack(st, off, cur, bar, n, n, (v, q) => { back[q] = v; return v }))) return NaN
   let sum = 0
   for (let k = 0; k < n; k += 1) sum += back[n - 1 - k] * (share[k] / norm)
   return sum
@@ -343,6 +347,11 @@ function openRunStep(st, off, value, bar, n, len, m) {
   if (kind === 'linreg') {
     const w = byBars(len)
     return w ? fittedLine((q) => w[q], len, m[1]) : NaN
+  }
+  // ⭐ (`hist-check-460` B1, B4, B5) `ta.alma` over a length of its own on each bar
+  if (kind === 'alma') {
+    const w = byBars(len)
+    return w ? almaOf(w, len, m[1]) : NaN
   }
   if (kind === 'wma') {
     let there = 0

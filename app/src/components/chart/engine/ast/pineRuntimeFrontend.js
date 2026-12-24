@@ -5455,9 +5455,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐⭐ ENGINE 135 — a built-in whose LENGTH CHANGES FROM BAR TO BAR (`hist-check-41`, `-456`, `-457`), in code that runs on every bar:
    *  a run IS a bar there, so it is the call per run's (`lengthOf`). ⛔ Only where the version's own reference declares the length
    *  `series int`. The windows proper (`ta.sma`, `ta.highest`, …) have their own road (`dynamic`). */
-  const OPEN_LENGTH_AT = Object.freeze({ 'ta.correlation': 2, 'ta.stoch': 3, ...Object.fromEntries(['ta.cci', 'ta.percentrank', 'ta.vwma', 'ta.linreg',
+  const OPEN_LENGTH_AT = Object.freeze({ 'ta.correlation': 2, 'ta.stoch': 3, 'ta.wpr': 0, ...Object.fromEntries(['ta.cci', 'ta.percentrank', 'ta.vwma', 'ta.linreg',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.pivothigh', 'ta.pivotlow', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank',
-    'ta.dev', 'ta.cog', 'ta.mode', 'ta.range'].map((name) => [name, 1])) })
+    'ta.dev', 'ta.cog', 'ta.mode', 'ta.range', 'ta.alma', 'ta.bbw'].map((name) => [name, 1])) })
   const openLengthOf = (node, scope) => {
     if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return false
     const key = perRunKey(node)
@@ -5657,9 +5657,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return len === null || m === null ? null : pastOf('runLinreg', 'linreg', len, val(given[0]), m)
       }
       case 'ta.alma': {
-        const n = args === 4 ? whole(given[1]) : null
+        const len = args === 4 ? lengthOf(given[1]) : null
         const m = args === 4 ? [fixed(given[2]), fixed(given[3])] : [null]
-        return n === null || m.includes(null) || m[1] === 0 ? null : back('runAlma', n, val(given[0]), m)
+        return len === null || m.includes(null) || m[1] === 0 ? null : pastOf('runAlma', 'alma', len, val(given[0]), m)
       }
       case 'ta.percentile_linear_interpolation': case 'ta.percentile_nearest_rank': case 'ta.mode': case 'ta.range': {
         const ranked = name.startsWith('ta.percentile')
