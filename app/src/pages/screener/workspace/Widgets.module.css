@@ -64,7 +64,7 @@
 /* "Save" beside the last words, not on a line of its own */
 @container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
 /* "Min RS Rating: 80" and "7 new" are two things. The room is after the choice, so counts on a line of their own start at its edge. */
-@container screener-results (max-width: 460px) { .bar > *:has(+ [data-counts]) { margin-right: 8px; } }
+@container screener-results (max-width: 460px) { .bar .beforeCounts { margin-right: 8px; } }
 @container screener-results (max-width: 270px) {
   .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
   .note > :global([role='note']) > :first-child { flex: 1 0 100%; }

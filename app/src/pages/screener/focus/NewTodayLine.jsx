@@ -47,7 +47,7 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
   const entered = nt.entered || []
   const exited = nt.exited || []
   return (
-    <span className={styles.ntLine} data-counts="">
+    <span className={styles.ntLine}>
       <button type="button" className={styles.ntBtn} aria-pressed={newOnly} title={nt.new_since_label}
         onClick={onToggleNewOnly}>{entered.length} new</button>
       <span aria-hidden="true">·</span>
