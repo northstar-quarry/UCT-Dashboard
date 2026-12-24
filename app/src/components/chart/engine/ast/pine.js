@@ -32178,6 +32178,7 @@ function translatePineResult(source, opts = {}) {
   try {
   // ⭐ WAVE B accumulators: what the script says about how it LOOKS.
   let overlay = null
+  let inFront = false
   // PRICE-SCALE JOIN: which scale the declaration puts the script on (`declarationScale`).
   let declScale = null
   // How the declaration says every plot's number reads (`declarationFormat`): `'percent'`, or null.
@@ -32885,6 +32886,7 @@ function translatePineResult(source, opts = {}) {
       // ⭐⭐ WAVE B: THE AUTHOR'S PANE INTENT IS NOW READ. It always sat right
       // here in the tokens and was walked past.
       overlay = declarationOverlay(toks)
+      inFront = declarationInFront(toks)
       declScale = declarationScale(toks)
       declFormat = declarationFormat(toks)
       notes.push(noteOf('pine:declaration',
@@ -32928,6 +32930,7 @@ function translatePineResult(source, opts = {}) {
         const firstString = toks.find((t) => t.kind === 'string')
         title = firstString ? firstString.value : null
         overlay = declarationOverlay(toks)
+        inFront = declarationInFront(toks)
         declScale = declarationScale(toks)
         declFormat = declarationFormat(toks)
         notes.push(noteOf('pine:strategy-chart', STRATEGY_CHART_NOTE, first))
@@ -35173,7 +35176,7 @@ function translatePineResult(source, opts = {}) {
       : refusalValue(guard, noOutputSentence(guard, objectPass.diagnostics), null)
     return {
       ok: false, version, declaration, title, outputs: [], selected: -1,
-      presentation: { overlay, levels, ...(levelsWithheld.length ? { levelsWithheld } : {}), ...(paintRecs ? { paints: paintRecs } : {}),
+      presentation: { overlay, ...(overlay === true && inFront ? { inFront: true } : {}), levels, ...(levelsWithheld.length ? { levelsWithheld } : {}), ...(paintRecs ? { paints: paintRecs } : {}),
         ...(inputActive.length ? { inputActive } : {}) },
       notes: withExcerpts(notes, lines),
       refusal: hardRefusals[0] || r,
@@ -35350,6 +35353,7 @@ function translatePineResult(source, opts = {}) {
     // half-carried: a band with one edge is not a band.
     presentation: {
       overlay,
+      ...(overlay === true && inFront ? { inFront: true } : {}),
       // Present only when the declaration passes `scale =`, so every other result keeps its shape.
       ...(declScale ? { scale: declScale } : {}),
       // Present only when the declaration passes `format = format.percent` (`declarationFormat`).
@@ -39109,9 +39113,12 @@ function foldStyleTransparency(pres, t, via) {
  *  ⛔ A TOKEN SCAN, NOT A PARSE. A declaration carries arguments this grammar has
  *  no node for (`max_lines_count`, `format`, `scale`), and parsing it to reach
  *  one boolean would make an unrelated argument able to refuse the whole script. */
-function declarationOverlay(toks) {
+function declarationOverlay(toks) { return declarationBool(toks, 'overlay') }
+/** `behind_chart = false` (Pine 5 and 6): the script stands in front of the candles. Anything else is Pine's default, behind them. */
+const declarationInFront = (toks) => declarationBool(toks, 'behind_chart') === false
+function declarationBool(toks, name) {
   for (let i = 0; i < toks.length - 2; i += 1) {
-    if (toks[i].kind === 'ident' && toks[i].value === 'overlay' && isPunct(toks[i + 1], '=')) {
+    if (toks[i].kind === 'ident' && toks[i].value === name && isPunct(toks[i + 1], '=')) {
       const v = toks[i + 2]
       if (v && v.kind === 'ident' && (v.value === 'true' || v.value === 'false')) {
         return v.value === 'true'

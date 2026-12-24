@@ -1,0 +1,7 @@
+//@version=6
+indicator("Hist Check 507", overlay=false)
+plot(close, "R")
+plot(hl2, "P", color=color.orange, linewidth=8, force_overlay=true)
+if barstate.islast
+    label.new(bar_index - 7, 104, "LABEL", style=label.style_label_center, color=color.blue, textcolor=color.white, size=size.large, force_overlay=true)
+    line.new(bar_index - 12, 108, bar_index, 108, color=color.red, width=6, force_overlay=true)

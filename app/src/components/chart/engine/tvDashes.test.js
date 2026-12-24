@@ -39,7 +39,7 @@ describe('dashes', () => {
     expect([isPineDocument({ meta: { pineVersion: null } }), isPineDocument({ meta: { pineVersion: 6 } }), isPineDocument({ meta: {} }), isPineDocument(null)])
       .toEqual([true, true, false, false])
   })
-  it('a drawing: dashes 5 on 6 off, dots 1 on 2 off, at its own width; a pasted indicator of the other platform keeps its own', () => {
+  it('a drawing: dashes 5 on 6 off, dots 1 on 2 off, at its own width; any that is not a Pine script\'s keeps its own', () => {
     expect([1, 2, 4].map((w) => drawingDash('dashed', w))).toEqual([[5, 6], [10, 12], [20, 24]])
     expect([1, 2, 4].map((w) => drawingDash('dotted', w))).toEqual([[1, 2], [2, 4], [4, 8]])
     expect([drawingDash('solid', 3), drawingDash('arrow_right', 3), drawingDash(undefined, 3)]).toEqual([[], [], []])
@@ -51,8 +51,8 @@ describe('dashes', () => {
         { timeToX: (b) => b * 10, barToX: (b) => b * 10, priceToY: (p) => p * 10, width: 200, height: 100 })
       return got
     }
-    const own = dashes({})
-    if (own.length) { expect(own[0]).toEqual([15, 18]); expect(dashes({ ported: true })[0]).toEqual([6, 4]) }
+    const own = dashes({ pine: true })
+    if (own.length) { expect(own[0]).toEqual([15, 18]); expect(dashes({ ported: true })[0]).toEqual([6, 4]); expect(dashes({})[0]).toEqual([6, 4]) }
     else throw new Error('the line was not painted, so nothing was checked')
   })
 })

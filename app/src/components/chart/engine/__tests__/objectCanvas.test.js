@@ -84,8 +84,11 @@ describe('C3B — painting lines', () => {
   it('⭐ the line style becomes a real dash pattern', () => {
     const ctx = recorder()
     paintObjects(ctx, { lines: [{ id: 1, x1: 1, y1: 1, x2: 2, y2: 2, color: '#fff', width: 1, style: 'dotted' }] }, mapping())
-    // (engine 152) TradingView's own spacing, in line widths (`tvDashes.js`)
-    expect(of(ctx.calls, 'setLineDash')[0][1]).toEqual([1, 2])
+    expect(of(ctx.calls, 'setLineDash')[0][1]).toEqual([2, 3])
+    // (engine 152) a Pine script's in TradingView's own spacing, in line widths (`tvDashes.js`)
+    const pine = recorder()
+    paintObjects(pine, { pine: true, lines: [{ id: 1, x1: 1, y1: 1, x2: 2, y2: 2, color: '#fff', width: 1, style: 'dotted' }] }, mapping())
+    expect(of(pine.calls, 'setLineDash')[0][1]).toEqual([1, 2])
   })
 })
 

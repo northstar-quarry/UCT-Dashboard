@@ -469,6 +469,96 @@
    "to": "[0, 8, 10, 12, 14, 18, 20, 24, 36].includes(pt)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
    "expectRed": "any whole number is a size"
+  },
+  {
+   "id": "ST-1",
+   "mutant": "a script's lines stay over the candles",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (ctx.candlesOnTop === true && typeof ctx.priceSeries === 'function') attempt(",
+   "to": "if (false) attempt(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "its drawings hang under its own lines",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const hangInTurn = hangUnderlay('normal')",
+   "to": "const hangInTurn = hangUnderlay('bottom')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "the chart is stacked again on every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (rising && stands.every((v) => (side === 'front' ? v > over : v < over))) continue",
+   "to": "if (false) continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "nothing is written a second time"
+  },
+  {
+   "id": "ST-4",
+   "mutant": "one moved to its own pane is drawn nowhere it can be seen",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const fit = hosts && !hosts.over ? priceFits.get(id) : null",
+   "to": "const fit = hosts ? priceFits.get(id) || { series: hosts.own } : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "the canvas draws it"
+  },
+  {
+   "id": "ST-5",
+   "mutant": "`behind_chart = false` is not listened to",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.placement.target === 'price' && def.placement.inFront !== true",
+   "to": "def.placement.target === 'price'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "puts all of it in front"
+  },
+  {
+   "id": "ST-6",
+   "mutant": "a forced plot stays behind",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "(def.placement.target === 'price' || (plot && plot.pane === 'price')) ? 'front'",
+   "to": "def.placement.target === 'price' ? 'front'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "force_overlay"
+  },
+  {
+   "id": "ST-7",
+   "mutant": "marks are painted over everything",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "zOrder: () => (scale ? 'normal' : 'top')",
+   "to": "zOrder: () => 'top'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-8",
+   "mutant": "a front script's bands stay behind",
+   "file": "app/src/components/chart/engine/fillPrimitive.js",
+   "from": "opts.front === true ? 'normal' : 'bottom'",
+   "to": "'bottom'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "its bands too"
+  },
+  {
+   "id": "ST-9",
+   "mutant": "`behind_chart` counts in a pane of its own",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "...(overlay === true && inFront ? { inFront: true } : {}),\n",
+   "to": "...(inFront ? { inFront: true } : {}),\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "says nothing where"
+  },
+  {
+   "id": "ST-10",
+   "mutant": "polylines stay over the candles",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "const underOf = (state) => (state.behind === true ? PINE_UNDER : UNDER)",
+   "to": "const underOf = () => UNDER",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "polylines go behind"
   }
  ]
 }

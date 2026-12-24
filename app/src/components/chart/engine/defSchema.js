@@ -2313,6 +2313,9 @@ function validatePlacement(placement, errors) {
       `when the indicator is on the price pane), got ${fmt(placement.ownScale)}`,
     )
   }
+  if (placement.inFront !== undefined && typeof placement.inFront !== 'boolean') {
+    errors.push(`placement.inFront: expected a boolean (true draws a script in front of the candles, Pine's behind_chart = false), got ${fmt(placement.inFront)}`)
+  }
   // PRICE-SCALE JOIN (2026-11-16): `joinPriceScale`, stamped on a Pine translation that
   // declares `overlay = true` (`memberPaneDefinition.joinsPriceScale`). Behavioural, so only
   // a real boolean is admitted, for the reason `ownScale` gives above.

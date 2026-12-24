@@ -746,6 +746,7 @@ export function toRenderState(live, opts = {}) {
   return {
     // drawn as TradingView draws a Pine script's (`pineDrawings.js`)
     ...(opts.pineLook === true ? { pine: true } : {}),
+    ...(opts.behind === true ? { behind: true } : {}),
     lines,
     labels,
     boxes,

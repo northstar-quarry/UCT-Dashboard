@@ -481,7 +481,7 @@ export function createObjectLayer(host) {
       return tables
     },
     hasPorted: () => !dead && !!ported,
-    /** Its ported drawings go under the candles: `hosts` the series that place its drawings (`drawingHosts`, null: none, and
+    /** Its ported drawings go under the candles: `hosts` the series that place its drawings (`drawingHosts`, and `scale` where the prices are another's; null: none, and
      *  the canvas draws them), `hang(series, onPainted)` the binder's own attach. */
     hangPorted(hosts, adjustTime, hang) {
       if (dead || !ported) return
@@ -496,7 +496,7 @@ export function createObjectLayer(host) {
           under[k] = hang(series, () => { if (underReport() !== reported) schedule() })
           moved = true
         }
-        under[k].set({ state: part, adjustTime, ownPane: k === 'own' && !!hosts.over })
+        under[k].set({ state: part, adjustTime, ownPane: k === 'own' && !!hosts.over, scale: hosts.scale || null })
       }
       put('own', own, hosts && hosts.own)
       put('over', over, hosts && hosts.over)

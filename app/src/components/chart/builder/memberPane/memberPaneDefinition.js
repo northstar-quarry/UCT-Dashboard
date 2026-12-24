@@ -1699,7 +1699,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // author asked for the price pane. `visualParitySet.test.js::documentOf`
       // still reads it the wrong way; the overlay case below is the rail.
       placement: (t.presentation && t.presentation.overlay === true)
-        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}) }
+        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: Object.keys(manifest).length ? manifest : null,
       // ⭐⭐ R2 STEP 6 — THE OBJECT PROGRAM RIDES ON THE PANE DOCUMENT TOO, OR
@@ -3824,7 +3824,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       inputs: withInputActive(runDocInputs, (t.presentation || {}).inputActive, { notes: inputActiveNotes }),
       plots: [...rows, ...colourRows],
       placement: (t.presentation && t.presentation.overlay === true) || brokerOnly
-        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}) }
+        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: null,
       objects: drawsObjects ? t.objects : null,

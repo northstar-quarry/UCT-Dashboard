@@ -915,9 +915,12 @@
  *  TradingView's, its border runs between cells only, its frame outside them, `width` and `height` are a share of the pane. ANY WHOLE NUMBER IS A TEXT
  *  SIZE (⚰️ `text_size = 11` took its drawing away), and nine tables are drawn (⚰️ the limit was eight, and a script with one in every place drew nothing).
  *  Every drawing that is not a Pine script's looks as it did (`state.pine`).
+ *  (G) AN `overlay = true` SCRIPT STANDS BEHIND THE CANDLES, WHOLE (`Hist Check 504`-`507`): plots and marks in the order it plots them, then its
+ *  drawings, then the candles (`binder.stackScripts`, `portedUnderlay.js`). `behind_chart = false` puts all of it in front (`placement.inFront`), and so
+ *  does `force_overlay = true` from a pane of its own. ⚰️ Its boxes and labels covered the candles.
  *  Rails: runtime/__tests__/{engine152,engine152.vendor,symbolFacts,movingLengths,plotWords}.test.js, ast/pine.requestResolution.test.js, tests of the
  *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js,
- *  __tests__/pineDrawings.test.js, runtime/__tests__/drawingWords.test.js;
+ *  __tests__/{pineDrawings,pineBehindCandles}.test.js, runtime/__tests__/drawingWords.test.js;
  *  faults: ci/mutants/{engine152-dec24,engine152-looks}.json. */
 export const SCRIPT_ENGINE_VERSION = 152
 

@@ -11,6 +11,13 @@ import { LABEL_ANCHOR, LABEL_GEOMETRY, GLYPH_BOX, drawGlyphBox, autoLabelTextCol
 export const isPineLook = (def) => !!(def && def.compute && (def.compute.kind === 'runtime'
   || (def.compute.kind === 'ast' && !!def.meta && def.meta.recurrenceOrigin === 'pine')))
 
+/** Does all this Pine script draws on the price chart stand behind the candles: `overlay = true`, and not `behind_chart = false`. */
+export const standsBehind = (def) => isPineLook(def) && !!def.placement && def.placement.target === 'price' && def.placement.inFront !== true
+
+/** Which side of the candles an output of this document stands on where it is drawn on the price chart: `'behind'`, `'front'`, or null (not a Pine script's to say). */
+export const candleSideOf = (def, plot) => (standsBehind(def) ? 'behind'
+  : isPineLook(def) && def.placement && (def.placement.target === 'price' || (plot && plot.pane === 'price')) ? 'front' : null)
+
 /** A box's or a cell's words in px; a whole number is itself, 0 is `size.auto`. */
 const WORD_PX = Object.freeze({ tiny: 8, small: 10, normal: 14, large: 20, huge: 36 })
 export const pineTextPx = (size) => (typeof size === 'number' && size > 0 ? size : WORD_PX[size] || null)

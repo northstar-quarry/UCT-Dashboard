@@ -852,7 +852,8 @@ export function createFillPrimitive(initial) {
   const paneView = {
     // ⛔ BELOW THE LINES IT SITS BETWEEN. A band painted over its own edges hides
     // them, and the edges are the indicator; the fill is the annotation.
-    zOrder: () => 'bottom',
+    // ⭐ ENGINE 152: `front`, a script that stands in front of the candles whole (`behind_chart = false`), its bands with it
+    zOrder: () => (opts.front === true ? 'normal' : 'bottom'),
     renderer: () => ({
       draw: (target) => {
         // ⭐⭐ IN A LAYER, COMPOSITED ONCE — so a band composites over the CHART'S own

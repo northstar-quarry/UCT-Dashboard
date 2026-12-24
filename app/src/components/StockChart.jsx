@@ -15440,6 +15440,7 @@ function StockChartBody({
         // ⭐⭐ B1 — Pine `bgcolor` on an overlay script that binds no series of its
         // own is drawn on the price pane, through the candles' series.
         priceSeries: () => candleSeriesRef.current,
+        candlesOnTop,
         // ⭐⭐ BATCH 2 — THE GLYPH CAPABILITY THE BINDER HAS ALWAYS ASKED FOR. `binder`
         // draws `plots[].marker` (plotshape / plotchar, and the authoring door's
         // `set_marker`) only through an injected `createSeriesMarkers`, and nothing
@@ -17191,6 +17192,8 @@ function StockChartBody({
       // ⭐ …and the averages that are INSTANCES now (`maAdoption.js`) get the same
       // last word: an overlapping one moves to the top after the candle.
       applyAverageZOrder(engineInstancesRef.current, 'top')
+      // …and a Pine script that says `behind_chart = false`, whole (`binder.stackScripts`); every other stays behind
+      if (engineRef.current) engineRef.current.binder.stackScripts(cndl)
     } catch { /* older LWC */ }
   }, [updateChart, candlesOnTop, resolvedOverlays, applyAverageZOrder])
 

@@ -282,8 +282,10 @@ export function marksInView(markers, range) {
   return markers.filter((m) => typeof m.time !== t || (m.time >= range.from && m.time <= range.to))
 }
 
-/** A series primitive drawing the extended-shape markers on the series it is attached to. */
-export function createGlyphPrimitive({ legendInk = null } = {}) {
+/** A series primitive drawing the extended-shape markers on the series it is attached to.
+ *  ⭐ ENGINE 152 — `scale`: the series whose bars and prices place them, where they hang on ANOTHER of its pane to be painted in that one's turn: a
+ *  Pine script's marks stand among its plots, in the order it plots them (`hist-check-504`), and behind the candles with them. ⚰️ Over everything. */
+export function createGlyphPrimitive({ legendInk = null, scale = null } = {}) {
   let markers = []
   let unlisten = null
   let series = null
@@ -318,7 +320,7 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
     return values
   }
   const paneView = {
-    zOrder: () => 'top',
+    zOrder: () => (scale ? 'normal' : 'top'),
     renderer: () => ({
       draw: (target) => {
         if (!series || !chart || !markers.length) return
@@ -349,7 +351,7 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
       paneViews: () => [paneView],
       updateAllViews: () => {},
       attached: (param) => {
-        series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
+        series = scale || param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
         values = null
         try { if (series && typeof series.subscribeDataChanged === 'function') { series.subscribeDataChanged(onData); listens = true } } catch { listens = false }
         // a legend that changes (a row added, the legend collapsed) repaints the top row
@@ -531,7 +533,7 @@ export function valuedTimes(series) {
 
 const spacingOf = (ts) => { try { const v = ts.options().barSpacing; return Number.isFinite(v) ? v : null } catch { return null } }
 
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null } = {}) {
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null, inTurn = false } = {}) {
   let controller = null
   let last = null
   let glyphs = null
@@ -554,7 +556,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       const markers = all.filter((m) => native(m) && !stranded(m))
       const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
-        glyphs = createGlyphPrimitive({ legendInk })
+        glyphs = createGlyphPrimitive({ legendInk, scale: inTurn ? series : null })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
       if (glyphs) glyphs.setMarkers(extended, spaceEdges)

@@ -97,7 +97,8 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { createPortedUnderlay } from './portedUnderlay.js'
-import { drawingHosts } from './objectPriceMap.js'
+import { candleSideOf, standsBehind } from './pineDrawings.js'
+import { drawingHosts, paneIndexOf } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
 import { isPineLook } from './pineDrawings.js'
 import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, boxTextInView, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
@@ -2034,7 +2035,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
           { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def) })).value
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def), behind: standsBehind(def) })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         if (labelSpacingOn(def, inst) && rstate0.labels.length) {
           rstate0.labelSpacing = true
@@ -2181,7 +2182,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // `chart.bg_color` draw as the chart they are on (`objectTheme.js`).
           // ⭐ C37 — and the program's Pine version, for the defaults that depend on it.
           state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def) }),
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def), behind: standsBehind(def) }),
           form: reader.form,
           // ⛔⛔ THE NODES THE OBJECT LANE COULD NOT EVALUATE, CARRIED OUT OF THE
           // ATTEMPT INSTEAD OF DISCARDED. `objectReaderFor` has always answered
@@ -2689,7 +2690,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (def && def.compute && def.compute.kind === 'script') {
         return { upper: displacedColumn(o.upper, o.own), lower: displacedColumn(o.lower, o.other), colors: displacedColumn(o.colors, o.own), times: passTimes() }
       }
-      const out = bandAhead({ ...o, times: passTimes() })
+      const out = { ...bandAhead({ ...o, times: passTimes() }), front: candleSideOf(def) === 'front' }
       pastNewest = Math.max(pastNewest, out.times.length - bars.length)
       return out
     }
@@ -3937,8 +3938,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           pastNewest = Math.max(pastNewest, markAhead)
           if (!markerLayer) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
-            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
-              { strandable: markerHost === siblingHost && siblingHost !== null,
+            const inTurn = isPineMark(markerSpec)
+            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => (inTurn ? series : markerHost).attachPrimitive(prim),
+              { inTurn, strandable: markerHost === siblingHost && siblingHost !== null,
                 // (2026-12-22, flag-top) a top row's flag under the legend's ink drops below it (`legendInk.js`)
                 legendInk: ctx.legendInk && typeof ctx.legendInk.linesIn === 'function' ? ctx.legendInk : null })
             // the host it rides, and whether it outlives the plot's own series
@@ -4191,6 +4193,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // (`undefined` on a bar with no mark: the reader's own fallback, unless the output stands in stretches)
         ...(breaks ? { valueAt: valueAtOf(points) } : p.ownPrice ? { valueAt: (t) => { const v = valueAtOf(points)(t); return Number.isFinite(v) ? v : undefined } } : {}),
         ownPrice: p.ownPrice,
+        side: candleSideOf(b.def, b.plot),
         // ⭐⭐ (2026-12-21) a Deepvue port's line: the legend's value at a bar it is not drawn on (`carryAtFor`)
         ...(carry ? { carryAt: carry, carryColorAt: carry.colorAt } : {}),
         ...(isOhlcPayload(columns.get(b.key)) ? { valueAt: ohlcValueAtOf(columns.get(b.key), adjustTime) } : {}),
@@ -4224,6 +4227,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const paintsDrawn = attempt(() => syncPaints(ctx, instances, columns, bars, adjustTime, next)).value || null
     // …and after them, so a script's labels lie over its own background
     attempt(() => syncPortedUnderlays(ctx, adjustTime))
+    if (ctx.candlesOnTop === true && typeof ctx.priceSeries === 'function') attempt(() => stackScripts(ctx.priceSeries()))
 
     // ── ⭐⭐ THE NOTES CHANNEL: A FILL WITH NO VISIBLE HOST IS SAID, NOT DROPPED ──
     //
@@ -4436,8 +4440,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   /** (2026-12-22) A PASTED DEEPVUE INDICATOR'S DRAWINGS HANG UNDER THE CANDLES (`portedUnderlay.js`): on the series that places
    *  its drawings, once every series and anchor of this sync exists. An instance with none makes nothing. The object layer
    *  takes them off again (hidden, deleted, nothing to draw, torn down). */
-  const hangUnderlay = (series, onPainted) => {
-    const u = createPortedUnderlay(onPainted)
+  const hangUnderlay = (zOrder) => (series, onPainted) => {
+    const u = createPortedUnderlay(onPainted, zOrder)
     series.attachPrimitive(u.primitive)
     return { ...u, series, release: () => { attempt(() => series.detachPrimitive(u.primitive)) } }
   }
@@ -4449,7 +4453,49 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const anchor = mine.length ? null : drawingAnchorOf(id)
       if (anchor) mine.push({ instanceId: id, series: anchor })
       const hosts = candles ? drawingHosts(mine, candles) : null
-      attempt(() => layer.hangPorted(hosts, adjustTime, hangUnderlay))
+      const { behind } = layer.state() || {}
+      if (behind !== true) { attempt(() => layer.hangPorted(hosts, adjustTime, hangUnder)); continue }
+      // ⭐ ENGINE 152: a Pine script's hang on its own series on the price chart (`syncPriceFits`: the last of its), over its plots; one the
+      // member moved to a pane of its own has no candles to stand behind, and the canvas draws it
+      const fit = hosts && !hosts.over ? priceFits.get(id) : null
+      attempt(() => layer.hangPorted(fit ? { own: fit.series, over: null, scale: hosts.own } : null, adjustTime, hangInTurn))
+    }
+  }
+  const hangUnder = hangUnderlay('bottom')
+  const hangInTurn = hangUnderlay('normal')
+
+  /**
+   * ⭐⭐ ENGINE 152 — A PINE SCRIPT STANDS BEHIND THE CANDLES OR IN FRONT OF THEM, WHOLE (`hist-check-504` to `-507`): behind them from an
+   * `overlay = true` script, in front with `behind_chart = false`, and in front for the plots `force_overlay = true` sends from another pane. Its
+   * series keep their own order, the one its drawings hang on last. Nothing is written where each stands on its side already.
+   */
+  function stackScripts(candles) {
+    const at = (s) => { const v = attempt(() => s.seriesOrder()).value; return Number.isFinite(v) ? v : null }
+    if (!candles || typeof candles.seriesOrder !== 'function' || at(candles) === null) return
+    const main = paneIndexOf(candles)
+    const groups = new Map()
+    for (const b of held) {
+      if (!b.series || !b.side || paneIndexOf(b.series) !== main) continue
+      const g = groups.get(b.instanceId) || { side: b.side, list: [] }
+      for (const s of [b.series, ...(b.runSeries || [])]) if (s && !g.list.includes(s)) g.list.push(s)
+      groups.set(b.instanceId, g)
+    }
+    for (const [id, a] of priceFits) {
+      const layer = objectLayers.get(id)
+      if (!a.series || !layer || typeof layer.state !== 'function' || (layer.state() || {}).behind !== true) continue
+      const g = groups.get(id) || { side: 'behind', list: [] }
+      g.list.push(a.series)
+      groups.set(id, g)
+    }
+    for (const { side, list } of groups.values()) {
+      const over = at(candles), stands = list.map(at)
+      if (stands.some((v) => v === null)) continue
+      const rising = stands.every((v, i) => i === 0 || v > stands[i - 1])
+      if (rising && stands.every((v) => (side === 'front' ? v > over : v < over))) continue
+      for (const s of list) {
+        const c = at(candles)
+        attempt(() => s.setSeriesOrder(side === 'front' ? Number.MAX_SAFE_INTEGER : at(s) < c ? c - 1 : c))
+      }
     }
   }
 
@@ -4754,5 +4800,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
+  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
 }
