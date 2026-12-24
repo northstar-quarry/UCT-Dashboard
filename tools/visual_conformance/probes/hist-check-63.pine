@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 63")
+on = barmerge.lookahead_on
+t = syminfo.tickerid
+plot(request.security(t, "3M", time, lookahead = on), "a1")
+plot(request.security(t, "3M", time_close, lookahead = on), "a2")
+plot(request.security(t, "12M", time, lookahead = on), "a3")
+plot(request.security(t, "12M", time_close, lookahead = on), "a4")
+plot(request.security(t, "5D", time, lookahead = on), "a5")
+plot(request.security(t, "5D", time_close, lookahead = on), "a6")
+plot(request.security(t, "2W", time, lookahead = on), "a7")
+plot(request.security(t, "2W", time_close, lookahead = on), "a8")
+plot(request.security(t, "2D", open, lookahead = on), "b1")
+plot(request.security(t, "2D", bar_index, lookahead = on), "b2")
+plot(request.security(t, "3D", open, lookahead = on), "b3")
+plot(request.security(t, "3D", bar_index, lookahead = on), "b4")
+plot(request.security(t, "15D", open, lookahead = on), "b5")
+plot(request.security(t, "15D", bar_index, lookahead = on), "b6")
+plot(request.security(t, "3W", open, lookahead = on), "b7")
+plot(request.security(t, "3W", bar_index, lookahead = on), "b8")
+plot(request.security(t, "2M", open, lookahead = on), "b9")
+plot(request.security(t, "2M", bar_index, lookahead = on), "b10")
+plot(request.security(t, "3D", close), "b11")

@@ -46,16 +46,23 @@ def _name(node) -> str | None:
 
 def jobs_in_source(source: str, rel: str) -> set[str]:
     """Keys for every `<anything>.add_job(...)` call in one file. The key is the literal `id=` when there is one
-    (stable across a rename of the function), else the job function's name. Comments and strings are not code: this
-    reads the syntax tree, never the text."""
+    (stable across a rename of the function), else the job function's name, else (a call that forwards its arguments)
+    the function the call stands in and its place there: `<dynamic 1 in _add_compass_job>`. ⛔ Never a line number: every
+    edit above such a call used to make its ledger line stale and the same job "new". Comments and strings are not code:
+    this reads the syntax tree, never the text."""
     out: set[str] = set()
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return out
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_job"):
-            continue
+    inside: dict[int, str] = {}                            # id(node) -> the innermost function it stands in
+    for f in ast.walk(tree):                               # (breadth first: an inner function overwrites its outer one)
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            inside.update({id(n): f.name for n in ast.walk(f)})
+    nth: dict[str, int] = {}
+    calls = [n for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "add_job"]
+    for node in sorted(calls, key=lambda n: (n.lineno, n.col_offset)):
         ident = None
         for kw in node.keywords:
             if kw.arg == "id" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
@@ -64,7 +71,9 @@ def jobs_in_source(source: str, rel: str) -> set[str]:
             fn = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "func"), None)
             ident = _name(fn) if fn is not None else None
         if ident is None:
-            ident = f"<dynamic@{node.lineno}>"
+            where = inside.get(id(node), "<module>")
+            nth[where] = nth.get(where, 0) + 1
+            ident = f"<dynamic {nth[where]} in {where}>"
         out.add(f"{rel}::{ident}")
     return out
 

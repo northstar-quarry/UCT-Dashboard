@@ -40,11 +40,12 @@ LIGHT = (
     ("IDXC", "api.services.index_changes", "get_changes", {"wait_s": 0.0}),
     ("DVD", "api.services.dividends_market", "get_market_dividends", {"wait_s": 0.0}),
     ("EEHSC", "api.services.estimate_revisions", "get_breadth", {}),
+    # built by the background worker (`setup_history_worker`): this only fetches a newer one
+    ("SETH", "api.services.setup_history", "get_study", {}),
 )
 LONG = (
     ("MKTH", "api.services.market_history", "get_market_history", {"wait_s": 0.0}),
     ("ERNSC", "api.services.sector_earnings", "get_season", {}),
-    ("SETH", "api.services.setup_history", "get_study", {}),
 )
 
 
@@ -66,7 +67,15 @@ def turn(now: datetime) -> Optional[tuple]:
 
 def tick(now: Optional[datetime] = None) -> Optional[str]:
     """Ask the panel whose turn it is. Returns what was asked and what it said (the log's words). Never raises."""
-    entry = turn(now or now_et())
+    now = now or now_et()
+    try:   # once in the 06:00 hour, after the night's turns: has any stored source stopped moving? (data_watch)
+        from api.services import data_watch
+        said = data_watch.morning(now)
+        if said:
+            _log.info("[terminal-refresh] %s", said)
+    except Exception as exc:  # noqa: BLE001 -- the panel keeps its turn
+        _log.warning("[terminal-refresh] the data watch failed (%s)", type(exc).__name__)
+    entry = turn(now)
     if entry is None:
         return None
     code, module, name, kwargs = entry

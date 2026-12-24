@@ -103,14 +103,14 @@ describe('⭐ carried state — cost in bars, sites and length', () => {
 
   it('⭐⭐ FLAT IN LENGTH — the property a window does not have', () => {
     // ⭐ `ema(x, 500)` does exactly as much work as `ema(x, 5)`: one multiply-add
-    // and three scalars. Compare with `windowPerf.test.js`, where 40x the span
+    // and four scalars. Compare with `windowPerf.test.js`, where 40x the span
     // reads 40x the cells (and still costs only 1.3x, because dispatch dominates
     // there too). Here the CELL COUNT itself does not move at all.
     const spans = [5, 50, 500].map((len) => ({ len, ...timeRun(1, len, 5000) }))
     report.length = spans
     for (const s of spans) {
       expect(s.steps).toBe(5000)
-      expect(s.cells).toBe(CARRIED.ema.cells)      // three scalars, whatever the length
+      expect(s.cells).toBe(CARRIED.ema.cells)      // four scalars, whatever the length
     }
     const ratio = spans[2].ms / Math.max(spans[0].ms, 0.02)
     expect(ratio, `100x the length cost ${ratio.toFixed(1)}x`).toBeLessThan(6)

@@ -472,16 +472,35 @@ def warm_series(pairs=WARM_SERIES, now: Optional[float] = None) -> dict:
     return {"warmed": done, "ms": int((time.time() - t0) * 1000)}
 
 
+def _session_minutes(universe: str, session_date: str, want: Optional[set]):
+    """{metric: ohlc} per recorded minute, oldest first. One metric is taken out inside SQLite, in one step: the session's
+    390 rows are ~6 MB of JSON (every metric of every minute), and the breadth charts ask one metric at a time."""
+    if want is not None and len(want) == 1:
+        metric = next(iter(want))
+        path = '$."%s"' % str(metric).replace('"', "").replace("\\", "")
+        try:
+            with _conn() as c:
+                txt = c.execute("SELECT json_group_array(json_array(minute, json(json_extract(bars, ?)))) "
+                                "FROM breadth_minute_bar WHERE universe = ? AND session_date = ?",
+                                (path, universe, session_date)).fetchone()[0]
+            for _m, b in sorted(json.loads(txt or "[]"), key=lambda r: r[0]):
+                yield {metric: b}
+            return
+        except Exception as e:                       # noqa: BLE001 - the whole rows are the fallback, never a failure
+            _log.debug("[breadth-minute] one-metric session read failed: %s", e)
+    for _m, _sd, raw, _u in _rows(universe, session_date=session_date):
+        try:
+            yield json.loads(raw)
+        except Exception:                            # noqa: BLE001
+            continue
+
+
 def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[str]] = None) -> dict:
     """{metric: (o, h, l, c, minutes)} over one session's recorded minutes: the day's candle from the intraday record.
     Empty when the session was not recorded."""
     want = set(metrics) if metrics is not None else None
     out: dict = {}
-    for _m, _sd, raw, _u in _rows(universe, session_date=session_date):
-        try:
-            bars_ = json.loads(raw)
-        except Exception:                            # noqa: BLE001
-            continue
+    for bars_ in _session_minutes(universe, session_date, want):
         for k, b in bars_.items():
             if (want is not None and k not in want) or not b or len(b) != 4:
                 continue

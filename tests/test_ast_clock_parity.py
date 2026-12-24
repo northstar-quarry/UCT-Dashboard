@@ -325,14 +325,14 @@ def test_the_close_cases_are_not_vacuous():
     assert unk["timeclose"] == [None, None]
     # The vendor's 15:30 bar is CLIPPED at 16:00.
     assert vend["timeclose"][6] - vend["time"][6] == 1800
-    # Extended hours and weekends are blank; a weekly bar closes Friday 16:00.
-    assert prod["timeclose"][0] is None and prod["timeclose"][-3] is None
+    # (2026-12-23, hist-check-88) 04:00, 09:00 (our 09:30 bar ends it), 16:00 and 19:00 close one bar on; a week Friday 16:00.
+    assert [prod["timeclose"][k] - prod["time"][k] for k in (0, 1, 9, 10)] == [3600, 1800, 3600, 3600]
     wk = exp["weekly_instants"]
     assert [c - t for c, t in zip(wk["timeclose"][:5], wk["time"][:5])] ==         [369000, 369000, 282600, 369000, 369000]
     assert wk["timeclose"][5] is None
     # No timeframe: the close is unmeasured; the period flags still answer.
     assert all(v is None for v in exp["daily_instants_no_tf"]["timeclose"])
-    # "M" (2026-09-28, UNMEASURED -- no monthly capture): the close of the
+    # "M" (hist-check-88, SPY's months): the close of the
     # month's LAST vendor session; November 2025's is the 13:00 half-day.
     from datetime import datetime as _dt
     from zoneinfo import ZoneInfo as _Z
@@ -355,10 +355,10 @@ def test_the_close_cases_are_not_vacuous():
     vend = exp["sixty_vendor_grid_half_days"]
     assert vend["timeclose"][3] - vend["time"][3] == 3600      # 2020-11-27 12:30
     assert vend["timeclose"][10] - vend["time"][10] == 1800    # 2025-11-28 12:30
-    assert vend["timeclose"][11] is None and vend["dayclosetime"][11] is None
+    assert vend["timeclose"][11] - vend["time"][11] == 3600 and vend["dayclosetime"][11] is None   # after the half-day's close
     prod = exp["sixty_product_grid_half_day"]
     assert prod["timeclose"][3] - prod["time"][3] == 3600      # 12:00 -> 13:00
-    assert prod["timeclose"][4] is None                        # 13:00: after the close
+    assert prod["timeclose"][4] - prod["time"][4] == 3600      # 13:00: after the close, an extended bar
     # a weekly bar closes on the week's LAST vendor session: Friday 16:00 on the
     # 1999 / 9-11 / Ford / Sandy weeks (the vendor's own readings), Friday 13:00
     # after Thanksgiving, Thursday 13:00 before July 4, Thursday 16:00 before Good Friday

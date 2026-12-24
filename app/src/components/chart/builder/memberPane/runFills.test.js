@@ -171,3 +171,16 @@ describe('the formula lane: two bands of one plot', () => {
     expect(got).toEqual([[12, '#2962FF'], [5, '#FF5252'], [5, '#FFFFFF'], [7, '#00E676']])
   })
 })
+
+describe('engine 147 — a band whose `transp =` is a setting', () => {
+  it('is drawn at the member\'s value, not the author\'s default', () => {
+    const built = door(`tp = input(40, title = "Fade")\n${PQ}fill(p, q, color = close > open ? color.lime : color.red, transp = tp)\n`, 4)
+    expect(note(built, '`fill` (line 8)')).toBeUndefined()
+    const paintAt = (inputs) => {
+      const { def, map } = compute(built, inputs)
+      return bandColoursFor(def.plots.find((x) => x.fill), 'i', map, BARS.length)[5]
+    }
+    expect(paintAt()).toBe('#00E67699')
+    expect(paintAt({ tp: 80 })).toBe('#00E67633')
+  })
+})

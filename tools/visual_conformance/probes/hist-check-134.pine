@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 134")
+// NYSE:RDDT, 1D and 60: a timeframe that turns while the script runs, handed to a function; what a requested bar says of itself
+string tf = bar_index % 3 == 0 ? "W" : "D"
+turned(string f) => timeframe.change(f)
+bool some = false
+if close > open
+    some := turned(tf)
+string zone = na
+if close > open
+    zone := "America/New_York"
+plot(turned(tf) ? 1 : 0, "a1 changed, handed on every bar", display = display.data_window)
+plot(some ? 1 : 0, "a2 changed, asked on some bars", display = display.data_window)
+plot(time(timeframe.period, "0930-1600", zone), "a3 a zone missing on some bars", display = display.data_window)
+plot(request.security("NASDAQ:AAPL", "W", barstate.isconfirmed ? 1 : 0, lookahead = barmerge.lookahead_on), "a4 over, another symbol", display = display.data_window)
+plot(request.security("NASDAQ:AAPL", "W", barstate.islast ? 1 : 0, lookahead = barmerge.lookahead_on), "a5 last, another symbol", display = display.data_window)
+plot(request.security(syminfo.tickerid, "D", barstate.isconfirmed ? 1 : 0, lookahead = barmerge.lookahead_on), "a6 over, a day", display = display.data_window)
+plot(request.security(syminfo.tickerid, "D", barstate.islast ? 1 : 0, lookahead = barmerge.lookahead_on), "a7 last, a day", display = display.data_window)
+plot(request.security(syminfo.tickerid, "6M", barstate.isconfirmed ? 1 : 0, lookahead = barmerge.lookahead_on), "a8 over, half a year", display = display.data_window)

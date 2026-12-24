@@ -12,10 +12,16 @@ describe('userListsFetcher announces its answer', () => {
     const got = vi.fn()
     onUserListsAnswer(got)
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 401, json: async () => ({}) })))
-    expect(await userListsFetcher(USER_LISTS_URL)).toEqual([])
+    await expect(userListsFetcher(USER_LISTS_URL)).rejects.toMatchObject({ status: 401 })
     expect(got).not.toHaveBeenCalled()
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => [{ id: 7, items: [] }] })))
     await userListsFetcher(USER_LISTS_URL)
     expect(got).toHaveBeenCalledWith([{ id: 7, items: [] }])
+  })
+  // (2026-12-23) a server error is a FAILED read, never "no lists": it answered [] and Today's card read a member with
+  // lists as one with none, with no Retry.
+  it('a server error rejects with its status; it is never an empty list', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 503, json: async () => ({ detail: 'down' }) })))
+    await expect(userListsFetcher(USER_LISTS_URL)).rejects.toMatchObject({ status: 503 })
   })
 })

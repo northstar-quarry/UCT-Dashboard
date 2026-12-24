@@ -17,7 +17,7 @@ export const SWIPE_MIN_PX = 60
 // 2026-10-17 at 390 px: a touch tap stepped, a click did not). Capture only once it is a drag.
 export const DRAG_SLOP_PX = 10
 
-export default function PhoneChartSheet({ open, onClose, row, onPrev, onNext, canPrev, canNext, children }) {
+export default function PhoneChartSheet({ open, onClose, row, onPrev, onNext, canPrev, canNext, back = 'Back to list', children }) {
   const start = useRef(null)
   const last = useRef(null)
   const captured = useRef(false)
@@ -51,7 +51,7 @@ export default function PhoneChartSheet({ open, onClose, row, onPrev, onNext, ca
       <div className={styles.phoneSheetStrip} data-testid="phone-sheet-strip"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
         <button type="button" className={styles.phoneSheetBack} onClick={onClose}>
-          <span aria-hidden="true">‹</span> Back to list
+          <span aria-hidden="true">‹</span> {back}
         </button>
         <span className={styles.spacer} />
         <button type="button" className={styles.phoneSheetStep} aria-label="Previous stock" disabled={!canPrev} onClick={onPrev}>

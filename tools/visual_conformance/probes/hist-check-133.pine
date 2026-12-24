@@ -1,0 +1,11 @@
+//@version=6
+indicator("Hist Check 133")
+// AMEX:SPY, 1D, the whole history: the sessions either side of a bar where the exchange was closed for a day no rule names
+plot(time("D", -1) / 1000, "a1 the next session opens", display = display.data_window)
+plot(time_close("D", -1) / 1000, "a2 the next session closes", display = display.data_window)
+plot(time("D", 0, 1) / 1000, "a3 the session before opens", display = display.data_window)
+plot(time_close("D", 0, 1) / 1000, "a4 the session before closes", display = display.data_window)
+plot(time("D", -6) / 1000, "a5 six sessions ahead", display = display.data_window)
+plot(time("W", -1) / 1000, "a6 the next week opens", display = display.data_window)
+plot(time("W", 0, 1) / 1000, "a7 the week before opens", display = display.data_window)
+plot(time / 1000, "a8 this bar opens", display = display.data_window)

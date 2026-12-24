@@ -235,11 +235,24 @@ export function legacyDevelopingOf(snapshot, tf = tfOfSnapshot(snapshot, null)) 
  *  developing bar the live feed opened, an older answer). It is what the legacy source hands the chart
  *  (`data.newest_bar_is_forming`): the tri-state rides with the bar it describes, never with the wall clock. */
 export function newestBarIsFormingOf(snapshot) {
+  const f = _newestStatementOf(snapshot)
+  return f ? f.forming : null
+}
+
+/** Is the snapshot's newest row a closed D / W / M bar whose evening confirmation has not come yet (the route's
+ *  `newest_bar_unconfirmed`)? True only when an answer said so about that very bar. */
+export function newestBarUnconfirmedOf(snapshot) {
+  const f = _newestStatementOf(snapshot)
+  return !!f && f.forming === false && f.unconfirmed === true
+}
+
+/** What the route last said about the newest bar, when that bar is still the snapshot's newest row; else null. */
+function _newestStatementOf(snapshot) {
   const f = snapshot && snapshot.newestForming
   if (!f || typeof f.forming !== 'boolean') return null
   const bars = snapshot.bars || []
   const newestT = legacyDevelopingOf(snapshot) ? snapshot.developing.t : (bars.length ? bars[bars.length - 1].t : null)
-  return newestT === f.t ? f.forming : null
+  return newestT === f.t ? f : null
 }
 
 // ⭐ (2026-11-26, the heap check) legacyBars' arrays live as long as THIS memo's budget or a reader keeps them, never as

@@ -295,7 +295,7 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
     renderPage()
     const card = screen.getByTestId('position-attention')
     expect(card).toHaveTextContent('Moving +5.2% today')
-    expect(card).toHaveTextContent('2026-09-05')
+    expect(card).toHaveTextContent('Sep 5')
     expect(screen.getByLabelText('AAPL notable')).toBeInTheDocument()
     // S8 / Attention Freshness Propagation V1 — source/freshness are fetched
     // by the hook already; this surface previously discarded them before

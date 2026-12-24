@@ -17,6 +17,7 @@ import useCloses, { closesProvenance, failedText, formingThrough } from './useCl
 import WarmingState from './WarmingState'
 import { LOOKBACK_SESSIONS, collectSymbols, relativePerformance, windowTokens, withArgsKey } from './relativeMath'
 import { usePanelWriteBack } from './commandWriteBack'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './comparePanels.module.css'
 
 export const REL_MAX = 6
@@ -81,6 +82,13 @@ function LineChart({ lines, height = H, zero = true, label, testId, extra = null
     </div>
   )
 }
+
+const relColumns = (base) => [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'ret', label: 'Return', sort: (r) => r.ret },
+  { key: 'dd', label: 'Worst drawdown', sort: (r) => r.maxDd },
+  { key: 'vs', label: `vs ${base}`, sort: (r) => r.excess },
+]
 
 export default function RelPanel({ sym, lookback, ...props }) {
   const withKey = withArgsKey(props)
@@ -153,23 +161,19 @@ export default function RelPanel({ sym, lookback, ...props }) {
           read.rows.map((r) => `${r.sym} ${formatPercent(r.ret, { decimals: 1, signed: true })}`).join(', ')}`}
         testId="terminal-rel-chart" />
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid="terminal-rel-table" aria-label={`Relative performance over ${win}`}>
-          <thead>
-            <tr><th scope="col">Symbol</th><th scope="col">Return</th><th scope="col">Worst drawdown</th><th scope="col">vs {read.rows[0].sym}</th></tr>
-          </thead>
-          <tbody>
-            {read.rows.map((r, i) => (
+        <SortedTable className={styles.table} data-testid="terminal-rel-table" aria-label={`Relative performance over ${win}`}
+          columns={relColumns(read.rows[0].sym)} rows={read.rows.map((r, line) => ({ ...r, line }))}>
+          {(r) => (
               <tr key={r.sym} data-testid={`terminal-rel-row-${r.sym}`}>
-                <td><span className={`${styles.swatch} ${classes[i]}`} aria-hidden="true" /><PanelSymbol sym={r.sym} className={styles.symCell} /></td>
+                <td><span className={`${styles.swatch} ${classes[r.line]}`} aria-hidden="true" /><PanelSymbol sym={r.sym} className={styles.symCell} /></td>
                 <td className={r.ret > 0 ? styles.up : r.ret < 0 ? styles.down : undefined}>{formatPercent(r.ret, { decimals: 1, signed: true })}</td>
                 <td>{formatPercent(r.maxDd, { decimals: 1 })}</td>
                 <td className={r.excess > 0 ? styles.up : r.excess < 0 ? styles.down : undefined}>
                   {r.excess == null ? 'base' : formatPercent(r.excess, { decimals: 1, signed: true })}
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            )}
+        </SortedTable>
       </div>
       {read.ratio && (
         <section data-testid="terminal-rel-ratio">

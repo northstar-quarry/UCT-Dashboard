@@ -174,7 +174,7 @@ describe('⭐ time(<timeframe>) one-argument anchor form redirects to dayopentim
   // real unix seconds (the `YYYYMMDD`-int shape daily/weekly/monthly bars
   // are stored as) blanks ALL of them together, `dayopentime` included.
   it('⛔⛔ the unit gate blanks dayopentime exactly like every other time-derived column', () => {
-    const dailyShapedBars = [{ t: 20260105, o: 1, h: 1, l: 1, c: 1, v: 1 }]
+    const dailyShapedBars = [{ t: 'not a time', o: 1, h: 1, l: 1, c: 1, v: 1 }]
     const cols = computeClock(dailyShapedBars, 'D', false)
     expect(Number.isNaN(cols.dayopentime[0])).toBe(true)
     expect(Number.isNaN(cols.time[0])).toBe(true)
@@ -189,11 +189,13 @@ describe('⭐ time(<timeframe>) one-argument anchor form redirects to dayopentim
   // `vendorHarness.c36TimeFollowups.test.js`. `"15"` takes its place: nothing asked it.
   it('⛔ any OTHER period still refuses, with an updated message confirming "D" now works', () => {
     expect(translatePine(S('ta.change(time("60")) != 0 ? 1 : 0'), { strict: true }).ok).toBe(true)
-    for (const tf of ['"15"', '"6M"', '"2W"', '"1Y"']) {
+    // (engine 139: any number of minutes, `hist-check-51`, `-57`)
+    expect(translatePine(S('ta.change(time("15")) != 0 ? 1 : 0'), { strict: true }).ok).toBe(true)
+    for (const tf of ['"6M"', '"2W"', '"1Y"', '"1H"']) {
       const t = translatePine(S(`ta.change(time(${tf})) != 0 ? 1 : 0`), { strict: true })
       expect(t.ok, tf).toBe(false)
       expect(t.refusal.guard, tf).toBe('pine:function')
-      expect(t.refusal.message, tf).toMatch(/time\("D"\).*translates/)
+      expect(t.refusal.message, tf).toMatch(/a day \("D", "1440"\) translate/)
       expect(t.refusal.message, tf).toMatch(/sessionfirst/)
     }
   })
@@ -220,11 +222,11 @@ describe('⭐ time(<timeframe>) one-argument anchor form redirects to dayopentim
     expect(t.ok).toBe(true)
     const f = t.outputs[t.selected].formula
     expect(f).toMatch(/hour \* 60 \+ minute >= 570/)
-    expect(f).toBe('change(86400 == periodseconds ? (hour * 60 + minute >= 570 && hour * 60 + minute < 960 ? '
+    expect(f).toBe('change(dayopentime == dayopentime ? (hour * 60 + minute >= 570 && hour * 60 + minute < 960 ? '
       + '(time - mod((hour * 60 + minute - 570) * 60, 86400)) * 1000 : 0 / 0) : 0 / 0) != 0 ? 1 : 0')
     // another window is the same daily tree, its own start
     const w = translatePine(S('time("D", "1000-1100")'), { strict: true })
-    expect(w.outputs[w.selected].formula).toMatch(/^86400 == periodseconds \? /)
+    expect(w.outputs[w.selected].formula).toMatch(/^dayopentime == dayopentime \? /)
   })
 
   // ⛔⛔ THE HONEST CORPUS RESULT, MEASURED UNDER THE SAME `{ strict: true }`
@@ -262,26 +264,25 @@ describe('⭐ time(<timeframe>) one-argument anchor form redirects to dayopentim
     const rPaZigzag = translatePine(paZigzag, { strict: true })
     expect(rPaZigzag.ok, rPaZigzag.refusal && rPaZigzag.refusal.message).toBe(true)
 
-    // `zigzag-ma-pattern-recognition` (defaults "15", an intraday code out
-    // of THIS slice's scope) STILL refuses on `time` itself -- unaffected,
-    // by design, and the message says so.
+    // ⚰️ (engine 139) `zigzag-ma-pattern-recognition` (defaults "15") refused on `time` itself;
+    // its next wall is the 15-minute request below it.
     const zigzagMa = fs.readFileSync(
       path.join(CORPUS, 'zigzag-ma-pattern-recognition__1302.pine'), 'utf8')
     const rZigzagMa = translatePine(zigzagMa, { strict: true })
     expect(rZigzagMa.ok).toBe(false)
-    expect(rZigzagMa.refusal.guard).toBe('pine:function')
-    expect(rZigzagMa.refusal.message).toMatch(/OPENING TIMESTAMP/)
+    expect(rZigzagMa.refusal.guard).toBe('pine:request')
+    expect(rZigzagMa.refusal.message).not.toMatch(/OPENING TIMESTAMP/)
 
     // `smart-money-concepts-by-welotrades` calls `time(res)` where `res` is
     // a USER-DEFINED FUNCTION'S FORMAL PARAMETER, not a variable
-    // `timeframeLiteralOf` can chase -- a separate, harder, not-yet-built
-    // capability. STILL refuses on `time` itself, unaffected by this fix.
+    // `timeframeLiteralOf` can chase. ⚰️ (engine 139) past `time` now: its wall is a list
+    // written by a function.
     const welotrades = fs.readFileSync(
       path.join(CORPUS, 'smart-money-concepts-by-welotrades__0bff41a2e5.pine'), 'utf8')
     const rWelotrades = translatePine(welotrades, { strict: true })
     expect(rWelotrades.ok).toBe(false)
-    expect(rWelotrades.refusal.guard).toBe('pine:function')
-    expect(rWelotrades.refusal.message).toMatch(/OPENING TIMESTAMP/)
+    expect(rWelotrades.refusal.guard).toBe('pine:collection')
+    expect(rWelotrades.refusal.message).not.toMatch(/OPENING TIMESTAMP/)
   })
 
   it('⛔ CONTROL — a genuinely unimplemented function (ta.sar) still refuses pine:function', () => {

@@ -13,7 +13,7 @@
 import { classifyIntradayTail } from './marketSession'
 import { serverNow, serverStampNow } from '../lib/serverClock'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
-import { mergeDelta, mergeMonotonic, _closeMismatch, seriesStartStamp } from './barsMerge'
+import { mergeDelta, mergeMonotonic, _closeMismatch, seriesStartStamp, keepServerStamp } from './barsMerge'
 import {
   hashRows,
   RECORD_LAYOUT_COLUMNAR, isChunkedLayout, CHUNK_ROWS, chunkable, dailyChunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi,
@@ -618,7 +618,7 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
         cur = null                                    // another stamp: replace, never merge
       }
       const next = mergeMonotonic(cur, bars, { delta, curIsNewer })
-      if (next && next === cur && meta) store.put({ ...e, meta })   // same rows, newer provenance
+      if (next && next === cur && meta) store.put({ ...e, meta: keepServerStamp(meta, e.meta) })   // same rows, newer provenance (e's savedAt kept)
       if (!next?.length || next === cur) { out = cur; return }
       const capped = history ? _capHistoryForWrite(next) : _capForWrite(tf, next)
       // (`chunkOver`) the merged series has outgrown one record: the chunked write stores it (nothing is written here)

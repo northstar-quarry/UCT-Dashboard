@@ -48,6 +48,8 @@ def list_alerts(
 def read_alert(alert_id: str, user: dict = Depends(get_current_user)):
     """Mark a single alert read for the caller. False if it isn't theirs."""
     ok = mark_read(alert_id, user["id"])
+    if ok:
+        _sync_badge(user["id"])
     return {"ok": ok}
 
 
@@ -80,4 +82,15 @@ def alert_action(request: Request, body: AlertActionBody, user: dict = Depends(g
 def read_all(user: dict = Depends(get_current_user)):
     """Mark the caller's own feed read. Never touches another member's."""
     count = mark_all_read(user["id"])
+    if count:
+        _sync_badge(user["id"])
     return {"ok": True, "marked": count}
+
+
+def _sync_badge(user_id) -> None:
+    """The phones' icon badge follows the bell (uct-ios lane RN): queued, coalesced, never raises or blocks."""
+    try:
+        from api.services import app_push
+        app_push.sync_badge(user_id)
+    except Exception:  # noqa: BLE001 -- the read happened; the badge catches up at the next push
+        pass

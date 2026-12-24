@@ -1,0 +1,40 @@
+//@version=6
+indicator("Hist Check 102", overlay = true, max_boxes_count = 50)
+// a colour that is na on some bars, given a transparency (hist-check-100 a4, a5: black, not na)
+num(color c) => na(c) ? -1 : color.r(c) + 1000 * color.g(c) + 1000000 * color.b(c)
+bool up = close > open
+color cut = up ? color.new(#112233, 20) : na
+color never = na
+var color kept = na
+bool off = input.bool(false, "off")
+color byInput = off ? #112233 : na
+color bySimple = timeframe.isweekly ? #112233 : na
+varip color live = na
+
+plot(num(color.new(never, 50)), "a1", display = display.data_window)
+plot(num(color.new(kept, 50)), "a2", display = display.data_window)
+plot(num(color.new(byInput, 50)), "a3", display = display.data_window)
+plot(num(color.new(bySimple, 50)), "a4", display = display.data_window)
+plot(num(color.new(live, 50)), "a5", display = display.data_window)
+plot(num(color.new(cut[1], 50)), "a6", display = display.data_window)
+plot(color.t(color.new(cut, na)), "a8", display = display.data_window)
+plot(num(color.new(cut, na)), "a9", display = display.data_window)
+soft(c, t) => color.new(c, t)
+plot(num(soft(cut, 50)), "b1", display = display.data_window)
+plot(num(soft(color(na), 50)), "b2", display = display.data_window)
+plot(num(color.rgb(close > open ? 10 : na, 20, 30, 40)), "b3", display = display.data_window)
+plot(color.t(color.rgb(10, 20, 30, up ? 40 : na)), "b4", display = display.data_window)
+plot(num(color.from_gradient(close, low, high, cut, #445566)), "b5", display = display.data_window)
+plot(num(color.from_gradient(up ? close : na, low, high, #112233, #445566)), "b6", display = display.data_window)
+plot(num(cut), "b7", display = display.data_window)
+plot(color.r(cut), "b8", display = display.data_window)
+plot(color.t(cut), "b9", display = display.data_window)
+
+// painted
+bgcolor(color.new(cut, 50), title = "bg")
+barcolor(color.new(cut, 50), title = "bar")
+p1 = plot(high, "h", color = color.new(cut, 50))
+p2 = plot(low, "l", color = cut)
+fill(p1, p2, color = color.new(cut, 80), title = "f")
+if barstate.islast
+    box.new(bar_index - 5, high, bar_index, low, border_color = color.new(cut[1], 50), bgcolor = color.new(kept, 50))

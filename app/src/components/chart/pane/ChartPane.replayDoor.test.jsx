@@ -131,8 +131,8 @@ describe('the date replay through ChartPane.viewDo("replay") on the real StockCh
     expect(meta(pane)).toMatchObject({ mode: true, index: at })
   }, 30000)
 
-  it('no Replay door on this chart (a grid cell\'s profile, the phone shell, a page without the workspace): can is false and the door changes nothing', async () => {
-    for (const props of [{ showDrawingTools: false }, { showDrawingTools: true, hideReplay: true }, { showDrawingTools: true, mobileDrawBar: true }]) {
+  it('no Replay door on this chart (a grid cell\'s profile, a page without the workspace): can is false and the door changes nothing', async () => {
+    for (const props of [{ showDrawingTools: false }, { showDrawingTools: true, hideReplay: true }]) {
       const { pane } = await mount(props)
       expect(meta(pane).can).toBe(false)
       await door(pane, { op: 'enter' })
@@ -141,6 +141,18 @@ describe('the date replay through ChartPane.viewDo("replay") on the real StockCh
       cleanup()
     }
   }, 40000)
+})
+
+// ROUND-3 #7 (lane CH): the phone shell (mobileDrawBar) now gets the workspace's replayControls (usePhoneReplay), so the
+// Agent's replay door works on the phone chart exactly as on the desktop one.
+describe('the phone chart (mobileDrawBar) with the workspace replay', () => {
+  it('has the Replay door: can is true, "enter" starts the shared replay and the step bar shows', async () => {
+    const { pane } = await mount({ showDrawingTools: true, mobileDrawBar: true })
+    expect(meta(pane).can).toBe(true)
+    await door(pane, { op: 'enter' })
+    await vi.waitFor(() => expect(meta(pane).mode).toBe(true))
+    await vi.waitFor(() => expect(bar()).toBeTruthy())
+  }, 30000)
 })
 
 describe('the step bar (owner 12-08: ‹ ▶ › speed │ date ✕)', () => {

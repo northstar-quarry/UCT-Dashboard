@@ -117,10 +117,15 @@ describe('R2 — one definition: ta.change(x, n) is x - x[n] wherever it stands'
     const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
     expect(differ(RDDT, ours, hand)).toEqual([])
   }, T)
-  it('⛔ …and over an UNTYPED parameter the shared body cannot prove a number: refused by name (fail closed)', () => {
-    // the parameter takes its argument's type per call (User Manual), which the shared frame does not know;
-    // a bool there would be "did it change", not a difference
-    const r = refusalOf(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\n`)
+  it('…and over an UNTYPED parameter: a difference where every call passes a number (engine 141)', () => {
+    // the parameter takes its argument's type per call (User Manual: untyped parameters)
+    const [y] = run(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\n`)
+    const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
+    expect(hand.some((v) => Number.isFinite(v) && v !== 0)).toBe(true)
+    expect(differ(RDDT, y, hand)).toEqual([])
+  }, T)
+  it('⛔ …and refused by name where one call passes a true/false value: there it asks whether it changed', () => {
+    const r = refusalOf(`${head}${slotX}f(v) =>\n    ta.change(v, 2)\nplot(f(x))\nplot(f(x > 1) ? 1 : 0)\n`)
     expect(r && r.guard).toBe('runtime:statement')
     expect(r.message).toMatch(/cannot prove is a number/)
   })
@@ -168,9 +173,11 @@ describe('R4 — a block that does not run on every bar', () => {
       { bars: barsOf(RDDT), inputs: {}, objectsInRun: true, ...runtimeClockOpts(false) })
     expect(b.ok).toBe(true)
   })
-  it('in a loop: refused by name (several steps a bar)', () => {
-    expect(runGuardOf(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
-      .toBe('runtime:conditional-history')
+  // ⚰️ refused by name until engine 135: one value a bar (`hist-check-10`), so three passes read what one does
+  it('in a loop: the change over the bars, whatever the number of passes', () => {
+    const [y] = run(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`)
+    const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
+    expect(differ(RDDT, y, hand)).toEqual([])
   }, T)
   it('a block on an INPUT runs on every bar or on none: served, x - x[3] (backquant\'s shape)', () => {
     const [y] = run(`${blockHead}mode = input.string("on", "mode", ["on", "off"])\nif mode == "on"\n    y := ta.change(x, 3)\nplot(y)\n`)
@@ -192,9 +199,17 @@ describe('R5 — a bool source is not a difference: refused by name, in the host
   })
 })
 
+describe('⭐ engine 135 — a length worked out on the bar is `x - x[length]` with the bar\'s own length', () => {
+  it('a series length', () => {
+    const [y] = run(`${head}${slotX}plot(ta.change(x, bar_index % 3 + 1))\n`)
+    const [hand] = run(`${head}${slotX}m = bar_index % 3\nplot(x - (m == 0 ? x[1] : m == 1 ? x[2] : x[3]))\n`)
+    expect(hand.some((v) => Number.isFinite(v) && v !== 0)).toBe(true)
+    expect(differ(RDDT, y, hand)).toEqual([])
+  }, T)
+})
+
 describe('R6 — a length that is not a whole number of bars fixed before bar 0, or a wrong shape: refused by name', () => {
   const cases = {
-    'a series length': ['ta.change(x, bar_index % 3 + 1)', /whole number of bars/],
     'zero': ['ta.change(x, 0)', /whole number of bars, 1 or more/],
     'a fraction': ['ta.change(x, 1.5)', /whole number of bars/],
     'three arguments': ['ta.change(x, 2, 3)', /3 arguments/],

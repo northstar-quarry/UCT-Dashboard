@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { light as hapticLight } from '../components/mobile/haptics'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -197,7 +198,7 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic, reloadNativeWidgets } from '../lib/nativeBridge'
+import { hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
 import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
@@ -296,6 +297,7 @@ import { showAppToast } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
+import { factDay, factSource } from '../lib/attentionWords'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -327,6 +329,8 @@ const PERF_KEYS = new Set(PERF_COLS.map(([k]) => k))
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
 // gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
 const ChartPane = lazy(() => import('../components/chart/pane/ChartPane'))
+// "Show on my widget" (bridge v12 widget-config): the iOS / Android app only, fetched only when that app has it.
+const WidgetListChoice = lazy(() => import('../components/mobile/WidgetListChoice'))
 // Configurable columns (right-click a header to hide/show, drag a gridline to resize).
 // Flag + Sym are fixed (star + identity). Persisted per-user in localStorage.
 // The column CATALOG lives in ./watchlist/watchlistColumns (the Agent reads it too).
@@ -578,6 +582,21 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
 /** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
  *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+// Lane M (top-tier audit round 2): how far a short left swipe opens a row, and so how wide its revealed Remove is.
+export const SWIPE_REVEAL_PX = 88
+
+// A row's visible right edge, in its own untransformed coordinates: the screen's, or its scroller's when that is
+// narrower. A wide row scrolls sideways, and what a left swipe reveals must sit where the member can see it.
+function visibleRightOf(el) {
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  let right = document.documentElement.clientWidth || window.innerWidth
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflowX !== 'visible') { right = Math.min(right, p.getBoundingClientRect().right); break }
+  }
+  return Math.max(0, Math.min(r.right, right) - r.left)
+}
+
 function alertPriceDefault(q) {
   const p = Number(q?.price)
   if (!Number.isFinite(p) || p <= 0) return ''
@@ -621,8 +640,10 @@ const WatchRow = React.memo(function WatchRow({
   // UCT frame (owner 11-13): no star column — the star sits right after the ticker instead
   // (shown on row hover; a flagged ticker keeps a small solid one). Same toggle as the column.
   inlineFlag = false,
-  // Lane Y5 (X9) touch row actions. Swipe LEFT = flag (a long swipe = set a price alert); swipe RIGHT = remove (with
-  // an undo toast, the list's own job). Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
+  // Lane Y5 (X9) touch row actions, in iOS's order since lane M (top-tier audit round 2): swipe RIGHT = flag (a long
+  // swipe = set a price alert); swipe LEFT = reveal Remove, which a tap confirms (a long full swipe removes at once).
+  // Either remove has an undo toast (the list's own job, once the server has confirmed). It used to be: swipe right
+  // and the row was gone. Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
   onSwipeRemove = null, onSwipeAlert = null, chgMode = 'pct', onCycleChg = null,
 }) {
   // ⭐ (2026-12-18, lever 2 S2) THE ROW READS THE LIST'S SELECTION ITSELF (watchlist/listSelection.js useRowSelected): it
@@ -642,10 +663,16 @@ const WatchRow = React.memo(function WatchRow({
   // table sideways, and a sideways drag from the ticker is the row's own gesture.
   const swipe = useSwipeAction({
     enabled: !isGroup,
-    onSwipeLeft: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
-    onSwipeRight: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
+    reveal: onSwipeRemove ? SWIPE_REVEAL_PX : 0,
+    onSwipeRight: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
+    onSwipeLeft: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
   })
-  const symBind = wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props
+  const [visRight, setVisRight] = useState(null)
+  // Measured as a finger lands (the row is not moved yet), never on a mouse press or a render.
+  const measureBind = useMemo(() => ({
+    onPointerDown: (e) => { if (e.pointerType !== 'mouse') setVisRight(visibleRightOf(e.currentTarget.closest('[data-watch-sym]'))) },
+  }), [])
+  const symBind = mergeHandlers(wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props, onSwipeRemove ? measureBind : null)
   const chgPointerRef = useRef('mouse')
   const onChgDown = useCallback((e) => { chgPointerRef.current = e.pointerType || 'mouse' }, [])
   const onChgClick = useCallback((e) => {
@@ -862,7 +889,9 @@ const WatchRow = React.memo(function WatchRow({
     return null
   }
   const activateRow = () => (isGroup ? onToggleGroup?.(sym) : onSelect(sym))
-  const swipeHint = swipe.pending === 'right' ? 'Remove' : swipe.pending === 'leftLong' ? 'Set alert' : swipe.pending === 'left' ? (flagged ? 'Unflag' : 'Flag') : null
+  const flagWord = flagged ? 'Unflag' : 'Flag'
+  const swipeHint = swipe.pending === 'left' || swipe.pending === 'leftLong' ? 'Remove'
+    : swipe.pending === 'rightLong' && onSwipeAlert ? 'Set alert' : swipe.pending ? flagWord : null
   return (
     <div
       data-watch-sym={sym}
@@ -896,9 +925,23 @@ const WatchRow = React.memo(function WatchRow({
       }}
     >
       {orderedKeys.map(cellFor)}
-      {swipe.offset !== 0 && (
+      {swipe.offset !== 0 && !swipe.open && (
         <span className={styles.swipeHint} data-kind={swipe.pending || 'none'} aria-hidden="true"
-          style={{ left: `${8 - swipe.offset}px` }}>{swipeHint || (swipe.offset > 0 ? 'Remove' : (flagged ? 'Unflag' : 'Flag'))}</span>
+          // A right swipe's hint sits in the space it opens at the left; a left swipe's at the visible right.
+          style={swipe.offset > 0 ? { left: `${8 - swipe.offset}px` }
+            : { left: `${(visRight ?? 0) - 8 - swipe.offset}px`, transform: 'translate(-100%, -50%)' }}
+        >{swipeHint || (swipe.offset > 0 ? flagWord : 'Remove')}</span>
+      )}
+      {swipe.open && (
+        <button
+          type="button"
+          data-swipe-action=""
+          className={styles.swipeReveal}
+          style={{ left: `${visRight ?? 0}px`, width: `${SWIPE_REVEAL_PX}px` }}
+          aria-label={`Remove ${sym}`}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); swipe.close(); onSwipeRemove(sym, wlId) }}
+        >Remove</button>
       )}
     </div>
   )
@@ -1077,6 +1120,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   // nothing measured yet counts as on screen, as does everything inside that margin.
   const viewTop = virt.scrollOffset
   const viewH = virt.scrollRect?.height
+  const measured = viewH > 0
   const rowOffscreen = (vi) => {
     if (!Number.isFinite(viewTop) || !(viewH > 0)) return false
     const size = vi.end - vi.start
@@ -1135,6 +1179,9 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
     const idx = items.findIndex((it) => it?.sym === scrollToSym && !it.isGroup)
     if (idx < 0) return                                  // row not rendered yet — retry on next items change
+    // (2026-12-24) NOR BEFORE THE LIST KNOWS ITS OWN HEIGHT (a frame after it mounts): centred in a view of no height, a
+    // list opening on a stock near its top was left scrolled, its first rows under the header. `measured` asks again.
+    if (!measured) return
     // ⭐ (2026-11-26, owner: "jumpy") THE LEAST SCROLL. This re-centred the list on EVERY selection change, so each arrow
     // press moved the whole list under the member's eye. Now (TradingView-like): a row already in view does not move the
     // list; a row in view in part, or one row past an edge (the arrow press at the bottom), scrolls the least
@@ -1158,8 +1205,8 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     } catch { /* mid-mount */ }
     scrolledForRef.current = scrollToSym
   }
-  useEffect(() => { if (!selection) followSelection(scrollToSym) }, [scrollToSym, items]) // eslint-disable-line react-hooks/exhaustive-deps
-  const follower = selection ? <SelectionEffect store={selection} run={followSelection} deps={[items]} /> : null
+  useEffect(() => { if (!selection) followSelection(scrollToSym) }, [scrollToSym, items, measured]) // eslint-disable-line react-hooks/exhaustive-deps
+  const follower = selection ? <SelectionEffect store={selection} run={followSelection} deps={[items, measured]} /> : null
   if (items.length === 0) return <>{follower}<div className={styles.wlEmpty}>{emptyText}</div></>
   return (
     <>
@@ -1207,8 +1254,7 @@ function AttentionFacts({ facts }) {
         <div key={`${f.kind}-${i}`} className={styles.attnFact}>
           <div className={styles.attnFactLabel}>{f.label}</div>
           <div className={styles.attnFactMeta}>
-            {f.as_of ? `As of ${f.as_of}` : 'Date unavailable'} · {f.source || 'unknown source'}
-            {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+            {f.as_of ? `As of ${factDay(f.as_of) || f.as_of}` : 'Date unavailable'} · {factSource(f)}
           </div>
         </div>
       ))}
@@ -1612,7 +1658,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {flaggedHint ? <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</> : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
+        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -1785,8 +1832,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         clear()
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
         }, LONG_PRESS_MS)
@@ -4367,7 +4413,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
           {isShared && <span className={styles.pubBadge}>PUB</span>}
-          <span className={styles.flaggedHint}>Shift+F</span>
+          {!isTouch && <span className={styles.flaggedHint}>Shift+F</span>}
           {user && (
             <div className={styles.wlActions} onClick={e => e.stopPropagation()}>
               {flagged.length > 0 && (
@@ -4442,7 +4488,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. Press <strong>Shift+F</strong> on any chart.</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}
@@ -5247,6 +5293,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setImportText('')
                 setCtxMenu(null)
               }}>Import tickers</button>
+            )}
+            {ctxMenu.isOwner && hasNativeCapability('widget-config') && (ctxMenu.id === 'flagged'
+              || (myLists?.find(w => w.id === ctxMenu.id) && !myLists.find(w => w.id === ctxMenu.id).is_prebuilt)) && (
+              <Suspense fallback={null}>
+                <WidgetListChoice
+                  listId={String(ctxMenu.id)}
+                  listName={ctxMenu.id === 'flagged' ? (flaggedName || 'Flagged') : myLists.find(w => w.id === ctxMenu.id).name}
+                  itemClassName={styles.ctxItem}
+                  onDone={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))}
+                />
+              </Suspense>
             )}
             {wlHistoryAvailable && ctxMenu.isOwner && ctxMenu.id !== 'flagged'
               && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id))

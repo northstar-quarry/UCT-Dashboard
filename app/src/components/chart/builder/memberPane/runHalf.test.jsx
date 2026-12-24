@@ -34,7 +34,7 @@ import { resetObjectRenderDrops } from '../../engine/objectRenderNotice'
 import AttachedPineDisclosures from '../../pane/AttachedPineDisclosures'
 import { RUN_HALF_SOURCE_STAMP } from './memberPaneDefinition'
 import { setRunHalfObjectEvidence } from '../../engine/runHalfRailSeam'
-import { storedBytesOf } from './storedBytes'
+import { storedBytesOf, hostPartBytesOf, storeCapOf, RUNTIME_DOCUMENT_BYTE_BUDGET } from './storedBytes'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -160,8 +160,8 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     expect(JSON.stringify(d.definition)).toBe(JSON.stringify(door(CLEAN, { id, routeHostPartial: false }).definition))
   })
 
-  it('⛔ a document the run half would push past the store\'s 64 KiB is not minted', () => {
-    const pad = `// ${'x'.repeat(70000)}`
+  it('⛔ a document the run half would push past a run document\'s 128 KiB is not minted (engine 147: 64 KiB before)', () => {
+    const pad = `// ${'x'.repeat(135000)}`
     const d = door(`${SRC}${LF}${pad}${LF}`)
     expect(d.ok, d.reason).toBe(true)
     expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
@@ -173,7 +173,7 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     const id = 'u_member-pane-rhborder'
     // the largest comment for which the run half is still minted
     let lo = 0
-    let hi = 66000
+    let hi = 132000
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1
       if (door(withPad(mid), { id }).runHalf) lo = mid; else hi = mid
@@ -181,8 +181,9 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     const minted = door(withPad(lo), { id })
     expect(minted.runHalf).toBeTruthy()
     const bytes = storedBytesOf(minted.definition)
-    expect(bytes).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
-    expect(bytes, 'a borderline document, not a small one').toBeGreaterThan(DOCUMENT_BYTE_BUDGET - 64)
+    expect(bytes).toBeLessThanOrEqual(RUNTIME_DOCUMENT_BYTE_BUDGET)
+    expect(bytes, 'a borderline document, not a small one').toBeGreaterThan(RUNTIME_DOCUMENT_BYTE_BUDGET - 64)
+    expect(hostPartBytesOf(minted.definition)).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
     const over = door(withPad(hi), { id })
     expect(over.runHalfDeclined && over.runHalfDeclined.code).toBe('run-half:size')
     expect(JSON.stringify(over.definition)).toBe(JSON.stringify(door(withPad(hi), { id, routeHostPartial: false }).definition))
@@ -207,9 +208,10 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
   // ⭐ A6 SYNTHETIC — the host-partial subject #4342 took away, restored as a fixture WRITTEN HERE (never vendor
   // source): `HOST_PARTIAL_OVER_CAP` draws hundreds of last-bar labels the host program carries (its `objects`
   // document alone is past the cap) and one label from inside a loop the host cannot follow (`partial`), so the
-  // door mints a run half and declines it naming the HOST document as the cause.
+  // door mints a run half and declines it naming the HOST document as the cause. (engine 147: past the run document's cap
+  // too, by a long comment; where the run document fits, the door shows that one: `oversizeKeep.test.jsx`, K1 SYNTHETIC.)
   it('A6 SYNTHETIC — a host-partial document already past the cap WITHOUT the run half says so, with the run half share', () => {
-    const d = door(HOST_PARTIAL_OVER_CAP)
+    const d = door(`${HOST_PARTIAL_OVER_CAP}${LF}// ${'x'.repeat(130000)}${LF}`)
     expect(d.ok, d.reason).toBe(true)
     expect(assessObjectLoss(d.translation).verdict).toBe('partial')
     expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
@@ -223,8 +225,21 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     expect(d.definition.compute.runtimeObjects).toBeUndefined()
     expect(d.oversize && d.oversize.bytes).toBe(Number(m[1]))
   }, 240000)
-  it('A6 CONTROL — where the run half is what passes the cap (dual-view-htf), the sentence still says so', () => {
-    const d = door(committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b'))
+  // ⭐ engine 147 — its 62 KB script made the document 66,655 bytes, 1,119 over the 64 KiB every document was held to, so its
+  // drawings stayed withheld. A document with a run half holds the whole script and is allowed a run document's 128 KiB.
+  it('a long script (dual-view-htf) gets its run half: the host part fits 64 KiB, the whole 128 KiB', () => {
+    const { definition, runHalf } = door(committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b'))
+    expect(runHalf && runHalf.minted).toBe(true)
+    expect(storedBytesOf(definition)).toBeGreaterThan(DOCUMENT_BYTE_BUDGET)
+    expect(storedBytesOf(definition)).toBeLessThanOrEqual(storeCapOf(definition))
+    expect(storeCapOf(definition)).toBe(RUNTIME_DOCUMENT_BYTE_BUDGET)
+    expect(hostPartBytesOf(definition)).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
+    const bare = { ...definition, compute: { ...definition.compute, runtimeObjects: undefined } }
+    expect(storeCapOf(bare), 'without a run half the cap is the formula one').toBe(DOCUMENT_BYTE_BUDGET)
+  }, 240000)
+
+  it('A6 CONTROL — where the run half is what passes the cap, the sentence still says so', () => {
+    const d = door(`${committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b')}${LF}// ${'x'.repeat(70000)}${LF}`)
     expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
     const m = /^with the run half the document is (\d+) bytes as the store counts it, past its (\d+)-byte cap \((\d+) without it; the run half adds (\d+)\)$/.exec(d.runHalfDeclined.why)
     expect(m, d.runHalfDeclined.why).toBeTruthy()
@@ -338,17 +353,15 @@ describe('⛔ the bind\'s other gates (review 2: X5, X7)', () => {
 describe('⛔ a refused run half over a host picture with no drawings still says why (review 3)', () => {
   // the original fixture: the host program loses EVERY drawing (`definition.objects` is null)
   const SRC0 = SRC.replace(`${LF}    line.new(bar_index - 1, low, bar_index, high)`, '')
-  it('⭐ ENGINE 54 — nothing the host draws to compare: refused (no comparable object), the sentence said', () => {
+  it('nothing the host draws to compare: the run\'s drawings are drawn (2026-12-23); a run that draws nothing is refused, by name', () => {
     const d = door(SRC0)
     expect(d.runHalf, JSON.stringify(d.runHalfDeclined)).toBeTruthy()
-    expect(runHalfOf(bind(install(d.definition)))).toEqual({ state: 'refused', code: 'run-half:no-comparable-objects' })
+    expect(runHalfOf(bind(install(d.definition)))).toEqual({ state: 'served', code: null })
+    const none = door(SRC0.replace('if close[i] > open[i]', 'if close[i] > open[i] + 1e9'))
+    expect(none.runHalf, JSON.stringify(none.runHalfDeclined)).toBeTruthy()
+    expect(runHalfOf(bind(install(none.definition)))).toEqual({ state: 'refused', code: 'run-half:no-comparable-objects' })
   })
   it('the member reads the refusal sentence, and a layer the run drew before is emptied', () => {
-    // ⭐ ENGINE 54 — a run half with nothing comparable is refused (above); the Part 2 hook
-    // admits it on recorded evidence, which is what lets this chart draw the run's labels first
-    setRunHalfObjectEvidence([{ sha256: runtimeSourceHash(SRC0), captures: [
-      { capture: 'a', verdict: 'MATCH', objectsV2: true, runtimeOn: true },
-      { capture: 'b', verdict: 'MATCH', objectsV2: true, runtimeOn: true }] }])
     const d = door(SRC0)
     expect(d.runHalf, JSON.stringify(d.runHalfDeclined)).toBeTruthy()
     expect(d.definition.objects).toBeFalsy()
@@ -374,7 +387,6 @@ describe('⛔ a refused run half over a host picture with no drawings still says
     expect(t).toContain(runHalfRefusedSentence('pane:not-graded'))
     expect(t).not.toMatch(GUARD_TOKEN)
     binder.teardown()
-    setRunHalfObjectEvidence([])
   })
 })
 

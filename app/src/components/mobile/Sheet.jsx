@@ -5,6 +5,7 @@ import { trapTabKey } from './useFocusTrap'
 import { acquireFullscreenSheet } from './fullscreenSheetAttr'
 import { inertBackground, openerLayer, MODAL_Z } from './backgroundInert'
 import useSheetHistory from './useSheetHistory'
+import { motion } from './motionLoader'
 import styles from './Sheet.module.css'
 
 /* Sheet — responsive modal / drawer primitive.
@@ -101,6 +102,17 @@ export default function Sheet({
   // The live drag offset, beside the state that paints it: pointerup decides
   // the dismissal from THIS, never inside a state updater (see below).
   const dragYRef = useRef(0)
+  // Lane M (top-tier audit round 2). ⛔ THE EXIT ANIMATES A COPY, NEVER THE SHEET. The backdrop's ref cleanup runs
+  // as React detaches it, while it is still in the document (whether the sheet closed through `open` or its caller
+  // unmounted it): motion.js draws a copy in its place and slides it away. So a close still releases everything in
+  // one commit (focus goes back, the page leaves `inert`, the scroll lock and the history entry go) and no caller
+  // waits for the dialog to leave. Before motion.js has loaded (the first call fetches it), and under Reduce
+  // Motion, the close is instant, exactly as before. ⛔ The logic lives in motion.js, a lazy chunk: this file is on
+  // the Notebook's first open, whose byte budget gates promotion.
+  const backdropRef = useCallback((el) => {
+    motion()?.sheetEnter(el, panelRef)
+    return () => motion()?.sheetExit(el, panelRef)
+  }, [])
 
   // ⛔⛔ THE LATEST onClose LIVES IN A REF, AND NOTHING THAT MOVES FOCUS DEPENDS
   // ON ITS IDENTITY. Callers pass `onClose` inline, so it is a new function on
@@ -293,17 +305,20 @@ export default function Sheet({
   useEffect(() => { if (open) { dragYRef.current = 0; setDragY(0) } }, [open])
 
   // Drag-to-dismiss for bottom sheet (dampened, reuses PullToRefresh math)
+  // The grip and (lane M) the header both start a drag. motion.js (once loaded) refuses a drag from a field, tracks
+  // the finger's speed so a flick dismisses, and captures the pointer only once it has moved (a tap on the × stays
+  // a click on the ×; a touch is captured to what it pressed anyway).
   const onHandlePointerDown = useCallback((e) => {
-    if (!isBottomSheet) return
+    if (!isBottomSheet || motion()?.dragStart(e, panelRef) === false) return
     draggingRef.current = true
     startY.current = e.clientY
     dragYRef.current = 0
-    e.currentTarget.setPointerCapture?.(e.pointerId)
   }, [isBottomSheet])
 
   const onHandlePointerMove = useCallback((e) => {
     if (!draggingRef.current) return
     const diff = e.clientY - startY.current
+    motion()?.dragMove(e, diff)
     const next = diff > 0 ? diff : diff * 0.25 // resist upward
     dragYRef.current = next
     setDragY(next)
@@ -315,10 +330,10 @@ export default function Sheet({
   // RENDER, twice (update rebasing), so the caller's onClose ran twice inside
   // a render with a "Cannot update a component while rendering a different
   // component" warning (G-064 close-out re-review; railed in Sheet.test.jsx).
-  const onHandlePointerUp = useCallback(() => {
+  const onHandlePointerUp = useCallback((e) => {
     if (!draggingRef.current) return
     draggingRef.current = false
-    const dismiss = dragYRef.current > 110
+    const dismiss = motion()?.dragEnd(e, dragYRef.current, panelRef) ?? dragYRef.current > 110
     dragYRef.current = 0
     setDragY(0)
     if (dismiss) onCloseRef.current?.()
@@ -340,11 +355,19 @@ export default function Sheet({
       ? undefined
       : { maxWidth: typeof maxWidth === 'number' ? `${maxWidth}px` : maxWidth }
 
+  const drag = isBottomSheet && {
+    onPointerDown: onHandlePointerDown,
+    onPointerMove: onHandlePointerMove,
+    onPointerUp: onHandlePointerUp,
+    onPointerCancel: onHandlePointerUp,
+  }
+
   return (<>
     {/* W11-R80: where this sheet is rendered, for `openerLayer` (hidden, no box, no name). */}
     <span ref={anchorRef} hidden style={ANCHOR_STYLE} data-sheet-anchor="" />
     {createPortal(
     <div
+      ref={backdropRef}
       className={`${styles.backdrop} ${styles[resolved]}`}
       style={backdropZ != null ? { zIndex: backdropZ } : undefined}
       onMouseDown={(e) => {
@@ -366,18 +389,12 @@ export default function Sheet({
         style={panelStyle}
       >
         {isBottomSheet && (
-          <div
-            className={styles.grip}
-            onPointerDown={onHandlePointerDown}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            onPointerCancel={onHandlePointerUp}
-          >
+          <div className={styles.grip} {...drag}>
             <span className={styles.gripBar} />
           </div>
         )}
         {title != null && (
-          <div className={styles.header}>
+          <div className={styles.header} {...drag}>
             <div className={styles.title} id={nameFromTitle ? titleId : undefined}>{title}</div>
             <button className={styles.close} onClick={onClose} aria-label="Close">×</button>
           </div>

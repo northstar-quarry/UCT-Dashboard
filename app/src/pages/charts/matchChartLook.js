@@ -9,7 +9,8 @@
 // "make it all live fully for everyone and everything always"): a layout with no record
 // matches its chart; only an explicit `{ on: false }` (the member turned it off) does not.
 // chartId is the chart the switch was turned on from; when that chart is gone (or none was
-// named) the lead is the top-left chart on the board.
+// named) the lead is the chart the member chose as their main chart (`charts_default_chart_widget`), else the
+// top-left chart on the board.
 //
 // Everything here is PURE. The writes reuse the existing "All widgets" theme mapping
 // (mapThemeToWidgetSettings / patchWidgetOptsWithTheme), so a matched widget is exactly what
@@ -18,6 +19,7 @@
 import { mergeChartSettings } from '../../components/chart/chartDefaults'
 import { mapThemeToWidgetSettings, patchWidgetOptsWithTheme, WIDGET_GLOBAL_PREF_KEYS } from '../../components/chart/chartThemes'
 import { sanitizeChartTabs } from './chartTabs'
+import { chosenMainChart } from '../../components/chart/pane/ownChartSettings'
 
 /** Is the switch on for this layout? On unless the member turned it off. */
 export function matchChartOn(layout) {
@@ -60,8 +62,22 @@ export function chartLookTheme(chartSettings) {
   }
 }
 
+/** The main chart the member chose, when it leads: a chart the layout names (`matchChart.chartId`) comes first. */
+function leadByChoice(layout, defaultChartRaw) {
+  const named = layout?.matchChart?.chartId
+  if (named != null && (layout?.widgets || []).some(w => w?.type === 'chart' && String(w.id) === String(named))) return null
+  return chosenMainChart(layout, defaultChartRaw)
+}
+
+/** The id of the chart the board's widgets follow, or null when the board has no chart. */
+export function leadChartId(layout, defaultChartRaw) {
+  return leadByChoice(layout, defaultChartRaw)?.id ?? leadChartWidget(layout?.widgets, layout?.matchChart?.chartId)?.id ?? null
+}
+
 /** The look of the layout's lead chart, or null when there is no chart to follow. */
-export function leadChartLook(layout, seed) {
+export function leadChartLook(layout, seed, defaultChartRaw = null) {
+  const chosen = leadByChoice(layout, defaultChartRaw)
+  if (chosen) return chartLookTheme(chosen.settings || seed || {})
   const lead = leadChartWidget(layout?.widgets, layout?.matchChart?.chartId)
   if (!lead) return null
   return chartLookTheme(shownChartSettings(lead, seed))

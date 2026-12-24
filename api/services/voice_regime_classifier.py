@@ -173,38 +173,38 @@ def _classify(signals: dict) -> tuple[str, float, list[str]]:
     if pct50 is not None:
         if pct50 >= 70:
             votes["bull_trend"] += 2.0
-            reasons.append(f"{pct50:.0f}% above 50MA (broad participation)")
+            reasons.append(f"{pct50:.0f}% of stocks above their 50-day average (broad participation)")
         elif pct50 >= 55:
             votes["bull_trend"] += 1.0
             votes["distribution"] += 0.5
-            reasons.append(f"{pct50:.0f}% above 50MA (decent)")
+            reasons.append(f"{pct50:.0f}% of stocks above their 50-day average (decent)")
         elif pct50 >= 40:
             votes["chop"] += 1.5
             votes["bull_correction"] += 1.0
-            reasons.append(f"{pct50:.0f}% above 50MA (mixed)")
+            reasons.append(f"{pct50:.0f}% of stocks above their 50-day average (mixed)")
         elif pct50 >= 25:
             votes["bull_correction"] += 2.0
             votes["distribution"] += 1.0
-            reasons.append(f"{pct50:.0f}% above 50MA (deteriorating)")
+            reasons.append(f"{pct50:.0f}% of stocks above their 50-day average (deteriorating)")
         else:
             votes["bear_trend"] += 2.5
-            reasons.append(f"{pct50:.0f}% above 50MA (broken)")
+            reasons.append(f"{pct50:.0f}% of stocks above their 50-day average (broken)")
 
     # ── % above 200-day MA ──
     if pct200 is not None:
         if pct200 >= 70:
             votes["bull_trend"] += 1.5
-            reasons.append(f"{pct200:.0f}% above 200MA (long-term healthy)")
+            reasons.append(f"{pct200:.0f}% of stocks above their 200-day average (long-term healthy)")
         elif pct200 >= 50:
             votes["bull_correction"] += 1.0
             votes["distribution"] += 0.5
         elif pct200 >= 30:
             votes["distribution"] += 1.0
             votes["chop"] += 1.0
-            reasons.append(f"{pct200:.0f}% above 200MA (weakening)")
+            reasons.append(f"{pct200:.0f}% of stocks above their 200-day average (weakening)")
         else:
             votes["bear_trend"] += 2.0
-            reasons.append(f"{pct200:.0f}% above 200MA (bearish)")
+            reasons.append(f"{pct200:.0f}% of stocks above their 200-day average (bearish)")
 
     # ── New highs vs new lows ──
     if nh or nl:

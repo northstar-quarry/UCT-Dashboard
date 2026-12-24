@@ -19,7 +19,7 @@
 // ([GAP_ROW, gap index, 0...]) where each gap the chain shows fell among them (`markers`: the frame index it was marked
 // before, half a step: see decodeShard). Rows of a frame the reader REFUSES (`skip`) are left out, as its frame is.
 
-import { FrameError, NO_SEQ, RAW_SCALE, KNOWN_FLAGS, FLAG_AV, crc32, inflateIfGzip } from './codec'
+import { FrameError, NO_SEQ, RAW_SCALE, KNOWN_FLAGS, FLAG_AV, crc32, inflateIfGzip } from './codec.js'
 
 export const SNAP_VERSION = 1
 /** The most shards a head may name (the publisher writes 256). */

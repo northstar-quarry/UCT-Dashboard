@@ -1531,6 +1531,9 @@ def check_js_drawings(source: Any, drawings: Any) -> List[Finding]:
     the chart (the Pine lane's ``check_drawings``, which the JavaScript lane never had). Judged on the longer history before
     it is said (``drawings-none`` is a silence code)."""
     families = js_drawing_families(source)
+    from api.services import door_in_view   # (2026-12-22) drawn on earlier bars and taken off since is not "draws nothing"
+    if door_in_view.drew_before(drawings):
+        return []
     if families and _drawn_count(drawings) == 0:
         return [Finding("drawings-none", "", f"its {_family_words(families)} draw nothing on any of these bars")]
     return []
@@ -3475,6 +3478,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
         from api.services import door_chart_reads as der
+        from api.services import door_in_view
+        door_in_view.watch()                           # (2026-12-22) this check's runs keep where their drawings stood
         # ⭐⭐ (2026-12-20, set N N116: `data: ids`, a list built in code, read 27 earnings ids the chart supplied and drew)
         # a read list this check cannot read off the source is not supplied here: the run would read nothing and call
         # the member's working histogram empty. Not run, nothing said.
@@ -3578,13 +3583,15 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None, full.get("alerts")), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
+        # (2026-12-22) is anything it draws on the bars a member sees on open?
+        v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         probed = (rows, given, carried)                # (2026-12-21) its bars and reads, for `door_run_probe`
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")
-                             or alert_uncounted(v.facts, source)):
+                             or alert_uncounted(v.facts, source) or door_in_view.unconfirmed(v.facts)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -3603,6 +3610,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
+                    v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
                     v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
@@ -3627,6 +3635,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if deep:
                 v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
                 reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
+                from api.services import door_in_view_repair   # (2026-12-23) what is in view is the deep run's too
+                v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
         if reach:
@@ -3662,6 +3672,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.record = run_record(meta3, cols3, sampled["run"].get("drawings"))
             if tried["drew"] == "as-is":               # the build as the member's chart runs it: its facts are that run's
                 v.facts = {**v.facts, "drawn": drawn_fact(sampled["run"].get("drawings"), rows)}
+                v.facts = door_in_view.with_fact(v.facts, tf, rows, meta3, cols3, sampled["run"].get("drawings"))
                 v.facts.update(last_values(meta3, cols3, rows))
         if tried:
             v.facts = {**v.facts, "sample_run": {"typed": dict(list((tried.get("typed") or {}).items())[:12]),

@@ -21,16 +21,20 @@
 // The reads go through marketRead.js (the terminal's one bare-SWR reader). Nothing here polls:
 // the server keeps a priced move for 15 minutes.
 import { useMemo, useState } from 'react'
+import useSWR from 'swr'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
 import { formatCurrency, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
+import { headlineKey } from '../../../components/terminal/SecurityHeadline'
+import { snapshotFetcher } from '../../../components/terminal/headlineSnapshot'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
   EXPECTED_MOVE_CODE, earningsIntelUrl, earningsRead, expectedMoveUrl, expiryIsReportDay, moveRead, pairedRecord, recordVsToday,
-  reportRows,
+  reportRows, withHeadlineDate,
 } from './expectedMoveModel'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export {
@@ -87,6 +91,16 @@ export function pairedSentence(sym, paired, since) {
 
 const ACTUAL_WORDS = { upcoming: 'Not reported yet', 'too-recent': 'Too recent to measure', 'no-actual': 'Not on file' }
 const VERDICT_WORDS = { beyond: 'Moved more than priced', within: 'Stayed within the priced move' }
+
+const REPORT_COLUMNS = [
+  { key: 'day', label: 'Report', type: 'text', firstDir: 'desc', sort: (r) => r.day, required: true },
+  { key: 'implied', label: 'Priced before', sort: (r) => r.impliedPct, thClass: styles.wrapCell,
+    title: 'What the at-the-money straddle priced before the report, as recorded by the nightly job, and the day it was recorded' },
+  { key: 'actual', label: 'Actual move', sort: (r) => r.actualPct, thClass: `${styles.wrapCell} ${styles.phoneTight}`,
+    title: 'The close-to-close move of the session that first traded the result' },
+  { key: 'against', label: 'Against the priced move', phoneHide: true, thClass: styles.wrapCell, title: 'The size of the actual move against the move that was priced before the report',
+    sort: (r) => (r.verdict && r.impliedPct ? Math.abs(r.actualPct) / Math.abs(r.impliedPct) : null) },
+]
 
 function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
   const inPanel = useInTerminalPanel()
@@ -206,18 +220,10 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
       {rows.length ? (
         <>
           <div className={styles.tableBox} data-fold="550">
-            <table className={styles.table} data-testid="terminal-exmv-table"
-              aria-label={`${s} earnings reports, newest first: the move options priced before each and the move the stock made`}>
-              <thead>
-                <tr>
-                  <th scope="col">Report</th>
-                  <th scope="col" className={styles.wrapCell} title="What the at-the-money straddle priced before the report, as recorded by the nightly job, and the day it was recorded">Priced before</th>
-                  <th scope="col" className={`${styles.wrapCell} ${styles.phoneTight}`} title="The close-to-close move of the session that first traded the result">Actual move</th>
-                  <th scope="col" className={`${styles.phoneHide} ${styles.wrapCell}`} title="The size of the actual move against the move that was priced before the report">Against the priced move</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
+            <SortedTable className={styles.table} data-testid="terminal-exmv-table"
+              aria-label={`${s} earnings reports: the move options priced before each and the move the stock made`}
+              columns={REPORT_COLUMNS} rows={rows}>
+              {(r) => (
                   <tr key={r.key} data-testid={`terminal-exmv-row-${r.day}`} data-state={r.state} data-verdict={r.verdict || undefined}>
                     <td>
                       {unbroken(r.day)}
@@ -239,9 +245,8 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
                     </td>
                     <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.verdict ? VERDICT_WORDS[r.verdict] : 'Not compared'}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                )}
+            </SortedTable>
           </div>
           {hasPast ? <p className={styles.lede} data-testid="terminal-exmv-paired">{pairedSentence(s, paired, move.since)}</p> : null}
         </>
@@ -268,13 +273,18 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
   )
 }
 
+const STRIP_OPTS = { dedupingInterval: 5 * 60 * 1000, revalidateOnFocus: false }
+
 function ExpectedMoveBody({ sym: s, code }) {
   const [today] = useState(todayIso)
   const earnQ = useMarketRead(earningsIntelUrl(s))
-  const earn = useMemo(() => earningsRead(earnQ.body, today), [earnQ.body, today])
+  // The day the line above this panel prints (the same cached read), so one screen names one day.
+  const { data: strip, isLoading: stripLoading } = useSWR(headlineKey(s), snapshotFetcher, STRIP_OPTS)
+  const stripDay = String(strip?.[s]?.next_earnings || '').slice(0, 10)
+  const earn = useMemo(() => withHeadlineDate(earningsRead(earnQ.body, today), stripDay, today), [earnQ.body, stripDay, today])
   const earnState = earnQ.loading ? 'loading' : earnQ.error && !earnQ.body ? 'http' : earn.state
 
-  if (earnState === 'loading') return <PanelSkeleton label={`Reading the earnings dates for ${s}`} testId="terminal-exmv-loading" />
+  if (earnState === 'loading' || (earnState === 'ok' && stripLoading)) return <PanelSkeleton label={`Reading the earnings dates for ${s}`} testId="terminal-exmv-loading" />
   if (earnState === 'fund') {
     return (
       <PanelState kind="empty" role="status" testId="terminal-exmv-fund" title={`${s} is a fund, and funds do not report earnings.`}>

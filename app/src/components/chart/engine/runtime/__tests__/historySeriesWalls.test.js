@@ -79,12 +79,13 @@ describe('1 — max_bars_back: a read past the buffer is an error, never an answ
     expect(y[35]).toBe(BARS[20].c)
     expect(y[5]).toBe(BARS[4].c)
   })
-  it('a variable\'s own dynamic offset past the declared buffer stops the run', () => {
+  // ⚰️ this row held a stop (or a refusal): TradingView reads the real past of a script's own value too (WS-C M4; `hist-check-11` / `-12`)
+  it('a variable\'s own dynamic offset past the declared buffer is the real history too', () => {
     const src = v5(', max_bars_back = 20', 'var float x = 0.0\nx := x + close\nvar int n = 0\n'
       + 'n := bar_index >= 30 ? 25 : 1\nplot(x[math.min(n, 30)])\n')
-    const b = built(src)
-    if (b.ok) expect(() => run(src)).toThrow(/history buffer of 20 bars/)
-    else expect(b.refusal.guard).toMatch(/^runtime:/)    // or refused by name at build
+    const sums = []
+    BARS.reduce((acc, b) => { sums.push(acc + b.c); return acc + b.c }, 0)
+    expect(run(src)[0].slice(30)).toEqual(sums.slice(5, N - 25))
   })
   it('CONTROL: no declaration and every read inside 5,000 — byte-identical to before', () => {
     const [y] = run(v5('', 'var int n = 0\nn := bar_index % 3\nplot(close[n])\n'))

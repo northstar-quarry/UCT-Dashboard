@@ -35,6 +35,36 @@ _RUN_LOCK = threading.Lock()
 _owner = {"fd": None, "scheduler": None}
 
 
+def held_alert_text(kind: str, rec: dict) -> str | None:
+    """The ops message for a batch that was refused, or None. Daily and Sunday batches only: a cycle runs every ten
+    minutes, and one message a day is enough. MEASURED 2026-12-22: every batch had been held since 2026-11-04 and
+    nothing said so."""
+    if kind == "cycle" or rec.get("state") != "WITHHELD":
+        return None
+    v = rec.get("validation") or {}
+    why = "; ".join(str(e) for e in v.get("batch_errors") or []) or "no reason recorded"
+    return (f"Company fundamentals are NOT updating: the {kind} batch was held by its safety check. "
+            f"{v.get('changed', 0)} companies are waiting. Reason: {why}")[:1800]
+
+
+def _tell_ops(text: str) -> bool:
+    try:
+        import json
+        import urllib.request as U
+        from api.services.alert_destination import ops_webhook
+        url = ops_webhook("warning", producer="fundamentals_v5")
+        if not url:
+            return False
+        req = U.Request(url, data=json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode(),
+                        headers={"Content-Type": "application/json", "User-Agent": "uct-worker-alert/1"})
+        with U.urlopen(req, timeout=10) as r:
+            r.read(64)
+        return True
+    except Exception as e:                              # the type only: an error's text can carry the webhook address
+        print(f"[fundamentals_v5] ops message failed: {type(e).__name__}", flush=True)
+        return False
+
+
 def _run(kind: str):
     def job():
         with _RUN_LOCK:
@@ -43,6 +73,10 @@ def _run(kind: str):
                 rec = PL.run_batch(kind, target=PUB.R2Target())
                 print(f"[fundamentals_v5] {kind}: {rec.get('state')} {rec.get('version') or ''} "
                       f"{(rec.get('validation') or {}).get('changed', '')}", flush=True)
+                text = held_alert_text(kind, rec)
+                if text:
+                    print(f"[fundamentals_v5] {text}", flush=True)
+                    _tell_ops(text)
             except Exception as e:                      # the batch records its own failure; never kill the worker
                 print(f"[fundamentals_v5] {kind} failed: {e}", flush=True)
     job.__name__ = f"fundamentals_v5_{kind}"

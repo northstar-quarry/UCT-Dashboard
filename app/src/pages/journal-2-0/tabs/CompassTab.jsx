@@ -26,24 +26,8 @@ import useCompassOverview from '../hooks/useCompassOverview'
 import CompassOverview from '../components/CompassOverview'
 import UIcon from '../../../components/ui/UIcon'
 import UnlimitedBadge from '../components/UnlimitedBadge'
-
-function mostRecentClosedMondayISO() {
-  const now = new Date()
-  // JS getDay(): 0=Sun..6=Sat. Convert to Mon=0..Sun=6 for math.
-  const md = (now.getDay() + 6) % 7
-  // If today is Sat (md=5) or Sun (md=6), this week's Fri has closed.
-  // If today is Mon-Fri (md=0..4), the prior week's Fri has closed.
-  const daysBackToFriday = md >= 5 ? md - 4 : md + 3
-  const friday = new Date(now)
-  friday.setDate(now.getDate() - daysBackToFriday)
-  const monday = new Date(friday)
-  monday.setDate(friday.getDate() - 4)
-  return monday.toISOString().slice(0, 10)
-}
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10)
-}
+import { lastClosedWeek } from '../lib/coachWeek'
+import { todayET } from '../lib/calendar'
 
 export default function CompassTab() {
   const { accountId } = useJ2SelectedAccount()
@@ -68,7 +52,7 @@ export default function CompassTab() {
   // P5-B: when the user opens this tab post-close on a day with a recap,
   // and proactive_speak is ON, read today's EOD recap aloud. Once.
   const todaysEodRecap = (eodRecaps || []).find(
-    (r) => r?.day_or_week === todayISO() || r?.day === todayISO(),
+    (r) => r?.day_or_week === todayET() || r?.day === todayET(),
   )
   useHandsFreeEodRecap({ accountId, todaysEodRecap })
 
@@ -94,7 +78,7 @@ export default function CompassTab() {
     )
   }
 
-  const expectedWeek = mostRecentClosedMondayISO()
+  const expectedWeek = lastClosedWeek(todayET())
   const haveCurrent = reviews.some((r) => (r.week_start || r.metadata?.week_start) === expectedWeek)
 
   const onGenerate = async (weekStart) => {
@@ -227,7 +211,7 @@ export default function CompassTab() {
         </h2>
 
         {(() => {
-          const today = todayISO()
+          const today = todayET()
           const haveToday = eodRecaps.some((r) => (r.day || r.metadata?.day) === today)
           if (!haveToday) {
             return (

@@ -67,9 +67,9 @@ def test_ngs_table_exceptions_pfei_rule_and_normal_thursday():
     assert (b["2026-11-20"].sched_date, b["2026-11-20"].sched_time) == ("2026-11-25", "12:00")   # Thanksgiving
     assert (b["2026-10-30"].sched_date, b["2026-10-30"].sched_time, b["2026-10-30"].precision) == \
         ("2026-11-05", "10:30", "rule")
-    later = evmap(cal.rule_events("2027-11-15", back_days=5, fwd_days=20), "eia:ngs")
-    e = later["2027-11-19"]                               # 2027 Thanksgiving is NOT in the table: PFEI footnote rule
-    assert (e.sched_date, e.sched_time, e.precision) == ("2027-11-24", "12:00", "rule")
+    later = evmap(cal.rule_events("2028-11-19", back_days=5, fwd_days=20), "eia:ngs")
+    e = later["2028-11-17"]                               # 2028 Thanksgiving is NOT in the table: PFEI footnote rule
+    assert (e.sched_date, e.sched_time, e.precision) == ("2028-11-22", "12:00", "rule")
     assert "PFEI" in e.provenance
 
 

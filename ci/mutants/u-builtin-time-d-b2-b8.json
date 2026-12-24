@@ -26,17 +26,17 @@
    "file": "app/src/components/chart/engine/ast/interpret.js",
    "from": "  if (kind === 'regular' || kind === 'period') return w.start * 60 === SESSION_OPEN_SECONDS",
    "to": "  if (kind === 'regular' || kind === 'period') return false",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
-   "expectRed": "R2_secs_D_rth"
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
+   "expectRed": "D rth"
   },
   {
    "id": "T4",
    "mutant": "another window is drawn off a daily chart instead of withheld",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "      add(DAY_SESSION_OTHER_CHART)",
-   "to": "      void DAY_SESSION_OTHER_CHART",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
-   "expectRed": "time-session:day-on-other-chart"
+   "from": "add(isDayClockGate(g) ? DAY_OFF_SESSION : DAY_SESSION_OTHER_CHART)",
+   "to": "void 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
+   "expectRed": "D window"
   },
   {
    "id": "T5",

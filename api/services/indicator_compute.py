@@ -1660,7 +1660,7 @@ def scheduled_close_seconds(t: float, tf, holidays=None, early_closes=None):
     from datetime import datetime, timedelta
     zone = _et_zone()
     day = _et_close_at(t, zone)
-    if tf in ("W", "M"):
+    if tf == "W":
         # ⭐ A WEEK OR A MONTH ENDS ON ITS LAST TRADING DAY, not on the day its
         # bar is STAMPED. Our bars are stamped at the period's START, so walking
         # forward is the whole difference between "this week's bar closed" and
@@ -1669,20 +1669,19 @@ def scheduled_close_seconds(t: float, tf, holidays=None, early_closes=None):
         # Python's weekday(): 0=Monday .. 6=Sunday; Friday is 4.
         day = _et_close_at(
             (local + timedelta(days=(4 - local.weekday()) % 7)).timestamp(), zone)
-        if tf == "M":
-            month = datetime.fromtimestamp(day, zone).month
-            while True:
-                nxt = _et_close_at(
-                    (datetime.fromtimestamp(day, zone)
-                     + timedelta(days=7)).timestamp(), zone)
-                if datetime.fromtimestamp(nxt, zone).month != month:
-                    break
-                day = nxt
-    # ⛔⛔ AND THE LAST TRADING DAY IS NOT ALWAYS THAT WEEKDAY. Good Friday closes
-    # the NYSE, so a week ending 2026-04-03 actually ended on the Thursday.
-    if holidays:
+    elif tf == "M":
+        # ⚰️ (2026-12-23) A month was ended on its last FRIDAY, so its bar was called closed up to six days early: December
+        # 2026 from the 24th, though it trades to Thursday the 31st. It ends on its last calendar day, walked back below.
+        # The six hours put a key stamped at midnight UTC, or at midnight New York, on its own date.
+        local = datetime.fromtimestamp(t + 6 * 3600, zone)
+        first_of_next = (local.replace(day=1) + timedelta(days=32)).replace(day=1)
+        day = _et_close_at((first_of_next - timedelta(days=1)).timestamp(), zone)
+    # ⛔⛔ AND THE LAST TRADING DAY IS NOT ALWAYS THAT DAY. Good Friday closes the NYSE, so a week ending 2026-04-03
+    # actually ended on the Thursday; and a month may end on a weekend.
+    if tf in ("W", "M") or holidays:
         for _ in range(7):
-            if _et_ymd(day, zone) not in holidays:
+            weekend = tf == "M" and datetime.fromtimestamp(day, zone).weekday() > 4
+            if not weekend and _et_ymd(day, zone) not in (holidays or ()):
                 break
             day = _et_close_at(
                 (datetime.fromtimestamp(day, zone)
@@ -1723,10 +1722,9 @@ def confirmation_instant(bars: List[dict], tf, holidays=None, early_closes=None,
                          ) -> Optional[float]:
     """WHEN THE NEWEST BAR'S CLOSING UPDATE IS EXPECTED, or ``None``.
 
-    ⚠️ HYPOTHESISED, NOT MEASURED — the hours come from
-    ``nyse_calendar.EXTENDED_CLOSE_HOUR`` / ``EARLY_EXTENDED_CLOSE_HOUR`` and the
-    only thing established about them is a bracket: the vendor had not confirmed
-    at 19:22 ET and had by 20:55 ET on 2026-09-10.
+    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17); the early-close
+    day's 17:00 is not. Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
+    ``EARLY_EXTENDED_CLOSE_HOUR``.
 
     ⛔ INTRADAY HAS NO SEPARATE CONFIRMATION INSTANT. A 5-minute bar's closing
     update is its period ending, which ``scheduled_close_seconds`` already answers;
@@ -1871,15 +1869,24 @@ def _et_wall_instant(d: date, minute_of_day: int) -> float:
 
 
 def bar_date_key(t, tf: Optional[str] = None) -> Optional[str]:
-    """⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date, or, for a bar stamped
-    at MIDNIGHT UTC exactly, that UTC date (``api/index_bars.py`` keys a cash index's bars so). ``None`` for any other
+    """⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date, the date a
+    ``YYYYMMDD`` int spells (how our store keys one), or, for a bar stamped at MIDNIGHT UTC exactly, that UTC date (``api/index_bars.py`` keys a cash index's bars so). ``None`` for any other
     ``t`` and on every intraday chart. Read as an instant, an index's Friday was Thursday evening in New York: every date
     field, and every alert on one, was a day early. MIRROR OF ``indicators.js::barDateKey``, which tells the rest."""
     if tf not in ("D", "W", "M") or isinstance(t, bool):
         return None
     if isinstance(t, str):
         return t if _ISO_DATE_RE.match(t) else None
-    if not isinstance(t, (int, float)) or not isfinite(float(t)) or float(t) % 86400 != 0:
+    if not isinstance(t, (int, float)) or not isfinite(float(t)):
+        return None
+    if isinstance(t, int) and 19000101 <= t <= 99991231:
+        # the store's own key, ``YYYYMMDD`` (`bars_sqlite`): what an alert and the nightly scan are handed. Never a
+        # midnight stamp too: a multiple of 86,400 ends in 00, and no day is 00
+        try:
+            return date(t // 10000, t // 100 % 100, t % 100).isoformat()
+        except ValueError:
+            pass
+    if float(t) % 86400 != 0:
         return None
     try:
         d = date(1970, 1, 1) + timedelta(days=int(t) // 86400)
@@ -1898,7 +1905,7 @@ def keeps_midnight_instants(bars, tf: Optional[str] = None) -> bool:
     days: List[int] = []
     for bar in bars or []:
         t = bar.get("t") if isinstance(bar, dict) else None
-        if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None:
+        if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None or float(t) % 86400 != 0:
             return False
         days.append(int(t) // 86400)
     held = {d for d in days if (d + 3) % 7 >= 5}              # 0 = Monday (1970-01-01 was a Thursday)
@@ -2051,6 +2058,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
                   confirmed: Optional[bool] = None,
                   mode: str = BARSTATE_MODE_CALENDAR,
                   historical: Optional[bool] = None,
+                  unconfirmed: bool = False,
                   ) -> Dict[str, List[MaybeNum]]:
     """The clock columns for a bar series, aligned to ``bars``.
 
@@ -2078,6 +2086,10 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     ⛔ AND AN ABSENT ``tf`` FAILS CLOSED, NEVER TO A DEFAULT. A guessed ``"D"``
     makes ``isdaily`` a confident 1 on a 5-minute chart, which is a wrong answer
     wearing a right one's clothes; ``None`` is "nobody told me".
+
+    ``unconfirmed`` -- the newest bar has closed but its evening confirmation has
+    not come (D / W / M; ``newest_bar_is_forming`` False only, ignored otherwise).
+    Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
     """
     n = len(bars)
     cols: Dict[str, List[MaybeNum]] = {name: [None] * n for name in CLOCK_COLUMNS}
@@ -2152,8 +2164,8 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             # ⛔⛔ VENDOR MODE HAS **TWO** TIME AXES AND THIS ENGINE PINS NEITHER.
             #
             #   instant A — `confirmed`: the closing update happened.
-            #               Bracketed (19:22, 20:55) ET. Hypothesis: 20:00, the
-            #               extended-hours close (`nyse_calendar.EXTENDED_CLOSE_HOUR`).
+            #               20:00 ET, the extended-hours close, measured 2026-12-23
+            #               (`nyse_calendar.EXTENDED_CLOSE_HOUR`).
             #   instant B — `historical`: the bar stopped being the live one.
             #               Bracketed (20:55, 23:57) ET. NO hypothesis at all.
             #
@@ -2193,21 +2205,27 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
     elif newest_bar_is_forming is not None:
         forming = bool(newest_bar_is_forming)
+        # ⭐ THE EVENING OF A CLOSED DAILY BAR (``barstate-evening-2026-12-23.json``):
+        # closed, not confirmed yet, and the last confirmed history bar is the one
+        # before it. Mirrors ``computeClock``'s ``unconfirmed``.
+        evening = not forming and unconfirmed is True
         last_i = n - 1
         cols["isrealtime"] = [1.0 if (forming and i == last_i) else 0.0
                               for i in range(n)]
-        cols["isconfirmed"] = [1.0 - v for v in cols["isrealtime"]]
-        # ⚠️ ``ishistory`` IS AN ALIAS OF ``isconfirmed`` HERE AND IS NOT ONE IN
+        cols["ishistory"] = [1.0 - v for v in cols["isrealtime"]]
+        # ⚠️ ``ishistory`` IS AN ALIAS OF ``isconfirmed`` HERE (but for the evening) AND IS NOT ONE IN
         # PINE. TradingView distinguishes a bar the chart loaded as history from
         # one it watched form; this engine evaluates a STATIC FETCH, where every
         # closed bar arrived the same way, so the distinction has no referent.
         # Recorded rather than hidden -- ``divergences.json`` and
         # ``closedTable.json::_barstate``.
-        cols["ishistory"] = list(cols["isconfirmed"])
+        cols["isconfirmed"] = list(cols["ishistory"])
+        if evening:
+            cols["isconfirmed"][last_i] = 0.0
         # The newest bar that is not still forming: the last bar normally, the
         # one before it while the last is forming, and NO bar when a 1-bar
-        # series is still forming.
-        lch = last_i - 1 if forming else last_i
+        # series is still forming. An unconfirmed newest bar is passed over too.
+        lch = last_i - 1 if (forming or evening) else last_i
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
         # ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and
@@ -2260,10 +2278,13 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     day_close: List[MaybeNum] = [None] * n
     # The one bar whose close depends on the GRID: 09:30 on a 60-minute chart.
     grid60 = None
+    opens_930 = False
     if tf == "60":
         on_hour = on_half = False
         for t in opens:
             dt = _et_from_ts(t, zone)
+            if dt.hour == 9 and dt.minute == 30:
+                opens_930 = True
             if dt.isoweekday() > 5 or dt.hour < 10 or dt.hour > 15:
                 continue
             m60 = int((t - int(t // 3600) * 3600) // 60)
@@ -2367,6 +2388,13 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
                         close = min(t + span, session_close)
                 else:
                     close = min(t + span, session_close)
+            elif 240 <= minute_of_day < (1020 if close_minute < 960 else 1200):
+                # (2026-12-23) a bar of the extended session closes one bar length after it opens (``hist-check-88``); the
+                # 09:00 hour ends at 09:30 on our grid, which opens a bar there. Mirrors ``computeClock``.
+                if tf == "60" and minute_of_day == 540:
+                    close = t + 1800 if opens_930 else (None if grid60 is None else t + span)
+                else:
+                    close = t + span
         elif tf == "D":
             close = session_close
             dclose = session_close

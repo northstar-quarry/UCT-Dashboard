@@ -153,7 +153,7 @@ describe('CompassChat', () => {
     try {
       window.matchMedia = at(false)
       const { unmount } = render(<CompassChat accountId="acc1" />)
-      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)')
+      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Ctrl+Enter to send)')
       unmount()
       window.matchMedia = at(true)
       render(<CompassChat accountId="acc1" />)
@@ -176,7 +176,7 @@ describe('CompassChat', () => {
       expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
       await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
       // The hook reads <html data-hw-keyboard> through a MutationObserver (its records arrive as a microtask).
-      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)'))
+      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Ctrl+Enter to send)'))
     } finally {
       window.matchMedia = real
       __resetHardwareKeyboardForTest()

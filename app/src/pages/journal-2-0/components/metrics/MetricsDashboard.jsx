@@ -17,6 +17,7 @@ import useMobileSWR from '../../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../../hooks/usePreferences'
 import styles from './MetricsDashboard.module.css'
 import Input from '../../../../components/ui/Input'
+import { dateWord } from '../../../../lib/journal-2-0'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => {
@@ -200,12 +201,12 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.stats}>
           <Stat label="Profitable days" value={pct(p.profitableDayPct)} />
-          <Stat label="Daily stdev" value={usd(p.dailyStdev)} />
+          <Stat isPrivate label="Daily stdev" value={usd(p.dailyStdev)} />
           <Stat label="Best-day share" value={pct(p.largestDayShare)}
                 title="Share of winning-day profit from your single best day" />
           <Stat label="Top-3-day share" value={pct(p.top3DayShare)} />
-          <Stat label="Best day" value={p.bestDay ? `${usd(p.bestDay.pnl)} (${p.bestDay.date})` : '—'} />
-          <Stat label="Worst day" value={p.worstDay ? `${usd(p.worstDay.pnl)} (${p.worstDay.date})` : '—'} neg />
+          <Stat isPrivate label="Best day" value={p.bestDay ? <>{usd(p.bestDay.pnl)}<span className={styles.statDay}>{dateWord(p.bestDay.date)}</span></> : '—'} />
+          <Stat isPrivate label="Worst day" value={p.worstDay ? <>{usd(p.worstDay.pnl)}<span className={styles.statDay}>{dateWord(p.worstDay.date)}</span></> : '—'} neg />
         </div>
       )
     case 'risk_ratios':
@@ -228,8 +229,8 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.stats}>
           <Stat label="Win rate" value={pct(p.winRate)} />
-          <Stat label="Avg win" value={usd(p.avgWin)} />
-          <Stat label="Avg loss" value={usd(p.avgLoss)} neg />
+          <Stat isPrivate label="Avg win" value={usd(p.avgWin)} />
+          <Stat isPrivate label="Avg loss" value={usd(p.avgLoss)} neg />
           <Stat label="Payoff" value={num(p.payoff)} />
           <Stat label="Kelly" value={pct(p.kelly)} />
           <Stat label="Half-Kelly" value={pct(p.halfKelly)} title="The practical sizing number" />
@@ -243,18 +244,18 @@ function CardBody({ metricKey, p }) {
     case 'time_intel':
       return (
         <div className={styles.tables}>
-          <MiniTable
+          <MiniTable privateCols={[1]}
             title="By hour (ET)"
             cols={['Hour', 'P&L', 'Trades', 'Win %']}
             rows={(p.byHour || []).map((b) => [`${b.hour}:00`, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
             note={p.hourUnknown > 0 ? `${p.hourUnknown} trades without an hour stamp` : null}
           />
-          <MiniTable
+          <MiniTable privateCols={[1]}
             title="By weekday"
             cols={['Day', 'P&L', 'Trades', 'Win %']}
             rows={(p.byWeekday || []).map((b) => [b.weekday, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
           />
-          <MiniTable
+          <MiniTable privateCols={[1]}
             title="By hold time"
             cols={['Hold', 'P&L', 'Trades', 'Avg R']}
             rows={(p.holdBuckets || []).filter((b) => b.trades > 0)
@@ -265,10 +266,10 @@ function CardBody({ metricKey, p }) {
     case 'risk_per_trade':
       return (
         <div className={styles.stats}>
-          <Stat label="Median risk" value={usd(p.median)} />
-          <Stat label="Mean risk" value={usd(p.mean)} />
-          <Stat label="90th pct" value={usd(p.p90)} />
-          <Stat label="Max" value={usd(p.max)} />
+          <Stat isPrivate label="Median risk" value={usd(p.median)} />
+          <Stat isPrivate label="Mean risk" value={usd(p.mean)} />
+          <Stat isPrivate label="90th pct" value={usd(p.p90)} />
+          <Stat isPrivate label="Max" value={usd(p.max)} />
           <p className={styles.gateNote}>
             Sources — stop: {p.sources?.stop ?? 0} · True R: {p.sources?.trueR ?? 0} · unknown: {p.sources?.unknown ?? 0}
           </p>
@@ -283,7 +284,7 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.tables}>
           {pairs.map(([labelA, a, b, labelB]) => (
-            <MiniTable
+            <MiniTable privateCols={[1]}
               key={a}
               title={`${labelA} vs ${labelB}`}
               cols={['', 'Net P&L', 'Trades', 'Win %', 'Avg R']}
@@ -299,18 +300,18 @@ function CardBody({ metricKey, p }) {
     case 'fees_drag':
       return (
         <div className={styles.stats}>
-          <Stat label="Total fees" value={usd(p.totalFees)} neg />
-          <Stat label="Per trade" value={usd(p.feesPerTrade)} />
+          <Stat isPrivate label="Total fees" value={usd(p.totalFees)} neg />
+          <Stat isPrivate label="Per trade" value={usd(p.feesPerTrade)} />
           <Stat label="Of gross profit" value={pct(p.feesVsGrossProfit)}
                 title="Fees as a share of what your winners produced" />
-          <Stat label="Net P&L" value={usd(p.netPnl)} />
-          <Stat label="Fee-free P&L" value={usd(p.feeFreePnl)}
+          <Stat isPrivate label="Net P&L" value={usd(p.netPnl)} />
+          <Stat isPrivate label="Fee-free P&L" value={usd(p.feeFreePnl)}
                 title="What the same trades would have made with zero costs" />
         </div>
       )
     case 'size_buckets':
       return p.buckets?.length ? (
-        <MiniTable
+        <MiniTable privateCols={[1]}
           title="By entry notional (quartiles)"
           cols={['Size', 'P&L', 'Trades', 'Win %']}
           rows={p.buckets.map((b) => [b.label, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
@@ -321,10 +322,10 @@ function CardBody({ metricKey, p }) {
     case 'monte_carlo':
       return p.terminal ? (
         <div className={styles.stats}>
-          <Stat label="Next 100 trades (median)" value={usd(p.terminal.p50)} />
-          <Stat label="5th–95th pct" value={`${usd(p.terminal.p5)} … ${usd(p.terminal.p95)}`} />
-          <Stat label="Median max DD" value={usd(p.maxDrawdown?.p50)} neg />
-          <Stat label="Worst-case DD (95th)" value={usd(p.maxDrawdown?.p95)} neg />
+          <Stat isPrivate label="Next 100 trades (median)" value={usd(p.terminal.p50)} />
+          <Stat isPrivate label="5th–95th pct" value={`${usd(p.terminal.p5)} … ${usd(p.terminal.p95)}`} />
+          <Stat isPrivate label="Median max DD" value={usd(p.maxDrawdown?.p50)} neg />
+          <Stat isPrivate label="Worst-case DD (95th)" value={usd(p.maxDrawdown?.p95)} neg />
           <Stat label="P(−10% acct)" value={pct(p.probDown10)} />
           <Stat label="P(−20% acct)" value={pct(p.probDown20)} />
           <p className={styles.gateNote}>
@@ -340,18 +341,18 @@ function CardBody({ metricKey, p }) {
       return (
         <div className={styles.tables}>
           <div className={styles.stats}>
-            <Stat label="Dividends" value={usd(p.dividendsTotal)} />
-            <Stat label="Interest" value={usd(p.interestTotal)} />
+            <Stat isPrivate label="Dividends" value={usd(p.dividendsTotal)} />
+            <Stat isPrivate label="Interest" value={usd(p.interestTotal)} />
           </div>
           {p.byMonth?.length > 0 && (
-            <MiniTable
+            <MiniTable privateCols={[1]}
               title="By month (last 12)"
               cols={['Month', 'Amount']}
               rows={p.byMonth.map((m) => [m.month, usd(m.amount)])}
             />
           )}
           {p.topSymbols?.length > 0 && (
-            <MiniTable
+            <MiniTable privateCols={[1]}
               title="Top payers"
               cols={['Symbol', 'Amount']}
               rows={p.topSymbols.map((t) => [t.symbol, usd(t.amount)])}
@@ -442,16 +443,16 @@ function CustomKpiCard({ kpis, results, vocabulary, onChange }) {
   )
 }
 
-function Stat({ label, value, title, neg }) {
+function Stat({ label, value, title, neg, isPrivate }) {
   return (
     <div className={styles.stat} title={title}>
       <span className={styles.statLabel}>{label}</span>
-      <span className={`${styles.statValue} ${neg ? styles.neg : ''}`}>{value}</span>
+      <span className={`${styles.statValue} ${neg ? styles.neg : ''}`} data-private={isPrivate || undefined}>{value}</span>
     </div>
   )
 }
 
-function MiniTable({ title, cols, rows, note }) {
+function MiniTable({ title, cols, rows, note, privateCols = [] }) {
   return (
     <div className={styles.miniTableWrap}>
       <h6 className={styles.miniTitle}>{title}</h6>
@@ -459,7 +460,7 @@ function MiniTable({ title, cols, rows, note }) {
         <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>
+            <tr key={i}>{r.map((v, j) => <td key={j} data-private={privateCols.includes(j) || undefined}>{v}</td>)}</tr>
           ))}
         </tbody>
       </table>

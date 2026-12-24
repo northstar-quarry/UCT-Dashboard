@@ -21,7 +21,7 @@ import path from 'node:path'
 
 import {
   tostringNumberText, tostringNumberWhy, formatPlainNumber, tickNumberText, formatMessageNumber,
-  plainPatternBounds, formatPatternedNumber, patternedNumberWhy, TOSTRING_DEFAULT_BOUNDS,
+  formatPatternedNumber, patternedNumberWhy, TOSTRING_DEFAULT_BOUNDS,
 } from '../pineTextFormat'
 import { defaultNumberText, formatNumber, formatNumberWhy } from '../objectRuntime'
 import { RUN_TEXT_FNS } from '../runtime/text'
@@ -77,8 +77,9 @@ describe('S10 — `vw-fmt-tie-readings` RDDT 1D: every str.tostring row, transcr
     // ⚰️ and `toFixed` (the engine before CBC-FMT)
     expect((127.705).toFixed(2)).toBe('127.70')
   })
-  it('⛔ str.format\'s exact tie (T25 "2.062", half-even) is NOT this core\'s: it keeps its own withhold', () => {
-    expect(formatMessageNumber(2.0625)).toBeNull()
+  it('⭐ str.format\'s exact tie (T25 "2.062", half-even) is NOT this core\'s', () => {
+    expect(formatMessageNumber(2.0625)).toBe('2.062')
+    expect(formatNumber(2.0625, '#.###')).toBe('2.063')
   })
 })
 
@@ -136,14 +137,14 @@ describe('R3 — F5: an EXACT binary tie rounds half AWAY from zero', () => {
 
 describe('still WITHHELD by name: what no capture shows', () => {
   it('a PATTERN at 1e21 or more (only the default\'s exponent is witnessed)', () => {
-    expect(tostringNumberWhy(1e21, plainPatternBounds('#.##'))).toBe('format:magnitude-uncaptured')
+    expect(patternedNumberWhy(1e21, '#.##')).toBe('format:magnitude-uncaptured')
     expect(plain(1e21, '#.##')).toBeNull()
     expect(tostringNumberWhy(1e21, TOSTRING_DEFAULT_BOUNDS)).toBeNull()
   })
-  it('a grouping of any size but three, a negative under a prefix, a negative mintick tie', () => {
-    expect(patternedNumberWhy(12345, '#,##')).toBe('format:grouping-uncaptured')
-    expect(patternedNumberWhy(-2.5, 'H (#.##)')).toBe('format:negative-under-prefix')
+  it('a negative tie at the symbol\'s tick', () => {
     expect(tickNumberText(-0.125, '0.01')).toBeNull()
+    // (a minus stands before the words, and any group size is grouped: `hist-check-40` rows 14, 18, 36)
+    expect(formatPatternedNumber(-2.5, 'H (#.##)')).toBe('-H (2.5)')
     expect(formatPatternedNumber(282.95, 'Swing H  (#,###.####)')).toBe('Swing H  (282.95)')
   })
 })

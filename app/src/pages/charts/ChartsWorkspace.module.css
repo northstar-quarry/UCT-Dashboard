@@ -747,6 +747,19 @@
 }
 
 /* Chart settings button — top-right of the header, directly above the market clock. */
+/* The main chart's mark (only on a board with two or more charts). */
+.mainChartMark {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  /* the chart's own header text colour: gold vanished on a light chart */
+  color: var(--widget-text, var(--text-muted));
+  font-size: 10px;
+  line-height: 16px;
+  cursor: default;
+}
+
 .chartSettingsBtn {
   margin-left: auto;
   display: inline-flex;
@@ -2697,6 +2710,10 @@
 .uctCtrlSlot { display: inline-flex; align-items: center; }
 .uctCtrlSlot:empty { display: none; }
 .uctCtrlSlot > button {
+  /* A widget that floats its gear over its own title row (Options Flow, Profile) would float it over the body from here. */
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;

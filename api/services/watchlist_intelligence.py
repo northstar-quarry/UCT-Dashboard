@@ -82,6 +82,39 @@ def _recent(as_of: Optional[str], days: int) -> bool:
     return 0 <= age <= days
 
 
+# The vendor's action codes in a member's words. Anything else (a firm's own sentence) is shown as written.
+_ACTION_WORDS = {
+    "maintain": "kept its rating", "maintains": "kept its rating", "hold": "kept its rating",
+    "reiterate": "repeated its rating", "reiterated": "repeated its rating", "reiterates": "repeated its rating",
+    "upgrade": "raised its rating", "upgrades": "raised its rating",
+    "downgrade": "cut its rating", "downgrades": "cut its rating",
+    "initiate": "started coverage", "initiated": "started coverage", "initiates": "started coverage",
+}
+# The forms a holder meets most, each with what it is. A bare number ("New 4 filed") says nothing.
+_FORM_WORDS = {
+    "3": "Form 3 filed (new insider)", "4": "Form 4 filed (insider trade)", "5": "Form 5 filed (insider trades, yearly)",
+    "144": "Form 144 filed (insider plans to sell)", "8-K": "8-K filed (company news)",
+    "10-Q": "10-Q filed (quarterly report)", "10-K": "10-K filed (annual report)",
+    "S-8": "S-8 filed (employee stock plan)", "S-3": "S-3 filed (may sell new shares)",
+    "S-1": "S-1 filed (selling new shares)", "424B5": "424B5 filed (share sale terms)",
+    "SC 13G": "13G filed (holder above 5%)", "SC 13D": "13D filed (active holder above 5%)",
+    "SCHEDULE 13G": "13G filed (holder above 5%)", "SCHEDULE 13D": "13D filed (active holder above 5%)",
+    "DEF 14A": "Proxy filed (shareholder vote)",
+}
+
+
+def _analyst_words(firm: Optional[str], action: str) -> str:
+    who = firm or "An analyst"
+    plain = _ACTION_WORDS.get(str(action).strip().lower())
+    return f"{who} {plain}" if plain else f"{who}: {action}"
+
+
+def _filing_words(form: Optional[str]) -> str:
+    form = str(form or "").strip()
+    base, amended = (form[:-2].strip(), ", amended") if form.upper().endswith("/A") else (form, "")
+    return (_FORM_WORDS.get(base.upper()) or (f"{base} filed" if base else "New filing")) + amended
+
+
 def _fact(kind: str, label: str, as_of: Optional[str], source: str, freshness: str = "unknown") -> dict:
     return {"kind": kind, "label": label, "as_of": as_of, "source": source, "freshness": freshness}
 
@@ -144,12 +177,12 @@ def _analyst_fact(sym: str) -> Optional[dict]:
     if not _recent(latest.get("date"), _ANALYST_RECENCY_DAYS):
         return None
     meta = (data.get("recent_actions") or {}).get("_meta") or {}
-    firm = latest.get("firm") or latest.get("analyst") or "an analyst"
+    firm = latest.get("firm") or latest.get("analyst")
     action = latest.get("action") or latest.get("grade") or "rating action"
     as_of = latest.get("date")
     freshness = meta.get("freshnessClass") or ("degraded" if meta.get("degraded") else "unknown")
     return _fact(
-        "analyst_action", f"{firm}: {action}",
+        "analyst_action", _analyst_words(firm, action),
         as_of=str(as_of)[:10] if as_of else None,
         source=meta.get("vendor") or "analyst ratings", freshness=freshness,
     )
@@ -175,7 +208,7 @@ def _filing_fact(sym: str) -> Optional[dict]:
     if age_days < 0 or age_days > _FILING_RECENCY_DAYS:
         return None
     return _fact(
-        "new_filing", f"New {latest.get('form') or 'filing'} filed",
+        "new_filing", _filing_words(latest.get("form")),
         as_of=filed_date.isoformat(), source="SEC EDGAR", freshness="fresh",
     )
 

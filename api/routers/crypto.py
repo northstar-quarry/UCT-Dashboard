@@ -27,6 +27,9 @@ see a pair as an unknown symbol, as today.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
@@ -49,6 +52,17 @@ def _no_store(resp: JSONResponse) -> JSONResponse:
     return resp
 
 
+def _on_follower() -> bool:
+    from api.services import web_roles
+    return web_roles.is_follower()
+
+
+def _to_leader():
+    """A web follower's "not mine" (`web_follower_proxy` hands the same request to the leader)."""
+    from api.services import web_follower_proxy
+    return web_follower_proxy.hand_off_response()
+
+
 def serves(ticker, access) -> bool:
     """Should the bars routes hand this request to this module? Only an exact pair, for a
     caller the switch admits. With the switch off this is False for everything."""
@@ -63,6 +77,21 @@ def pair_bars_response(ticker, tf="D", bars=200, since="", to="") -> JSONRespons
         resp.headers["Retry-After"] = "3"
         resp.headers["X-Bars-Shed"] = "warming"
     return _no_store(resp)
+
+
+async def first_answer(run, fn, ticker, tf, *args, to=None):
+    """`fn(ticker, tf, *args)` through `run` (the bars route's own thread hop: (result, ms waited)); when a better
+    answer is about to land (`crypto_bars.catching_up`), wait for it on the event loop, at most
+    `crypto_bars.FIRST_ANSWER_WAIT_S`, and answer once more. No thread is held while waiting, and a pair somebody is
+    already viewing never waits. ⭐ (2026-12-23) Why: a coin's first chart was drawn two candles short."""
+    resp, ms = await run(fn, ticker, tf, *args)
+    if not crypto_bars.catching_up(ticker, tf, to):
+        return resp, ms
+    deadline = time.monotonic() + crypto_bars.FIRST_ANSWER_WAIT_S
+    while time.monotonic() < deadline and crypto_bars.catching_up(ticker, tf, to):
+        await asyncio.sleep(0.03)
+    again, more = await run(fn, ticker, tf, *args)
+    return again, ms + more
 
 
 def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:
@@ -104,6 +133,8 @@ def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(defau
     if not crypto_bars.allowed(access):
         raise HTTPException(status_code=404, detail="Not found")
     one = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
+    if _on_follower() and (one is None or not crypto_bars.is_pair(crypto_bars.normalize(one))):
+        return _to_leader()                       # the whole list is ranked by the leader's market read; and a No is its
     return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(one),
                                            "source": crypto_bars.SOURCE}))
 
@@ -122,4 +153,8 @@ def markets(access: dict = Depends(require_bars_access)):
 def quote(symbol: str, access: dict = Depends(require_bars_access)):
     if not crypto_bars.allowed(access) or not crypto_bars.is_pair(symbol):
         raise HTTPException(status_code=404, detail="Not found")
+    if _on_follower():
+        from api.services import crypto_mirror
+        if not crypto_mirror.quote_ok(symbol):
+            return _to_leader()
     return _no_store(JSONResponse(content=crypto_bars.quote(symbol)))

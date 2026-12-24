@@ -1094,7 +1094,12 @@ class BarBroadcaster:
                 # coverage: began before T did and no seed/AM has filled it yet (a seed taken
                 # before the first trade arrived vouches for nothing: see Coverage)
                 return None
-            if st is None:
+            if st is None or st.c is None:
+                # A MINUTE WITHOUT A LAST-SALE-ELIGIBLE TRADE IS NO MINUTE (2026-12-23, AAPL 18:25 ET, measured against the
+                # vendor): it makes no minute bar of it, and its 5m bar is the sum of its minute bars. A lone 39,837-share
+                # print at a prior reference price (conditions 12, 22: high / low and volume, never last) gave the live 5m
+                # candle a 342.43 low and 40,081 shares; /api/bars and the vendor: 342.98 flat, 134. Counted in full from
+                # the moment the minute has an eligible trade.
                 continue
             v += st.v
             if st.last_ts is not None:

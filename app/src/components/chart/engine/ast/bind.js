@@ -43,7 +43,8 @@ import SYMBOL_SCOPE from './symbolScope.json'
 // ⭐ THE ONE DERIVATION OF WHAT A TIMEFRAME CODE MEANS. `bindConstsFor` below
 // needs it, and importing it here rather than re-deriving is the same rule the
 // symbol half already follows.
-import { timeframeFlags } from '../../indicators.js'
+import { timeframeFlags, CLOCK_PERIOD_SECONDS } from '../../indicators.js'
+import { etOffsetAtSec } from '../../../../lib/marketClock/etOffset.js'
 
 /** ⛔ THE REFUSAL IS BUILT THE WAY `interpret.js` BUILDS ITS OWN — guard prefix
  *  from `REFUSALS`, then the detail — so a surface branching on `.guard` sees the
@@ -713,6 +714,10 @@ export function pruneAtLeafDefaults(ast) {
  *  first's lengths, and that defect shows as a WRONG NUMBER, not an error. */
 export function foldBound(ast, consts = {}) {
   const walk = (node) => {
+    if (node && node.type === 'sym' && Array.isArray(node.args)) {
+      const inside = symbolConstsWithin(consts, node.value)
+      if (inside !== consts) return { ...node, args: node.args.map((arg) => foldBound(arg, inside)) }
+    }
     if (!node || typeof node !== 'object' || !Array.isArray(node.args)) return node
     // ⭐⭐ e95 unit 2b — a knob ternary is the arm this binding picks (`pruneKnobArms`): the other arm is never bound
     if (node.type === 'op' && node.name === '?:' && node.args.length === 3) {
@@ -771,7 +776,53 @@ export function foldBound(ast, consts = {}) {
  * trees refused with *"a value that a symbol settles reached the evaluator
  * unsettled"*, and six more with a window length nothing had folded.
  */
-export function bindConstsFor({ tf, inputs, symbol } = {}) {
+/** ⭐⭐ ENGINE 148 — `syminfo.*` IN A VALUE ASKED OF ANOTHER SYMBOL IS THAT SYMBOL'S (`hist-check-351`, NASDAQ:AAPL asked from NYSE:RDDT:
+ *  `syminfo.ticker == "AAPL"` holds there on every bar, by day and by week, in a function and written directly). ⚰️ The fold gave it the
+ *  chart's: `syminfo.ticker == "AAPL" ? close : open` drew AAPL's open. What is known of the other symbol is its name and, where the script
+ *  spells one venue (`bindConstsFor`'s `others`), what that venue settles; the rest stays unsettled and is refused by name.
+ *  ⛔ MIRRORED by `ast_bind.symbol_consts_within`. */
+export function symbolConstsWithin(consts, value) {
+  const who = String(value == null ? '' : value).trim().toUpperCase()
+  if (!who || consts['syminfo.ticker'] === who) return consts
+  const out = Object.fromEntries(Object.entries(consts).filter(([k]) => !k.startsWith('syminfo.')))
+  return Object.assign(out, consts[`sym:${who}`] || (/^[A-Z0-9]+$/.test(who) ? { 'syminfo.ticker': who } : {}))
+}
+/** `meta.otherSymbols`' rows (`{ticker: 'AAPL', spellings: ['NASDAQ']}`) → `{'sym:AAPL': {…}}`, for a symbol the script spells with one venue this table holds a witness for. */
+function otherSymbolConsts(others) {
+  const out = {}
+  for (const row of Array.isArray(others) ? others : []) {
+    const venues = [...new Set((row && row.spellings) || [])]
+    const ticker = String((row && row.ticker) || '').trim().toUpperCase()
+    if (venues.length !== 1 || !/^[A-Z0-9]+$/.test(ticker)) continue
+    // (AMEX is two of our store's exchanges: read where both settle the same)
+    const facts = Object.keys(SYMBOL_EXCHANGE_CONFIRMED).filter((k) => SYMBOL_EXCHANGE_CONFIRMED[k] === venues[0])
+      .map((exchange) => symbolConstants({ ticker, exchange }))
+    if (facts.length && facts.every((f) => JSON.stringify(f) === JSON.stringify(facts[0]))) out[`sym:${ticker}`] = facts[0]
+  }
+  return out
+}
+const EXTENDED_SEEN = new WeakMap()
+/** ⭐ ENGINE 148 — DOES THE CHART SHOW EXTENDED HOURS (`syminfo.session`: `hist-check-304`, NYSE:RDDT on 15 minutes with and without them,
+ *  and 1D)? Its bars say so: one that lies wholly outside 09:30 to 16:00 New York is there only on such a chart (an hour that opens at 09:00
+ *  holds the open). Asked of a chart of minutes or hours only: a day's shows regular hours. */
+export function showsExtendedHours(bars, tf) {
+  if (!Array.isArray(bars) || (timeframeFlags(tf) || {}).isintraday !== true) return false
+  const length = CLOCK_PERIOD_SECONDS[tf] / 60
+  if (!EXTENDED_SEEN.has(bars)) {
+    EXTENDED_SEEN.set(bars, bars.some(({ t } = {}) => {
+      if (typeof t !== 'number') return false
+      const minute = (((t + etOffsetAtSec(t)) % 86400) + 86400) % 86400 / 60
+      return minute + length <= 570 || minute >= 960
+    }))
+  }
+  return EXTENDED_SEEN.get(bars)
+}
+export function bindConstsFor({ tf, inputs, symbol, bars, others } = {}) {
+  const out = Object.assign(bindSettled({ tf, inputs, symbol }), otherSymbolConsts(others))
+  if (out['syminfo.session'] === 'regular' && showsExtendedHours(bars, tf)) out['syminfo.session'] = 'extended'
+  return out
+}
+function bindSettled({ tf, inputs, symbol }) {
   return bindingConstants({
     timeframe: timeframeFlags(tf),
     inputs,

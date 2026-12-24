@@ -44,10 +44,12 @@ export const PINE_EQ_INCLUSIVE = true
 
 const isNan = (x) => x !== x
 
-/** Pine `==` on two NUMBERS (neither `na`): exact equality first, so `Infinity == Infinity` holds and
+/** Pine `==` on two NUMBERS or two texts (neither `na`): exact equality first, so `Infinity == Infinity` holds and
  *  a value equal to itself never pays the subtraction. */
 export function pineEq(a, b) {
   if (a === b) return true
+  // two texts are equal only as they are written: taken as numbers, `"0"` was the line break and `"1"` was `"1.0"`
+  if (typeof a === 'string' || typeof b === 'string') return false
   const d = Math.abs(a - b)
   return PINE_EQ_INCLUSIVE ? d <= PINE_EQ_EPSILON : d < PINE_EQ_EPSILON
 }

@@ -22,6 +22,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { preloadLazyChunks } from '../testing/lazyChunks'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
 
@@ -51,6 +52,7 @@ vi.mock('../components/chart/pane/ChartPane', () => ({
 }))
 
 const Screener = (await import('./Screener')).default
+preloadLazyChunks('scannerShell')
 
 // ─── one saved scan already in the store ────────────────────────────────────
 //

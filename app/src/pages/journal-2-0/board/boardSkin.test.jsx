@@ -10,8 +10,9 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import BarView from '../components/notebook/widgets/builtViews/BarView'
 import LineView, { H_MIN_BOARD } from '../components/notebook/widgets/builtViews/LineView'
 import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
-import { signedValue, periodText, spansYears, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
+import { signedValue, periodText, spansYears, boardModel, sayOnce, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import EngineWidget, { lineRoom } from './EngineWidget'
+import { WIDGET_LIST, rowNameOf } from './widgetRegistry'
 
 const M = (label, fmt, unit = 'trades', kind = 'sum') => ({ label, unit, kind, fmt })
 const BASE = { sourceKey: 'closed_trades', title: 'w', share: false, rangeLabel: 'Last 90 days', count: 28 }
@@ -52,7 +53,8 @@ describe('colour is on signed numbers only (a board)', () => {
     const rows = [{ label: 'SHOP', label2: null, v1: 130, n1: 1, s1: '', v2: null, n2: 0, s2: '', n: 1 }]
     const p = { ...BASE, view: 'list', measures: [M('Net P&L', 'money'), M('R', 'r')], value: {}, rows }
     const { unmount } = render(<ListView params={p} board />)
-    const dim = valueOf('no data').className
+    const dim = screen.getByLabelText('no data').parentElement.className    // drawn as a dash, read as "no data"
+    expect(screen.getByLabelText('no data').textContent).toBe('—')
     unmount()
     render(<ListView params={p} />)
     expect(valueOf('no data').className).not.toBe(dim)
@@ -68,20 +70,23 @@ describe('a lone figure does not repeat its frame title', () => {
     render(<NumberView params={one} title="Something else" board />)
     expect(screen.getByText('Win rate').className).not.toBe(hidden)
   })
-  it('two figures keep both labels even when one equals the title', () => {
+  it('of two figures only the one the title already names goes unnamed; the other keeps its name', () => {
     render(<NumberView params={NUM} title="Trades" board />)
-    expect(screen.getByText('Trades').className).toBe(screen.getByText('Net P&L').className)
+    expect(screen.getByText('Trades').className).toMatch(/altCaption/)
+    expect(screen.getByText('Net P&L').className).toMatch(/metricLabel/)
   })
 })
 
 describe('charts on a board', () => {
   const bar = { ...BASE, view: 'bar', measures: [M('Net P&L', 'money')], value: {}, rows: ROWS }
   const labelX = (c) => Number(c.querySelector('text[text-anchor="end"]').getAttribute('x'))
+  // where the bars begin: the left end of the one that reaches furthest left (a loss runs left of zero)
+  const plotX = (c) => Math.min(...[...c.querySelectorAll('rect[data-measure]')].map(b => Number(b.getAttribute('x'))))
   it('the bar label column is as wide as its longest label, so the bars get the room', () => {
-    const board = labelX(render(<BarView params={bar} width={600} board />).container)
+    const board = plotX(render(<BarView params={bar} width={600} board />).container)
     const note = labelX(render(<BarView params={bar} width={600} />).container)
     expect(note).toBe(180)                         // 30% of the width, as a note's embed has always drawn it
-    expect(board).toBeLessThan(60)
+    expect(board).toBeLessThan(80)
     expect(board).toBeGreaterThanOrEqual(40)
   })
 
@@ -93,7 +98,8 @@ describe('charts on a board', () => {
     expect(svg(render(<LineView params={line} width={600} />).container).getAttribute('height')).toBe('190')
   })
   it('a single series carries its fill on a board only', () => {
-    expect(render(<LineView params={line} width={600} board />).container.querySelectorAll('[data-area]').length).toBe(1)
+    const areas = [...render(<LineView params={line} width={600} board />).container.querySelectorAll('[data-area]')]
+    expect(areas.map(a => a.getAttribute('data-area'))).toEqual(['up', 'down'])   // the same run, cut at zero
     expect(render(<LineView params={line} width={600} />).container.querySelectorAll('[data-area]').length).toBe(0)
   })
 })
@@ -110,8 +116,8 @@ describe('EngineWidget draws its views as a board', () => {
 
 describe('how tall a board draws a line chart', () => {
   it('the frame body less its padding and less what else the widget draws', () => {
-    expect(lineRoom(318, [190], 190)).toBe(300)                    // the chart alone: all of the room
-    expect(lineRoom(318, [214, 40, 18], 190)).toBe(300 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
+    expect(lineRoom(318, [190], 190)).toBe(296)                    // the chart alone: all of the room (the body's own 10 and 12 px of padding)
+    expect(lineRoom(318, [214, 40, 18], 190)).toBe(296 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
     expect(lineRoom(120, [190, 400], 190)).toBe(0)                 // no room: the chart keeps its standing height
   })
 })
@@ -151,7 +157,9 @@ describe('the remaining views on a board', () => {
     const count = valueOf('28').className
     expect(valueOf('+$120.00').className).not.toBe(count)
     const bars = c => [...c.querySelectorAll('svg > rect:first-child')].map(b => b.getAttribute('class'))
-    expect(new Set(bars(container)).size).toBe(2)               // the count's bar is plain, the amount's is toned
+    const now = [...container.querySelectorAll('i:not([data-then])')].map(b => b.getAttribute('data-dir'))
+    expect(now).toEqual(expect.arrayContaining([null, 'up']))   // the count's bar is plain, the amount's is toned
+    expect(container.querySelector('[data-change]').className).toBe('')   // eight more trades is not good news or bad
     unmount()
     const note = render(<CompareView params={cmp} />)
     expect(new Set(bars(note.container)).size).toBe(1)
@@ -198,7 +206,7 @@ describe('one figure alone takes the room (a board)', () => {
 })
 
 describe('found by the all-widgets sweep (2026-12-10)', () => {
-  const MONTHS = { ...BASE, view: 'bar', measures: [M('Net P&L', 'money'), M('Win rate', 'pct', 'decisive trades', 'rate')], value: {},
+  const MONTHS = { ...BASE, view: 'bar', measures: [M('Net P&L', 'money'), M('Win rate', 'pct', 'decisive', 'rate')], value: {},
     rows: [{ label: '2026-09', label2: null, v1: -155.5, n1: 5, s1: '', v2: 0.6, n2: 5, s2: '', n: 5, drill: { split: '2026-09' } },
       { label: '2026-10', label2: null, v1: 200, n1: 11, s1: '', v2: 0.4, n2: 11, s2: '', n: 11, drill: { split: '2026-10' } }] }
 
@@ -220,14 +228,43 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     render(<TableView params={MONTHS} />); expect(screen.getByText('2026-09')).toBeTruthy(); expect(screen.queryByText('Sep 2026')).toBeNull()
   })
 
-  it('a board\'s table heads the counted column "From"; a note\'s embed keeps "(n)"', () => {
+  it('a board\'s table heads a counted column by what it counts, the number alone under it; a note\'s embed keeps "(n)"', () => {
     const heads = c => [...c.querySelectorAll('th')].map(t => t.textContent)
     const a = render(<TableView params={MONTHS} board />)
-    expect(heads(a.container)).toContain('From'); expect(heads(a.container).some(h => h.endsWith('(n)'))).toBe(false); a.unmount()
+    expect(heads(a.container)).toContain('Trades'); expect(heads(a.container).some(h => h.endsWith('(n)'))).toBe(false)
+    const at = heads(a.container).indexOf('Trades')
+    for (const tr of a.container.querySelectorAll('tbody tr')) expect(tr.children[at].textContent).toMatch(/^\d+$/)
+    a.unmount()
     const b = render(<TableAlt params={MONTHS} board />)
-    expect(heads(b.container)).toContain('From'); b.unmount()
+    expect(heads(b.container)).toContain('Trades'); b.unmount()
     const c = render(<TableView params={MONTHS} />)
-    expect(heads(c.container).some(h => h.endsWith('(n)'))).toBe(true); expect(heads(c.container)).not.toContain('From')
+    expect(heads(c.container).some(h => h.endsWith('(n)'))).toBe(true); expect(heads(c.container)).not.toContain('Trades')
+  })
+
+  it('a board\'s table drops a "From" column that only repeats the trade count, and keeps one that differs', () => {
+    const heads = c => [...c.querySelectorAll('th')].map(t => t.textContent)
+    const ms = [M('Trades', 'count', 'trades', 'count'), M('Win rate', 'pct', 'decisive', 'rate'), M('Average', 'money', 'trades', 'average')]
+    const row = (label, n, d) => ({ label, label2: null, v1: n, n1: n, s1: '', v2: 0.5, n2: d, s2: '', v3: 10, n3: n, s3: '', n })
+    const T = rows => ({ ...BASE, view: 'table', measures: ms, value: {}, rows })
+    const a = render(<TableView params={T([row('EP', 5, 5), row('VCP', 8, 8)])} board />)
+    expect(heads(a.container)).toEqual(['Group', 'Trades', 'Win rate', 'Average']); expect(a.container.querySelectorAll('tbody tr')[0].children).toHaveLength(4); a.unmount()
+    const b = render(<TableView params={T([row('EP', 5, 4), row('VCP', 8, 8)])} board />)
+    expect(heads(b.container)).toEqual(['Group', 'Trades', 'Win rate', 'From', 'Average']); b.unmount()
+    const c = render(<TableView params={T([row('EP', 5, 5)])} />); expect(c.container.querySelectorAll('th')).toHaveLength(6)
+  })
+
+  it('a board\'s bars never draw a count beside money: the count is said next to the figure, and a lone count is one plain colour', () => {
+    const two = { ...BASE, view: 'bar', value: {}, measures: [M('Net P&L', 'money'), M('Trades', 'count', 'trades', 'count')],
+      rows: [{ label: 'Chased', label2: null, v1: -2655.59, n1: 3, s1: '', v2: 3, n2: 3, s2: '', n: 3 }, { label: 'Late', label2: null, v1: 120, n1: 1, s1: '', v2: 1, n2: 1, s2: '', n: 1 }] }
+    const bars = c => c.container.querySelectorAll('[data-testid="built-bar-view"] rect[class*="bar"], [data-testid="built-bar-view"] path[class*="bar"]')
+    const a = render(<BarView params={two} width={600} board />)
+    expect(a.container.textContent).toContain('3 trades'); expect(a.container.textContent).toContain('1 trade')
+    const onBoard = bars(a).length; a.unmount()
+    const b = render(<BarView params={two} width={600} />); expect(bars(b).length).toBeGreaterThan(onBoard); b.unmount()
+    const count = { ...two, measures: [two.measures[1]], rows: two.rows.map(r => ({ ...r, v1: r.v2, n1: r.n2 })) }
+    const c = render(<BarView params={count} width={600} board />)
+    expect(c.container.querySelectorAll('[class*="barPos"]')).toHaveLength(0)
+    expect(c.container.querySelectorAll('[class*="barPlain"]').length).toBeGreaterThan(0)
   })
 
   it('a figure that is words ("no data") is quiet on a board, like a hidden one', () => {
@@ -257,5 +294,27 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     const notes = [...container.querySelectorAll('p')].map(p => p.textContent).join(' | ')
     expect(notes).toContain('Oct 2026: Not enough')
     expect(notes).not.toMatch(/2026-\d\d/)
+  })
+})
+
+describe('a table on a board', () => {
+  const cell = (text, more) => ({ text, value: 1, ...more })
+  const columns = [{ key: 'label', label: 'Group' }, { key: 'v1', label: 'Win rate' }, { key: 'n1', label: 'Win rate (n)' }, { key: 'v2', label: 'Average' }]
+  it('says "too few" once a row, and leaves which figures are small as they are (each is faded)', () => {
+    const model = { columns, rows: [
+      { cells: [cell('Mon'), cell('36%', { small: true }), cell('11 days'), cell('+$244', { small: true })] },
+      { cells: [cell('Tue'), cell('Not enough days yet (3)', { hidden: true }), cell('3 days'), cell('Not enough days yet (3)', { hidden: true })] },
+      { cells: [cell('Wed'), cell('57%'), cell('70 days'), cell('+$90')] }] }
+    const out = sayOnce(model)
+    expect(out.rows.map(r => r.cells.map(c => Boolean(c.small)))).toEqual([[false, true, false, true], [false, false, false, false], [false, false, false, false]])
+    expect(out.rows[1].cells.map(c => c.text)).toEqual(['Tue', 'Not enough days yet (3)', '3 days', '—'])
+    expect(out.rows[2]).toBe(model.rows[2])
+    expect(model.rows[0].cells[1].small).toBe(true)         // the payload itself is never changed
+  })
+  it('heads its first column with what a row is, for every table in the list', () => {
+    const tables = WIDGET_LIST.filter(w => w.plan?.view?.type === 'table' && w.plan.split)
+    expect(tables.length).toBeGreaterThan(12)
+    expect(tables.filter(w => !rowNameOf(w)).map(w => w.id)).toEqual([])
+    expect(rowNameOf({})).toBeNull()
   })
 })

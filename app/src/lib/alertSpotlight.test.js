@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   getAlertSpotlight, setAlertSpotlight, updateAlertSpotlight, subscribeAlertSpotlight,
-  spotlightFor, spotlightLineOptions, mountSpotlightLine, PULSE_MS, PULSE_STEP_MS, SPOTLIGHT_COLOR,
+  spotlightFor, spotlightLineOptions, mountSpotlightLine, PULSE_MS, PULSE_STEP_MS, SPOTLIGHT_INK,
   includeLevelInAutoscale, spotlightOffScreen, SPOTLIGHT_FIT_PAD,
 } from './alertSpotlight'
 
@@ -52,7 +52,7 @@ describe('the spotlight store', () => {
 
 describe('the line', () => {
   it('is gold, labelled, solid', () => {
-    expect(spotlightLineOptions(140, true)).toMatchObject({ price: 140, color: SPOTLIGHT_COLOR, lineWidth: 3, lineStyle: 0, title: 'Alert', axisLabelVisible: true })
+    expect(spotlightLineOptions(140, true)).toMatchObject({ price: 140, color: SPOTLIGHT_INK[1], lineWidth: 3, lineStyle: 0, title: 'Alert', axisLabelVisible: true })
     expect(spotlightLineOptions(140, false).lineWidth).toBe(1)
   })
 

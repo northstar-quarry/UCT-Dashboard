@@ -12,7 +12,8 @@ STORE  <root>/sec/versions/<id>/   write-once, 0444; manifest.json written last
     filings.jsonl.gz       inputs.db filing rows       (ROOT: all accepted; APPEND: the NEW (cik, accn) rows only)
     pred_filings.jsonl.gz  pred_inputs.db filing rows  (same)
     acceptance.jsonl.gz    acceptance-authority rows   (same, by accession)
-    divergence.json        APPEND: every accepted row the fresh fetch disagrees with (kept accepted, never applied)
+    divergence.json        APPEND: every accepted row the fresh fetch disagrees with (kept accepted, never applied);
+                           refresh.compact_divergences turns it into divergence.json.gz after the run (same bytes)
 filing row = [cik, accn, form, filing_date, report_date, accepted, public_at, primary_doc, is_xbrl, is_ixbrl]
 acceptance row = [accn, accepted, source, evidence]. Identity = sha256 over the decompressed sorted lines.
 

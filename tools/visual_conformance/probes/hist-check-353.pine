@@ -1,0 +1,40 @@
+//@version=6
+indicator("Hist Check 353")
+// a requested value named inside a block or a loop of a function
+inBlock(simple string tf) =>
+    float r = na
+    if bar_index % 2 == 0
+        float v = na
+        v := ta.sma(close, 3)
+        r := request.security(syminfo.tickerid, tf, v)
+    r
+inLoop(simple string tf) =>
+    float s = 0.0
+    for i = 1 to 3
+        float v = na
+        v := close * i
+        s += request.security(syminfo.tickerid, tf, v)
+    s
+inBranch(simple string tf) =>
+    float v = na
+    if close > open
+        v := ta.sma(close, 3)
+    request.security(syminfo.tickerid, tf, v)
+fromList(simple string tf) =>
+    float s = 0.0
+    names = array.from("NASDAQ:AAPL", "NASDAQ:MSFT")
+    for n in names
+        s += request.security(n, tf, close)
+    s
+plot(inBlock("D"), "inBlock D", display = display.data_window)
+plot(inLoop("D"), "inLoop D", display = display.data_window)
+plot(inBranch("D"), "inBranch D", display = display.data_window)
+plot(fromList("D"), "fromList D", display = display.data_window)
+plot(inBlock("W"), "inBlock W", display = display.data_window)
+plot(inLoop("W"), "inLoop W", display = display.data_window)
+plot(inBranch("W"), "inBranch W", display = display.data_window)
+plot(fromList("W"), "fromList W", display = display.data_window)
+plot(request.security("NASDAQ:AAPL", "D", close), "AAPL D", display = display.data_window)
+plot(request.security("NASDAQ:MSFT", "D", close), "MSFT D", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", ta.sma(close, 3)), "mean W", display = display.data_window)
+plot(request.security(syminfo.tickerid, "W", close), "close W", display = display.data_window)

@@ -54,7 +54,7 @@ describe('GradePanel', () => {
     }
     expect(screen.getByTestId('terminal-grade-basis').textContent).toBe('VCP on NVDA, graded A.')
     expect(screen.getByTestId('terminal-grade-no-flags')).toBeTruthy()
-    expect(screen.getByTestId('terminal-grade-sources').textContent).toContain('pattern engine: VCP')
+    expect(screen.getByTestId('terminal-grade-sources').textContent).toContain('Chart pattern: VCP (confidence 85 of 100)')
     expect(screen.getByTestId('terminal-grade-footnote').textContent).toContain('ET')
   })
 
@@ -65,7 +65,7 @@ describe('GradePanel', () => {
     render(<GradePanel sym="NVDA" />)
     expect((await screen.findByTestId('terminal-grade-verdict')).textContent).toContain('SKIP')
     expect(screen.getByTestId('terminal-grade-flags').textContent).toContain(flagText('no_setup'))
-    expect(screen.getByTestId('terminal-grade-fields').textContent).toContain('Entry: none')
+    expect(screen.getByTestId('terminal-grade-fields').textContent).not.toMatch(/Entry|Stop|Target/)
     expect(screen.getByTestId('terminal-grade-fields').textContent).not.toContain('$')
   })
 

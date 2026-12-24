@@ -131,7 +131,18 @@ describe('the quote read', () => {
     expect(result.current.error.status).toBe(500)
   })
 
-  it('asks again on its timer: 2 s, the candle cadence (the server answers from memory between its own reads)', async () => {
+  it('while the price is live it follows the server\'s pace: every second, on the shared beat', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    jsonFetcher.mockResolvedValue({ ...QUOTE, live_poll_ms: 1000 })
+    renderHook(() => useCryptoQuote('BTCUSD'), { wrapper })
+    await vi.waitFor(() => expect(jsonFetcher).toHaveBeenCalledTimes(1))
+    await vi.advanceTimersByTimeAsync(4000)
+    const n = jsonFetcher.mock.calls.length
+    expect(n).toBeGreaterThanOrEqual(4)
+    expect(n).toBeLessThanOrEqual(6)
+  })
+
+  it('a price that is not live is asked for every 2 s', async () => {
     expect(PAIR_QUOTE_POLL_MS).toBe(2000)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     jsonFetcher.mockResolvedValue(QUOTE)
@@ -201,7 +212,7 @@ describe('what a surface says about a quote', () => {
   // credit CoinGecko's plan requires shows when, and only when, CoinGecko priced the pair.
   it('the hover text credits whoever priced the pair, and says the newest candle follows that price', () => {
     const fmp = pairSourceTitle(pairQuoteView(QUOTE))
-    expect(fmp).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 2 seconds, and the newest candle follows it.')
+    expect(fmp).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every second or two, and the newest candle follows it.')
     expect(fmp).not.toMatch(/CoinGecko/)
     const cg = pairSourceTitle(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }))
     expect(cg.startsWith('Data provided by CoinGecko, price as of Nov 14, 7:00 AM ET.')).toBe(true)

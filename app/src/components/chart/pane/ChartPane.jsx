@@ -59,6 +59,8 @@ import {
 import { customStatFor, isCustomStatKey } from '../headerCustomStats'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
+// Lane A: the chart's spoken summary for VoiceOver / TalkBack (chart/ChartSpokenSummary.jsx), off every first open.
+const ChartSpokenSummary = lazy(() => import('../ChartSpokenSummary'))
 import usePreferences from '../../../hooks/usePreferences'
 // every preference key ChartPane's render reads (chart_saved_colors; paneLookProps reads charts_vol_pane_pct)
 const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
@@ -1264,6 +1266,7 @@ function ChartPane({
   // chart to the journal exactly as shown") can freeze the window the user
   // was actually looking at.
   const viewRangeRef = useRef(null)
+  const spokenRef = useRef(null)   // ChartSpokenSummary's poke: a range report or a new bar count re-reads the summary
   // StockChart publishes its imperative date-nav API here (Time Navigator box).
   const dateNavApiRef = useRef(null)
 
@@ -1744,7 +1747,8 @@ function ChartPane({
         // chartReplay.playback: the Replay / Time Machine bar's own handlers (StockChart replayDo), read back via getDateMeta().replay
         : op === 'replay' ? dateNavApiRef.current?.replay : null
       if (!fn) return false
-      fn(arg)
+      if (op === 'stepBar') fn(arg, { exact: true })   // the Agent reads back exactly the bars it asked for; the buttons step by date
+      else fn(arg)
       return true
     },
     // ⭐ AGENT M1 — Create Indicator for UCT Agent (`ChartToolbar.openCreateIndicatorFor`):
@@ -1793,7 +1797,8 @@ function ChartPane({
   const integratedHeader = !!slots?.identityDragClass
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
-  const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
+  // A host that forces every hour on (an after-hours trade's replay) leaves the switch nothing to do: not shown.
+  const sessionCfg = (compact || isEcon || isPair || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
@@ -1991,6 +1996,7 @@ function ChartPane({
         onClick={handleChartClick}
         onKeyDown={handleChartKeyDown}
       >
+        <Suspense fallback={null}><ChartSpokenSummary apiRef={spokenRef} rangeRef={viewRangeRef} extRef={extOnRef} sym={sym} tf={effectiveTf} /></Suspense>
         <StableStockChart
           sym={chartSym}
           onSymbolPainted={onSymbolPainted}
@@ -2145,9 +2151,9 @@ function ChartPane({
              it one stable function, so a pane render does not re-render the chart);
              a re-created chart instance re-subscribes through StockChart's own
              `chartGen` instead of through this arrow's churn. */
-          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; stockChartProps?.onTimeRangeChange?.(r, info) }}
+          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; spokenRef.current?.poke(); stockChartProps?.onTimeRangeChange?.(r, info) }}
           onDateNavApi={(api) => { dateNavApiRef.current = api; stockChartProps?.onDateNavApi?.(api) }}
-          onDrawnBarCount={(n) => { noteDrawnBars(n); stockChartProps?.onDrawnBarCount?.(n) }}
+          onDrawnBarCount={(n) => { noteDrawnBars(n); spokenRef.current?.poke(); stockChartProps?.onDrawnBarCount?.(n) }}
           /* AFTER the host spread: the strip below reads this scope, so a host
              cannot point the binder anywhere else. */
           noticeScope={noticeScope}
