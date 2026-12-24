@@ -33,6 +33,10 @@ os.environ.setdefault("BARS_DAILY_SETTLE", "0")
 # records). The seed tests build packs from a few stored sessions and prove other rules: OFF here; its own tests turn it
 # on (tests/test_ffseed_d_whole_proof.py).
 os.environ.setdefault("FFSEED_D_WHOLE_PROOF", "0")
+# (2026-12-24) the build's history asks refused for want of a slot are drained by a background thread for up to 3 h
+# (ffseed EVERY ASK IS A WARM THAT STARTED): never in a test process, where it would warm from a provider. Its own
+# tests set it (tests/test_ffseed_start_from_served.py).
+os.environ.setdefault("FFSEED_ASK_HISTORY_DRAIN_S", "0")
 # (2026-12-22) the worker's 1m depth top-up (api/services/ffseed_onemin_depth.py) is DARK unless armed, and armed READS the vendor
 # in the seed loop's wait after the night's packs (`ffseed._rest`): inside a test that drives `ffseed._loop` past them it would sweep the
 # universe. OFF in tests; its own tests set it (tests/test_ffseed_onemin_depth.py).

@@ -699,22 +699,180 @@ def series_start_proven(sym: str) -> bool:
         return False
 
 
+# ⭐ (2026-12-24, FFSEED_START_FROM_SERVED; DARK until armed after review and an A/B) THE START PROVED FROM THE SERVED
+# WINDOW. Build 20261224T0754Z packed 36 main dailies PARTIAL for good (and so had no device W / M: 96.91% M coverage,
+# under the 97% floor): REUSED TICKERS and spin-offs (SNDK 3,658 rows stored from 2003-09-10 against 468 served from the
+# 2025-02-13 listing; Q 3,336 against 292; VSNT 2,539 against 258). The store holds the earlier holder's rows from the
+# vendor's floor, the serve formatter trims them at the listing, and `series_start_proven` asks about the STORE's first
+# row (routers/bars `_history_known_complete`: `_floor_pinned`), which no deep warm can ever move.
+# Armed, a copy the store proof refused is WHOLE when the SERVED window's first bar (what the device holds) is the
+# series' start by EVERY known source (`served_start_proven`): the lake's current-company start
+# (api/data/bars_series_start.json, `bars_series_start.start_of`) and the cached listing date (`bars_sanitize`, read
+# only, no metadata warm), each within START_SLACK_DAYS of that bar. No source known, or any source elsewhere (a SPAC's
+# units date, an earlier entity's listing: NBIS 2011 against 2024): PARTIAL, as before. ⛔ STRICT ON PURPOSE: a WHOLE
+# copy is one the device never asks older history for. Counted (`served_start`), named on a line.
+START_FROM_SERVED_ENV = "FFSEED_START_FROM_SERVED"
+START_SLACK_DAYS = 7
+
+
+def start_from_served_enabled() -> bool:
+    return os.environ.get(START_FROM_SERVED_ENV, "0").strip() == "1"
+
+
+def _bar_day(t) -> Optional[date]:
+    if isinstance(t, bool):
+        return None
+    if isinstance(t, str) and len(t) >= 10:
+        return date.fromisoformat(t[:10])
+    if isinstance(t, (int, float)):
+        return date.fromisoformat(fmt.iso_of_day_seconds(int(t)))
+    return None
+
+
+def known_series_starts(sym: str) -> List[Tuple[str, date]]:
+    """[(source, the day the symbol's series starts)] from every source that knows: "lake" (the current company's first
+    day, `bars_series_start`) and "ipo" (the cached listing date; never a metadata fetch). [] when none knows."""
+    tu = str(sym or "").strip().upper()
+    out: List[Tuple[str, date]] = []
+    from api.services import bars_series_start as _start
+    hit = _start.start_of(tu)
+    if hit:
+        out.append(("lake", date.fromisoformat(str(hit[0])[:10])))
+    from api.services import bars_sanitize as _bsan
+    with _bsan.suppress_meta_warm():
+        meta = _bsan._meta_cached(tu)
+    ipo = str((meta or {}).get("ipo") or "")[:10] if isinstance(meta, dict) else ""
+    if len(ipo) == 10 and ipo[4] == "-" and ipo[7] == "-":
+        out.append(("ipo", date.fromisoformat(ipo)))
+    return out
+
+
+def served_start_proven(sym: str, first_t) -> bool:
+    """Is `first_t` (the served window's first bar) the start of `sym`'s series by EVERY source that knows it, at least
+    one knowing (see THE START PROVED FROM THE SERVED WINDOW)? Any doubt: no."""
+    try:
+        first = _bar_day(first_t)
+        starts = known_series_starts(sym)
+        if first is None or not starts:
+            return False
+        return all(abs((first - day).days) <= START_SLACK_DAYS for _src, day in starts)
+    except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+        return False
+
+
+# ⭐ (2026-12-24) EVERY ASK IS A WARM THAT STARTED, AND THE REST WAIT THEIR TURN. `kick_history_deep_warm` returned True
+# whatever happened to the job, and the deep-fill pool holds 2 slots taken with no wait: the build's loop of 70 asks
+# started ~2 and dropped the rest silently, while the log said "asked for 70" (the whole store held 3 history proofs).
+# Now an ask counts only when its warm STARTED (`bars_fetch.history_warm_kick`), and a name refused for want of a slot
+# is queued: ONE background drain asks them one at a time, the next only once its own warm has finished (so it never
+# holds more than one of the pool's slots: a member's history ask keeps the other), until the queue is empty or
+# FFSEED_ASK_HISTORY_DRAIN_S (default 3 h) has passed since it began; 0 = no drain (the immediate asks only). A name
+# still refused then is asked again by the next build that packs it partial. Worker only; never raises.
+ASK_DRAIN_POLL_S = 2.0
+ASK_QUEUE_MAX = 5000
+_ask_lock = threading.Lock()
+_ask_q: Dict[str, None] = {}                 # ordered, deduped: the names waiting for a slot
+_ask_state = {"thread": None, "started": 0, "dropped": 0}
+
+
+def ask_drain_seconds() -> int:
+    return max(0, _int_env("FFSEED_ASK_HISTORY_DRAIN_S", 3 * 3600))
+
+
+def _kick(sym: str) -> str:
+    from api.services import bars_fetch
+    return bars_fetch.history_warm_kick(sym, "D")
+
+
 def ask_history(tf: str, stats: Optional[dict]) -> int:
     """The deep warm asked for each daily `stats` (a D pack's) packed PARTIAL for want of a proven start
-    (`unproven_names`): how many were asked for. The worker only (the store's leader); never raises."""
+    (`unproven_names`): how many warms STARTED. A name refused for want of a slot is queued for the drain (see EVERY ASK
+    IS A WARM THAT STARTED). The worker only (the store's leader); never raises."""
     names = (stats or {}).get("unproven_names") or ()
     if tf != "D" or not names or os.environ.get("WORKER_ENABLED") != "1":
         return 0
     asked = 0
+    busy: List[str] = []
     for s in names:
+        su = str(s).upper()
         try:
-            from api.services import bars_fetch
-            asked += bool(bars_fetch.kick_history_deep_warm(str(s).upper(), "D"))
+            why = _kick(su)
         except Exception:  # noqa: BLE001 - a warm never costs a build
-            pass
-    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, the deep warm asked for %d: %s",
-                len(names), asked, ",".join(sorted(str(s).upper() for s in names)))
+            why = "bad"
+        if why == "started":
+            asked += 1
+        elif why == "busy":
+            busy.append(su)
+    queued = _queue_asks(busy)
+    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, the deep warm started %d, %d wait "
+                "for a slot (%d queued for the drain): %s", len(names), asked, len(busy), queued,
+                ",".join(sorted(str(s).upper() for s in names)))
     return asked
+
+
+def _queue_asks(names: List[str]) -> int:
+    """Queue `names` for the drain and start it if it is not running: how many were queued (0 with the drain off)."""
+    if not names or ask_drain_seconds() <= 0:
+        return 0
+    n = 0
+    with _ask_lock:
+        for s in names:
+            if s not in _ask_q and len(_ask_q) < ASK_QUEUE_MAX:
+                _ask_q[s] = None
+                n += 1
+        t = _ask_state["thread"]
+        if t is None or not t.is_alive():
+            t = threading.Thread(target=_drain_asks, daemon=True, name="ffseed-ask-history")
+            _ask_state["thread"] = t
+            t.start()
+    return n
+
+
+def _drain_asks(*, sleep: Optional[Callable[[float], None]] = None, clock: Optional[Callable[[], float]] = None,
+                running: Optional[Callable[[str], bool]] = None) -> int:
+    """Ask the queued names one at a time (see EVERY ASK IS A WARM THAT STARTED): how many warms started. Never raises."""
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    if running is None:
+        from api.services import bars_fetch
+
+        def running(s):
+            return bars_fetch.history_warm_running(s, "D")
+    end = clock() + ask_drain_seconds()
+    started = 0
+    mine: Optional[str] = None
+    try:
+        while clock() < end:
+            if mine is not None and running(mine):
+                sleep(ASK_DRAIN_POLL_S)            # one slot at most: the next once this one has finished
+                continue
+            mine = None
+            with _ask_lock:
+                if not _ask_q:
+                    break
+                s = next(iter(_ask_q))
+            try:
+                why = _kick(s)
+            except Exception:  # noqa: BLE001
+                why = "bad"
+            if why == "busy":
+                sleep(ASK_DRAIN_POLL_S)            # no slot free: the same name, a little later
+                continue
+            with _ask_lock:
+                _ask_q.pop(s, None)
+            if why == "started":
+                started += 1
+                mine = s
+        with _ask_lock:
+            left = len(_ask_q)
+            _ask_state["started"] += started
+            _ask_state["dropped"] += left
+            _ask_q.clear()                         # the next build that packs them partial asks again
+        log.warning("[ffseed] history asks drained: %d warms started, %d still without a slot when the drain ended",
+                    started, left)
+    except Exception:  # noqa: BLE001 - a warm never costs the worker
+        log.exception("[ffseed] the history-ask drain failed")
+    return started
 
 
 def daily_is_full(n: int) -> bool:
@@ -1121,7 +1279,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              tally: Optional[frozenset] = None,
              series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
              per_symbol: Optional[dict] = None, v1: bool = False,
-             whole_proof: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
+             whole_proof: Optional[Callable[[str], bool]] = None,
+             start_proof: Optional[Callable[[str, object], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
     when given) is told what each symbol added to the stats (`_counted`). `v1` (DUAL-PUBLISH, `v1_of`): the format
     version 1 pack, every series clipped at 1970 (V1_FLOOR_ISO) and named partial, exactly as before 2026-12-19.
@@ -1159,7 +1318,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     (2026-12-21) THE FULL-DEPTH DAILY: a copy no deeper than one first-paint read is WHOLE only when
     `whole_proof(symbol)` says the stored daily reaches the series' start (see WHOLE NEEDS A PROOF above; default
     `series_start_proven`, with the default read and gate, unless FFSEED_D_WHOLE_PROOF=0); else PARTIAL, counted
-    `unproven`."""
+    `unproven`.
+
+    (2026-12-24) `start_proof(symbol, the served window's first bar's t)`: a second chance for a copy `whole_proof`
+    refused (see THE START PROVED FROM THE SERVED WINDOW; default `served_start_proven` beside a proof, only with
+    FFSEED_START_FROM_SERVED=1). Counted `served_start`."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -1172,7 +1335,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if (whole_proof is None and tf == "D" and full and complete is None and read is store_read
             and d_whole_proof_enabled()):
         whole_proof = series_start_proven
+    if start_proof is None and whole_proof is not None and tf == "D" and full and start_from_served_enabled():
+        start_proof = served_start_proven
     if whole_proof is not None and tf == "D" and full:
+        stats["served_start"] = 0
+        stats["served_start_names"] = []
         stats["unproven"] = 0
         stats["unproven_names"] = []                # WHO, for the deep warm the build asks for (`ask_history`)
     recent = None
@@ -1256,6 +1423,17 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                         proven = bool(whole_proof(sym))
                     except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
                         proven = False
+                    if not proven and start_proof is not None:
+                        try:
+                            proven = bool(start_proof(sym, bars[0].get("t")))
+                        except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                            proven = False
+                        if proven:
+                            stats["served_start"] += 1
+                            stats["served_start_names"].append(str(sym).upper())
+                            log.warning("[ffseed] %s tf=D: %d bars, the store is not known to reach the series' start, "
+                                        "the served first bar %s is it (FFSEED_START_FROM_SERVED): packed WHOLE",
+                                        sym, len(bars), bars[0].get("t"))
                     if not proven:
                         whole = False
                         stats["unproven"] += 1
