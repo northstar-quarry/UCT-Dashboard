@@ -46,8 +46,8 @@
    "id": "FT6",
    "mutant": "the repair note no longer says what was fitted",
    "file": "api/services/script_js_conversation.py",
-   "from": "door_self_verify.repair_note(verdict.facts, found), picture_fit.get(\"fit\")))",
-   "to": "door_self_verify.repair_note(verdict.facts, found), None))",
+   "from": "door_picture_fit.with_note(note, picture_fit.get(\"fit\")))",
+   "to": "door_picture_fit.with_note(note, None))",
    "rail": "python -m pytest tests/test_picture_fit_assumed_numbers.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_what_still_differs_is_repaired_and_the_note_keeps_the_fit"
   },
   {
