@@ -25,7 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
+import { useBarSnapshot, sameNonBarFields, redrawsNothing, olderRowsOnly } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
@@ -234,11 +234,16 @@ export function drawsSameBase(base, nb) {
 /** Does the developing channel take the flush `s` for the chart that rendered `base` (of `key`)? The base it rendered;
  *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
  *  the render that brings its base. */
+// ⚡ (2026-12-21) ...or redraws nothing of it (useBarSnapshot redrawsNothing: the same closed rows by value, the developing
+// bar of the same bucket). Such a base renders as a transition now, and until that commits the chart still renders
+// `base`: a flush of the store's base then paints the same bucket onto the same closed rows, so the candle never stands
+// still behind a render the page has not reached (a busy page, a held key).
 export function devFlushTakes(base, s, key, store) {
   if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
-  return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
+  // (...or only joins older rows in front of it, olderRowsOnly: the same newest rows, the same bucket)
+  return !!nb && nb.baseRev === s.baseRev && (drawsSameBase(base, nb) || redrawsNothing(base, nb) || olderRowsOnly(base, nb))
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */

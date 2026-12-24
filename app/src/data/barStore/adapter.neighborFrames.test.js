@@ -42,9 +42,27 @@ describe('legacyBars across snapshots of the same bars', () => {
   it('on: other sealed rows are a new array', () => {
     __setNeighborFramesForTests(true)
     const a = legacyBars(snap())
-    const other = sealed.map((x) => ({ ...x }))
+    // (2026-12-21, adapter.js SAME ROWS: rows that DRAW the same are the same array now, below; other rows are a moved one)
+    const other = sealed.map((x, i) => (i === 20 ? { ...x, c: x.c + 1 } : { ...x }))
     const b = legacyBars(snap({ bars: other, baseRev: 8 }))
     expect(b).not.toBe(a)
-    expect(b).toEqual(a)
+    expect(b[20].c).toBe(sealed[20].c + 1)
+    expect(b.filter((x, i) => i !== 20)).toEqual(a.filter((x, i) => i !== 20))
+  })
+
+  it('on: the same candles as new row objects (an answer that re-sourced them) are the same array', () => {
+    __setNeighborFramesForTests(true)
+    const a = legacyBars(snap())
+    const b = legacyBars(snap({ bars: sealed.map((x) => ({ ...x })), baseRev: 9 }))
+    expect(b).toBe(a)
+  })
+
+  it('off: ...and a new array of them, as before', () => {
+    __setNeighborFramesForTests(false)
+    const a = legacyBars(snap({ developing: null }))
+    const other = sealed.map((x) => ({ ...x }))
+    const b = legacyBars(snap({ developing: null, bars: other, baseRev: 10 }))
+    expect(b).toBe(other)
+    expect(b).not.toBe(a)
   })
 })

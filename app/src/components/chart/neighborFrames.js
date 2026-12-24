@@ -252,14 +252,17 @@ export function holdRow(owner, slot, src) {
   if (!owner || (slot !== 'shown' && slot !== 'next')) return
   let h = _held.get(owner)
   if (!h) { h = { shown: null, next: null }; _held.set(owner, h) }
-  h[slot] = src && typeof src === 'object' ? _weak(rowOf(src)) : null
+  // (the array itself; its row is read when a row is about to go, `_isHeld`: rows filed under an earlier array of their
+  // series after this hold, useNeighborFrames deriveSession, are held as that row)
+  h[slot] = src && typeof src === 'object' ? _weak(src) : null
 }
 /** `owner` holds nothing any more (its chart is gone). */
 export function releaseRows(owner) { _held.delete(owner) }
 function _isHeld(row) {
   if (!row) return false
   for (const h of _held.values()) {
-    if ((h.shown && h.shown.deref() === row) || (h.next && h.next.deref() === row)) return true
+    const shown = h.shown ? h.shown.deref() : null, next = h.next ? h.next.deref() : null
+    if ((shown && rowOf(shown) === row) || (next && rowOf(next) === row)) return true
   }
   return false
 }
@@ -300,6 +303,8 @@ function _lru() {
   }
   return {
     get(src) { const v = store.get(src); if (v) touch(src); return v },
+    /** Is `src` a source of this cache now? (No recency moved.) */
+    holds(src) { return store.has(src) },
     make(src, v) {
       store.set(src, v)
       touch(src)
@@ -343,6 +348,10 @@ export function derivedRowOf(src) { return rowOf(src) }
 export function linkDerivedSource(child, parent) {
   if (!child || !parent || child === parent || typeof child !== 'object' || typeof parent !== 'object') return
   if (_rowOf.has(child)) return
+  // (2026-12-21) ...and an array that IS a row, with values filed under it, stays one: filed under another row they
+  // would be looked for there and missed (useNeighborFrames deriveSession files a series' new rows under the array its
+  // session rows already are; rows another view already derived from keep their own row)
+  if (_derived.holds(child) || _times.holds(child)) return
   const row = rowOf(parent)
   if (row !== child) _rowOf.set(child, row)
 }

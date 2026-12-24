@@ -91,8 +91,15 @@ describe('barsNowFor (N2)', () => {
     const chartBars = deriveCustomTf(legacyBars(s), customSpecOf('240', false))   // what the chart's hook holds
     expect(chartBars.length).toBeGreaterThan(0)
     expect(barsNowFor({ sym: 'HHH', tf: '240', ext: false })).toBe(chartBars)
-    base.set(key, snapOf(key, '60', hourly()))                                    // the base moved on
-    expect(barsNowFor({ sym: 'HHH', tf: '240', ext: false })).not.toBe(chartBars)
+    // (2026-12-21, data/barStore/adapter.js SAME ROWS) a new snapshot of the same candles hands out the same rows, so the
+    // same filed resample: the shadow still proves its bars
+    base.set(key, snapOf(key, '60', hourly()))
+    expect(barsNowFor({ sym: 'HHH', tf: '240', ext: false })).toBe(chartBars)
+    const moved = hourly(); moved[moved.length - 1] = { ...moved[moved.length - 1], c: moved[moved.length - 1].c + 1 }
+    base.set(key, snapOf(key, '60', moved))                                       // the base moved on
+    const now = barsNowFor({ sym: 'HHH', tf: '240', ext: false })
+    expect(now).not.toBe(chartBars)
+    expect(now.at(-1).c).toBe(moved.at(-1).c)
   })
 
   it('B3 W with its own key empty: the filed weekly resample of the held daily rows; with its own rows, those', () => {

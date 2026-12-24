@@ -153,10 +153,88 @@ function _legacySlot(snapshot, tf) {
   const hit = _legacyMemo.get(k)
   if (hit && hit.src === bars && hit.baseRev === snapshot?.baseRev) return hit
   let out = bars
+  let copied = false
   for (let i = 0; i < bars.length; i++) {
-    if (toLegacyBar(bars[i], tf) !== bars[i]) { out = _legacyCopy(bars, tf, hit && hit.out !== hit.src ? hit.out : null); break }
+    if (toLegacyBar(bars[i], tf) !== bars[i]) { out = _legacyCopy(bars, tf, hit && hit.out !== hit.src ? hit.out : null); copied = true; break }
   }
-  return _legacyMemo.set(k, { baseRev: snapshot?.baseRev, src: bars, out, bars: null }, out === bars ? 0 : out.length)
+  // (the rows handed out as themselves: SAME ROWS below; a caller-owned static array is never another one's)
+  let held = copied ? out.length : 0
+  if (!copied && hit && !snapshot?.static && snapshot?.key != null && _sameRowsOn()) ({ out, held } = _sameRows(bars, hit.out))
+  // ...and a copy whose every row is the previous copy's row is the previous copy
+  else if (copied && hit && _sameRowsOn() && _sameArray(out, hit.out)) { out = hit.out; _legacyStats.kept += 1 }
+  // (`dev`: the developing row last handed out for the key, legacyBars)
+  return _legacyMemo.set(k, { baseRev: snapshot?.baseRev, src: bars, out, bars: null, dev: hit ? hit.dev : null }, held)
+}
+
+// ⭐⭐ (2026-12-21, the render-cost tally of 462 base changes over 105 switches: "the first server answer over a device copy"
+// 1.23 times a switch, each a synchronous pass of the whole chart that wrote NOTHING, ~8 ms on a fast machine; CPU profile of
+// those passes: every derived array built again, the chart's update pass, and the garbage of both) SAME ROWS: A DRAWN ROW
+// KEEPS ITS OBJECT, AND ROWS THAT ALL DO KEEP THEIR ARRAY. The store's rows carry its own bookkeeping beside the six drawn
+// values (`src`, `rev`, `fin`, `ab`: who said the row, under which revision and price basis), and a row is never mutated
+// (reducer freezeBar), so every answer that RE-SOURCES a row makes a new object of the same candle (reducer `_mergeRows`:
+// a server row always replaces a local one; a stream final re-sources the row it restates): the server's first answer
+// over the device's copy is a new array of new objects for every row it carries, the candles unchanged. An intraday row
+// is handed out as itself (toLegacyBar), so the chart's rows changed identity with them, and everything downstream is
+// filed by identity: the session rows and every per-bar array (neighborFrames.deriveFrom), their tail paths (chart/
+// tailDerive.js tailStart: "the same OBJECTS up to the previous newest row"), the indicator columns, the chart's update
+// pass (its effect's deps). All of it ran again to draw the same chart.
+// The bookkeeping stays the store's (nothing in the reducer changed: what wins, what is sealed, what is verified reads the
+// store's own rows as before). What is HANDED OUT is filed by what is DRAWN: a row of the key's previous handed-out array
+// (`prior`) whose six drawn values equal the store's row at that time stands for it; where every row does and none was
+// added or dropped, `prior` itself is the answer, the same array. Any other row is the store's own, as before, and a key
+// with no row to keep gets the store's own array, as before (no copy). So an answer equal to what is drawn changes NO
+// identity, one that moved a row changes that row, an appended row leaves every older row in place (the tail paths
+// apply), and a split (every row moved) is a new array of new rows.
+// ⛔ EXACT: a kept row is equal in t / o / h / l / c / v by Object.is, the whole of what any reader of these arrays reads
+// (adapter.sameRows.test.js walks seeded answers: the array handed out always equals the store's rows, value for value).
+// ⛔ MEMORY: a kept row is an object the store no longer holds, so a slot is weighed by the rows it keeps (`held`) under
+// the adapter's budget as a copy is, and goes with its key (onKeyEvicted). One pass over the rows per new revision of a
+// key, two reads and a compare a row where the object is the store's own.
+// On wherever the derived values are filed by identity (`neighborFramesOn`: its switch and the chart-speed kill turn this
+// off with it, and every array is the store's own again).
+let _sameRowsForced = null
+const _sameRowsOn = () => (_sameRowsForced !== null ? _sameRowsForced : neighborFramesOn())
+/** Tests: force it on or off (null: follow the neighbor-frames switch again). */
+export function __setSameRowsForTests(v) { _sameRowsForced = v === null || v === undefined ? null : !!v }
+/** Are two rows the same DRAWN row: the same object, or equal in the six values a chart reads? */
+export function sameDrawnRow(a, b) {
+  return a === b || (!!a && !!b && _sameV(a.t, b.t) && _sameV(a.o, b.o) && _sameV(a.h, b.h) && _sameV(a.l, b.l) && _sameV(a.c, b.c) && _sameV(a.v, b.v))
+}
+function _sameArray(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = a.length - 1; i >= 0; i--) if (a[i] !== b[i]) return false
+  return true
+}
+const _earlier = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a < b : String(a) < String(b))
+/** The rows to hand out for `bars` (the store's rows, handed out as themselves) given the key's previous handed-out array:
+ *  `{ out, held }`, `held` the rows of `out` that are not the store's own objects. */
+function _sameRows(bars, prior) {
+  const n = bars.length
+  const m = Array.isArray(prior) ? prior.length : 0
+  if (!n || !m || bars === prior) return { out: bars, held: 0 }
+  let held = 0
+  // every row `prior`'s at its own place: `prior` itself, nothing built (newest first: a live change is at the end)
+  if (n === m) {
+    let i = n - 1
+    for (; i >= 0; i--) { const p = prior[i], b = bars[i]; if (p === b) continue; if (!sameDrawnRow(p, b)) break; held++ }
+    if (i < 0) { _legacyStats.shared += held; _legacyStats.kept += 1; return { out: prior, held } }
+    held = 0
+  }
+  let out = null          // made at the first row kept from `prior` that is not the store's own object
+  let j = 0
+  for (let i = 0; i < n; i++) {
+    const b = bars[i]
+    while (j < m && _earlier(prior[j].t, b.t)) j++
+    const p = j < m ? prior[j] : null
+    if (p !== b && p && sameDrawnRow(p, b)) {
+      if (!out) out = bars.slice(0, i)
+      out.push(p)
+      held++
+    } else if (out) out.push(b)
+  }
+  _legacyStats.shared += held
+  return { out: out || bars, held }
 }
 
 // ⭐⭐ (2026-11-29, the chart's boot garbage, lane B) THE KEY'S LAST COPY IS REUSED ROW BY ROW. Every new rows array of a
@@ -170,9 +248,11 @@ function _legacySlot(snapshot, tf) {
 // already are, freezeBar), so a write to one throws where it is made instead of changing the other revision. On in every
 // build: 0.17 ms per 8,000 rows (chartDerived's measurement, the same freeze), under the review's 1 ms bar.
 const _freezeRows = true
-const _legacyStats = { built: 0, reused: 0 }
-/** Legacy rows copied and reused (a live object; tests and the open-alloc rig read it). */
+const _legacyStats = { built: 0, reused: 0, shared: 0, kept: 0 }
+/** Legacy rows copied and reused, rows kept for a re-sourced store row (`shared`) and whole arrays handed out again for a
+ *  new revision (`kept`: SAME ROWS above). A live object; tests and the rigs read it. */
 export function legacyRowStats() { return _legacyStats }
+try { if (typeof window !== 'undefined') window.__uctLegacyRows = _legacyStats } catch { /* locked-down host */ }
 const _sameV = Object.is
 function _isLegacyCopyOf(o, t, b) {
   if (!o || !_sameV(o.t, t) || !_sameV(o.o, b.o) || !_sameV(o.h, b.h) || !_sameV(o.l, b.l) || !_sameV(o.c, b.c) || !_sameV(o.v, b.v)) return false
@@ -294,13 +374,19 @@ export function legacyBars(snapshot, tf = tfOfSnapshot(snapshot, null)) {
   const hit = byTf.get(tf)?.deref()
   if (hit) { _legacyMemo.get(k); return hit }   // (a read refreshes the slot's recency)
   const slot = _legacySlot(snapshot, tf)
-  const out = _legacyBarsOf(snapshot, tf, slot.out)
+  const out = _legacyBarsOf(snapshot, tf, slot.out, slot)
   slot.bars = out   // held strongly by the slot (its weight is the copy it shares with `slot.out`)
   byTf.set(tf, _weakOf(out))
   return out
 }
-function _legacyBarsOf(snapshot, tf, sealed = legacySealed(snapshot, tf)) {
-  const dev = legacyDeveloping(snapshot, tf, sealed)
+function _legacyBarsOf(snapshot, tf, sealed = legacySealed(snapshot, tf), slot = null) {
+  let dev = legacyDeveloping(snapshot, tf, sealed)
+  // (SAME ROWS) ...and the developing row: the one last handed out for the key stands for an equal one, so rows that
+  // changed only where a view draws none (useNeighborFrames deriveSession) end in the same object
+  if (dev && slot && _sameRowsOn()) {
+    if (slot.dev && sameDrawnRow(slot.dev, dev)) dev = slot.dev
+    else slot.dev = Object.isFrozen(dev) ? dev : Object.freeze(dev)
+  }
   return dev ? withDeveloping(sealed, dev, tf) : sealed
 }
 
@@ -477,6 +563,7 @@ function composeBars(base, tail) {
 export function _resetAdapterMemos() {
   _baseMemo.clear(); _legacyMemo.clear()
   _limits = null
+  _legacyStats.shared = 0; _legacyStats.kept = 0
 }
 /** Test-only: what the memos hold — slots, bars, slot keys. `legacy` and `legacyBars` are the ONE legacy memo (a slot
  *  holds a key's sealed copy and its newest handed-out array). */

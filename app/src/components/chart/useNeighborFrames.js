@@ -86,20 +86,79 @@ function _tailMemo(src, name, sig) {
   }
 }
 const _rthAll = (rows, out) => out === rows
+/** Are `a` and `b` the same rows in the same order, each the same OBJECT (the tail paths read a row's identity)? */
+function _sameSessionRows(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length) return false
+  for (let i = a.length - 1; i >= 0; i--) if (a[i] !== b[i]) return false
+  return true
+}
+// ⚡ (2026-12-21) THE SAME SESSION ROWS ARE THE SAME ARRAY. A series' rows can change where a view draws none: the server's
+// answer over a regular-session device copy adds the pre-market and after-hours rows of a key both sessions share, which
+// a regular-hours chart filters out again. The filter's output is then, row for row, the output this recipe last made
+// that starts at the same row (the same OBJECTS: data/barStore/adapter.js SAME ROWS keeps a drawn row's object across
+// the answer). Handed back as that ARRAY, nothing filed under it is derived again and the chart's update pass has
+// nothing to do; before, every per-bar array and the chart's pass ran again to draw the same candles.
+// Kept under the output's FIRST row (rows are never mutated, so the same object is the same values), per recipe, weakly:
+// an output no chart and no cache holds is collected as before. Only where the filter made an array of its own
+// (`full !== bars`): rows handed back are the caller's array, and a new rows array there is a change this view draws.
+const _WeakRefS = typeof globalThis !== 'undefined' ? globalThis.WeakRef : undefined
+const _sessionLast = new WeakMap()   // a session output's first row -> Map(recipe sig -> weak handle on that output)
+const _sessionStats = { kept: 0 }
+/** Session outputs handed back for new rows that drew the same (diagnostics, rails). */
+export function sessionKeptStats() { return { ..._sessionStats } }
+function _noteSession(out, sig) {
+  const head = Array.isArray(out) ? out[0] : null
+  if (!head || typeof head !== 'object') return
+  let m = _sessionLast.get(head)
+  if (!m) { m = new Map(); _sessionLast.set(head, m) }
+  m.set(sig, _WeakRefS ? new _WeakRefS(out) : { deref: () => out })
+}
+function _sessionSameAs(full, sig) {
+  const head = Array.isArray(full) ? full[0] : null
+  if (!head || typeof head !== 'object') return null
+  const was = _sessionLast.get(head)?.get(sig)?.deref() ?? null
+  return was && was !== full && _sameSessionRows(was, full) ? was : null
+}
+/** The session rows of `bars` (an intraday-like series) by this recipe: from the tail, or the full filter; `same`: the
+ *  full filter's output was an array this recipe made before, handed back. */
+function _sessionOf(bars, r) {
+  const p = r.session.p
+  const memo = _tailMemo(bars, 'session', r.session.sig)
+  const last = memo.get()
+  const tail = last ? sessionTail(last.src, last.out, last.note, bars, p) : null
+  if (tail) { memo.set({ src: bars, out: tail.out, note: tail.note }); _noteSession(tail.out, r.session.sig); return { out: tail.out, same: false } }
+  const full = sessionBarsOf(bars, p)
+  // what the full derivation did: handed the rows back from its fold (no off-grid row), and from its filter
+  const folded = p.isIntraday ? foldOffGridBars(bars, p.tf, { showExtended: p.showExtended }) : bars
+  const note = { fold: folded === bars, rth: p.showExtended ? true : _rthAll(folded, full) }
+  // (THE SAME SESSION ROWS ARE THE SAME ARRAY, above)
+  const same = full !== bars ? _sessionSameAs(full, r.session.sig) : null
+  if (same) _sessionStats.kept += 1
+  const kept = same || full
+  memo.set({ src: bars, out: kept, note })
+  _noteSession(kept, r.session.sig)
+  return { out: kept, same: !!same }
+}
 export function deriveSession(bars, r) {
-  const out = deriveFrom(bars, 'session', r.session.sig, () => {
-    const p = r.session.p
-    if (!p || !p.intradayLike || !Array.isArray(bars)) return sessionBarsOf(bars, p)
-    const memo = _tailMemo(bars, 'session', r.session.sig)
-    const last = memo.get()
-    const tail = last ? sessionTail(last.src, last.out, last.note, bars, p) : null
-    if (tail) { memo.set({ src: bars, out: tail.out, note: tail.note }); return tail.out }
-    const full = sessionBarsOf(bars, p)
-    // what the full derivation did: handed the rows back from its fold (no off-grid row), and from its filter
-    const folded = p.isIntraday ? foldOffGridBars(bars, p.tf, { showExtended: p.showExtended }) : bars
-    memo.set({ src: bars, out: full, note: { fold: folded === bars, rth: p.showExtended ? true : _rthAll(folded, full) } })
-    return full
-  })
+  const p = r.session.p
+  const sig = r.session.sig
+  if (!p || !p.intradayLike || !Array.isArray(bars)) {
+    const plain = deriveFrom(bars, 'session', sig, () => sessionBarsOf(bars, p))
+    linkDerivedSource(plain, bars)
+    return plain
+  }
+  // ⛔ DECIDED BEFORE IT IS FILED: rows whose session rows are an array already held are that array's ROW (the same
+  // series, a later answer), so they are filed under it (linkDerivedSource), never as a row of their own. Filed first,
+  // they were a second row for one chart: the row bound and the budget (neighborFrames SOURCES_KEPT, holdRow) count
+  // rows, the chart holds the row of the rows it shows, and the array that carries everything derived (the one handed
+  // back) would have been the row nobody holds.
+  let made = null
+  if (!hasDerived(bars, 'session', sig)) {
+    made = _sessionOf(bars, r)
+    if (made.same) linkDerivedSource(bars, made.out)
+  }
+  const out = deriveFrom(bars, 'session', sig, () => (made || _sessionOf(bars, r)).out)
   linkDerivedSource(out, bars)
   return out
 }
