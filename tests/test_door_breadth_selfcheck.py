@@ -62,6 +62,17 @@ def _engine(asked):
     return engine
 
 
+@pytest.fixture(autouse=True)
+def _no_financial_gathering(tmp_path, monkeypatch):
+    """A check on a chart may ask for the chart symbol's financial document (`door_selfcheck_data.gathered`): here it is
+    never gathered, and no copy outlives this file (a later file reading AAPL's filings must find only its own)."""
+    from collections import OrderedDict
+    from api.services import pine_financial
+    monkeypatch.setenv("PINE_FINANCIAL_DIR", str(tmp_path / "pine_financial"))
+    monkeypatch.setattr(pine_financial, "kick", lambda *_a, **_k: False)
+    monkeypatch.setattr(pine_financial, "_MEM", OrderedDict())
+
+
 @pytest.fixture
 def held(monkeypatch):
     asked = []
