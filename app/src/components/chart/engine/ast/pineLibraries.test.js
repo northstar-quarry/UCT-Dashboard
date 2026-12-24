@@ -92,7 +92,24 @@ const LIB_REFUSES = `${MPL}
 library("refuses")
 export g(float x) => request.security(syminfo.tickerid, timeframe.period + "x", x)
 `
+// a type named only as what a list holds, in the library's own function and beside its name in a script
+const LIB_LISTS = `${MPL}
+//@version=5
+library("lists")
+export type Dot
+    float at
+    bool up = true
+export type Row
+    float v
+export method mean(array<Row> rows) =>
+    s = 0.0
+    for r in rows
+        s := s + r.v
+    s / rows.size()
+export rows(float a, float b) => array.from(Row.new(a), Row.new(b))
+`
 const LIBS = fixtureLibraries({
+  'tester/lists/1': { path: 'tester/lists/1', source: LIB_LISTS, licence: 'MPL-2.0', attribution: 'lists (test fixture)' },
   'tester/fixturelib/1': { path: 'tester/fixturelib/1', source: LIB_V1, licence: 'MPL-2.0', attribution: 'fixturelib v1 (test fixture)' },
   'tester/fixturelib/2': { path: 'tester/fixturelib/2', source: LIB_V2, licence: 'MPL-2.0', attribution: 'fixturelib v2 (test fixture)' },
   'tester/outer/1': { path: 'tester/outer/1', source: LIB_OUTER, licence: 'MPL-2.0', attribution: 'outer (test fixture)' },
@@ -243,6 +260,28 @@ plot(p.total())
 `)
     expect(pasted.b.ok, pasted.b.refusal && pasted.b.refusal.message).toBe(true)
     expectSameColumns(linked, pasted)
+  })
+
+  it('a library type named as what a list holds (engine 153)', () => {
+    const body = (at) => `m = ${at}rows(high, low)
+array<${at}Dot> dots = array.new<${at}Dot>()
+dots.push(${at}Dot.new(close))
+plot(m.mean() + dots.last().at)
+`
+    const pasted = runtimeRun(`${HEAD}type Dot
+    float at
+    bool up = true
+type Row
+    float v
+method mean(array<Row> rows) =>
+    s = 0.0
+    for r in rows
+        s := s + r.v
+    s / rows.size()
+rows(float a, float b) => array.from(Row.new(a), Row.new(b))
+${body('')}`)
+    expect(pasted.b.ok, pasted.b.refusal && pasted.b.refusal.message).toBe(true)
+    expectSameColumns(runtimeRun(`${HEAD}import tester/lists/1 as l\n${body('l.')}`), pasted)
   })
 
   it('a library that imports another library', () => {

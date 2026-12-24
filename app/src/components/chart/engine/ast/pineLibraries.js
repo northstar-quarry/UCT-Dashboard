@@ -423,6 +423,15 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
         const all = tokensOf(d.stmt)
         for (let i = 0; i < all.length; i += 1) {
           const t = all[i]
+          // (engine 153) a type named only as what a list holds (`array<collectedData>`) is needed too
+          for (const w of Array.isArray(t.typeArgs) ? t.typeArgs : []) {
+            const [head, sub] = String(w).split('.')
+            if (byName.has(head)) queue.push(head)
+            else if (sub && unit.nested.has(head)) {
+              if (!nestedNeeds.has(head)) nestedNeeds.set(head, new Set())
+              nestedNeeds.get(head).add(sub)
+            }
+          }
           if (t.kind !== 'ident' || fields.has(i)) continue
           const v = String(t.value)
           const parts = v.split('.')
@@ -532,6 +541,16 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
             }
           }
         }
+        // ⭐⭐ ENGINE 153 — and the type words a collection is written with (`method avg(array<collectedData> id)`): left as
+        // the library wrote them, an item of such a list was a record of no known type, and nothing it holds could be read
+        if (Array.isArray(t.typeArgs)) {
+          c.typeArgs = t.typeArgs.map((w) => {
+            const parts = String(w).split('.')
+            if (typesAndEnums.has(parts[0]) && parts.length === 1) return mangle(unit, parts[0])
+            const nested = parts.length === 2 && unit.nested.has(parts[0]) ? unit.nested.get(parts[0]).unit : null
+            return (nested && rewriteAlias(nested, parts.slice(1), null)) || w
+          })
+        }
         if (t.line > maxLine) maxLine = t.line
         out.push(c)
       }
@@ -565,6 +584,10 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   const mainMethods = new Set()
   for (const t of tokens) {
     if (t.kind !== 'ident') continue
+    for (const w of Array.isArray(t.typeArgs) ? t.typeArgs : []) {
+      const [head, sub] = String(w).split('.')
+      if (sub && aliasOf.has(head)) needs.set(head, new Set([...(needs.get(head) || []), sub]))
+    }
     const parts = String(t.value).split('.')
     if (!t.member && aliasOf.has(parts[0]) && parts[1]) {
       if (!needs.has(parts[0])) needs.set(parts[0], new Set())
@@ -642,7 +665,16 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   // ── the script's own `alias.X` → the spliced names ────────────────────────
   const names = new Map()
   for (let i = 0; i < newTokens.length; i += 1) {
-    const t = newTokens[i]
+    let t = newTokens[i]
+    // (engine 153) `array<lib.Pivot>`: the type a list holds is the library's, as `lib.Pivot p` is
+    if (!t.lib && Array.isArray(t.typeArgs)) {
+      const own = t.typeArgs.map((w) => {
+        const parts = String(w).split('.')
+        const unit = parts.length === 2 ? unitOfAlias.get(parts[0]) : null
+        return (unit && rewriteAlias(unit, parts.slice(1), null)) || w
+      })
+      if (own.some((w, k) => w !== t.typeArgs[k])) { t = { ...t, typeArgs: own }; newTokens[i] = t }
+    }
     if (t.lib || t.kind !== 'ident' || t.member) continue
     const parts = String(t.value).split('.')
     const unit = unitOfAlias.get(parts[0])

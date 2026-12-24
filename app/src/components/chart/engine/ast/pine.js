@@ -3782,7 +3782,15 @@ export function legacyCarryStatements(stmts, version) {
  *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
 const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
 export function legacyNameTokens(tokens, version, v1Declared = false) {
-  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), symbolAliasTokens(tokens))
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), wordNamedValue(symbolAliasTokens(tokens), version))
+}
+/** ⭐ ENGINE 153 — `switch = input(true, title = …)`: before Pine 5 `switch` is an ordinary name (v5 brought the statement). A script that
+ *  gives it a value has it as a name everywhere. (`enum`, `method`, `type` ask for the shape of a declaration, and need nothing here.) */
+function wordNamedValue(tokens, version) {
+  if (version >= 5) return tokens
+  const is = (t) => !!t && t.kind === 'ident' && t.value === 'switch'
+  if (!tokens.some((t, k) => is(t) && tokens[k + 1] && tokens[k + 1].kind === 'punct' && ['=', ':='].includes(tokens[k + 1].value))) return tokens
+  return tokens.map((t) => (is(t) ? { ...t, value: 'switch_' } : t))
 }
 /** ⭐ ENGINE 152 (hist-check-459, 462): `syminfo.main_tickerid` is the chart's own `tickerid`, and `syminfo.current_contract` is `na` on
  *  everything but a continuous future, which this site has no chart of. */
@@ -6894,9 +6902,16 @@ function parseOffsetIndex(cur, openTok) {
   // reports the OFFSET rule it broke instead of "this line is not a shape the
   // translator reads" — the literal is the first token of a computed index, and a
   // guard that only looks at the first token names the wrong mistake.
+  // ⭐⭐ ENGINE 153 — `c[2 + t]`, `close[390/d]`, `hkClose[0 + offset]`: a number that only BEGINS the index is read with
+  // the rest of it, exactly as `c[t + 2]` above is.
   if (!isPunct(cur.peek(), ']')) {
-    throw new PineRefusal('pine:offset-literal', REFUSALS['pine:offset-literal'],
-      locate(cur.peek() || tok))
+    cur.i -= negative ? 2 : 1
+    const expr = parseExpression(cur, 0)
+    if (!isPunct(cur.peek(), ']')) {
+      throw new PineRefusal('pine:offset-literal', REFUSALS['pine:offset-literal'],
+        locate(cur.peek() || tok))
+    }
+    return { expr, tok }
   }
   if (negative) {
     throw new PineRefusal('pine:offset-negative',
@@ -10423,7 +10438,7 @@ export class Resolver {
       if (clockKey) {
         // ⭐ AN EXACT RECONCILIATION BEATS THE REFUSAL, and only for a source
         // that declares a `//@version` — see `clockTransformFor`.
-        const reconciled = clockTransformFor(name, this.pineVersion)
+        const reconciled = clockTransformFor(name, this.pineV1 ? 1 : this.pineVersion)
         if (reconciled) return reconciled
         if (own(PINE_CLOCK_MISMATCH, name)) {
           throw new PineRefusal('pine:builtin',
@@ -14563,7 +14578,7 @@ export class Resolver {
       // two resolution paths is the `lesson_rail_the_mirror_not_just_the_lane`
       // shape, and RC-E in `PARITY-ROOT-CAUSE.md` is this programme paying for
       // exactly that (RC-A reached one lane of two).
-      const reconciled = clockTransformFor(name, this.pineVersion)
+      const reconciled = clockTransformFor(name, this.pineV1 ? 1 : this.pineVersion)
       if (reconciled) return reconciled
       if (own(PINE_CLOCK_MISMATCH, name)) {
         throw new PineRefusal('pine:builtin',

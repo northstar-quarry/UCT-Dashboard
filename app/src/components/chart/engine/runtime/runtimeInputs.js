@@ -579,9 +579,19 @@ export function constantVarsOf(stmts) {
   return onceVarsOf(stmts, isLiteralNode)
 }
 
+/** ⭐⭐ ENGINE 153 — THE NAMED TEXTS AN INPUT MAY BE WRITTEN WITH: `kEma = "EMA"` (or `S = size.small`), declared once at the
+ *  top level and never written again, beside the constant `var`s. ⚰️ v4's `input(kEma, options = [kEma, kSma])` names no
+ *  type, so its default says it is a text, and only a quoted default was read as one: a script handing that setting to a
+ *  helper that tests it was refused as a text our chart does not render. For an input's own arguments alone
+ *  (`foldConstantVarsIntoInputs`). */
+export function inputConstantsOf(stmts) {
+  const texts = onceVarsOf(stmts, (n) => !!n && (n.type === 'string' || (n.type === 'name' && typeof objectEnumValue(n.name) === 'string')), true)
+  return new Map([...texts, ...constantVarsOf(stmts)])
+}
+
 /** `var NAME = <initialiser>` declared ONCE at the top level and never reassigned, whose initialiser
  *  `keep` accepts: `Map<name, parse node>`. The one walk `constantVarsOf` and `textInputVarsOf` share. */
-function onceVarsOf(stmts, keep) {
+function onceVarsOf(stmts, keep, plain = false) {
   const decl = new Map()
   const count = new Map()
   const reassigned = scanReassigned(stmts)
@@ -596,7 +606,8 @@ function onceVarsOf(stmts, keep) {
       if (tup && tup.op === '=') for (const n of tup.names) count.set(n, (count.get(n) || 0) + 1)
       if (nameTok) {
         count.set(nameTok.value, (count.get(nameTok.value) || 0) + 1)
-        if (top && toks[0] && toks[0].kind === 'ident' && toks[0].value === 'var') {
+        const isVar = !!toks[0] && toks[0].kind === 'ident' && toks[0].value === 'var'
+        if (top && (plain ? !isVar && toks[0].value !== 'varip' : isVar)) {
           let node = null
           try { node = parseWholeExpression(toks.slice(eq + 1)) } catch { node = null }
           if (keep(node, nameTok.value)) decl.set(nameTok.value, node)
@@ -834,6 +845,7 @@ export function runtimeInputSpecsOf(source, opts = {}) {
   // input's arguments (`foldConstantVarsIntoInputs`), and a time default followed through a
   // top-level binding bound once (`timeInputDefaultOf`'s `lookup`).
   const consts = constantVarsOf(stmts)
+  const inputTexts = inputConstantsOf(stmts)
   const topBindings = new Map()
   const bindCount = new Map()
   for (const st of stmts || []) {
@@ -858,7 +870,7 @@ export function runtimeInputSpecsOf(source, opts = {}) {
         const rhs = toks.slice(eq + 1)
         let node = null
         try { node = parseWholeExpression(rhs) } catch { node = null }
-        if (node) foldConstantVarsIntoInputs(node, consts)
+        if (node) foldConstantVarsIntoInputs(node, inputTexts)
         if (node && node.type === 'call' && typeof node.name === 'string'
           && (node.name === 'input' || node.name.startsWith('input.'))) {
           const name = nameTok.value

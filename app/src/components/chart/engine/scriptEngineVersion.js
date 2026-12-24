@@ -931,7 +931,13 @@
  *  A band stands on a level its author hides, and on 0 where the level is `na`. `color = na` is no line; `chart.fg_color` is the theme's;
  *  `linestyle = line` in versions 1 to 3 is a solid one (`circles`, `cross`, `histogram`, `area` there stay named).
  *  ⚰️ Editing the length of an indicator with one plot and a band between levels (every RSI) left its line at the old length (`paramEdit.js`).
- *  Rails: __tests__/levelTree.test.js, tests/test_presentation_level_tree.py; faults: ci/mutants/engine153-levels.json. */
+ *  Rails: __tests__/levelTree.test.js, tests/test_presentation_level_tree.py; faults: ci/mutants/engine153-levels.json.
+ *  THE PAST OF A VALUE WHEREVER IT IS READ, and worked-out lengths (`525`, `526`). Rail: runtime/__tests__/engine153.test.js; faults: engine153-pasts.json.
+ *  TWO FUNCTIONS OF ONE NAME (`528`, `530`; `ast/pineOverloads.js`): told apart by how many values a call hands them and of what kind. A whole
+ *  number runs the one that takes an `int`; of two that fit, the one with no default left to fill. ⛔ A call that cannot be told keeps the refusal.
+ *  AND FORMS THAT STOPPED A SCRIPT: a past that begins with a number (`close[1 + n]`, `529`), `switch` as a name before v5, `iff` of texts, a
+ *  text an input is given by name, a library's own type inside `array<…>`, a block whose arms show their kind only once lowered, a
+ *  method of the script's asked of `line.all`. Rail: runtime/__tests__/engine153Forms.test.js; faults: engine153-forms.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
