@@ -3337,7 +3337,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 shape_extra = 1
                 trace["js"]["shape_extra"] = True
             shape_repaired = True
-            messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
+            # (2026-12-24) a number the member named, written bare in the refused draft, is repaired in the same call
+            messages = _with_repair(messages, tool_use_id, answer, door_named_number.with_shape_repair(
+                f"[js:shape] {problem}.", source, message, trace["js"]))
         if fallback is not None:
             return ship(*fallback)
         door_repair_log.refused("js", SHAPE_GATE, trace["js"])

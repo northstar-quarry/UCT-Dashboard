@@ -192,5 +192,58 @@ def test_the_run_must_read_the_same_to_keep_a_repair():
 
 
 def test_every_new_route_name_is_storable():
-    for k in ("named_number_repair", "named_number_kept_draft", "named_number_claim_cut"):
+    for k in ("named_number_repair", "named_number_kept_draft", "named_number_claim_cut", "named_number_with_shape"):
         assert k in dconv.JS_STEP_FLAGS and f"js:{k}" in dconv.route_names()
+
+
+# ── (2026-12-24) the shape repair carries it ────────────────────────────────────────────────────────────────────────
+#: refused for its shape (it reads a data series it never lists), and the named 52 written bare: the stored turns' draft
+REFUSED = DRAFT.replace("bar.ta.highest('high', 52 * 5)", "bar.data('EV-X') && bar.ta.highest('high', 52 * 5)")
+
+
+def test_THE_MISS_a_refused_draft_with_the_bare_number_gets_its_repair_in_the_shape_call(model, monkeypatch):
+    """The stored turns: the first call ran long, the draft was refused for its shape and wrote 52 bare; two calls left
+    no room for a third, so the repair must ride the shape repair or it never runs."""
+    _clock(monkeypatch, 50.0)
+    assert not sjs.named_extra_fits(False, False)              # no call past the two: the path the drives never reached
+    model["answers"] += [_answer(REFUSED), _answer(FIXED, "A line under the high. High lookback (weeks) holds the 52.")]
+    model["verdicts"].update({FIXED: _verdict(RECORD)})
+    trace = {}
+    out = _turn(trace)
+    assert len(model["messages"]) == 2 and out["script"]["source"] == FIXED
+    note = _said_to_model(model, 1)
+    assert "[js:shape]" in note and "ALSO, in the same answer" in note
+    assert "the number 52 you named is fixed in the code" in note and "lift each number" in note
+    assert trace["js"]["shape"] and trace["js"]["named_number_with_shape"] is True
+    assert "js:named_number_with_shape" in dconv.routes_of(trace)
+
+
+def test_CONTROL_a_refused_draft_with_no_bare_named_number_keeps_the_shape_note_as_it_was(model, monkeypatch):
+    _clock(monkeypatch, 50.0)
+    held = REFUSED.replace("inputs: { near:", "inputs: { weeks: { type: 'int', default: 52, label: 'High lookback (weeks)' }, near:") \
+                  .replace("52 * 5", "bar.input.weeks * 5")
+    model["answers"] += [_answer(held), _answer(FIXED)]
+    model["verdicts"].update({FIXED: _verdict(RECORD)})
+    trace = {}
+    _turn(trace)
+    note = _said_to_model(model, 1)
+    assert "[js:shape]" in note and "ALSO" not in note and "you named" not in note
+    assert "named_number_with_shape" not in trace["js"]
+
+
+def test_CONTROL_the_kill_switch_keeps_the_shape_note_as_it_was(model, monkeypatch):
+    monkeypatch.setenv(nn.ENV, "off")
+    _clock(monkeypatch, 50.0)
+    model["answers"] += [_answer(REFUSED), _answer(FIXED)]
+    model["verdicts"].update({FIXED: _verdict(RECORD)})
+    trace = {}
+    _turn(trace)
+    assert "you named" not in _said_to_model(model, 1) and "named_number_with_shape" not in trace["js"]
+
+
+def test_the_shape_note_part_alone():
+    note = "[js:shape] it reads a series it does not list."
+    said = nn.with_shape_repair(note, REFUSED, ASK)
+    assert said.startswith(note) and "52 you named" in said and said.count("lift each number") == 1
+    assert nn.with_shape_repair(note, REFUSED, "Distance from the high, green within 10%") == note   # 52 not named
+    assert nn.with_shape_repair(note, None, ASK) == note

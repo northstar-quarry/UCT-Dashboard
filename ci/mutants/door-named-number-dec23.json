@@ -55,6 +55,33 @@
    "to": "return bool(named(findings)) and not already_repaired",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
    "expectRed": "WHEN_IT_SHIPS_UNREPAIRED"
+  },
+  {
+   "id": "NN-7",
+   "mutant": "the shape repair does not carry the named-number repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "door_named_number.with_shape_repair(\n                f\"[js:shape] {problem}.\", source, message, trace[\"js\"]))",
+   "to": "f\"[js:shape] {problem}.\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "THE_MISS"
+  },
+  {
+   "id": "NN-8",
+   "mutant": "the kill switch leaves the shape note carrying it",
+   "file": "api/services/door_named_number.py",
+   "from": "if not on() or not isinstance(source, str):",
+   "to": "if not isinstance(source, str):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "kill_switch_keeps_the_shape"
+  },
+  {
+   "id": "NN-9",
+   "mutant": "any other lint rides the shape repair in its place",
+   "file": "api/services/door_named_number.py",
+   "from": "if x.code == CODE]",
+   "to": "if x.code != CODE]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_number.py",
+   "expectRed": "shape_note_part_alone"
   }
  ]
 }

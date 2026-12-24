@@ -16569,6 +16569,7 @@ JS_STEP_FLAGS = (
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "named_number_repair", "named_number_kept_draft", "named_number_claim_cut",   # (2026-12-23) `door_named_number`
+    "named_number_with_shape",
     "later_mended",
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`

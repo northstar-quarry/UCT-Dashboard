@@ -21,7 +21,8 @@ What this module gives the JavaScript lane (`script_js_conversation.js_turn`):
 
 Kill switch: ``DOOR_NAMED_NUMBER_REPAIR=off`` (all three off). Route tags (`definition_conversation.JS_STEP_FLAGS`):
 ``named_number_repair`` (the repair was sent), ``named_number_kept_draft`` (it came back unkept: the draft shipped),
-``named_number_claim_cut`` (a false "every length is a setting" sentence was taken out). Nothing here raises.
+``named_number_claim_cut`` (a false "every length is a setting" sentence was taken out), ``named_number_with_shape``
+(the repair rode a shape repair's call: `with_shape_repair`, the path the stored turns take). Nothing here raises.
 """
 from __future__ import annotations
 
@@ -79,6 +80,29 @@ def repairs(findings: Any, already_repaired: bool, fits: bool) -> bool:
     """Is ONE named-number repair sent now: the finding stands, no self-check repair was sent this turn, and the call
     ends inside the member's budget (``fits``, the caller's measure)? Never raises."""
     return bool(named(findings)) and not already_repaired and bool(fits)
+
+
+def with_shape_repair(note: str, source: Any, message: Any, trace: Optional[Dict[str, Any]] = None) -> str:
+    """(2026-12-24, rig drives of this repair: its call ran in 0 of 8 samples) THE SHAPE REPAIR CARRIES IT. On every stored
+    turn where the finding stood at ship with two calls spent, the FIRST draft already wrote the named number bare and
+    was refused for its shape; the shape repair named only the shape, the second draft kept the bare number, and the
+    turn had used 52 to 84 s of the member's 60, so the call past the two never fit. The finding is a lint of the code
+    alone (`door_lints.lints`, the member's words of this turn), so it is read on the refused draft and its repair rides
+    the shape repair's own call (`door_repair_choice.with_self_check`): no further call. ``note`` unchanged when the
+    draft has no such number, when switched off, and on any failure."""
+    try:
+        if not on() or not isinstance(source, str):
+            return note
+        from api.services import door_lints, door_repair_choice, door_self_verify
+        found = [x for x in door_lints.lints("js", source, message) if x.code == CODE]
+        if not found:
+            return note
+        also = door_self_verify.repair_note({}, [door_self_verify.Finding(CODE, "", found[0].sentence)], "js")
+        if isinstance(trace, dict):
+            trace["named_number_with_shape"] = True
+        return door_repair_choice.with_self_check(note, also)
+    except Exception:                                  # noqa: BLE001 -- the shape repair goes as it was
+        return note
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Any], lane: str = "js") -> str:
