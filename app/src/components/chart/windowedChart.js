@@ -178,7 +178,7 @@ export function rawOf(x) { return (x && x[RAW]) || x }
 function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
-    ensureFrom() {}, placeFor: () => false, raw: () => chart,
+    ensureFrom() {}, placeFor: () => false, clearForJump: () => false, raw: () => chart,
     onChange: () => () => {}, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
@@ -413,6 +413,40 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     syncCutLabels()
     fireChange()
     return true
+  }
+  /**
+   * ⚡ (2026-12-24, GO TO A DATE on a wide view: the Enter's task 143-177 ms at 4x CPU, 102 ms of it the library's setData)
+   * A JUMP TO ROWS THAT SHARE NO TIME WITH WHAT THE LIBRARY HOLDS EMPTIES EVERY SERIES FIRST, IN THE SAME TASK. Re-set one
+   * series at a time, every call merged the new window into a time scale still holding the old one (the old view and the
+   * new window, ~28,000 points for 7 series): the first series to bring new times rebuilt the scale over both, every series
+   * walked both, and the last to leave the old times rebuilt it again. Emptied first, the scale holds only the new
+   * window from its first setData on (the library alone, 7 series, 8,278-row windows: 17.3 -> 10.0 ms from an 8k view,
+   * 34.2 -> 16.0 ms from a 20k view). Nothing is drawn in between: the caller re-sets every series in the same
+   * synchronous pass, and any series it did not re-set is handed its own rows again (`applyOne`, its kept rows and live
+   * tail) in a microtask, after the pass and before any frame can paint, so no series is ever drawn empty.
+   * Refused (false, nothing done) when the library holds a series this facade did not make (it could not hand it back).
+   * Asked by StockChart's full pass on a date jump only. Returns whether it emptied anything.
+   */
+  function clearForJump() {
+    try {
+      for (const p of chart.panes() || []) for (const s of p.getSeries() || []) if (!byRaw.has(s)) return false
+    } catch { return false }
+    let any = false
+    for (const rec of series.values()) {
+      // (a series with no rows of its own kept here could not be handed them back: left as it is)
+      if (!rec.full || !((rec.handed && rec.handed.length) || rec.updated)) continue
+      rec.set([])
+      rec.cleared = true
+      any = true
+    }
+    queueMicrotask(() => {
+      for (const [w, rec] of series) {
+        if (!rec.cleared) continue
+        rec.cleared = false
+        try { applyOne(w) } catch { /* one series */ }
+      }
+    })
+    return any
   }
   /** Make sure full index `from` (and a screen before it) is inside the window. */
   function ensureFrom(from, span = st.span) {
@@ -652,6 +686,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       rec.full = rows
       rec.paint = paint
       rec.tail.clear()
+      rec.cleared = false   // (clearForJump: this series is handed its rows in the jump's own pass)
       const before = st.wsTime
       if (w === primary) placeWindow()
       const cut = cutFor(w, rows)
@@ -846,6 +881,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     /** (the date box's anchor frame) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
      *  is inside it: a new load's cut, right cut included. Returns whether it re-placed. */
     placeFor: (from, to) => replaceFor(from, to),
+    /** (a date jump's full pass) Empty every series before the pass re-sets them; see `clearForJump`. */
+    clearForJump: () => clearForJump(),
     /** The library chart. */
     raw: chart,
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */
