@@ -781,10 +781,16 @@ def served_start_proven(sym: str, first_t) -> bool:
 # pauses while a build runs (`building()`).
 # ⛔ A NAME NO WARM CAN PROVE IS NEVER ASKED (`warm_can_prove`, immediate asks too): a daily whose stored first row is
 # on the vendor's floor (`_floor_pinned`: the history route refuses it whatever a warm finds; the reused tickers of
-# THE START PROVED FROM THE SERVED WINDOW), and one whose first row is the SPAC-commons shape (more than a week but no
-# more than LISTING_LAG_DAYS after the cached listing, the units' date: M2b refuses it for good, and a store that short
-# of its first-paint read holds all the vendor had). Counted on the line (`skipped`).
+# THE START PROVED FROM THE SERVED WINDOW), and a SPAC's common: its first row more than a week but no more than
+# LISTING_LAG_DAYS after the cached listing (the units' date: M2b refuses it for good, the vendor has no common before
+# it) AND the store holds a units or warrants sibling that listed with it (`_spac_sibling_listed`). Counted on the line
+# (`skipped`).
+# ⛔ (review of #6386, R2-1) THE LAG ALONE IS NOT A SPAC: a store whose daily starts weeks after an ordinary listing
+# (rows from the daily ingest, not a first-paint read reaching back) falls in the same band, and a deep warm fills it
+# and proves it. So the skip needs the sibling too; no sibling, no metadata, no rows: ASK.
 LISTING_LAG_DAYS = 183
+#: the units' and warrants' symbols a SPAC lists beside its common (dotted: NYSE; bare: Nasdaq)
+SPAC_SIBLING_SUFFIXES = (".U", "U", ".WS", "WS")
 ASK_DRAIN_POLL_S = 2.0
 ASK_QUEUE_MAX = 5000
 _ask_lock = threading.Lock()
@@ -792,8 +798,61 @@ _ask_q: Dict[str, None] = {}                 # ordered, deduped: the names waiti
 _ask_state = {"thread": None, "started": 0, "dropped": 0}
 
 
+# ⛔ (review of #6386, R2-2) THE DRAIN WAITS FOR EVERY VENDOR PASS, NOT ONLY THE BUILD. `building()` covers the build,
+# its passes and its W / M; the 1m pass, the 1m and the extended packs' post-market catch-ups (`tick`) and the 1m depth
+# top-up (`_rest`, armed 12-23) ran outside it, so an armed drain warmed through them. Each now runs inside
+# `_vendor_pass()`, and the drain reads ONE signal, `drain_paused()`: a new pass needs only the same `with`.
+_pass_lock = threading.Lock()
+_passes = {"n": 0}
+
+
+class _VendorPass:
+    def __enter__(self):
+        with _pass_lock:
+            _passes["n"] += 1
+        return self
+
+    def __exit__(self, *exc):
+        with _pass_lock:
+            _passes["n"] -= 1
+        return False
+
+
+def _vendor_pass() -> _VendorPass:
+    """`with _vendor_pass():` around a vendor pass the history-ask drain must not overlap (see THE DRAIN WAITS)."""
+    return _VendorPass()
+
+
+def drain_paused() -> bool:
+    """Must the history-ask drain wait: a build (`building()`) or another vendor pass (`_vendor_pass`) is running?"""
+    with _pass_lock:
+        n = _passes["n"]
+    return building() or n > 0
+
+
 def ask_drain_seconds() -> int:
     return max(0, _int_env("FFSEED_ASK_HISTORY_DRAIN_S", 0))
+
+
+def _ymd_day(v) -> date:
+    s = str(int(v))
+    return date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+
+
+def _spac_sibling_listed(tu: str, ipo: date, first: date) -> bool:
+    """Does the store hold a units / warrants sibling of `tu` (SPAC_SIBLING_SUFFIXES) whose first daily is within
+    START_SLACK_DAYS of `tu`'s cached listing (the units list on it) or of `tu`'s own first row (the warrants list with
+    the common)? ⛔ A bare `XU` / `XWS` can be an unrelated company (BBU, ATTU): one that did not list WITH `tu` is no
+    evidence."""
+    from api.services import bars_sqlite as _bs
+    for suf in SPAC_SIBLING_SUFFIXES:
+        f = _bs.get_first_ts(tu + suf, "D")
+        if f is None:
+            continue
+        day = _ymd_day(f)
+        if abs((day - ipo).days) <= START_SLACK_DAYS or abs((day - first).days) <= START_SLACK_DAYS:
+            return True
+    return False
 
 
 def warm_can_prove(sym: str) -> bool:
@@ -811,9 +870,10 @@ def warm_can_prove(sym: str) -> bool:
         first = _bs.get_first_ts(tu, "D")
         if len(ipo) != 10 or first is None:
             return True
-        f0 = str(int(first))
-        lag = (date(int(f0[:4]), int(f0[4:6]), int(f0[6:8])) - date.fromisoformat(ipo)).days
-        return not (START_SLACK_DAYS < lag <= LISTING_LAG_DAYS)
+        first_d, ipo_d = _ymd_day(first), date.fromisoformat(ipo)
+        if not START_SLACK_DAYS < (first_d - ipo_d).days <= LISTING_LAG_DAYS:
+            return True
+        return not _spac_sibling_listed(tu, ipo_d, first_d)     # the lag alone: ask (R2-1)
     except Exception:  # noqa: BLE001
         return True
 
@@ -881,9 +941,10 @@ def _start_drain():
 
 def drain_due(*, manifest: Optional[Callable[[], Optional[dict]]] = None) -> bool:
     """The builder loop's turn, once its steps are done: start the drain when it is armed, holds names, is not running,
-    no build is running, and the published build carries its W / M. Returns whether it started. Never raises."""
+    no build or vendor pass is running (`drain_paused`), and the published build carries its W / M. Returns whether it
+    started. Never raises."""
     try:
-        if ask_drain_seconds() <= 0 or building():
+        if ask_drain_seconds() <= 0 or drain_paused():
             return False
         with _ask_lock:
             t = _ask_state["thread"]
@@ -914,8 +975,8 @@ def _drain_asks(*, sleep: Optional[Callable[[float], None]] = None, clock: Optio
     mine: Optional[str] = None
     try:
         while clock() < end:
-            if building():
-                sleep(ASK_DRAIN_POLL_S)            # never mid-build: the build's reads come first
+            if drain_paused():
+                sleep(ASK_DRAIN_POLL_S)            # never mid-build or mid-pass: their reads come first (R2-2)
                 continue
             if mine is not None and running(mine):
                 sleep(ASK_DRAIN_POLL_S)            # one slot at most: the next once this one has finished
@@ -3133,7 +3194,8 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     due = onemin.pass_due(now)
     if due is not None:
         try:
-            onemin.run_pass(due, now=now)
+            with _vendor_pass():
+                onemin.run_pass(due, now=now)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m pass failed (the build's own pass retries it)")
         return None
@@ -3141,7 +3203,8 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     catchup = onemin.catchup_due(now)
     if catchup is not None:
         try:
-            onemin.eth_catchup(catchup)
+            with _vendor_pass():
+                onemin.eth_catchup(catchup)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m post-market catch-up failed (the next tick resumes it)")
         return None
@@ -3151,7 +3214,8 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     eth_catchup = intraday.eth_catchup_due(now)
     if eth_catchup is not None:
         try:
-            intraday.eth_catchup(eth_catchup)
+            with _vendor_pass():
+                intraday.eth_catchup(eth_catchup)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
         return None
@@ -3369,7 +3433,8 @@ def _rest(seconds: float, *, sleep: Optional[Callable[[float], None]] = None) ->
     ran = None
     try:
         from api.services import ffseed_onemin_depth as depth_1m
-        ran = depth_1m.rest_turn(float(seconds), now=datetime.fromtimestamp(_wall(), ET))
+        with _vendor_pass():
+            ran = depth_1m.rest_turn(float(seconds), now=datetime.fromtimestamp(_wall(), ET))
     except Exception:  # noqa: BLE001
         ran = True
         log.exception("[ffseed] 1m depth top-up failed (the next wait resumes it)")
