@@ -272,3 +272,20 @@ def test_completeness_is_read_on_the_rows_the_bars_are_built_from(store, monkeyp
     assert bars_fetch._wm_period_rows_complete("W", OLD, [r for r in bars_sqlite.get_bars_since("AAA", "D", 20260913)
                                                          if int(r[0]) <= OLD], int(d_last))
     assert wm_source.plan("AAA", "W", rows, int(d_last))[OLD][0] == "incomplete"
+
+
+def test_dry_starts_no_job_while_one_runs(monkeypatch):
+    """(review of #6304, L1) A count already running: the read starts nothing and the key is asked again later."""
+    monkeypatch.setattr(wm_source, "_seen", {})
+    ran = []
+    assert wm_source._busy.acquire(blocking=False)
+    try:
+        assert wm_source.observe("AAA", "W", [(20260918, 1, 1, 1, 1, 1)], 20261127, run=ran.append) is False
+        assert ran == [] and ("AAA", "W") not in wm_source._seen
+    finally:
+        wm_source._busy.release()
+    # NEGATIVE: free, the job starts (and releases the slot when it ends)
+    monkeypatch.setattr(wm_source, "plan", lambda *a, **k: {})
+    assert wm_source.observe("AAA", "W", [(20260918, 1, 1, 1, 1, 1)], 20261127, run=lambda f: f()) is True
+    assert wm_source._busy.acquire(blocking=False)
+    wm_source._busy.release()
