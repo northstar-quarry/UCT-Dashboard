@@ -3,7 +3,7 @@
 // ⭐ ENGINE 132 — EVERY `matrix.*` OPERATION AGAINST TRADINGVIEW'S OWN NUMBERS, the exact double on every bar, and
 // what stops by name because no reading settles it.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { GRID, FOR_IN, titlesOf, readingOf, columns } from './matrixGrids.js'
+import { GRID, FOR_IN, reading, titlesOf, readingOf, columns } from './matrixGrids.js'
 import { paste, walk, openDoor, closeDoor } from './memberDoorRun.js'
 import { ARRAY_FNS } from '../collections.js'
 import { MATRIX_WRITES } from '../matrices.js'
@@ -31,10 +31,20 @@ describe.each([...GRID, FOR_IN].map((cap) => [cap.id, cap]))('%s', (_id, cap) =>
   it.each(titlesOf(cap))('%s', (title) => {
     const want = readingOf(cap, title)
     const got = ours.get(title)
-    // `array.stdev` is not a matrix operation: its last digits differ, and it is graded at the harness's tolerance
-    if (title.startsWith('A27')) got.forEach((v, i) => expect(Math.abs(v - want[i])).toBeLessThanOrEqual(1e-9 * Math.abs(want[i])))
-    else expect(got).toEqual(want)
+    expect(got).toEqual(want)
   })
+})
+
+// `hist-check-92` (6, 40 and 100 rows): rows that tie keep their order going up and are in the exact reverse going down
+describe('rows that tie in a sort', () => {
+  const cap = reading('hist-check-92-rddt-1d-2026-12-23')
+  let ours
+  beforeAll(() => {
+    const at = cap.bars.fields.indexOf('time')
+    const bars = cap.bars.rows.map((r) => ({ t: r[at], o: r[at + 1], h: r[at + 2], l: r[at + 3], c: r[at + 4], v: r[at + 5] }))
+    ours = paste(cap.source.text, { bars }).plots
+  })
+  it.each(titlesOf(cap).map((t, k) => [t, k]))('rows that tie, %s', (title, k) => expect(ours[k]).toEqual(readingOf(cap, title)))
 })
 
 describe('what follows from the readings', () => {
@@ -103,7 +113,6 @@ describe('⛔ no reading settles it, so it stops by name', () => {
     ['an na cell in a product', [...TWO, 'm.set(0, 0, na)', 'plot(m.mult(2.0).get(1, 1))'], /matrix\.mult over an `na` element/],
     ['a product whose sizes do not fit', [...TWO, 'plot(m.mult(array.from(1.0, 2.0, 3.0)).get(0))'], /a 2×2 matrix and an array of 3/],
     ['a power below 1', [...TWO, 'plot(m.pow(0).get(0, 0))'], /to the power 0/],
-    ['a sort of equal keys on different rows', [...make('m', [[1, 2], [1, 4]]), 'm.sort(0)', 'plot(m.get(0, 1))'], /which one comes first/],
     ['concat of different widths', [...TWO, 'm.concat(matrix.new<float>(1, 3, 1.0))', 'plot(m.rows())'], /matrix\.concat of a 2×2 and a 1×3 matrix/],
     ['reshape to another count', [...TWO, 'm.reshape(3, 2)', 'plot(m.rows())'], /reshape of a 2×2 matrix to 3×2/],
     ['antisymmetric with a filled diagonal', [...make('m', [[1, 2], [-2, 1]]), 'plot(m.is_antisymmetric() ? 1 : 0)'], /on its diagonal and beside it/],

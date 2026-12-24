@@ -68,6 +68,9 @@ function watchlistOwnCanvas(widget) {
   return { canvas, canvasBottom, gridColor: wl.gridColor || null }
 }
 
+// the Screener boards' own widgets (screener/workspace/widgetLook.js)
+const SCREENER_OWN = new Set(['screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare'])
+
 // Build a per-widget chrome entry for a widget that has diverged from the global
 // default, or null if it hasn't (caller uses the type default). Handles the
 // watchlist gridline override so the widget chrome matches the list surface.
@@ -87,7 +90,7 @@ export function widgetOwnChrome(widget, chartsTheme) {
     if (own.canvasBottom && own.canvasBottom !== own.canvas) entry.bottom = canvasEntry(own.canvasBottom)
     return entry
   }
-  if (surrogate.type === 'news' || surrogate.type === 'notebook' || surrogate.type === 'profile' || surrogate.type === 'alerts' || surrogate.type === 'calendar' || surrogate.type === 'optionsflow' || surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext') {
+  if (surrogate.type === 'news' || surrogate.type === 'notebook' || surrogate.type === 'profile' || surrogate.type === 'alerts' || surrogate.type === 'calendar' || surrogate.type === 'optionsflow' || surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext' || SCREENER_OWN.has(surrogate.type)) {
     const mergeFn = surrogate.type === 'news'
       ? mergeNewsWidgetSettings
       : (surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary') ? mergeTxnWidgetSettings
@@ -95,7 +98,7 @@ export function widgetOwnChrome(widget, chartsTheme) {
         : surrogate.type === 'alerts' ? mergeAlertsWidgetSettings
           : surrogate.type === 'calendar' ? mergeCalendarWidgetSettings
             : surrogate.type === 'optionsflow' ? mergeOptionsFlowWidgetSettings
-              : (surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext') ? mergeNhnlSettings : mergeProfileWidgetSettings
+              : (surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext' || SCREENER_OWN.has(surrogate.type)) ? mergeNhnlSettings : mergeProfileWidgetSettings
     const own = simpleOwnCanvas(surrogate.opts?.settings, mergeFn)
     if (!own) return null
     const entry = canvasEntry(own.canvas)

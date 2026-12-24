@@ -23,6 +23,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import useJournalRules from '../../hooks/useJournalRules'
 import styles from './MakeRuleButton.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 // Sensible default rule text per mistake tag (the J2 mistake taxonomy). The
 // label is only a STARTING point — the user edits it in the confirm.
@@ -51,10 +52,7 @@ function defaultLabelFor(mistake) {
 }
 
 // Match the Psychology section's dollar formatter so the evidence reads the same.
-const money = (v) => {
-  if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const money = (v) => fmtSignedDollar(v || 0)
 
 export default function MakeRuleButton({ mistake, count, total, accountId, onCreated }) {
   const on = useFeatureFlag('makeRule')
@@ -74,7 +72,7 @@ export default function MakeRuleButton({ mistake, count, total, accountId, onCre
     if (closeTimer.current) clearTimeout(closeTimer.current)
   }, [])
 
-  const evidence = `${mistake} tagged ${count}× · ${money(total)} lifetime`
+  const evidence = `${mistake} tagged ${count}× · ${/* privacy: rendered in the data-private evidence paragraph */ money(total)} lifetime`
 
   const openConfirm = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -140,7 +138,7 @@ export default function MakeRuleButton({ mistake, count, total, accountId, onCre
                   maxLength={140}
                 />
               </div>
-              <p className={styles.evidence}>{evidence}</p>
+              <p className={styles.evidence} data-private>{evidence}</p>
               <div className={styles.actions}>
                 <button type="button" className={styles.cancel} onClick={() => setOpen(false)}>
                   Cancel

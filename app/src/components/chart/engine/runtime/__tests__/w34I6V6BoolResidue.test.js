@@ -91,8 +91,10 @@ describe('W34-I6b item 1 — a tail block whose value is never read needs no typ
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(V6_SENTENCE)
   })
-  it('a call that is the LAST line of another function is that function\'s value: refuses', () => {
-    const r = refusalOf(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)'))
+  it('a call that is the LAST line of another function is that function\'s value: refuses where that value is read', () => {
+    // (small built-ins: `g(close)` on a line of its own reads neither value, and is served)
+    expect(build(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)')).ok).toBe(true)
+    const r = refusalOf(B3_IF(6, 'g(x) =>\n    f(x)\ng(close)\nplot(na(g(open)) ? 1 : 0)'))
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(V6_SENTENCE)
   })
@@ -180,15 +182,14 @@ describe('W34-I6b item 2 [machinery, gate lifted by the test-only opt] — neste
   it('CONTROL v5: the same block is na on the unmatched bars', () => {
     expect(run(B2(5))).toEqual([7, 7, 7, 5, 5, 7, 7, 7])
   })
-  it('UNTYPABLE: a nested chain with no final `else` is not recursed into: refused', () => {
-    const r = refusalOf(`${head(6)}b = if close > 102\n    if close > 104\n        true\n    else if close > 103\n        false\n${PROBE}`)
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+  // (2026-12-23: these two were refused; `hist-check-201` m, n and k: what a block's arms show is its type, matched or not)
+  it('a nested chain with no final `else` that matches nothing is false', () => {
+    const src = (end) => `${head(6)}b = if close > 102\n    if close > 104\n        true\n    else if close > 103\n        false\n${end}${PROBE}`
+    expect(run(src(''))).toEqual(run(src('    else\n        false\n')))
   })
-  it('UNTYPABLE: a nested `switch` with no default is not recursed into: refused', () => {
-    const r = refusalOf(`${head(6)}b = if close > 102\n    switch\n        close > 104 => true\n${PROBE}`)
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+  it('a nested `switch` with no default that matches nothing is false', () => {
+    const src = (end) => `${head(6)}b = if close > 102\n    switch\n        close > 104 => true\n${end}${PROBE}`
+    expect(run(src(''))).toEqual(run(src('        => false\n')))
   })
   it('a nested arm mixing a bool and `timeframe.isdaily`, which is one too: unmatched is false (engine 135)', () => {
     const src = (other) => `${head(6)}b = if close > 102\n    if close > 104\n        true\n    else\n        ${other}\n${PROBE}`

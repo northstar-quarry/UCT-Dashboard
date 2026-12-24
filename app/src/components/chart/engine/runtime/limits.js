@@ -211,7 +211,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   // `[1]`, one at `[2]`, and none deeper. So the honest default reserves room for
   // an order of magnitude more than any real script asks for, and still refuses a
   // runaway long before it can matter.
-  HISTORY_SLOTS: 512,
+  // ⭐ (2026-12-23) 512 -> 2,048: a function's rings are counted once per PATH of calls now (`callPaths.js`), and a
+  // library of thirty averages called by four others passes 512 honestly. What they hold is `HISTORY_VALUES`' to bound.
+  HISTORY_SLOTS: 2048,
   HISTORY_VALUES: 262144,
   WINDOW_CELLS: 100000000,
   // ⚠️ MEASURED, and deliberately small. Every member of `CARRIED` holds THREE

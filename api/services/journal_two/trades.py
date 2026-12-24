@@ -1065,7 +1065,7 @@ def list_trades_for_user(
             ).fetchall()
             return [_row_to_trade(r) for r in rows]
 
-        frag, filter_params = trades_where(spec)
+        frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id)
         frag_sql = f" {frag}" if frag else ""
         total = conn.execute(
             f"SELECT COUNT(*) FROM j2_trades WHERE {where_sql}{frag_sql}",

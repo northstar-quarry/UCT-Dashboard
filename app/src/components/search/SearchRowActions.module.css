@@ -1,0 +1,48 @@
+/* Lane SR: the ☆ / 🔔 actions beside a search result, and the inline alert form. */
+.act {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--menu-text-dim, #9a9aa0);
+  cursor: pointer;
+}
+.act:hover { background: var(--menu-hover, rgba(255, 255, 255, 0.06)); }
+.act:focus-visible { outline: 2px solid var(--ut-gold, #c9a84c); outline-offset: -2px; }
+.on { color: var(--ut-gold, #c9a84c); }
+@media (max-width: 1024px) {
+  .act { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+}
+.form {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 6px 10px 10px 44px;
+  font-size: 12.5px;
+  color: var(--menu-text-dim, #9a9aa0);
+}
+.formLabel { flex: 0 0 auto; }
+.sel, .inp {
+  font: inherit;
+  color: var(--menu-text, #f0f0f2);
+  background: var(--menu-input-bg, #17171a);
+  border: 1px solid var(--menu-border, #2b2b2d);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.inp { width: 90px; }
+.set {
+  font: inherit; font-weight: 600;
+  color: #111214;
+  background: var(--ut-gold, #c9a84c);
+  border: none; border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.set:disabled { opacity: 0.6; cursor: default; }
+.msg { flex: 1 0 100%; color: var(--menu-text, #e6e6e8); }
+@media (max-width: 640px) {
+  .sel, .inp { font-size: 16px; } /* no iOS zoom on focus */
+  .form { padding-left: 10px; }
+}

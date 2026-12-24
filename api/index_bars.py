@@ -560,7 +560,7 @@ def _save_repair(path: str, data: dict) -> None:
         # one temp file and `os.replace` a torn sidecar (the deep store's `_save_deep` already did this).
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, separators=(",", ":"))
+            fh.write(json.dumps(data, separators=(",", ":")))      # dumps: the C encoder, the same bytes
         os.replace(tmp, path)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[index_bars] repair sidecar save failed {os.path.basename(path)}: {e}")
@@ -981,7 +981,7 @@ def _save_deep(path: str, data: dict) -> bool:
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, separators=(",", ":"))
+            fh.write(json.dumps(data, separators=(",", ":")))      # dumps: the C encoder, the same bytes
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
@@ -1524,7 +1524,7 @@ def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
         if repair is not None:
             entry["repair"] = repair
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(entry, fh, separators=(",", ":"))
+            fh.write(json.dumps(entry, separators=(",", ":")))
         os.replace(tmp, _disk_path(sym, tf))
     except Exception as e:
         logger.warning(f"[index_bars] disk save failed {sym} {tf}: {e}")

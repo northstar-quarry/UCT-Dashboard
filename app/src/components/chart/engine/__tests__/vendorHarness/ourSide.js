@@ -1376,7 +1376,11 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
       if (!(plot.ohlcColors && typeof plot.ohlcColors.body === 'string')) continue
       out.set(b.plotKey, bars.map((_bar, i) => {
         const p = byTime.get(String(bars[i].t))
-        if (!p || !Number.isFinite(p.close)) return null
+        // ⭐ (engine 144) A CANDLE MISSING ONE OF ITS FOUR PRICES IS DRAWN BY NEITHER PLATFORM (Pine reference, `plotcandle`: "if
+        // only one value of open, high, low or close is na then the bar is not drawn"). Its colour on that bar is no reading
+        // (`undefined`, which the comparator skips), as outside `show_last` below; each price is still compared on its own.
+        // ⚰️ Read as "ours none": an oscillator's candle whose open is the close before had one such bar, its first.
+        if (!p || !Number.isFinite(p.close)) return undefined
         return typeof p.color === 'string' ? normalizeColor(p.color) : null
       }))
       continue

@@ -1414,15 +1414,6 @@ def _window_mean(series: Sequence[float], lo: int, hi: int) -> float:
     return _exact_sum(series, lo, hi) / (hi - lo + 1)
 
 
-def _window_mean_naive(series: Sequence[float], lo: int, hi: int) -> float:
-    """The left-to-right mean ``ta.dev`` / ``ta.stdev`` centre on, unchanged by SMA-EXACT (the twin
-    of ``interpret.js::windowMeanNaive``)."""
-    total = 0.0
-    for i in range(lo, hi + 1):
-        total += series[i]
-    return total / (hi - lo + 1)
-
-
 def _window_extreme(series: Sequence[float], lo: int, hi: int,
                     better: Callable[[float, float], bool]) -> float:
     best = series[lo]
@@ -1573,9 +1564,10 @@ def _window_mean_abs_dev(series: Sequence[float], lo: int, hi: int) -> float:
     ``stdev`` returns a plausible CCI that is wrong on every bar, the same
     look-alike failure the PCF refusal table exists to prevent.
     """
-    avg = _window_mean_naive(series, lo, hi)
+    # (to the last digit: about the exact mean, newest bar first -- hist-check-119 a5, `windowMeanAbsDev`)
+    avg = _exact_sum(series, lo, hi) / (hi - lo + 1)
     total = 0.0
-    for i in range(lo, hi + 1):
+    for i in range(hi, lo - 1, -1):
         total += abs(series[i] - avg)
     return total / (hi - lo + 1)
 
@@ -1589,12 +1581,16 @@ def _window_stdev(series: Sequence[float], lo: int, hi: int) -> float:
     matches ``indicators.js::computeBB`` and ``interpret.js::windowStdev``
     (``sqrt(sqSum / period)``), so a user's ``sma(close,20) + 2*stdev(close,20)``
     draws the same band the native Bollinger definition draws.
+
+    ⭐⭐ (2026-12-23) To the last digit: the mean of the squares less the square of the
+    mean, both sums exactly rounded, nothing below 0 (hist-check-118 and 119, every bar;
+    twin of ``interpret.js::windowStdev``, whose docstring holds the measurement).
     """
-    avg = _window_mean_naive(series, lo, hi)
-    sq = 0.0
-    for i in range(lo, hi + 1):
-        sq += (series[i] - avg) ** 2
-    return math.sqrt(sq / (hi - lo + 1))
+    n = hi - lo + 1
+    avg = _exact_sum(series, lo, hi) / n
+    squares = [x * x for x in series[lo:hi + 1]]
+    v = _exact_sum(squares, 0, n - 1) / n - avg * avg
+    return 0.0 if v < 0 else math.sqrt(v)
 
 
 # ⚰️⚰️ ``_window_rising_monotone`` AND ``_window_falling_monotone`` LIVED HERE
@@ -1647,53 +1643,49 @@ def _window_median(series: Sequence[float], lo: int, hi: int) -> float:
     return (a + b) / 2
 
 
+def _percentile_window(series: Sequence[float], lo: int, hi: int) -> Optional[List[float]]:
+    """The window's values for a percentile, lowest first, or None when one of them is ``na`` (what TradingView
+    answers there, and why it is not served: ``interpret.js::percentileWindow``)."""
+    vals = [series[i] for i in range(lo, hi + 1)]
+    if any(_isnan(v) for v in vals):
+        return None
+    return sorted(vals)
+
+
 def _window_percentile_linear(series: Sequence[float], lo: int, hi: int,
                                percentage: float) -> float:
-    """``ta.percentile_linear_interpolation(source, length, percentage)`` --
-    TradingView's own page: "Calculates percentile using method of linear
-    interpolation between the two nearest ranks" and "na values in the source
-    series are included in calculations and will produce an na result" --
-    PROPAGATE, not SKIP, unlike ``sma``/``stdev``/``median`` beside it.
+    """``ta.percentile_linear_interpolation(source, length, percentage)``.
 
-    ⭐⭐ AT ``percentage = 50`` THIS IS ``_window_median``, BY CONSTRUCTION.
-    The standard rank position is ``pos = (n-1) * percentage/100``; at 50 with
-    even ``n``, ``pos`` lands exactly halfway between the two middle ranks, so
-    ``sorted[lower] + frac*(sorted[upper]-sorted[lower])`` is exactly
-    ``(sorted[n/2-1] + sorted[n/2]) / 2`` -- ``_window_median``'s own
-    even-length answer, which that function's own docstring cites a real
-    vendor capture for. The JS twin is ``interpret.js::windowPercentileLinear``.
+    ⭐⭐⭐ (2026-12-23) The rank is ``length * percentage / 100 - 0.5``, held between the lowest and the highest
+    value: measured in Pine v4, v5 and v6 (hist-check-121, -122, -123), every bar. It was the textbook's other
+    definition, ``(length - 1) * percentage / 100``: the same at 50 percent and up to 3% away everywhere else.
+    At 50 it is ``_window_median``. JS twin: ``interpret.js::windowPercentileLinear``.
     """
-    vals = []
-    for i in range(lo, hi + 1):
-        v = series[i]
-        if _isnan(v):
-            return NAN
-        vals.append(v)
-    vals.sort()
+    vals = _percentile_window(series, lo, hi)
+    if vals is None:
+        return NAN
     n = len(vals)
-    pos = (n - 1) * percentage / 100
+    pos = n * percentage / 100 - 0.5
+    if _isnan(pos):
+        return NAN
+    if pos <= 0:
+        return vals[0]
+    if pos >= n - 1:
+        return vals[n - 1]
     lower = math.floor(pos)
-    upper = math.ceil(pos)
-    if lower == upper:
-        return vals[lower]
-    return vals[lower] + (pos - lower) * (vals[upper] - vals[lower])
+    part = pos - lower
+    return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
 
 
 def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
                                percentage: float) -> float:
     """``ta.percentile_nearest_rank(source, length, percentage)`` (Phase 1,
     2026-10-30): the value at ordinal rank ``ceil(percentage / 100 * n)``,
-    clamped into ``1..n``. ``na`` propagates (the linear sibling's published
-    rule). ⚠️ UNCONFIRMED UNTIL CAPTURED: TradingView publishes no ``na`` rule
-    for THIS function -- a window with an ``na`` in it may be skipped there, not
-    propagated. JS twin: ``interpret.js::windowPercentileNearest``."""
-    vals = []
-    for i in range(lo, hi + 1):
-        v = series[i]
-        if _isnan(v):
-            return NAN
-        vals.append(v)
-    vals.sort()
+    clamped into ``1..n``. ``na``: ``_percentile_window``. JS twin:
+    ``interpret.js::windowPercentileNearest``."""
+    vals = _percentile_window(series, lo, hi)
+    if vals is None:
+        return NAN
     n = len(vals)
     rank = min(n, max(1, math.ceil((percentage / 100) * n)))
     return vals[rank - 1]
@@ -1796,13 +1788,14 @@ def _alma_col(series: Sequence[float], n: int, offset: Sequence[float],
                 w = math.exp(-1 * math.pow(k - m, 2) / (2 * math.pow(s, 2)))
                 norm += w
                 weights.append(w)
+            # each weight a share of the whole first, to the last digit (hist-check-121 a6, -122 b8 and b9)
+            weights = [w / norm for w in weights]
             cache_key = (off, sg)
         total = 0.0
         for k in range(n):
             total += series[i - (n - 1 - k)] * weights[k]
-        v = total / norm
-        if math.isfinite(v):
-            out[i] = v
+        if math.isfinite(total):
+            out[i] = total
     return out
 
 
@@ -1856,7 +1849,8 @@ def _bbw_col(series: Sequence[float], n: int, mult: float) -> List[float]:
         s, a = sd[i], avg[i]
         if _isnan(s) or _isnan(a) or a == 0:
             continue
-        out[i] = (2 * mult * s / a) * 100
+        # (the two bands made first, to the last digit: hist-check-119 a8, every bar)
+        out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
     return out
 
 
@@ -1938,7 +1932,6 @@ def _smooth_col(series: Sequence[float], n: int, k: float, wilder: bool = False)
     out = _nan_col(len(series))
     prev = NAN
     count = 0
-    total = 0.0
     seed: List[float] = []
     for i in range(len(series)):
         v = series[i]
@@ -1946,20 +1939,16 @@ def _smooth_col(series: Sequence[float], n: int, k: float, wilder: bool = False)
             # HOLD: state untouched, this bar answers `na`.
             continue
         if math.isnan(prev):
-            if wilder:
-                seed.append(v)
-            else:
-                total += v
+            seed.append(v)
             count += 1
             if count == n:
-                # ⭐ RMA-SEED -- Wilder's seed is ``_rma_seed_mean`` (the exactly rounded sum / n), ``ema``'s the
-                # running sum (unmeasured, unchanged)
-                prev = _rma_seed_mean(seed) if wilder else total / n
+                # ⭐ RMA-SEED -- the exactly rounded sum / n, for both (``ema``'s: hist-check-121, four lengths)
+                prev = _rma_seed_mean(seed)
                 out[i] = prev
         else:
             # ⭐⭐ LANDING TRAIN 1 -- ``ta.rma`` in TradingView's own arithmetic (``interpret.js::rmaStep``,
-            # witnessed bit for bit on 4,063 of 4,063 values); ``ema`` keeps the exponential spelling
-            prev = (prev * (n - 1) + v) / n if wilder else prev * (1 - k) + v * k
+            # witnessed bit for bit on 4,063 of 4,063 values); ``ema``'s own (``smoothStep``: hist-check-121, 674 of 674)
+            prev = (prev * (n - 1) + v) / n if wilder else prev + k * (v - prev)
             out[i] = prev
     return out
 
@@ -2032,21 +2021,46 @@ def _crossing(a: Sequence[float], b: Sequence[float],
     return out
 
 
+def _crossing_held(a: Sequence[float], b: Sequence[float],
+                   fired: Callable[[float, float, float, float], bool]) -> List[float]:
+    """Pine's ``ta.crossover`` / ``ta.crossunder``: this bar's pair against the last pair KNOWN, however many bars back
+    (``interpret.js::crossStep``; hist-check-996 to -998). ``na`` until a pair is known and on the bar that first knows
+    one; a missing bar after that is false."""
+    out = _nan_col(len(a))
+    ap = bp = NAN
+    for i in range(len(a)):
+        an, bn = a[i], b[i]
+        if math.isnan(an) or math.isnan(bn):
+            if not math.isnan(ap):
+                out[i] = 0.0
+            continue
+        if not math.isnan(ap):
+            out[i] = 1.0 if fired(an, bn, ap, bp) else 0.0
+        ap, bp = an, bn
+    return out
+
+
 def _crossing_any(a: Sequence[float], b: Sequence[float]) -> List[float]:
     """Pine's ``ta.cross``: the SIDE changed, a tie keeping the last side (``interpret.js::crossAnyStep``, operation for
     operation). ⛔ Not ``crossOver or crossUnder``: that pair also fires when the two leave a tie on the side they came
-    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` where this bar's pair, or the one before it, is not known."""
+    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` until a pair is known and on the bar that first
+    knows one."""
     out = _nan_col(len(a))
     held = 0
+    seen = False
     for i in range(len(a)):
         an, bn = a[i], b[i]
+        if math.isnan(an) or math.isnan(bn):
+            if seen:
+                out[i] = 0.0
+            continue
         side = 1 if an > bn else -1 if an < bn else 0
         before = held
         if side:
             held = side
-        if i == 0 or math.isnan(an) or math.isnan(bn) or math.isnan(a[i - 1]) or math.isnan(b[i - 1]):
-            continue
-        out[i] = 1.0 if side and before == -side else 0.0
+        if seen:
+            out[i] = 1.0 if side and before == -side else 0.0
+        seen = True
     return out
 
 
@@ -2260,14 +2274,14 @@ def _guarded_ceil(x: float) -> float:
 def _guarded_na(x: float) -> float:
     """⭐ ONE OF THE TWO ENTRIES THAT DO NOT PROPAGATE NaN. It INSPECTS
     not-computable rather than carrying it -- see `_functions_na`."""
-    return 1.0 if math.isnan(x) else 0.0
+    return 1.0 if math.isnan(x) or math.isinf(x) else 0.0
 
 
 def _guarded_nz(x: float, y: float) -> float:
     """⭐ THE OTHER ONE. It REPLACES not-computable with a value the user named
     explicitly; there is no one-argument form, because a default zero is the
     invisible half of the defect `_functions_na` describes."""
-    return y if math.isnan(x) else x
+    return y if math.isnan(x) or math.isinf(x) else x   # (an infinity is `na` to both: `POINTWISE.nz`, hist-check-113)
 
 
 def _fn_abs(series: Sequence[float]) -> List[float]:
@@ -3129,8 +3143,8 @@ def _pine_mfi_points(bars: List[dict], period: int) -> List[MaybeNum]:
     rule rather than a clamp: ``ta.change(src)`` has no previous bar there, so both
     ``change <= 0`` and ``change >= 0`` are false and the bar's flow counts as
     positive AND negative. Every later bar is classified exactly as
-    ``compute_mfi_raw`` classifies it, summed in the same order with the same
-    zero-``nmf`` rule, so from bar ``period`` on the two are the same numbers."""
+    ``compute_mfi_raw`` classifies it, with the same zero-``nmf`` rule, so from bar
+    ``period`` on the two agree but for the last digits."""
     n = len(bars)
     out: List[MaybeNum] = [None] * n
     if period <= 0 or n < period:
@@ -3146,11 +3160,9 @@ def _pine_mfi_points(bars: List[dict], period: int) -> List[MaybeNum]:
         down[i] = 0.0 if change >= 0 else flow
         prev_tp = tp
     for i in range(period - 1, n):
-        pmf = 0.0
-        nmf = 0.0
-        for j in range(i - period + 1, i + 1):
-            pmf += up[j]
-            nmf += down[j]
+        # both sums exactly rounded, as every ``math.sum`` there is (hist-check-121 b2)
+        pmf = _exact_sum(up, i - period + 1, i)
+        nmf = _exact_sum(down, i - period + 1, i)
         out[i] = 100.0 if nmf == 0 else 100.0 - 100.0 / (1 + pmf / nmf)
     return out
 
@@ -3529,6 +3541,10 @@ FN_PINE: Dict[str, Callable[..., List[float]]] = {
     "adx": _adx_pine(0),
     "plusDI": _adx_pine(1),
     "minusDI": _adx_pine(2),
+    "crossOver": lambda a, b: _crossing_held(a, b, lambda an, bn, ap, bp: an > bn and ap <= bp),
+    "crossUnder": lambda a, b: _crossing_held(a, b, lambda an, bn, ap, bp: an < bn and ap >= bp),
+    # ``ta.macd``'s line: one ``ta.ema`` less the other, to the last digit (hist-check-121 c8). Twin of ``FN_PINE.macd``.
+    "macd": lambda s, fast, slow: [a - b for a, b in zip(_ema_col(s, fast), _ema_col(s, slow))],
 }
 
 
@@ -4329,7 +4345,8 @@ def _window_literal(node: dict, index: int) -> int:
     spec = _fn_spec(node.get("name"))
     roles = spec.get("argRoles") if isinstance(spec.get("argRoles"), (list, tuple)) else None
     role = roles[index] if roles and index < len(roles) else None
-    min_value = 0 if role == "occurrence" else 1
+    # (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+    min_value = 0 if role in ("occurrence", "leftPeriod", "rightPeriod") else 1
     ok = (isinstance(arg, dict) and arg.get("type") == "num"
           and _is_number(arg.get("value"))
           and float(arg["value"]).is_integer() and arg["value"] >= min_value)
@@ -7017,10 +7034,12 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
             out[i] = 1
         # (2026-12-12) ``ta.cross`` keeps the side it last held through a tie, so on a chart that opens on a tie the first bar
         # to leave it may cross or not: the side before the chart decides (the JS twin's ``edgeOf``)
-        if node.get("name") == "crossAny":
+        # (2026-12-23) and every crossing keeps the last pair it knew over missing bars (the JS twin's ``edgeOf``)
+        if node.get("name") in ("crossAny", "crossOver", "crossUnder"):
+            ties = node.get("name") != "crossAny"
             a, b = [[x["value"]] * n if x.get("type") == "num" else col_memo(x) for x in node["args"]]
             j = f
-            while j < n and not (a[j] > b[j] or a[j] < b[j]):
+            while j < n and not (a[j] > b[j] or a[j] < b[j] or (ties and a[j] == b[j])):
                 j += 1
             if f < j < n:
                 out = out if out is not None else [0] * n
@@ -7656,23 +7675,47 @@ def bar_index_mask(tree: Any, bars: List[dict],
     root_reach = max_lookback(tree)
     inner = dict(o, chartClockSink=None)
     codes = set()
-    for (node, sign), nested, unbounded in found:
-        if nested or _reads_recurrence_binding(node):
-            return whole()
-        # ``isfirst`` is the threshold ``bar_index < 1`` (``barIndexShift.js::FIRST_BAR_TEST``)
+    if any(nested or _reads_recurrence_binding(node) for (node, _sign), nested, _open in found):
+        return whole()
+    # each test's uncertain bars, worked out once; and the walk over all of them (``interpret.js::barIndexMask``)
+    doubts: Dict[int, List[int]] = {}
+
+    def doubt_of(site: Any, sgn: Any) -> List[int]:
+        if id(site) not in doubts:
+            # ``isfirst`` is the threshold ``bar_index < 1`` (``barIndexShift.js::FIRST_BAR_TEST``)
+            is_first = site.get("type") == "series" and site.get("name") in FIRST_BAR_LEAVES
+            cmp = ({"type": "op", "name": "<", "args": [{"type": "series", "name": "barindex"},
+                                                        {"type": "num", "value": 1}]} if is_first else site)
+            gap = _interpret_column({"type": "op", "name": "-", "args": [cmp["args"][0], cmp["args"][1]]},
+                                    bars, inputs, budget, scalars, inner)
+            doubts[id(site)] = [1 if threshold_unknown(cmp["name"], sgn, gap[i]) else 0 for i in range(n)]
+        return doubts[id(site)]
+
+    walked: List[Optional[List[int]]] = [None]
+
+    def carried() -> List[int]:
+        if walked[0] is None:
+            walked[0] = _witness_mask(tree, bars, inputs if inputs is not None else {}, budget, scalars,
+                                      dict(o, chartClockSink=None, withheldBarsSink=None),
+                                      lambda x: id(x) in wanted,
+                                      lambda x: doubt_of(x, wanted[id(x)][1])) or [0] * n
+        return walked[0]
+
+    for (node, sign), _nested, unbounded in found:
         first = node.get("type") == "series" and node.get("name") in FIRST_BAR_LEAVES
-        cmp = ({"type": "op", "name": "<", "args": [{"type": "series", "name": "barindex"},
-                                                    {"type": "num", "value": 1}]} if first else node)
-        gap = _interpret_column({"type": "op", "name": "-", "args": [cmp["args"][0], cmp["args"][1]]},
-                                bars, inputs, budget, scalars, inner)
         reach = max(0, root_reach - max_lookback(node))
         code = ("bar-index:first-bar" if first else
                 "running-total:early-bars" if reads_running_total(node) else "bar-index:early-bars")
+        doubt = doubt_of(node, sign)
+        # (engine 140) under a call with a memory the doubt ends where the memory does (``interpret.js::barIndexMask``):
+        # ``ta.valuewhen`` once enough certain bars follow the last uncertain one, ``ta.barssince`` at a certain true. A bar is withheld where BOTH rules
+        # withhold it.
+        reached = carried() if unbounded else None
         last = -math.inf
         for i in range(n):
-            if threshold_unknown(cmp["name"], sign, gap[i]):
+            if doubt[i]:
                 last = last if (unbounded and last != -math.inf) else i
-            if last != -math.inf and (unbounded or i - last <= reach):
+            if last != -math.inf and (unbounded or i - last <= reach) and (reached is None or reached[i]):
                 mask[i] = 1
                 held = True
                 codes.add(code)

@@ -37,6 +37,7 @@ import {
   curveGeometry, headlineStats, metricsRead, metricsUrl, parsePerformanceAccount, performanceCommandArgs, pickAccount, rSourcesSentence,
   registryRead, sampleText,
 } from './performanceModel'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 import own from './performancePanel.module.css'
 
@@ -97,6 +98,15 @@ function PartFailed({ id, what, q, state }) {
     </p>
   )
 }
+
+const SETUP_COLUMNS = [
+  { key: 'setup', label: 'Setup', type: 'text', sort: (r) => r.setup, required: true, thClass: `${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}` },
+  { key: 'trades', label: 'Trades', sort: (r) => r.trades, thClass: styles.phoneWrap, title: 'Closed trades tagged with this setup: the sample behind every number in the row' },
+  { key: 'win', label: 'Win rate', sort: (r) => r.winRatePct, title: 'Wins divided by wins and losses; breakeven trades are left out' },
+  { key: 'expectancy', label: 'Expectancy', sort: (r) => r.expectancy, title: "The setup's total profit or loss before fees, divided by its trades" },
+  { key: 'avgR', label: 'Average R', sort: (r) => r.avgR, phoneHide: true, title: "The average result in R, over this setup's trades with a known R" },
+  { key: 'total', label: 'Total profit or loss', sort: (r) => r.totalPnl, phoneHide: true, title: 'Before fees' },
+]
 
 function PerformanceBody({ pick, registry, code, several }) {
   const accountId = pick.mode === 'one' ? pick.account.id : null
@@ -184,20 +194,10 @@ function PerformanceBody({ pick, registry, code, several }) {
             <h3 className={styles.muted}>By setup ({count(a.setups.length)})</h3>
             {a.setups.length ? (
               <div className={styles.tableBox} data-fold="590">
-                <table className={styles.table} data-testid="terminal-perf-setup-table"
-                  aria-label={`Your results by setup, best expectancy first, ${a.setups.length} ${a.setups.length === 1 ? 'setup' : 'setups'}`}>
-                  <thead>
-                    <tr>
-                      <th scope="col" className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>Setup</th>
-                      <th scope="col" className={styles.phoneWrap} title="Closed trades tagged with this setup: the sample behind every number in the row">Trades</th>
-                      <th scope="col" title="Wins divided by wins and losses; breakeven trades are left out">Win rate</th>
-                      <th scope="col" title="The setup's total profit or loss before fees, divided by its trades">Expectancy</th>
-                      <th scope="col" className={styles.phoneHide} title="The average result in R, over this setup's trades with a known R">Average R</th>
-                      <th scope="col" className={styles.phoneHide} title="Before fees">Total profit or loss</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {a.setups.map((r) => (
+                <SortedTable className={styles.table} data-testid="terminal-perf-setup-table"
+                  aria-label={`Your results by setup, ${a.setups.length} ${a.setups.length === 1 ? 'setup' : 'setups'}`}
+                  columns={SETUP_COLUMNS} rows={a.setups}>
+                  {(r) => (
                       <tr key={r.key} data-testid="terminal-perf-setup-row" data-low={r.lowConfidence ? 'true' : 'false'}>
                         <td className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>{r.setup}</td>
                         <td className={styles.phoneWrap}>{count(r.trades)}{r.lowConfidence ? ` (small sample, ${count(CONFIDENCE_MIN)} needed)` : ''}</td>
@@ -206,9 +206,8 @@ function PerformanceBody({ pick, registry, code, several }) {
                         <td className={`${styles.phoneHide} ${tone(r.avgR) || ''}`.trim()}>{r.avgR === null ? 'R not known' : rText(r.avgR)}</td>
                         <td className={`${styles.phoneHide} ${tone(r.totalPnl) || ''}`.trim()}>{r.totalPnl === null ? NA : signedUsd(r.totalPnl)}</td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    )}
+                </SortedTable>
               </div>
             ) : (
               <p className={styles.muted} data-testid="terminal-perf-setups-none">

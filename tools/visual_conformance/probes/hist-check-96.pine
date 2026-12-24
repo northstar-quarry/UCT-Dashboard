@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 96")
+// a list read out of its range whose value nothing reads
+a = array.from(10.0, 20.0, 30.0)
+u1 = array.get(a, 9)
+var float u2 = 0.0
+u2 := array.get(a, 7)
+plot(close, "a1")

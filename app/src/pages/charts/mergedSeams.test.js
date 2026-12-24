@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  computeSeams, clampVerticalDelta, applyVerticalDrag,
+  computeSeams, freeEdges, clampVerticalDelta, applyVerticalDrag,
   clampHorizontalDelta, applyHorizontalDrag,
 } from './mergedSeams'
 
@@ -123,5 +123,20 @@ describe('applyHorizontalDrag', () => {
     expect(by.C.y).toBe(14); expect(by.C.h).toBe(6)
     expect(by.A.y + by.A.h).toBe(by.C.y)   // gapless
     expect(clampHorizontalDelta(board, 10, 99, minH)).toBe(8) // bottom 10, min 2
+  })
+})
+
+describe('freeEdges: what may be resized on a merged board', () => {
+  const at = (id, x, y, w, h) => ({ id, x, y, w, h })
+  it('every edge of a board that is not merged', () => {
+    expect(freeEdges(null, at('A', 0, 0, 8, 10))).toEqual({ n: true, e: true, s: true, w: true })
+  })
+  it('only the edges no seam moves', () => {
+    const list = [at('A', 0, 0, 12, 10), at('B', 12, 0, 12, 10), at('C', 0, 10, 12, 10)]
+    const seams = computeSeams(list, 24, 20)
+    expect(freeEdges(seams, list[0])).toEqual({ n: true, e: false, s: false, w: true })
+    // B touches nothing below, but the seam under A carries its bottom edge too
+    expect(freeEdges(seams, list[1])).toEqual({ n: true, e: true, s: false, w: false })
+    expect(freeEdges(seams, list[2])).toEqual({ n: false, e: false, s: true, w: true })
   })
 })

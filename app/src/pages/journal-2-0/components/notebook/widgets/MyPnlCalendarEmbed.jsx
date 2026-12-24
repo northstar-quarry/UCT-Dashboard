@@ -2,6 +2,7 @@ import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import SnapshotFrame, {
   useSnapshotFrame, numCell, toneOf, fmtMoneySigned, fmtDay, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
+import { hideIfPrivate } from '../../../../../lib/privacyMode'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
   'October', 'November', 'December']
@@ -28,7 +29,7 @@ export function monthCells(month, days) {
 function cellText(c) {
   if (!c.traded) return `${fmtDay(c.day)}: no closed trades`
   return typeof c.pnl === 'number' && Number.isFinite(c.pnl)
-    ? `${fmtDay(c.day)}: ${fmtMoneySigned(c.pnl)}`
+    ? `${fmtDay(c.day)}: ${hideIfPrivate(fmtMoneySigned(c.pnl))}`
     : `${fmtDay(c.day)}: P&L not available`
 }
 /** A visible mark beside the day number, so the sign reads without colour. */
@@ -62,7 +63,7 @@ export default function MyPnlCalendarEmbed({ attrs, height = 280, editable = fal
             <ol className={s.heat} aria-label={`Net P&L by day, ${title || 'this month'}`}>
               {cells.map((c) => (
                 <li
-                  key={c.day} title={cellText(c)} data-day={c.day}
+                  key={c.day} title={cellText(c)} data-day={c.day} data-private-tone
                   className={`${s.heatCell} ${c.traded ? toneOf(c.pnl) : s.heatIdle}`}
                 >
                   <span aria-hidden="true">{c.n}{mark(c)}</span>

@@ -144,8 +144,9 @@ describe('OIL with every series', () => {
     expect(text('terminal-oil-week')).toBe('U.S. crude oil stocks, excluding the Strategic Petroleum Reserve, in the week to Fri Mar 14. Released Wed Mar 19.')
     expect(text('terminal-oil-derived')).toBe("The weekly change is a UCT calculation from the EIA's own stock figures.")
     expect(text('terminal-oil-next')).toBe('Next EIA weekly petroleum report: Wed Mar 26, 10:30 AM ET.')
+    expect(text('terminal-oil-gas-next')).toBe('Next EIA natural gas storage report: Thu Mar 27, 10:30 AM ET.')
     expect(text('terminal-oil-pump-next')).toBe('Next EIA pump price survey: Tue Mar 25, ~5:00 PM ET (est.).')
-    expect(setFreshness).toHaveBeenCalledWith(expect.objectContaining({ source: OIL_SOURCE, observedAt: '2031-03-19T14:30:00.000Z' }))
+    expect(setFreshness).toHaveBeenCalledWith(expect.objectContaining({ source: OIL_SOURCE, observedAt: '2031-03-20T14:30:00.000Z' }))
   })
 
   it('each row: the latest week and its date, the week before and the change, the same week a year ago', async () => {
@@ -153,7 +154,7 @@ describe('OIL with every series', () => {
     renderPanel()
     await waitFor(() => expect(text('terminal-oil-yearago-crude')).toContain('436.1M bbl'))
     const heads = [...el('terminal-oil-table').querySelectorAll('th[scope="rowgroup"]')].map((h) => h.textContent)
-    expect(heads).toEqual(['Inventories', 'Production and refining', 'Pump prices (U.S. average)'])
+    expect(heads).toEqual(['Inventories', 'Production and refining', 'Natural gas in storage', 'Pump prices (U.S. average)'])
     expect(text('terminal-oil-latest-crude')).toBe('431.2M bblwk 3/14, released Mar 19')
     expect(text('terminal-oil-prior-crude')).toBe('433.6M bblchange -2.3M bbl')
     expect(text('terminal-oil-yearago-crude')).toBe('436.1M bblwk 3/15, 2030change since then -4.8M bbl')
@@ -166,6 +167,8 @@ describe('OIL with every series', () => {
     expect(text('terminal-oil-latest-production')).toBe('13.81M bbl/dwk 3/14, released Mar 19')
     expect(text('terminal-oil-prior-production')).toBe('13.79M bbl/dchange +22K bbl/d')
     expect(text('terminal-oil-prior-refining')).toBe('87.6%change +0.8 pts')
+    expect(text('terminal-oil-latest-gas_stocks')).toBe('1,722 Bcfwk 3/14, released Mar 20')
+    expect(text('terminal-oil-latest-gas_change')).toBe('-62 Bcfwithdrawalwk 3/14, released Mar 20')
     expect(text('terminal-oil-latest-gas_price')).toBe('$3.284/galwk 3/17, released Mar 18')
     expect(text('terminal-oil-prior-gas_price')).toBe('$3.312/galchange -$0.028/gal')
     expect(text('terminal-oil-yearago-gas_price')).toBe('$3.517/galwk 3/18, 2030change since then -$0.233/gal')
@@ -195,8 +198,8 @@ describe('OIL with every series', () => {
     expect(fig.textContent).toContain('412.3M bbl to 452.1M bbl')
     const credits = screen.getAllByTestId('terminal-oil-credit')
     for (const c of credits) expect(c.hasAttribute('data-share-notice')).toBe(true)
-    expect(credits.map((c) => [c.getAttribute('data-source'), c.textContent])).toEqual([['eia', 'Invented EIA credit (Mar 19, 2031).']])
-    expect(text('terminal-oil-footer')).toContain('except the weekly build or draw, a UCT calculation')
+    expect(credits.map((c) => [c.getAttribute('data-source'), c.textContent])).toEqual([['eia', 'Invented EIA credit (Mar 20, 2031).']])
+    expect(text('terminal-oil-footer')).toContain('except the weekly changes in crude oil and natural gas stocks, UCT calculations')
   })
 
   it('asks the latest read once, then one history per held series', async () => {
@@ -209,7 +212,7 @@ describe('OIL with every series', () => {
 
 describe('OIL histories', () => {
   it('a series the latest read says is not held is never asked for its history (a 404 there would read as the feature off)', async () => {
-    const latest = oilLatest({ bySymbol: { USSPR: { symbol: 'USSPR', state: 'not_found' }, USDIESELPRICE: { ...oilLatest().series[8], state: 'no_data', points: [] } } })
+    const latest = oilLatest({ bySymbol: { USSPR: { symbol: 'USSPR', state: 'not_found' }, USDIESELPRICE: { ...oilLatest().series.at(-1), state: 'no_data', points: [] } } })
     serve(routes({ [OIL_LATEST_URL]: latest }))
     renderPanel()
     expect((await screen.findByTestId('terminal-oil-none-spr')).textContent).toBe('Not among the economic series this server publishes.')

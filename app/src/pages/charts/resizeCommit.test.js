@@ -64,8 +64,8 @@ describe('commitResizeBoxes: the snap lands in one frame', () => {
     expect(a.el.style.transition).toBe('none')     // the frame restore after a cancel does nothing
   })
 
-  it('R5 ChartsWorkspace releases through it and restores no transition in the release task', () => {
-    const src = readFileSync(path.resolve(__dirname, 'ChartsWorkspace.jsx'), 'utf8')
+  it('R5 the resize of the board releases through it and restores no transition in the release task', () => {
+    const src = readFileSync(path.resolve(__dirname, 'boardResize.js'), 'utf8')
     const at = src.indexOf('const onUp = (ev) => {')
     expect(at).toBeGreaterThan(0)
     const body = src.slice(at, src.indexOf('resizeRef.current = st', at))

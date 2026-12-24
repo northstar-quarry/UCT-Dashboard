@@ -109,8 +109,7 @@ def _setup_world(mp, seen=None):
 def _hold_setups(mp, study=True):
     _setup_world(mp)
     if study:
-        SH.get_study()
-        SH._STUDY.drain(30)
+        T_SH.hold_study(mp)
     ans = SH.get_stock("QZSA")
     if ans.get("status") == "computing":
         SH._STOCK.drain(30)

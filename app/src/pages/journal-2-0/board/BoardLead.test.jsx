@@ -1,0 +1,73 @@
+// What comes before a board: nothing, unless there is something to say.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+
+const now = vi.hoisted(() => ({ state: {}, report: { show: false, dismiss: () => {} }, prefs: {}, setPref: null, invalidated: 0 }))
+vi.mock('../hooks/useTodayState', () => ({ default: () => now.state }))
+vi.mock('../hooks/useFirstReport', () => ({ default: () => now.report }))
+vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: now.prefs, setPref: now.setPref }) }))
+vi.mock('../components/DisciplineLockStrip', () => ({ default: ({ accountId }) => <p>{`lock ${accountId}`}</p> }))
+vi.mock('../components/LoadFailed', () => ({ default: ({ failures }) => <p>{failures[0].what}</p> }))
+vi.mock('../components/onboarding/FirstEdgeReport', () => ({ default: ({ onDismiss }) => <button onClick={onDismiss}>first report</button> }))
+vi.mock('../components/ImportCsvModal', () => ({ default: ({ onConfirmed }) => <button onClick={onConfirmed}>import it</button> }))
+vi.mock('../lib/invalidateJournal', () => ({ invalidateJournal: () => { now.invalidated += 1 } }))
+import BoardLead, { REPORT_READY } from './BoardLead'
+
+const EMPTY = { zeroData: true, isLoading: false, failed: false, failures: [] }
+const draw = (more) => render(<MemoryRouter><BoardLead accountId="a1" today onLogTrade={() => {}} {...more} /></MemoryRouter>)
+afterEach(() => { cleanup(); now.state = {}; now.report = { show: false, dismiss: () => {} }; now.prefs = {}; now.invalidated = 0 })
+
+describe('what comes before a board', () => {
+  it('is a lock on any board, and the first steps on Today only', () => {
+    now.state = EMPTY
+    const a = draw({ today: false })
+    expect(screen.getByText('lock a1')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull()
+    a.unmount()
+    draw()
+    expect(screen.getByRole('region', { name: 'Get started' })).toBeTruthy()
+  })
+  it('is nothing for a member with trades, while reading, and once closed', () => {
+    for (const [state, prefs] of [[{ ...EMPTY, zeroData: false }, {}], [{ ...EMPTY, isLoading: true }, {}], [EMPTY, { journal_onboarding_dismissed: '1' }]]) {
+      now.state = state; now.prefs = prefs
+      const { container, unmount } = draw()
+      expect(container.textContent).toBe('lock a1')
+      unmount()
+    }
+  })
+  it('opens the trade form and the import, and an import refreshes the whole Journal', async () => {
+    now.state = EMPTY; now.setPref = vi.fn()
+    const onLogTrade = vi.fn()
+    draw({ onLogTrade })
+    fireEvent.click(screen.getByRole('button', { name: 'Log a trade' }))
+    expect(onLogTrade).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }))
+    fireEvent.click(await screen.findByText('import it'))
+    expect(now.invalidated).toBe(1)
+    expect(screen.queryByText('import it')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close getting started' }))
+    expect(now.setPref).toHaveBeenCalledWith('journal_onboarding_dismissed', '1')
+  })
+  it('a read that failed is said, never "you have nothing"', () => {
+    now.state = { ...EMPTY, zeroData: false, failed: true, failures: [{ what: 'your open positions', error: new Error('500') }] }
+    draw()
+    expect(screen.getByText('your open positions')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull()
+  })
+  it('the first edge report comes once a member has enough trades, until they close it', async () => {
+    now.state = { ...EMPTY, zeroData: false }
+    now.report = { show: true, dismiss: vi.fn() }
+    const a = draw()
+    // one line above the board, not a report longer than the screen
+    expect(screen.getByText(REPORT_READY)).toBeTruthy()
+    expect(screen.queryByText('first report')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Read it' }))
+    fireEvent.click(await screen.findByText('first report'))
+    expect(now.report.dismiss).toHaveBeenCalledTimes(1)
+    a.unmount()
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(now.report.dismiss).toHaveBeenCalledTimes(2)
+  })
+})

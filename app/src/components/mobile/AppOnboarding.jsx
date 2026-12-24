@@ -17,7 +17,7 @@
 // seeded snapshot), a failed check means no card, and Skip, Escape and Back all end it.
 // ⛔ It holds the first-run stage while open (firstRunStage.js), so the Compass coach-mark waits behind it.
 // Lazy (Layout mounts it through AppOnboardingGate only inside the phone apps): none of it is in the entry chunk.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Sheet from './Sheet'
 import { useAuth } from '../../context/AuthContext'
 import usePreferences from '../../hooks/usePreferences'
@@ -28,6 +28,12 @@ import { getBiometricAvailability, hasNativeCapability, haptic, setBiometricLock
 import { nativeDeviceWords } from '../../lib/nativeDeviceWords'
 import { lockMethodName } from '../../pages/settings/AppLockCard'
 import styles from './AppOnboarding.module.css'
+import { uct20Leaders } from './onboardingLeaders'
+
+// Lane SR: the watch step's search is its own chunk (the search model and the ranked-search hook), so the cards stay
+// small; it loads when the watch card shows. A failed load leaves the starter chips, never a broken card.
+
+const OnboardingWatchSearch = lazy(() => import('./OnboardingWatchSearch').catch(() => ({ default: () => null })))
 
 export const ONBOARDING_PREF = 'app_onboarding'
 const LOCAL_KEY = (uid) => `uct.appOnboarding.done.${uid}`
@@ -128,12 +134,30 @@ function Welcome() {
 }
 
 function Watch() {
-  const { isFlagged, toggle } = useFlagged()
-  const picked = STARTER_TICKERS.filter((s) => isFlagged(s)).length
+  const { isFlagged, toggle: toggleFlag } = useFlagged()
+  // the symbols this card has offered or the member has searched: "N on your list" counts those now flagged
+  const [seen, setSeen] = useState(() => new Set(STARTER_TICKERS))
+  const toggle = (s) => { setSeen((prev) => (prev.has(s) ? prev : new Set(prev).add(s))); toggleFlag(s) }
+  const picked = [...seen].filter((s) => isFlagged(s)).length
+  const [leaders, setLeaders] = useState(null)   // null: not asked · 'busy' · string[] (what was added)
+  const addLeaders = async () => {
+    setLeaders('busy')
+    const syms = await uct20Leaders()
+    const added = syms.filter((s) => !isFlagged(s))
+    for (const s of added) toggle(s)
+    if (added.length) haptic('selection')
+    setLeaders(syms.length ? added : [])
+  }
   return (
     <>
       <h1 className={styles.h1}>Pick a few to watch</h1>
-      <p className={styles.lead}>Tap the ones you follow. They go on your Flagged list, on Charts and in your widgets. Change them any time.</p>
+      <p className={styles.lead}>Search for the names you follow, or tap a few below. They go on your Flagged list, on Charts and in your widgets. Change them any time.</p>
+      <Suspense fallback={null}><OnboardingWatchSearch isFlagged={isFlagged} toggle={toggle} /></Suspense>
+      <button type="button" className={`${styles.action} ${styles.preset}`} onClick={addLeaders} disabled={leaders === 'busy'}
+        data-testid="onboarding-uct20">{leaders === 'busy' ? 'Adding…' : 'Add the UCT 20 leaders'}</button>
+      {Array.isArray(leaders) && (
+        <p className={styles.small} role="status">{leaders.length ? `Added ${leaders.join(', ')}.` : 'The UCT 20 list could not be read right now, or every leader is already on your list.'}</p>
+      )}
       <div className={styles.chips} role="group" aria-label="Tickers to watch">
         {STARTER_TICKERS.map((s) => (
           <button key={s} type="button" className={isFlagged(s) ? styles.chipOn : styles.chip} aria-pressed={isFlagged(s)}

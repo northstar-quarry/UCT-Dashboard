@@ -8,10 +8,12 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useLivePrices from '../../hooks/useLivePrices'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
+import haptics from './haptics'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -127,6 +129,15 @@ function TickerHubBody({ sym, onClose }) {
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
 
+  // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
+  // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  // The reader calls `open` (also later: for a hub already on this ticker, or an `auto` whose price never came);
+  // the cleanup, called with no ticker, is this sheet going away.
+  useEffect(() => {
+    takeHubAlert(sym, live?.price, (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) })
+    return takeHubAlert
+  }, [sym, live?.price])
+
   const go = (to) => { onClose(); navigate(to) }
   // Compare — same canonical route + picker as TickerPopup's own goToCompare
   // (~TickerPopup.jsx:91). `sym` reaching this sheet is already uppercased by
@@ -142,6 +153,7 @@ function TickerHubBody({ sym, onClose }) {
     const refused = alertRefusal(await createAlert(sym, p, alertDir))
     setAlertRefused(refused)
     if (refused) return
+    haptics.success()  // Lane AL (round 3, #3): a saved alert is felt, as in the phone alert sheet
     setAlertPrice('')
     setAlertOpen(false)
   }
@@ -296,10 +308,9 @@ function TickerHubBody({ sym, onClose }) {
         {/* Inline alert form */}
         {alertOpen && (
           <div className={styles.alertForm}>
-            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}>
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </Select>
+            {/* no side yet ('': an `auto` request whose live price never came) offers "Side" until one is picked */}
+            <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}
+              options={[...alertDir ? [] : [{ value: '', label: 'Side' }], { value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }]} />
             <Input aria-label="Alert price"
               className={styles.alertInput}
               type="number"
@@ -312,7 +323,7 @@ function TickerHubBody({ sym, onClose }) {
             <button
               type="button"
               className={styles.alertSet}
-              disabled={!alertPrice || parseFloat(alertPrice) <= 0}
+              disabled={!alertDir || !(parseFloat(alertPrice) > 0)}
               onClick={submitAlert}
             >Set</button>
           </div>

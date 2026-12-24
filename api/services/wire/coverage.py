@@ -13,6 +13,11 @@ Denominator rules (the provider-coverage-monitor lessons):
 - A reporter without PUBLISHED actuals has not reported. It is counted as
   `scheduled_not_reported`, never as missing — otherwise every pre-print
   morning reads as an outage.
+- A blank-check company or a fund (`earnings_bare`, read from its SEC filings) has no
+  earnings to miss: `nothing_to_report`, never missing. (AEXA, a SPAC, 2026-12-23: FMP
+  dated its trust interest that day, the calendar took the unconfirmed row off, and the
+  check paged.) ⛔ Only a kind the filings state: a row the calendar merely dropped as
+  unconfirmed still counts, since that is how a real reporter would be lost.
 - A double provider failure returns `measured: False` and no numbers at all.
   A check that cannot measure must say so; a fabricated zero (or a fabricated
   clean bill) is how the last three monitors lied.
@@ -41,6 +46,16 @@ def _has_actuals(row: dict) -> bool:
     # number made TSHA "pending" forever against a figure that doesn't exist.
     # EPS stays is-not-None: an EPS of exactly 0.00 is a real print.
     return row.get("epsActual") is not None or bool(row.get("revenueActual"))
+
+
+def _nothing_to_report(sym: str) -> bool:
+    """A blank-check company or a fund, by its own filings. Unknown (or an unreadable store) is NOT one."""
+    try:
+        from api.services import earnings_bare
+        return (earnings_bare.held(sym) or {}).get("kind") in earnings_bare.NOT_A_GAP
+    except Exception as exc:  # noqa: BLE001 - the name stays counted
+        _logger.warning("wire coverage: company kind of %s not read: %s", sym, exc)
+        return False
 
 
 def assess(*, provider: dict[str, dict], wire_rows: list[dict],
@@ -148,8 +163,15 @@ def build_coverage(md: str) -> dict:
     except Exception as exc:
         _logger.warning("wire coverage: roster read failed: %s", exc)
 
+    on_feed = {r.get("sym") for r in wire_rows or []}
+    bare = sorted(s for s, r in provider.items()
+                  if s not in on_feed and _has_actuals(r) and _nothing_to_report(s))
+    for s in bare:
+        provider.pop(s)
+
     out = assess(provider=provider, wire_rows=wire_rows, roster_syms=roster)
     out.update({
+        "nothing_to_report": bare,
         "market_date": md,
         "measured":    True,
         "providers":   {"finnhub": fh_raw is not None, "fmp": fmp_raw is not None},

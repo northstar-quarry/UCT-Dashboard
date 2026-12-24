@@ -371,8 +371,8 @@ function same(ours, ref, rel = 1e-12) {
   return n
 }
 
-describe('ta.swma — REFERENCE: TradingView\'s pine_swma, x[3]/6 + 2x[2]/6 + 2x[1]/6 + x/6', () => {
-  const ref = (xs) => xs.map((_, i) => (i < 3 ? NaN : xs[i - 3] * 1 / 6 + xs[i - 2] * 2 / 6 + xs[i - 1] * 2 / 6 + xs[i] * 1 / 6))
+describe('ta.swma — REFERENCE: (x + 2x[1] + 2x[2] + x[3]) / 6, to the last digit (hist-check-121 b5)', () => {
+  const ref = (xs) => xs.map((_, i) => (i < 3 ? NaN : (xs[i] + xs[i - 1] * 2 + xs[i - 2] * 2 + xs[i - 3]) / 6))
   it('every bar, holes included (an na anywhere in the four is na), warm-up of 3 bars', () => {
     const ours = interpret(treeOf(V6('plot(ta.swma(close))')).tree, holedBars)
     expect(same(ours, ref(holedBars.map((b) => b.c)))).toBeGreaterThan(1400)
@@ -380,7 +380,7 @@ describe('ta.swma — REFERENCE: TradingView\'s pine_swma, x[3]/6 + 2x[2]/6 + 2x
   })
   it('an expression source is offset as a whole', () => {
     expect(treeOf(V6('plot(ta.swma(close - open))')).formula)
-      .toBe('(close - open)[3] / 6 + (close - open)[2] * 2 / 6 + (close - open)[1] * 2 / 6 + (close - open) / 6')
+      .toBe('(close - open + (close - open)[1] * 2 + (close - open)[2] * 2 + (close - open)[3]) / 6')
   })
 })
 

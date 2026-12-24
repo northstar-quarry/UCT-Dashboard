@@ -109,7 +109,19 @@ describe('H2 the daily chart from the device, window by window', () => {
     ['half day 12:00', { now: et(HALF, 12, 0, 20), asof: HALF_PREV, day: HALF, last: [11, 59] }, { paints: false, reason: 'status:provisional', tail: HALF_PREV }],
     ['half day 13:30', { now: et(HALF, 13, 30, 20), asof: HALF_PREV, day: HALF, last: [13, 29] }, { paints: false, reason: 'status:provisional', tail: HALF_PREV }],
     ['half day after 20:00 (H2)', { now: et(HALF, 20, 30), asof: HALF_PREV, day: HALF, last: [19, 59] }, { paints: false, reason: 'status:provisional', tail: HALF_PREV }],
-    ['server row 16:40', { now: et(WED, 16, 40, 20), asof: TUE, day: WED, last: [16, 39], serverRow: true }, { paints: false, reason: 'stale', tail: WED }],
+    // ⭐ (2026-12-23, boards brief B2) THE EVENING OF THE SESSION: the server's own day row, recent by the session's D bound and
+    // past the close's settle, paints from the device (fresh.dailyEveningFresh), no longer only from 00:00 UTC (19:00 EST)
+    ['server row 16:40', { now: et(WED, 16, 40, 20), asof: TUE, day: WED, last: [16, 39], serverRow: true }, { paints: true, reason: 'paints', tail: WED }],
+    ['server row 18:45 (the boards window)', { now: et(WED, 18, 45, 20), asof: TUE, day: WED, last: [18, 44], serverRow: true }, { paints: true, reason: 'paints', tail: WED }],
+    // ...and never before the closing cross settles, never off a stalled feed, never off another session's seed
+    ['server row 16:04 (before the close settles)', { now: et(WED, 16, 4, 20), asof: TUE, day: WED, last: [16, 3], serverRow: true }, { paints: false, reason: 'stale', tail: WED }],
+    ['server row 17:30, the feed stalled 3 minutes (the newest frame late: the server is waited for)', { now: et(WED, 17, 30, 20), asof: TUE, day: WED, last: [17, 26], serverRow: true }, { paints: false, reason: 'stale', tail: WED }],
+    ['server row 17:30, a seed one session old (other-session)', { now: et(WED, 17, 30, 20), asof: '2026-11-16', day: WED, last: [17, 29], serverRow: true }, { paints: false }],
+    ['no server row 17:30 (the rollup path: no row of today, refused by the status rule)', { now: et(WED, 17, 30, 20), asof: TUE, day: WED, last: [17, 29] }, { paints: false, reason: 'status:provisional', tail: TUE }],
+    ['server row, half day 13:30', { now: et(HALF, 13, 30, 20), asof: HALF_PREV, day: HALF, last: [13, 29], serverRow: true }, { paints: true, reason: 'paints', tail: HALF }],
+    // (review of #6220, F4) a half day's frames stop at the 17:00 extended close: from ~17:01:30 to 00:00 UTC the server answers
+    ['server row, half day 17:30 (the frames stopped at 17:00: the server answers)', { now: et(HALF, 17, 30, 20), asof: HALF_PREV, day: HALF, last: [16, 59], serverRow: true }, { paints: false, reason: 'stale', tail: HALF }],
+    ['server row, half day 13:04 (before the close settles)', { now: et(HALF, 13, 4, 20), asof: HALF_PREV, day: HALF, last: [13, 3], serverRow: true }, { paints: false, reason: 'stale', tail: HALF }],
     ['server row after 20:00', { now: et(WED, 20, 30), asof: TUE, day: WED, last: [19, 59], serverRow: true }, { paints: true, tail: WED }],
     // (review of #2549 P2-L4: the windows the rail lacked)
     ['server row 19:30 (past 00:00 UTC, before the 20:00 end)', { now: et(WED, 19, 30, 20), asof: TUE, day: WED, last: [19, 29], serverRow: true }, { paints: true, reason: 'paints', tail: WED }],
