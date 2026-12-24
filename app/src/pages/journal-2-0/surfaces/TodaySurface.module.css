@@ -466,6 +466,73 @@
   gap: 8px;
   margin-top: 4px;
 }
+/* On a board (board/BoardLead.jsx): one of the board's cards, one row, its doors the board's own quiet buttons. */
+:global([data-board-lead]) .zeroCompact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 8px 8px 16px;
+  background: #111214;
+  border: 1px solid #1f2024;
+  border-radius: 8px;
+}
+:global([data-board-lead]) .zeroCompactHead {
+  display: contents;
+}
+:global([data-board-lead]) .zeroCompactTitle {
+  flex: 1 1 260px;
+  color: #ededed;
+  font-size: 13px;
+  font-weight: 600;
+}
+:global([data-board-lead]) .zeroCompactClose {
+  order: 3;
+  min-width: 28px;
+  min-height: 28px;
+  margin: 0;
+  border-radius: 6px;
+}
+:global([data-board-lead]) .zeroCompactClose:hover {
+  background: rgba(248, 247, 243, 0.08);
+}
+:global([data-board-lead]) .zeroCompactActions {
+  order: 2;
+  gap: 8px;
+  margin: 0;
+}
+:global([data-board-lead]) .zeroCompactActions :is(.pathBtn, .pathBtnPrimary) {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(248, 247, 243, 0.06);
+  color: #ededed;
+  font-size: 12px;
+  font-weight: 500;
+}
+:global([data-board-lead]) .zeroCompactActions .pathBtnPrimary {
+  background: rgba(248, 247, 243, 0.14);
+  color: #f8f7f3;
+}
+:global([data-board-lead]) .zeroCompactActions :is(.pathBtn, .pathBtnPrimary):hover {
+  background: rgba(248, 247, 243, 0.2);
+  color: #f8f7f3;
+}
+@media (max-width: 1024px) {
+  :global([data-board-lead]) .zeroCompactActions :is(.pathBtn, .pathBtnPrimary),
+  :global([data-board-lead]) .zeroCompactClose {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  :global([data-board-lead]) .zeroCompactTitle { flex: 1 1 0; }
+  :global([data-board-lead]) .zeroCompactClose { order: 1; }
+  :global([data-board-lead]) .zeroCompactActions { flex: 1 0 100%; }
+  :global([data-board-lead]) .zeroCompactActions :is(.pathBtn, .pathBtnPrimary) { flex: 1 1 auto; }
+}
 /* One row of three on a phone too: the funnel's phone rule stretches .pathBtn to the full width (above), which
    stacked the compact card's doors into three rows. */
 .zeroCompactActions .pathBtn,

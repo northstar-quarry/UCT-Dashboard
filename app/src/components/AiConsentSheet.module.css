@@ -2,6 +2,7 @@
 .body p { margin: 0; }
 .providers { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 .note { color: var(--color-text-muted, #9a9a9a); font-size: 13px; }
+.note a { color: inherit; text-decoration: underline; }
 .error { color: var(--color-danger, #f87171); font-size: 13px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .primary, .secondary { min-height: 36px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; }

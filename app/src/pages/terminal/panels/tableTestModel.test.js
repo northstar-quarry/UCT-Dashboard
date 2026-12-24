@@ -38,5 +38,6 @@ it('an answer in another shape is refused, and a row that does not fit the horiz
 
 it('a missing number is a dash, and a change that rounds to nothing has no color', () => {
   expect([pct(null), points(undefined), pct(1.25), points(-0.8)]).toEqual(['—', '—', '+1.3%', '-0.8 pts'])
+  expect([points(-0.04), points(0.03), pct(-0.01), pct(0)]).toEqual(['0.0 pts', '0.0 pts', '0.0%', '0.0%'])
   expect([signOf(0.01), signOf(1), signOf(-1), signOf(null)]).toEqual([null, 'up', 'down', null])
 })

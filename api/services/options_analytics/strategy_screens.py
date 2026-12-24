@@ -29,10 +29,13 @@ from __future__ import annotations
 import sqlite3
 from typing import Callable, Optional
 
+from api.services.research.options_screener import STANDARD_SQL
+
 MAX_ROWS = 100
 CANDIDATE_CAP = 3000
 DATA_BASIS = "end-of-day snapshot"
-FILL = "Short legs at the logged bid, long legs at the logged ask (the conservative fill)."
+FILL = ("Short legs at the logged bid, long legs at the logged ask (the conservative fill). Contracts adjusted after a "
+        "split, merger or spin-off are left out: they do not deliver 100 shares of the stock.")
 
 STRATEGIES = {
     "covered_calls": {"label": "Covered calls", "legs": 1, "description":
@@ -116,6 +119,7 @@ def _single(con, cp: str, otm_max: int, underlyings, prices: dict, kind: str) ->
         f"SELECT {_qual('c')} FROM contracts c JOIN underlyings u ON u.underlying = c.underlying "
         f"WHERE u.price > 0 AND c.cp = ? AND c.otm_d BETWEEN 0 AND ? AND c.dte BETWEEN 14 AND 60 "
         f"AND c.bid_c >= 10 AND c.spread_d <= 150 AND c.oi >= 100{sc.replace('underlying', 'c.underlying')} "
+        f"AND {STANDARD_SQL.format(c='c.')} "
         f"ORDER BY (c.bid_c / 100.0) / {denom} / c.dte DESC, c.oi DESC LIMIT ?",
         [cp, otm_max * 10, *args, CANDIDATE_CAP]).fetchall()
     out = []
@@ -161,7 +165,7 @@ def _spread(con, kind: str, underlyings, prices: dict) -> tuple:
         key = f"({net} * 1.0 / ({width} - {net}))"
     anchors = con.execute(
         f"WITH liq AS (SELECT {_COLS}, {_neighbour_cols(fn, 'n_')} FROM contracts "
-        f"WHERE cp = ? AND dte BETWEEN 14 AND 60 AND oi >= 100{sc} "
+        f"WHERE cp = ? AND dte BETWEEN 14 AND 60 AND oi >= 100{sc} AND {STANDARD_SQL.format(c='')} "
         f"WINDOW w AS (PARTITION BY underlying, exp ORDER BY strike_m)) "
         f"SELECT {_qual('liq')}, {', '.join('liq.n_' + c for c in _LEG_COLS)} FROM liq "
         f"JOIN underlyings u ON u.underlying = liq.underlying "

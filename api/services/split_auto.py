@@ -39,7 +39,8 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
   * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
     The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
-    that day and all before it are left as stored.
+    that day and all before it are left as stored. (2026-12-23) FIRST they are asked of a second source, whose days are
+    joined to the vendor's on one proven ratio (`_older_days`): a violent day is no longer taken for a split.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily (periods older than it as a daily older than the vendor's: `older`); what
 cannot be repaired is refused BY NAME, never skipped in silence.
@@ -85,6 +86,8 @@ BREAKER = 10
 PACK_WAIT_S = 1500.0
 #: a stored close over the vendor's is a factor, to this much
 TOL = 0.02
+#: ...and to this much in a COARSE stretch (`_intraday_plan`), where the factors are at least COARSE_APART times apart
+COARSE, COARSE_APART = 0.15, 1.5
 PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
@@ -93,10 +96,15 @@ UNRESOLVED_SHARE = 0.01
 STEP_TOL = 0.1
 #: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
 BRACKET_DAYS = 7
+#: how far back the last day before a split is looked for: a company is often HALTED for the two weeks before its reverse
+#: split. At 12 days AZTR (13 days), DDC (14) and ITP (13) were refused every night, "the vendor has no bar before its
+#: split", and their dailies stayed 8 to 40x too low in the store (2026-12-23). Also:
 #: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
 INTRADAY = ("1", "5", "15", "30", "60")
+#: how far, in log, a price of a bar may be outside its own day's range (`_mixed`: hours outside the session count too)
+MIXED_ROOM = 0.25
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
 _FILE = "split_auto.json"
@@ -224,7 +232,7 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
     ex, ratio = date.fromisoformat(events[-1][0]), events[-1][1]
     if (today - ex).days > 4:
         return
-    frm, to = (ex - timedelta(days=12)).isoformat(), (ex - timedelta(days=1)).isoformat()
+    frm, to = (ex - timedelta(days=GAP_DAYS)).isoformat(), (ex - timedelta(days=1)).isoformat()
     raw, adj = _daily(sym, frm, to, False), _daily(sym, frm, to, True)
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
@@ -249,7 +257,7 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
     recent = [e for e in events if e[0] >= first]
     if not recent:
         return None
-    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=12)).isoformat(), today.isoformat())
+    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=GAP_DAYS)).isoformat(), today.isoformat())
     for ex, ratio in recent:
         k = int(ex.replace("-", ""))
         before, after = [d for d in close if d < k], [d for d in close if d >= k]
@@ -289,7 +297,7 @@ def _bracketed(rows: Sequence, out: Sequence, seen: set, cands: Sequence, todo: 
     return sum(1 for n in sides.values() if n == 2)
 
 
-def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
+def judge(rows: Sequence, vendor: dict, events: Sequence, tol: float = TOL) -> tuple:
     """([factor of each row], rows the vendor proved, rows inferred). `rows` = [(session iso, key, close)], oldest first;
     `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
     from api.services import split_heal_rows as shr
@@ -308,7 +316,7 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
             continue
         v = vendor.get(k)
         held += 1 if v else 0
-        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= TOL] if v else []
+        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= tol] if v else []
         if len(hit) == 1:
             out[i] = hit[0]
     old = [i for i in range(n) if cands[i] != [1.0]]
@@ -380,6 +388,16 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
             break
         out[i] = last                                      # a stray one: the day after's
     return out
+
+
+def _far_apart(rows: Sequence, events: Sequence) -> bool:
+    """Every two factors a row of `rows` could be on are COARSE_APART times apart: COARSE cannot take one for another."""
+    from api.services import split_heal_rows as shr
+    for s in {r[0] for r in rows}:
+        c = sorted({float(f"{f:.10g}") for f in shr.candidates(s, events)})
+        if any(b / a < COARSE_APART for a, b in zip(c, c[1:])):
+            return False
+    return True
 
 
 def spans(rows: Sequence, factors: Sequence) -> list:
@@ -465,7 +483,13 @@ def _session(ts: int) -> str:
 
 
 def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tuple:
-    """(the series' rev when read, its spans, its _Facts)."""
+    """(the series' rev when read, its spans, its _Facts).
+
+    A COARSE STRETCH (2026-12-23). The oldest rows of a series can come from another source (whole cents, no volume, a few
+    percent beside the vendor's bar of the same minute). At TOL they prove nothing, and that one stretch refused the whole
+    series every night: INVZ's 1m (26% of the rows of its first stretch within 2%, 90% within 15%) and MDXH's 5m stood 20x
+    too low for good. A stretch refused at TOL is judged once more at COARSE, by the same rules, and ONLY where the factors
+    are so far apart that COARSE cannot take one for another and the stretch right AFTER it is proven at TOL."""
     from api.services import bars_sqlite
     rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
     cut = datetime.fromisoformat(events[-1][0]).replace(tzinfo=_ET).timestamp()
@@ -475,10 +499,26 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
     facts = _Facts()
     at, memo = None, {}
 
+    refused: list = []                                    # the stretch just refused at TOL: (rows, vendor's, why)
+
     def flush() -> None:
-        f, proven, inferred = judge(window, vendor.closes(tf, at), events)
-        out.extend(spans(window, f))
-        facts.add(window, f, proven, inferred)
+        held = vendor.closes(tf, at)
+        try:
+            got = [(window, judge(window, held, events))]
+        except ValueError as e:
+            if refused or not _far_apart(window, events):
+                raise refused[0][2] if refused else e
+            refused.append((window, held, e))
+            return
+        if refused:
+            old, theirs, why = refused.pop()
+            try:
+                got.insert(0, (old, judge(old, theirs, events, COARSE)))
+            except ValueError:
+                raise why from None
+        for w, (f, proven, inferred) in got:
+            out.extend(spans(w, f))
+            facts.add(w, f, proven, inferred)
     for ts, c in bars_sqlite.iter_ts_close(sym, tf):
         if not c or c <= 0:
             continue
@@ -494,6 +534,8 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
         window.append((day, int(ts), float(c)))
     if window:
         flush()
+    if refused:
+        raise refused[0][2]
     return rev, out, facts
 
 
@@ -505,6 +547,42 @@ def _rows_of(sym: str, tf: str) -> list:
 def _scaled(rows: list, factors: Sequence) -> list:
     from api.services import bars_sanitize
     return [bars_sanitize.scale_bar(dict(b), f) for b, f in zip(rows, factors) if abs(f - 1.0) >= 1e-9]
+
+
+def _second_source(sym: str, before: int) -> dict:
+    """{YYYYMMDD: close} of `sym`'s days older than the vendor's first (`before`), on the vendor's scale: the app's own
+    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`). Its
+    `AddOnlyBar`s are not taken: an unproven join, or days older than a split it misses (`bars_fetch._miss_a_split`).
+    {} when there is none or it cannot be read: `older` judges alone."""
+    from api.services import bars_fetch, bars_sqlite
+    try:
+        _take()
+        full = bars_fetch._fetch_daily(sym, 12500, deep=True)
+        return {k: float(b["c"]) for b in full for k in [int(str(b["t"]).replace("-", ""))]
+                if k < before and b.get("c") and not isinstance(b, bars_sqlite.AddOnlyBar)}
+    except Exception as e:  # noqa: BLE001 - a second opinion: without it the check is what it was
+        _log.info("[split-auto] %s: no second source for its older days: %s", sym, type(e).__name__)
+        return {}
+
+
+def _older_days(sym: str, rows: Sequence, after: tuple, events: Sequence) -> tuple:
+    """([the factor of each day older than the vendor's first], how many of them are proven).
+
+    BY A SECOND SOURCE (2026-12-23). `older` alone goes back day by day and cannot tell a violent day from a split: at
+    OPNW's -73% of 2010-05-21, ZNB's -68% of 2025-08-13 and eight more it stopped, and everything before that day was
+    left on the old scale under a daily written as repaired: a jump by the split's factor in the middle of the chart, and
+    a right W or M refused night after night for not agreeing with it. The second source holds those very days, on the
+    vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it, or older than what
+    it holds whole: `older`, as before."""
+    theirs = _second_source(sym, rows[-1][1] + 1)
+    n = next((i for i, r in enumerate(rows) if r[1] in theirs), len(rows))
+    if n < len(rows):
+        try:
+            f, proven, _inferred = judge(rows[n:], theirs, events)
+            return older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + f, proven
+        except ValueError as e:
+            _log.info("[split-auto] %s: the second source does not prove its older days: %s", sym, e)
+    return older(rows, after, events), 0
 
 
 def _daily_plan(sym: str, events: Sequence) -> tuple:
@@ -524,8 +602,8 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
     f, proven, inferred = judge(rows[n:], vendor, events)
     if n:
-        early = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events)
-        inferred += n
+        early, sure = _older_days(sym, rows[:n], (rows[n][0], rows[n][2], f[0]), events)
+        proven, inferred = proven + sure, inferred + n - sure
         f = early + f
     facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)
@@ -634,9 +712,81 @@ def _steps(sym: str, tf: str, events: Sequence, since: str) -> int:
     return n
 
 
+def _mixed(sym: str, tf: str, events: Sequence, days: dict) -> list:
+    """The bars of one intraday series that are on TWO scales inside, as the vendor has them.
+
+    ⛔ WHY (2026-12-23). A 30m or 60m bar made of smaller bars while only some of those were converted opens on one scale
+    and closes on the other (BOLD 12-21 19:45: 0.4112, 12.54, 0.411, 12.54). The check judges closes, so it moved such a
+    bar whole or called it right: 1,200 bars of 49 tickers on the chart server showed a wick to a tenth of the price.
+    A bar is one when its close is in its own day's range (`days`, the proven daily) and another of its prices is not,
+    but would be on a listed split's factor; and it is replaced only by a vendor's bar of that minute with the SAME CLOSE
+    whose every price is in the range. A real spike is the vendor's too, and stays."""
+    from api.services import bars_fetch, bars_sqlite
+    wide = [f for f in {r for _d, r in events} | {math.prod(r for _d, r in events[i:]) for i in range(len(events))}
+            if abs(math.log(f)) > MIXED_ROOM * 1.5]
+    if not wide:
+        return []
+    ex = date.fromisoformat(events[-1][0])
+    lo, hi = (datetime(d.year, d.month, d.day, tzinfo=_ET).timestamp()
+              for d in (ex - timedelta(days=WINDOW_DAYS), ex + timedelta(days=1)))
+
+    def within(p: float, day: dict) -> bool:
+        return math.log(day["l"]) - MIXED_ROOM <= math.log(p) <= math.log(day["h"]) + MIXED_ROOM
+    found: dict = {}
+    for ts, *px, _v in bars_sqlite._conn().execute(
+            "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? AND l>0 AND h>l*1.25",
+            (sym.upper(), tf, int(lo), int(hi))).fetchall():
+        day = days.get(_session(ts))
+        if day and within(px[3], day):
+            off = [p for p in px[:3] if not within(p, day)]
+            if off and all(any(within(p * f, day) or within(p / f, day) for f in wide) for p in off):
+                found[int(ts)] = (_session(ts), px[3])
+    base = tf if tf in ("1", "5") else "15"
+    out, left = [], sorted({d for d, _c in found.values()})
+    while left:
+        end = (date.fromisoformat(left[0]) + timedelta(days=_SPAN[base])).isoformat()
+        some, left = [d for d in left if d < end], [d for d in left if d >= end]
+        got = _minutes(sym, base, some[0], some[-1])
+        for b in got if tf == base else bars_fetch._resample_derived(tf, got) if got else ():
+            day, close = found.get(int(b["t"]), (None, None))
+            if day and abs(float(b["c"]) / close - 1.0) <= TOL and all(within(float(b[k]), days[day]) for k in "ohl"):
+                out.append(b)
+    return out
+
+
+def _unmix(sym: str, today: date, res: dict, *, write: bool, stop=None) -> None:
+    """`_mixed` over every intraday series of a ticker whose daily is proven, after its rows were put on one scale."""
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
+    events = _events(sym, today)
+    if not events or any(x in res["refused"] for x in ("D", *_NEVER_ALONE)) or (res["refused"] and alone() != "on"):
+        return
+    days = {_iso(b["t"]): b for b in _rows_of(sym, "D") if b["l"] and b["l"] > 0}
+    for tf in (x for x in INTRADAY if x not in res["refused"]):
+        for _attempt in range(4):
+            rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
+            rows = _mixed(sym, tf, events, days)
+            if not rows:
+                break
+            if write and stop is not None and stop():
+                raise OutOfTime(sym)
+            got = {"status": "applied"} if not write else bars_sqlite.apply_split_basis(
+                sym, {tf: {"rev": rev, "adj_events": None, "rows": rows}})["by_tf"][tf]
+            if got["status"] != "applied":
+                continue                                   # a bar landed meanwhile: judged again
+            if write:
+                _logged(sym, tf, got["at_ms"], got["rows"])
+                ish._invalidate_served_caches(sym, [tf])
+            res["rows"][tf] = res["rows"].get(tf, 0) + len(rows)
+            said = f"{len(rows)} bars held two scales, now the vendor's"
+            res["facts"][tf] = f"{res['facts'][tf]}; {said}" if tf in res["facts"] else said
+            break
+
+
 def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
-    """`_check`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
+    """`_check`, then `_unmix`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
     res = _check(sym, today, write=write, room=room, stop=stop)
+    _unmix(sym, today, res, write=write, stop=stop)
     if res["refused"]:
         held = [tf for tf in ("D", "W", "M") + INTRADAY
                 if tf in res["refused"] or any(x in res["refused"] for x in _NEVER_ALONE)]

@@ -59,6 +59,22 @@ def test_a_plan_the_engine_would_refuse_gets_one_repair_that_names_every_problem
         assert word in said["content"]
 
 
+def test_a_distance_below_a_high_has_a_sign_and_the_model_is_told():
+    c = replies({"criteria": "dist_52w_high_pct <= 2"}, {"criteria": "dist_52w_high_pct >= -2"})
+    p = nc.create("within 2% of its high", caller=c)
+    assert "never positive" in c.calls[1][-1]["content"][0]["content"] and p["spec"]["filters"] == [{"key": "dist_52w_high_pct", "op": "gte", "min": -2}]
+    assert any(line.startswith("dist_52w_high_pct |") and "negative below it" in line for line in nc.tables().splitlines())
+    own = {**OPEN, "filters": [{"key": "dist_52w_high_pct", "op": "lte", "max": 2}]}  # their own rule stays as they wrote it
+    c = replies({"from_open": True, "criteria": "dist_52w_high_pct <= 2 and price > 5"})
+    assert nc.create("above $5", screen=own, caller=c)["from_open"] and len(c.calls) == 1
+
+
+def test_stocks_are_companies_as_on_the_sites_own_screens():
+    from api.services.screener.saved_screens import STOCKS_ONLY
+    assert 'security_type not in ["ETF"]' in nc.SYSTEM
+    assert grammar.parse('security_type not in ["ETF"]') == STOCKS_ONLY
+
+
 def test_two_bad_plans_are_a_sentence():
     c = replies({"criteria": 'sector in ["Tech"]'}, {"criteria": 'sector in ["Tech"]'})
     with pytest.raises(nc.CompileError, match="could not be turned into"):

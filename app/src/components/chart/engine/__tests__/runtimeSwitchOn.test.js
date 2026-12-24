@@ -126,7 +126,7 @@ describe('GT D6 — the starter allowlist', () => {
     // RS Rating (fred6724) joined on 2026-11-16, on the SUBSTITUTED path (docs/pine/RS-RATING-TRANSFER.md)
     // trend-lines-supports-and-resistances joined on 2026-12-18 (engine 118): its drawings are a run half's, admitted on
     // two captures with the x table, each MATCH with objects v2 MATCH
-    expect(committed.map((s) => s.slug)).toEqual(['adx-and-di-for-v4', 'rs-rating-fred6724', 'trend-lines-supports-and-resistances'])
+    expect(committed.map((s) => s.slug)).toEqual(['adx-and-di-for-v4', 'rs-rating-fred6724', 'trend-lines-supports-and-resistances', 'dual-view-htf-candlestick-patterns-theultimator5', 'average-day-range-adr-pivots'])
     expect(committed[2].admission).toBeUndefined()
     expect(committed[1].admission).toBe('substituted')
     expect(committed[0].sha256).toBe(docs()['adx-and-di-for-v4'].meta.runtimeSourceHash)

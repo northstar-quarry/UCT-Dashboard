@@ -69,8 +69,16 @@ export function isTextEntry(el) {
   return !NON_TEXT_INPUT_TYPES.has(type);
 }
 
+/** How long after a finger lifts its click can still be on the way. */
+export const PRESS_SETTLE_MS = 350
+
 /**
  * True while focus sits in a text-entry element anywhere in this document.
+ *
+ * ⛔ A PRESS THAT ENDS THE TYPING IS LET FINISH FIRST. Tapping a form's own button (Send, Add) takes focus out of the
+ * field on the press, before its click. Reporting false at that instant put the pad back under the finger, and the
+ * click went to the pad: the message was not sent (Compass chat, 390x844, 2026-12-24). Focus that leaves with no press
+ * (a script, a key) still reports at once.
  *
  * Listens to `focusin` / `focusout`, which bubble — unlike `focus` / `blur` — so one pair of
  * document-level listeners covers every field on the page, including ones mounted later.
@@ -90,10 +98,26 @@ export default function useTextInputFocus() {
     // Both handlers re-read `document.activeElement` rather than trusting `e.target`: focusout
     // fires BEFORE the next element takes focus, so `e.target` on the way out says nothing about
     // where focus is going. Tabbing from one input to the next must stay `true` throughout.
-    const sync = () => setTyping(isTextEntry(document.activeElement));
+    let down = false, liftedAt = -Infinity, timer = 0
+    const sync = () => {
+      clearTimeout(timer)
+      if (isTextEntry(document.activeElement)) setTyping(true)
+      else if (down || performance.now() - liftedAt < PRESS_SETTLE_MS) timer = setTimeout(sync, PRESS_SETTLE_MS)
+      else setTyping(false)
+    }
+    const press = () => { down = true }
+    const lift = () => { down = false; liftedAt = performance.now() }
+    const passive = { capture: true, passive: true }
+    document.addEventListener('pointerdown', press, passive)
+    document.addEventListener('pointerup', lift, passive)
+    document.addEventListener('pointercancel', lift, passive)
     document.addEventListener('focusin', sync);
     document.addEventListener('focusout', sync);
     return () => {
+      clearTimeout(timer)
+      document.removeEventListener('pointerdown', press, passive)
+      document.removeEventListener('pointerup', lift, passive)
+      document.removeEventListener('pointercancel', lift, passive)
       document.removeEventListener('focusin', sync);
       document.removeEventListener('focusout', sync);
     };

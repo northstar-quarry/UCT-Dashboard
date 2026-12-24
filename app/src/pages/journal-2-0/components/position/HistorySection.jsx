@@ -38,7 +38,7 @@ export default function HistorySection({ trades, positions, onRowAction }) {
               </div>
               <div className={styles.histMeta}>{dateShort(p.entryDate)}</div>
             </div>
-            <span className={styles.histOpenChip}>OPEN</span>
+            <span className={styles.histOpenChip}>Open</span>
           </li>
         ))}
         {closed.map((t) => (

@@ -440,7 +440,7 @@ def compute_expected_move_result(sym: str, report_date: str | None, timing: str 
         _log.debug("expected_move %s: no valid expiry", sym)
         return {"ok": False, "kind": KIND_UNAVAILABLE, "reason": UNAVAILABLE_NO_EXPIRY,
                 "evidence": {}}
-    chain = polygon_options.get_chain(sym, expiration=expiry, strikes_around_spot=4)
+    chain = polygon_options.standard_chain(sym, expiration=expiry, strikes_around_spot=4)
     if "error" in chain:
         _log.debug("expected_move %s: chain error", sym)
         return {"ok": False, "kind": KIND_UNAVAILABLE, "reason": UNAVAILABLE_NO_CHAIN,

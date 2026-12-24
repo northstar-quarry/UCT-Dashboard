@@ -268,8 +268,8 @@ describe('3 — an arm keeps the history of the bars it is taken on: TradingView
     both(v6('plot(close > open ? ta.valuewhen(close > close[1], close, 0) : close)'), BARS.map((b, i) => (UP[i] ? vw[i] : b.c)))
     both(v6('plot(close > open ? fixnan(close) : close)'), CLOSE)
     const colourOf = (body) => probeRuntimeProgram(v6(body)).outputs.find((o) => o.colour).colour
-    expect(colourOf('plot(close, color = close > open ? (ta.sma(close, 3) > close ? color.red : color.blue) : color.gray)').refused)
-      .toMatch(/conditional-history/)
+    // (engine 149: a colour choice keeps the history of the bars each arm ran on, `hist-check-287`)
+    expect(colourOf('plot(close, color = close > open ? (ta.sma(close, 3) > close ? color.red : color.blue) : color.gray)').refused).toBeUndefined()
     // CONTROL: a twin on every bar, and a colour `?:` with no history in its arms, stay served
     expect(refusalOf(v6('plot(ta.valuewhen(close > close[1], close, 0))'))).toBeNull()
     expect(colourOf('plot(close, color = close > open ? color.red : color.blue)').refused).toBeUndefined()

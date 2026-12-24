@@ -39,6 +39,7 @@ import { chipValueText } from './readout'
 import { instanceLabel, parseSource, barFieldSeries } from './sourceRef'
 import { SOURCE_BAR_FIELDS } from './defSchema'
 import { customStatKey } from '../headerCustomStats'
+import { clockFactsOf } from './clockMemo.js'
 
 const UNKNOWN_TEXT = '—'
 const COMPUTE_LANES = new Set(['native', 'ast'])
@@ -201,7 +202,7 @@ const answer = (entry, extra) => ({ key: customStatKey(entry.id), ...extra })
  * One custom stat, resolved over `bars`.
  * @param {{id, defId, plotKey, inputs, name?}} entry a sanitised stored entry
  * @param {object[]} bars the chart's own bars (`{t,o,h,l,c,v}`), oldest first
- * @param {{sym?, symbol?, tf?, newestBarIsForming?}} ctx what the binder hands `computeFor` for the chart's series
+ * @param {{sym?, symbol?, tf?, newestBarIsForming?, newestBarUnconfirmed?, momentMs?}} ctx what the binder hands `computeFor` for the chart's series
  * @returns {{key, state, text, value?, label, short, title, signed, reason?}}
  */
 export function computeCustomStat(entry, bars, ctx = {}, registry = shippedRegistry) {
@@ -247,6 +248,7 @@ export function computeCustomStat(entry, bars, ctx = {}, registry = shippedRegis
     cols = registry.computeFor(def, rows, inputs, {
       sym: ctx.sym, symbol: ctx.symbol || null, tf: ctx.tf, source: primary, sources,
       newestBarIsForming: ctx.newestBarIsForming ?? null,
+      ...clockFactsOf(ctx),
     })
   } catch {
     return answer(entry, { ...base, state: CUSTOM_STAT_STATES.REFUSED, text: 'n/a',
@@ -281,7 +283,7 @@ export function computeCustomStats(entries, bars, ctx = {}, registry = shippedRe
   for (const e of list) {
     const def = registry.getDefinition(e.defId)
     const sig = JSON.stringify([e.id, e.defId, e.plotKey, e.inputs, e.name || '', ctx.sym || '', ctx.tf || '',
-      ctx.newestBarIsForming ?? null])
+      ctx.newestBarIsForming ?? null, ctx.newestBarUnconfirmed === true, ctx.momentMs ?? null])
     const hit = byBars && byBars.get(sig)
     if (hit && hit.def === def && hit.registry === registry) { out[hit.res.key] = hit.res; continue }
     const res = computeCustomStat(e, memoBars || [], ctx, registry)
