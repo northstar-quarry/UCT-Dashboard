@@ -395,7 +395,8 @@ export function chipMenuItems(chip, def, h, caps = {}) {
     { separator: true },
     {
       key: 'remove',
-      label: 'Delete',
+      // "Remove from chart": this takes the indicator off THIS chart and a saved one stays saved.
+      label: REMOVE_FROM_CHART_LABEL,
       icon: 'trash',
       danger: true,
       // ⛔ NO `keepOpen`. The click removes the instance and the popover closes
@@ -405,6 +406,9 @@ export function chipMenuItems(chip, def, h, caps = {}) {
   )
   return rows
 }
+
+/** The one label for taking an indicator off this chart (the chip menu and the legend row menu). */
+export const REMOVE_FROM_CHART_LABEL = 'Remove from chart'
 
 /** B9 (2026-11-07) — the chip rows a right-click inside an indicator PANE leads
  *  with, in this order. */

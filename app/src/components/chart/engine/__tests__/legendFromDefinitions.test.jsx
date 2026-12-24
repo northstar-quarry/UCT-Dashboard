@@ -1552,7 +1552,7 @@ describe('⭐ chart-UX-walls TASK 4 — the chip controls, on a real chart', () 
     // a second click fired it. One click now (owner, 2026-09-14): the row is red,
     // alone below a rule and last in the menu, which is the protection a
     // plot-management action warrants.
-    await act(async () => { rowStarting('Delete').click() })
+    await act(async () => { rowStarting('Remove from chart').click() })
     expect(persist, 'Delete did not fire on the first click').toHaveBeenCalledTimes(1)
     const next = persist.mock.calls[0][0]
     expect(liveInstance(next, id).deleted, 'Delete did not tombstone the instance').toBe(true)
@@ -1573,7 +1573,7 @@ describe('⭐ chart-UX-walls TASK 4 — the chip controls, on a real chart', () 
     // ⚰️ THESE NAMED THE CHIP — `Hide RSI(14)`, `Add alert on RSI(14)…`. The
     // popover's header names it now, so the rows are bare verbs (owner, density).
     for (const row of ['Hide', 'Display in', 'Edit in Indicators', 'Add alert…',
-      'About', 'Delete']) {
+      'About', 'Remove from chart']) {
       expect(text, `${row} is missing from the chip menu`).toContain(row)
     }
     // …and it is the shipped primitive, PORTALLED: not inside the legend, which
@@ -1813,7 +1813,7 @@ describe('⭐ chart-UX-walls TASK 4 — the chip controls, on a real chart', () 
     expect(chip, 'no RSI(7) chip to remove').toBeTruthy()
     const id = chip.getAttribute('data-instance-id')
     await act(async () => { fireEvent.contextMenu(chip, { clientX: 120, clientY: 60 }) })
-    const del = () => menuRows().find(b => (b.textContent || '').startsWith('Delete'))
+    const del = () => menuRows().find(b => (b.textContent || '').startsWith('Remove from chart'))
     await act(async () => { del().click() })      // one click, no arming
 
     expect(persist, 'Delete wrote nothing').toHaveBeenCalledTimes(1)
@@ -2257,7 +2257,7 @@ describe('the volume pane — its legend row and its own strip', () => {
         .toEqual(['Hide Volume', 'Volume settings', 'More for Volume'])
       await act(async () => { fireEvent.click(acts.querySelector('[aria-label="More for Volume"]')) })
       const labels = [...document.body.querySelectorAll('[role="menu"] button')].map(b => (b.textContent || '').trim())
-      for (const want of ['Hide', 'Display in', 'Edit in Indicators…', 'Value in header', 'Add alert…', 'About Volume', 'Delete']) {
+      for (const want of ['Hide', 'Display in', 'Edit in Indicators…', 'Value in header', 'Add alert…', 'About Volume', 'Remove from chart']) {
         expect(labels.some(l => l.startsWith(want)), `the Volume menu has no "${want}" row`).toBe(true)
       }
       for (const never of ['Duplicate on chart', 'Create custom copy', 'Preset']) {
@@ -2295,7 +2295,7 @@ describe('the volume pane — its legend row and its own strip', () => {
       // Delete, through the row's own door (the same menu ⋯ opens)
       await act(async () => { fireEvent.contextMenu(dimmed, { clientX: 40, clientY: 300 }) })
       const del = [...document.body.querySelectorAll('[role="menu"] button')]
-        .find(b => (b.textContent || '').trim() === 'Delete')
+        .find(b => (b.textContent || '').trim() === 'Remove from chart')
       expect(del, 'no Delete row').toBeTruthy()
       persist.mockClear()
       await act(async () => { del.click() })

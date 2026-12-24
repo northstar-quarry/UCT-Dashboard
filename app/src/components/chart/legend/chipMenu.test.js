@@ -109,7 +109,7 @@ describe('chipMenuItems — the approved V1 rows, from ONE source', () => {
     const h = handlers()
     const row = chipMenuItems(chip(), engineRegistry.getDefinition('rsi'), h)
       .find(i => i.key === 'remove')
-    expect(row.label).toBe('Delete')
+    expect(row.label).toBe('Remove from chart')
     expect(row.danger).toBe(true)
     // ⛔ NO `keepOpen` — the click removes the instance and the popover closes
     // with the thing it was about.

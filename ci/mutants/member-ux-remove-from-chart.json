@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The chart's own menus (legend chip menu, legend row menu) say Remove from chart for taking an indicator off this chart; one label, read by both menus.",
+ "mutants": [
+  {
+   "id": "RFC-1",
+   "mutant": "the shared label goes back to Delete",
+   "file": "app/src/components/chart/legend/chipMenu.js",
+   "from": "export const REMOVE_FROM_CHART_LABEL = 'Remove from chart'",
+   "to": "export const REMOVE_FROM_CHART_LABEL = 'Delete'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/chipMenu.test.js src/components/chart/legend/volumeChip.test.js",
+   "expectRed": "Remove from chart"
+  },
+  {
+   "id": "RFC-2",
+   "mutant": "the legend row menu keeps its own Delete label",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "{ key: 'remove', label: REMOVE_FROM_CHART_LABEL, icon: 'trash', danger: true,",
+   "to": "{ key: 'remove', label: 'Delete', icon: 'trash', danger: true,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/volumeChip.test.js",
+   "expectRed": "a remove row that does not say Remove from chart"
+  }
+ ]
+}
