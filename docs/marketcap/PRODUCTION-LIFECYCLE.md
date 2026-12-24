@@ -737,3 +737,17 @@ missed (CTO +11%, MNRO +4%, the rest under 5%).
 STILL FOR A PERSON: gate HISTORY needs an approved historical correction for these, gate R an attestation for OLOX (its covers
 said SGBX until 2025-11-14) and AXNX (its 2026 annual report states a second class with no established ratio), and a new
 methodology is never advanced automatically.
+
+## 22. One company's open question holds that company (2026-12-24) -- methodology MCAP_V1-M3.5
+Run-20261224T111500Z failed B, R and HISTORY only, because of about 45 of 5,000+ companies: 5,534 accepted days removed (INHD 562,
+EVRL 349, ILLR 296, AMOD 277, ZCMD 250, OLOX 245 ...), OPNW moved x10, two split readings replaced, MTRI and COOT 10x and 1,000x too
+low. The gates were right, and the price was that no company had a new value since 2026-10-05.
+RULE (`holdback.py`, run stage `hold`): when every failing gate names its companies, those companies take the CURRENT AUTHORITY's
+records row for row, and their later sessions are QUARANTINED ("held back after a check failed"). The result is a new build with
+its own id and seal; the report suite and every gate run again on it (`seal_held`, `suite_held`, `gates_held`), and only that second
+result can publish. Files of the run: `held.json` (who, which gate, how many days), `validation_held.json`, `history_held.json`.
+- It approves nothing. Decision 4 stands: accepted history changes only through an approved historical correction.
+- A company leaves the hold by itself when its rebuilt history equals the accepted one again.
+- A failing gate that names no company (A, D, G, L, SEALED ...), more than 150 companies, or more than 3% of the build: no hold, the
+  run is GATES_FAILED as before (`hold_refused` in its result).
+- A methodology change still needs a HUMAN advance once. After it, ordinary days advance by policy.

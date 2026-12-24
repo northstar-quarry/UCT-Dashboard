@@ -54,6 +54,11 @@ new shares, not a missing split (EQR/VMRK, ATER, KPLT, NFE, FTFT, GIPR). (6) a l
 rows step by: the days from it to the next count are withheld (OPNW). (7) a symbol taken from another company joins on its
 day (Indivior INDV -> SUPN), and a renamed symbol's rows run to that day. (8) a count its own offering outdated is withheld
 (BMGL). With it, reference_authority dates EVERY ticker's fields, also those that never changed (BIRK).
+
+MCAP_V1-M3.5 (2026-12-24, ONE COMPANY'S OPEN QUESTION HOLDS THAT COMPANY): holdback.py only; every other pinned file is
+byte-identical to M3.4. A build that fails only gates that name companies (B, C, R, HISTORY) is written again with those
+companies' records taken row for row from the current authority and their later sessions QUARANTINED; the whole suite and
+every gate then run again on it. No value is computed differently, and no accepted value changes.
 """
 from __future__ import annotations
 
@@ -62,9 +67,9 @@ import os
 
 from .extreme_steps import SEMANTICS_VERSION
 
-METHODOLOGY_VERSION = "MCAP_V1-M3.4"
-METHODOLOGY_PREVIOUS = "MCAP_V1-M3.3"
-METHODOLOGY_COMMIT = "ac20b7bd7c6b5602a27c745256471d6a8c869c10"            # M3.4 pinned here (M3.3: 386eebee3, M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
+METHODOLOGY_VERSION = "MCAP_V1-M3.5"
+METHODOLOGY_PREVIOUS = "MCAP_V1-M3.4"
+METHODOLOGY_COMMIT = "c3cf77afbc6f6a8f106944a86d092a1adcd83d54"            # M3.5 pinned here (M3.4: ac20b7bd7, M3.3: 386eebee3, M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
 EXTREME_STEP_SEMANTICS = SEMANTICS_VERSION
 SAFETY_BOUND_DAYS = 456
 
@@ -96,6 +101,7 @@ METHODOLOGY_FILES = {
     "fundamentals_pit/filings.py": "d43d133ab7168e9887c65ded1183ec79aa5e5ff0fa1c1e7c2bc8738961323d13",
     "identity_ledger.py": "7130bd8e01cbc1322740153fa0f81a65be39ec5f47cda59a39fffe83d5eea43c",
     "offering_status.py": "35259a1e16d09261362c609e59d2ce11e09f52694f481945830c2925327e530f",
+    "holdback.py": "91da98894584de081513bc9aa03b236383ab6adc41be9997d240db6cc7851ce7",
 }
 
 
