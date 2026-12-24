@@ -1,0 +1,186 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lists of intraday bars (`request.security_lower_tf`) on the per-bar run: one mutant or more a rule of `intradayLists.test.js`.",
+  "mutants": [
+    {
+      "id": "GATE",
+      "mutant": "lists are served with the gate closed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "\n    && !atObjectDoor && !definedNames.has(node.name) && lowerTfServingEnabled()",
+      "to": "\n    && !atObjectDoor && !definedNames.has(node.name)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "the gate closed"
+    },
+    {
+      "id": "R1-ORDER",
+      "mutant": "the newest intraday bar comes first",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "Array.from(inside, (j) => series2[k][j])",
+      "to": "Array.from(inside, (j) => series2[k][j]).reverse()",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "oldest first"
+    },
+    {
+      "id": "R1-HOURS",
+      "mutant": "bars before the open are in the list",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "if (close === null || m < SESSION_OPEN_MINUTE || m >= close) continue",
+      "to": "if (close === null || m >= close) continue",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "on a daily chart"
+    },
+    {
+      "id": "R1-HOUR-CHART",
+      "mutant": "an hourly bar holds the first bar of the next one",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "series.bars[j].t < bar.t + chartMin * 60",
+      "to": "series.bars[j].t <= bar.t + chartMin * 60",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "on an hourly chart"
+    },
+    {
+      "id": "R1-LISTING",
+      "mutant": "the late first trade of the listing day is a gap",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
+      "to": "const fromListing = false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "on a daily chart"
+    },
+    {
+      "id": "R2-LISTING-ELSEWHERE",
+      "mutant": "a late first bar on any day is taken for a listing",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
+      "to": "const fromListing = true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "a late first bar is a gap"
+    },
+    {
+      "id": "R2-TIME",
+      "mutant": "`time` of an intraday bar is in seconds",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "(b) => b.t * 1000), close: new",
+      "to": "(b) => b.t), close: new",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "an average, the bar before"
+    },
+    {
+      "id": "R3-PARTS",
+      "mutant": "every list holds the first value",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "Array.from(inside, (j) => series2[k][j])",
+      "to": "Array.from(inside, (j) => series2[0][j])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "oldest first"
+    },
+    {
+      "id": "R3-TEXT",
+      "mutant": "a list of text is not refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const notNumbers = parts.find((ty) => ty.elem && ty.elem.kind !== 'num' && ty.elem.kind !== 'bool')",
+      "to": "const notNumbers = null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "text and records are refused"
+    },
+    {
+      "id": "R4-OWN",
+      "mutant": "the chart's own timeframe reads the first bar",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "lists: Array.from({ length: n }, (_, i) => [i])",
+      "to": "lists: Array.from({ length: n }, () => [0])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "one item, the chart bar's own value"
+    },
+    {
+      "id": "R5-STOP",
+      "mutant": "a timeframe above the chart is not refused without the option",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "if (place === 'above' && !ignoreInvalid) {",
+      "to": "if (place === 'above' && ignoreInvalid === null) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "without it, or with false"
+    },
+    {
+      "id": "R5-NA",
+      "mutant": "a timeframe above the chart is not `na`",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (lowerTfListPlace(code, lanePeriod) === 'above') {",
+      "to": "if (lowerTfListPlace(code, lanePeriod) === 'never') {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "is `na`, not an empty list"
+    },
+    {
+      "id": "R6-PAST",
+      "mutant": "a bar is handed the list of the bar before",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "ctx.requestSupply[a].lists[bar]",
+      "to": "ctx.requestSupply[a].lists[Math.max(0, bar - 1)]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "is the list of the chart bar before"
+    },
+    {
+      "id": "R7-ARM",
+      "mutant": "a call in a block or an arm reads nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (isListCall(node)) return admitListRequest(node, scope, opts)",
+      "to": "if (isListCall(node)) return condDepth > 0 ? naValue() : admitListRequest(node, scope, opts)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "has every intraday bar behind it"
+    },
+    {
+      "id": "R8-EMPTY",
+      "mutant": "a bar our supply does not reach has an empty list",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "const lists = groups(rows, target.reach === null ? Infinity : target.reach)",
+      "to": "const lists = groups(rows, target.reach === null ? Infinity : target.reach).map((g) => g || [])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "before the first bar held"
+    },
+    {
+      "id": "R8-REACH",
+      "mutant": "an expression that looks back asks for no bar behind the list",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "target.reach === null ? Infinity : target.reach)",
+      "to": "0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "that looks back is withheld"
+    },
+    {
+      "id": "R8-RUNNING",
+      "mutant": "a running value is read as one that ends",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return child || !finiteReach(tree) ? null : maxLookback(tree)",
+      "to": "return child ? null : maxLookback(tree)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "reads back to the first bar there is"
+    },
+    {
+      "id": "R9-VOLUME",
+      "mutant": "volume read by a function of the script is not refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (names.has('volume')) {",
+      "to": "if (names.has('no volume')) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "is refused by the ruling's own name"
+    },
+    {
+      "id": "R9-SERIES",
+      "mutant": "a price that is not `close`, read by a function, is not refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (unproven) {\n      list.stop(",
+      "to": "    if (false) {\n      list.stop(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "anything but `close`"
+    },
+    {
+      "id": "UNREAD",
+      "mutant": "what no reading shows inside a list is read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const unread = unreadInList(valueNode)",
+      "to": "const unread = null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "an expression that reads the bar's state"
+    }
+  ]
+}

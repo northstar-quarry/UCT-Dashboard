@@ -514,14 +514,14 @@ function insideMinuteBar(bar, chartMin, series) {
  *  expression would read bars TradingView holds and we do not. ⭐ A supply that begins on the listing day
  *  (`series.fromListing`) has nothing in front of it, so that last rule asks nothing of it.
  *
- *  ⭐⭐ ON AN INTRADAY CHART (the list form alone: `hist-check-398-rddt-60-2026-12-24`) a chart bar holds the intraday
+ *  ⭐⭐ ON AN INTRADAY CHART (`list`, the list form alone: `hist-check-398-rddt-60-2026-12-24`) a chart bar holds the intraday
  *  bars from its own open to the next one's, or to the session's close: 4 of "15" and 12 of "5" inside an hour, 2 and
  *  6 inside the 15:30 bar. It is known when every one of ITS OWN is held; the rest of its session is not asked. */
-export function intrabarGroups(chartBars, series, chartTf, reach) {
+export function intrabarGroups(chartBars, series, chartTf, reach, list = false) {
   const n = Array.isArray(chartBars) ? chartBars.length : 0
   const tf = String(chartTf)
-  const chartMin = minutesOf(tf)
-  if (!CHART_PERIODS.has(tf) && !chartMin) throw new Error(`intrabarGroups: a '${tf}' chart is not a D/W/M or a minute chart`)
+  const chartMin = list ? minutesOf(tf) : null
+  if (!CHART_PERIODS.has(tf) && !chartMin) throw new Error(`intrabarGroups: a '${tf}' chart is not a D/W/M chart`)
   const r = Number.isFinite(reach) && reach >= 0 ? reach : Infinity
   const groups = new Array(n).fill(null)
   for (let i = 0; i < n; i++) {
@@ -662,7 +662,7 @@ function seriesFor(storeBars, code, sourceCode, listedOn = null) {
 
 /** The supply `interpret` reads for one code: the series' bars, and the chart
  *  bars' groups for a given reach (memoised per chart-bar array). */
-function supplyOf(series, chartTf) {
+function supplyOf(series, chartTf, list) {
   const memo = new WeakMap()
   return Object.freeze({
     bars: series.bars,
@@ -671,7 +671,7 @@ function supplyOf(series, chartTf) {
       let byReach = memo.get(chartBars)
       if (!byReach) { byReach = new Map(); memo.set(chartBars, byReach) }
       const key = Number.isFinite(reach) ? reach : -1
-      if (!byReach.has(key)) byReach.set(key, intrabarGroups(chartBars, series, chartTf, reach))
+      if (!byReach.has(key)) byReach.set(key, intrabarGroups(chartBars, series, chartTf, reach, list))
       return byReach.get(key)
     },
   })
@@ -736,7 +736,7 @@ export function resolveLowerTf(def, ctx = {}) {
     }
     let byTf = _supplyMemo.get(series)
     if (!byTf) { byTf = new Map(); _supplyMemo.set(series, byTf) }
-    if (!byTf.has(chartTf)) byTf.set(chartTf, supplyOf(series, chartTf))
+    if (!byTf.has(chartTf)) byTf.set(chartTf, supplyOf(series, chartTf, ctx.list === true))
     supply[code] = byTf.get(chartTf)
     served.push(code)
   }

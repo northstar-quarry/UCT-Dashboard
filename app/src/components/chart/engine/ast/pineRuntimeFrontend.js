@@ -10412,6 +10412,33 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `hist-check-407` (v6, by day) and `hist-check-398` (v5, by day and by hour).
    *  ⛔ Whatever those two do not show is refused by name here, before anything is lowered. */
   const LIST_OPTIONS = Object.freeze(['ignore_invalid_symbol', 'currency', 'ignore_invalid_timeframe', 'calc_bars_count'])
+  /** Names whose value on an intraday bar no reading shows: the bar's state, the chart's timeframe, a session, other bars. */
+  const LIST_UNREAD = /^(barstate|session|timeframe|request|ticker|chart|strategy)\.|^(security|last_bar_index|last_bar_time|timenow|time_tradingday)$/
+  /** The first such name the expression reads, through the names it stands on and the functions it calls, or null. ⛔ Asked of the
+   *  script's own words, because a function's shared body may have folded one already (a request of the chart's own bars). */
+  const unreadInList = (node, seen = new Set()) => {
+    const ofName = (name) => {
+      const n = String(name)
+      const own = env.get(n)
+      const src = fnSourceByName.get(n) || fnSourceByName.get(n.split('.').pop())
+      if (!own && !src && LIST_UNREAD.test(n)) return n
+      if (seen.has(n)) return null
+      seen.add(n)
+      if (own && own.kind === 'expr') return unreadInList(own.node, seen)
+      return src ? ofTokens(src.st ? allTokensOf(src.st) : src.toks) : null
+    }
+    const ofTokens = (toks) => {
+      for (const t of toks) { const hit = t.kind === 'ident' ? ofName(t.value) : null; if (hit) return hit }
+      return null
+    }
+    if (!node || typeof node !== 'object') return null
+    if ((node.type === 'name' || node.type === 'call') && node.name) { const hit = ofName(node.name); if (hit) return hit }
+    for (const [k, v] of Object.entries(node)) {
+      const hit = k !== 'tok' && v && typeof v === 'object' ? unreadInList(v, seen) : null
+      if (hit) return hit
+    }
+    return null
+  }
   /** The most values one such call may hand back, as a tuple request's (Pine's own limit is 127). */
   const LIST_MAX_PARTS = 127
   const admitListRequest = (node, scope, callerOpts) => {
@@ -10468,6 +10495,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       other: ownSymbol ? null : (symNode.type === 'string' ? String(symNode.value) : 'this symbol') })
     if (no) stop(no.code, no.why, sent)
     if (inRequestValue) stop(LOWER_TF_REFUSAL.EXPRESSION, 'a list of intraday bars asked for inside another request has not been read on TradingView')
+    const unread = unreadInList(valueNode)
+    if (unread) stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression reads \`${unread}\`, which has not been read on TradingView inside a list of intraday bars`)
     const parts = listCallTys(node, scope)
     const notNumbers = parts.find((ty) => ty.elem && ty.elem.kind !== 'num' && ty.elem.kind !== 'bool')
     if (notNumbers) {
