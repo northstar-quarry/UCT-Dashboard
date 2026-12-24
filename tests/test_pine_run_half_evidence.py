@@ -86,13 +86,19 @@ def test_E1b_the_committed_list_serves_RS_Ratings_run_half_evidence_and_only_tha
     assert [bool(c.get("inputs")) for c in rs["captures"]] == [False] * 3 + [True] * 10
     ev = rt.run_half_evidence()
     # (2026-12-18, engine 118) ...and trend-lines-supports-and-resistances, on the plain path: two captures with the x
-    # table, each MATCH with objects v2 MATCH. Exactly these two scripts, and no other record.
+    # table, each MATCH with objects v2 MATCH. 
+    # (2026-12-23, engine 147) ...and dual-view-htf-candlestick-patterns-theultimator5, the same way. Exactly these three
+    # scripts, and no other record.
     TL_SHA = "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"
-    assert [e["sha256"] for e in ev] == [RS_SHA, TL_SHA], "exactly these scripts, and no other record"
+    DV_SHA = "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3"
+    assert [e["sha256"] for e in ev] == [RS_SHA, TL_SHA, DV_SHA], "exactly these scripts, and no other record"
     assert "admission" not in ev[1]
     assert [(c["capture"], c["verdict"], c["objectsV2"], c["runtimeOn"]) for c in ev[1]["captures"]] == [
         (f"trend-lines-supports-and-resistances-{s}-1d-2026-12-18", "MATCH", True, True) for s in ("rddt", "spy")]
     assert rt.run_half_entry_admits(ev[1]) is True
+    assert "admission" not in ev[2] and rt.run_half_entry_admits(ev[2]) is True
+    assert [(c["capture"], c["verdict"], c["objectsV2"], c["runtimeOn"]) for c in ev[2]["captures"]] == [
+        (f"dual-view-htf-candlestick-patterns-theultimator5-{s}-1d-2026-12-23", "MATCH", True, True) for s in ("rddt", "crcl")]
     assert [c["capture"] for c in ev[0]["captures"]] == RS_RECAPTURES + RS_SETTINGS
     assert rt.run_half_entry_admits(ev[0]) is True
     # ⭐ SETTINGS PARITY (2c): each set's settings are admitted on its two captures (RDDT + ALAB); the line

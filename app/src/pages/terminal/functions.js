@@ -335,13 +335,13 @@ export const FUNCTIONS = [
     market: { panel: 'Movers', args: [{ kind: 'moversLens', prop: 'lens' }] } },
 
   // ── theme contribution (feature-gaps-2026-10-06 #4, Bloomberg `IMOV`): which names are driving a
-  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index or ETF
-  // is refused in the panel (no index weights are held). The ticker variant opens the theme(s)
+  // UCT theme's move, equal-weighted because a UCT theme IS an equal-weight basket. An index fund or
+  // ETF (`SPY IMOV`) is broken down by its holdings, each by its weight (panels/ImovFund.jsx). The ticker variant opens the theme(s)
   // holding that name; a row CLICK loads that name into the linked group (panels/ImovPanel.jsx).
   // A theme can be NAMED (`IMOV semiconductors`, `IMOV AI / GPU Chips`): every word the window does
   // not take is the theme query (a REST spec, args.js `themeName`), resolved in the panel. `THEME`
   // (args.js THEME_MARKER) is what the panel writes back for a hand-picked theme.
-  { code: 'IMOV', label: 'Theme movers (which names drive a UCT theme)', group: 'Market',
+  { code: 'IMOV', label: 'What is moving a theme or fund', group: 'Market',
     ticker: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] },
     market: { panel: 'Imov', args: [{ kind: 'contribWindow', prop: 'win' }, IMOV_THEME_ARG] } },
 
@@ -1086,7 +1086,7 @@ const FUNCTION_WORDS = {
   CORR: { example: 'NVDA CORR AMD AVGO', keywords: ['correlation'] },
   MOST: { example: 'MOST UP', keywords: ['movers', 'gainers', 'losers', 'unusual volume', 'top gainers', 'gappers',
     'premarket gappers', 'pre-market gappers', 'why is it gapping'] },
-  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers'] },
+  IMOV: { example: 'IMOV semiconductors', keywords: ['theme movers', 'theme drivers', 'index movers', 'what moved spy', 'fund movers'] },
   ALRT: { example: 'NVDA ALRT 950', keywords: ['alert', 'alerts', 'price alert'] },
   BRKO: { keywords: ['breakout', 'breakouts', 'pivot', 'tight', 'setups', 'near pivot'] },
   PLAN: { example: 'NVDA PLAN 203 195', keywords: ['plan', 'trade plan', 'buy point', 'stop', 'entry'] },
