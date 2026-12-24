@@ -1359,7 +1359,10 @@ export function makeBroker(cfg, data) {
   /** ⭐⭐ [B-FUNDS-TURN] (2026-12-24) an entry called on the bar a close of the same side was called: TradingView holds it against the position
    *  still open, at the close it was called on AND at the open it would fill at. Where that position and the entry together are worth more
    *  than the equity at either, the entry is dropped and the close stands (hist-check-433, NYSE:RDDT 1D, half the equity a trade: 34 of 34,
-   *  two of them dropped by the open alone and two by the close alone). Witnessed for the percent default at a margin of 100, no costs */
+   *  two of them dropped by the open alone and two by the close alone). Witnessed for the percent default at a margin of 100, no costs
+   *  ⭐⭐ ONE TICK'S BUYS FILL BEFORE ITS SELLS (hist-check-439 and -440, 69 bars; TradingView's own list of filled orders in every capture):
+   *  a new long is bought while the old one is still held, so the open asks too; a new short is sold after the old one is bought back, so
+   *  only the close it was called on asks (439, 2026-09-22: 0.99 of the equity at the close, 1.015 at the open, filled) */
   const fundsInTurn = (o, held, px) => {
     const margin = o.dir > 0 ? cfg.marginLong : cfg.marginShort
     if (cfg.marginUnread === true || !(margin > 0) || !(held.units > 0) || held.dir !== o.dir) return true
@@ -1367,7 +1370,7 @@ export function makeBroker(cfg, data) {
     const costs = costOn || slipTicks > 0
     const over = (at) => (held.units + o.qty) * at * pointvalue * (margin / 100) * (costs ? 1.02 : 1)
       > held.base + held.units * (at - held.avg) * held.dir * pointvalue
-    if (!over(px) && !over(C[o.placedBar])) return true
+    if (!(o.dir > 0 && over(px)) && !over(C[o.placedBar])) return true
     if (costs || margin !== 100 || !(o.byDefault === true && defaultQtyType() === 'percent_of_equity')) {
       throw new BrokerRefusal(`the entry \`${o.id}\` and the position a close on its bar has not yet closed may be worth more than the equity, and `
         + 'whether TradingView drops it is witnessed only for a percent-of-equity size at a margin of 100 without costs', 'Q-S1i')

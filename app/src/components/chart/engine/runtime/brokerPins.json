@@ -151,7 +151,9 @@
    "w9-q-s1i-short-v6-rddt-1d-2026-11-16"
   ],
   "B-FUNDS-TURN": [
-   "hist-check-433-rddt-1d-2026-12-24"
+   "hist-check-433-rddt-1d-2026-12-24",
+   "hist-check-439-rddt-1d-2026-12-24",
+   "hist-check-440-rddt-1d-2026-12-24"
   ],
   "B-GAP": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
@@ -271,7 +273,10 @@
    "hist-check-432-rddt-1d-2026-12-24",
    "hist-check-433-rddt-1d-2026-12-24",
    "hist-check-434-rddt-1d-2026-12-24",
-   "hist-check-435-rddt-1d-2026-12-24"
+   "hist-check-435-rddt-1d-2026-12-24",
+   "hist-check-439-rddt-1d-2026-12-24",
+   "hist-check-440-rddt-1d-2026-12-24",
+   "hist-check-441-rddt-1d-2026-12-24"
   ],
   "B-POC": [
    "s1b-v4-margin-g4-rddt-1d-2026-12-10",
