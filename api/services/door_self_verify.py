@@ -3705,6 +3705,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                             spent=time.monotonic() - started, carried=probed[2]))
         if kept_newest:                                # (2026-12-22) more of a kind than the chart keeps: said
             v.facts = {**v.facts, door_dropped_drawings.FACT: kept_newest}
+        from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
+        v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
+                                                  lambda some: ssl.run(source, some, **supply(some)))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
