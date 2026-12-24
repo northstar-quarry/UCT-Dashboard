@@ -31,6 +31,8 @@
 // and reads a missing wall time at the standard-time offset, an ambiguous one at
 // the EARLIER instant.
 
+import { covers, isHalfDay, isTradingDay } from '../../../../lib/marketClock/sessionCalendar.js'
+
 /** A zone, canonicalised: `'exchange'`, or `'fixed:<minutes east of UTC>'`, or
  *  `null` when this engine does not answer for it. */
 export function canonicalZone(text) {
@@ -305,6 +307,84 @@ export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
     return ms + (closing ? Math.min(grid - gone, left) : -gone) * 1000
   }
   return NaN
+}
+
+/** ⭐⭐ ENGINE 149 — THE BAR `ahead` BARS TO COME (`time(timeframe.period, -1)`) → `{ opens, closes }` in UNIX milliseconds, or why
+ *  not (a string). TradingView counts the exchange's own calendar: the sessions of the days ahead, holidays left out and an early
+ *  close kept (`hist-check-264`: 1D, 15 minutes regular and 60 minutes extended, 1 to 6 bars ahead on every one of 3,953 bars).
+ *  With extended hours an hour nobody traded in still counts, and a day that closes at 13:00 ends at 17:00.
+ *  A longer timeframe (`time("W", -1)`) is the week or month that bar is in (`hist-check-264` c1, c3, c4).
+ *  ⛔ A stock's session only: 09:30 for a day's bar, whole steps from 09:30 or from 04:00 inside a day. Any other bar is named. */
+const REGULAR = 570
+const steps = new Map()
+const dayGrid = (iso, minutes, first) => {
+  const key = `${iso}|${minutes}|${first}`
+  let g = steps.get(key)
+  if (g === undefined) {
+    g = []
+    if (isTradingDay(iso)) {
+      const close = isHalfDay(iso) ? 780 : 960
+      const end = first === REGULAR ? close : close === 960 ? 1200 : 1020
+      if (minutes === 0) g.push([REGULAR, close])
+      else for (let m = first; m < end; m += minutes) g.push([m, Math.min(m + minutes, end)])
+    }
+    if (steps.size > 20000) steps.clear()
+    steps.set(key, g)
+  }
+  return g
+}
+export function barAhead(ms, ownSecs, ahead, dayOpen, period = '') {
+  const zone = 'exchange'
+  const p = partsIn(ms, zone)
+  // (a chart with extended hours opens its day at 04:00: `time("D")`, `chartDayRegime`)
+  const opened = partsIn(dayOpen, zone)
+  const extended = opened !== null && opened.h * 60 + opened.min === 240
+  if (p === null || !Number.isInteger(ahead) || ahead < 1) return 'this is no bar to count from'
+  if (ahead > 5000) return `${ahead} bars ahead is past what is counted here (5,000)`
+  const minutes = ownSecs === 86400 ? 0 : ownSecs / 60
+  if (!(ownSecs === 86400 || (ownSecs < 86400 && Number.isInteger(minutes) && minutes >= 1))) return 'on this timeframe the bars to come were never read on TradingView'
+  const first = minutes > 0 && extended ? 240 : REGULAR
+  const now = p.h * 60 + p.min
+  let day = Date.UTC(p.y, p.m - 1, p.d)
+  const isoAt = (d) => new Date(d).toISOString().slice(0, 10)
+  let grid = dayGrid(isoAt(day), minutes, first)
+  let at = grid.findIndex((s) => s[0] === now)
+  if (at < 0) return 'this bar does not start where a US stock session puts one, so the bars to come cannot be counted'
+  let left = ahead
+  while (at + left >= grid.length) {
+    left -= grid.length - at
+    at = 0
+    do {
+      day += 86400000
+      if (!covers(isoAt(day))) return `the exchange calendar held here does not reach ${isoAt(day)}`
+      grid = dayGrid(isoAt(day), minutes, first)
+    } while (!grid.length)
+  }
+  const at0 = (on, m) => {
+    const d = new Date(on)
+    return timestampMs(zone, d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), Math.floor(m / 60), m % 60, 0)
+  }
+  const [open, close] = grid[at + left]
+  if (period === '') return { opens: at0(day, open), closes: at0(day, close) }
+  // `time("W", -1)` is the week the bar ahead is in, `"M"` its month, `"D"` its day: from the first session's open to the last one's close
+  const inPeriod = (on) => {
+    const a = new Date(on)
+    const b = new Date(day)
+    if (period === 'D') return on === day
+    if (period === 'M') return a.getUTCMonth() === b.getUTCMonth()
+    return Math.floor((on / 86400000 + 3) / 7) === Math.floor((day / 86400000 + 3) / 7) // 1970-01-01 was a Thursday
+  }
+  let start = day
+  let end = day
+  for (let on = day - 86400000; inPeriod(on); on -= 86400000) if (dayGrid(isoAt(on), minutes, first).length) start = on
+  for (let on = day + 86400000; inPeriod(on); on += 86400000) if (dayGrid(isoAt(on), minutes, first).length) end = on
+  const opens = at0(start, dayGrid(isoAt(start), minutes, first)[0][0])
+  if (minutes === 0) return { opens, closes: at0(end, dayGrid(isoAt(end), minutes, first)[0][1]) }
+  // inside a day a week ends where the next one opens (`hist-check-264` c4, 15 and 60 minutes); a day's and a month's end were not read there
+  if (period !== 'W') return { opens, closes: null }
+  let next = end + 86400000
+  while (!dayGrid(isoAt(next), minutes, first).length) next += 86400000
+  return { opens, closes: at0(next, dayGrid(isoAt(next), minutes, first)[0][0]) }
 }
 
 const MONTH_NAMES = Object.freeze(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',

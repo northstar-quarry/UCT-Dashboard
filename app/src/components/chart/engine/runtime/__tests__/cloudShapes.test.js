@@ -220,8 +220,8 @@ describe('time', () => {
     expect(c).toEqual(d)
     expect(a[5]).toBe(BARS[4].t * 1000)
   })
-  it('… a bar to come, and a third number, are not read', () => {
-    expect(why('plot(time("D", -1))')).toMatch(/pine:function/)
+  it('… a bar to come is read (`engine149.vendor.test.js`), a third number is not', () => {
+    expect(why('plot(time("D", -1))')).toBeNull()
     expect(why('plot(time("D", 1, 1))')).toMatch(/pine:function/)
   })
   it('a timeframe an `if` chose is that timeframe', () => {

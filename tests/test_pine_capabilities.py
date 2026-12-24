@@ -347,3 +347,26 @@ def test_B1_3_it_scales_linearly():
     small = _H + (" " * 160 + "x = if c\n") * 200
     big = _H + (" " * 160 + "x = if c\n") * 800
     assert _clock(big) < 8 * max(_clock(small), 0.002)
+
+
+def test_a_text_in_one_quote_runs_over_a_line_break_as_the_engine_reads_it():
+    head = '//@version=6\nindicator("t")\n'
+    # words inside the text are not code...
+    assert "request-other" not in pc.capabilities_of(head + 'x = "one\nrequest.security(\ntwo"\nplot(close)\n')
+    # ...and the code after it is still code (its closing quote used to open a text of its own)
+    after = head + 'x = "one\ntwo"\nplot(request.security(syminfo.tickerid, "D", close))\ny = "z"\n'
+    assert "request-other" in pc.capabilities_of(after)
+    code, texts = pc.strip_code('a = "one\ntwo" + b\n')
+    assert code == 'a = "" + b\n' and texts == ["one\ntwo"]
+    # a text that never closes ends at its line, and the script is unreadable either way
+    code, _ = pc.strip_code("a = 'one\nb = 2\n")
+    assert code.endswith("b = 2\n")
+    assert pc.UNREADABLE in pc.capabilities_of(head + "a = 'one\nplot(close)\n")
+
+
+def test_quotes_that_never_close_are_looked_for_once():
+    import time
+    t0 = time.perf_counter()
+    pc.strip_code("'\\\n" * 40_000 + "'")
+    pc.strip_code("\"\\\\\n'\\" * 25_000)
+    assert time.perf_counter() - t0 < 2.0

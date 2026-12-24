@@ -197,7 +197,7 @@ const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
 /** What `array.new<T>(size)` holds with no initial value.
  *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
  *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
- *  `false` for a v6 `bool`. ⛔ A `bool` in an older script has a third state and was not read: see below.
+ *  `false` for a v6 `bool`. ⭐⭐ ENGINE 149 — and `na` for a `bool` before v6 (`hist-check-265`).
  *
  *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
@@ -1103,7 +1103,8 @@ const ARRAY_NEW = {
     // spelling. This is checked BEFORE the default lookup, deliberately: after
     // it, the lookup's verdict decides a case it has no stake in.
     if (n === 0) return []
-    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : unfilledOf(typeArg))
+    // ⭐ ENGINE 149 — missing before v6 (`hist-check-265`: its text is "NaN", `na()` is true, `includes(a, false)` is false)
+    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)
     // ⭐⭐ UIE PHASE 3 (M5) — A RUN THAT HOLDS ITS OWN DRAWINGS (`budget.objectsInRun`, set by
     // the VM when it owns the object store) fills a sized drawing array with Pine's `na`
     // handle — the reference's default `initial_value` for `array.new_line` & co. The

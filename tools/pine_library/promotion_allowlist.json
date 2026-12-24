@@ -5812,7 +5812,7 @@
  },
  "constructRows": {
   "rule": "opened by its constructs: every part of Pine this code uses is admitted (tools/pine_library/construct_rows.py)",
-  "detectorVersion": 7,
+  "detectorVersion": 8,
   "waiting": {
    "ArunaReborn/MLMatrixLib/1": [
     "unreadable"

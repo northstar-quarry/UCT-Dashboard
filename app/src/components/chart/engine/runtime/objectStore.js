@@ -25,7 +25,7 @@
 //
 // ⛔ A WITHHELD FAMILY IS NOT DRAWN AT ALL, and the reason rides out with the run.
 // Correctness over coverage: a drawing that may be wrong is worse than none.
-import { POOL_LIMITS, resolveCapacity, collectsAbove, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX } from '../objectPool.js'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX, HISTORY_SETTLES_AT } from '../objectPool.js'
 import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
@@ -295,10 +295,13 @@ export const LINEFILL_COUNT_AT_CAP_REASON = `${COUNT_AT_CAP_PREFIX}lines than it
  * @param {Record<string,number>} [o.caps]  declared `max_*_count`s (`declaredCapsOf`)
  * @param {number} [o.tableCap]     house envelope for tables (no Pine rule)
  * @param {number} [o.fillCap]      house envelope for linefills (no Pine rule)
+ * @param {boolean} [o.copies]      the script copies drawings (`label.copy`), so one that is gone is remembered
  */
-export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fillCap = 500 } = {}) {
+export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fillCap = 500, copies = false } = {}) {
   // ⭐ DRAW-1 GC — the families whose handle the script reads at a past offset (`historyHeldOf`)
   const historyHeld = new Set(Array.isArray(caps && caps.historyHeld) ? caps.historyHeld : [])
+  /** families past their trigger before TradingView has settled the script's history: right only if this chart begins at the listing */
+  const unsettled = new Set()
   const limits = {}
   for (const fam of Object.keys(POOL_LIMITS)) {
     if (pineVersion < POOL_LIMITS[fam].since) continue
@@ -321,6 +324,9 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   const fillsOfLine = new Map()
   /** ids of objects that WERE live and are not any more (deleted or collected) */
   const dead = new Set()
+  /** …and what each looked like, in a script that copies drawings: `label.copy()` of one that is gone makes a new one with the
+   *  place and text it had (⭐ ENGINE 149, `hist-check-271`, bar 200) */
+  const gone = new Map()
 
   const withhold = (fam, why) => { if (!withheldFams.has(fam)) withheldFams.set(fam, why) }
   /** ⭐ ENGINE 146: family → why this run does not know which of its drawings are left, so its list is not read either (`all`). A
@@ -339,6 +345,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   function reap(inst) {
     live.delete(inst.id)
     dead.add(inst.id)
+    if (copies) gone.set(inst.id, { family: inst.family, props: inst.props })
     counts[inst.family] -= 1
     if (inst.family === 'linefill') {
       for (const ref of [inst.props.line1, inst.props.line2]) {
@@ -463,36 +470,28 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   /** ⭐⭐ C7 — Pine's batched collector, the host lane's measured rule:
    *  a create that takes a family past `cap + 5` deletes the OLDEST until `cap`
    *  remain, sparing objects made on the running bar and objects a drawing
-   *  VARIABLE holds right now. ⛔ An object held only in an ARRAY or a UDT FIELD
-   *  is the case no capture separates (C7: "one held only in an array is
-   *  unmeasured"): when the collector would reach one, the family is WITHHELD. */
+   *  VARIABLE holds right now. An object held anywhere else (an array, a map, a
+   *  matrix, a record's field) is collected like any other (`objectPool.js`, engine 149). */
   function collect(fam, bar, heldNow) {
-    const cap = limits[fam]
+    let cap = limits[fam]
     if (!Number.isFinite(cap) || counts[fam] <= collectsAbove(cap)) return
+    // ⭐⭐ ENGINE 149 — a box whose variable the script reads in the past (`objectPool.js::HISTORY_SETTLES_AT`)
+    if (COUNT_AT_CAP_FAMILIES.includes(fam) && historyHeld.has(fam)) {
+      const before = [...live.values()].filter((o) => o.family === fam && o.createdBar === bar - 1).length
+      // (two boxes on one bar, and a script that says how much history it keeps, were not read)
+      if (before > 1 || (caps && caps.historyDeclared)) lose(fam, countAtCapReason(fam, cap))
+      else if (bar < HISTORY_SETTLES_AT) { unsettled.add(fam); return }
+      else { unsettled.delete(fam); cap += before }
+    }
     const held = heldNow()
     let filledLineCollected = false
     for (const inst of [...live.values()]) {
       if (counts[fam] <= cap) break
       if (inst.family !== fam || inst.createdBar === bar || held.vars.has(inst.id)) continue
       if (fam === 'line' && [...(fillsOfLine.get(inst.id) || [])].some((fid) => live.has(fid))) filledLineCollected = true
-      // ⭐ W-C22-DEL r6 — a BOX held only in arrays is collected like any other box
-      // (objectPool.js C7: witnessed on sonarlab-order-blocks-spy-1d); every other
-      // kind in an array, and any kind in a map, a matrix or a UDT field, is not
-      // witnessed: the family is withheld (capture queue Q-C22-1).
-      if (held.containers.has(inst.id) || (fam !== 'box' && held.arrays && held.arrays.has(inst.id))) {
-        (held.containers.has(inst.id) ? lose : withhold)(fam, `TradingView's collector deletes the oldest ${fam}s past ${cap + 5}; one it reaches `
-          + 'here is held in an array or a user type, and no capture shows whether such an object is spared')
-      }
       reap(inst)
       stats.collected += 1
     }
-    // ⭐⭐ DRAW-1 GC — a BOX collector ran in a script that reads a past value of the variable holding
-    // its boxes (`objectPool.js::historyHeldOf`, inside-bar-boxes' shape): which of the oldest TradingView
-    // still shows is not what C7 says there (inside-bar-boxes 52 where C7 holds 50; vw-draw-count-at-cap
-    // 20 / 23 where it holds 22 / 25), so that family is withheld by name. Every other box family keeps
-    // C7 above, the newest kept (rs-arm-label-last-bar-spy 503 / 503, sonarlab-order-blocks 24 / 24).
-    // Said AFTER the walk, so a box held in a user type keeps that sentence.
-    if (COUNT_AT_CAP_FAMILIES.includes(fam) && historyHeld.has(fam)) lose(fam, countAtCapReason(fam, cap))
     // ⭐⭐ PARITY UNIT LF (2026-11-18, coordinator ruling) — THE LINE COLLECTOR REACHED A LINE A FILL SPANS.
     // A linefill dies with either of its lines (Pine's manual: "If any line of the two is deleted, the
     // linefill object is also deleted"), so once the collector deletes a filled line this run holds fewer
@@ -621,7 +620,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         return undefined
       }
       case 'copy': {
-        const inst = instOf(args[0])
+        const inst = instOf(args[0]) || gone.get(idOf(args[0]))
         if (!inst) return NaN
         const values = spec.family === 'line' ? LINE_NEW : spec.family === 'label' ? LABEL_NEW : BOX_NEW
         const fresh = create(`${spec.family}.new`, OBJECT_OPS[`${spec.family}.new`],
@@ -706,21 +705,18 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     }
   }
 
-  /** `na(h)` of a drawing: a live handle is not `na`. ⛔ A handle whose object
-   *  was deleted or collected is the case no capture settles — the run stops by
-   *  name rather than pick an answer that decides which branch runs. */
+  /** `na(h)` of a drawing: a live handle is not `na`; one whose drawing was deleted or collected IS, from that moment, by every
+   *  name it has — a variable, a second one, a list's slot, a record's field, `h[1]` (⭐⭐ ENGINE 149, `hist-check-279` v6 and
+   *  `-280` v5, 391 bars; collected: `-270`, `-271`). The list still holds it (`array.includes`). */
   function naOf(h) {
     if (!isDrawingHandle(h)) return null
     if (live.has(h.id)) return 0
-    if (dead.has(h.id)) {
-      stop('the script tests `na()` of a drawing that was deleted or collected; whether TradingView '
-        + 'answers true there is not captured')
-    }
-    return 0
+    return dead.has(h.id) ? 1 : 0
   }
 
   /** The LIVE set at the last bar, in `objectRuntime.finish().live`'s shape. */
   function finish() {
+    if (caps && caps.offListing) for (const fam of unsettled) lose(fam, countAtCapReason(fam, limits[fam]))
     const withheld = {}
     const ordered = []
     if (!stopped) {
@@ -792,6 +788,8 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
       stats: { ...stats },
       fillsOfLine: [...fillsOfLine.entries()].map(([k, s]) => [k, [...s]]),
       dead: [...dead],
+      gone: [...gone],
+      unsettled: [...unsettled],
     }
   }
   function restore(s) {
@@ -810,6 +808,8 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     Object.assign(stats, s.stats)
     fillsOfLine.clear(); for (const [k, v] of s.fillsOfLine) fillsOfLine.set(k, new Set(v))
     dead.clear(); for (const id of s.dead) dead.add(id)
+    gone.clear(); for (const [k, v] of s.gone || []) gone.set(k, v)
+    unsettled.clear(); for (const fam of s.unsettled || []) unsettled.add(fam)
   }
 
   return { call, naOf, finish, limits, liveCount, snapshot, restore }

@@ -16,7 +16,7 @@ const run = (src) => {
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
   const program = lowerIrProgram(built.ir)
   const out = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true, barTimes: BARS.map((b) => b.t) })
-  return { out: Array.from(out.outputs[0]), live: out.objects.finish().live }
+  return { out: Array.from(out.outputs[0]), live: out.objects ? out.objects.finish().live : [] }
 }
 
 describe('a price read off a line held in a record, inside one arm of `?:`', () => {
@@ -60,5 +60,78 @@ describe('a function whose last line is two drawing calls joined by a comma', ()
 
   it('CONTROL: a last part that has a value still hands it back', () => {
     expect(run(`${LINE}q(line this) =>\n    this.set_width(4), this.get_y2()\nplot(q(t))\n`).out).toEqual([105, 105, 105, 105, 105, 105])
+  })
+})
+
+// one New York session of 15 minute bars, 09:30 to 16:00 on 2026-12-23
+const DAY = Array.from({ length: 26 }, (_, i) => ({ t: Date.parse('2026-12-23T14:30:00Z') / 1000 + i * 900, o: 100, h: 110, l: 90, c: 105, v: 1000 }))
+const intraday = (src, { inputs = {}, version = 6 } = {}) => {
+  const interpretOpts = { tf: '15', newestBarIsForming: false }
+  const built = buildRuntimeIr(`//@version=${version}\nindicator("t", overlay=true)\n${src}`, { bars: DAY, inputs, objectsInRun: true, pane: true, basePeriod: '15', newestBarIsForming: false, interpretOpts })
+  if (!built.ok) return built.refusal
+  const program = lowerIrProgram(built.ir)
+  const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(DAY, (b) => b[k]))
+  const out = execute(program, { bars: DAY.length, series, columns: program.columns, confirmed: true, barTimes: DAY.map((b) => b.t) })
+  return Array.from(out.outputs[0], (v) => (Number.isNaN(v) ? null : v))
+}
+const inWindow = (from, to) => DAY.map((_, i) => (i >= from && i < to ? 1 : 0))
+
+describe('a zone or a session handed to a function, or held in a record', () => {
+  // 10:00 to 11:00 in New York is 15:00 to 16:00 in London: bars 2 to 5
+  const HELD = 'type S\n    string sess\n    string tz\nmethod on(S this) => na(time(timeframe.period, this.sess, this.tz)) ? 0 : 1\n'
+
+  it('reads both off the record, each in its own zone', () => {
+    expect(intraday(`${HELD}var a = S.new("1500-1600", "Europe/London")\nplot(a.on())\n`)).toEqual(inWindow(2, 6))
+    expect(intraday(`${HELD}var a = S.new("1000-1100", "America/New_York")\nplot(a.on())\n`)).toEqual(inWindow(2, 6))
+  })
+
+  it('a zone it does not know stops the run and names it', () => {
+    expect(() => intraday(`${HELD}var a = S.new("1000-1100", "Nowhere/Town")\nplot(a.on())\n`)).toThrow(/Nowhere\/Town/)
+  })
+
+  it('a pattern and a zone passed to a helper print as if written at the call', () => {
+    const src = 'f(int t, string p, string z) => str.tonumber(str.format_time(t, p, z))\nplot(f(time, "HHmm", "Europe/London"))\n'
+    expect(intraday(src).slice(0, 3)).toEqual([1430, 1445, 1500])
+  })
+
+  it('a helper that picks a zone from a setting is that zone', () => {
+    const src = 'z(string s) =>\n    switch s\n        "Exchange" => syminfo.timezone\n        "London" => "Europe/London"\n        => "UTC"\n'
+      + 'who = input.string("London", "Zone", options = ["Exchange", "London", "UTC"])\nplot(hour(time, z(who)))\n'
+    expect(intraday(src).slice(0, 3)).toEqual([14, 14, 15])
+  })
+})
+
+describe('a window as long as a script\'s own method says', () => {
+  it('reads the length the method answers', () => {
+    const src = 'type L\n    int n\nmethod len(L this) => this.n + 1\nvar x = L.new(2)\nplot(ta.highest(bar_index, x.len()))\n'
+    expect(run(src).out).toEqual([NaN, NaN, 2, 3, 4, 5])
+  })
+})
+
+describe('of two equal extremes, a length read per bar', () => {
+  it('counts back to the one a fixed length does', () => {
+    for (const f of ['highestbars', 'lowestbars']) {
+      const [fixed, moving] = ['3', 'bar_index < 0 ? 1 : 3'].map((n) => run(`f(x, n) =>\n    if bar_index >= 0\n        ta.${f}(x, n)\nplot(f(math.floor(bar_index / 9), ${n}))\n`).out)
+      expect(moving.slice(2), f).toEqual(fixed.slice(2))
+    }
+  })
+})
+
+describe('the clock some bars back or ahead, through a helper', () => {
+  const NEXT = 'nb(simple int off = 1) =>\n    int o = time(timeframe.period, -1 * off)\n    [o, time_close(timeframe.period, -1 * off)]\n[a, b] = nb(3)\n'
+
+  it('answers the bars to come from the calendar, past the last bar too', () => {
+    const opens = intraday(`${NEXT}plot(a)\n`)
+    expect(opens.slice(0, 2)).toEqual([DAY[3].t * 1000, DAY[4].t * 1000])
+    expect(opens[25]).toBe(Date.parse('2026-12-24T10:00:00-05:00'))
+    expect(intraday(`${NEXT}plot(b)\n`)[25]).toBe(Date.parse('2026-12-24T10:15:00-05:00'))
+  })
+
+  it('answers bars back from the chart\'s own bars', () => {
+    expect(intraday('f(int k) => time_close(timeframe.period, k)\nplot(f(2))\n').slice(0, 4)).toEqual([null, null, DAY[1].t * 1000, DAY[2].t * 1000])
+  })
+
+  it('CONTROL: a number of bars that moves is refused', () => {
+    expect(intraday('plot(time(timeframe.period, -1 * (bar_index % 3 + 1)))\n').guard).toBeTruthy()
   })
 })

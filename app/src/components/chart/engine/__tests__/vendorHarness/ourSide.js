@@ -25,6 +25,7 @@
 // reachability rail's TEST_INFRA rule), invoked by the harness tests and the
 // vitest CLI entry, and must never be imported by a member surface.
 
+import { newestBarUnconfirmedAt } from './captureClock.js'
 import { memberPaneDefinition, WITHHELD_COLOUR_INK } from '../../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../../nativeRegistry'
 import { createBinder, drawShiftOf, paintColoursFor, plotStripNoticesOf, showLastOf } from '../../binder'
@@ -1310,6 +1311,7 @@ function drawnColours(def, bars, ctx, inputs = undefined) {
     tf: ctx.tf,
     symbol: ctx.symbol,
     newestBarIsForming: ctx.newestBarIsForming,
+    ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
     historyFromListing: ctx.historyFromListing === true,
     barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
     secondary: ctx.secondary || null,
@@ -1578,6 +1580,7 @@ function hostObjectsOf(def, bars, ctx, cols, built = null, inputs = undefined) {
     const reader = objectReaderFor(def, bars, {
       // ⭐ SETTINGS PARITY (2c) — the capture's own settings, as the chart's object lane reads them
       inputs, tf: ctx.tf, symbol: ctx.symbol, newestBarIsForming: ctx.newestBarIsForming,
+      ...(ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
       historyFromListing: ctx.historyFromListing === true,
       barIndexFromFirstBar: ctx.barIndexFromFirstBar === true,
       secondary: ctx.secondary || null, exchangeOf: ctx.exchangeOf,
@@ -1924,6 +1927,8 @@ function runOurSideOnTheParityClock(capture) {
       tf,
       symbol: symbolOf(capture),
       newestBarIsForming: capture.newestBarIsForming ?? null,
+      // ⭐ ENGINE 149 — taken before 20:00 New York, a closed day's bar was not confirmed yet (`captureClock.js`)
+      ...(newestBarUnconfirmedAt(capture, tf) ? { newestBarUnconfirmed: true } : {}),
       // ⭐ C12w — the product states this from the listing date
       // (`StockChart`, `listingSeed.historyFromListingOf`); a capture states it as
       // `history.startsAtBar0`, asserted only when the vendor's loaded history

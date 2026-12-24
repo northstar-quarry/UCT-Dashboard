@@ -1,0 +1,124 @@
+// app/src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js
+//
+// ENGINE 149 — the TradingView readings its rules were written from, replayed bar by bar: every column of every
+// capture, on the capture's own bars.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
+import { lowerIrProgram } from '../lowerIr.js'
+import { execute } from '../vm.js'
+import { barAhead } from '../clockFns.js'
+
+const DIR = resolve(__dirname, '../../../../../../../tests/fixtures/vendor/harness')
+const READINGS = [
+  // a window whose length is read bar by bar, in a block, an arm or a function (v5, v6, and a block that starts late)
+  ['hist-check-259-rddt-1d-2026-12-23', 693],
+  ['hist-check-260-rddt-1d-2026-12-23', 693],
+  ['hist-check-261-rddt-1d-2026-12-23', 686],
+  // a true/false field left out when a record is made (v6 false, v5 missing), and what a sized v5 list holds
+  ['hist-check-262-rddt-1d-2026-12-23', 693],
+  ['hist-check-265-rddt-1d-2026-12-23', 693],
+  ['hist-check-267-crcl-1d-2026-12-23', 391],
+  ['hist-check-268-crcl-1d-2026-12-23', 391],
+  // the clock some bars back and some bars to come
+  ['hist-check-264-rddt-1d-2026-12-23', 693],
+  // which drawings are left past the maximum: held in lists, records, maps and matrices; and a variable read in the past
+  ['hist-check-269-crcl-1d-2026-12-23', 391],
+  ['hist-check-270-crcl-1d-2026-12-23', 391],
+  ['hist-check-271-crcl-1d-2026-12-23', 391],
+  ['hist-check-272-crcl-1d-2026-12-23', 391],
+  ['hist-check-273-crcl-1d-2026-12-23', 391],
+  ['hist-check-274-crcl-1d-2026-12-23', 391],
+  ['hist-check-275-crcl-1d-2026-12-23', 391],
+  ['hist-check-276-crcl-1d-2026-12-23', 391],
+  ['hist-check-277-crcl-1d-2026-12-23', 391],
+  ['hist-check-278-crcl-1d-2026-12-23', 391],
+  // a drawing that is gone is missing by every name it has (v6, v5); what an empty matrix cell holds (v6, v5)
+  ['hist-check-279-crcl-1d-2026-12-23', 391],
+  ['hist-check-280-crcl-1d-2026-12-23', 391],
+  ['hist-check-281-crcl-1d-2026-12-23', 391],
+  ['hist-check-282-crcl-1d-2026-12-23', 391],
+]
+
+const replay = (id) => {
+  const d = JSON.parse(readFileSync(resolve(DIR, `${id}.json`), 'utf8'))
+  const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+  const interpretOpts = { tf: 'D', newestBarIsForming: false }
+  const opts = { bars, inputs: {}, pane: true, objectsInRun: true, basePeriod: 'D', newestBarIsForming: false, historyFromListing: true, interpretOpts }
+  const built = buildRuntimeIr(d.source.text, opts)
+  expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
+  const program = lowerIrProgram(built.ir, { historyFromListing: true })
+  const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars, (b) => b[k]))
+  const out = execute(program, { bars: bars.length, series, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t) })
+  return { d, bars, outputs: out.outputs, live: out.objects ? out.objects.finish().live : [] }
+}
+
+describe('TradingView readings, replayed', () => {
+  it.each(READINGS)('%s: every column on every bar', (id, n) => {
+    const { d, bars, outputs } = replay(id)
+    const at = new Map(bars.map((b, i) => [b.t, i]))
+    expect(d.plotValues.rows).toHaveLength(n)
+    const wrong = []
+    d.study.plots.forEach((p, k) => {
+      for (const row of d.plotValues.rows) {
+        const ours = outputs[k][at.get(row[0])]
+        const theirs = row[k + 1]
+        const same = theirs === null ? Number.isNaN(ours) : Math.abs(ours - theirs) <= 1e-9 * Math.max(1, Math.abs(theirs))
+        if (!same) wrong.push([p.title, at.get(row[0]), theirs, ours])
+      }
+    })
+    expect(wrong.slice(0, 5)).toEqual([])
+  })
+})
+
+describe('the drawings TradingView still held at the end', () => {
+  it.each(READINGS.map(([id]) => id).filter((id) => /-2(69|7\d|8\d)-/.test(id)))('%s: the same ones, by the bar they start on', (id) => {
+    const { d, live } = replay(id)
+    const ours = (family) => live.filter((o) => o.family === family).length
+    const c = d.objects.counts
+    expect([ours('line'), ours('label'), ours('box'), ours('polyline')]).toEqual([c.lines, c.labels, c.boxes, c.polylines])
+    const texts = live.filter((o) => o.family === 'label').map((o) => o.props.text)
+    expect(texts).toEqual(d.objects.records.labels.map((o) => o.t))
+  })
+})
+
+/** An instant from its New York clock. */
+const ny = (text, offset) => Date.parse(`${text}:00-0${offset}:00`)
+
+describe('a bar to come, inside a day (`hist-check-264` on 15 minutes regular and 60 minutes extended)', () => {
+  const REG = ny('2026-12-23T09:30', 5)
+  const EXT = ny('2026-12-23T04:00', 5)
+
+  it('steps over the night to the next session', () => {
+    expect(barAhead(ny('2026-12-23T15:45', 5), 900, 1, REG)).toEqual({ opens: ny('2026-12-24T09:30', 5), closes: ny('2026-12-24T09:45', 5) })
+    expect(barAhead(ny('2026-12-23T19:00', 5), 3600, 1, EXT)).toEqual({ opens: ny('2026-12-24T04:00', 5), closes: ny('2026-12-24T05:00', 5) })
+  })
+
+  it('counts an hour nobody traded in, with extended hours', () => {
+    const open = ny('2026-08-11T04:00', 4)
+    expect(barAhead(ny('2026-08-11T05:00', 4), 3600, 1, open).opens).toBe(ny('2026-08-11T06:00', 4))
+  })
+
+  it('ends a day that closes early at 13:00, or at 17:00 with extended hours, and skips the holiday', () => {
+    const reg = ny('2026-12-24T09:30', 5)
+    expect(barAhead(ny('2026-12-24T12:45', 5), 900, 1, reg).opens).toBe(ny('2026-12-28T09:30', 5))
+    expect(barAhead(ny('2026-12-24T16:00', 5), 3600, 1, ny('2026-12-24T04:00', 5)).opens).toBe(ny('2026-12-28T04:00', 5))
+  })
+
+  it('the last hour of a regular day is cut at the close', () => {
+    expect(barAhead(ny('2026-12-23T14:30', 5), 3600, 1, REG)).toEqual({ opens: ny('2026-12-23T15:30', 5), closes: ny('2026-12-23T16:00', 5) })
+  })
+
+  it('a week ends where the next one opens', () => {
+    expect(barAhead(ny('2026-12-23T15:45', 5), 900, 1, REG, 'W')).toEqual({ opens: ny('2026-12-21T09:30', 5), closes: ny('2026-12-28T09:30', 5) })
+    expect(barAhead(ny('2026-12-23T19:00', 5), 3600, 1, EXT, 'W')).toEqual({ opens: ny('2026-12-21T04:00', 5), closes: ny('2026-12-28T04:00', 5) })
+  })
+
+  it('names what it cannot count: a bar off the session grid, a day past the calendar, a timeframe nobody read', () => {
+    expect(barAhead(ny('2026-12-23T03:00', 5), 3600, 1, EXT)).toMatch(/US stock session/)
+    expect(barAhead(ny('2028-12-28T09:30', 5), 86400, 5, ny('2028-12-28T09:30', 5))).toMatch(/calendar held here does not reach/)
+    expect(barAhead(REG, 604800, 1, REG)).toMatch(/never read on TradingView/)
+    expect(barAhead(ny('2026-12-23T15:45', 5), 900, 1, REG, 'M').closes).toBe(null)
+  })
+})
