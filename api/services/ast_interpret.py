@@ -803,19 +803,48 @@ def _htf_resampled(bars: List[dict], code: str):
     return iso, keys, at, order, htf
 
 
-def _tf_merge_reads(iso: List[Optional[str]], keys: List[Any], at: Dict[Any, int], code: str) -> List[int]:
+#: ⭐⭐ ENGINE 151 -- how many of the newest bars must all stand on the exchange's sessions (``interpret.js::CALENDAR_PROOF_BARS``).
+_CALENDAR_PROOF_BARS = 260
+
+
+def session_after_newest(bars: List[dict], opts: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """⭐⭐ ENGINE 151 -- the port of ``interpret.js::sessionAfterNewest`` (its note carries the reading, ``hist-check-423``): the
+    day of the session after a FINISHED newest daily bar, off the exchange's calendar, or ``None`` where it is not known: another
+    timeframe, a bar that may still be forming, a series with a bar on a day the exchange was closed, or past the calendar."""
+    o = opts or {}
+    if not bars or o.get("newest_bar_is_forming") is not False or o.get("tf") not in ("D", "1D"):
+        return None
+    from api.services.session_calendar import covers, is_trading_day          # noqa: PLC0415
+    day = None
+    for b in bars[-_CALENDAR_PROOF_BARS:]:
+        iso = _iso_day(b.get("t") if isinstance(b, Mapping) else None)
+        day = datetime.date.fromisoformat(iso) if iso else None
+        if day is None or not is_trading_day(day):
+            return None
+    for _ in range(10):
+        if not covers(day):
+            return None
+        day += datetime.timedelta(days=1)
+        if covers(day) and is_trading_day(day):
+            return day.isoformat()
+    return None
+
+
+def _tf_merge_reads(iso: List[Optional[str]], keys: List[Any], at: Dict[Any, int], code: str,
+                    next_session: Optional[str] = None) -> List[int]:
     """The port of ``interpret.js::tfMergeReads``, ONE authority (the ``tf_merge`` arm and
     ``_first_period_partial_read_mask`` read it): for each base bar, the index of the higher-timeframe bar a merge
     hands it, or -1. A bar that CLOSES its period (the next bar sits in another bucket) reads its own bucket ``b``,
     every other bar ``b - 1``; a bar with no readable day, or followed by one, reads nothing. ⭐⭐ U-HTF-CALENDAR: a
-    period a later weekday of which TradingView's session never closed closes on the NEXT bar."""
+    period a later weekday of which TradingView's session never closed closes on the NEXT bar. ⭐⭐ ENGINE 151:
+    ``next_session``, the day after the newest bar where it is known (``session_after_newest``)."""
     length = len(keys)
     out = [-1] * length
     for i, k in enumerate(keys):
         if k is None:
             continue
         b = at[k]
-        nxt = keys[i + 1] if i + 1 < length else None
+        nxt = keys[i + 1] if i + 1 < length else (_tf_bucket(next_session, code) if next_session else None)
         if i + 1 < length and nxt is None:
             continue
         if nxt is None or nxt != k:
@@ -5934,7 +5963,7 @@ def tf_merge_mask(tree: Any, bars: List[dict],
     bar on; every bar when one carries no readable day."""
     n = len(bars or [])
     found = []
-    stack = [(tree, False, None)]
+    stack = [(tree, None, None)]
     seen: set = set()
     while stack:
         node, under, sym = stack.pop()
@@ -5944,7 +5973,10 @@ def tf_merge_mask(tree: Any, bars: List[dict],
         kind = node.get("type")
         if kind == "tf_merge":
             found.append((under, sym, node.get("value")))
-        into = under or kind in _SCOPE_TYPES
+        # (``under``: "sym" where another symbol is the one request above it)
+        into = under
+        if kind in _SCOPE_TYPES:
+            into = "sym" if kind == "sym" and not under else "other"
         sym_here = str(node.get("value")).strip().upper() if kind == "sym" else sym
         args = node.get("args")
         if isinstance(args, list):
@@ -5957,11 +5989,22 @@ def tf_merge_mask(tree: Any, bars: List[dict],
         return [1] * n
     mask = [0] * n
     forming = (opts or {}).get("newest_bar_is_forming") is True
-    known = forming or _newest_closes_every_merge_period(bars, found, opts)
+    # ⭐⭐ ENGINE 151 -- or finished, with the exchange's next session known (``session_after_newest``); and another symbol's
+    # merge where that symbol's newest bar is this chart's own newest day, known the same way
+    known = (forming or session_after_newest(bars, opts) is not None
+             or _newest_closes_every_merge_period(bars, found, opts))
+    supplied = (opts or {}).get("symbols") or {}
+
+    def settled(under, sym):
+        series = supplied.get(sym) if under == "sym" else None
+        return (isinstance(series, (list, tuple)) and bool(series) and isinstance(series[-1], Mapping)
+                and series[-1].get("t") == bars[n - 1].get("t")
+                and session_after_newest(series, opts) is not None)
+
     # ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) -- the port of ``interpret.js::tfMergeMask``'s narrowing: only a root
     # that reads the merge on its newest bar (``_newest_reads_merge``, engine 56's walk); a merge under
     # another request keeps the whole-tree rule.
-    if any(u for u, _s, _c in found):
+    if any(u and not settled(u, s) for u, s, _c in found):
         mask[n - 1] = 1
     elif not known and _newest_reads_merge(tree, bars, opts, inputs, budget, scalars):
         mask[n - 1] = 1
@@ -5969,9 +6012,8 @@ def tf_merge_mask(tree: Any, bars: List[dict],
     # first-period-partial bars are the MERGE's, and which root bars read one is engine 56's walk (``x[k]`` moves
     # them k bars later), never the root's own positions.
     first_mask = _first_period_partial_read_mask(tree, bars, opts, inputs, budget, scalars)
-    supplied = (opts or {}).get("symbols") or {}
-    for _u, sym, _c in found:
-        if not sym:
+    for u, sym, _c in found:
+        if not sym or settled(u, sym):
             continue
         series = supplied.get(sym)
         if not isinstance(series, (list, tuple)) or not series:
@@ -6084,7 +6126,7 @@ def _first_period_partial_read_mask(tree: Any, bars: List[dict], opts, inputs, b
             return first
         if u is None:
             return None
-        picks = _tf_merge_reads(iso, keys, at, code)
+        picks = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts))
         m = [1 if r >= 0 and u[r] else 0 for r in picks]
         return m if any(m) else None
 
@@ -6548,7 +6590,7 @@ def _request_before_first(node: Mapping[str, Any], bars: List[dict], inputs, bud
     code = str(node.get("value"))
     iso, keys, at, _order, htf = _htf_resampled(bars, code)
     u = _pre_chart_unknown(child, htf, inputs, budget, scalars, dict(opts or {}, tf=code), off) if htf else None
-    reads = _tf_merge_reads(iso, keys, at, code) if kind == "tf_merge" else None
+    reads = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts)) if kind == "tf_merge" else None
     for i, k in enumerate(keys):
         if k is None:
             continue
@@ -10122,7 +10164,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # forming. Read off the next bar, never a calendar.
             merge = (kind == "tf_merge")
             # the merge's pick, ONE authority (``_tf_merge_reads``, read by ``_first_period_partial_read_mask`` too)
-            reads = _tf_merge_reads(iso, keys, at, code) if merge else None
+            reads = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts)) if merge else None
             out = _nan_col(length)
             for i, k in enumerate(keys):
                 if k is None:

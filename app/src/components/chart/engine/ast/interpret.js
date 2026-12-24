@@ -63,7 +63,7 @@ import { assertBudget, REFUSALS as BUDGET_REFUSALS } from './budget.js'
 import { TRADINGVIEW_CLOSURES_FROM, TRADINGVIEW_UNAPPLIED_CLOSURES } from '../../../../lib/marketClock/tradingViewSession.js'
 import { isRequestLongPeriod, longPeriodBucket, requestedBarMoments } from '../requestPeriods.js'
 // ⭐⭐ Q-CLOSURE — the NYSE's full closures and the dataset's horizon (`sessionKeying`'s S2), read off the one calendar
-import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
+import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon, covers, isTradingDay } from '../../../../lib/marketClock/sessionCalendar.js'
 import { EXACT_CMP, PINE_CMP, compareRange, compareNarrow, pineGt, pineLt, pineLe } from '../pineCompare.js'
 import { barIndexVerdict, thresholdUnknown, readsBarIndex, readsRunningTotal, FIRST_BAR_TEST, ANCHOR_RESET_CALLS } from './barIndexShift.js'
 
@@ -9252,14 +9252,15 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
 export function tfMergeMask(tree, bars, opts, inputs = {}, budget = undefined, scalars = undefined) {
   const n = Array.isArray(bars) ? bars.length : 0
   const found = []
-  const stack = [[tree, false, null]]
+  const stack = [[tree, null, null]]
   const seen = new Set()
   while (stack.length) {
     const [node, under, sym] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
     if (node.type === TF_MERGE) found.push({ under, sym, code: node.value })
-    const into = under || SCOPE_TYPES.has(node.type)
+    // (`under`: 'sym' where another symbol is the one request above it)
+    const into = SCOPE_TYPES.has(node.type) ? (node.type === 'sym' && !under ? 'sym' : 'other') : under
     const symHere = node.type === 'sym' ? String(node.value).trim().toUpperCase() : sym
     if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, symHere])
   }
@@ -9275,19 +9276,26 @@ export function tfMergeMask(tree, bars, opts, inputs = {}, budget = undefined, s
   // ⭐ THE ONE GUARD OVER THE NEWEST BAR (the evaluator computes the forming reading there):
   // withheld unless known to be forming, and under another request whatever the chart says.
   const forming = !!opts && opts.newestBarIsForming === true
-  const known = forming || newestClosesEveryMergePeriod(bars, found, opts)
+  // ⭐⭐ ENGINE 151 — or finished, with the exchange's next session known (`sessionAfterNewest`)
+  const known = forming || sessionAfterNewest(bars, opts) !== null || newestClosesEveryMergePeriod(bars, found, opts)
+  const supplied = (opts && opts.symbols) || {}
+  // …and another symbol's merge where that symbol's newest bar is this chart's own newest day, known the same way
+  const settled = (f) => {
+    const series = f.under === 'sym' ? supplied[f.sym] : null
+    return Array.isArray(series) && series.length > 0 && !!series[series.length - 1]
+      && series[series.length - 1].t === bars[n - 1].t && sessionAfterNewest(series, opts) !== null
+  }
   // ⭐⭐ HTF-NEWEST-NARROW (coordinator ruling 2026-11-19) — ONLY A ROOT THAT READS THE MERGE ON ITS NEWEST BAR.
   // The newest bar was withheld for the WHOLE tree, so `x[1]` (the bar before's merge, settled) was blank wherever
   // `x` was. Which root bars read the unknown merge is engine 56's dependency walk (`witnessMask`), with each
   // merge a site unknown on its newest bar only: `x[k]` moves it k bars later, so `x[1]` draws; `nz(x)`,
   // `na(x) ? x[1] : x`, a window or a running value over x read x on that bar and stay withheld. ⛔ A merge under
   // another request keeps the whole-tree rule (its newest bar is another series').
-  if (found.some((f) => f.under)) mask[n - 1] = 1
+  if (found.some((f) => f.under && !settled(f))) mask[n - 1] = 1
   else if (!known && newestReadsMerge(tree, bars, opts, inputs, budget, scalars)) mask[n - 1] = 1
   const firstMask = firstPeriodPartialReadMask(tree, bars, opts, inputs, budget, scalars)
-  const supplied = (opts && opts.symbols) || {}
   for (const f of found) {
-    if (!f.sym) continue
+    if (!f.sym || settled(f)) continue
     const series = supplied[f.sym]
     if (!Array.isArray(series) || !series.length) continue      // `symAlignmentMask` withholds it all
     let lastT
@@ -9459,7 +9467,7 @@ function firstPeriodPartialReadMask(tree, bars, opts, inputs, budget, scalars) {
     const u = partialPeriodUnknown(child, htf, code, inputs, budget, scalars, opts)
     if (FIELD_UNAWARE === u) return first                       // a child holding another request: review L2
     if (!u) return null
-    const reads = tfMergeReads(isos, code, at)
+    const reads = tfMergeReads(isos, code, at, sessionAfterNewest(bars, opts))
     let m = null
     for (let i = 0; i < n; i++) {
       if (reads[i] >= 0 && u[reads[i]]) { if (!m) m = new Float64Array(n); m[i] = 1 }
@@ -10565,7 +10573,7 @@ function requestBeforeFirst(node, bars, inputs, budget, scalars, opts, off, memo
   const { htf, at } = resampleTo(bars, isos, code)
   const u = htf.length ? preChartUnknown(child, htf, inputs, budget, scalars, { ...(opts || {}), tf: code }, off,
     scoped(`tf\u0001${code}`)) : null
-  const reads = node.type === 'tf_live' ? tfLiveReads(isos, code, at) : node.type === TF_MERGE ? tfMergeReads(isos, code, at) : null
+  const reads = node.type === 'tf_live' ? tfLiveReads(isos, code, at) : node.type === TF_MERGE ? tfMergeReads(isos, code, at, sessionAfterNewest(bars, opts)) : null
   for (let i = 0; i < n; i++) {
     if (!isos[i]) continue
     const b = at.get(tfBucket(isos[i], code))
@@ -10992,15 +11000,17 @@ export function eventBeforeRecordMask(tree, bars, opts, code = EVENT_BEFORE_RECO
  *  another bucket, and then reads its own bucket `b`; every other bar reads `b - 1`, the
  *  last closed period. A bar with no readable day, or followed by one, reads nothing (the
  *  whole series is then withheld by `tfMergeMask`). The evaluator's `tf_merge` arm and the
- *  runtime lane's request (`requestAlignment`) both read this. */
-export function tfMergeReads(isos, code, at) {
+ *  runtime lane's request (`requestAlignment`) both read this.
+ *  ⭐⭐ ENGINE 151 — `nextSession`: the day of the session after the newest bar, where that is known (`sessionAfterNewest`): the
+ *  newest bar then closes its period or not as every other bar does. */
+export function tfMergeReads(isos, code, at, nextSession = null) {
   const length = isos.length
   const out = new Array(length).fill(-1)
   for (let i = 0; i < length; i++) {
     const iso = isos[i]
     if (!iso) continue
     const b = at.get(tfBucket(iso, code))
-    const next = i + 1 < length ? isos[i + 1] : null
+    const next = i + 1 < length ? isos[i + 1] : nextSession
     if (i + 1 < length && !next) continue
     // ⭐⭐ U-HTF-CALENDAR — a period a later weekday of which TradingView's session never closed
     // closes on the NEXT bar: this bar still reads the period before (`htfClosesOnNextBar`).
@@ -11009,6 +11019,31 @@ export function tfMergeReads(isos, code, at) {
     } else if (b > 0) out[i] = b - 1
   }
   return out
+}
+
+/** ⭐⭐ ENGINE 151 — THE DAY OF THE SESSION AFTER A FINISHED NEWEST DAILY BAR, off the exchange's calendar, or null where it is not known.
+ *
+ *  READ ON TRADINGVIEW (`hist-check-423`, NYSE:RDDT 1D, a Wednesday's finished bar, the week and the month still running): with
+ *  look-ahead off that bar reads the LAST COMPLETED week and month, as it will when the next bar is there. ⚰️ Withheld until now
+ *  (`request:htf-newest-unconfirmed`): every weekly or monthly line lost its newest point every evening.
+ *  Known where the chart is daily, its newest bar is finished, and the bars are the exchange's own: over the last year of them none
+ *  stands on a weekend or on a day the exchange was closed. ⛔ A chart whose newest bar may still be forming answers null. */
+const CALENDAR_PROOF_BARS = 260
+export function sessionAfterNewest(bars, opts) {
+  const n = Array.isArray(bars) ? bars.length : 0
+  if (!n || !opts || opts.newestBarIsForming !== false || (opts.tf !== 'D' && opts.tf !== '1D')) return null
+  for (let i = Math.max(0, n - CALENDAR_PROOF_BARS); i < n; i++) {
+    const day = isoDay(bars[i] && bars[i].t)
+    if (!day || !isTradingDay(day)) return null                // (outside the calendar's years only a weekend is no trading day)
+  }
+  let day = isoDay(bars[n - 1].t)
+  if (!covers(day)) return null
+  for (let k = 0; k < 10; k++) {
+    day = isoDayPlus(day, 1)
+    if (!covers(day)) return null
+    if (isTradingDay(day)) return day
+  }
+  return null
 }
 
 /** ⭐⭐ U-HTF-CALENDAR (2026-11-18) — A PERIOD CLOSES WHERE TRADINGVIEW'S SESSION SAYS IT DOES. One rule for
@@ -11094,7 +11129,7 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
     const isos = periodStamps(src, code)
     const { htf, at } = resampleTo(src, isos, code)
     runBars = htf
-    srcRead = live === true ? tfLiveReads(isos, code, at) : tfMergeReads(isos, code, at)
+    srcRead = live === true ? tfLiveReads(isos, code, at) : tfMergeReads(isos, code, at, sessionAfterNewest(src, opts))
   }
   const index = new Array(n).fill(-1)
   const sym = other === null ? null : String(other).trim().toUpperCase()
@@ -11709,7 +11744,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const merge = n.type === TF_MERGE
         // ⭐⭐ RS RATING L5 — the merge pick is `tfMergeReads`, the ONE authority the runtime
         // lane's `request.security` reads too (`requestAlignment`).
-        const reads = merge ? tfMergeReads(isos, code, at) : null
+        const reads = merge ? tfMergeReads(isos, code, at, sessionAfterNewest(bars, opts)) : null
         // ⭐ REQ — and the look-ahead pick is `tfLiveReads`, the one the run's look-ahead request reads
         const liveReads = live ? tfLiveReads(isos, code, at) : null
         const out = nan(length)
