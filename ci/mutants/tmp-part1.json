@@ -1,0 +1,221 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "census-rt-ar/RTA-2",
+   "mutant": "a named argument on `array.push` keeps its refusal (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  'id value': 'array.includes array.indexof array.lastindexof array.push array.unshift',",
+   "to": "  'id value': 'array.includes array.indexof array.lastindexof array.unshift',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.push\\(value =, id =\\)\"",
+   "expectRed": "array.push(value =, id =)"
+  },
+  {
+   "id": "census-rt-fo/RTL-6",
+   "mutant": "a loop in a function body over a parameter is not re-read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const toMoved = !atObjectDoor && !irCallsUserFn(toIr)",
+   "to": "          const toMoved = !atObjectDoor && owner === null && !irCallsUserFn(toIr)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-395"
+  },
+  {
+   "id": "cloud-shapes/TX-1",
+   "mutant": "two texts are compared as the numbers they read as",
+   "file": "app/src/components/chart/engine/pineCompare.js",
+   "from": "  if (typeof a === 'string' || typeof b === 'string') return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'are equal only as they are written'",
+   "expectRed": "are equal only as they are written"
+  },
+  {
+   "id": "cloud-shapes/ST-3",
+   "mutant": "the names take the last values, not the first",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "nameToks.push({ ...first, kind: 'ident', value: `value",
+   "to": "nameToks.unshift({ ...first, kind: 'ident', value: `value",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'fewer names than a function hands back'",
+   "expectRed": "fewer names than a function hands back"
+  },
+  {
+   "id": "cloud-shapes/BI-1",
+   "mutant": "bar_index[n] in a loop reads the bar itself",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)\n",
+   "to": "    return lowerExpr({ ...node.arg, name: held }, scope)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'in a loop of a function is what the call saw'",
+   "expectRed": "in a loop of a function is what the call saw"
+  },
+  {
+   "id": "cloud-shapes/TM-2",
+   "mutant": "the second number of time(tf, n) is not the bars back",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const at = second && second.type === 'number' ? 1 : named",
+   "to": "const at = named",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'are n bars back'",
+   "expectRed": "are n bars back"
+  },
+  {
+   "id": "cloud-shapes/IN-1",
+   "mutant": "a plain source input is refused inside a request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (inRequestValue && isSourceInputCall(node)) {",
+   "to": "if (inRequestValue && node.name === 'input.source') {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'read inside a request is the source input it is'",
+   "expectRed": "read inside a request is the source input it is"
+  },
+  {
+   "id": "engine148-de/E148-18",
+   "mutant": "a bar ahead with a day back is read like a day back",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (back < 0 || tfBack !== 1)",
+   "to": "if (tfBack !== 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "was not read"
+  },
+  {
+   "id": "engine149-de/BOOL-2",
+   "mutant": "a left out true/false field is missing in v6",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (f.type === 'bool' && !atObjectDoor && versionAt(node.tok, pineVersion) >= 6) return num(0)",
+   "to": "if (f.type === 'float' && !atObjectDoor && versionAt(node.tok, pineVersion) >= 6) return num(0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-268"
+  },
+  {
+   "id": "engine149-de/AHEAD-4",
+   "mutant": "inside a day a week ends at its last close",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  if (period !== 'W') return { opens, closes: null }",
+   "to": "  if (period !== 'W') return { opens, closes: null }\n  if (minutes > 0) return { opens, closes: at0(end, dayGrid(isoAt(end), minutes, first).at(-1)[1]) }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "a week ends where the next one opens"
+  },
+  {
+   "id": "engine149-de/FMT-1",
+   "mutant": "a pattern handed to a helper is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (typeof c.frameName === 'string') throw frameBoundRefusal(c.frameName, at, `is the ${what}",
+   "to": "if (typeof c.frameName === 'number') throw frameBoundRefusal(c.frameName, at, `is the ${what}",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "print as if written at the call"
+  },
+  {
+   "id": "engine149-de/GC-2",
+   "mutant": "the box of the bar before is not kept on top",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "else { unsettled.delete(fam); cap += before }",
+   "to": "else { unsettled.delete(fam) }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-273"
+  },
+  {
+   "id": "engine149-de/CP-1",
+   "mutant": "a copy of a drawing that is gone makes nothing",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "instOf(args[0]) || gone.get(idOf(args[0]))",
+   "to": "instOf(args[0])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-271"
+  },
+  {
+   "id": "engine149-de/WIN-2",
+   "mutant": "the newest of two equal extremes, read per bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), over(), val(lenNode))",
+   "to": "}), over(), val(lenNode))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "two equal extremes"
+  },
+  {
+   "id": "engine149-de/LD-1",
+   "mutant": "a v5 library's written division keeps its fraction in v6 code",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "constIntDivisionTruncates(versionAt(node.tok, version))",
+   "to": "constIntDivisionTruncates(version)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
+   "expectRed": "literal-division"
+  },
+  {
+   "id": "engine149-de/TC-4",
+   "mutant": "timeframe.change is never the run's own question",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (atObjectDoor || inRequestValue || node.type !== 'call' || node.name !== 'timeframe.change'",
+   "to": "if (true || atObjectDoor || inRequestValue || node.type !== 'call' || node.name !== 'timeframe.change'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-283"
+  },
+  {
+   "id": "engine149-de/END-1",
+   "mutant": "the last bar cleans up like any other",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (store && store.endsAt) store.endsAt(ctx.bars - 1)",
+   "to": "if (false) store.endsAt(ctx.bars - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "the same ones"
+  },
+  {
+   "id": "engine149-de/PAST-2",
+   "mutant": "`bar_index[0]` is asked as history",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(node.n === 0 || (node.n && node.n.type === 'number' && node.n.value === 0))) return lowerExpr(node.arg",
+   "to": "false) return lowerExpr(node.arg",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-299"
+  },
+  {
+   "id": "engine149-de/ZONE-4",
+   "mutant": "a missing zone is New York for every symbol",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "typeof v !== 'string' && newYork === 1",
+   "to": "typeof v !== 'string'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "a zone no line chose"
+  },
+  {
+   "id": "evening-stat/EV-5",
+   "mutant": "the last confirmed history bar stays on the newest bar",
+   "file": "app/src/components/chart/indicators.js",
+   "from": "const lch = forming || unconfirmed ? lastI - 1 : lastI",
+   "to": "const lch = forming ? lastI - 1 : lastI",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "evening: the newest bar is not confirmed"
+  },
+  {
+   "id": "evening-stat/EV-10",
+   "mutant": "a read of another symbol inherits the fact",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "              historyFromListing: undefined, newestBarUnconfirmed: undefined, withheldBarsSink",
+   "to": "              historyFromListing: undefined, withheldBarsSink",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/eveningBarStates.test.js",
+   "expectRed": "a read of another symbol keeps its answer"
+  },
+  {
+   "id": "udt-collecti/U9",
+   "mutant": "array.get at an na index stops again in v4 and v6",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)]),",
+   "to": "fn: (a, budget) => a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js"
+  },
+  {
+   "id": "draw/FBV-23",
+   "mutant": "the clock is worked out again for every value that reads it (a script read as its trees)",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...eveningOptsOf(evalOpts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...eveningOptsOf(evalOpts), switchedKept: shared.switchedKept, maskFailed",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
+   "expectRed": "handed the same store and the same clock"
+  },
+  {
+   "id": "engi/CK-2",
+   "mutant": "a date written out counts as a moving clock",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.name === 'timestamp' && !(node.args || []).some((a) => movesInClock(a && a.value !== undefined ? a.value : a))) return false\n",
+   "to": "    if (node.name === 'timestamp') return true\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a date written out stays one number"
+  }
+ ]
+}
