@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import bars_window, door_run_probe, held_only
 from api.services import door_dropped_drawings  # (2026-12-22) more drawings of a kind than the chart keeps: said
+from api.services import door_said_once  # (2026-12-24) one state said once; a mark that fired before one that did not
 
 logger = logging.getLogger(__name__)
 
@@ -2223,6 +2224,7 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     else:
         events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
+        named = door_said_once.ordered(named)          # (2026-12-24) one state, one date; a mark that fired first
         said = named[:2] or (events[:1] if len(events) == 1 else [])
         # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N118, N496, strategy-D004) A MARK THAT NEVER FIRED IS SAID, wherever
         # it sits in the build's list. The reply describes every mark the build declares ("yellow flags mark follow-through
@@ -2281,7 +2283,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             away = away and not all(e.get("each_session") for e in marked)
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
             # (a mark that never fired comes after "scroll back ... to see them": there is nothing of it to scroll back for)
-            quiet = parts[len(parts) - len(silent):] if silent else []
+            tail = door_said_once.quiet_tail(said, len(silent))
+            quiet = parts[len(parts) - tail:] if tail else []
             out.append(_checked_on(facts) + "; ".join(parts[:len(parts) - len(quiet)]) + see
                        + "".join("; " + q for q in quiet) + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
@@ -3014,6 +3017,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
             if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
                 events[-1]["each_session"] = True
+    door_said_once.mark_same(events, outs, columns)    # (2026-12-24) a background showing a marker's state: `same_as`
     said = _alert_event(alerts, bars)
     if said:
         events.append(said)
