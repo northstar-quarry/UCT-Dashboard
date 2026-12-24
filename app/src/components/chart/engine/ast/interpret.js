@@ -8273,6 +8273,24 @@ export function periodAnchorMask(tree, bars, inputs, budget, scalars, opts) {
   return mask
 }
 
+/** ⭐⭐⭐ ENGINE 152 — THE LARGEST COUNT OF A `barsAgo` READ WHOSE EVERY COUNT IS PROVED TO BE A WHOLE NUMBER OF BARS, NONE
+ *  NEGATIVE, or null. Only shapes whose range is a fact about the tree: a whole literal, Pine's `na` (this bar), `c ? a : b` of
+ *  proved arms, their sum, and `mod(barindex, n)`. Such a count is readable on ANY bars, the requested ones too. */
+export function provedHistoryCount(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 32) return null
+  if (node.type === 'num') return Number.isInteger(node.value) && node.value >= 0 ? node.value : null
+  const a = Array.isArray(node.args) ? node.args : []
+  if (node.type === 'op' && node.name === '/' && a.length === 2) return a.every((x) => x && x.type === 'num' && x.value === 0) ? 0 : null
+  if (node.type === 'call' && node.name === 'mod' && a.length === 2) {
+    return a[0] && a[0].type === 'series' && a[0].name === 'barindex' && a[1] && a[1].type === 'num' && Number.isInteger(a[1].value)
+      && a[1].value >= 1 ? a[1].value - 1 : null
+  }
+  if (node.type !== 'op' || !((node.name === '?:' && a.length === 3) || (node.name === '+' && a.length === 2))) return null
+  const x = provedHistoryCount(a[a.length - 2], depth + 1)
+  const y = x === null ? null : provedHistoryCount(a[a.length - 1], depth + 1)
+  return y === null ? null : node.name === '+' ? x + y : Math.max(x, y)
+}
+
 /** ⭐⭐ C38 — THE BARS OF A TREE WHOSE ANSWER READS A `barsAgo` COUNT THAT CANNOT
  *  BE READ, as a 0/1 column (1 = withheld), or null when the tree has no such read.
  *
@@ -8296,25 +8314,48 @@ export function periodAnchorMask(tree, bars, inputs, budget, scalars, opts) {
 export function historyReadMask(tree, bars, inputs, budget, scalars, opts) {
   const n = Array.isArray(bars) ? bars.length : 0
   const reads = []
-  const stack = [[tree, false, false]]
-  const seen = new Set()
+  // (a read's fourth: the one request of this chart's own symbol it stands in, null outside any, `false` in any other nesting)
+  const stack = [[tree, false, false, null]]
+  const seen = new Map()   // by the request read in: one subtree can stand in two
   while (stack.length) {
-    const [node, nested, unbounded] = stack.pop()
-    if (!node || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
-    if (node.type === 'call' && node.name === 'barsAgo') reads.push({ node, nested, unbounded })
+    const [node, nested, unbounded, request] = stack.pop()
+    if (!node || typeof node !== 'object') continue
+    if (!seen.has(request)) seen.set(request, new Set())
+    if (seen.get(request).has(node)) continue
+    seen.get(request).add(node)
+    if (node.type === 'call' && node.name === 'barsAgo') reads.push({ node, nested, unbounded, request })
+    const ownSymbol = node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
+    const within = ownSymbol ? (nested ? false : { node, unbounded }) : node.type === 'sym' ? false : request
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const open = unbounded || !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open])
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, within])
   }
   if (!reads.length) return null
   const mask = new Float64Array(n)
   let any = false
   const rootReach = maxLookback(tree)
   const fromListing = !!opts && opts.historyFromListing === true
-  for (const { node, nested, unbounded } of reads) {
+  for (const { node, nested, unbounded, request } of reads) {
     const limit = windowLiteral(node, 2)
+    // ⭐⭐⭐ ENGINE 152 — `request.security(sym, "W", close[barstate.isrealtime ? 1 : 0])`: a count PROVED readable is read on the
+    // requested bars as anywhere, so nothing is withheld for it from the listing (CAPTURED: `hist-check-444`, NYSE:RDDT 1D, by day,
+    // week and month). ⚰️ The whole line was withheld: the common spelling of a request that does not repaint drew nothing.
+    // Off the listing, the bars whose furthest count stands before the first requested bar held are not known (C45), and are.
+    const furthest = nested && request && !unbounded ? provedHistoryCount(node.args[1]) : null
+    if (furthest !== null && furthest < limit) {
+      if (historyBeforeFirstKnown(fromListing) || furthest === 0) continue
+      const back = { type: 'offset', value: furthest, args: [{ type: 'series', name: 'close' }] }
+      const far = toColumn(interpretOnce({ ...request.node, args: [back] }, bars, inputs, budget, scalars,
+        { ...(opts || {}), crossMemo: undefined, probeBase: undefined }), n)
+      const spread = Math.max(0, rootReach - maxLookback(request.node))
+      let last = -Infinity
+      for (let i = 0; i < n; i++) {
+        if (!Number.isFinite(far[i])) last = request.unbounded && last !== -Infinity ? last : i
+        if (last !== -Infinity && (request.unbounded || i - last <= spread)) { mask[i] = 1; any = true }
+      }
+      continue
+    }
     const reach = Math.max(0, rootReach - maxLookback(node))
     // a count read under `tf` / `sym`, or one this pass cannot evaluate on its
     // own (a recurrence's `self`), is not a count this mask can vouch for

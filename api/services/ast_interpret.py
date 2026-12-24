@@ -6765,6 +6765,37 @@ def sym_alignment_mask(tree: Any, bars: List[dict],
     return mask if hit else None
 
 
+def proved_history_count(node: Any, depth: int = 0) -> Optional[int]:
+    """``interpret.js::provedHistoryCount`` (engine 152) -- the largest count of a ``barsAgo`` read whose every count is proved to be
+    a whole number of bars, none negative, or ``None``: a whole literal, Pine's ``na`` (this bar), ``c ? a : b`` of proved arms, their
+    sum, and ``mod(barindex, n)``. Such a count is readable on any bars, the requested ones too."""
+    if not isinstance(node, dict) or depth > 32:
+        return None
+
+    def whole(x: Any) -> Optional[int]:
+        v = x.get("value") if isinstance(x, dict) and x.get("type") == "num" else None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v != math.floor(v):
+            return None
+        return int(v)
+
+    kind, name = node.get("type"), node.get("name")
+    if kind == "num":
+        v = whole(node)
+        return v if v is not None and v >= 0 else None
+    a = node.get("args") if isinstance(node.get("args"), list) else []
+    if kind == "op" and name == "/" and len(a) == 2:
+        return 0 if all(whole(x) == 0 for x in a) else None
+    if kind == "call" and name == "mod" and len(a) == 2:
+        n = whole(a[1])
+        counts = isinstance(a[0], dict) and a[0].get("type") == "series" and a[0].get("name") == "barindex"
+        return n - 1 if counts and n is not None and n >= 1 else None
+    if kind != "op" or not ((name == "?:" and len(a) == 3) or (name == "+" and len(a) == 2)):
+        return None
+    x = proved_history_count(a[-2], depth + 1)
+    y = None if x is None else proved_history_count(a[-1], depth + 1)
+    return None if y is None else x + y if name == "+" else max(x, y)
+
+
 def history_read_mask(tree: Any, bars: List[dict],
                       inputs: Optional[Mapping[str, Any]] = None,
                       budget: Optional[Mapping[str, Any]] = None,
@@ -6785,18 +6816,24 @@ def history_read_mask(tree: Any, bars: List[dict],
     (``opts["historyFromListing"] is True``), and is not withheld then."""
     n = len(bars)
     reads: List[tuple] = []
-    stack = [(tree, False, False)]
-    seen = set()
+    # (a read's fourth: the one request of this chart's own symbol it stands in, None outside any, False in any other nesting)
+    stack: List[tuple] = [(tree, False, False, None)]
+    seen = set()  # by the request read in: one subtree can stand in two
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded = stack.pop()
-        if not isinstance(node, dict) or id(node) in seen:
+        node, nested, unbounded, request = stack.pop()
+        here = (id(node), id(request[0]) if request else request)
+        if not isinstance(node, dict) or here in seen:
             continue
-        seen.add(id(node))
+        seen.add(here)
         name = node.get("name")
         is_call = node.get("type") == "call" and isinstance(name, str)
         if is_call and name == "barsAgo":
-            reads.append((node, nested, unbounded))
+            reads.append((node, nested, unbounded, request))
+        if node.get("type") in ("tf", "tf_live", "tf_merge"):
+            within: Any = False if nested else (node, unbounded)
+        else:
+            within = False if node.get("type") == "sym" else request
         into = nested or node.get("type") in ("tf", "tf_live", "tf_merge", "sym")
         spec = functions.get(name) if is_call else None
         opened = unbounded or bool(
@@ -6804,17 +6841,34 @@ def history_read_mask(tree: Any, bars: List[dict],
         args = node.get("args")
         if isinstance(args, list):
             for a in args:
-                stack.append((a, into, opened))
+                stack.append((a, into, opened, within))
     if not reads:
         return None
     mask = [0] * n
     held = False
     root_reach = max_lookback(tree)
     from_listing = (opts or {}).get("historyFromListing") is True
-    for node, nested, unbounded in reads:
+    for node, nested, unbounded, request in reads:
+        limit = _window_literal(node, 2)
+        # ENGINE 152 -- a count PROVED readable is read on the requested bars as anywhere (``interpret.js`` holds the note)
+        furthest = proved_history_count(node["args"][1]) if nested and request and not unbounded else None
+        if furthest is not None and furthest < limit:
+            if from_listing or furthest == 0:
+                continue
+            asked, opened = request
+            back_node = {"type": "offset", "value": furthest, "args": [{"type": "series", "name": "close"}]}
+            far = _interpret_column({**asked, "args": [back_node]}, bars, inputs, budget, scalars, opts)
+            spread = max(0, root_reach - max_lookback(asked))
+            last = -math.inf
+            for i in range(n):
+                if far[i] is None or not math.isfinite(far[i]):
+                    last = last if (opened and last != -math.inf) else i
+                if last != -math.inf and (opened or i - last <= spread):
+                    mask[i] = 1
+                    held = True
+            continue
         if nested or _reads_recurrence_binding(node["args"][1]):
             return [1] * n
-        limit = _window_literal(node, 2)
         reach = max(0, root_reach - max_lookback(node))
         back = _interpret_column(node["args"][1], bars, inputs, budget, scalars, opts)
         last = -math.inf

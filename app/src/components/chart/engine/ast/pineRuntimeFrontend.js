@@ -5995,6 +5995,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     enumReadsInFlight.add(nm)
     try { return reads(b.node) } finally { enumReadsInFlight.delete(nm) }
   }
+  const handedByTheRun = (nm, scope) => {
+    const b = env.get(nm)
+    if (!b || b.kind !== 'expr' || b.fixedParam !== true || scope.lookup(nm) !== null) return false
+    const alone = (n) => !!n && typeof n === 'object' && (Array.isArray(n) ? n.some(alone)
+      : perRunAlone(n) || Object.keys(n).some((k) => k !== 'tok' && k !== 'at' && alone(n[k])))
+    return reachesSlotThroughEnv(b.node, root) || alone(b.node)
+  }
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     if (node.type === 'name' && enumDecls.size && !atObjectDoor && scope.lookup(node.name) === null && boundToEnum(node.name, scope)) return true
@@ -6008,6 +6015,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // (`runtime:request`). Another symbol's read only escaped by its `sym` tree reading as state.
     if (isAboveRequest(node)) return true
     if (perRunAlone(node) && loopDepth === 0 && !atObjectDoor && !inRequestValue) return true
+    // ⭐⭐ ENGINE 152 — what a call wrote into its copy (`fixedParam`) is the run's where the argument is: `f(e) => request.security(sym,
+    // "W", e)[1]` handed a value the script holds per bar. ⚰️ Read as plain, it went to the column lane, which said the script never
+    // gave that name a value.
+    if (node.type === 'name' && !atObjectDoor && !inRequestValue && handedByTheRun(node.name, scope)) return true
     if (node.type === 'call' && clockOfTheRun(node, scope)) return true
     if (openLengthOf(node, scope)) return true
     if (zeroLengthName(node, scope) !== null) return true
@@ -10060,12 +10071,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (fn === null || !names.length) return
     requestValueParams.set(fn, new Set([...(requestValueParams.get(fn) || []), ...names]))
   }
+  /** Does the bracket at `i` open a request, or a call of a function that hands what it is given to one? */
+  const opensRequest = (h, i) => i > 0 && !!h[i - 1] && h[i - 1].kind === 'ident'
+    && (/^(request\.)?security$/.test(String(h[i - 1].value)) || requestValueParams.has(String(h[i - 1].value)))
   /** Is `p` read anywhere in `st` but inside the brackets of a request, or of a function that hands it to one? */
   const readOutsideRequests = (st, p) => {
     const h = st.header || []
     let inside = 0
     for (let i = 0; i < h.length; i += 1) {
-      if (isPunct(h[i], '(')) { if (inside || (i > 0 && h[i - 1].kind === 'ident' && (/^(request\.)?security$/.test(String(h[i - 1].value)) || requestValueParams.has(String(h[i - 1].value))))) inside += 1 }
+      if (isPunct(h[i], '(')) { if (inside || opensRequest(h, i)) inside += 1 }
       else if (isPunct(h[i], ')')) { if (inside) inside -= 1 }
       else if (!inside && h[i].kind === 'ident' && String(h[i].value).split('.')[0] === p) return true
     }
@@ -10592,9 +10606,71 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         + `good enough on our intraday bars: ${unproven.why}`)
     }
   }
+  /** ⭐⭐ ENGINE 152 — AN ELEMENT OF A LIST NO LINE CHANGES is the element as it is written: `tfs = array.from("W", "M")`, `tfs.get(0)`.
+   *  ⛔ A list declared once at the top level by `array.from` and only read afterwards: written again, pushed to, handed to a function or
+   *  given a second name, it is a value of the run, and `null`. */
+  const LIST_READS = new Set(['get', 'size', 'first', 'last', 'includes', 'indexof', 'join'])
+  const fixedElementOf = (arg, scope) => {
+    if (!arg || arg.type !== 'call' || atObjectDoor || isUserFn('get')) return null
+    const given = (arg.args || []).map(argNode)
+    if ((arg.args || []).some((a) => a && a.name)) return null
+    const dot = String(arg.name).lastIndexOf('.')
+    const own = arg.name === 'array.get' && given.length === 2 && given[0] && given[0].type === 'name' ? given[0].name
+      : dot > 0 && arg.name.slice(dot) === '.get' && given.length === 1 ? arg.name.slice(0, dot) : null
+    if (own === null || own.includes('.') || own === 'array' || root.lookup(own) === null) return null
+    const here = scope.lookup(own)
+    if (here !== null && here !== root.lookup(own)) return null
+    const w = settledWritesOf(own)
+    if (!w || w.declared !== 1 || w.again || w.inFn || w.tops.size !== 1) return null
+    const h = [...w.tops][0].header || []
+    const eq = findTop(h, (x) => isPunct(x, '='))
+    if (eq < 1 || h[eq - 1].value !== own) return null
+    const reads = (st) => (st.header || []).every((x, i, ts) => {
+      if (x.kind !== 'ident' || x === h[eq - 1]) return true
+      const v = String(x.value)
+      if (v.startsWith(`${own}.`)) return LIST_READS.has(v.slice(own.length + 1))
+      if (v !== own) return true
+      if (ts[i - 1] && ts[i - 1].kind === 'ident' && ts[i - 1].value === 'in') return true
+      return isPunct(ts[i - 1], '(') && !!ts[i - 2] && /^array\./.test(String(ts[i - 2].value)) && LIST_READS.has(String(ts[i - 2].value).slice(6))
+    }) && (st.sub || []).every(reads)
+    if (!stmts.every(reads)) return null
+    let made = null
+    try { made = parseWholeExpression(h.slice(eq + 1)) } catch { return null }
+    if (!made || made.type !== 'call' || made.name !== 'array.from' || (made.args || []).some((a) => a && a.name)) return null
+    const at = constValueOf(given[given.length - 1], scope)
+    return at && Number.isInteger(at.value) && at.value >= 0 && at.value < made.args.length ? argNode(made.args[at.value]) : null
+  }
+  /** ⭐⭐ ENGINE 152 — whose bars a request asks for, or which period, where the script keeps it in a name this lane holds per bar but no
+   *  line writes again (`var string S = syminfo.tickerid`) or in a fixed list: what it is on every bar, as the reader of a request needs
+   *  it. ⚰️ A symbol kept in a `var` was refused as soon as the request looked ahead, while the same line without `var` was read. */
+  const settledRequestWord = (arg, scope, symbol) => {
+    let word = arg
+    for (let k = 0; k < 4 && word; k += 1) {
+      const el = fixedElementOf(word, scope)
+      if (el) { word = el; continue }
+      if (!symbol || word.type !== 'name' || word.name.includes('.') || env.has(word.name) || root.lookup(word.name) === null) break
+      const here = scope.lookup(word.name)
+      if (here !== null && here !== root.lookup(word.name)) break
+      let was = null
+      try { was = settledNameOf(word.name, settledReadAt) } catch { was = null }
+      if (!was) break
+      word = was
+    }
+    return word
+  }
   const admitRequest = (node0, scope, callerOpts) => {
     const list = (callerOpts && callerOpts.list) || null
-    const node = positionaliseRequest(node0)
+    const node1 = positionaliseRequest(node0)
+    settledReadAt = owner === null && node1.tok && Number.isInteger(node1.tok.index) ? node1.tok.index : -1
+    let nth = -1
+    const node = atObjectDoor || list ? node1 : { ...node1, args: node1.args.map((x) => {
+      if (x && x.name) return x
+      nth += 1
+      if (nth > 1) return x
+      const was = argNode(x)
+      const word = settledRequestWord(was, scope, nth === 0)
+      return word === was ? x : x && x.value !== undefined ? { ...x, value: word } : word
+    }) }
     const at = locate(node.tok)
     requestTokAt = node.tok && Number.isInteger(node.tok.index) ? node.tok.index : -1
     const positional = node.args.filter((x) => !x || !x.name)
@@ -14776,6 +14852,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (mine.length) functions[owner].requestParams = [...new Set([...(functions[owner].requestParams || []), ...mine])]
           return null
         })()
+        // ⭐⭐ ENGINE 152 — A WRAPPER ROUND A REQUEST, CALLED FROM ANOTHER FUNCTION, IS THE REQUEST WRITTEN THERE (`requestWrittenOut`)
+        if (!requestSpec) {
+          const out = requestWrittenOut(node, scope)
+          if (out) return lowerExpr(out, scope, opts)
+        }
         // ⭐ …and a call that could not fix one says which, by name (`memberPaneDefinition.js` reads it; it decides nothing)
         if (!requestSpec && !atObjectDoor && !inRequestValue) {
           const heldNow = deferredFnRefusals.get(node.name)
@@ -21663,6 +21744,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         env.set(p, { kind: 'expr', node: spec.fixed.get(p), at: locate(nameTok), fixedParam: true })
         return
       }
+      // ⭐⭐ ENGINE 152 — and one this call's request alone reads as the argument (`withRequestNames`): the slot below is every other line's
+      const asked = spec && spec.fixed ? [`${p}${IN_REQUEST}`, `${p}${IN_REQUEST}${OWN_NAME}`].find((x) => spec.fixed.has(x)) : null
+      if (asked) env.set(asked, { kind: 'expr', node: spec.fixed.get(asked), at: locate(nameTok), fixedParam: true })
       const ps = fnScope.declare(p, newSlot(p, false, k))
       // ⭐⭐ C11 — A PARAMETER DECLARED `array<T>` HOLDS A COLLECTION, and is
       // marked so exactly as a binding is (`holdsArray` at the declaration):
@@ -22462,9 +22546,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const fixed = new Map()
     const keys = []
     const clash = new Set()
+    const inRequest = new Set()
     src.params.forEach((p, i) => {
       let arg = argNode(given[i])
       if (!arg || bodyOnly.has(p)) return
+      if (needed.includes(p)) arg = fixedElementOf(arg, scope) || arg
       // (engine 138) a parameter named like something the main program holds per bar is renamed in the copy, where it would
       // read that one instead of its argument: `withOwnNames`
       if (root.lookup(p) !== null || mut.mutated.has(p)) clash.add(p)
@@ -22472,7 +22558,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const asValue = () => {
         if (!(requestValueParams.get(node.name) || new Set()).has(p) || loopDepth > 0 || fixed.has(p)) return
         const body = { header: src.toks.slice(src.arrow + 1), sub: src.st.sub }
-        if (readOutsideRequests(body, p) || !outerNamesIn(arg, scope)) return
+        if (!outerNamesIn(arg, scope)) return
+        // ⭐⭐ ENGINE 152 — read outside the request too (`x = a` / `if c` / `x := request.security(sym, tf, a)`): written in
+        // inside the request alone, under a name of its own; every other line reads what the call handed over (`withRequestNames`)
+        const both = readOutsideRequests(body, p)
         for (let k = 0; k < 8 && arg.type === 'name'; k += 1) {
           const b = env.get(arg.name)
           if (!b || b.kind !== 'expr' || !(b.fixedParam || bodyBinds.has(arg.name))) break
@@ -22480,9 +22569,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         if (namesIn(arg).some((n) => bodyBinds.has(n) || (env.get(n) && env.get(n).fixedParam))) return
         // (a whole number handed to a `float` parameter divides as a decimal: T17)
-        fixed.set(p, (typed.get(p) || {}).word === 'float' && !definedNames.has('float')
+        if (both) inRequest.add(p)
+        fixed.set(both ? `${p}${IN_REQUEST}` : p, (typed.get(p) || {}).word === 'float' && !definedNames.has('float')
           ? { type: 'call', name: 'float', args: [{ name: null, value: arg, tok: arg.tok || node.tok }], tok: arg.tok || node.tok } : arg)
-        keys.push(`${p}=value@${arg.tok ? `${arg.tok.line}:${arg.tok.column}` : keys.length}:${node.tok ? `${node.tok.line}:${node.tok.column}` : ''}`)
+        keys.push(`${p}=${both ? 'inside' : 'value'}@${arg.tok ? `${arg.tok.line}:${arg.tok.column}` : keys.length}:${node.tok ? `${node.tok.line}:${node.tok.column}` : ''}`)
       }
       if (reachesSlotThroughEnv(arg, scope)) {
         const settled = needed.includes(p) ? settledTextArg(arg, scope, node) : null
@@ -22515,7 +22605,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // where it is written, too: two symbol inputs with one default are two settings
       keys.push(`${p}=${is}|${namesIn(arg).join(',') || (arg.tok ? `${arg.tok.line}:${arg.tok.column}` : '')}`)
     })
-    if (!needed.every((p) => fixed.has(p))) return null
+    if (!needed.every((p) => fixed.has(p) || inRequest.has(p))) return null
     const key = `${node.name}|request:${keys.join(';')}`
     let rec = specialisations.get(key)
     if (!rec) {
@@ -22526,11 +22616,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       stmtHoistSink = null
       loopDepth = 0
       try {
-        const own = withOwnNames(src, clash, fixed)
+        const own = withOwnNames(withRequestNames(src, inRequest), clash, fixed)
         if (own === null) return null
         defineFunction(own.st, own.toks, src.arrow, { fixed: own.fixed })
       } catch (err) {
-        if (err && typeof err.message === 'string' && err.message.includes(OWN_NAME)) err.message = err.message.split(OWN_NAME).join('')
+        if (err && typeof err.message === 'string') err.message = err.message.split(OWN_NAME).join('').split(IN_REQUEST).join('')
         rec.error = err
         // ⛔ the record stays, valid and uncalled (`simpleSpecialisation`'s rule)
         const r = functions[rec.index]
@@ -22551,9 +22641,52 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         loopDepth = saved.loopDepth
       }
     }
+    // ⭐⭐ ENGINE 152 — the copy got past one request and met another that reads a parameter the first did not (`m = security(sym, tf,
+    // bar_index)` above `h = security(sym, tf, src)`): made again with that one written in too
+    const more = rec.error && Array.isArray(rec.error.requestParams) ? rec.error.requestParams.filter((p) => src.params.includes(p) && !needed.includes(p)) : []
+    const again = more.length ? requestSpecialisation(node, scope, [...new Set([...needed, ...more])]) : null
+    if (again) return again
     if (rec.error) throw rec.error
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
     return rec
+  }
+  /** ⭐⭐⭐ ENGINE 152 — `g(tf, e) => request.security(syminfo.tickerid, tf, e[1])` CALLED FROM ANOTHER FUNCTION, as the request itself
+   *  written at the call: `g(tf, ma)` in `f(tf, len) => ma = ta.sma(close, len)` asks for `ma[1]`, and what builds `ma` is a line of
+   *  `f`, which only a request standing in `f` can be given (`requestLocalSlice`). Read once the parameters `f` was called with are
+   *  written into its copy, so the lines above hold no parameter; the request answers under the call's own token, below those lines.
+   *  ⛔ Only a body that is one expression, or names worked out one after the other (`inlineBodyByName`'s narrow form), and only where
+   *  nothing it reads of the script's is a name of the calling function too. `null`: the answer the call had. */
+  const requestWrittenOut = (node, scope) => {
+    if (owner === null || atObjectDoor || inRequestValue || loopDepth > 0) return null
+    const heldNow = deferredFnRefusals.get(node.name)
+    if (!heldNow || !Array.isArray(heldNow.requestParams) || !heldNow.requestParams.length) return null
+    const inl = inlineBodyByName.get(node.name)
+    const src = fnSourceByName.get(node.name)
+    if (!inl || !inl.lines || !src || inliningNow.has(node.name)) return null
+    const given = node.args || []
+    if (given.length !== inl.params.length || given.some((a) => a && a.name)) return null
+    const typed = paramTypeHeads(src.toks, src.arrow)
+    const put = new Map(inl.params.map((p, i) => {
+      const arg = argNode(given[i])
+      return [p, (typed.get(p) || {}).word === 'float' && !definedNames.has('float')
+        ? { type: 'call', name: 'float', args: [{ name: null, value: arg, tok: arg.tok || node.tok }], tok: arg.tok || node.tok } : arg]
+    }))
+    let whole = true
+    const fill = (n) => {
+      if (!n || typeof n !== 'object') return n
+      if (Array.isArray(n)) return n.map(fill)
+      if (typeof n.name === 'string' && (n.type === 'name' || n.type === 'call')) {
+        if (n.type === 'name' && put.has(n.name)) return put.get(n.name)
+        const head = n.name.split('.')[0]
+        if (put.has(head) || (scope.lookup(head) !== null && scope.lookup(head) !== root.lookup(head)) || (env.get(head) && env.get(head).fixedParam)) whole = false
+      }
+      const out = {}
+      for (const [k, v] of Object.entries(n)) out[k] = k === 'tok' || k === 'at' ? v : fill(v)
+      return n.type === 'call' && /^(request\.)?security$/.test(n.name) ? { ...out, tok: node.tok } : out
+    }
+    for (const ln of inl.lines) put.set(ln.name, fill(ln.node))
+    const out = fill(inl.result)
+    return whole && writtenOutFits(out) ? out : null
   }
   /** ⭐⭐ ENGINE 138 — a call's argument that is a text settled before the first bar though this lane holds it per bar (`tf =
    *  switch pick` handed to `prev(tf)`), as that text (or the chart's own timeframe): what the request's reader reads there. */
@@ -22568,6 +22701,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const text = reader.timeframeLiteralOf(arg, 0, reach)
       return text === null ? null : { type: 'string', value: text, tok: call.tok }
     } catch { return null } finally { settledReadAt = was }
+  }
+  /** ⭐⭐ ENGINE 152 — a function's source with each parameter of `names` under a second name wherever it stands inside the brackets of a
+   *  request (`readOutsideRequests`' own reading of where that is): the copy holds the argument there, and the parameter elsewhere. */
+  const IN_REQUEST = '__asked'
+  const withRequestNames = (src, names) => {
+    if (!names.size) return src
+    const ren = (toks, from = 0) => {
+      let inside = 0
+      return (toks || []).map((t, i) => {
+        if (i <= from && from) return t
+        if (isPunct(t, '(')) { if (inside || opensRequest(toks, i)) inside += 1; return t }
+        if (isPunct(t, ')')) { if (inside) inside -= 1; return t }
+        if (!inside || !t || t.kind !== 'ident') return t
+        const label = isPunct(toks[i + 1], '=') && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ','))
+        const head = String(t.value).split('.')[0]
+        return label || !names.has(head) ? t : { ...t, value: `${head}${IN_REQUEST}${String(t.value).slice(head.length)}` }
+      })
+    }
+    const stOf = (st) => ({ ...st, header: ren(st.header), ...(st.body ? { body: ren(st.body) } : {}), ...(st.sub ? { sub: st.sub.map(stOf) } : {}) })
+    const toks = ren(src.toks, src.arrow)
+    return { ...src, st: { ...stOf(src.st), header: toks }, toks }
   }
   /** A function's source with each parameter of `clash` under a name of its own, or null where a line reads a field of it. */
   const OWN_NAME = '__own'
@@ -22611,8 +22765,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (x.value === 'for') for (const y of ts.slice(i + 1, i + 7)) if (y && y.kind === 'ident') out.add(String(y.value))
       })
       // `[a, b] = …`
+      // (engine 152: and only one: `[request.security(sym, tf, high), …]` handed back binds nothing, and `tf` was read as written again)
       const close = isPunct(ts[0], '[') ? ts.findIndex((x) => isPunct(x, ']')) : -1
-      for (const y of ts.slice(0, close + 1)) if (y && y.kind === 'ident') out.add(String(y.value))
+      if (isPunct(ts[close + 1], '=')) for (const y of ts.slice(0, close + 1)) if (y && y.kind === 'ident') out.add(String(y.value))
     }
     scan((st.header || []).slice(arrow + 1))
     for (const s2 of st.sub || []) namesBoundIn(s2, out)
