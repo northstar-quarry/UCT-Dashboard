@@ -274,12 +274,12 @@
   },
   {
    "id": "E148-31",
-   "mutant": "a field is taken for the loop's own name",
+   "mutant": "a loop's name called as a function is its own past",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (loopPastHere(nameTok) && toks.some((x, i) => i > eq && x.kind === 'ident' && String(x.value).split('.')[0] === nameTok.value\n          && !isPunct(toks[i - 1], '.')",
-   "to": "if (loopPastHere(nameTok) && toks.some((x, i) => i > eq && x.kind === 'ident' && String(x.value).split('.').includes(nameTok.value)\n          ",
+   "from": "String(x.value) === nameTok.value\n          && !isPunct(toks[i - 1], '.') && isPunct(toks[i + 1], '[')",
+   "to": "String(x.value) === nameTok.value\n          && !isPunct(toks[i - 1], '.')",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "a field that shares its name"
+   "expectRed": "called as a namespace, a function or an outer name"
   },
   {
    "id": "E148-32",
