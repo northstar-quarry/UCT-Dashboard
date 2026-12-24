@@ -50,6 +50,22 @@
 // every read the fit owes is taken in idle time instead (one pending per pane); a pane shown before that takes it on the
 // show, in a microtask of the flip's task (the layer a decided typed name aims: in the show's next frame, 2026-12-19):
 // before the paint, so a shown header is never painted unfitted.
+//
+// ⚡⚡ AND NO COMMIT MADE IN A TASK READS THE ROW'S LAYOUT (2026-12-23, R2a: the slow-device traces, 39 switches at 3x CPU:
+// `isClipped` forced 284 ms of style and layout in 11 of them, up to 104.6 ms of style in ONE arrow keydown, 67.8 + 36.8 in a
+// click; source-mapped, every one of the big ones was the commit's layout effect read, `read <- the effect below`, inside the
+// press's own task: a commit whose switch key was ALREADY read (the row's text, level or info moving after the switch's frame
+// read, or a step's re-read after an owed fit ran on the show), where only a key change was deferred). With `deferMeasure`
+// EVERY read a commit owes is taken in the next animation frame, before that frame paints, unless the commit is the ladder's
+// own frame read or an owed fit run on a show (their steps' re-reads stay synchronous there, as before: runOwed's ⛔). The first measure of a newly mounted pane still
+// reads at once (a mount is not on the switch path; ChartPane.widthBeforePaint). The answer is the same: the frame reads the
+// row as it then stands and steps it synchronously (flushSync) while it clips, so no paint ever shows a level that then moves.
+// ⛔ A COMMIT MADE INSIDE A FRAME (the live price store's per-frame flushSync, review of #3175) asks for the NEXT frame's
+// callback, so the frame it is in would paint the row unfitted. The safety net: the deferral also (re-)observes the row with
+// one ResizeObserver (`fitEl`), and a ResizeObserver delivers after THIS frame's layout and before its paint: a read still
+// pending there is taken then (the layout just computed, nothing forced), and its steps re-read synchronously, as in a frame.
+// A commit made in a task never reaches it (its frame's callback runs first and takes the read: the net is then dropped).
+// The adaptiveFrameLoop's `runPendingStart` is the same net for the chart's own first measure.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
@@ -76,7 +92,45 @@ const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0 }
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0 }
+// (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
+const _netJobs = new Map()
+let _netRO = null
+function _netObserver() {
+  if (_netRO || typeof ResizeObserver !== 'function') return _netRO
+  try {
+    _netRO = new ResizeObserver((entries) => {
+      for (const en of entries) {
+        const fns = _netJobs.get(en.target)
+        if (!fns) continue
+        _netJobs.delete(en.target)
+        try { _netRO.unobserve(en.target) } catch { /* gone */ }
+        for (const fn of [...fns]) { try { fn() } catch { /* a pane mid-unmount */ } }
+      }
+    })
+  } catch { _netRO = null }
+  return _netRO
+}
+function _armNet(el, fn) {
+  const ro = _netObserver()
+  if (!ro || !el) return false
+  let fns = _netJobs.get(el)
+  if (!fns) { fns = new Set(); _netJobs.set(el, fns) }
+  fns.add(fn)
+  // re-observed, so it delivers in the next rendering step whatever its size did (a new observation reports once)
+  try { ro.unobserve(el); ro.observe(el) } catch { fns.delete(fn); return false }
+  return true
+}
+function _disarmNet(el, fn) {
+  const fns = el ? _netJobs.get(el) : null
+  if (!fns) return
+  fns.delete(fn)
+  if (fns.size) return
+  _netJobs.delete(el)
+  try { _netRO?.unobserve(el) } catch { /* gone */ }
+}
+/** (rails) how many rows a deferred read is pending on now. */
+export function frameNetPending() { return _netJobs.size }
 // ⚡ (2026-12-17, the slow-PC typed sweeps: the shown layer's owed fit forced a layout of the whole board in the frame of every
 // typed flip, `isClipped` 2-8 ms, against an arrow flip's 0-1) A PANE ON THE LAYER A DECIDED TYPED NAME AIMS (`aimedNow`: its
 // handle's `typedAimUntil`) DOES NOT WAIT FOR INPUT QUIET: the only press left is Enter, it shows exactly this pane, and the
@@ -131,7 +185,7 @@ function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -160,8 +214,13 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  * @param {(cb: () => void) => () => void} [o.subscribeVisibility]  told when the layer's visibility changes (its show)
  * @param {() => boolean} [o.aimedNow]  (2026-12-17) the hidden pane's layer is the one a DECIDED typed name aims: its owed fit is
  *                  read right after the next frame, without the batch's quiet wait (above)
+ * @param {() => (Element|null)} [o.fitEl]  (2026-12-23) the row the fit reads: a deferred read's frame-phase safety net
+ *                  observes it (above); none: the frame's callback alone
+ * @param {() => boolean} [o.clipKnown]  (2026-12-23) `isClipped` would answer from a memory now (no layout read): a commit
+ *                  that is not a switch (`measureKey` read already) takes that read at once, as before (nothing to defer);
+ *                  none: every commit's read is deferred
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -184,7 +243,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
   const owedRunRef = useRef(false)
@@ -202,10 +261,17 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     }
   }
   const cancelIdle = () => { _cancelOwed(jobRef.current) }
+  // (2026-12-23) a deferred read's safety net: the row it observes, and this pane's runner there (one for its life)
+  const netElRef = useRef(null)
+  const netFnRef = useRef(null)
+  const dropNet = () => { if (netElRef.current) _disarmNet(netElRef.current, netFnRef.current); netElRef.current = null }
+  // (the first measure's own commit chain: its climb reads at once, below)
+  const mountChainRef = useRef(false)
   useEffect(() => () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
     cancelIdle()
+    dropNet()
   }, [])
   const read = () => { measuredRef.current = measureKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
@@ -256,12 +322,41 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   }
   const inFrame = () => {
     rafRef.current = null
+    dropNet()
     if (!live.current.on) return
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
+  // the net's delivery came before the frame's callback: the commit was made inside a frame; read now, before its paint
+  if (!netFnRef.current) {
+    netFnRef.current = () => {
+      netElRef.current = null
+      if (rafRef.current == null) return
+      cancelAnimationFrame(rafRef.current)
+      _owedStats.net += 1
+      inFrame()
+    }
+  }
+  const clipKnownNow = () => { try { return live.current.clipKnown?.() === true } catch { return false } }
+  // a commit's read, owed to the frame (above): one frame request per pane, and the net on its row
+  const deferToFrame = () => {
+    _owedStats.framed += 1
+    if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
+    let el = null
+    try { el = live.current.fitEl?.() || null } catch { el = null }
+    if (el === netElRef.current) { if (el) _armNet(el, netFnRef.current); return }
+    dropNet()
+    if (el && _armNet(el, netFnRef.current)) netElRef.current = el
+  }
   // (hidden layer) the owed fit: read and step now (idle time, or the show's microtask); its steps' own reads run in the
-  // renders flushSync commits inside it, as a frame's do
+  // renders flushSync commits inside it, as a frame's do.
+  // ⛔ (2026-12-23, R2a's cloud A/B c-r2a: NO-ARM on click, p50 +12, matched clicks +5 ms [+1, +11]) THE SHOW'S STEPS AND THEIR
+  // RE-READS STAY IN THE SHOW'S TASK. R2a's first head moved the re-read after each step to the show's frame. A click's
+  // hidden layer is re-targeted at the press, ~100 ms before the click, so its fit is still owed at the show and usually
+  // needs steps (another symbol's header). The steps' renders then ran in the frame callback, after the chart's own frame
+  // work, so the chart's draw for them landed a frame later. An arrow's layer is named a flip ahead and its fit has
+  // already run in idle time, so arrows never took this path (arrow p50 -16 came from the commit reads below). Same lesson
+  // as #5399: a click's show must not move work into its frame.
   const runOwed = () => {
     cancelIdle()
     if (!owedRef.current) return
@@ -383,13 +478,19 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (descentRef.current === null && level >= max) { settle(level); return }
     // (hidden layer) no read in a frame or a commit: idle time (or the show) takes it
     if (isHidden()) { owe(); return }
-    // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
-    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== measureKey &&
-        typeof requestAnimationFrame === 'function') {
-      if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
+    // a commit's read waits for the frame (one pending at a time; the frame reads the row as it then stands): every commit
+    // made in a task (2026-12-23, above), not only a switch's; the ladder's own frame read steps and re-reads here at once
+    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && !mountChainRef.current &&
+        typeof requestAnimationFrame === 'function' && (measuredRef.current !== measureKey || !clipKnownNow())) {
+      deferToFrame()
       return
     }
     if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
-    act(read(), (fn) => fn())
+    // the first measure (a mount) climbs in its own commit chain, as before: each step is a layout effect's update, rendered
+    // synchronously right after this commit, and the chain ends at the first read that takes no step
+    if (measuredRef.current === null) mountChainRef.current = true
+    let stepped = false
+    act(read(), (fn) => { stepped = true; fn() })
+    if (!stepped) mountChainRef.current = false
   })
 }
