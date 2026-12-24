@@ -9,7 +9,7 @@ import { preflightParts } from './useAgent'
 import { fastParse } from './fastPath'
 import { decideMode } from './policy'
 import { quickReplies } from './quickReplies'
-import { groupOfAction, routeManifest, routingNames, selectGroups } from './routing'
+import { groupOfAction, groupOn, routeManifest, routingNames, selectGroups } from './routing'
 import { routeManifestV2 } from './nlm1/routingV2'
 import { buildNl1Request } from './nl1/interpreter'
 import { commitPlan, undoEntry } from './runtime'
@@ -284,6 +284,22 @@ describe('boards', () => {
     await undoEntry(st.host, res.undo)
     expect(st.state.boards).toEqual(TWO_BOARDS)
   })
+  it('a board made from nothing fills the screen; a widget they want smaller stays small, and a board they had keeps its empty space', async () => {
+    const taken = b => b.widgets.reduce((n, w) => n + w.w * w.h, 0), all = model.COLS * model.ROWS
+    const first = ['openBoard', { board: 'Earnings', start: 'blank' }]
+    for (const more of [[add('chart')], [add('results', { screen: 'Breakouts' }), add('chart')], [add('results'), add('chart'), add('news'), change(2, 'right')]]) {
+      const { res } = await run(first, ...more)
+      expect(taken(st.board()), JSON.stringify(more)).toBe(all)
+      expect(st.board().widgets.every((w, i, ws) => ws.every(o => o === w || !model.overlaps(w, o)))).toBe(true)
+      await undoEntry(st.host, res.undo)
+      expect(st.state.boards).toEqual(TWO_BOARDS)
+    }
+    await run(first, add('chart'), change(1, 'narrower'))
+    expect(taken(st.board())).toBeLessThan(all)
+    st.state = { ...st.state, boards: [{ ...TWO_BOARDS[0], widgets: [] }, TWO_BOARDS[1]], boardId: 'b-1' }
+    await run(add('chart'))
+    expect(taken(st.board())).toBeLessThan(all)
+  })
   it('a name two boards could have is asked back; one nobody has is said with the ones there are', async () => {
     st.state.boards.push({ ...st.state.boards[1], id: 'b-3', name: 'Swing shorts' })
     st.state.boards[1].name = 'Swing longs'
@@ -521,6 +537,7 @@ describe('from a message to the action', () => {
     const names = routingNames(st.host), { screenerBoard: _b, ...bare } = names
     st.gone = true
     expect(routingNames(st.host)).toEqual(bare)
+    expect([groupOn(names)('screener.openSaved'), groupOn(names)('screener.run'), groupOn(bare)('screener.openSaved'), groupOn(undefined)('screener.openSaved')]).toEqual(['workspace', 'screener', 'screener', 'screener'])
     for (const text of ['how is breadth today', 'create a screen of tight semis', 'why is NVDA up']) {
       const here = selectGroups(text, { names }), there = selectGroups(text, { names: bare })
       expect(there.matched && there.selected.includes('workspace'), text).toBe(false)

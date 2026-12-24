@@ -36,7 +36,7 @@ export const screenerBoardKind = {
   stateOf: (s) => ({ plan: s.src.nothing(), create: null, said: {} }),
   patch(before, after) {
     if (after.create) return { create: after.create }
-    const { open, set, was, moved } = after.plan
+    const { open, was, moved } = after.plan, set = { ...after.plan.set, ...after.plan.full }
     if (open === before.plan.open && !Object.keys(set).length) return null
     return { open, set, moved, back: { open: before.plan.open, set: was, moved: Object.fromEntries(Object.entries(moved).map(([to, from]) => [from, to])) } }
   },

@@ -28,6 +28,7 @@ import { installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { NUMBERS, RESULTS } from '../widgetTypes'
+import useAgentRoom from '../useAgentRoom'
 import agentOnBoard from './agentOnBoard'
 import { analyze } from './fakeAnalyze'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
@@ -46,6 +47,7 @@ const keep = s => ({ spec: s.spec, screen: { id: s.id, name: s.name, kind: 'star
 const LIST = W('w-r', RESULTS, 0, 0, 8, 20, keep(ONE)), CHART = W('w-c', 'chart', 8, 0, 16, 20)
 const named = (id, name, ...widgets) => ({ id, name, preset: null, changed: true, widgets })
 const stored = (...boards) => ({ [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards }) })
+const Room = () => <p data-testid="room">{useAgentRoom()?.['--agent-room'] || 'none'}</p>
 const PLAN = { kind: 'screen', name: 'Second list', notes: [], columns: [], rows: null, lists: [], rules: [], from_open: false, kept: false, spec: { ...TWO.spec, logic: null, rank: null } }
 
 const box = { clientWidth: 1200, clientHeight: 800 }
@@ -107,6 +109,26 @@ describe('what the page hands over', () => {
     await open(agent)
     await ready(agent)
     expect(agent.reads()).toMatchObject({ name: 'Mine', boards: ['Mine', 'Swing'], phone: false, widgets: [{ n: 1, widget: 'Results', shows: ONE.name, inUse: true, place: 'left' }, { n: 2, widget: 'Chart', place: 'right' }] })
+  })
+})
+
+describe('the panel beside the board', () => {
+  const page = () => screen.getByTestId('screener-workspace'), root = document.documentElement
+  test.each([['open', {}, '392px'], ['closed', { open: false }, ''], ['not theirs', { allowed: false }, '']])('%s: the room it is given', async (_, how, room) => {
+    await open(agentOnBoard(how))
+    expect(page().style.getPropertyValue('--agent-room')).toBe(room)
+    expect(root).not.toHaveAttribute('data-agent-toggling')
+  })
+  test('the member\'s own width of it, and the widgets snap to their places instead of sliding there', async () => {
+    localStorage.setItem('uct.agent.width', '480')
+    const agent = agentOnBoard({ open: false }), tree = value => <MemoryRouter><AgentContext.Provider value={value}><Room /></AgentContext.Provider></MemoryRouter>
+    const { rerender } = render(tree(agent.app))
+    expect(screen.getByTestId('room')).toHaveTextContent('none')
+    rerender(tree({ ...agent.app, open: true }))
+    expect(screen.getByTestId('room')).toHaveTextContent('480px')
+    expect(root).toHaveAttribute('data-agent-toggling')
+    await settle(400)
+    expect(root).not.toHaveAttribute('data-agent-toggling')
   })
 })
 

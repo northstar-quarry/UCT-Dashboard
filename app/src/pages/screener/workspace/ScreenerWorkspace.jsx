@@ -41,6 +41,7 @@ import { ScreenerBoardContext, readOnlyBus, useScreenerBoard } from './screenBus
 import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
+import useAgentRoom from './useAgentRoom'
 import useChartTools from './useChartTools'
 import useCommunity from './useCommunity'
 import useHelp from './useHelp'
@@ -167,6 +168,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [adding, setAdding] = useState(false)
   const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
   const help = useHelp({ keys: !builder })
+  const room = useAgentRoom()
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
   const [pending, setPending] = useState(null) // { board, type, name, commit, place, mutations }
@@ -237,7 +239,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
         <WidgetLookContext.Provider value={look}>
           <WidgetDockContext.Provider value={dock}>
             <ScreenerBoardContext.Provider value={ofBoard}>
-              <div className={`${styles.workspace} ${css.page}`} data-testid="screener-workspace" data-charts-theme={chartsTheme} {...attrs}>
+              <div className={`${styles.workspace} ${css.page}`} data-testid="screener-workspace" data-charts-theme={chartsTheme} style={room} {...attrs}>
                 <h1 className="sr-only">Screener</h1>
                 <header className={styles.workspaceHeader}>
                   {modeTabs && <div className={css.modes}>{modeTabs}</div>}

@@ -59,7 +59,14 @@ const boardsBy = (now, plan) => {
   const had = new Set(now.boards.map(b => b.id))
   return { ...now, boardId: plan.open, boards: [...now.boards.map(b => plan.set[b.id] || b), ...Object.values(plan.set).filter(b => !had.has(b.id))] }
 }
-export const nothingYet = now => ({ open: currentBoard(now).id, set: {}, was: {}, moved: {}, order: {} })
+// `full`: the boards a plan started from nothing, as they end: with their empty space filled, since nobody has placed anything there.
+export const nothingYet = now => ({ open: currentBoard(now).id, set: {}, was: {}, moved: {}, order: {}, full: {} })
+const SMALLER = ['narrower', 'shorter']
+function filled(plan, kind, args, next, phone) {
+  const id = next.boardId, { [id]: had, ...others } = plan.full
+  if (kind === 'open' ? args.start !== 'blank' || phone : !had) return plan
+  return { ...plan, full: SMALLER.includes(args.change) ? others : { ...others, [id]: currentBoard(tidyBoard(next)) } }
+}
 // The numbers a member and the Agent call the widgets by: reading order as the board was when the request came, then the added
 // ones in turn, so "2" is one widget from the first step of a plan to the last.
 const numbersOf = (plan, board) => { const known = plan.order[board.id] || inOrder(board.widgets).map(w => w.id); return [...known, ...board.widgets.map(w => w.id).filter(id => !known.includes(id))] }
@@ -73,7 +80,7 @@ function after(now, plan, next, moves = []) {
     was[b.id] = now.boards.find(x => x.id === b.id) || null
     order[b.id] = numbersOf(plan, before || b)
   }
-  return { open: next.boardId, set, was, moved, order }
+  return { open: next.boardId, set, was, moved, order, full: plan.full }
 }
 
 /** One change worked out on `plan`: { ok, plan, line } or { ok: false, error }. `ctx`: { types, tier, presets, offered (the
@@ -82,7 +89,7 @@ export function step(kind, now, plan, args, ctx) {
   const state = boardsBy(now, plan), board = currentBoard(state), phone = ctx.tier === 'phone'
   const numbers = numbersOf(plan, board)
   const no = error => ({ ok: false, error })
-  const yes = (next, line, moves) => ({ ok: true, plan: next === state ? plan : after(now, plan, next, moves), line })
+  const yes = (next, line, moves) => ({ ok: true, plan: next === state ? plan : filled(after(now, plan, next, moves), kind, args, next, phone), line })
   const at = n => board.widgets.find(w => w.id === numbers[n - 1]) || null
   const count = board.widgets.length
   const notThere = n => no(count ? `There is no widget ${n} on “${board.name}”. It has ${list(inOrder(board.widgets).map(w => `${numbers.indexOf(w.id) + 1} ${called(w)}`), 16)}.` : `“${board.name}” is empty.`)
