@@ -129,6 +129,8 @@ export function createObjectLayer(host) {
   // ⭐ ABOVE THE CANVAS. The z-order manifest's rule is that a plot can never
   // appear on top of a table; the drawings layer is `3`, so the dashboard is `4`.
   tableRoot.style.zIndex = '4'
+  // a Pine table's `width` and `height` are per cent of its pane (`pineTable.js`, `cqw` / `cqh`)
+  tableRoot.style.containerType = 'size'
   container.appendChild(tableRoot)
   // ⭐ TABLES THAT SHARE A CORNER STACK (objectTableStack.js) — across every layer
   // on this chart, grouped by the pane this layer's tables are anchored in.

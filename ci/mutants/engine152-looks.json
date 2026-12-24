@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Engine 152: what a script draws, as TradingView draws it (hist-check-463 to 500). Each fault takes one rule out.",
+ "about": "Engine 152: what a script draws, as TradingView draws it (hist-check-463 to 515). Each fault takes one rule out.",
  "mutants": [
   {
    "id": "LK-1",
@@ -298,6 +298,177 @@
    "to": "          const places = null",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
    "expectRed": "the script is drawn"
+  },
+  {
+   "id": "LK-13",
+   "mutant": "`size.auto` is `normal` again",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "auto ? 0.24 * (barPx > 0 ? barPx : 14) : typeof",
+   "to": "auto ? 12 : typeof",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "follows the bars"
+  },
+  {
+   "id": "LK-14",
+   "mutant": "a pointer is half the font",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "const pointer = Math.round((2 * px) / 3)",
+   "to": "const pointer = Math.round(px / 2)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "body and pointer are TradingView"
+  },
+  {
+   "id": "LK-15",
+   "mutant": "body heights are rounded one way",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "m > 0.5 && m <= 1.25 ? Math.ceil(raw) : m >= 3.5 && m < 4.5 ? Math.floor(raw) : Math.round(raw)",
+   "to": "Math.round(raw)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "body and pointer are TradingView"
+  },
+  {
+   "id": "LK-16",
+   "mutant": "an arrow's arms are as long as they like",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.min(5 * w, 0.35 * len)",
+   "to": "5 * w",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "two open arms"
+  },
+  {
+   "id": "LK-17",
+   "mutant": "a stroke stands between two pixels",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.round(v) + (Math.round(w) % 2 ? 0.5 : 0)",
+   "to": "v",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "whole pixels"
+  },
+  {
+   "id": "LK-18",
+   "mutant": "a pasted Deepvue indicator is drawn as Pine's too",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.compute.kind === 'ast' && !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "to": "def.compute.kind === 'ast' || !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "look"
+  },
+  {
+   "id": "LK-19",
+   "mutant": "`yloc.abovebar` puts an upward label through its bar",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "if (at.stands(lb)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "abovebar"
+  },
+  {
+   "id": "LK-20",
+   "mutant": "monospace is not the browser's own",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "family === 'monospace' ? 'monospace' : PINE_FONT",
+   "to": "PINE_FONT",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "monospace"
+  },
+  {
+   "id": "LK-21",
+   "mutant": "`size.auto` looks across only",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "Math.max(1, Math.min(across, down))",
+   "to": "Math.max(1, across)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "largest size that fits"
+  },
+  {
+   "id": "LK-22",
+   "mutant": "a long word runs out of its box",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "while (rest.length > 1 && measure(rest) > room)",
+   "to": "while (false)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "cuts a word"
+  },
+  {
+   "id": "LK-23",
+   "mutant": "`size.auto` wraps",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "o.wrap === 'auto' && o.size !== null",
+   "to": "o.wrap === 'auto'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "only when asked"
+  },
+  {
+   "id": "LK-24",
+   "mutant": "the border runs round the table's right side too",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "const right = across[across.length - 1] === cols[cols.length - 1] ? 0 : border",
+   "to": "const right = border",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "between cells only"
+  },
+  {
+   "id": "LK-25",
+   "mutant": "a cell asked for no words is no wider than nothing",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "Math.max(BLANK_PX, Math.ceil((2 * px) / 3))",
+   "to": "0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "has its room"
+  },
+  {
+   "id": "LK-26",
+   "mutant": "clipped words forget their side",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "alignItems: at[cell.text_halign] || 'center'",
+   "to": "alignItems: 'center'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "their own alignment"
+  },
+  {
+   "id": "LK-27",
+   "mutant": "a merged cell spans rows that are not there",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "td.colSpan = across.length",
+   "to": "td.colSpan = cell.colspan",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "rows and columns that are there"
+  },
+  {
+   "id": "LK-28",
+   "mutant": "boxes are painted under the lines",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const pine = state.pine === true",
+   "to": "const pine = false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "bottom to top"
+  },
+  {
+   "id": "LK-29",
+   "mutant": "TradingView's dashes reach every indicator",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
+   "to": "drawingDash",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/labelGeometry.test.js",
+   "expectRed": "every case of the matrix"
+  },
+  {
+   "id": "LK-30",
+   "mutant": "eight tables again",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "table: 9",
+   "to": "table: 8",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "nine places"
+  },
+  {
+   "id": "LK-31",
+   "mutant": "a number size is one of the words' own again",
+   "file": "app/src/components/chart/engine/objectPointSizes.js",
+   "from": "Number.isInteger(pt) && pt >= 0",
+   "to": "[0, 8, 10, 12, 14, 18, 20, 24, 36].includes(pt)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "any whole number is a size"
   }
  ]
 }

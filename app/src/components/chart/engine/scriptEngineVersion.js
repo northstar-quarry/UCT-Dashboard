@@ -909,8 +909,15 @@
  *  (J) OLD SCRIPTS AND WRAPPED LINES (489-498): `style=histogram` in versions 1 to 3 is `plot.style_histogram`; a level with no look of its own is grey
  *  and dashed in versions 1 and 2; inside a function, a line that begins with `:`, or with a sign at an indent no block has, carries on the line
  *  above (⚰️ `m` then ` + r` answered `r`).
+ *  (F) WHAT A PINE SCRIPT DRAWS (`Hist Check 501`-`515`, TradingView's own canvas calls): `pineDrawings.js`, `pineTable.js`, `boxText.js`. A label is one
+ *  shape, body and pointer, sized by its font; an arrow is two open arms; a glyph, a box's words (its largest size that fits, `text.wrap_auto`), the
+ *  typeface and `font.family_monospace` are TradingView's; bottom to top stand fills, lines, polylines, boxes, labels. A table's cell is as large as
+ *  TradingView's, its border runs between cells only, its frame outside them, `width` and `height` are a share of the pane. ANY WHOLE NUMBER IS A TEXT
+ *  SIZE (⚰️ `text_size = 11` took its drawing away), and nine tables are drawn (⚰️ the limit was eight, and a script with one in every place drew nothing).
+ *  Every drawing that is not a Pine script's looks as it did (`state.pine`).
  *  Rails: runtime/__tests__/{engine152,engine152.vendor,symbolFacts,movingLengths,plotWords}.test.js, ast/pine.requestResolution.test.js, tests of the
- *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js;
+ *  Python twin, __tests__/{pineMarks,pointInk}.test.js, {aheadOfNewest,sticksAndAreas,tvDashes}.test.js,
+ *  __tests__/pineDrawings.test.js, runtime/__tests__/drawingWords.test.js;
  *  faults: ci/mutants/{engine152-dec24,engine152-looks}.json. */
 export const SCRIPT_ENGINE_VERSION = 152
 

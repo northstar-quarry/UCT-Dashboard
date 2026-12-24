@@ -99,6 +99,7 @@ import { toRenderState } from './objectRenderState'
 import { createPortedUnderlay } from './portedUnderlay.js'
 import { drawingHosts } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
+import { isPineLook } from './pineDrawings.js'
 import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, boxTextInView, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
@@ -2033,7 +2034,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
           { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null })).value
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def) })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         if (labelSpacingOn(def, inst) && rstate0.labels.length) {
           rstate0.labelSpacing = true
@@ -2180,7 +2181,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // `chart.bg_color` draw as the chart they are on (`objectTheme.js`).
           // ⭐ C37 — and the program's Pine version, for the defaults that depend on it.
           state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null }),
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null, pineLook: isPineLook(def) }),
           form: reader.form,
           // ⛔⛔ THE NODES THE OBJECT LANE COULD NOT EVALUATE, CARRIED OUT OF THE
           // ATTEMPT INSTEAD OF DISCARDED. `objectReaderFor` has always answered

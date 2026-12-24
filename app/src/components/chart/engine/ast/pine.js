@@ -161,7 +161,7 @@ import { wholeTransparency, unpackColor } from '../colorInt.js'
 import { hexToPacked, byteTransparency, gradientChannelTree, objectHexToPacked, GRADIENT_ZERO_COLOUR, fromGradient, packedToObjectHex } from '../runtime/colours.js'
 import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, themeColourWithTransparency, parseThemeColour } from '../objectTheme.js'
-import { POINT_SIZE_ANCHORS } from '../objectPointSizes.js'
+import { isPointSize } from '../objectPointSizes.js'
 import { VERSIONS_WITH_OBJECT_DEFAULTS } from '../objectDefaults.js'
 
 // ⭐⭐ KIND 4 — the symbol-scoped vocabulary, as DATA. Every value in
@@ -24472,11 +24472,6 @@ function staticBuiltin(name, v) {
     default: return null
   }
 }
-/** The int sizes the reference equates with a `size.*` word, per family (0 is `size.auto`). */
-const POINT_SIZE_ANCHOR_SET = Object.freeze({
-  label: new Set([0, ...Object.values(POINT_SIZE_ANCHORS.label)]),
-  boxTable: new Set([0, ...Object.values(POINT_SIZE_ANCHORS.boxTable)]),
-})
 /** ⛔ A helper body run before bar 0 stops after this many loop passes in all. */
 const STATIC_HELPER_MAX_PASSES = 1000
 
@@ -27101,7 +27096,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   // `CELL_PROPS`) whose vocabulary is `objectEnumValue`'s. `width`/`height` are
   // deliberately absent: they are numbers.
   const ENUM_SLOTS = new Set(['position', 'text_size', 'size', 'style', 'border_style',
-    'text_halign', 'text_valign', 'text_align', 'xloc', 'yloc', 'extend', 'text_formatting'])
+    'text_halign', 'text_valign', 'text_wrap', 'text_align', 'xloc', 'yloc', 'extend', 'text_formatting', 'text_font_family'])
 
   /** An enum-valued expression, read with `textNodeOf`'s walk and enum leaves.
    *  Returns a `text` template because that is what the object runtime already
@@ -28337,11 +28332,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       if (slot === 'text_size' || slot === 'size') {
         const pt = staticPropValue(node, scopeEnv)
         if (pt && 'n' in pt) {
-          // ⛔ Engine 52 (review M5) — only a size the reference EQUATES with a word is served
-          // (`POINT_SIZE_ANCHORS`: labels 0/7/10/12/18/24, boxes and cells 0/8/10/14/20/36);
-          // any other int's pixels are unwitnessed, so it is withheld by name.
-          const anchors = POINT_SIZE_ANCHOR_SET[slot === 'size' ? 'label' : 'boxTable']
-          if (Number.isFinite(pt.n) && anchors.has(pt.n)) {
+          // ⭐ Engine 152 — any whole number is that many pixels (`objectPointSizes.js`); one below 0 or not whole is withheld by name.
+          if (isPointSize(pt.n)) {
             diagnostics.textSizePointsServed = (diagnostics.textSizePointsServed || 0) + 1
             return { v: 'const', value: pt.n }
           }

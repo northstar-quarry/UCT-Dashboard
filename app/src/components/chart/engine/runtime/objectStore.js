@@ -30,7 +30,7 @@ import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
 import { ENUM_NA_SENTENCE, ENUM_DROPS } from '../enumNaRule.js'
-import { pointSizeWord } from '../objectPointSizes.js'
+import { isPointSize } from '../objectPointSizes.js'
 import { fresh } from './slices.js'
 import { writeCell, spanned, CELL_WRITE } from '../objectCells.js'
 
@@ -419,10 +419,9 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         // ⭐⭐ ENGINE 52 — Pine v6's INTEGER text size, in typographic points (`text_size = 11`):
         // carried as that number, as the host lane carries it; the renderers size it
         // (`objectCanvas.js::textSizePx`, the reference's word ↔ point table). 0 is `size.auto`.
-        // Only a size the reference equates with a word (`objectPointSizes.js`); any other int
-        // is withheld by name, as the host lane withholds it.
+        // One below 0 or not whole is withheld by name, as the host lane withholds it (`objectPointSizes.js`).
         if ((prop === 'size' || prop === 'text_size') && isNum(raw) && Number.isFinite(raw)) {
-          if (pointSizeWord(raw, prop === 'size' ? 'label' : 'boxTable') !== null) return raw
+          if (isPointSize(raw)) return raw
           withhold(fam, ENUM_DROPS.pointsUnwitnessed.sentence)
           return undefined
         }
