@@ -1323,6 +1323,10 @@
    "call": "sum(close, 14)"
   },
   {
+   "name": "syminfo.current_contract",
+   "call": "syminfo.current_contract(close)"
+  },
+  {
    "name": "ta.alma",
    "call": "ta.alma(close, 14, 0.85, 6)"
   },
