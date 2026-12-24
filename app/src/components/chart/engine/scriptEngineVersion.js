@@ -865,7 +865,17 @@
  *  (289, 294, 134). (G) A text a script's own helper puts together is a format
  *  (`str.tostring(x, f())`). A window reaching past 960 bars. 19 more public libraries. Rails: runtime/__tests__/{engine149,engine149.vendor,
  *  cloudShapes2}.test.js; faults: ci/mutants/{engine149-dec23,cloud-shapes-dec23,evening-states-dec23,lists-and-handed-values-dec23}.json. */
-export const SCRIPT_ENGINE_VERSION = 149
+/** 150 = OLDER SCRIPTS AND THEIR ORDERS, AND CALLS WRITTEN OTHER WAYS, AS READ (`Hist Check 290`, `398`-`418`, NYSE:RDDT 1D, 2026-12-24; 290 NYSE:CRCL).
+ *  Contains 149. (A) VERSIONS 1 TO 3: a name read before its own line is what it was that many bars back (290), `ticker` / `tickerid` are the chart's
+ *  symbol, `strategy.*` orders take version 4's arguments (400, 401, 405), and a version 2 position may exceed the equity (415). (B) ORDERS:
+ *  `strategy.cancel_all()` also cancels a close waiting for the next bar (410 to 413); `strategy.order` larger than the opposite position closes it and
+ *  opens the rest the other way at one price (B-ORDER-TURN, 405, 414); a size in percent of the equity with trades open is of the whole equity, open
+ *  profit in (405, 415); `strategy.risk.allow_entry_in` in versions 4 and 5, from a setting too (403, 404). (C) A SETTER HANDED A POINT
+ *  (`set_first_point`, `set_top_left_point`, `set_point`, ...) writes the point's index, or its time on a drawing placed by time, and its price, and what
+ *  the point lacks as missing (399, 416). (D) NAMED ARGUMENTS of the built-in functions are the call with them in order (417, 418); `ta.alma(..., floor =
+ *  true)` rounds its centre down to a whole bar; `time(na)` is the time of the chart's own bar (418). A value may be named `indicator`. Rails:
+ *  runtime/__tests__/{engine150,engine150.vendor}.test.js, strategyGrading; faults: ci/mutants/engine150-dec24.json. */
+export const SCRIPT_ENGINE_VERSION = 150
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
