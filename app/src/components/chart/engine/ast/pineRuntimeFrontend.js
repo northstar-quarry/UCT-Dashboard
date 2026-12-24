@@ -3734,6 +3734,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return { ...node, args: [...given, ...added] }
   }
+  /** ⭐ A built-in this engine holds no value for (`syminfo.description`), handed to a parameter the function never reads: nothing the
+   *  script draws can show it (`relative-volume`'s `f_fillCell2(…, _value)` prints the ticker), so it is `na` there. Read, it refuses by name. */
+  const withoutUnreadArgs = (node, scope) => {
+    const src = atObjectDoor ? null : fnSourceByName.get(node.name)
+    if (!src || !(node.args || []).some((a) => argNode(a) && argNode(a).type === 'name' && String(argNode(a).name).includes('.'))) return node
+    const reads = (p) => {
+      const inToks = (toks) => (toks || []).some((t) => t.kind === 'ident' && (t.value === p || String(t.value).startsWith(`${p}.`)))
+      const inLines = (lines) => (lines || []).some((l) => inToks(l.header) || inLines(l.sub))
+      return inToks(src.toks.slice(src.arrow + 1)) || inLines(src.st.sub)
+    }
+    let changed = false
+    const args = node.args.map((a, k) => {
+      const v = argNode(a)
+      if (!v || v.type !== 'name' || env.has(v.name) || scope.lookup(v.name.split('.')[0]) !== null || a.name || !src.params[k] || reads(src.params[k])) return a
+      try { makeResolver().resolve(v) } catch (e) {
+        if (!(e instanceof PineRefusal) || e.guard !== 'pine:builtin') return a
+        changed = true
+        return { ...a, value: { type: 'name', name: 'na', tok: v.tok } }
+      }
+      return a
+    })
+    return changed ? { ...node, args } : node
+  }
   /** ⭐ C35 — name → the definition's `{st, toks, arrow}`, kept for a definition
    *  whose held refusal a call site may settle (`simpleSpecialisation`). */
   const deferredFnDefs = new Map()
@@ -3755,6 +3778,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const isUserFn = (name) => fnByName.has(name) || deferredFnRefusals.has(name)
   const callSites = []
   const root = new Scope(null)
+  // ⭐ PRE- AND POST-MARKET ARE FALSE ON A DAY OR LONGER: "Extended hours data is only shown on intraday timeframes; on "1D" and above,
+  // this variable is always `false`" (the user manual, Sessions; `vw-bi-session-isfirstbar-spy-1d-2026-11-19` F6, F7: 0 on every bar).
+  // ⛔ On an intraday chart they are the chart's own session setting, which a run does not hold: refused by name.
+  if (!atObjectDoor && pineVersion >= 5 && /^\d*[DWM]$/.test(String(opts.tf || ''))) {
+    for (const t of lexed.tokens || []) {
+      if (!/^session\.is(pre|post)market$/.test(String(t.value)) || env.has(t.value)) continue
+      env.set(t.value, { kind: 'expr', node: { type: 'number', value: 0, tok: { ...t, kind: 'ident', value: 'false' } }, env: new Map(), at: locate(t), depth: 0, owner: null, r4: 0, region: 0 })
+    }
+  }
 
   /** The function currently being compiled — `null` inside the main program.
    *  ⭐ A slot's OWNER, which is what makes its address frame-relative. */
@@ -8142,6 +8174,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         // ⭐ (the colours unit) — a built-in that makes a colour, and one that hands back the type of what it is given
         if (!atObjectDoor && !definedNames.has(name)) {
+          if (producesText(name) || name === 'str.format' || isRunTostring(node)) return makeTy('text')   // as `holdsText` says
           if (producesColour(name) || name === 'input.color') return makeTy('colour')
           if (name === 'color' && (node.args || []).length === 1) return makeTy('colour')
           const of = COLOUR_CARRIERS[name]
@@ -12184,7 +12217,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return textCall(`${name}/instant`, [lowerExpr(given[0], scope), str(zone)])
     }
     // (`time_close(tf, session)` with a session a call site fixes is the column its literal is, as `time`'s)
-    if ((name === 'time' ? given.length >= 1 : name === 'time_close' && given.length >= 2) && given.length <= 3 && !inRequestValue) {
+    // (and `timeframe.change(tf)` with a name that holds one fixed text is the literal's column)
+    if ((name === 'time' ? given.length >= 1 : name === 'time_close' ? given.length >= 2 : name === 'timeframe.change' && given.length === 1
+      && given[0].type === 'name') && given.length <= 3 && !inRequestValue) {
       const rebuilt = rebuiltSessionClockCall(node, scope)
       return rebuilt ? column(columnOf(rebuilt, at)) : null
     }
@@ -13939,6 +13974,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // before any path below counts or lowers the arguments.
         if (fnParamNamesByName.has(node.name)) node = bindNamedUserArgs(node, scope)
         if (fnDefaultsByName.has(node.name)) node = completeUserArgs(node, scope)
+        node = withoutUnreadArgs(node, scope)
         if (!atObjectDoor && pineVersion >= 6 && writtenNa().at.has(node.name)
           && (node.args || []).some((a, i) => writtenNa().at.get(node.name).has(i) && writtenNaColour(argNode(a), scope))) {
           throw new RuntimeRefusal('runtime:colour', WRITTEN_NA_WHY, locate(node.tok))
@@ -14385,7 +14421,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               return textCall('str.tostring/fmt', [shownValue(v0, scope), str(written)])
             }
             // ⭐⭐ ENGINE 135 — a format the run chooses (`hist-check-40` row 57), the tick beside it for `format.mintick`
-            if (!atObjectDoor && f && written === null && holdsText(f, scope)) {
+            // (or a function of the script's own hands back: `tickFormat()` whose last line works a text out)
+            if (!atObjectDoor && f && written === null && (holdsText(f, scope) || (f.type === 'call' && isTextTy(exprType(f, scope))))) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/any', [shownValue(v0, scope), lowerExpr(f, scope), str(tick)])
             }
@@ -20216,6 +20253,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // the name is the side it takes (a text, or the symbol's own), not a value worked out bar by bar
         if (!atObjectDoor && !mutable && enumDecls.size && value && value.type === 'ternary' && enumOf(value, scope) === null
           && holdsText(value, scope) && containsEnum(value.test, scope)) value = settledArg(value, scope)
+        if (!atObjectDoor && !mutable && value && value.type === 'ternary') value = withoutArmNeverTaken(value, scope)
         // ⭐⭐ ENGINE 49 — the host's v3+ `pine:cycle` refusal of a declaration that reads its own
         // history (`pine.js::selfReferencingDeclaration`), with its one sentence. This lane binds
         // the name itself (an `env` macro, or a slot declared before its initialiser is lowered),
@@ -22118,6 +22156,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const sl = scope ? scope.lookup(node.name) : null
         if (sl === root.lookup(node.name)) return lit.value
       }
+      // ⭐ …and a text the main program chooses once, before bar 0 (`var string tf = timeframe.isdaily ? "M" : "W"`, `tf = switch mode`)
+      const slot = atObjectDoor || !node.tok ? null : root.lookup(node.name)
+      if (slot !== null && isTextTy(slotTy(slot)) && (scope || root).lookup(node.name) === slot) {
+        const w = settledReadable(node.name)
+        const chosen = w && !w.again ? settledNameOf(node.name, node.tok.index) : null
+        return chosen ? fixedTextOf(chosen, root, depth + 1) : null
+      }
       return null
     }
     // ⭐⭐ W4 T3 — TWO FIXED TEXTS JOINED WITH `+` ARE A FIXED TEXT (`_sessPeriod + ":1234567"`,
@@ -22169,6 +22214,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (node.type !== 'ternary') return node
     const v = settledTestOf(node.test, scope, depth + 1)
     return v === null ? node : settledArg(v !== 0 ? node.yes : node.no, scope, depth + 1)
+  }
+  /** ⭐ `show and higher(tf) ? ta.vwap(src, timeframe.change(tf)) : na` with `show` off: the arm never runs, so a built-in in it that this
+   *  engine does not hold stops nothing (`anchored-vwap-pinch-handoff-intervals-and-signals`, whose "2D" anchor is off as it comes:
+   *  `na` on every bar of RDDT and SPY). Switched on, it refuses by name. ⛔ Only an arm the column lane refuses is left out. */
+  const withoutArmNeverTaken = (node, scope) => {
+    const settled = (t) => {
+      if (t && t.type === 'binary' && (t.op === 'and' || t.op === '&&')) {
+        const l = settled(t.left)
+        return l === 0 ? 0 : settled(t.right) === 0 ? 0 : l === null ? null : settled(t.right)
+      }
+      return settledTestOf(t, scope, 0)
+    }
+    const v = settled(node.test)
+    if (v === null) return node
+    const [taken, never] = v !== 0 ? [node.yes, node.no] : [node.no, node.yes]
+    if (readsSlot(never, scope)) return node
+    try { makeResolver().resolve(never) } catch (e) { return e instanceof PineRefusal ? taken : node }
+    return node
   }
   /** What a test is on every bar, when it is settled before bar 0: every fixed text in it is read first, by this lane's own
    *  reader (the resolver would answer a text setting from the author's default). Else `null`. */
