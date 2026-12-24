@@ -639,6 +639,15 @@ def _placed(drawings: Any, bars: int, dropped: Any) -> Dict[str, Any]:
         return {}
 
 
+def _table_message(drawings: Any) -> Any:
+    """(2026-12-24) the run's table whose values were replaced by one message row (`door_table_blanks.message_row`)."""
+    try:
+        from api.services import door_table_blanks
+        return door_table_blanks.message_row(drawings)
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -951,6 +960,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "tables": table_reads(drawings),
                          "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
+                         "message": _table_message(drawings),   # (2026-12-24) values replaced by one message row
                          **_placed(drawings, len(rows), parsed.get("dropped")),
                          # (2026-12-22) where each stands, and what was drawn and taken off before the last bar
                          # (its own key: `placed` is the picture compare's, another shape)

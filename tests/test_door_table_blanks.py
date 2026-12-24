@@ -96,13 +96,18 @@ REPLACER = SIZER.replace("""      for (const r of [0.125, 0.25, 0.5]) {
                     "['Entry', bar.close.toFixed(2), ''], ['Risk', 'Shares', 'Value']")
 
 
+def _msg(drawings):
+    return tb.replaced_values({"drawings": {"blank": tb.blanks(drawings), tb.REPLACED: tb.message_row(drawings)}})
+
+
 def test_THE_CASE_a_message_row_in_place_of_the_values_is_a_finding_and_says_so():
     assert REPLACER != SIZER and "No valid stop" in REPLACER
     run = ssl.run(REPLACER, BARS)
-    read = run["drawings"]["blank"]
-    assert read["blank"] == 0 and read[tb.REPLACED]["text"] == "No valid stop at this setting"
+    assert run["drawings"]["blank"]["blank"] == 0                            # no n/a anywhere: the old read is silent
+    assert run["drawings"][tb.REPLACED]["text"] == "No valid stop at this setting"
     record = sv.run_record(run["meta"], run["columns"], run["drawings"])
-    found = tb.mostly_blank(record)
+    assert tb.mostly_blank(record) == []
+    found = tb.replaced_values(record)
     assert [f.code for f in found] == ["table-blank"] and tb.whenever_fits(found)
     assert 'shows the row "No valid stop at this setting" in place of the values under Risk, Shares, Value' in found[0].sentence
     assert "shows one message row in place of its values" in sv.repair_note({}, found)
@@ -112,8 +117,10 @@ def test_THE_CASE_a_message_row_in_place_of_the_values_is_a_finding_and_says_so(
 
 def test_CONTROL_the_same_table_with_a_valid_stop_has_its_values():
     run = ssl.run(REPLACER, BARS, inputs={"off": -2})
-    assert tb.REPLACED not in run["drawings"]["blank"]
-    assert tb.mostly_blank(sv.run_record(run["meta"], run["columns"], run["drawings"])) == []
+    assert run["drawings"][tb.REPLACED] is None
+    record = sv.run_record(run["meta"], run["columns"], run["drawings"])
+    assert tb.replaced_values(record) == [] and tb.mostly_blank(record) == []
+    assert tb.said_with("A sizing table.", record) == "A sizing table."
 
 
 def test_CONTROL_a_note_under_real_values_a_section_title_and_a_bare_header_are_not_replaced():
@@ -124,16 +131,19 @@ def test_CONTROL_a_note_under_real_values_a_section_title_and_a_bare_header_are_
     assert tb.replaced(_table(["Metric", "Value"], ["Not enough bars", ""])[0]["cells"]) is None   # one value column
     assert tb.replaced(_table(["Q1", "Q2", "Q3"], ["Not enough bars", "", ""])[0]["cells"]) is None  # a header with digits
     assert tb.replaced(_table(head, ["2025", "", ""])[0]["cells"]) is None                          # a number, not text
-    assert _found(_table(head, ["EPS", "2.10", "+4%"], ["Data as of the last close", "", ""])) == []
+    assert _msg(_table(head, ["EPS", "2.10", "+4%"], ["Data as of the last close", "", ""])) == []
 
 
-def test_the_message_counts_toward_the_same_finding_and_the_kill_switch_holds(monkeypatch):
+def test_one_table_is_one_finding_and_the_kill_switch_holds(monkeypatch):
     table = _table(["Entry", "12.50", "", ""], ["Risk", "$ at risk", "Shares", "Position"],
                    ["Stop is on the wrong side of price", "", "", ""])
-    assert tb.blanks(table)[tb.REPLACED]["under"] == ["Risk", "$ at risk", "Shares", "Position"]
-    assert [f.code for f in _found(table)] == ["table-blank"]
+    assert tb.message_row(table)["under"] == ["Risk", "$ at risk", "Shares", "Position"]
+    assert [f.code for f in _msg(table)] == ["table-blank"]
+    # a table that is also mostly n/a already makes the n/a finding: the message adds none
+    na = _table(["Entry", "n/a", "n/a", "n/a"], ["Risk", "$ at risk", "Shares", "Position"], ["No stop", "", "", ""])
+    assert [f.code for f in _found(na)] == ["table-blank"] and _msg(na) == []
     monkeypatch.setenv(tb.ENV, "off")
-    assert _found(table) == []
+    assert _msg(table) == [] and tb.message_row(table) is not None
 
 
 # ── in the turn: a table that mostly reads n/a rides the ONE self-check repair, and a table of numbers never does ──────
@@ -231,6 +241,23 @@ def test_PAST_THE_HINT_BUDGET_CONTROL_a_table_of_numbers_starts_no_call(model, m
     assert "read n/a" not in out["reply"]
 
 
+MESSAGE = {"drawings": {"count": 1, "kinds": ["table"], "blank": {"table": "size", "values": 1, "blank": 0},
+                        tb.REPLACED: {"text": "No valid stop at this setting", "under": ["Risk", "Shares", "Value"],
+                                      "table": "size"}}}
+
+
+def test_IN_THE_TURN_a_message_row_in_place_of_the_values_gets_the_same_repair_past_the_hint_budget(model, monkeypatch):
+    _clock(monkeypatch, 31.0)
+    fixed = REPLACER.replace("default: 2,", "default: -2,")
+    model["answers"] += [_answer(REPLACER), _answer(fixed)]
+    model["records"] += [MESSAGE, FULL]
+    trace = {}
+    out = _turn(trace)
+    assert out["script"]["source"] == fixed and len(model["messages"]) == 2
+    assert trace["js"]["verify_repaired"] == ["table-blank"] and trace["js"]["table_replaced"] is True
+    assert "No valid stop at this setting" in " ".join(str(m["content"]) for m in model["messages"][1][-1:])
+
+
 def test_NO_ROOM_FOR_A_REPAIR_the_member_reads_it_in_one_plain_sentence(model, monkeypatch):
     _clock(monkeypatch, 72.0)
     assert not dconv.another_call_fits("js_repair")
@@ -277,4 +304,4 @@ def test_RAIL_no_served_build_is_called_mostly_blank(gid):
     v = hgb.verdict_of(SERVED[gid], SERVED[gid]["chart"])
     if not v.ran:
         pytest.skip("self-verify cannot run here (no bars or no engine bundle)")
-    assert tb.mostly_blank(v.record) == []
+    assert tb.mostly_blank(v.record) == [] and tb.replaced_values(v.record) == []

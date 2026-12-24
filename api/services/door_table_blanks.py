@@ -51,8 +51,8 @@ DETAIL = ("A table that reads n/a at its default settings shows the member nothi
           "the series that holds it. What the symbol truly does not have stays n/a: then write the reason in the table "
           "in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing exactly as written.")
 CODE = "table-blank"
-#: (2026-12-24) the read's key for a table whose values were replaced by a message row (`replaced`)
-REPLACED = "replaced"
+#: (2026-12-24) the run's drawing facts key for a table whose values were replaced by a message row (`message_row`)
+REPLACED = "message"
 #: the most of a message row's text a finding or sentence quotes
 MESSAGE_MAX = 80
 DETAIL_REPLACED = ("A table that shows one message row in place of its values at its default settings shows the member "
@@ -70,6 +70,51 @@ def on() -> bool:
         return (os.environ.get(ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
     except Exception:                              # noqa: BLE001
         return True
+
+
+def blanks(drawings: Any) -> Optional[Dict[str, Any]]:
+    """``{"table": id, "values": n, "blank": m}`` for the run's table with the most "n/a" cells: the cells right of its
+    first column that hold a number, and those that read n/a. None when the run drew no table. Never raises."""
+    best: Optional[Dict[str, Any]] = None
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            if not isinstance(d, Mapping) or d.get("kind") != "table":
+                continue
+            values = blank = 0
+            for c in d.get("cells") or []:
+                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+                text = q.get("text")
+                if not isinstance(c.get("col"), int) or c["col"] < 1 or not isinstance(text, str):
+                    continue
+                if _BLANK.match(text.strip()):
+                    blank += 1
+                elif _NUMBER.search(text):
+                    values += 1
+            if best is None or blank > best["blank"]:
+                best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank}
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+    return best
+
+
+def mostly_blank(record: Any) -> List[Any]:
+    """`door_self_verify.Finding`s (code ``table-blank``) off a run's record (`door_self_verify.run_record`, whose
+    ``drawings.blank`` is `blanks`): [] unless a table is mostly n/a. Never raises."""
+    try:
+        if not on():
+            return []
+        from api.services.door_self_verify import Finding
+        read = ((record or {}).get("drawings") or {}).get("blank") if isinstance(record, Mapping) else None
+        if not isinstance(read, Mapping):
+            return []
+        blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
+        if blank < MIN_BLANK or blank < values:
+            return []
+        return [Finding(CODE, str(read.get("table") or "table"),
+                        f"on these bars, at its default settings, {blank} of the {blank + values} values its table "
+                        f"shows read n/a", detail=DETAIL)]
+    except Exception:                              # noqa: BLE001 -- a check never breaks a turn
+        return []
 
 
 def _text(c: Any) -> Optional[str]:
@@ -106,65 +151,38 @@ def replaced(cells: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
-def blanks(drawings: Any) -> Optional[Dict[str, Any]]:
-    """``{"table": id, "values": n, "blank": m}`` for the run's table with the most "n/a" cells: the cells right of its
-    first column that hold a number, and those that read n/a. None when the run drew no table. Never raises."""
-    best: Optional[Dict[str, Any]] = None
-    message: Optional[Dict[str, Any]] = None
+def message_row(drawings: Any) -> Optional[Dict[str, Any]]:
+    """The first table of a run (`script_server_lane.run`'s drawings) whose values were replaced by a message row
+    (`replaced`), with its id (``table``); None when there is none. Never raises."""
     try:
         for d in drawings if isinstance(drawings, list) else []:
-            if not isinstance(d, Mapping) or d.get("kind") != "table":
-                continue
-            values = blank = 0
-            for c in d.get("cells") or []:
-                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
-                text = q.get("text")
-                if not isinstance(c.get("col"), int) or c["col"] < 1 or not isinstance(text, str):
-                    continue
-                if _BLANK.match(text.strip()):
-                    blank += 1
-                elif _NUMBER.search(text):
-                    values += 1
-            if best is None or blank > best["blank"]:
-                best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank}
-            if message is None:                        # (2026-12-24) values replaced by one message row
-                message = replaced(d.get("cells"))
-                if message is not None:
-                    message = {**message, "table": str(d.get("id") or "table")}
+            if isinstance(d, Mapping) and d.get("kind") == "table":
+                got = replaced(d.get("cells"))
+                if got is not None:
+                    return {**got, "table": str(d.get("id") or "table")}
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
-    return {**best, REPLACED: message} if best is not None and message else best
+    return None
 
 
-def mostly_blank(record: Any) -> List[Any]:
-    """`door_self_verify.Finding`s (code ``table-blank``) off a run's record (`door_self_verify.run_record`, whose
-    ``drawings.blank`` is `blanks`): [] unless a table is mostly n/a. Never raises."""
+def replaced_values(record: Any) -> List[Any]:
+    """The finding (code ``table-blank``, `DETAIL_REPLACED`) for a run whose table shows a message row in place of its
+    values (the record's ``drawings.message``, `message_row`): [] when there is none, when the table already makes the
+    mostly-n/a finding (one finding for one table), or switched off. Never raises."""
     try:
-        if not on():
+        if not on() or mostly_blank(record):
+            return []
+        draw = (record or {}).get("drawings") if isinstance(record, Mapping) else None
+        message = draw.get(REPLACED) if isinstance(draw, Mapping) else None
+        if not isinstance(message, Mapping) or not message.get("text"):
             return []
         from api.services.door_self_verify import Finding
-        read = ((record or {}).get("drawings") or {}).get("blank") if isinstance(record, Mapping) else None
-        if not isinstance(read, Mapping):
-            return []
-        blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
-        if blank < MIN_BLANK or blank < values:
-            return _replaced_finding(read.get(REPLACED))
-        return [Finding(CODE, str(read.get("table") or "table"),
-                        f"on these bars, at its default settings, {blank} of the {blank + values} values its table "
-                        f"shows read n/a", detail=DETAIL)]
+        return [Finding(CODE, str(message.get("table") or "table"),
+                        f"on these bars, at its default settings, its table shows the row \"{message['text']}\" in place "
+                        f"of the values under {', '.join(str(x) for x in (message.get('under') or [])[:4])}",
+                        detail=DETAIL_REPLACED)]
     except Exception:                              # noqa: BLE001 -- a check never breaks a turn
         return []
-
-
-def _replaced_finding(message: Any) -> List[Any]:
-    """The finding for a table whose values were replaced by a message row (``read["replaced"]``), or []."""
-    if not isinstance(message, Mapping) or not message.get("text"):
-        return []
-    from api.services.door_self_verify import Finding
-    return [Finding(CODE, str(message.get("table") or "table"),
-                    f"on these bars, at its default settings, its table shows the row \"{message['text']}\" in place of "
-                    f"the values under {', '.join(str(x) for x in (message.get('under') or [])[:4])}",
-                    detail=DETAIL_REPLACED)]
 
 
 def whenever_fits(findings: Any) -> bool:
@@ -180,13 +198,15 @@ def said_with(said: Any, record: Any) -> Any:
     """``said`` with the one sentence (`SAID`) when the shipped build's run (``record``) has a table that is mostly n/a;
     unchanged otherwise, and when it is already there. Never raises."""
     try:
+        if replaced_values(record) and isinstance(said, str):   # (2026-12-24) a message row in place of values
+            line = SAID_REPLACED.format(text=record["drawings"][REPLACED]["text"])
+            return said if line in said else f"{said} {line}".strip()
         found = mostly_blank(record)
         if not found or not isinstance(said, str):
             return said
         read = record["drawings"]["blank"]
         blank, values = int(read["blank"]), int(read["values"])
-        line = (SAID.format(blank=blank, total=blank + values) if found[0].detail == DETAIL
-                else SAID_REPLACED.format(text=read[REPLACED]["text"]))
+        line = SAID.format(blank=blank, total=blank + values)
         return said if line in said else f"{said} {line}".strip()
     except Exception:                              # noqa: BLE001 -- the reply stands as written
         return said

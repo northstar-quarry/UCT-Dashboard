@@ -58,12 +58,12 @@
   },
   {
    "id": "TR-1",
-   "mutant": "a message row in place of the values is not counted",
-   "file": "api/services/door_table_blanks.py",
-   "from": "            return _replaced_finding(read.get(REPLACED))\n",
-   "to": "            return []\n",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
-   "expectRed": "THE_CASE_a_message_row_in_place_of_the_values"
+   "mutant": "a message row in place of the values never reaches the turn's findings",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                found += door_table_blanks.replaced_values(verdict.record)   # (2026-12-24) values became one message row\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "IN_THE_TURN_a_message_row_in_place_of_the_values"
   },
   {
    "id": "TR-2",
@@ -71,7 +71,7 @@
    "file": "api/services/door_table_blanks.py",
    "from": "            if not all(right) or any(_NUMBER.search(x) for x in right):\n",
    "to": "            if not all(right):\n",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
    "expectRed": "CONTROL_a_note_under_real_values"
   },
   {
@@ -80,7 +80,7 @@
    "file": "api/services/door_table_blanks.py",
    "from": "            if not all(_WORD.search(u.get(0, \"\")) and all(not u.get(col) for col in range(1, width + 1))\n",
    "to": "            if not any(_WORD.search(u.get(0, \"\")) and all(not u.get(col) for col in range(1, width + 1))\n",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
    "expectRed": "CONTROL_a_note_under_real_values"
   },
   {
@@ -89,8 +89,26 @@
    "file": "api/services/door_table_blanks.py",
    "from": "        if width < 2:\n",
    "to": "        if width < 1:\n",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py -k \"message or replaced or valid_stop\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
    "expectRed": "CONTROL_a_note_under_real_values"
+  },
+  {
+   "id": "TR-5",
+   "mutant": "a table already mostly n/a is given a second finding for its message row",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if not on() or mostly_blank(record):\n",
+   "to": "        if not on():\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "test_one_table_is_one_finding"
+  },
+  {
+   "id": "TR-6",
+   "mutant": "the run's message read is dropped from the record",
+   "file": "api/services/door_self_verify.py",
+   "from": "            if drawings.get(\"message\"):                # (2026-12-24) `door_table_blanks.message_row`\n",
+   "to": "            if False:                # (2026-12-24) `door_table_blanks.message_row`\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "THE_CASE_a_message_row_in_place_of_the_values"
   }
  ]
 }

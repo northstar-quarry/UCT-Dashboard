@@ -3057,6 +3057,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # (2026-12-21, triage next tier) one of the page's own averages, drawn again for a condition
                 from api.services import door_lints_page   # noqa: PLC0415
                 found += door_lints_page.findings(source, message, asked_before, prior, picture)
+                found += door_table_blanks.replaced_values(verdict.record)   # (2026-12-24) values became one message row
                 # (2026-12-24) which of the two newest self-check shapes this turn's findings hold, by name only
                 if any(f.code == door_self_verify.FAMILY_NONE for f in found):
                     trace["js"]["family_never_drawn"] = True

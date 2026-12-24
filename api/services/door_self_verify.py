@@ -1584,6 +1584,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
             draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank", "placed")}
+            if drawings.get("message"):                # (2026-12-24) `door_table_blanks.message_row`
+                draw["message"] = drawings["message"]
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
