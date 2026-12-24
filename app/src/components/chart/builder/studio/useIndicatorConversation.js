@@ -58,15 +58,6 @@ import { turnStepAction } from '../authoring/turnSteps'
 import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory, saveVersionLabel } from '../../../../hooks/useUserDefinitions'
 import { useReloadHold } from '../../../../lib/useReloadHold'
-import { resolveShowExtended } from '../../../../utils/viewSession'
-
-/** ⭐ (2026-12-24) The session view of the chart whose settings the studio holds: 'extended' | 'regular' (the chart's
- *  own rule, `viewSession.resolveShowExtended`: extended hours unless the chart turned them off), null with no settings
- *  (the door then takes the chart default). */
-export function sessionOfSettings(settings) {
-  if (!settings || typeof settings !== 'object') return null
-  return resolveShowExtended(settings) ? 'extended' : 'regular'
-}
 
 /**
  * @param {object} p

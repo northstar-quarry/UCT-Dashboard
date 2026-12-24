@@ -19,8 +19,11 @@ client = the chart default, extended). `hold` keeps it for the check's own symbo
     route's rule, `clock_hours`). No 15m rows held: no bars, and the check says it could not check on this view (`few_reason`).
   * 1/5/15/30/60 on regular hours: the stored rows as the route formats them, regular-session rows only.
   * 1/5/15/30 on extended hours, D/W/M, another symbol: None (the read as before).
-  * A custom intraday timeframe (240, 120, 45 ...) the browser builds from a native base itself: no stored series, no
-    server copy of the client's bucket rule; left unchecked BY NAME (`few_reason`), never stated from other bars.
+  * A custom intraday timeframe (240, 120, 45 ...) the browser builds from a native base itself: the view's base bars
+    (60 extended: the clock hours above; otherwise the route's rows of the base), bucketed by the client's own rule
+    (`door_chart_buckets`, held to the JS source by its test), the oldest bucket dropped (a cut read may start inside
+    it). Left unchecked BY NAME (`few_reason`), never stated from other bars, where that cannot be proven: a name no
+    regular session cuts (an index, a pair), a row the client buckets by the browser engine (`door_chart_buckets`).
 Kill switch: `DOOR_SELF_CHECK_CHART_VIEW=0` reads as before (no view held, every read the stored series)."""
 from __future__ import annotations
 
@@ -132,13 +135,37 @@ def regular_rows(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     return [r for r in rows if isinstance(r.get("t"), int) and ffseed.is_rth_bar(r["t"])][-int(cap):]
 
 
+def custom_rows(sym: str, tf: str, view: str, cap: int) -> List[Dict[str, Any]]:
+    """The ``view`` chart's bars of a custom minutes code (newest ``cap``): the base the chart builds them from, read
+    on the view's grid, bucketed by the browser's rule (`door_chart_buckets`). [] where that rule's answer cannot be
+    proven here (the check is then left unchecked by name)."""
+    from api.services import door_chart_buckets as dcb
+    got = dcb.spec(tf, view)
+    if got is None:
+        return []
+    minutes, base, anchor = got
+    n = dcb.base_rows_for(minutes, base, cap)
+    if view == EXTENDED:                               # the extended view's base is on the extended grid (`resampleSpec`)
+        src = clock_hours(sym, n) if base == 60 else _formatted(sym, str(base), n)
+    else:                                              # the regular view's base answer, regular rows taken by the bucketer
+        src = _formatted(sym, str(base), min(dcb.CHART_BASE_ROWS, n * REGULAR_READ_FACTOR))
+    built = dcb.bucket(src, minutes, anchor, regular=view == REGULAR)
+    # the oldest bucket may hold only the rows the read reached: dropped, so no bar is stated from part of the chart's
+    return (built or [])[1:][-int(cap):]
+
+
 def rows(sym: str, tf: str, cap: int) -> Optional[List[Dict[str, Any]]]:
     """The held view's bars of ``sym`` ``tf`` (newest ``cap``), or None when the view does not change the read."""
-    if tf not in NATIVE_INTRADAY:                      # D/W/M: no view changes the read, nothing more is looked at
-        return None
+    if tf not in NATIVE_INTRADAY and not custom_intraday(tf):
+        return None                                    # D/W/M: no view changes the read, nothing more is looked at
     view = held(sym)
     if view is None:
         return None
+    if custom_intraday(tf):
+        from api.services import extended_session
+        if not extended_session.applies(sym):
+            return []                                  # an index, a pair: its custom bars are not proven here, said
+        return custom_rows(sym.strip().upper(), tf, view, cap)
     if view == EXTENDED:
         return clock_hours(sym.strip().upper(), cap) if tf == "60" else None
     from api.services import extended_session

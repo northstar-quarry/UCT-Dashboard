@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "THE DOOR'S SELF-CHECK READS THE BARS OF THE MEMBER'S SESSION VIEW (door/self-check-reads-the-members-grid): an extended-hours 60m chart is checked on the clock hours the route builds from 15m, a regular-hours intraday chart on its regular-session rows, a 4-hour chart is left unchecked by name, and the kill switch reads as before.",
+  "about": "THE DOOR'S SELF-CHECK READS THE BARS OF THE MEMBER'S SESSION VIEW (door/self-check-reads-the-members-grid): an extended-hours 60m chart is checked on the clock hours the route builds from 15m, a regular-hours intraday chart on its regular-session rows, a custom minutes chart (240, 45 ...) on the view's base bucketed by the browser's own rule (door_chart_buckets, held to the JS source), what cannot be proven is left unchecked by name, and the kill switch reads as before.",
   "mutants": [
     {
       "id": "V1",
@@ -109,6 +109,114 @@
       "to": "            else None)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_self_check_chart_view.py",
       "expectRed": "test_the_formula_lane_says_a_4_hour_chart_is_unchecked"
+    },
+    {
+      "id": "V13",
+      "mutant": "the extended custom bars are anchored at the regular open",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "ANCHOR_MIN = {\"regular\": 570, \"extended\": 240}",
+      "to": "ANCHOR_MIN = {\"regular\": 570, \"extended\": 570}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_anchors_are_the_clients"
+    },
+    {
+      "id": "V14",
+      "mutant": "a regular custom chart keeps the extended-hours rows",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "        if regular and not ffseed.is_rth_bar(t):\n            continue\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_bucketer_gives_the_hand_computed_bars"
+    },
+    {
+      "id": "V15",
+      "mutant": "the bucket is counted from midnight, not the session start",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "kept.append((t, r, t - ((m - A) % B) * 60))",
+      "to": "kept.append((t, r, t - (m % B) * 60))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_bucketer_gives_the_hand_computed_bars"
+    },
+    {
+      "id": "V16",
+      "mutant": "a bucket closes on its first row",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "            cur[\"c\"] = r[\"c\"]\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_bucketer_gives_the_hand_computed_bars"
+    },
+    {
+      "id": "V17",
+      "mutant": "a bucket's high is its last row's",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "cur[\"h\"] = max(cur[\"h\"], r[\"h\"])",
+      "to": "cur[\"h\"] = r[\"h\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_bucketer_gives_the_hand_computed_bars"
+    },
+    {
+      "id": "V18",
+      "mutant": "the engine-dependent midnight hour is guessed",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "        if m < 60 and DAY_MIN % B:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_what_cannot_be_proven_is_not_built"
+    },
+    {
+      "id": "V19",
+      "mutant": "the read is deeper than the chart's base",
+      "file": "api/services/door_chart_buckets.py",
+      "from": "    return min(CHART_BASE_ROWS, (int(bars) + 1) * per)",
+      "to": "    return (int(bars) + 1) * per",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_the_read_is_no_deeper_than_the_charts_base"
+    },
+    {
+      "id": "V20",
+      "mutant": "a custom chart is left unchecked again",
+      "file": "api/services/door_chart_view.py",
+      "from": "        return custom_rows(sym.strip().upper(), tf, view, cap)",
+      "to": "        return []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_an_extended_4_hour_chart_is_checked_on_the_clock_hours_buckets"
+    },
+    {
+      "id": "V21",
+      "mutant": "the extended custom base is the stored hour grid",
+      "file": "api/services/door_chart_view.py",
+      "from": "        src = clock_hours(sym, n) if base == 60 else _formatted(sym, str(base), n)",
+      "to": "        src = _formatted(sym, str(base), n)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_an_extended_4_hour_chart_is_checked_on_the_clock_hours_buckets"
+    },
+    {
+      "id": "V22",
+      "mutant": "the oldest, possibly cut, bucket is kept",
+      "file": "api/services/door_chart_view.py",
+      "from": "    return (built or [])[1:][-int(cap):]",
+      "to": "    return (built or [])[-int(cap):]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_an_extended_4_hour_chart_is_checked_on_the_clock_hours_buckets"
+    },
+    {
+      "id": "V23",
+      "mutant": "a pair's custom bars are built on an unproven rule",
+      "file": "api/services/door_chart_view.py",
+      "from": "        if not extended_session.applies(sym):\n            return []",
+      "to": "        if False:\n            return []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_a_name_no_regular_session_cuts_stays_unchecked_by_name"
+    },
+    {
+      "id": "V24",
+      "mutant": "the regular custom chart is bucketed as extended",
+      "file": "api/services/door_chart_view.py",
+      "from": "    built = dcb.bucket(src, minutes, anchor, regular=view == REGULAR)",
+      "to": "    built = dcb.bucket(src, minutes, anchor, regular=False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_buckets.py",
+      "expectRed": "test_a_regular_4_hour_chart_is_checked_on_the_regular_session_buckets"
     }
   ]
 }

@@ -158,8 +158,11 @@ def test_no_15m_held_is_said_by_name_never_checked_on_the_stored_grid(store):
 
 
 def test_a_4_hour_chart_is_left_unchecked_by_name():
+    # (2026-12-24) a 4-hour chart is checked on its own bars where they are proven (tests/test_door_chart_buckets.py);
+    # where they are not (a pair: no proven rule) or there are too few, the check is undone and said by name
+    dsv.chart_of({"sym": "BTC-USD", "tf": "240"})
+    assert dsv.read_bars("BTC-USD", "240") == []          # never bars from another timeframe
     dsv.chart_of({"sym": "AAPL", "tf": "240"})
-    assert dsv.read_bars("AAPL", "240") == []             # no stored 4-hour series: no bars from another timeframe
     v = dsv._few(dsv.Verdict(), "AAPL", "240", 0)
     assert v.skipped == view.SKIP_CUSTOM_TF and not v.ran
     assert dsv.line_for(v) == "I couldn't test this one on a 4-hour chart's bars, so check that it looks right."

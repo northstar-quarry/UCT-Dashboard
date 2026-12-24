@@ -30,6 +30,8 @@ import {
   AUTHORING_CONTRACT, AUTHORING_REASONS as R, openDraft, draftTurn, draftUndo, draftStatus, listDrafts,
   saveDraft, showDraftPreview, renameDraft, discardDraft,
 } from '../../components/chart/builder/agentAuthoring'
+// (2026-12-24) the target chart's session view, told to the door with a draft turn (one helper for every surface)
+import { sessionOfSettings } from '../../components/chart/builder/authoring/chartSession'
 
 // (H-RDR-1) the "every chart less the exclusions" set reader (spatialCheck.everyExceptSet), handed in by useAgent: this module
 // cannot import spatialCheck at load (an import cycle through the NL lexicon). Unset, no set is read (F5 asks, as before).
@@ -57,7 +59,11 @@ export function authoringCtx(host, chartRef = null) {
   try { rows = [...(sources.rows() || [])] } catch { rows = [] }
   let canAuthor = false
   try { canAuthor = sources.access() === true } catch { canAuthor = false }
-  return { canAuthor, definitionRows: rows, sym: c?.symbol || null, tf: c?.tf || null, ...(sources.extra || {}) }
+  // (2026-12-24) the chart's session view (`chartSession`, the chart's own rule over the settings it reports): the door
+  // checks a draft turn's build on the bars this view draws. No chart: no view, the door takes the chart default.
+  const session = sessionOfSettings(c?.cs)
+  return { canAuthor, definitionRows: rows, sym: c?.symbol || null, tf: c?.tf || null, ...(session ? { session } : {}),
+    ...(sources.extra || {}) }
 }
 
 // ── the ACTIVE draft of this Agent conversation: the opaque draftRef, as the specialist returned it ──

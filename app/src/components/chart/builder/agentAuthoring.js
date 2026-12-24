@@ -75,7 +75,9 @@ const append = (transcript, entries) => {
 const rowsOf = (ctx) => (Array.isArray(ctx && ctx.definitionRows) ? ctx.definitionRows : [])
 const rowFor = (ctx, defId) => rowsOf(ctx).find((r) => r && r.def_id === defId) || null
 const openOf = (row) => (row ? { def: row.definition, defId: row.def_id, version: row.version } : null)
-const gateCtxOf = (ctx) => ({ tf: (ctx && ctx.tf) || null, symbol: (ctx && ctx.sym) || null })
+// (2026-12-24) `session`: the chart's view as the caller read it (`chartSession.sessionOfSettings`); absent = not known
+const gateCtxOf = (ctx) => ({ tf: (ctx && ctx.tf) || null, symbol: (ctx && ctx.sym) || null,
+  ...(ctx && (ctx.session === 'extended' || ctx.session === 'regular') ? { session: ctx.session } : {}) })
 
 /** `<lineage>:r<revision it produced>` — the history step an applied turn created (§15.1). */
 const stepIdOf = (lineage, producedRevision) => `${lineage}:r${producedRevision}`
@@ -309,7 +311,7 @@ export function carriedScriptOf(before, transcript) {
  * Continue a draft with one conversational turn — the dock's exact pipeline. ADVICE,
  * CLARIFICATION and UNSUPPORTED replies change nothing; only a CHANGE reaches the engine.
  * @param opts `{expectedRevision}` — must equal the draft's revision (`draftStatus().revision`)
- * @param ctx  `{canAuthor, definitionRows, sym, tf, converse?}`
+ * @param ctx  `{canAuthor, definitionRows, sym, tf, session?, converse?}`
  * @returns TurnOutcome:
  *   `{ok:true, kind:'applied', revision, stepId, lines, readback, changes}`
  *   `{ok:true, kind:'question'|'answer'|'unsupported', revision, reply, questions, lines, readback, gate?}`
