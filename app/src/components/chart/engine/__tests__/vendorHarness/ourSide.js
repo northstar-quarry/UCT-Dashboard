@@ -687,8 +687,9 @@ const warmCandidateRows = new Map()
 // never pick a supplier the full scan would not. Gitignored; rewritten atomically when it changes.
 export const WARM_INDEX_NAME = '.warm-candidates.index'
 // ⛔ v3 (2026-11-19): a row's `listing` is the claim as `history_claim.mjs` reads it (a claim the capture's own
-// bar_index row refutes is false), so every v2 row, which stored the raw claim, is rebuilt.
-export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v3'
+// bar_index row refutes is false), so every v2 row, which stored the raw claim, is rebuilt. v4 (2026-12-23): or one a
+// witness proves (`listing_witness.mjs`).
+export const WARM_INDEX_SCHEMA = 'uct.warm-candidates-index/v4'
 
 /** A capture's bar times, run-length encoded on their deltas: `t0;d1xn1,d2xn2,...`. Small enough to
  *  keep in the index for every capture, and enough to place the window's first bar exactly. */
@@ -839,7 +840,7 @@ export function compareWarmSuppliers(a, b) {
 export function warmBarsSupply(capture, { dir = OTHER_CAPTURE_DIR, useIndex = true } = {}) {
   const none = (kind, reason, refused = []) => ({ kind, rows: null, file: null, bars: 0, refused, reason, historyFromListing: null })
   if (startsAtBar0Holds(capture)) {
-    return none('bar0', 'the capture starts at the listing (history.startsAtBar0); there is no history before bar 0')
+    return none('bar0', 'the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0')
   }
   if (barIndexStartsAtZero(capture)) {
     return none('bar0', "the capture's own bar_index control reads 0 on its first bar; TradingView's history started there")
