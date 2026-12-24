@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { computeClock, CLOCK_COLUMNS } from '../../../indicators.js'
 import { clockColumnsOf } from '../../clockMemo.js'
 import { interpret } from '../../ast/interpret.js'

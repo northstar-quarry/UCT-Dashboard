@@ -45,6 +45,12 @@ Per binding, per bar. `N` is the number of bars delivered by the fetch; bar 0 is
 | `barstate.isfirst` | true on **bar 0** of the delivered fetch | **yes** |
 | `barstate.isnew` | ⛔ **refused** — see below | — |
 
+**The evening of a daily, weekly or monthly bar (2026-12-23), on a member's chart only.** From the session close until the
+evening confirmation (20:00 ET, 17:00 on an early-close day: our working value inside the measured 19:22 to 20:55 ET)
+`isconfirmed` is false on the newest bar and `islastconfirmedhistory` is true on the bar before it, as TradingView reads
+them (`tests/fixtures/vendor/barstate-evening-2026-12-23.json`). `/api/bars` says so with `newest_bar_unconfirmed`;
+`isrealtime` and `ishistory` do not move. Screens, alerts, scans and backtests keep the table above.
+
 **Only the newest bar can ever be realtime.** Every other bar is `isrealtime=false`,
 `isconfirmed=true`, `ishistory=true`.
 
