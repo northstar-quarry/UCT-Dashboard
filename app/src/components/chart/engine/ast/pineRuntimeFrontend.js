@@ -204,7 +204,7 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id key': 'map.contains map.get map.remove',
   'id key value': 'map.put',
   'id id2': 'map.put_all',
-}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn, Object.freeze(params.split(' '))]))))
+}).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn.replace('()', ''), Object.freeze(params.split(' '))]))))
 /** ⭐ ENGINE 150 — …and of the `ta.`, `math.` and `str.` functions (v5 and v6), each one accepted by TradingView under these names with the
  *  values of the call in order (`hist-check-417`, `-418`). `math.max`, `math.min` and `math.avg` take none ("functions that accept a
  *  variable number of arguments cannot accept keyword arguments"). ⛔ v4 spelled some of these otherwise: its bare names are not here. */
@@ -12586,7 +12586,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })
     if (Object.keys(missing).length === PICKED_TFS.length) throw last
     // ⛔ a block that chose nothing leaves its name missing, and no reading shows a missing timeframe: the run stops by name
-    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name && !holdsText(arg, scope)
+    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name
+      && (!holdsText(arg, scope) || chosenTexts.has(scope.lookup(arg.name)))
     const isChange = node.name === 'timeframe.change'
     const code = untyped || isChange || constantArgOf(arg, scope).frameName === undefined ? textCall('timeframe/chosen', [lowerExpr(arg, scope), str(node.quiet || node.forChange ? 'timeframe.change' : node.name)]) : lowerExpr(arg, scope)
     const answer = textCall('time/picked', [code, str(node.quiet ? '' : node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])

@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Engine 150: shapes published scripts write that stopped the run.",
+  "about": "Engine 150: shapes published scripts write that stopped the run, orders of the old versions, a setter handed a point, named arguments.",
   "mutants": [
     {
       "id": "EARLY-1",
@@ -46,6 +46,105 @@
       "to": "if (word === 'indicator' || word === 'study') { // (a",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
       "expectRed": "is a value, and only the call"
+    },
+    {
+      "id": "POINT-1",
+      "mutant": "a point writes its index on a drawing placed by time",
+      "file": "app/src/components/chart/engine/runtime/objectStore.js",
+      "from": "fieldGet(p, inst.props.xloc === 'bar_time' ? 'time' : 'index')",
+      "to": "fieldGet(p, 'index')",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "takes the point's index, or its time"
+    },
+    {
+      "id": "POINT-2",
+      "mutant": "a point that lacks the coordinate leaves the drawing where it was",
+      "file": "app/src/components/chart/engine/runtime/objectStore.js",
+      "from": "        const p = args[1]\n        if (isNa(p))",
+      "to": "        const p = args[1]\n        if (isUdtRecord(p) && isNa(fieldGet(p, inst.props.xloc === 'bar_time' ? 'time' : 'index'))) return undefined\n        if (isNa(p))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "takes a coordinate the point has not as missing"
+    },
+    {
+      "id": "NAME-1",
+      "mutant": "named arguments of a built-in are read in the order written",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "? BUILTIN_PARAM_NAMES[n.name] : null",
+      "to": "? null : null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "is the call with them in order"
+    },
+    {
+      "id": "ALMA-1",
+      "mutant": "the centre of ta.alma is not rounded down",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "n === 1 ? 0 : Math.floor(offset * (n - 1)) / (n - 1)",
+      "to": "n === 1 ? 0 : offset",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.vendor.test.js",
+      "expectRed": "hist-check-418"
+    },
+    {
+      "id": "TNA-1",
+      "mutant": "`time(na)` is missing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& toks[i - 2] && toks[i - 2].value === 'time')",
+      "to": "&& false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "is the time of the chart's own bar"
+    },
+    {
+      "id": "TURN-1",
+      "mutant": "an order larger than the position only closes it",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "      o.qty = whole - total\n",
+      "to": "      o.qty = whole\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-414'",
+      "expectRed": "hist-check-414"
+    },
+    {
+      "id": "CANCEL-1",
+      "mutant": "`cancel_all` leaves a close waiting",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "    exits = []\n    closes = []\n",
+      "to": "    exits = []\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-410'",
+      "expectRed": "hist-check-410"
+    },
+    {
+      "id": "SIZE-1",
+      "mutant": "an order beside open trades is sized without the open profit",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "from": "          // profit 16 fit, with the holding taken off 7)\n          rule('B-QTY-OPEN')\n          money = sizingEquity(bar) * v / 100",
+      "to": "          // profit 16 fit, with the holding taken off 7)\n          rule('B-QTY-OPEN')\n          money = sizingEquity(bar) * v / 200",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-405'",
+      "expectRed": "hist-check-405"
+    },
+    {
+      "id": "RISK-1",
+      "mutant": "a direction a setting chooses is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(n) => settledConstantOf(n, scope))",
+      "to": "() => null)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-403'",
+      "expectRed": "hist-check-403"
+    },
+    {
+      "id": "V3-1",
+      "mutant": "the old versions take an id and a direction only",
+      "file": "app/src/components/chart/engine/ast/strategyBroker.js",
+      "from": "Object.freeze(names.filter((n) => n !== 'alert_message'))",
+      "to": "Object.freeze(names.slice(0, 2))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t 'hist-check-401'",
+      "expectRed": "hist-check-401"
+    },
+    {
+      "id": "NAME-2",
+      "mutant": "a script's own function of that name takes the built-in's parameters",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "\n        || definedNames.has(n.name)) return out\n      const names",
+      "to": ") return out\n      const names",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine150.test.js",
+      "expectRed": "keeps its own parameters"
     }
   ]
 }
