@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a temporary split",
+ "mutants": [
+  {
+   "id": "calendar-newes/CAL-2",
+   "mutant": "the bars are not asked to be the exchange's own",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (!day || !isTradingDay(day)) return null  ",
+   "to": "if (!day) return null  ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionAfterNewest.test.js",
+   "expectRed": "a series with a Saturday is not the exchange's"
+  },
+  {
+   "id": "calendar-newes/CAL-9",
+   "mutant": "Python: an unknown newest bar counts as finished",
+   "file": "api/services/ast_interpret.py",
+   "from": "o.get(\"newest_bar_is_forming\") is not False or",
+   "to": "o.get(\"newest_bar_is_forming\") is True or",
+   "rail": "python -m pytest -q tests/test_pine_session_after_newest.py",
+   "expectRed": "may still be forming"
+  },
+  {
+   "id": "engine152-dec2/IN-3",
+   "mutant": "a request's own named argument is renamed with the parameter",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        return label || !names.has(head) ? t",
+   "to": "        return !names.has(head) ? t",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "a parameter called as one of the request's own named arguments"
+  },
+  {
+   "id": "engine152-dec2/LI-3",
+   "mutant": "an element handed to a helper is not its text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (needed.includes(p)) arg = fixedElementOf(arg, scope) || arg\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "an element is the period written there"
+  },
+  {
+   "id": "engine152-dec2/CO-4",
+   "mutant": "a count past the buffer is read",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (furthest !== null && furthest < limit) {",
+   "to": "    if (furthest !== null) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/historyReadInRequest.test.js",
+   "expectRed": "the read alone answers for every bar it cannot vouch for"
+  },
+  {
+   "id": "engine152-dec2/VS-1",
+   "mutant": "the v4 symbol input is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.requestResolution.test.js",
+   "expectRed": "hands over its default"
+  },
+  {
+   "id": "engine152-dec2/RQ-4",
+   "mutant": "sixteen requests stop a script",
+   "file": "app/src/components/chart/engine/runtime/limits.js",
+   "from": "  REQUEST_COUNT: 40,",
+   "to": "  REQUEST_COUNT: 16,",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "forty different ones are allowed"
+  },
+  {
+   "id": "engine152-dec2/OV-2",
+   "mutant": "a number is not known for one, so nothing settles the call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "exprType(argNode(first), scope) || (numberWordOf(argNode(first), curTypeScope()) ? makeTy('num') : null)",
+   "to": "exprType(argNode(first), scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "a number goes to the function"
+  },
+  {
+   "id": "engine152-dec2/VL-5",
+   "mutant": "a missing value ends the steps in a row",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  if (Number.isFinite(value) && Number.isFinite(before)) st[off] = (m > 0 ? pineGt : pineLt)(value, before) ? st[off] + 1 : 0\n",
+   "to": "  st[off] = (m > 0 ? pineGt : pineLt)(value, before) ? st[off] + 1 : 0\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+   "expectRed": "a missing value holding the count"
+  },
+  {
+   "id": "engine152-dec2/GP-2",
+   "mutant": "a missing value goes to the front of the list",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    let at = missing ? list.length : list",
+   "to": "    let at = missing ? 0 : list",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "456 B1"
+  },
+  {
+   "id": "engine152-dec2/GP-9",
+   "mutant": "a shorter window keeps its oldest",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  while (st[head + 1] > len) dropOldest()\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
+   "expectRed": "hist-check-456"
+  },
+  {
+   "id": "engine152-dec2/FO-2",
+   "mutant": "an empty slot adds the first one again to a sum",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "member === 'max' || member === 'min' ? v(0) : [N(0)]",
+   "to": "v(0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/objectWindowReductions.test.js",
+   "expectRed": "sum adds newest first"
+  },
+  {
+   "id": "engine152-look/LK-5",
+   "mutant": "an area with breaks brings its base into the scale",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "(ink === 'area' && plot.sparse !== true)",
+   "to": "ink === 'area'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "with breaks leaves it out"
+  },
+  {
+   "id": "engine152-look/LK-12",
+   "mutant": "a list of bar times is built for every line of every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  if (!d) return null\n  // ⛔ asked only",
+   "to": "  if (!d) timesOf()\n  if (!d) return null\n  // ⛔ asked only",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/binder.plotWindow.test.js",
+   "expectRed": "one point per bar per line"
+  },
+  {
+   "id": "engine152-look/DS-1",
+   "mutant": "a drawing keeps the same few pixels at every width",
+   "file": "app/src/components/chart/engine/tvDashes.js",
+   "from": "DRAWING[style].map((n) => n * width)",
+   "to": "DRAWING[style].slice()",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "at its own width"
+  },
+  {
+   "id": "engine152-look/AB-2",
+   "mutant": "a value past the newest bar stands one bar early",
+   "file": "app/src/components/chart/engine/aheadOfNewest.js",
+   "from": "x + t.ahead * spacing",
+   "to": "x + (t.ahead - 1) * spacing",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/aheadOfNewest.test.js",
+   "expectRed": "whole bar spacings"
+  },
+  {
+   "id": "engine152-look/PW-3",
+   "mutant": "places taken away are arithmetic",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const places = displayWordsOf(node, scope)",
+   "to": "          const places = null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "the script is drawn"
+  },
+  {
+   "id": "engine152-look/LK-19",
+   "mutant": "`yloc.abovebar` puts an upward label through its bar",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "if (at.stands(lb)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "abovebar"
+  },
+  {
+   "id": "engine152-look/LK-26",
+   "mutant": "clipped words forget their side",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "alignItems: at[cell.text_halign] || 'center'",
+   "to": "alignItems: 'center'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "their own alignment"
+  },
+  {
+   "id": "engine152-look/ST-2",
+   "mutant": "its drawings hang under its own lines",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const hangInTurn = hangUnderlay('normal')",
+   "to": "const hangInTurn = hangUnderlay('bottom')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "engine152-look/ST-9",
+   "mutant": "`behind_chart` counts in a pane of its own",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "...(overlay === true && inFront ? { inFront: true } : {}),\n",
+   "to": "...(inFront ? { inFront: true } : {}),\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "says nothing where"
+  },
+  {
+   "id": "ha-own-daily.j/G4",
+   "mutant": "a bare `heikinashi` is read as the built-in in v5 too (renamed `ticker.heikinashi` there)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "v5"
+  },
+  {
+   "id": "per-run-133.js/PR7",
+   "mutant": "a pivot answers where its own bar did not run",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  if (at === count || bar < span - 1) return NaN\n",
+   "to": "  if (at === count) at = Math.min(right, count - 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  }
+ ]
+}
