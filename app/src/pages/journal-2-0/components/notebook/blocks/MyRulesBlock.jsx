@@ -9,11 +9,10 @@
 // ⛔ C-1: with no SPECIFIC account selected there is no rule list, so it says why, never "no rules".
 // ⛔ A write's outcome is said in a status line that belongs to the BLOCK, not to the rule's row: a
 // rule found dismissed (R-M1-1) leaves the list on the re-read, and its sentence must stay on screen.
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Switch from '../../../../../components/ui/Switch'
 import useMyRulesSources from '../../../hooks/useMyRulesSources'
 import { BLOCK_KINDS } from '../../../lib/journalBlocks'
-import { BoardPartContext } from '../../../lib/tabHotkey'
 import { editRule, versionLine } from '../../../lib/blocks/rulesApi'
 import { BlockEmpty, BlockError, BlockLoading } from './blockStates'
 import styles from './Blocks.module.css'
@@ -38,9 +37,8 @@ const EMPTY = 'You have no rules yet. Turn a recurring mistake into a rule from 
 const focusKey = (kind, id) => `${kind}:${id}`
 
 // `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
-export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
-  // On a board the list is read-only: a switch nobody can turn is left out, and what it says is said in words.
-  const plain = useContext(BoardPartContext) && !editable
+// `plain`: a read-only list (a board's My rules card). A switch nobody can turn is left out, and what it says is in words.
+export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plain = false }) {
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form

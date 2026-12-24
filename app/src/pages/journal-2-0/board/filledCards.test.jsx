@@ -21,7 +21,7 @@ import CoachRows from '../components/CoachRows'
 import EODRecap from '../components/EODRecap'
 import TraderProfileEditor from '../components/TraderProfileEditor'
 import NoticesBox from '../components/notebook/NoticesBox'
-import MyRulesBlock from '../components/notebook/blocks/MyRulesBlock'
+import MyRulesPanel from '../surfaces/today/panels/MyRulesPanel'
 
 const css = (f) => readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const page = (el, onBoard = true) => render(
@@ -99,14 +99,15 @@ describe('my rules, read-only', () => {
     { id: 'r1', label: 'Never add to a loser', version: 1, status: 'active', beforeEntry: false },
     { id: 'r2', label: 'Wait 15 minutes', version: 3, changedAt: '2026-10-02T15:00:00Z', status: 'active', beforeEntry: true },
   ] })
-  it('on a board: the words, no switch that cannot be turned, and a version only once it has changed', () => {
-    page(<MyRulesBlock params={{}} editable={false} />)
+  it('on a board: the words, no switch that cannot be turned, and a version only once it has changed', async () => {
+    page(<MyRulesPanel accountId="a1" />)
+    await screen.findByText('Never add to a loser')
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getAllByRole('listitem').map(n => n.textContent)).toEqual(['Never add to a loser', 'Wait 15 minutesChecked before entry · v3 · changed Oct 2'])
   })
-  it('CONTROL: in a note the switches and versions are as they were', () => {
-    page(<MyRulesBlock params={{}} editable={false} />, false)
-    expect(screen.getAllByRole('switch')).toHaveLength(2)
+  it('CONTROL: off a board the switches and versions are as they were', async () => {
+    page(<MyRulesPanel accountId="a1" />, false)
+    expect(await screen.findAllByRole('switch')).toHaveLength(2)
     expect(screen.getByText('v1')).toBeInTheDocument()
   })
 })
