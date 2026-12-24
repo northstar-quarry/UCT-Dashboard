@@ -2681,11 +2681,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {moved}".strip()
             said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
-            told = (door_picture_facts.disclosure(door_picture_facts.differences(
-                        answer, source, declared_outputs(source), verdict, chart, message=message), said)
-                    if picture else "")
+            pdiffs = (door_picture_facts.differences(answer, source, declared_outputs(source), verdict, chart,
+                                                     message=message) if picture else [])
+            told = door_picture_facts.disclosure(pdiffs, said, source=source) if picture else ""
             if told and told not in said:
                 trace["js"]["picture_said"] = True
+                # (2026-12-22) a count or a value said with both figures (`door_picture_facts.mismatch_said`)
+                if picture_reads.always_on() and any(d.get("kind") in ("count", "value") for d in pdiffs):
+                    trace["js"]["picture_mismatch_said"] = True
                 said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
@@ -3082,6 +3085,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
                 must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
                         and dconv.another_call_fits("js_repair"))
+                # ⭐⭐ (2026-12-22, rig P6034p: each unrepaired picture finding had a first call of 19.8-25.9 s) a
+                # picture finding too, by the turn's ceiling; the repair's own bound is what is left of the turn
+                # (`dconv.bounded_client`)
+                late = (not must and not hint_fits and door_picture_facts.whenever_fits(found)
+                        and dconv.another_call_fits("js_repair"))
+                must = must or late
                 # ⭐⭐ (2026-12-23) drawings off the first view by a cause the program's own code names (removed on a
                 # break, a level latched at the start of history): `door_in_view_repair`
                 in_view = door_in_view_repair.findings(verdict.facts, source, message, asked_before)
@@ -3092,6 +3101,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
+                    if late:
+                        trace["js"]["picture_repair_late"] = True
                     note = door_self_verify.repair_note(verdict.facts, found)
                     also = door_in_view_repair.repair_note(verdict.facts, in_view)
                     if also:                           # the same one call says both
