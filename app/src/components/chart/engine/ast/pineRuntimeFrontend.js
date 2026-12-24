@@ -204,6 +204,46 @@ const COLLECTION_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
   'id key value': 'map.put',
   'id id2': 'map.put_all',
 }).flatMap(([params, fns]) => fns.split(' ').map((fn) => [fn, Object.freeze(params.split(' '))]))))
+/** ⭐ ENGINE 150 — …and of the `ta.`, `math.` and `str.` functions (v5 and v6), each one accepted by TradingView under these names with the
+ *  values of the call in order (`hist-check-417`, `-418`). `math.max`, `math.min` and `math.avg` take none ("functions that accept a
+ *  variable number of arguments cannot accept keyword arguments"). ⛔ v4 spelled some of these otherwise: its bare names are not here. */
+const BUILTIN_PARAM_NAMES = Object.freeze(Object.fromEntries(Object.entries({
+  'source length': 'ta.cci ta.change ta.cog ta.dev ta.ema ta.falling ta.highest ta.highestbars ta.hma ta.lowest ta.lowestbars ta.median ta.mode ta.mom '
+    + 'ta.percentrank ta.range ta.rising ta.rma ta.roc ta.rsi ta.sma ta.vwma ta.wma math.sum',
+  'series length': 'ta.cmo ta.mfi',
+  'series length mult': 'ta.bb ta.bbw',
+  'series length mult useTrueRange': 'ta.kc ta.kcw',
+  'source length offset': 'ta.linreg',
+  'source length biased': 'ta.stdev ta.variance',
+  'source length percentage': 'ta.percentile_linear_interpolation ta.percentile_nearest_rank',
+  'source1 source2': 'ta.cross ta.crossover ta.crossunder',
+  'source1 source2 length': 'ta.correlation',
+  'series length offset sigma floor': 'ta.alma',
+  'source high low length': 'ta.stoch',
+  'source leftbars rightbars': 'ta.pivothigh ta.pivotlow',
+  'source short_length long_length': 'ta.tsi',
+  'source fastlen slowlen siglen': 'ta.macd',
+  'factor atrPeriod': 'ta.supertrend',
+  'diLength adxSmoothing': 'ta.dmi',
+  'start inc max': 'ta.sar',
+  'condition source occurrence': 'ta.valuewhen',
+  condition: 'ta.barssince',
+  source: 'ta.cum ta.swma fixnan',
+  length: 'ta.atr ta.wpr',
+  handle_na: 'ta.tr',
+  'source replacement': 'nz',
+  number: 'math.abs math.log10 math.sign',
+  'number precision': 'math.round',
+  'base exponent': 'math.pow',
+  string: 'str.length str.tonumber',
+  'value format': 'str.tostring',
+  'source str': 'str.contains str.pos',
+  'source begin_pos end_pos': 'str.substring',
+  'source target replacement occurrence': 'str.replace',
+}).flatMap(([names, fns]) => fns.split(' ').map((f) => [f, Object.freeze(names.split(' '))]))))
+
+const asksTimeOfNa = (toks) => Array.isArray(toks) && toks.some((t, i) => t && t.kind === 'ident' && t.value === 'na'
+  && isPunct(toks[i - 1], '(') && toks[i - 2] && toks[i - 2].value === 'time')
 const NAMES_A_COLLECTION_ARG = (toks) => Array.isArray(toks) && toks.some((t, i) => t && t.kind === 'ident' && isPunct(toks[i + 1], '=')
   && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ',')))
 
@@ -2111,15 +2151,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  written and is refused by name (`admitArrayCall`). ⛔ Not a function of the script's own under that name. */
   const parseWholeExpression = (toks) => {
     const node = parsePineExpression(toks)
-    if (atObjectDoor || !NAMES_A_COLLECTION_ARG(toks)) return node
+    if (atObjectDoor || !(NAMES_A_COLLECTION_ARG(toks) || (pineVersion >= 5 && asksTimeOfNa(toks)))) return node
     const ordered = (n) => {
       if (!n || typeof n !== 'object') return n
       if (Array.isArray(n)) return n.map(ordered)
       const out = {}
       for (const [k, v] of Object.entries(n)) out[k] = k === 'tok' ? v : ordered(v)
+      if (pineVersion >= 5 && n.type === 'call' && n.name === 'time' && !definedNames.has(n.name)) {
+        // ⭐ ENGINE 150 — `time(na)` is the time of the chart's own bar, and `time(na, session)` the session's on it (`hist-check-418` g5, g6)
+        const [first, ...rest] = out.args || []
+        const v = first && (first.value !== undefined ? first.value : first)
+        if (first && !first.name && v && v.type === 'name' && v.name === 'na') {
+          return rest.length ? { ...out, args: [{ name: null, value: { type: 'name', name: 'timeframe.period', tok: v.tok } }, ...rest] }
+            : { type: 'name', name: n.name, tok: n.tok }
+        }
+      }
       if (n.type !== 'call' || !Array.isArray(out.args) || !out.args.some((a) => a && a.name)
-        || !Object.prototype.hasOwnProperty.call(COLLECTION_PARAM_NAMES, String(n.name)) || definedNames.has(n.name)) return out
-      const args = argsInReferenceOrder(out.args, COLLECTION_PARAM_NAMES[n.name])
+        || definedNames.has(n.name)) return out
+      const names = Object.prototype.hasOwnProperty.call(COLLECTION_PARAM_NAMES, String(n.name)) ? COLLECTION_PARAM_NAMES[n.name]
+        : pineVersion >= 5 && Object.prototype.hasOwnProperty.call(BUILTIN_PARAM_NAMES, String(n.name)) ? BUILTIN_PARAM_NAMES[n.name] : null
+      const args = names && argsInReferenceOrder(out.args, names)
       return args ? { ...out, args } : out
     }
     return ordered(node)
@@ -7041,7 +7092,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (slotsOf[at] !== null) refuseObject(fn, `\`${params[at]}\` is given twice`, tok)
       const coll = drawingCollectionOf(v)
       if (coll && scope.lookup(coll) === null) refuseObject(fn, drawingCollectionRefusal(coll, at === 0 ? null : params[at]), tok)
-      if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || ''))) {
+      if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || '')) && params[at] !== 'point') {
         refuseObject(fn, 'a `chart.point` coordinate is not one this lane carries', tok)
       }
       if (enumOf(v, scope) !== null) enumBad.add(v) // a drawing takes no enum value: `str.tostring(e)` is its text
@@ -19727,7 +19778,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 + 'risk command applies irrespective of its location; no TradingView capture witnesses one that is not at the '
                 + 'top level of the script)', locate(first))
             }
-            try { readRiskCall(word, parseWholeExpression(toks), pineVersion, brokerDecl) } catch (e) {
+            try { readRiskCall(word, parseWholeExpression(toks), pineVersion, brokerDecl, (n) => settledConstantOf(n, scope)) } catch (e) {
               throw brokerRefusal(e, first)
             }
             continue
@@ -22643,6 +22694,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  frame's own constants first): `{value}`, `value: null` when it does not fold
    *  (with `frameName` = the caller's own frame name that stopped it). Never a
    *  refusal, since a parameter that nothing sizes may take any value. */
+  /** ⭐ ENGINE 150 — the name of the constant an expression comes to once the settings are known (`d == "Long" ? strategy.direction.long :
+   *  strategy.direction.all`, or a name given that), or null. */
+  const settledConstantOf = (n, scope, depth = 0) => {
+    if (!n || depth > 16) return null
+    if (n.type === 'ternary') {
+      const { value } = constantArgOf(n.test, scope)
+      return typeof value !== 'number' || Number.isNaN(value) ? null : settledConstantOf(value !== 0 ? n.yes : n.no, scope, depth + 1)
+    }
+    if (n.type !== 'name') return null
+    const bound = env.get(n.name)
+    return !bound ? n.name : bound.kind === 'expr' && !bound.frame ? settledConstantOf(bound.node, scope, depth + 1) : null
+  }
   const constantArgOf = (e, scope) => {
     if (!e) return { value: null }
     let n = e

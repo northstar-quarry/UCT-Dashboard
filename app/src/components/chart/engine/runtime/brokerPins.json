@@ -2,6 +2,9 @@
  "schema": "uct.broker-pins/v1",
  "rules": {
   "B-CANCEL": [
+   "hist-check-400-rddt-1d-2026-12-24",
+   "hist-check-410-rddt-1d-2026-12-24",
+   "hist-check-413-rddt-1d-2026-12-24",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
   "B-CLOSE": [
@@ -223,6 +226,10 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-ORDER-TURN": [
+   "hist-check-405-rddt-1d-2026-12-24",
+   "hist-check-414-rddt-1d-2026-12-24"
+  ],
   "B-PART-COST": [
    "size-check-3-rddt-1d-2026-12-22",
    "size-check-4-rddt-1d-2026-12-22",
@@ -280,6 +287,8 @@
    "s2-breakout-stop-aapl-1d-2026-12-12"
   ],
   "B-QTY-OPEN": [
+   "hist-check-405-rddt-1d-2026-12-24",
+   "hist-check-415-rddt-1d-2026-12-24",
    "s1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10",
    "s1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10",
    "s2-exit-with-entry-aapl-1d-2026-12-12",
@@ -303,6 +312,8 @@
    "w9-r1-risk-ddown-rddt-1d-2026-11-15"
   ],
   "B-RISK-ALLOW": [
+   "hist-check-403-rddt-1d-2026-12-24",
+   "hist-check-404-rddt-1d-2026-12-24",
    "w9-r1-risk-allow-rddt-1d-2026-11-15"
   ],
   "B-RISK-DDOWN": [
@@ -441,6 +452,9 @@
    "w9-x4-order-rddt-1d-2026-11-15"
   ],
   "B-V3": [
+   "hist-check-400-rddt-1d-2026-12-24",
+   "hist-check-401-rddt-1d-2026-12-24",
+   "hist-check-405-rddt-1d-2026-12-24",
    "w9-g1-v3-properties-rddt-1d-2026-11-15",
    "w9-q-s1a-size-v2-rddt-1d-2026-11-15"
   ],

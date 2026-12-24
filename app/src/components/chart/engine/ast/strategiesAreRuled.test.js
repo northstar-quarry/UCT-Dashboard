@@ -187,9 +187,9 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // SPY 1D from 1993 and AAPL 1D from 1980, each scrolled back to its listing) grading MATCH
     // 53 since 2026-12-06 (coverage C, engine 99): B-TRAIL, B-ROUND-TRAIL, B-TRAIL-PLACED (W9-X1) and B-EXIT-QTY,
     // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
-    expect(pinnedBrokerRules()).toHaveLength(80)
+    expect(pinnedBrokerRules()).toHaveLength(81)
     expect(strategyScorecardWording()).toBe(
-      `80 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
+      `81 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
       + 'Strategy backtests are not served to members yet.')
     // ⭐ THE ONE PLACE THE VOCABULARY'S SIZE IS PINNED (dated 2026-11-08): 22 S1/T1 rules + 6 W9-T6
@@ -234,7 +234,7 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // B-ROUND-QTY, B-ROUND-LONG, B-ROUND-ENTRY, B-ROUND-LIMIT, B-LIMIT-ENTRY, B-LEVEL-TICK, B-QTY-OPEN, B-QTY-COMM,
     // B-QTY-LEVEL, B-QTY-SLIP, B-CLOSE-ENTER, B-SLIP-PRICE, B-IMMEDIATE-MISS
     // + 4 (dated 2026-12-22, engine 128): B-QTY-COST, B-QTY-PART, B-SAME-STOP, B-PART-COST; + 2 of the same captures: B-ENTER-CLOSE, B-CLOSE-PCT
-    expect(BROKER_RULE_IDS.length).toBe(89)
+    expect(BROKER_RULE_IDS.length).toBe(90)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {

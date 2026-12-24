@@ -18286,9 +18286,20 @@ export class Resolver {
       if (flag && flag.type === 'num' && Number(flag.value) === 0) {
         return this.resolveTableCall(pineName, base, args.slice(0, 4), tok)
       }
+      // ⭐ ENGINE 150 — a written `true` rounds the weights' centre, `offset * (length - 1)`, down to a whole bar: the same average at the
+      // offset whose centre is that bar (`hist-check-418` g4: 693 of 693)
+      if (flag && flag.type === 'num' && Number(flag.value) === 1) {
+        const at = (a) => constantValueOf(this.resolve(a && a.value !== undefined ? a.value : a))
+        const n = at(args[1])
+        const offset = at(args[2])
+        if (Number.isInteger(n) && n >= 1 && Number.isFinite(offset)) {
+          const value = n === 1 ? 0 : Math.floor(offset * (n - 1)) / (n - 1)
+          return this.resolveTableCall(pineName, base, [args[0], args[1], { name: null, value: { type: 'number', value, tok } }, args[3]], tok)
+        }
+      }
       throw new PineRefusal('pine:arity',
         `\`${pineName}\` with \`floor = true\` rounds the weights' centre down to a whole bar, `
-        + 'and this engine carries only the unrounded weighting — TO UNBLOCK: drop the fifth '
+        + 'and here its length and offset are not two numbers known before the first bar — TO UNBLOCK: drop the fifth '
         + 'argument, or write it as `false`', locate(tok))
     }
     // ⭐ (2026-12-08) — `ta.stdev`'s optional third argument, `biased`. A written

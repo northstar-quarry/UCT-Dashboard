@@ -34,7 +34,7 @@ export const BROKER_RULES = Object.freeze({
   'B-MODIFY': Object.freeze({ capture: 'Q-S1-core', what: 'an unfilled order with the same id is modified' }),
   // capture row W9-X5 (`w9-x5-cancel.pine`) is queued by origin/fix/pine-capture-queue-hygiene d1a6cb9fb3, which
   // this branch does not carry: the id is set here, the row lands with that branch (W9-T5 r1)
-  'B-CANCEL': Object.freeze({ capture: 'W9-X5', what: 'strategy.cancel / cancel_all remove unfilled orders' }),
+  'B-CANCEL': Object.freeze({ capture: 'W9-X5', what: 'strategy.cancel / cancel_all remove unfilled orders; cancel_all a waiting strategy.close or close_all too' }),
   'B-CLOSE': Object.freeze({ capture: 'Q-S1-core', what: 'strategy.close / close_all' }),
   'B-EXIT-BIND': Object.freeze({ capture: 'Q-S1-core', what: 'strategy.exit binds a bracket to the trades of from_entry' }),
   'B-EXIT-LIFE': Object.freeze({ capture: 'Q-S1-core', what: 'how long an exit lives' }),
@@ -68,6 +68,7 @@ export const BROKER_RULES = Object.freeze({
   'B-CLOSE-QTY': Object.freeze({ capture: 'W9-X2', what: 'strategy.close qty / qty_percent: a market order that closes part of the trades with that entry id, oldest first' }),
   'B-OCA': Object.freeze({ capture: 'W9-X3', what: 'oca_name / oca_type on strategy.entry and strategy.order: a fill cancels (oca.cancel) or reduces by its size (oca.reduce) the other unfilled orders of its group' }),
   'B-ORDER': Object.freeze({ capture: 'W9-X4', what: 'strategy.order: ignores pyramiding, adds in its direction, and against the position closes its size oldest first without reversing' }),
+  'B-ORDER-TURN': Object.freeze({ capture: 'W9-X4', what: 'a strategy.order larger than the position it meets closes that position and opens the rest the other way, in one fill at one price' }),
   'B-IMMEDIATELY': Object.freeze({ capture: 'W9-X4', what: 'strategy.close / close_all immediately = true: the close fills on the tick it is placed, the bar close' }),
   'B-STOP-LIMIT': Object.freeze({ capture: 'Q-S1j', what: 'an entry / order with both stop and limit: the stop level, once reached, places a limit order at the limit level' }),
   'B-EXIT-LEVELS': Object.freeze({ capture: 'Q-S1k', what: 'strategy.exit with both profit and limit (or loss and stop): v5 keeps the price level, v6 the level expected to fill first' }),
@@ -130,7 +131,7 @@ export const BROKER_RULES = Object.freeze({
   'B-ENTRY-ORDER': Object.freeze({ capture: 'Q-S1d', what: 'several market strategy.entry orders (and nothing else) on one opening tick are taken in the order the script placed them, each against the position the one before left; served while every one before the last fills nothing' }),
   // ── 2026-11-17, Pine v2 / v3 strategies from the two committed v2 / v3 report captures (w9-q-s1a-size-v2,
   // w9-g1-v3-properties). APPENDED, never inserted.
-  'B-V3': Object.freeze({ capture: 'W9-G1', what: 'a Pine v2 / v3 strategy: strategy.entry(id, direction) and strategy.close(id), by position, with a named `when`, and the Properties read back for those versions (fixed size 1, initial capital 100,000, pyramiding 1, no commission or slippage, no margin input: a position worth more than the equity refuses)' }),
+  'B-V3': Object.freeze({ capture: 'W9-G1', what: 'a Pine v2 / v3 strategy: the order commands with version 4\'s arguments (all but alert_message), and the Properties read back for those versions (fixed size 1, initial capital 100,000, pyramiding 1, no commission or slippage, no margin input: a position worth more than the equity runs on, one with an equity below zero refuses)' }),
   // ── 2026-11-17, ruling D12b: the v4 margin default, for the declaration shape both committed v4 report captures have.
   'B-V4-MARGIN0': Object.freeze({ capture: 'Q-S1b', what: 'a Pine v4 strategy whose strategy() states neither margin_long nor margin_short runs at margin_long = margin_short = 0, whatever else it states (ruling D12c, 2026-12-11: 16 of 16 v4 declaration shapes captured read back 0 / 0; the v4 reference reads 100). One margin stated alone stays refused (not captured)' }),
   // ── 2026-11-19, the strategy unit: three readings committed report captures already witness. APPENDED, never inserted.

@@ -599,9 +599,9 @@ export function makeBroker(cfg, data) {
   /** `why` (B-MARGIN-CALL): why this position is not the shape whose margin call is witnessed, named in the stop */
   const marginCheck = (price, why) => {
     if (open.length === 0) return
-    // ⭐⭐ [B-V3] Pine v2 / v3 read back NO margin setting, so whether TradingView limits a position by its funds there
-    // is not witnessed. Served only where it cannot matter: the position fits the equity (as at a margin of 100,
-    // and so at any margin); otherwise the run stops by name (W9-G1).
+    // ⭐⭐ [B-V3] Pine v2 / v3 read back NO margin setting, and a position there is not limited by its funds: `hist-check-405` holds up to
+    // 384,015 on an equity of 279,937 (61 bars above it) and nothing is called or refused. ⚰️ That stopped the run (W9-G1).
+    // An equity below zero is not witnessed in these versions: the run stops there by name.
     if (cfg.marginUnread === true) {
       rule('B-MARGIN')
       askCommission()
@@ -609,14 +609,13 @@ export function makeBroker(cfg, data) {
       let net = 0
       for (const t of closed) net += t.profit
       let openPl = 0
-      let size = 0
-      for (const t of open) { openPl += (price - t.price) * t.dir * t.qty; size += t.qty }
+      for (const t of open) openPl += (price - t.price) * t.dir * t.qty
       const equity = costOn ? cfg.initialCapital + moneyOfClosed() + openPl * pointvalue - openFees()
         : cfg.initialCapital + (net + openPl) * pointvalue
       if (!finite(cfg.initialCapital)) throw new BrokerRefusal('the initial capital this strategy runs with is not settled')
-      if (equity - size * price * pointvalue < 0) {
-        throw new BrokerRefusal('this Pine v2 / v3 position is worth more than the equity, and these versions read back no '
-          + 'margin setting, so whether TradingView margin-calls or refuses it is not witnessed', 'W9-G1')
+      if (equity < 0) {
+        throw new BrokerRefusal('this Pine v2 / v3 strategy has lost more than its equity, and these versions read back no '
+          + 'margin setting, so whether TradingView margin-calls it is not witnessed', 'W9-G1')
       }
       return
     }
@@ -855,8 +854,7 @@ export function makeBroker(cfg, data) {
    *  "does not automatically reverse open positions ... if there is an open long position of five
    *  shares, an order from this command with a `qty` of 5 and a `direction` of strategy.short triggers
    *  the sale of five shares, which closes the position." Against the position it closes its size,
-   *  oldest first ([B-FIFO]). ⛔ An order LARGER than the position it meets is not stated (does the rest
-   *  open the other side?): refused, W9-X4. */
+   *  oldest first ([B-FIFO]). An order LARGER than the position it meets turns it ([B-ORDER-TURN], measured). */
   const fillOrder = (o, price, bar, exact) => {
     entries = entries.filter((e) => e !== o)
     // B-ORDER was asked when this order was PLACED (`placeOrder`); every fill here is of a placed order,
@@ -869,9 +867,20 @@ export function makeBroker(cfg, data) {
       return t
     }
     const total = sum(open, (t) => t.qty)
+    // ⭐⭐ ENGINE 150 [B-ORDER-TURN] — larger than the position it meets: it closes that, and the REST opens the other way in the same fill, at
+    // the same price (`hist-check-405`: 5 short meets 215 and stands 210 long, one trade more closed; six of six). ⚰️ Refused (W9-X4).
     if (o.qty > total) {
-      throw new BrokerRefusal(`\`strategy.order\` \`${o.id}\` trades ${o.qty} against a position of ${total}, and whether `
-        + 'the rest opens a position the other way is not stated', 'W9-X4')
+      rule('B-ORDER-TURN')
+      closingWith(o.row, () => { for (const t of open.slice()) closeTrade(t, price, bar, exact) })
+      const whole = o.qty
+      o.qty = whole - total
+      const t = openTrade(o, price, bar, exact, true)
+      o.qty = whole
+      logFill(o.row, bar, price, whole)
+      afterPositionChange()
+      ocaAfterFill(o, whole)
+      marginCheck(price)
+      return t
     }
     // it opened no trade, so an exit waiting for this id has nothing to bind
     for (const x of exits) x.orders.delete(o)
@@ -2038,8 +2047,13 @@ export function makeBroker(cfg, data) {
     if (!truthy(a[0])) return
     for (const e of entries) endRow(e.row, 'cancelled', 'strategy.cancel_all')
     for (const x of exits) for (const r of x.rows.values()) endRow(r, 'cancelled', 'strategy.cancel_all')
+    // ⭐⭐ ENGINE 150 — a `strategy.close()` / `close_all()` that waits for the next bar is an order too, and goes with the rest: the position
+    // stays open (`hist-check-400` v2, `-413` v4, `-410` v5; NYSE:RDDT daily, 693 bars). `strategy.cancel(id)` leaves the close of that
+    // id alone (`-411`). ⚰️ The close was kept, and the position shut.
+    for (const c of closes) endRow(c.row, 'cancelled', 'strategy.cancel_all')
     entries = []
     exits = []
+    closes = []
   }
 
   // ─── ⭐⭐ W9-T8: strategy.risk.* ──────────────────────────────────────────────
@@ -2411,6 +2425,12 @@ export function makeBroker(cfg, data) {
           rule('B-QTY-OPEN')
           money = sizingEquity(bar) * v / 100
         } else if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v < 100 && allow === null) {
+          rule('B-QTY-OPEN')
+          money = sizingEquity(bar) * v / 100
+        } else if (kind === 'order' && type === 'market') {
+          // ⭐⭐ ENGINE 150 — a `strategy.order()` beside or against open trades is sized the same way: the whole `strategy.equity` of the signal bar,
+          // nothing taken off for what is held (`hist-check-405`, v2, 10%, up to 100 trades open: 51 of 51 sizes; without the open
+          // profit 16 fit, with the holding taken off 7)
           rule('B-QTY-OPEN')
           money = sizingEquity(bar) * v / 100
         } else throw new BrokerRefusal(unstated, 'Q-S1a')

@@ -2,8 +2,7 @@
 //
 // The captures themselves are graded MATCH by `__tests__/vendorHarness/strategyGrading.test.js` (their verdict files:
 // w9-q-s1a-size-v2 20 trades, 9 value series; w9-g1-v3-properties 20 trades, 2 value series). No v2 / v3 reference
-// was read: what is served is exactly the calls those captures make (`strategy.entry(id, direction)` and
-// `strategy.close(id)` by position, a named `when`) and the Properties TradingView read back for them (fixed size 1,
+// was read: what is served is version 4's order commands and arguments, as read in engine 150, and the Properties TradingView read back for them (fixed size 1,
 // capital 100,000, pyramiding 1, no cost, no margin input). Everything else refuses by name.
 import { describe, it, expect } from 'vitest'
 
@@ -63,24 +62,64 @@ describe('[B-V3] the witnessed v2 / v3 calls run, at the read-back defaults', ()
   })
 })
 
+describe('[B-V3] version 4\'s orders and arguments, read in v2 and v3 (`hist-check-400`, `-401`, `-405`)', () => {
+  it('a quantity by position, and a comment', () => {
+    const r = run(V2('', `strategy.entry("L", strategy.long, 5, comment = "x", when = ${AT3})`))
+    expect(built(r)).toBeUndefined()
+    expect([r.cols[0][4], r.cols[0][9]]).toEqual([5, 0])
+  })
+  it('strategy.close_all(when =)', () => {
+    const r = run(V2('', ENTRY, `strategy.close_all(when = ${AT8})`))
+    expect(built(r)).toBeUndefined()
+    expect([r.cols[0][8], r.cols[0][9]]).toEqual([1, 0])
+  })
+  it('strategy.cancel_all takes the close that waits for the next bar with it', () => {
+    const r = run(V2('', ENTRY, `${CLOSE}\nstrategy.cancel_all(when = ${AT8})`))
+    expect(built(r)).toBeUndefined()
+    expect(r.cols[0].slice(8, 12)).toEqual([1, 1, 1, 1])
+  })
+  it('strategy.cancel leaves it', () => {
+    const r = run(V2('', ENTRY, `${CLOSE}\nstrategy.cancel("L", when = ${AT8})`))
+    expect(built(r)).toBeUndefined()
+    expect(r.cols[0].slice(8, 12)).toEqual([1, 0, 0, 0])
+  })
+})
+
+describe('strategy.risk.allow_entry_in before v6 (`hist-check-403`, `-404`)', () => {
+  const RISK = (v, how) => `//@version=${v}\nstrategy("t")\nd = ${v === 5 ? 'input.string' : 'input'}("Long")\n`
+    + `strategy.risk.allow_entry_in(${how})\nif ${AT3}\n    strategy.entry("L", strategy.long)\nif ${AT8}\n    strategy.entry("S", strategy.short)\n`
+    + 'plot(strategy.position_size)\n'
+  const PICK = 'd == "Long" ? strategy.direction.long : d == "Short" ? strategy.direction.short : strategy.direction.all'
+  it.each([4, 5])('v%i, from a setting: the other side closes and opens nothing', (v) => {
+    const r = run(RISK(v, PICK))
+    expect(built(r)).toBeUndefined()
+    expect([r.cols[0][4], r.cols[0][9], r.cols[0][20]]).toEqual([1, 0, 0])
+  })
+  it('a direction that changes from bar to bar is none', () => {
+    const r = run(RISK(5, 'close > 105 ? strategy.direction.long : strategy.direction.short'))
+    expect(built(r)).toMatch(/is not strategy.direction.all/)
+  })
+})
+
 describe('[B-V3] what the captures do not witness still refuses by name', () => {
   const refusedAtBuild = (src, what) => {
     const r = run(src)
     expect(r.refused && r.refused.guard, src).toBe('runtime:strategy-option')
     if (what) expect(r.refused.message).toMatch(what)
   }
-  it('another argument by position, or another named argument than `when`', () => {
-    refusedAtBuild(V2('', `strategy.entry("L", strategy.long, 5, when = ${AT3})`), /by position in Pine version 2/)
-    refusedAtBuild(V2('', `strategy.entry("L", strategy.long, comment = "x", when = ${AT3})`), /has no parameter `comment` in Pine version 2/)
-  })
-  it('another order command in v2 / v3 (strategy.close_all)', () => {
-    refusedAtBuild(V2('', ENTRY, `strategy.close_all(when = ${AT8})`), /`strategy.close_all` in Pine version 2/)
+  it('an argument version 4 brought', () => {
+    refusedAtBuild(V2('', `strategy.entry("L", strategy.long, alert_message = "x", when = ${AT3})`), /has no parameter `alert_message` in Pine version 2/)
   })
   it('a margin declared on a version whose Properties read back none', () => {
     refusedAtBuild(V2(', margin_long=50'), /margin_long/)
   })
-  it('a position worth more than the equity (no margin setting is read back, so what TradingView does is not witnessed)', () => {
-    const { err } = run(V2(', default_qty_value=2000'))
+  it('a position worth more than the equity runs on (`hist-check-405`)', () => {
+    const r = run(V2(', default_qty_value=2000'))
+    expect(built(r)).toBeUndefined()
+    expect([r.cols[0][4], r.cols[0][9]]).toEqual([2000, 0])
+  })
+  it('one that has lost more than the equity is not witnessed', () => {
+    const { err } = run(V2(', default_qty_value=50000', `strategy.entry("S", strategy.short, when = ${AT3})`, ''))
     expect(err && err.probe).toBe('W9-G1')
     expect(err.message).toMatch(/no margin setting/)
   })

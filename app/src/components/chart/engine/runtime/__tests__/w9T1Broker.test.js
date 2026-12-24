@@ -46,6 +46,7 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       'B-TXT-CLOSE-ALL-ID', 'B-TXT-CLOSE-ID', 'B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT', 'B-V3', 'B-V4-MARGIN0', 'B-VAL', 'B-WHEN',
       // engine 128 (docs/pine/evidence/2026-12-22-size-checks)
       'B-CLOSE-PCT', 'B-ENTER-CLOSE', 'B-PART-COST', 'B-QTY-COST', 'B-QTY-PART', 'B-SAME-STOP',
+      'B-ORDER-TURN', // engine 150
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
     ].sort())

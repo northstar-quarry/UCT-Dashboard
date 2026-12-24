@@ -319,6 +319,19 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'size-check-5-rddt-1d-2026-12-22': 'W9-K4',
   'size-check-6-rddt-1d-2026-12-22': 'W9-K4',
   'size-check-8-rddt-1d-2026-12-22': 'Q-S1d',
+  // the orders of versions 2 to 4, `allow_entry_in` from a setting, a `cancel_all` beside a waiting close, and a
+  // `strategy.order` larger than the position it meets (engine 150)
+  'hist-check-400-rddt-1d-2026-12-24': 'W9-G1',
+  'hist-check-401-rddt-1d-2026-12-24': 'W9-G1',
+  'hist-check-403-rddt-1d-2026-12-24': 'W9-R1',
+  'hist-check-404-rddt-1d-2026-12-24': 'W9-R1',
+  'hist-check-405-rddt-1d-2026-12-24': 'W9-X4',
+  'hist-check-410-rddt-1d-2026-12-24': 'W9-X5',
+  'hist-check-411-rddt-1d-2026-12-24': 'W9-X5',
+  'hist-check-412-rddt-1d-2026-12-24': 'W9-X5',
+  'hist-check-413-rddt-1d-2026-12-24': 'W9-X5',
+  'hist-check-414-rddt-1d-2026-12-24': 'W9-X4',
+  'hist-check-415-rddt-1d-2026-12-24': 'W9-X4',
 })
 
 function committedReportCaptures() {

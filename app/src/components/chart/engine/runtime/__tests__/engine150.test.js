@@ -58,3 +58,40 @@ describe('a value named `indicator`', () => {
     expect(run('//@version=5\nindicator("t")\nindicator = close - open\nplot(indicator > 0 ? 1 : 0)\n')[0]).toEqual([1, 0, 1, 0, 1, 0])
   })
 })
+
+describe('a built-in whose arguments are named', () => {
+  it('is the call with them in order, whatever order they are written in', () => {
+    const src = (call) => `//@version=6\nindicator("t")\nplot(${call})\n`
+    expect(run(src('ta.sma(length = 2, source = close)'))).toEqual(run(src('ta.sma(close, 2)')))
+    expect(run(src('ta.stoch(close, low = low, high = high, length = 2)'))).toEqual(run(src('ta.stoch(close, high, low, 2)')))
+    expect(run(src('nz(replacement = 5, source = close[9])'))[0]).toEqual([5, 5, 5, 5, 5, 5])
+  })
+
+  it('CONTROL: a function of the script\'s own under a built-in\'s name keeps its own parameters', () => {
+    expect(run('//@version=6\nindicator("t")\nnz(replacement, source) => replacement * 10 + source\nplot(nz(replacement = 1, source = 2))\n')[0][N - 1]).toBe(12)
+  })
+
+  it('CONTROL: a name TradingView does not have there is refused', () => {
+    expect(refusal('//@version=6\nindicator("t")\nplot(ta.stoch(source = close, highest = high, low = low, length = 2))\n')).toBe('pine:named-argument')
+  })
+})
+
+describe('`time(na)`', () => {
+  it('is the time of the chart\'s own bar', () => {
+    expect(run('//@version=6\nindicator("t")\nplot(time(na) - time)\n')[0]).toEqual([0, 0, 0, 0, 0, 0])
+  })
+})
+
+describe('a setter handed a point', () => {
+  const at = (point) => run('//@version=6\nindicator("t", overlay = true)\nvar line l = line.new(0, 1, 2, 3)\nvar line m = line.new(time, 1, time, 3, xloc = xloc.bar_time)\n'
+    + `l.set_first_point(${point})\nm.set_second_point(${point})\nplot(l.get_x1())\nplot(l.get_y1())\nplot(m.get_x2())\nplot(m.get_y2())\n`).map((o) => o[N - 1])
+
+  it('takes the point\'s index, or its time on a line placed by time', () => {
+    expect(at('chart.point.new(time, bar_index, high)')).toEqual([5, 110, BARS[5].t * 1000, 110])
+  })
+
+  it('takes a coordinate the point has not as missing', () => {
+    expect(at('chart.point.from_index(bar_index, low)')).toEqual([5, 90, NaN, 90])
+    expect(at('chart.point.from_time(time, low)')).toEqual([NaN, 90, BARS[5].t * 1000, 90])
+  })
+})

@@ -265,15 +265,16 @@ const RISK_DIRECTIONS = Object.freeze({ 'strategy.direction.all': 'all', 'strate
  * @param {string} fn the command
  * @param {object} call its parse node
  * @param {number} version the script's `//@version`
+ * @param {(node: object) => string|null} settle the constant's name an argument comes to, once the settings are known
  * @param {object|null} cfg the declaration `readStrategyDeclaration` returned (null: none read yet)
  */
-export function readRiskCall(fn, call, version, cfg) {
+export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) {
   const tok = call && call.tok
   if (Object.prototype.hasOwnProperty.call(RISK_UNWITNESSED, fn)) throw new StrategyOptionError(`\`${fn}()\` ${RISK_UNWITNESSED[fn]}`, tok)
   const sig = RISK_SIGNATURES[fn]
   if (!sig) throw new StrategyOptionError(`\`${fn}()\` is not a risk command this broker reads`, tok)
-  // only the v6 reference was read, and every W9-R1 / W9-R1i probe is v6
-  if (Number(version) !== 6) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
+  // every W9-R1 / W9-R1i probe is v6. ⭐ ENGINE 150: `allow_entry_in` was read in v4 and v5 too (`hist-check-404`, `-403`)
+  if (Number(version) !== 6 && !(fn === 'strategy.risk.allow_entry_in' && (Number(version) === 4 || Number(version) === 5))) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
   if (!cfg) throw new StrategyOptionError(`\`${fn}()\` before the strategy() declaration`, tok)
   const got = new Map()
   ;(call.args || []).forEach((a, i) => {
@@ -293,7 +294,7 @@ export function readRiskCall(fn, call, version, cfg) {
   if (fn === 'strategy.risk.allow_entry_in') {
     once('allow')
     const v = got.get('value')
-    const dir = RISK_DIRECTIONS[nameOf(v)]
+    const dir = RISK_DIRECTIONS[settle(v)] // (or a choice the settings settle: `d == "Long" ? strategy.direction.long : …`)
     need(!!dir, '`value` is not strategy.direction.all / long / short', v)
     risk.allow = dir
   } else if (fn === 'strategy.risk.max_drawdown') {
@@ -346,14 +347,12 @@ const SIGNATURES = Object.freeze({
       'disable_alert'],
   }),
 })
-/** ⭐⭐ (2026-11-17) Pine v2 / v3: no reference was read. Served: exactly the calls the two committed report captures
- *  make (w9-q-s1a-size-v2: `strategy.entry("L", strategy.long, when = up)`, `strategy.close("L", when = dn)`;
- *  w9-g1-v3-properties: `strategy.entry("L", strategy.long)`, `strategy.close("L")` inside `if`), by position, plus a
- *  named `when` (`orderArgsOf`). Anything else (another command, another argument) refuses by name. Rule B-V3. */
-const V3_SIGNATURES = Object.freeze({
-  'strategy.entry': Object.freeze(['id', 'long']),
-  'strategy.close': Object.freeze(['id']),
-})
+/** ⭐⭐ ENGINE 150 — Pine v2 / v3 TAKE v4's ARGUMENTS, all but `alert_message`, which v4 brought: read on TradingView over orders with
+ *  `when`, `close_all`, `cancel_all`, an exit by stop and limit, a reversal, `strategy.order` with a quantity, pyramiding and a percent
+ *  of the equity (`hist-check-400`, `-405`: v2; `-401`: v3; NYSE:RDDT daily, 693 bars, position, price, profit and trade counts).
+ *  ⚰️ Only `strategy.entry(id, long)` and `strategy.close(id)` were (the two report captures of 2026-11-17). Rule B-V3. */
+const V3_SIGNATURES = Object.freeze(Object.fromEntries(Object.entries(SIGNATURES[4])
+  .map(([fn, names]) => [fn, Object.freeze(names.filter((n) => n !== 'alert_message'))])))
 const signatureOf = (version, fn) => {
   const v = Number(version)
   if (v === 2 || v === 3) return V3_SIGNATURES[fn] || null
@@ -388,8 +387,7 @@ export function orderArgsOf(fn, call, version) {
     const key = a.name || sig[i]
     const v3 = Number(version) === 2 || Number(version) === 3
     if (!key) {
-      throw new StrategyOptionError(v3 ? `\`${fn}\` argument ${i + 1} by position in Pine version ${version} (only the id and the `
-        + 'direction the committed v2 / v3 captures pass are served)' : `\`${fn}\` argument ${i + 1}: more arguments than its parameters`, a.value && a.value.tok)
+      throw new StrategyOptionError(`\`${fn}\` argument ${i + 1}: more arguments than its parameters`, a.value && a.value.tok)
     }
     // [B-WHEN] v5 still compiles the v4 `when`; v6 removed it. ⭐ v2 / v3: `when` is the one named argument the
     // committed v2 capture passes (B-V3)
