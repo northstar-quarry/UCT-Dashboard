@@ -13,7 +13,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, BARS_AFTER_AT, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
@@ -116,6 +116,7 @@ export function executeTainted(program, ctx, limits, opts) {
     })
     : null)
   if (store && budget.objectsInRun === undefined) budget.objectsInRun = true
+  if (store && store.endsAt) store.endsAt(ctx.bars - 1)   // (its clean-up differs there: `objectPool.js::lastBarShift`)
 
   const brokerOps = program.brokerOps || []
   let broker = null
@@ -823,7 +824,8 @@ export function executeTainted(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
-          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
+          if (car2Loop[c2] !== null && !(car2Spec[c2].goesOn !== undefined && car2Loop[c2].bar === committed
+            && car2Spec[c2].goesOn(car2State, car2Offset[c2], v2cond))) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
             car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break

@@ -44,7 +44,7 @@ const BAR_COORDS = new Set(BAR_COORD_PROPS)
 // (fallback 50, ceiling 500, per family) with tests since R0.2 and was imported
 // by nothing — parked on the reachability allowlist with an expiry that had
 // passed. This is the seam it was built for.
-import { POOL_LIMITS, resolveCapacity, collectsAbove, COUNT_AT_CAP_FAMILIES, HISTORY_SETTLES_AT } from './objectPool'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, lastBarShift, COUNT_AT_CAP_FAMILIES, HISTORY_SETTLES_AT } from './objectPool'
 import { writeCell, spanned } from './objectCells.js'
 import { NOT_SHOWN, notShownSentence, partlyNotComputableSentence, stoppedRunSentence, STOPPED_KEY, RUNTIME_UNKNOWN_KEY } from './ast/objectLoss.js'
 // ⭐ A GUARD THAT READS OBJECT STATE (`{v:'bool'|'cmp'|'cross'|'get'|'size'}`, see
@@ -570,6 +570,8 @@ export function beginObjects(program, ctx) {
   const numOf = (x) => (typeof x === 'number' ? x : x === true ? 1 : x === false ? 0 : NaN)
   let nextId = 1
   let created = 0; let updated = 0; let deleted = 0; let evicted = 0
+  /** ⭐ ENGINE 149 — family → live drawings the script deleted on the bars before the last (`lastBarShift`) */
+  const deletedBefore = {}
   let writesToDeleted = 0; let opsExecuted = 0; let maxOpsInABar = 0
   /** Tables removed because a newer one was created at the same position — see
    *  `replaceTableAt`. Counted apart from `deleted`, which the SCRIPT did. */
@@ -860,6 +862,7 @@ export function beginObjects(program, ctx) {
    */
   function collect(family, bar) {
     let cap = limits[family]
+    if (bar === barCount - 1) cap += lastBarShift(deletedBefore[family] || 0)
     if (counts[family] <= collectsAbove(cap)) return
     if (pastRead.has(family)) {
       let before = 0
@@ -2160,6 +2163,7 @@ export function beginObjects(program, ctx) {
           // reasons an object can stop existing cannot drift apart.
           reap(inst)
           deleted += 1
+          if (bar < barCount - 1) deletedBefore[inst.family] = (deletedBefore[inst.family] || 0) + 1
           if (ctx.trace) events.push({ bar, k: 'delete', id: inst.id })
           break
         }

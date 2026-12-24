@@ -2,7 +2,9 @@
 //
 // ENGINE 149 — the TradingView readings its rules were written from, replayed bar by bar: every column of every
 // capture, on the capture's own bars.
-import { describe, it, expect } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { loadCapture, gradeCapture } from '../../__tests__/vendorHarness/harness.js'
+import { openDoor, closeDoor } from './memberDoorRun.js'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
@@ -50,6 +52,20 @@ const READINGS = [
   // the pivot levels of the period being built, and a type out of a setting; `array.set` at a half
   ['hist-check-342-crcl-1d-2026-12-23', 391],
   ['hist-check-344-crcl-1d-2026-12-23', 391],
+  // built-ins and functions called several times a bar from one place in a loop
+  ['hist-check-288-crcl-1d-2026-12-23', 391],
+  ['hist-check-292-crcl-1d-2026-12-23', 391],
+  ['hist-check-295-crcl-1d-2026-12-23', 385],
+  ['hist-check-298-crcl-1d-2026-12-23', 391],
+  ['hist-check-390-crcl-1d-2026-12-23', 389],
+  // the past of a name given its value in a loop, and a function that draws in its loop
+  ['hist-check-299-crcl-1d-2026-12-23', 391],
+  // a loop whose bound the body moves: through a slice, a parameter, a field; the past of values that have no name
+  ['hist-check-395-crcl-1d-2026-12-23', 391],
+  ['hist-check-396-crcl-1d-2026-12-23', 391],
+  // how many drawings are left on the chart's last bar, by what the script deleted before it
+  ...[360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388,
+    389, 391, 392, 393, 394].map((k) => [`hist-check-${k}-crcl-1d-2026-12-23`, 391]),
 ]
 
 const replay = (id) => {
@@ -83,8 +99,19 @@ describe('TradingView readings, replayed', () => {
   })
 })
 
+describe('asked at the member\'s door, every item on every bar', () => {
+  beforeAll(openDoor)
+  afterAll(closeDoor)
+  // a parameter named `timeframe`; a colour choice whose arms keep a past; what a requested bar knows of itself (`barstate.*`,
+  // `last_bar_index`, `timeframe.*`, `ta.tr`, `ta.obv`, `ta.vwap`), with look-ahead off and on
+  it.each(['286', '287', '289', '294'])('hist-check-%s', (n) => {
+    const { verdict } = gradeCapture(loadCapture(resolve(DIR, `hist-check-${n}-crcl-1d-2026-12-23.json`)).capture, { objectColour: true, paints: true })
+    expect(verdict.verdict, verdict.reason).toBe('MATCH')
+  }, 60000)
+})
+
 describe('the drawings TradingView still held at the end', () => {
-  it.each(READINGS.map(([id]) => id).filter((id) => /-2(69|7\d|8\d)-/.test(id)))('%s: the same ones, by the bar they start on', (id) => {
+  it.each(READINGS.map(([id]) => id).filter((id) => /-(2(69|7\d|8\d)|299|3(6|7|8|9)\d)-/.test(id)))('%s: the same ones, by the bar they start on', (id) => {
     const { d, live } = replay(id)
     const ours = (family) => live.filter((o) => o.family === family).length
     const c = d.objects.counts

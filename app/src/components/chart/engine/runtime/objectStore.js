@@ -25,7 +25,7 @@
 //
 // ⛔ A WITHHELD FAMILY IS NOT DRAWN AT ALL, and the reason rides out with the run.
 // Correctness over coverage: a drawing that may be wrong is worse than none.
-import { POOL_LIMITS, resolveCapacity, collectsAbove, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX, HISTORY_SETTLES_AT } from '../objectPool.js'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, lastBarShift, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX, HISTORY_SETTLES_AT } from '../objectPool.js'
 import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
@@ -312,6 +312,10 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   /** handle object → id, and id → handle, so a handle is one identity for life. */
   const handles = new Map()
   const counts = { line: 0, label: 0, box: 0, table: 0, linefill: 0, polyline: 0 }
+  /** ⭐ ENGINE 149 — family → how many live drawings the script deleted, and how many of them on which bar (`lastBarShift`). */
+  let deletes = {}
+  /** the chart's last bar, or null where the run did not say */
+  let lastBar = null
   let nextId = 1
   /** family → reason it is withheld (not drawn) */
   const withheldFams = new Map()
@@ -475,6 +479,11 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   function collect(fam, bar, heldNow) {
     let cap = limits[fam]
     if (!Number.isFinite(cap) || counts[fam] <= collectsAbove(cap)) return
+    if (bar === lastBar && deletes[fam]) {
+      const d = deletes[fam]
+      cap += lastBarShift(d.all - (d.bar === bar ? d.on : 0))
+      if (counts[fam] <= collectsAbove(cap)) return
+    }
     // ⭐⭐ ENGINE 149 — a box whose variable the script reads in the past (`objectPool.js::HISTORY_SETTLES_AT`)
     if (COUNT_AT_CAP_FAMILIES.includes(fam) && historyHeld.has(fam)) {
       const before = [...live.values()].filter((o) => o.family === fam && o.createdBar === bar - 1).length
@@ -617,6 +626,8 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         if (inst.family !== spec.family) throw new ObjectRunError(`\`${name}\` was handed a ${inst.family}`)
         reap(inst)
         stats.deleted += 1
+        const was = deletes[inst.family] || { all: 0, bar: null, on: 0 }
+        deletes[inst.family] = { all: was.all + 1, bar, on: was.bar === bar ? was.on + 1 : 1 }
         return undefined
       }
       case 'copy': {
@@ -790,6 +801,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
       dead: [...dead],
       gone: [...gone],
       unsettled: [...unsettled],
+      deletes: { ...deletes },
     }
   }
   function restore(s) {
@@ -810,7 +822,8 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     dead.clear(); for (const id of s.dead) dead.add(id)
     gone.clear(); for (const [k, v] of s.gone || []) gone.set(k, v)
     unsettled.clear(); for (const fam of s.unsettled || []) unsettled.add(fam)
+    deletes = { ...(s.deletes || {}) }
   }
 
-  return { call, naOf, finish, limits, liveCount, snapshot, restore }
+  return { call, naOf, finish, limits, liveCount, snapshot, restore, endsAt: (bar) => { lastBar = bar } }
 }

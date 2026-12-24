@@ -243,6 +243,9 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       // engine 149: whether a clock read in the exchange's own zone is a column of the chart: "are there bars at all", with
       // the symbol's timezone through `bindConsts`, as `exchangeZone` above
       "if (!atObjectDoor && (bars.length === 0 || bindConsts['syminfo.timezone'] === 'America/New_York') && isExchangeZoneNode(n, scope)) {",
+      // engine 149: "are there bars at all": a build made before a chart chose the symbol holds no tick size yet (`syminfo.mintick`
+      // in a request): the count's class, `none`
+      'const symbolLater = opts.symbolAtBind === true && bars.length === 0',
     ]
     expect(reads.filter((r) => !KNOWN.includes(r))).toEqual([])
     for (const k of KNOWN) expect(reads, k).toContain(k)

@@ -114,6 +114,16 @@ export const OBJECT_KINDS = Object.freeze(Object.keys(POOL_LIMITS))
  * `objectRuntime`'s create is the one collector that implements it. */
 export const GC_BATCH = 5
 
+/** ⭐⭐ ENGINE 149 — ON THE CHART'S LAST BAR THE COUNT IS SHORT BY THE DRAWINGS THE SCRIPT DELETED ITSELF, MODULO FIVE (`hist-check-360`..`-394`,
+ *  NYSE:CRCL 1D from its listing, cap 50, `line.all.size()` after each of up to ten lines made on that bar). With none deleted the last bar is
+ *  collected like any other: 55, then 50. One deleted line: 56, then 51; three: 58, then 53; nine: 59, then 54 (4); seven: 57, then 52 (2);
+ *  335: 55, then 50 (0); 726: 56, then 51 (1). So both the trigger and what is left move by the remainder. Only a delete that found a
+ *  live drawing counts (`-393`), each family by itself (`-394`), one made on the last bar does not (`-392`), and no earlier bar is moved.
+ *  `deletesBefore`: the family's own deletes on the bars before the last one. */
+export function lastBarShift(deletesBefore) {
+  return deletesBefore % GC_BATCH
+}
+
 /** The live count above which a create triggers a collection — see `GC_BATCH`. */
 export function collectsAbove(capacity) {
   return capacity + GC_BATCH

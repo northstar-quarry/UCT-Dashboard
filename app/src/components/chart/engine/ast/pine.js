@@ -919,6 +919,11 @@ export function timeframeIsDwm(code) {
   return isMinuteCode(code) || isSecondsCode(code) ? 0 : 1
 }
 
+/** ⭐ ENGINE 149 — `timeframe.isticks`: false on every timeframe this engine holds (none is made of ticks; `hist-check-396` b2). */
+export function timeframeIsTicks(code) {
+  return TF_CODES.has(code) ? 0 : null
+}
+
 /** `timeframe.in_seconds(<code>)`, or `null` when the code is not one this engine
  *  holds a length for. */
 export function timeframeSeconds(code) {
@@ -2195,6 +2200,7 @@ export const BUILTIN_TIMEFRAME_SCALAR = Object.freeze({
   'timeframe.isminutes': timeframeIsMinutes,
   'timeframe.isseconds': timeframeIsSeconds,
   'timeframe.isdwm': timeframeIsDwm,
+  'timeframe.isticks': timeframeIsTicks,
 })
 
 /** The `timeframe.*` names that arrive as CALLS. Their arity and their argument
@@ -12000,6 +12006,9 @@ export class Resolver {
     // `vw-type-word-names-spy-1d-2026-10-02`: the dotted name is Pine's namespace, the bare name the variable. Every
     // bindable type word is read the same way (`box.new` beside `box = hl2`); a type the script DECLARED is still one.
     if (!this.types.has(head) && TYPE_WORDS_BINDABLE.has(head)) return null
+    // ⭐ ENGINE 149 — and `timeframe = input.timeframe(…)` beside `timeframe.period`: nine published scripts are written so
+    // (TradingView's own `Open Interest` and `Technical Ratings` among them), and `hist-check-286` draws one.
+    if (!this.types.has(head) && head === 'timeframe' && TIMEFRAME_MEMBERS.has(name.slice(dot + 1))) return null
     return new PineRefusal('pine:type',
       `${REFUSALS['pine:type']} — \`${name}\``,
       this.types.get(head) || locate(tok))
@@ -20149,6 +20158,8 @@ function reassignedNames(tokens) {
  *  word (`box.new`, `line.new`, `color.new` beside `color`, W10) is one dotted identifier, so it stays the
  *  namespace. Rail: `vendorHarness.c45TypeWordNames.test.js`.
  *  ⛔ ONLY what a witness shows: `array`, `polyline`, `linefill` as a name keep refusing. */
+const TIMEFRAME_MEMBERS = Object.freeze(new Set(['period', 'main_period', 'multiplier', 'isdaily', 'isweekly', 'ismonthly', 'isdwm',
+  'isintraday', 'isminutes', 'isseconds', 'isticks', 'in_seconds', 'from_seconds', 'change']))
 const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table',
   // ⭐ small built-ins — and three more that published scripts bind (`int[] map = …`, `string matrix = …`, v4 `input = input(…)`):
   // TradingView publishes a script only once it compiles. `array`, `polyline` and `linefill` have no such witness.

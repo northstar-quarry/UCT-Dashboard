@@ -185,13 +185,17 @@ describe('lengths, looks back and loops', () => {
     expect(helper).toEqual(inPlace)
     expect(helper[5]).toBeGreaterThan(0)
   })
-  it('… a body of several lines, and a parameter read twice that is handed a call, keep their refusal', () => {
-    expect(why('d(v, n) =>\n    x = v * 2\n    math.sum(x, n)\nr = 0.0\nfor i = 1 to 3\n    r += nz(d(close + i, 3))\nplot(r)')).toMatch(/runtime:conditional-history/)
-    expect(why('e(v) => math.sum(v, 2)\nd(v) => math.sum(v * v, 3)\nr = 0.0\nfor i = 1 to 3\n    r += nz(d(e(close + i)))\nplot(r)')).toMatch(/runtime:conditional-history/)
+  it('… and so are a body of several lines, and one handed another (engine 149, `hist-check-288`)', () => {
+    const [lines, inPlace] = cols('d(v, n) =>\n    x = v * 2\n    math.sum(x, n)\nr = 0.0\nq = 0.0\nfor i = 1 to 3\n    r += nz(d(close + i, 3))\n    q += nz(math.sum((close + i) * 2, 3))\nplot(r)\nplot(q)')
+    expect(lines).toEqual(inPlace)
+    const [nested, written] = cols('e(v) => math.sum(v, 2)\nd(v) => math.sum(v * v, 3)\nr = 0.0\nq = 0.0\nfor i = 1 to 3\n    r += nz(d(e(close + i)))\n    s = math.sum(close + i, 2)\n    q += nz(math.sum(s * s, 3))\nplot(r)\nplot(q)')
+    expect(nested).toEqual(written)
+    expect(nested[9]).toBeGreaterThan(0)
   })
-  it('the past of an expression, or of a name, written in a loop keeps its refusal (Hist Check 301)', () => {
+  it('the past of an expression written in a loop keeps its refusal (Hist Check 301); a name\'s is its last pass\'s on the bar before (299)', () => {
     expect(why('a = array.from(1.0, 2.0)\nr = 0.0\nfor i = 0 to 1\n    r += nz((array.get(a, i))[1])\nplot(r)')).toMatch(/runtime:history-expression/)
-    expect(why('r = 0.0\nfor i = 0 to 1\n    x = close + i\n    r += nz(x[1])\nplot(r)')).toMatch(/runtime:conditional-history/)
+    const [named, last] = cols('r = 0.0\nfor i = 0 to 1\n    x = close + i\n    r += nz(x[1])\nplot(r)\nplot(nz(2 * (close[1] + 1)))')
+    expect(named).toEqual(last)
   })
   const TAIL = (test, no = 'line(na)') => `f(d, up) =>\n    k = int(d) % 2\n    if bar_index > 5\n        ${test} ? line.new(bar_index, low, bar_index + 1, high) : ${no}\nf(close, close > open)\nplot(close)`
   it('a drawing chosen by `?:` at the end of an `if` is made on the bars its arm is taken', () => {
