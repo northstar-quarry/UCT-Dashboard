@@ -109,3 +109,49 @@ describe('the past of a request inside a helper', () => {
     ['on the function\'s one line', `${Z}f(r, e) => request.security(T, r, e)[1]\nplot(f("W", z))`, `${Z}q = ${ask('W', 'z')}\nplot(q[1])`],
   ])
 })
+
+// (own rows made so each of these is told apart: a Heikin-Ashi bar is never this chart's)
+describe('a request read by many lines is one request', () => {
+  const built = (body) => buildRuntimeIr(HEAD + body, { bars: BARS, inputs: {}, pane: true, historyFromListing: true, tf: 'D', basePeriod: 'D', symbol: CTX.symbol })
+  const asked = (body) => { const b = built(body); expect(b.ok, b.refusal && b.refusal.message).toBe(true); return b.ir.requests.length }
+  const K = 'var float k = 0.0\nk := k + 1\n'
+  const twenty = (x) => Array.from({ length: 20 }, (_, i) => `plot(${x} + k * ${i})`).join('\n')
+  const HA = 'request.security(ticker.heikinashi(T), "D", close)'
+  it('another symbol, a week, the transformed candles; twice a line; and through a name made of it', () => {
+    for (const q of ['request.security("SPY", "D", close)', ask('W', 'close'), HA]) expect(asked(`${K}c = ${q}\n${twenty('c / open + c')}`), q).toBe(1)
+    expect(asked(`${K}c = ${HA}\nd = c / close\ne = d - d[1]\n${twenty('ta.sma(e, 3)')}`)).toBe(1)
+    expect(asked(`${K}plot(${ask('W', 'close')} + k)\nplot(${ask('W', 'close')} - k)`)).toBe(1)
+  })
+  it('⛔ and what differs is asked on its own: the value, the period, the symbol, the candles, the look-ahead, the caller', () => {
+    expect(asked(`${K}plot(${ask('W', 'close')} + k)\nplot(${ask('W', 'open')} + k)`)).toBe(2)
+    expect(asked(`${K}plot(${ask('W', 'close')} + k)\nplot(${ask('M', 'close')} + k)`)).toBe(2)
+    expect(asked(`${K}plot(request.security("SPY", "D", close) + k)\nplot(request.security("QQQ", "D", close) + k)`)).toBe(2)
+    expect(asked(`${K}plot(${HA} + k)\nplot(request.security(T, "W", close) + k)`)).toBe(2)
+    expect(asked(`${K}plot(${ask('W', 'close[1]')} + k)\nplot(${ask('W', 'close[1]', ', lookahead = barmerge.lookahead_on')} + k)`)).toBe(2)
+  })
+  it('twenty lines draw what one line draws', () => {
+    const one = drawn(`c = ${HA}\nplot(ta.sma(c, 5))`)
+    expect(one.filter((v) => v !== null).length).toBeGreaterThan(150)
+    expect(drawn(`${K}c = ${HA}\nplot(ta.sma(c, 5))\n${twenty('c')}`)).toEqual(one)
+  })
+  it('forty different ones are allowed, as on TradingView, and the forty-first stops the script by name', () => {
+    const lots = (n) => `${K}${Array.from({ length: n }, (_, i) => `plot(${ask('W', `close * ${i + 1}`)} + k)`).join('\n')}`
+    expect(drawn(lots(40)).some((v) => v !== null)).toBe(true)
+    expect(() => drawn(lots(41))).toThrow(/other symbols or timeframes a script may request/)
+  })
+})
+
+describe('a built-in over transformed candles, or over any request, is worked out bar by bar', () => {
+  // Heikin-Ashi closes written by hand: the same series, held in a variable of the script
+  const HAND = 'float x = na\nx := (open + high + low + close) / 4\n'
+  const HA = 'c = request.security(ticker.heikinashi(T), timeframe.period, close)\n'
+  same(['ta.highest(@, 5)', 'ta.lowest(@, 5)', 'ta.sma(@, 10)', 'ta.stdev(@, 10)', 'ta.wma(@, 7)', 'ta.highestbars(@, 5)', 'ta.mom(@, 3)', 'ta.roc(@, 3)',
+    'ta.percentrank(@, 10)', 'ta.cci(@, 10)', 'ta.swma(@)', 'ta.percentile_linear_interpolation(@, 9, 50)', 'ta.percentile_nearest_rank(@, 9, 50)',
+    'ta.tsi(@, 5, 9)', 'ta.cmo(@, 9)', 'ta.range(@, 9)', 'ta.cog(@, 9)', 'ta.sma(@ - open, 4)', 'ta.linreg(@, 10, 0)',
+  ].map((f) => [f, `${HA}plot(${f.replace(/@/g, 'c')})`, `${HAND}plot(${f.replace(/@/g, 'x')})`]))
+  it('and in a colour', () => {
+    const b = buildRuntimeIr(`${HEAD}${HA}bgcolor(ta.highest(c > close ? 1 : 0, 2) != 0 ? color.red : na)\nplot(c)`,
+      { bars: BARS, inputs: {}, pane: true, historyFromListing: true, tf: 'D', basePeriod: 'D', symbol: CTX.symbol, plotColours: true })
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+  })
+})

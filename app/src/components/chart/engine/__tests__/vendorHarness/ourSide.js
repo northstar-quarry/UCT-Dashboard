@@ -1107,6 +1107,23 @@ export function replayDecisionOf({ supplyKind, supplyBars = 0, supplyReason = ''
     why: `${supplyReason}; graded as the STANDALONE daily chart computes it (${supplyBars + windowBars} of at most ${depth} bars; a grid cell first-paints shallow, and W / M stay cold)` }
 }
 
+/** ⭐ (2026-12-24) Does anything this definition DRAWS read another symbol's bars? A script whose other-symbol part is withheld whole
+ *  (a screener's label the program does not carry) computes the rest from the chart's own history, which the replay supplies.
+ *  ⚰️ `pmax-explorer` on SPY: the moment its twenty `input(…, type = input.symbol)` could be read, the whole script went cold and its
+ *  own average "diverged" on 75 bars, and the reading was withdrawn (2026-11-16) for a fault of this bench.
+ *  A document the run computes is one program: whatever it reads, its lines may. */
+export function drawsFromOtherSymbol(def) {
+  if (!def || !def.compute || def.compute.kind === 'runtime') return true
+  const seen = new Set()
+  const reads = (n) => {
+    if (!n || typeof n !== 'object' || seen.has(n)) return false
+    seen.add(n)
+    if (n.type === 'sym') return true
+    return Object.keys(n).some((k) => reads(n[k]))
+  }
+  return reads(def)
+}
+
 /** The id every harness run installs under. Satisfies `defSchema.ID_RE` (it is
  *  the member pane's own prefix) and is uninstalled after every run. */
 export const HARNESS_DEF_ID = 'u_member-pane-vendorharness'
@@ -2027,7 +2044,7 @@ function runOurSideOnTheParityClock(capture) {
     const decision = replayDecisionOf({
       supplyKind: replaySupply.kind, supplyBars: replaySupply.bars, supplyReason: replaySupply.reason,
       file: replaySupply.file, windowBars: bars.length, tf,
-      readsOtherSymbol: !!supply.secondary, readsLowerTf: !!lower.lowerTf,
+      readsOtherSymbol: !!supply.secondary && drawsFromOtherSymbol(def), readsLowerTf: !!lower.lowerTf,
     })
     const replay = decision.replay
     const replayPre = replay ? replaySupply.bars : 0

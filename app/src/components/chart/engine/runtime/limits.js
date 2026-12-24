@@ -223,7 +223,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   CARRIED_INSTANCES: 4096,
   CARRIED_CELLS: 65536,
   CARRIED_STEPS: 100000000,
-  REQUEST_COUNT: 16,
+  // ⭐ (engine 152) 16 -> 40, TradingView's own number of unique requests: a screener of thirty symbols is an ordinary script there.
+  // A name read by many lines is one request (`pineRuntimeFrontend.js::sameRequest`).
+  REQUEST_COUNT: 40,
   // ENFORCED — how deep requests NEST: a request whose region itself requests runs
   // the program again inside the first run (`vm.js::runRequest`), and without a depth
   // bound a self-requesting region is unbounded recursion. Peaked on entry.

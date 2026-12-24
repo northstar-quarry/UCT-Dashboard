@@ -401,7 +401,7 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'runtime:loop': 'a loop in a form this lane does not iterate',
   'runtime:function': 'a user-defined function in a shape this lane does not compile, or whose result it cannot read here',
   'runtime:tuple': 'a multiple-value form in a position this lane does not read — a tuple is unpacked by `[a, b] = …` or returned by a function',
-  'runtime:array': 'a collection operation this lane does not implement — `matrix.*`, `map.*` or an `array.*` member it lacks',
+  'runtime:array': 'a collection operation this lane does not implement — an `array.*`, `matrix.*` or `map.*` member it lacks',
   'runtime:object-op': 'a graphical-object operation — these belong to the object program, not the value runtime',
   // ⭐ C18 — a drawing value asked for AT a statement (`objectTreesAt`) that has
   // no single value a bar there, or that the walk never reaches.
@@ -3111,6 +3111,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐ ENGINE 130 — request site -> the function record it was compiled in (null: the main program), for
    *  `retireUncalledRequests`. Beside the sites, never on them: a site is part of the program. */
   const requestOwners = []
+  /** (engine 152) Who asked -> the request, as written into the program -> its site (`admitRequest`). The line it was first read on is
+   *  for its refusals only. */
+  const requestSites = new Map()
+  const requestKey = ({ target, ...rest }) => JSON.stringify([rest, { ...target, line: null }],
+    (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v))
+  const sameRequest = (request, who) => {
+    if (!requestSites.has(who)) requestSites.set(who, new Map())
+    const at = requestSites.get(who).get(requestKey(request))
+    return at === undefined ? -1 : at
+  }
   /** ⛔⛔ INSIDE A REQUEST'S VALUE, NOTHING GOES TO THE COLUMNAR LANE.
    *
    *  A column is computed ONCE, before the run, from THIS chart's bars — so a
@@ -5445,10 +5455,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const k of Object.keys(n)) if (k !== 'tok') { const r = counterRead(n[k], scope, d + 1); if (r) return r }
     return null
   }
+  /** (engine 152) …or over a request the columnar lane is never handed (`dependsOnTextInput`: `ta.mom(request.security(…), 9)`, a name
+   *  bound to another symbol's bars or to the chart's own Heikin-Ashi or renko candles): the run holds those bars. */
+  const readsARequest = (node) => (node.args || []).some((a) => callArgReadsRequest(a && a.value !== undefined ? a.value : a))
   const perRunOnly = (node, scope) => node.type === 'call' && loopDepth === 0 && !atObjectDoor && !inRequestValue
     // (a bare name is v4's: `ta.` came with v5)
     && !(versionAt(node.tok, pineVersion) < 5 && /^ta\./.test(String(node.name)))
-    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && needsRuntime(node, scope)))
+    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && (needsRuntime(node, scope) || readsARequest(node))))
   const perRunCall = (node, scope, inRegion = false) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
       || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node))) return null
@@ -5850,6 +5863,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⛔ A REFUSAL FROM THE VALUE LANE KEEPS ITS OWN NAME. Re-dressing a
       // `pine:builtin` as a runtime gap would send an engineer to the wrong
       // subsystem and lose the real next dependency.
+      // ⭐ (engine 152) — except where what it could not read is the chart's own candles TRANSFORMED (Heikin-Ashi, renko): the run
+      // reads those through its own request, so a window over them (`ta.highest(haHigh, 2)`) is lowered per bar, as one over
+      // another symbol's bars is, below.
+      if (!_otherSymbolColumnDeclineOff && e && e.guard === 'pine:request' && readsChartTypeRequest(node)) {
+        throw new RuntimeRefusal(OTHER_SYMBOL_COLUMN, 'a subtree that reads transformed candles is lowered per bar, '
+          + 'over the run\'s own request supply', at)
+      }
       throw e
     }
     return columnOfTree(canonical, at)
@@ -8925,6 +8945,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     chartTypeMemo.set(node, yes)
     return yes
   }
+  /** (engine 152) — does this subtree hold such a request, following names to what they are bound to? */
+  const readsChartTypeRequest = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 64) return false
+    if (chartTypeRequest(node)) return true
+    if (node.type === 'name') {
+      const bound = env.get(node.name)
+      return !!(bound && bound.kind === 'expr' && readsChartTypeRequest(bound.node, depth + 1))
+    }
+    return Object.entries(node).some(([k, v]) => k !== 'tok' && (Array.isArray(v)
+      ? v.some((x) => readsChartTypeRequest(x && x.value !== undefined && x.type === undefined ? x.value : x, depth + 1))
+      : !!v && typeof v === 'object' && !!v.type && readsChartTypeRequest(v, depth + 1)))
+  }
 
   /** ⭐ (engine 95, the named-request follow) — does this bound subtree hold a request that reads ANOTHER series' bars
    *  (`requestTargetOf`: another symbol, or the chart's own corporate events, an `event` read), following further names?
@@ -11189,6 +11221,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           return { unreadWhy: d.notAdmitted === true ? DAILY_EXPRESSION_NOT_ADMITTED : d.why }
         })(),
       }) : null })
+    // ⭐⭐ (engine 152) — ONE REQUEST IS ASKED ONCE, however many lines read it: a name bound to a request is written out at each use,
+    // and each use was a request of its own. ⚰️ `spy = request.security("SPY", …)` read by seventeen lines went past `REQUEST_COUNT`
+    // and the whole script was stopped; TradingView counts the unique ones. The same bars, the same expression over them and no
+    // statement of its own give the same series, which the VM works out whole at the first read (`requestCache`, by site and symbol).
+    if (hostTarget && !hoisted.length) {
+      const shared = sameRequest(requests[site], requestOwners[site])
+      if (shared >= 0 && shared < site) {
+        requests.pop()
+        requestOwners.pop()
+        return requestCall(shared, symbolIr, results)
+      }
+      requestSites.get(requestOwners[site]).set(requestKey(requests[site]), site)
+    }
     return requestCall(site, symbolIr, results)
   }
 

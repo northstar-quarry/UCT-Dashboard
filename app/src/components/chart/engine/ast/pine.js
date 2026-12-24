@@ -17233,7 +17233,12 @@ export class Resolver {
     // tried: pmax-explorer's twenty `type = input.symbol` inputs then translated twenty per-symbol requests and
     // its PMax plot moved MATCH -> DIVERGE on the production lane (`vendorHarness.coverageAudit`). Any
     // `type =` argument is its own declaration and ends the read, as before.
-    if (untyped && args.some((a) => a && a.name === 'type')) return undefined
+    if (untyped) {
+      const typed = args.find((a) => a && a.name === 'type')
+      const kind = typed && typed.value && typed.value.type === 'name' ? String(typed.value.name) : null
+      if (typed && !(['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4)
+        && !(['symbol', 'string'].includes(kind) && this.env && !this.env.get(kind) && (this.pineVersion === null || this.pineVersion < 4))) return undefined
+    }
     for (let i = 0; i < args.length; i += 1) {
       const a = args[i]
       if (a && (a.name === 'defval' || (!a.name && i === 0))) {

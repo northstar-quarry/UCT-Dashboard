@@ -207,7 +207,7 @@ describe('CAP2 coverage audit — DIVERGE (known; the fix flips each it.fails)',
     // ⭐ F3 — the screener label lists 38 other symbols' PMax states
     // (`request.security` per symbol): withheld by name, never drawn.
     expect(s.objects.withheld).toBe('pine:object-ops-refused')
-    expect(s.objects.reason).toMatch(/holds 1 drawing object.*withheld by name \(pine:object-ops-refused\).*pine:request/)
+    expect(s.objects.reason).toMatch(/holds 1 drawing object.*withheld by name \(pine:object-ops-refused\).*pine:text-value/)   // engine 152: its symbols are read; the text it joins is not
     const r = grade('pmax-explorer-rddt-1d-2026-10-02').v
     expect(item(r, 'PMax').verdict).toBe('MATCH')
     expect(item(r, 'Moving Avg Line').verdict).toBe('MATCH')

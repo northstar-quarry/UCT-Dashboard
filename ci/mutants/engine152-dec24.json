@@ -208,6 +208,87 @@
       "to": "        return v\n",
       "rail": "python -m pytest -q tests/test_pine_history_read_in_request.py",
       "expectRed": "test_a_changing_count_inside_a_request"
+    },
+    {
+      "id": "VS-1",
+      "mutant": "the v4 symbol input is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.requestResolution.test.js",
+      "expectRed": "hands over its default"
+    },
+    {
+      "id": "VS-2",
+      "mutant": "any `type` hands its default over",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "!(['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4)",
+      "to": "!(this.pineVersion === 4)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.requestResolution.test.js",
+      "expectRed": "any other `type` is its own declaration"
+    },
+    {
+      "id": "CT-1",
+      "mutant": "a window over transformed candles is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "e.guard === 'pine:request' && readsChartTypeRequest(node)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "ta.sma(@ - open, 4)"
+    },
+    {
+      "id": "CT-2",
+      "mutant": "a built-in over a request is not the run's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " || readsARequest(node))))",
+      "to": "))) ",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "ta.mom(@, 3)"
+    },
+    {
+      "id": "RQ-1",
+      "mutant": "each use of a name is a request of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (shared >= 0 && shared < site) {",
+      "to": "      if (false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "another symbol, a week, the transformed candles"
+    },
+    {
+      "id": "RQ-2",
+      "mutant": "the bars asked for are not part of what makes two requests one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "JSON.stringify([rest, { ...target, line: null }],",
+      "to": "JSON.stringify([rest],",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "and what differs is asked on its own"
+    },
+    {
+      "id": "RQ-3",
+      "mutant": "the line a request stands on makes it another",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "{ ...target, line: null }",
+      "to": "target",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "another symbol, a week, the transformed candles"
+    },
+    {
+      "id": "RQ-4",
+      "mutant": "sixteen requests stop a script",
+      "file": "app/src/components/chart/engine/runtime/limits.js",
+      "from": "  REQUEST_COUNT: 40,",
+      "to": "  REQUEST_COUNT: 16,",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "forty different ones are allowed"
+    },
+    {
+      "id": "BH-1",
+      "mutant": "a script reading another symbol anywhere is graded cold",
+      "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+      "from": "!!supply.secondary && drawsFromOtherSymbol(def)",
+      "to": "!!supply.secondary",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.coverageAudit.test.js -t pmax-explorer",
+      "expectRed": "SPY PMax / MA agree"
     }
   ]
 }
