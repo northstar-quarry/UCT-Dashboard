@@ -830,6 +830,10 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       })
     }
     if (target.moments && !aligned.moments && !clocked(target, aligned.runBars)) return refuse(momentsUnknown(site))
+    if (target.confirmed === true && (chartCode !== 'D' || !aligned.moments.confirmed)) {
+      return refuse(`a \`request.security\`${at(site)} asks whether the week or month it reads is over (\`barstate.isconfirmed\`), which is `
+        + (chartCode !== 'D' ? 'read on a daily chart only' : 'not known while this chart cannot say whether its newest bar is finished'))
+    }
     const named = [...sink.entries()]
     // ⭐⭐ (e85) WHERE EACH WITHHELD BAR LIES AGAINST THE SERIES AS HELD — before its first row (a DEPTH gap), after its
     // last (the chart's live TAIL: not arrived yet), or between them (a HOLE). Asked only of another symbol's series

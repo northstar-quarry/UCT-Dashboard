@@ -240,8 +240,8 @@
    "id": "MX28",
    "mutant": "an untyped parameter handed a matrix is read as an array",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "} else if (handedMatrixOrMap(node, scope)) {",
-   "to": "} else if (false) {",
+   "from": "else if (handedMatrixOrMap(node, scope)) {",
+   "to": "else if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
    "expectRed": "takes the matrix it is handed, and an array where it is handed one"
   },
