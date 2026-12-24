@@ -6,7 +6,7 @@
 //
 // ⛔ Every Screener type starts with `screen`, and none may be a Charts type's name: a board holds
 // both, and one name must mean one widget (boardColors.test.js).
-import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, catalogMeta } from '../../../widgets/registry'
+import { HIDDEN_WIDGETS, WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, catalogMeta } from '../../../widgets/registry'
 
 export const RESULTS = 'screenResults'
 export const WHY = 'screenWhy'
@@ -48,10 +48,14 @@ export const PHONE_TYPES = Object.freeze(Object.fromEntries(Object.keys(SCREENER
 export const typesFor = tier => (tier === 'phone' ? PHONE_TYPES : TYPES)
 
 export const typeName = type => SCREENER_WIDGETS[type]?.label || WIDGET_REGISTRY[type]?.labels?.header || 'Widget'
-export const typeMeta = type => (isScreenerType(type) ? SCREENER_WIDGETS[type] : { label: typeName(type), ...catalogMeta(type) })
+/** `label`: what the Add widget menu calls it, as the Charts board's menu does. Two widgets can share a header ("News"); no two
+ *  share this. */
+export const typeMeta = type => (isScreenerType(type) ? SCREENER_WIDGETS[type] : { ...catalogMeta(type), label: WIDGET_REGISTRY[type]?.labels?.menu || typeName(type) })
 
 // The Add widget menu: the Screener's own first, then the Charts board's. ⛔ `scanner` is left out:
 // it is the older scanner in a Charts widget, and here a Results widget is the scanner. The stock
 // news widget Charts keeps off its own menu is offered: it follows the selected stock.
 const OWN = Object.keys(SCREENER_WIDGETS)
 export const MENU_TYPES = Object.freeze([...OWN, ...new Set([...WORKSPACE_PICKER_TYPES, 'news'].filter(t => t !== 'scanner' && WIDGET_REGISTRY[t]))])
+// What the Charts board keeps off its menu, and so does this one: a member may still ask for one by name.
+export const NOT_ON_MENU = Object.freeze(HIDDEN_WIDGETS.filter(t => WIDGET_REGISTRY[t] && !MENU_TYPES.includes(t)))

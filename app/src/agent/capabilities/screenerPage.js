@@ -31,7 +31,7 @@ function snap(host) {
   const lib = src.saved()
   return {
     ref: REF, label: 'Screener page', current: p.current, total: p.total, rows: p.rows, rowCount: p.rowCount,
-    filters: p.filters, loading: p.loading, edited: p.edited, saved: lib.saved, starters: lib.starters, canOpen: !!src.apply,
+    filters: p.filters, loading: p.loading, edited: p.edited, saved: lib.saved, starters: lib.starters, canOpen: !!src.apply, onBoards: !!host.screenerBoard,
     canChoose: !!src.canChoose?.(),
   }
 }
@@ -154,6 +154,7 @@ export function registerScreenerPageCapabilities() {
     hints: 'target = the ref of the Screener page entry; screen = the id (or the exact name) of an entry in the screener entry\'s savedScreens — never invent one; clarify with the real names if unsure. '
       + 'choose = null, unless the member also named one of that screen\'s own quick choices (a time span, a minimum, a narrower view): then their words for it, as said. Never invent one: a word the screen does not offer is refused with its real choices.',
     args: { type: 'object', properties: { screen: { type: 'string' }, choose: { type: ['string', 'null'] } }, required: ['screen', 'choose'], additionalProperties: false },
+    deferredAfter: 'screenerBoard',   // a board step before it may open another board, whose list is the one meant
     // `choose` was added in unit U11: a plan or a guide step from before it (the key left out) reads as null
     absentAsNull: ['choose'],
     fastWhole: true,
@@ -171,7 +172,7 @@ export function registerScreenerPageCapabilities() {
     },
     check(st, { screen, choose }, env) {
       const s = env?.target
-      if (!s?.canOpen) return 'This Screener layout has no door I can open a screen through.'
+      if (!s?.canOpen) return s?.onBoards ? 'There is no list on this board to open a screen in. Ask me to add a Results widget with it.' : 'This Screener layout has no door I can open a screen through.'
       const all = [...(s.saved || []), ...(s.starters || [])]
       const want = String(screen || '').trim()
       const { hit, many } = screenFor(all, want)

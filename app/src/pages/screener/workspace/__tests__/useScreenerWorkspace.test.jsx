@@ -146,6 +146,23 @@ describe('undo', () => {
     act(() => { while (result.current[1].undo()) n += 1 })
     expect(n).toBe(UNDO_DEPTH)
   })
+  it('boards taken from UCT Agent are one step, however many there are; only opening one is none', () => {
+    answered({ [WORKSPACE_PREF]: mine })
+    const { result } = renderHook(() => useScreenerWorkspace())
+    const was = result.current[1].now(), board = was.boards[0]
+    const made = id => ({ id, name: id, preset: null, changed: true, widgets: [] })
+    act(() => { expect(result.current[1].takeBoards({ open: 'b-y', moved: {}, set: { 'b-1': { ...board, name: 'Renamed' }, 'b-x': made('b-x'), 'b-y': made('b-y') } })).toBe(true) })
+    expect(result.current[1].now().boards.map(b => b.name)).toEqual(['Renamed', 'b-x', 'b-y'])
+    act(() => { result.current[1].undo() })
+    expect(result.current[0].boards.map(b => b.name)).toEqual(['Mine'])
+    act(() => { result.current[1].addBoard('Two') })
+    const depth = result.current[0].canUndo
+    act(() => { result.current[1].takeBoards({ open: 'b-1', set: {}, moved: {} }) })
+    expect([depth, result.current[0].boardId]).toEqual([true, 'b-1'])
+    act(() => { result.current[1].undo() })
+    expect(result.current[0].boards, 'undo took back the board that was added, not the opening').toHaveLength(1)
+    expect(result.current[0].canUndo).toBe(false)
+  })
   it('a widget writing its own state is not an edit to undo', async () => {
     answered({ [WORKSPACE_PREF]: mine })
     const { result } = renderHook(() => useScreenerWorkspace())
