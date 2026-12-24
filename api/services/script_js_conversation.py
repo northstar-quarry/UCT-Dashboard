@@ -2743,13 +2743,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
+            before_check = said                        # (2026-12-23) the reply before the self-check stage's lines
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
             from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
             checked = door_self_verify.line_for(verdict) or door_selfcheck_data.unchecked_line(verdict, source)
             checked = door_reply_facts.symbol_none_line(checked, source, chart)   # (2026-12-22) a fund has no earnings
-            for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
+            started = None if prior else door_self_verify.data_start_line(source)
+            for note in (checked, started):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
             # ⭐⭐ (2026-12-22) nothing it draws is on the bars a member sees on open: the reply opens with that fact
@@ -2777,6 +2779,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["picture_mismatch_said"] = True
                 said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
+            # ⭐⭐ (2026-12-23) at most one plain door line of that stage, and only one the member acts on (`door_reply_lines`)
+            from api.services import door_reply_lines   # noqa: PLC0415
+            said = door_reply_lines.composed(said, before_check, [
+                ("check", checked), ("data", started), ("moved", moved), ("picture", told),
+                ("blanks", door_table_blanks.said_with("", getattr(verdict, "record", None)))],
+                REPLY_MAX_CHARS, verdict, trace["js"])
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
             said = reply_voice.offer_last(said, offer)
