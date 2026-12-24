@@ -323,6 +323,9 @@ describe('the front end\'s reads of the bars', () => {
       // PICK ON THE CHART: "are there bars at all" (the count's class `none`): a run waits for a `confirm = true` pick,
       // the door's compile check (no bars) stands the default in (`bindPickInput`)
       'if (bars.length > 0) throw awaitingPickRefusal(call, name, at)',
+      // engine 149: whether a clock read in the exchange's own zone is a column of the chart: "are there bars at all", with
+      // the symbol's timezone through `bindConsts`, as `exchangeZone` above
+      "if (!atObjectDoor && (bars.length === 0 || bindConsts['syminfo.timezone'] === 'America/New_York') && isExchangeZoneNode(n, scope)) {",
     ]
     const unknown = reads.filter((r) => !KNOWN.includes(r))
     expect(unknown).toEqual([])

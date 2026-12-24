@@ -155,12 +155,12 @@ describe('⭐ the zero-size fix is general, not a drawing special case', () => {
     expect(run('var a = array.new_string(0)\nplot(array.size(a))')).toEqual([0, 0, 0])
   })
 
-  it('⛔ CONTROL: a NON-zero `array.new_bool(2)` before v6 still refuses READING its unmeasured fill', () => {
+  it('CONTROL: a NON-zero `array.new_bool(2)` is there to read, false in v6 and `na` before it', () => {
     // ⭐ UIE PHASE 3 (M5) — the array is served; the read of its fill is what stops
     expect(run('var a = array.new_bool(2)\nplot(array.size(a))', 5)).toEqual([2, 2, 2])
     expect(run('var a = array.new_bool(2)\nplot(array.get(a, 1) ? 1 : 0)')).toEqual([0, 0, 0]) // (engine 145, `hist-check-217`)
-    expect(() => run('var a = array.new_bool(2)\nplot(array.get(a, 1) ? 1 : 0)', 5))
-      .toThrow(/has not been measured/)
+    // (engine 149, `hist-check-265`: the slot is `na`)
+    expect(run('var a = array.new_bool(2)\nplot(na(array.get(a, 1)) ? 1 : 0)', 5)).toEqual([1, 1, 1])
   })
 })
 
