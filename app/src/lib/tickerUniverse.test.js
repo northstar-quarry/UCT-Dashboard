@@ -23,6 +23,25 @@ describe('tickerUniverse', () => {
     expect(rankedCompletions('SOLUSD', 3), 'the visible list keeps its rows').toEqual([])
   })
 
+  // Mutation proof (local): `_pairBegun` answering null -> both halves red; its isKnownTicker test dropped -> ABCUS red; its
+  // hasLongerCompletion test dropped -> LMNU red.
+  it('a pair being typed is named at the U of USD, for the typed lanes, and never in place of a ticker', async () => {
+    const X = { exactOther: true }
+    expect(uniqueCompletion('ATOMU'), 'no list held: nothing is ruled out').toBe(null)
+    await ensureTickerUniverse({ fetchImpl: fetchOk([...LIST, 'ABCUS', 'LMNUX', 'LMNUY']) })
+    for (const t of ['ATOMU', 'atomus']) {
+      expect(uniqueCompletion(t)).toBe('ATOMUSD')
+      expect(rankedCompletions(t, 3, X)).toEqual(['ATOMUSD'])
+      expect(rankedCompletions(t, 3), 'the visible list keeps its rows').toEqual([])
+      expect(rankedCompletions(t, 3, { ...X, exclude: 'ATOMUSD' }), "the chart's own pair never").toEqual([])
+    }
+    expect(uniqueCompletion('ABCUS'), 'a ticker').toBe('ABCUS')
+    expect(rankedCompletions('ABCUS', 3, X)).toEqual(['ABCUS'])
+    expect(uniqueCompletion('LMNU'), 'two tickers start with it').toBe(null)
+    expect(rankedCompletions('LMNU', 3, X)).toEqual(['LMNUX', 'LMNUY'])
+    expect(['ATOM', 'PLUS', 'ZZU', 'NVDAS'].map(uniqueCompletion), 'no pair begun').toEqual([null, null, null, null])
+  })
+
   it('once loaded: an exact ticker is known (any case), a non-ticker is not', async () => {
     expect(await ensureTickerUniverse({ fetchImpl: fetchOk() })).toBe(true)
     expect(isKnownTicker('nvda')).toBe(true)
