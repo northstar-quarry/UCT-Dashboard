@@ -1936,14 +1936,21 @@ def _merge_basis_agrees(conn, ticker: str, tf: str, mx: int, floor: int) -> bool
 
 
 def _merge_split_near(ticker: str, floor: int) -> bool:
-    """A declared split (cache only, never a fetch) dated at/after the window floor
+    """A declared split (never a fetch) dated at/after the window floor
     minus a pad. ⛔ Around a split the two stores can legitimately sit on different
     bases (one healed, one not), and interleaving them — or letting a higher old-basis
     volume REPLACE a healed row on a reverse split — re-creates the cliff the intraday
-    split heal removed, which it would then re-heal every few hours (an oscillation)."""
+    split heal removed, which it would then re-heal every few hours (an oscillation).
+    ⛔ THE LIST ON DISK TOO (2026-12-23), not only this process's memory: that is empty
+    after every restart, for every ticker no member has opened since. bars-api restarted,
+    repaired IRE's 1-for-30 at 01:00:20Z, and at 01:03Z merged a delta the worker had
+    built BEFORE its own repair: 228 rows went back to the old scale. The basis check
+    could not see it (it samples the two ends of the window, both right)."""
     try:
+        from api.services import split_known
         from api.services.intraday_split_heal import declared_splits_cached
-        splits = declared_splits_cached(ticker)
+        fmp = declared_splits_cached(ticker) or (split_known.known(ticker)["meta"] or {}).get("splits")
+        splits = split_known.splits(ticker, fmp)
     except Exception:  # noqa: BLE001
         return False
     if not splits:
