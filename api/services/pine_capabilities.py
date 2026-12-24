@@ -553,7 +553,9 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          # the repaint rules, no longer a per-tick read (repaints)
                          6: "f4e5587878f3b183b1f75e0771836b49aa481e7be65ceece079119006ef3b5d0",
                          # engine 145: a text in triple quotes (Pine v6) is a text, so its words are no longer read as code
-                         7: "190fe9a6f0539ecc6180147d6c4ee11ef013d0bfe27c98d1bd9f2bc185a55d2d"}
+                         # (2026-12-23) still 7, by another fingerprint (190fe9a6f0...): the repaint rules name `timenow`'s clock
+                         # leaf `nowtime`, which declares the reach `lastbartime` does, so every answer is the one it was
+                         7: "4694d91cab92a64a9051c74f302d591126e8a4e24746a6341d6ea075ddbd5bf9"}
 
 
 def reads_breadth(strings) -> bool:

@@ -1204,6 +1204,13 @@ describe('totality over the closed table — derived from the manifest, never ha
       'clock:minute',
       'clock:month',
       'clock:monthfirst',
+      // (2026-12-23) Pine's `timenow`, the moment of the calculation, and its calendar
+      'clock:nowdayofmonth',
+      'clock:nowhour',
+      'clock:nowminute',
+      'clock:nowmonth',
+      'clock:nowtime',
+      'clock:nowyear',
       // ⭐ `periodseconds` (2026-09-28): the chart's bar length, the session
       // clock's grid, read where the tree is evaluated rather than folded.
       'clock:periodseconds',
@@ -1407,7 +1414,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`.
     // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
     // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
-    expect(entries.length).toBe(159)
+    // (2026-12-23) `nowtime` and its five calendar fields, Pine's `timenow`: 159 -> 165.
+    expect(entries.length).toBe(165)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
   })
@@ -1442,7 +1450,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
     // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
     // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
-    expect(subjects.length).toBe(159)
+    // (2026-12-23) `nowtime` and its five calendar fields, Pine's `timenow`: 159 -> 165.
+    expect(subjects.length).toBe(165)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const { entry, ast: tree } of subjects) {
@@ -2924,7 +2933,7 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
     // e95 unit 2b (2026-11-22) + 151 -> + 152: `refusedArm`.
     // E1 (2026-12-02) + 152 -> + 155: `cummax`, `cummin`, `cumSince`.
     // RULING-ISNEW-CLOSED (2026-12-11) + 155 -> + 156: `isnew`.
-    expect(sentences.length).toBe(CORPUS.cases.length + 159)
+    expect(sentences.length).toBe(CORPUS.cases.length + 165)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const s of sentences) {

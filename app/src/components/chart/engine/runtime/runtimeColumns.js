@@ -24,7 +24,7 @@ import { beginAlertLog, takeAlertLog } from './collections.js'
 import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, columnSinkRefusal, columnBlankRefusal,
   buildBarCountClass } from '../ast/pineRuntimeFrontend.js'
 import { RUNTIME_IR_VERSION } from './ir.js'
-import { runtimeClockOpts, newestBarIsFormingFrom, newestBarUnconfirmedFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
+import { runtimeClockOpts, newestBarIsFormingFrom, newestBarUnconfirmedFrom, momentMsFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
 import { interpret, isIntradayTf } from '../ast/interpret.js'
 import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'   // E1b: the runtime lane keeps the ruling's lookback cap
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
@@ -57,7 +57,7 @@ import { sameDrawings } from './warmupDrawings.js'
 import { runtimeInputValues, runtimeBuildInputs } from './runtimeInputs.js'
 // ⭐⭐ W9-T11 — the run's `strategy` record (design 3.2) and the window a broker run takes.
 import { BROKER_START_GUARD, BrokerRefusal, BrokerUnpinned, BrokerStart } from './broker.js'
-import { barOpenInstants } from '../../indicators.js'
+import { barOpenInstants, CLOCK_NOW } from '../../indicators.js'
 import { STRATEGY_WINDOW_HISTORY, strategyRecordOf, withStrategyRecord, refusedStrategyRecordOf, DISARMED_WITHHELD_GUARD,
   disarmedWithheldSentence } from './strategyRecord.js'
 import { withColumnErrors } from '../astColumns.js'
@@ -1572,7 +1572,11 @@ export const runtimeIncrementalOf = (cols) => (cols && typeof cols === 'object' 
 // that run's column, reused as it is. Every other column is evaluated again over every
 // bar: `interpret` (the columnar lane) has no incremental entry, so a column that reads a
 // price pays one pass per tick. Only the VM is resumed for the last bar alone.
-const CLOCK_SERIES = new Set(Object.keys((TABLE && TABLE.clock) || {}))
+// ⛔ The moment of the calculation (`CLOCK_NOW`) moves with the tick itself, so a column that reads it is evaluated again. Such a
+// column differs on EVERY bar, so `resumableFrom` finds a column before the checkpoint changed and the script is run again
+// from bar 0: no run holds two moments. A script that reads `timenow` only where its columns come out the same on the bars
+// before the checkpoint (`barstate.islast ? timenow : na`) still resumes, and its answer is the full run's.
+const CLOCK_SERIES = new Set(Object.keys((TABLE && TABLE.clock) || {}).filter((name) => !CLOCK_NOW.includes(name)))
 const PRICE_FREE_CALLS = new Set(Object.keys((TABLE && TABLE.functions) || {}).filter((name) => !BAR_READERS.includes(name)))
 /** Does this folded tree read no price, so it depends on the bars' times and count only?
  *  ⛔ An ALLOWLIST: a node of any other type (a symbol, a timeframe read, text, a lower
@@ -1632,14 +1636,14 @@ export function buildRecorder() {
 }
 /** The columns of a kept build over `rows`, made AND CHECKED exactly as `columnOf` makes and checks them, or null
  *  (the run builds afresh, and says what a cold build says). `prev` is the session whose last run computed
- *  `prev.program.columns` with this build.
+ *  `prev.program.columns` with this build. `momentMs`: THIS run's moment, which stands in for the one the build was made at.
  *  ⭐⭐ (2026-11-19, the B5 reuse fix) — ONE AUTHORITY FOR WHAT A COLUMN REFUSES: the front end's own
  *  (`columnSinkRefusal`, the length, `columnBlankRefusal`), and the bar count's class the build was made in
  *  (`buildBarCountClass`). ⚰️ This kept its own list, `time-*` codes only, so a reuse over new bars served a
  *  `stoch:flat-window`, a `bool`-`na` or tie witness, a `request:other-timeframe` read and a blank left-edge column
  *  that a cold build refuses by name, and reused a build made within Pine's history buffer over a chart grown past
  *  it (a dynamic offset a cold build lowers piecewise). */
-export function columnsOver(build, rows, prev) {   // exported for its rails, as `buildRecorder`
+export function columnsOver(build, rows, prev, momentMs = undefined) {   // exported for its rails, as `buildRecorder`
   const n = rows.length
   // a build that names its class is reused only within it (a hand-made build in a rail names none)
   if (build.barCountClass !== undefined && build.barCountClass !== buildBarCountClass(n)) return null
@@ -1655,7 +1659,7 @@ export function columnsOver(build, rows, prev) {   // exported for its rails, as
     // by name over THESE bars declines the run at the build (`columnOf`), so here it
     // hands back to a rebuild, which says so by name (`runtime:chart-clock`).
     const sink = new Map()
-    try { value = interpret(tree, rows, inputs, RECURRENCE_CLASS_BUDGET, undefined, { ...(interpretOpts || {}), chartClockSink: sink }) } catch { return null }
+    try { value = interpret(tree, rows, inputs, RECURRENCE_CLASS_BUDGET, undefined, { ...(interpretOpts || {}), momentMs, chartClockSink: sink }) } catch { return null }
     if (columnSinkRefusal(sink, n, null)) return null
     const arr = typeof value === 'number' ? new Float64Array(n).fill(value)
       : value instanceof Float64Array ? value : Float64Array.from(value)
@@ -1709,7 +1713,10 @@ export function runtimeBuildMemoStats() {
 }
 /** The memo key of a build made with `irOpts` (`runtimeIrOptions`) for `def`. */
 export function buildMemoKey(def, irOpts) {
-  const { bars, symbol: _symbol, ...rest } = irOpts
+  // (nor by the moment: the front end reads no column's values, so a build is the same at every moment)
+  const { bars, symbol: _symbol, interpretOpts, ...given } = irOpts
+  const { momentMs: _momentMs, ...iopts } = interpretOpts || {}
+  const rest = { ...given, interpretOpts: iopts }
   // ⭐ U-DAILY (e96, part B) — a build made with the daily-expression capability open is another build
   // (`dailyExpressionGate.js`); the key is unchanged while it is closed, as committed
   const key = JSON.stringify([runtimeContentKey(def), rest, strategyBrokerGateOn() === true,
@@ -1747,7 +1754,7 @@ export function keepBuildMemo(def, irOpts, build) {
   }
 }
 /** A kept build for a run with `irOpts` over `rows`, with its columns over those rows, or null (build cold). */
-export function buildMemoHit(def, irOpts, rows) {
+export function buildMemoHit(def, irOpts, rows, momentMs = undefined) {
   if (_buildMemoOff || !Array.isArray(rows) || !rows.length) return null
   const key = buildMemoKey(def, irOpts)
   const list = _buildMemo.get(key)
@@ -1757,7 +1764,7 @@ export function buildMemoHit(def, irOpts, rows) {
   if (!entry) return null
   // the one re-evaluation a kept build ever gets (`columnsOver`, the B5 reuse fix's): no session, so every column
   // is evaluated over these rows and checked as `columnOf` checks it, and a build of another bar-count class is refused
-  const columns = columnsOver(entry.build, rows, null)
+  const columns = columnsOver(entry.build, rows, null, momentMs)
   if (!columns) return null
   _buildMemo.delete(key)
   _buildMemo.set(key, list)
@@ -2076,7 +2083,7 @@ export function runtimeIrOptions(def, rows, ctx, { sessionKey = null, slides = f
   const tf = ctx && typeof ctx.tf === 'string' ? ctx.tf : undefined
   const forming = newestBarIsFormingFrom(ctx)
   const symbol = symbolOf(ctx)
-  const clock = runtimeClockOpts(forming, tf ? { tf } : {}, newestBarUnconfirmedFrom(ctx))
+  const clock = runtimeClockOpts(forming, tf ? { tf } : {}, newestBarUnconfirmedFrom(ctx), momentMsFrom(ctx))
   // ⭐⭐ RT5 — a document that draws its OWN objects builds them into the run
   // (`objectsInRun`); every other runtime document keeps the host lane's.
   const ownObjects = compute.objects === true
@@ -2169,9 +2176,10 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⭐⭐ (e101 S1) the same identity with the symbol facts erased (`factsSessionFor`): kept on the session this run leaves
   const factsKey = sessionKey
     ? `${runKey(def, factsFreeCtx(ctx), _resumeAcrossSupplyOff)}|${opts.sessionRole || 'run'}${slides ? '|slides' : ''}` : null
+  const momentMs = momentMsFrom(ctx) ?? undefined
   // ⭐⭐ P3 WS-F (B5) — THE SESSION'S BUILD, REUSED: the front end is not run again, only
   // the columns are re-evaluated over THESE bars (`buildRecorder`, `columnsOver`).
-  const reused = prevSession && prevSession.build && rows.length ? columnsOver(prevSession.build, rows, prevSession) : null
+  const reused = prevSession && prevSession.build && rows.length ? columnsOver(prevSession.build, rows, prevSession, momentMs) : null
   const reusedLast = reused ? _lastReused : 0
   // ⭐⭐ PERF (item d) — every option the build reads, in one object (`runtimeIrOptions`): the cold build is handed
   // it, and the build memo keys on it (`buildMemoKey`: all of it but the bars and the symbol, whose READ constants it
@@ -2179,7 +2187,7 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   const irOpts = runtimeIrOptions(def, rows, ctx, { sessionKey, slides })
   // ⭐⭐ PERF (item d) — a build kept from another session (another symbol, the curtain's other run, a timeframe
   // revisited), its columns re-evaluated over these bars, or null: build cold, recorded for the memo
-  const memo = !reused && sessionKey && rows.length ? buildMemoHit(def, irOpts, rows) : null
+  const memo = !reused && sessionKey && rows.length ? buildMemoHit(def, irOpts, rows, momentMs) : null
   const recorder = !reused && !memo && sessionKey && rows.length ? buildRecorder() : null
   const built = reused ? { ok: true, ir: { ...prevSession.build.ir, columns: reused } }
     : memo ? { ok: true, ir: { ...memo.build.ir, columns: memo.columns } }
@@ -2713,7 +2721,9 @@ export function runtimeColumnsFor(def, bars, inputs, ctx) {
   // the budget stop's key (`runKey` WITHOUT the other-symbol supply, which moves every tick), and the memo's: the same
   // string with the supply after it, built once
   const stopKey = runKey(def, ctx, false)
-  const key = `${stopKey}${requestSupplyKey((def && def.compute) || {}, ctx)}`
+  // ⭐ (2026-12-23) and the moment, after both: the stop's key and the session's never hold it (it moves with every tick)
+  const momentMs = momentMsFrom(ctx)
+  const key = `${stopKey}${requestSupplyKey((def && def.compute) || {}, ctx)}${momentMs !== null ? `|now${momentMs}` : ''}`
   // ⭐⭐ (e102, option B) the lane asks the page's store on EVERY call, so it sees the pane move to another picture and
   // back (`askRuntimeBudgetStop`): a stop past its hold, or on a return, is released (at most twice per key per page)
   const remembered = askRuntimeBudgetStop(stopKey, def && def.id)
@@ -2917,7 +2927,8 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
   const forming = newestBarIsFormingFrom(ctx)
   const symbol = symbolOf(ctx)
   const unconfirmed = newestBarUnconfirmedFrom(ctx)
-  const key = `${tf}|${forming}${unconfirmed ? 'u' : ''}|${symbolKey(symbol)}|${rt.source.length}|${JSON.stringify(rt.at).length}|${rt.lane === 'pane' ? 'pane' : 'door'}`
+  const momentMs = momentMsFrom(ctx)
+  const key = `${tf}|${forming}${unconfirmed ? 'u' : ''}${momentMs !== null ? `|now${momentMs}` : ''}|${symbolKey(symbol)}|${rt.source.length}|${JSON.stringify(rt.at).length}|${rt.lane === 'pane' ? 'pane' : 'door'}`
     + (rt.lane === 'pane' ? `|${requestSupplyKey({ source: rt.source }, ctx)}` : '')
   let perBars = _objectMemo.get(rows)
   if (!perBars) { perBars = new Map(); _objectMemo.set(rows, perBars) }
@@ -2940,7 +2951,7 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
         objectDoor: !(rt && rt.lane === 'pane'),
         ...(symbol ? { symbol } : {}),
         ...(tf ? { basePeriod: tf, tf } : {}),
-        ...runtimeClockOpts(forming, tf ? { tf } : {}, unconfirmed),
+        ...runtimeClockOpts(forming, tf ? { tf } : {}, unconfirmed, momentMs),
       }))
     } catch (err) {
       return withheld('runtime:build')

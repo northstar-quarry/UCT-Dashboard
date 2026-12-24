@@ -53,7 +53,7 @@ import { runtimeErrorStopFor } from './runtimeErrorStop'
 import { semanticsOptsFor } from './definitionSemantics.js'
 import { foldBound } from './ast/bind'
 import { barOpenInstant, keepsMidnightInstants } from '../indicators.js'
-import { clockColumnsOf, eveningOptsOf } from './clockMemo.js'
+import { clockColumnsOf, clockFactsOf } from './clockMemo.js'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registeredObjectComputeFor } from './objectRuntimeSeam.js'
 
 // ─── ⭐⭐ C18 — THE RUNTIME LANE, FOR THE VALUES ONLY AN IMPERATIVE RUN COMPUTES ──
@@ -597,7 +597,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
         refusals.push({ node, guard: symWhy.guard, message: symWhy.message })
         continue
       }
-      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...eveningOptsOf(opts), ...shared, maskFailed: maskFailedInto(refusals, node),
+      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), ...shared, maskFailed: maskFailedInto(refusals, node),
         ...pineCompareOptsOf(opts), ...varOriginOpts(opts),
         ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
@@ -633,7 +633,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
   // ⭐ C48 — a value read from a `var` its block fills on only some bars (above).
   withholdBlockRuns(program, { columns, failed, refusals, unknown, barCount: Array.isArray(bars) ? bars.length : 0 },
     (guard) => interpret(intern(fold(guard)), bars, opts.inputs || {}, opts.budget, undefined, {
-      tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...eveningOptsOf(opts), ...shared, ...pineCompareOptsOf(opts),
+      tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), ...shared, ...pineCompareOptsOf(opts),
       ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
       ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
       ...(opts.historyFromListing === true && opts.naConditionFalse === true ? { naConditionFalse: true } : {}),
@@ -752,7 +752,7 @@ function objectReaderOf(definition, bars, opts = {}) {
     // them), so it must not stop the picture (`engine/calcBarsWindow.js`).
     const win = calcBarsWindowOf(definition, bars)
     const stop = runtimeErrorStopFor(definition, win ? win.rows : bars, opts.inputs, {
-      tf: opts.tf, symbol: opts.symbol, newestBarIsForming: opts.newestBarIsForming ?? null, ...eveningOptsOf(opts),
+      tf: opts.tf, symbol: opts.symbol, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts),
       historyFromListing: win ? true : opts.historyFromListing === true,
     })
     if (stop && stop.reached) return null
@@ -764,7 +764,7 @@ function objectReaderOf(definition, bars, opts = {}) {
     const computeFor = registeredObjectComputeFor()
     try {
       cols = computeFor && computeFor(definition, bars, opts.inputs, {
-        tf: opts.tf, symbol: opts.symbol, newestBarIsForming: opts.newestBarIsForming ?? null, ...eveningOptsOf(opts),
+        tf: opts.tf, symbol: opts.symbol, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts),
         ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
       })
@@ -817,7 +817,7 @@ function objectReaderOf(definition, bars, opts = {}) {
     ...pineCompareOptsOf(semanticsOptsFor(definition)),
     tf: opts.tf,
     newestBarIsForming: opts.newestBarIsForming ?? null,
-    ...eveningOptsOf(opts),
+    ...clockFactsOf(opts),
     // ⭐ C12w — the listing exception, decided by the SAME gate the plot lane
     // asks (`historyFromListingFor`), so an object and the plot beside it can
     // never read two different answers about where the series starts.
@@ -881,7 +881,7 @@ function objectReaderOf(definition, bars, opts = {}) {
         // `syminfo.mintick` from the same `symbolScope.json` row (or refuses).
         symbol: opts.symbol,
         newestBarIsForming: evalOpts.newestBarIsForming,
-        ...eveningOptsOf(evalOpts),
+        ...clockFactsOf(evalOpts),
         fromListing: evalOpts.historyFromListing === true,
         atDefaults: inputsAtDefaults(definition, opts.inputs),
       })
@@ -933,7 +933,7 @@ function objectReaderOf(definition, bars, opts = {}) {
         refusals.push({ node: i, guard: symWhy.guard, message: symWhy.message })
         continue
       }
-      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...eveningOptsOf(evalOpts), ...shared, maskFailed: maskFailedInto(refusals, i),
+      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), ...shared, maskFailed: maskFailedInto(refusals, i),
         ...pineCompareOptsOf(evalOpts), ...varOriginOpts(evalOpts),
         ...(evalOpts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(evalOpts.listingStart === true && evalOpts.historyFromListing !== true ? { listingStart: true } : {}),
@@ -964,7 +964,7 @@ function objectReaderOf(definition, bars, opts = {}) {
   // (`withholdBlockRuns`), on the V1 form too.
   withholdBlockRuns(bound, { columns, failed, refusals, unknown, barCount },
     (guard) => interpret(intern(fold(guard)), bars, evalOpts.inputs, evalOpts.budget, undefined, {
-      tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...eveningOptsOf(evalOpts), ...shared, ...pineCompareOptsOf(evalOpts),
+      tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), ...shared, ...pineCompareOptsOf(evalOpts),
       ...(evalOpts.historyFromListing === true ? { historyFromListing: true } : {}),
       ...(evalOpts.listingStart === true && evalOpts.historyFromListing !== true ? { listingStart: true } : {}),
       ...(evalOpts.naConditionFalse === true ? { naConditionFalse: true } : {}),

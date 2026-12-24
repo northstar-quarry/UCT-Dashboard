@@ -21,7 +21,7 @@ import { barOpenInstant, etClockAt } from '../../indicators.js'
 import * as registry from '../nativeRegistry'
 import { objectReaderFor } from '../objectColumns'
 import { evaluateObjects } from '../objectRuntime'
-import { enterMemberDoor, toProductBars, tfCodeOf, HARNESS_DEF_ID } from './vendorHarness/ourSide'
+import { enterMemberDoor, toProductBars, tfCodeOf, HARNESS_DEF_ID, momentOfCapture } from './vendorHarness/ourSide'
 import { createBinder } from '../binder'
 import { addInstance } from '../instanceControls'
 import { mergeChartSettings } from '../../chartDefaults'
@@ -193,7 +193,7 @@ describe('⭐⭐ the two corpus scripts, through the member door on their own ca
     expect(door.def, door.refusal).toBeTruthy()
     const bars = toProductBars(cap)
     const tf = tfCodeOf(cap.timeframe)
-    const reader = objectReaderFor(door.def, bars, { inputs: undefined, tf, symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
+    const reader = objectReaderFor(door.def, bars, { inputs: undefined, tf, symbol: { ticker: 'RDDT', exchange: 'NYSE' }, momentMs: momentOfCapture(cap) })
     const run = evaluateObjects(reader.program, { barCount: bars.length, readNode: reader.readNode, readTime: reader.readTime })
     const held = run.live.filter((o) => o.family === 'label' && o.props.xloc === 'bar_time')
     return { bars, tf, held, state: toRenderState(run.live, { bars, tf }) }
@@ -215,16 +215,15 @@ describe('⭐⭐ the two corpus scripts, through the member door on their own ca
     expect(held.filter((o) => Number.isFinite(timeToX(o.props.x))).length).toBe(0)
   })
 
-  it('⛔ price-action fibonacci: NOT placed, and the render state says so — its x is not a Pine time', () => {
-    // `distance_x = timenow + math.round(ta.change(time) * 1)`. `timenow` binds
-    // to `lastbartime` in SECONDS while `time` is milliseconds, so the sum is
-    // neither unit (1,877,002,200). That is the translator's `timenow`, recorded
-    // here so the drop is not mistaken for a render-state defect.
+  it('⭐ price-action fibonacci: `timenow + math.round(ta.change(time) * 1)` stands past the newest bar, none dropped', () => {
+    // (2026-12-23) `timenow` is the capture's own moment (Monday 2026-09-28 17:20:05 New York), so its labels stand on the first
+    // session that opens after Tuesday 17:20. ⚰️ Expected here until then: all 7 dropped, from the days `timenow` counted
+    // seconds beside a `time` in milliseconds; red since engine 147 read it in milliseconds.
     const { held, state } = renderOf('price-action-as-in-book-fibonacci-supportresistant-trendline-rddt-1d-2026-09-28.json')
     expect(held.length).toBe(7)
-    expect(held.every((o) => o.props.x === 1877002200)).toBe(true)
-    expect(state.labels).toHaveLength(0)
-    expect(state.dropped.label).toBe(7)
+    expect(new Set(held.map((o) => o.props.x))).toEqual(new Set([Date.parse('2026-09-28T21:20:05.583Z') + 86400000]))
+    expect(state.labels.map((l) => l.x)).toEqual(new Array(7).fill('2026-09-30'))
+    expect(state.dropped.label).toBe(0)
   })
 })
 
