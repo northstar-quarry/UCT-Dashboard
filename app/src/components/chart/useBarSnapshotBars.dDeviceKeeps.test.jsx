@@ -10,12 +10,18 @@
 //   K4 a saved copy reaching OLDER rows than the device copy still lands (its depth)
 //   K5 a device copy no longer fresh keeps nothing: the saved copy lands as before
 //   K6 an hourly key is not this rule's: the saved copy lands as before
+//   K8 (review F1) the device copy is the seed through YESTERDAY, the saved copy holds today's row: the saved copy lands
+//   K9 (review F2) after the device kill switch: the saved copy lands
+//   K10 (review F3) a saved copy on another price basis in its OLDEST rows only: it lands
+//   K11 (review F4) a saved copy whose older row carries another VOLUME (the server's correction): it lands
+//   K12 a device copy with a HOLE (a session missing) against a saved copy that holds it: the saved copy lands
 //   K7 a key whose device copy a saved copy already JOINED (named 'idb', the device rows kept): not this rule's either
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf, ACTION } from '../../data/barStore/types'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import * as speed from '../../lib/chartSpeed'
 const S = vi.hoisted(() => ({ store: null }))
 // (the device diagnostics trail on: `replaced:<source>` names a saved copy that took the key from the device copy)
 vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : k === 'uct.deviceStore.diag' ? '1' : null), setItem() {}, removeItem() {} }) })
@@ -39,12 +45,12 @@ const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 /** `savedAt`: the saved copy's write time; `savedRows`: its rows (default the device copy's); the device copy lands after
  *  `devMs`, the IndexedDB copy after `idbMs`; `through`: the device copy's stamp (default: now). The server never answers. */
-function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, through = null, idb = true }) {
+function world({ savedAt, savedRows = null, tf = 'D', devMs = 2, idbMs = 8, through = null, idb = true, devRows: dr = null, formingT = undefined }) {
   const request = vi.fn(() => new Promise(() => {}))
-  const devRows = tf === '60' ? hours() : rowsOf(N)
+  const devRows = dr || (tf === '60' ? hours() : rowsOf(N))
   const stamp = () => through ?? Math.floor(Date.now() / 1000)
   const hit = () => ({ n: devRows.length, rows: devRows, through: stamp(), savedAt: stamp() * 1000, lastT: devRows[devRows.length - 1].t,
-    formingT: tf === '60' ? devRows[devRows.length - 1].t : LAST })
+    formingT: formingT !== undefined ? formingT : tf === '60' ? devRows[devRows.length - 1].t : LAST })
   const dev = { packsHere: () => true, peek: vi.fn(() => null), read: vi.fn((s, t) => new Promise((r) => setTimeout(() => r(String(t) === tf ? hit() : null), devMs))) }
   const rec = { bars: savedRows || devRows, savedAt }
   let memRec = null
@@ -93,7 +99,7 @@ async function timed(w, tf = 'D') {
 }
 
 beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { try { S.store?.dispose?.() } catch { /* */ } S.store = null; vi.useRealTimers() })
+afterEach(() => { try { S.store?.dispose?.() } catch { /* */ } S.store = null; speed.__resetChartSpeedForTests(); vi.useRealTimers() })
 
 describe('a current device D copy and a saved copy', () => {
   it('K1 evening, saved before the close: the device copy once, never a blank after it', async () => {
@@ -163,6 +169,54 @@ describe('a current device D copy and a saved copy', () => {
     const c = chart(w, 'D')
     await wait(150)
     expect(c.held, 'the mem copy took the key, as before (only a key the DEVICE holds is kept)').toContain('mem')
+    c.h.unmount()
+  })
+  /** did the saved copy take the key at any render of the timed chart (or replace the device copy on the trail)? */
+  const landed = (w, c) => replaced(w) || c.held.includes('mem') || c.held.includes('idb')
+  it('K8 the device copy is the seed through yesterday, the saved copy holds today\'s row: the saved copy lands', async () => {
+    vi.setSystemTime(EVENING)
+    const w = world({ savedAt: Date.UTC(2026, 11, 22, 22, 0), devRows: rowsOf(N + 1).slice(0, -1), formingT: null, savedRows: rowsOf(N).slice(1) })
+    const c = await timed(w)
+    expect(w.dev.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
+    expect(landed(w, c), 'the saved copy brings today\'s row the device lacks').toBe(true)
+    c.h.unmount()
+  })
+  it('K9 after the device kill switch: the saved copy lands', async () => {
+    vi.setSystemTime(EVENING)
+    const w = world({ savedAt: Date.UTC(2026, 11, 22, 19, 0), idb: false })
+    const first = chart(w, 'D')
+    await wait(100)
+    first.h.unmount()
+    expect(w.store.peek(w.key)?.source, 'NON-VACUITY: the device copy held the key').toBe('device')
+    act(() => { speed.noteDeviceStoreStopped() })
+    w.setMem({ bars: w.devRows, savedAt: Date.UTC(2026, 11, 22, 19, 0), meta: null })
+    const c = chart(w, 'D')
+    await wait(150)
+    expect(landed(w, c), 'a kill: the saved copy is preferred over the device rows').toBe(true)
+    c.h.unmount()
+  })
+  it('K10 a saved copy on another price basis in its oldest rows only: it lands', async () => {
+    vi.setSystemTime(EVENING)
+    const rows = rowsOf(N).map((r, i) => (i < 10 ? { ...r, o: r.o / 2, h: r.h / 2, l: r.l / 2, c: r.c / 2, v: r.v * 2 } : r))
+    const w = world({ savedAt: Date.UTC(2026, 11, 22, 22, 0), savedRows: rows })
+    const c = await timed(w)
+    expect(landed(w, c), 'the old rows differ: not this rule\'s').toBe(true)
+    c.h.unmount()
+  })
+  it('K11 a saved copy whose older row carries another volume (the server corrected it): it lands', async () => {
+    vi.setSystemTime(EVENING)
+    const rows = rowsOf(N).map((r, i) => (i === N - 16 ? { ...r, v: r.v + 55 } : r))
+    const w = world({ savedAt: Date.UTC(2026, 11, 22, 22, 0), savedRows: rows })
+    const c = await timed(w)
+    expect(landed(w, c), 'the device row is behind the server\'s volume: never drawn and then redrawn').toBe(true)
+    c.h.unmount()
+  })
+  it('K12 a device copy missing a session the saved copy holds: the saved copy lands', async () => {
+    vi.setSystemTime(EVENING)
+    const full = rowsOf(N)
+    const w = world({ savedAt: Date.UTC(2026, 11, 22, 22, 0), devRows: full.filter((_, i) => i !== N - 30), savedRows: full })
+    const c = await timed(w)
+    expect(landed(w, c), 'the saved copy holds a row the device lacks').toBe(true)
     c.h.unmount()
   })
 })

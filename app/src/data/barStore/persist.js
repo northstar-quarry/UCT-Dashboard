@@ -51,7 +51,7 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, basisVerdict } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
@@ -837,19 +837,43 @@ export function createPersist({
    * second time (the rails: a copy saved after the close drew device -> mem -> idb). The device copy is the server's own rows
    * (proven at the build, current by its own stamp: deviceCopyFresh), so the saved copy brings nothing it lacks, unless it
    * reaches OLDER rows than the device copy holds: that one still lands as before (the depth is worth the join's rules).
-   * Never for a key the device does not hold, or a device copy that is no longer fresh. (A key the server answered is not the
-   * device's, `source`; and there a local copy can only add older rows anyway: reducer `applyLocal`.)
+   * Never for a key the device does not hold, or a device copy that is no longer fresh.
+   * ⛔ (2026-12-24, review of #6420 F1-F4) "BRINGS NOTHING IT LACKS" IS CHECKED, ROW BY ROW, NEVER ASSUMED. The device copy is
+   * kept only when every CLOSED row of the saved copy (each row older than the device's newest: its forming day or, without
+   * one, its last row) is in the device copy with the very same open, high, low, close and volume:
+   *   - a saved copy reaching a NEWER row (F1: the seed alone, through yesterday, against a copy holding today's row) lands;
+   *   - a row on another price basis anywhere in it, the oldest included (F3: a late re-adjustment of an old split), lands;
+   *   - a corrected VOLUME in it (F4: a device row behind the server's, which the answer would redraw after the device's
+   *     paint, a staged chart) lands, as before, and the chart waits for the answer as it did before the rule;
+   *   - after the device kill switch (F2) nothing is kept: a kill makes every door prefer anything over the device's rows
+   *     (its DEVICE_KILLED clears the entry's stamp, not persist's `devThrough`, so freshness alone would not see it).
+   * Its own today row may differ (the device copy is the newer of the two by its stamp). (A key the server answered is not
+   * the device's, `source`; and there a local copy can only add older rows anyway: reducer `applyLocal`.)
    */
-  const BASIS_TAIL_ROWS = 64
+  const _rowEq = (a, b) => Number(a.o) === Number(b.o) && Number(a.h) === Number(b.h) && Number(a.l) === Number(b.l)
+    && Number(a.c) === Number(b.c) && (a.v == null ? null : Number(a.v)) === (b.v == null ? null : Number(b.v))
   const _deviceDailyCurrent = (key, held, tf, savedRows) => {
-    if (tf !== 'D' || !held || held.source !== 'device' || held.deviceRows !== true || !held.bars.length) return false
+    if (tf !== 'D' || !held || held.source !== 'device' || held.deviceRows !== true || !held.bars.length || !savedRows?.length) return false
+    if (deviceStoreKillSeen()) return false
     if (!deviceCopyFresh(devThrough.get(key) ?? null, 'D', now(), { extended: held.deviceExt === true })) return false
-    const first = savedRows?.length ? normT(savedRows[0].t, 'D') : null
-    if (Number.isFinite(first) && first < normT(held.bars[0].t, 'D')) return false
-    // ...and only a saved copy PROVEN on the device copy's price basis (reducer basisVerdict 'same', on the newest rows both
-    // hold): one on another basis, or one that proves nothing, still meets the reducer's rules as before (store.deviceFirstPaint S1)
-    const tail = (rows) => rows.slice(-BASIS_TAIL_ROWS).map((r) => ({ ...r, t: normT(r.t, 'D') }))
-    return basisVerdict(tail(savedRows), tail(held.bars)) === 'same'
+    const hb = held.bars
+    const first = normT(savedRows[0].t, 'D')
+    if (!Number.isFinite(first)) return false
+    const newest = normT(held.developing?.t ?? hb[hb.length - 1].t, 'D')
+    if (!Number.isFinite(newest) || normT(savedRows[savedRows.length - 1].t, 'D') > newest) return false
+    // the first held row at or after the saved copy's first (binary search: the held rows are the store's sorted array)
+    let lo = 0, hi = hb.length
+    while (lo < hi) { const m = (lo + hi) >> 1; if (normT(hb[m].t, 'D') < first) lo = m + 1; else hi = m }
+    // (a saved row older than the device's first, or one the device lacks, finds no held row at its time: the saved copy's
+    // depth or its row is something the device copy lacks, and it lands as before)
+    let k = lo
+    for (const r of savedRows) {
+      const t = normT(r.t, 'D')
+      if (t >= newest) break
+      while (k < hb.length && normT(hb[k].t, 'D') < t) k++
+      if (k >= hb.length || normT(hb[k].t, 'D') !== t || !_rowEq(r, hb[k])) return false
+    }
+    return true
   }
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
