@@ -39,6 +39,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "bars.db"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv(ph.ENV, raising=False)
+    monkeypatch.delenv("BARS_DAILY_PHANTOM_GAPS", raising=False)
     sq.bump_db_epoch()
     sq.init_db()
     bls._reset_for_tests()
@@ -295,6 +296,12 @@ def test_flat_mode_never_removes_a_priced_row(env):
 HALF = 20261127                                                      # the day after Thanksgiving
 
 
+@pytest.fixture
+def on(monkeypatch):
+    """The 12-24 classes acted on (BARS_DAILY_PHANTOM_GAPS=1)."""
+    monkeypatch.setenv("BARS_DAILY_PHANTOM_GAPS", "1")
+
+
 def _flat(sq, d, p=9.0, sym="XLP"):
     sq.put_bars(sym, "D", [{"t": dh._iso(d), "o": p, "h": p, "l": p, "c": p, "v": 0}], date_tf=True)
 
@@ -306,7 +313,7 @@ def test_the_window_holds_the_half_day_only_when_asked():
 
 
 @pytest.mark.parametrize("how", ["flat", "on"])
-def test_a_flat_half_day_row_the_vendor_lacks_is_removed(env, how):              # EURKU / TAVIU / VNMEU 11-27
+def test_a_flat_half_day_row_the_vendor_lacks_is_removed(env, on, how):              # EURKU / TAVIU / VNMEU 11-27
     sq, v = env
     _flat(sq, HALF)
     v["lacks"], v["per"] = {HALF}, [d for d in v["per"] if d != HALF]
@@ -318,7 +325,7 @@ def test_a_flat_half_day_row_the_vendor_lacks_is_removed(env, how):             
 
 
 @pytest.mark.parametrize("case", ["priced", "vendor_has"])
-def test_a_half_day_that_traded_stays(env, case):
+def test_a_half_day_that_traded_stays(env, on, case):
     sq, v = env
     v["lacks"] = {HALF}                                               # the grouped answer lacks it either way
     if case == "vendor_has":
@@ -331,7 +338,7 @@ def test_a_half_day_that_traded_stays(env, case):
     assert rec["count"]["rows"] == (1 if case == "vendor_has" else 0)
 
 
-def test_a_rebuilt_tickers_sessions_after_the_rebuilds_end_are_judged(env):    # DSGR 12-01..04, TECH 12-02
+def test_a_rebuilt_tickers_sessions_after_the_rebuilds_end_are_judged(env, on):    # DSGR 12-01..04, TECH 12-02
     sq, v = env
     rec = go(v, busy=lambda s: 20261203 if s == "XLP" else False)
     n = rec["count"]
@@ -359,7 +366,7 @@ def _lone_week(sq, key=20261120, p=15.27):
     sq._conn().commit()
 
 
-def test_a_flat_week_with_no_daily_left_is_removed_and_undo_restores_it(env):    # PSNL W 12-11, LXP W 11-06
+def test_a_flat_week_with_no_daily_left_is_removed_and_undo_restores_it(env, on):    # PSNL W 12-11, LXP W 11-06
     sq, v = env
     v["lacks"] = set()
     _lone_week(sq)
@@ -374,7 +381,7 @@ def test_a_flat_week_with_no_daily_left_is_removed_and_undo_restores_it(env):   
     assert ph.undo()["restored"] == 1 and rows(sq, "W") == w_before
 
 
-def test_a_lone_flat_row_is_kept_when_its_period_starts_after_the_window_or_the_ticker_has_no_daily(env):
+def test_a_lone_flat_row_is_kept_when_its_period_starts_after_the_window_or_the_ticker_has_no_daily(env, on):
     sq, v = env
     v["lacks"] = set()
     sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts>=20261130")
@@ -397,7 +404,7 @@ def test_a_lone_flat_row_is_kept_when_its_period_starts_after_the_window_or_the_
     assert all(rows(sq, "W")[k] == held[k] for k in (20261023, 20261106, 20261113, 20261211))
 
 
-def test_a_rebuilt_tickers_lone_row_inside_the_rebuild_is_kept(env):
+def test_a_rebuilt_tickers_lone_row_inside_the_rebuild_is_kept(env, on):
     sq, v = env
     v["lacks"] = set()
     _lone_week(sq)
@@ -407,7 +414,7 @@ def test_a_rebuilt_tickers_lone_row_inside_the_rebuild_is_kept(env):
 
 
 @pytest.mark.parametrize("how", ["dry", "on"])
-def test_a_flat_week_this_pass_empties_is_found_in_every_mode(env, how):
+def test_a_flat_week_this_pass_empties_is_found_in_every_mode(env, on, how):
     sq, v = env
     week = [20261130, 20261201, 20261202, 20261203, 20261204]
     for d in week:
@@ -440,3 +447,73 @@ def test_the_lone_sweep_is_handed_the_days_quiet_condition(env):
     ph.run(TODAY, "dry", grouped=v["grouped_fn"], vendor=v["vendor_fn"], go=quiet,
            lone=lambda lo, hi, **k: seen.update(k) or {})
     assert seen["go"] is quiet and seen["rebuilt"] is not None
+
+
+# ---- BARS_DAILY_PHANTOM_GAPS: the 12-24 classes wait for one read night -----------------------------------------------
+
+def _all_three(sq, v):
+    """A half day's flat phantom, a rebuilt ticker's session after the rebuild's end, a lone flat week."""
+    _flat(sq, HALF)
+    _flat(sq, 20261204)                                               # DSGR-like: flat, after the rebuild's end
+    _lone_week(sq, 20261120)
+    v["lacks"], v["per"] = {HALF, 20261204}, [d for d in v["per"] if d not in (HALF, 20261204)]
+    return dict(busy=lambda s: 20261110 if s == "XLP" else False)     # the rebuild ends before all three
+
+
+def test_the_gaps_switch_reads_off_dry_and_on(monkeypatch):
+    for val, want in (("0", "off"), ("off", "off"), ("1", "on"), (" ON ", "on"), ("dry", "dry"), ("", "dry"), ("x", "dry")):
+        monkeypatch.setenv("BARS_DAILY_PHANTOM_GAPS", val)
+        assert ph.gaps_mode() == want
+    monkeypatch.delenv("BARS_DAILY_PHANTOM_GAPS")
+    assert ph.gaps_mode() == "dry"
+
+
+def test_gaps_off_is_the_pass_as_before_it(env, monkeypatch):
+    sq, v = env
+    kw = _all_three(sq, v)
+    monkeypatch.setenv("BARS_DAILY_PHANTOM_GAPS", "0")
+    before = (rows(sq, "D"), rows(sq, "W"), rows(sq, "M"))
+    lone = []
+    rec = go(v, how="flat", lone=lambda *a, **k: lone.append(a) or {}, **kw)
+    n = rec["count"]
+    assert HALF not in v["grouped"] and v["grouped"] == ph.window(TODAY)        # no half day read
+    assert v["reads"] == [] and n["rebuilt"] == 1 and n["kept_rebuilt"] == 0    # the rebuilt ticker skipped whole
+    assert lone == [] and rec["wm_orphans"] == {} and rec["gap_rows"] == {}
+    assert (n["gaps_half"], n["gaps_rebuilt"], n["wm_orphans"], n["removed"]) == (0, 0, 0, 0)
+    assert (rows(sq, "D"), rows(sq, "W"), rows(sq, "M")) == before
+
+
+@pytest.mark.parametrize("how", ["flat", "on", "dry"])
+def test_gaps_dry_writes_nothing_of_them_but_counts_them(env, how):
+    sq, v = env                                       # the default
+    kw = _all_three(sq, v)
+    before = (rows(sq, "D"), rows(sq, "W"), rows(sq, "M"))
+    rec = go(v, how=how, **kw)
+    n = rec["count"]
+    assert rec["gaps"] == "dry" and (n["gaps_half"], n["gaps_rebuilt"], n["wm_orphans"]) == (1, 1, 1)
+    assert rec["gap_rows"] == {"XLP": ["2026-11-27", "2026-12-04"]} and rec["wm_orphans"] == {"XLP": ["W 2026-11-20"]}
+    assert (n["removed"], n["to_remove"]) == (0, 0) and rec["tickers"] == {}
+    assert (rows(sq, "D"), rows(sq, "W"), rows(sq, "M")) == before
+
+
+def test_gaps_on_acts_on_them(env, on):
+    sq, v = env
+    kw = _all_three(sq, v)
+    rec = go(v, how="flat", **kw)
+    n = rec["count"]
+    assert rec["gaps"] == "on" and (n["gaps_half"], n["gaps_rebuilt"], n["wm_orphans"], n["removed"]) == (1, 1, 1, 2)
+    assert HALF not in rows(sq, "D") and 20261204 not in rows(sq, "D") and 20261120 not in rows(sq, "W")
+    assert 20261203 in rows(sq, "D") and 20261110 in rows(sq, "D")
+
+
+def test_gaps_dry_lists_the_week_a_held_half_day_row_would_empty(env):
+    sq, v = env
+    _flat(sq, HALF)
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='XLP' AND tf='D' AND ts BETWEEN 20261123 AND 20261125")
+    sq._conn().execute("UPDATE ohlcv SET o=9.5, h=9.5, l=9.5, c=9.5, v=0 WHERE ticker='XLP' AND tf='W' AND ts=20261127")
+    sq._conn().commit()                                               # its only D row is the half day's flat one
+    v["lacks"], v["per"] = {HALF}, [d for d in v["per"] if d != HALF]
+    before = rows(sq, "W")
+    rec = go(v, how="flat")
+    assert rec["gap_rows"] == {"XLP": ["2026-11-27"]} and rec["wm_orphans"] == {"XLP": ["W 2026-11-27"]}
+    assert rows(sq, "W") == before and HALF in rows(sq, "D")

@@ -48,6 +48,9 @@ repair's loop (`bars_daily_holes.start`: leader only), inside its windows and qu
 once a day. Bounded: MAX_READS per-ticker reads (paced by the settle's bucket) and MAX_ROWS rows a day; the quiet
 condition is checked before every read and every ticker.
 
+THE THREE 2026-12-24 CLASSES (half day, after a rebuild, lone W / M) have their own switch on top,
+BARS_DAILY_PHANTOM_GAPS = "0" (off: the pass as before them) | "dry" (default: counted and listed, never written) | "1"
+(acted on under the mode below): `gaps_mode()`.
 ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads; the counts and the first tickers logged on
 `[daily-phantom] dry`; the list kept in DATA_DIR/bars_daily_phantom.json; writes nothing) | "flat" (removes ONLY rule 5's
 FLAT rows: every priced row is kept, counted `kept_priced`, and no reference is read) | "1" | "0" (off: no read).
@@ -89,6 +92,15 @@ def mode() -> str:
     v = os.environ.get(ENV, "dry").strip().lower()
     if v == "flat":
         return "flat"
+    return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
+
+
+def gaps_mode() -> str:
+    """BARS_DAILY_PHANTOM_GAPS: the three classes added 2026-12-24 (a half day's flat rows, a rebuilt ticker's sessions
+    after the rebuild's end, lone flat W / M rows). "off" (0): the pass exactly as before them; "dry" (default): judged,
+    counted and listed, never written whatever the mode; "on" (1): acted on under BARS_DAILY_PHANTOM like every other
+    row. (The first dry replay on bars-api listed 543 D rows and 2,877 W / M rows: they wait for one read night.)"""
+    v = os.environ.get("BARS_DAILY_PHANTOM_GAPS", "dry").strip().lower()
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
@@ -460,20 +472,26 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         plan: Optional[Callable[[str, Sequence[int]], Tuple[Dict[str, list], int]]] = None,
         busy: Callable[[str], object] = lambda s: False, ask: Optional[Callable[[str], bool]] = None,
         skip: Sequence[str] = (), ident: Optional[Callable[[str], dict]] = None,
-        lone: Optional[Callable[..., Dict[str, Dict[str, list]]]] = None) -> dict:
+        lone: Optional[Callable[..., Dict[str, Dict[str, list]]]] = None, gaps: Optional[str] = None) -> dict:
     """One day's pass. Returns the record (counts, the tickers and the sessions removed or to remove).
     `busy(sym)`: falsy (not rebuilt), the rebuild's end (YYYYMMDD: its sessions up to it are served rebuilt, the later
-    ones as stored, so only the later ones are judged), or True (rebuilt, end unknown: the ticker is not judged)."""
+    ones as stored, so only the later ones are judged), or True (rebuilt, end unknown: the ticker is not judged).
+    `gaps` (default `gaps_mode()`): "off" judges neither half days, nor a rebuilt ticker, nor lone W / M; "dry" judges
+    and lists them (`gap_rows`, `wm_orphans`) and writes none of them; "on" acts on them under `how`."""
     from api.services import daily_tail_proof as dtp
     stored, vendor, write = stored or stored_day, vendor or vendor_days, write or remove
     plan, ask, ident, lone = plan or periods, ask or askable, ident or identity, lone or orphans
     night = _ymd(today)
-    sessions = window(today, half=True)
-    cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go,
-                          halves=[d for d in sessions if is_half(d)])
+    g = gaps_mode() if gaps is None else gaps
+    sessions = window(today, half=g != "off")
+    halves = {d for d in sessions if is_half(d)}         # (none when off: the window holds no half day then)
+    cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go, halves=sorted(halves))
+    gap_rows: Dict[str, List[str]] = {}
+    held: Dict[str, List[int]] = {}                      # the gap rows not written tonight (still in the store)
     n.update(tickers=len(cands), rows=sum(len(v) for v in cands.values()), read=0, unconfirmed=0, vendor_has=0,
              removed=0, to_remove=0, raced=0, failed=0, wm_rewritten=0, wm_left=0, rebuilt=0, kept_live=0,
-             kept_renamed=0, kept_pending=0, kept_priced=0, kept_rebuilt=0, wm_orphans=0, ended="done")
+             kept_renamed=0, kept_pending=0, kept_priced=0, kept_rebuilt=0, wm_orphans=0, gaps_half=0,
+             gaps_rebuilt=0, ended="done")
     renamed: Dict[str, str] = {}
     lo = date(min(sessions) // 10000, min(sessions) // 100 % 100, min(sessions) % 100) - timedelta(days=LOOKBACK_DAYS)
     listed: Dict[str, List[str]] = {}
@@ -488,7 +506,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         end = busy(sym)
         if end:
             n["rebuilt"] += 1
-            if end is True:
+            if end is True or g == "off":
                 continue
             # (2026-12-24, D2: DSGR 12-01..04 and TECH 12-02 flat, after the rebuild's 11-17 end, served as stored)
             later = {d: r for d, r in cands[sym].items() if d > int(end)}
@@ -522,6 +540,14 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
                     if kind == "renamed":
                         renamed[sym] = how_[8:]
                     rows = {d: r for d, r in rows.items() if d not in set(priced)}
+            new = sorted(d for d in rows if d in halves or end)
+            if new:
+                n["gaps_half"] += sum(1 for d in new if d in halves)
+                n["gaps_rebuilt"] += sum(1 for d in new if d not in halves)
+                gap_rows[sym] = [_iso(d) for d in new]
+                if g != "on":                       # dry: listed, never written
+                    held[sym] = new
+                    rows = {d: r for d, r in rows.items() if d not in set(new)}
             if not rows:
                 continue
             p, left = plan(sym, sorted(rows))
@@ -541,16 +567,18 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
     n["skipped"] = len(set(cands) & set(skip))
     # W / M rows left with no D row in their period (F): flat ones only, in every mode that writes; dry lists them
     lonely: Dict[str, List[str]] = {}
-    if n["ended"] == "done" and go():
+    if g != "off" and n["ended"] == "done" and go():
         try:
             pending = {} if how in ("on", "flat") else {s: [int(x.replace("-", "")) for x in v] for s, v in listed.items()}
+            for s_, ds in held.items():
+                pending[s_] = [*pending.get(s_, []), *ds]
             found = lone(min(sessions), max(sessions), gone=pending, ask=ask, rebuilt=busy, go=go)
             for sym, p in sorted(found.items()):
                 if not go():
                     n["ended"] = "out of time"
                     break
                 names = [f"{tf} {_iso(k)}" for tf in sorted(p) for k, _r, _p in p[tf]]
-                if how in ("on", "flat") and not write(sym, night, {}, p):
+                if g == "on" and how in ("on", "flat") and not write(sym, night, {}, p):
                     n["raced"] += 1
                     continue
                 lonely[sym] = names
@@ -559,7 +587,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
             n["failed"] += 1
             _log.warning("[daily-phantom] lone W/M: %s", type(e).__name__)
     return {"day": today.isoformat(), "mode": how, "count": n, "tickers": listed, "empty": empty, "renamed": renamed,
-            "wm_orphans": lonely}
+            "wm_orphans": lonely, "gaps": g, "gap_rows": gap_rows}
 
 
 def rebuilt_through(sym: str) -> object:
@@ -597,12 +625,12 @@ def tick(now: datetime) -> Optional[dict]:
         _log.warning("[daily-phantom] %s %s on %s: %d sessions judged (%d unread, %d short); %d stored D rows of %d tickers "
                      "the vendor's grouped daily lacks; %d per-ticker reads: %d %s, %d the per-ticker daily has, %d "
                      "tickers the vendor answers nothing for (left; %d more not asked again), priced rows kept: %d live, %d renamed, "
-                     "%d not known, %d by the flat-only mode, %d rebuilt; %d raced, %d failed, %d W/M rewritten, %d W/M left, %d lone flat W/M %s; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
+                     "%d not known, %d by the flat-only mode, %d rebuilt; %d raced, %d failed, %d W/M rewritten, %d W/M left; gaps %s: %d half-day, %d after a rebuild, %d lone flat W/M %s; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
                      n["tickers"], n["read"], n["removed"] if how in ("on", "flat") else n["to_remove"],
                      "removed" if how in ("on", "flat") else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["kept_live"],
                      n["kept_renamed"], n["kept_pending"], n["kept_priced"], n["kept_rebuilt"], n["raced"],
-                     n["failed"], n["wm_rewritten"], n["wm_left"], n["wm_orphans"],
-                     "removed" if how in ("on", "flat") else "to remove", n["ended"],
+                     n["failed"], n["wm_rewritten"], n["wm_left"], rec["gaps"], n["gaps_half"], n["gaps_rebuilt"],
+                     n["wm_orphans"], "removed" if rec["gaps"] == "on" and how in ("on", "flat") else "listed", n["ended"],
                      "; ".join(f"{s} {','.join(v[-3:])}" for s, v in list(rec["tickers"].items())[:SHOWN]),
                      ", ".join(f"{s}->{t}" for s, t in list(rec["renamed"].items())[:SHOWN]) or "none")
         _status.update(running=False, ended=n["ended"])
@@ -620,6 +648,8 @@ def _cli(argv: Sequence[str]) -> int:
         print(st.get("day"), st.get("mode"), st.get("server"), json.dumps(st.get("count")))
         for s, v in sorted((st.get("tickers") or {}).items()):
             print(s, " ".join(v))
+        for s, v in sorted((st.get("gap_rows") or {}).items()):
+            print(s, "gap", " ".join(v))
         for s, v in sorted((st.get("wm_orphans") or {}).items()):
             print(s, "lone", ", ".join(v))
         return 0
