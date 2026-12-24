@@ -75,6 +75,7 @@ def tk(store, monkeypatch):
         return [b for b in t[tf] if lo <= b["t"] < hi and b["t"] not in v.get("hole", ())]
     monkeypatch.setattr(sa, "_daily", daily)
     monkeypatch.setattr(sa, "_minutes", minutes)
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {})      # (its own tests below give it one)
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R)])
     return t, v
 
@@ -832,6 +833,75 @@ def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch,
         return
     assert not res["refused"] and right(t, "D") == [] and right(t, "60") == []
     assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
+
+
+SECOND = sa._second_source                                         # (the fixture stubs it)
+
+
+def crashed(t, monkeypatch, at=20, held_from=30, by=4.0):
+    """The price fell to a quarter on DAYS[at]; the vendor holds DAYS[held_from] on; every timeframe is on the old scale."""
+    for tf in ALL:
+        cut = key(DAYS[at]) if tf in "DWM" else start_of(DAYS[at])
+        t[tf] = [{**b, **{k: b[k] * by for k in "ohlc"}} if b["t"] < cut else b for b in t[tf]]
+    iso = [{**b, "t": sa._iso(b["t"])} for b in t["D"]]
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**b, "t": int(b["t"].replace("-", ""))} for b in f(iso, "SMU")]
+    for tf in ("D", "W", "M"):
+        spoil(t, tf)
+    for tf in ("1", "5", "15", "30", "60"):
+        bs.put_bars("SMU", tf, t[tf])
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+
+
+def test_a_violent_day_older_than_the_vendor_is_not_taken_for_the_split(tk, monkeypatch):
+    """OPNW, ZNB, CYPH, GMHS, OLB, 2026-12-21..23: `older` stops at the crash and leaves every day before it on the old
+    scale. The second source holds those days: they are judged by it."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    asked = []
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: asked.append((sym, before)) or {
+        b["t"]: b["c"] for b in t["D"] if b["t"] < before})
+    res = check()
+    assert res["refused"] == {} and [right(t, tf) for tf in ("D", "W")] == [[], []]
+    assert asked == [("SMU", key(DAYS[29]) + 1)]
+    assert "45 proven 0 inferred" in res["facts"]["D"]
+    assert check()["rows"] == {}
+
+
+def test_and_without_one_it_is_what_it_was(tk, monkeypatch):
+    """The control of the one above: the same store with no second source is left half right."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    check()
+    wrong = right(t, "D")
+    assert wrong and max(wrong) < key(DAYS[20])
+
+
+@pytest.mark.parametrize("theirs", [
+    lambda t: {b["t"]: 77.0 + i % 9 * 11 for i, b in enumerate(t["D"])},             # another company's prices
+    lambda t: {t["D"][0]["t"]: t["D"][0]["c"]},                                      # a single day of it
+])
+def test_a_second_source_that_proves_nothing_is_not_followed(tk, monkeypatch, theirs):
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {k: c for k, c in theirs(t).items() if k < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "15 proven 30 inferred" in res["facts"]["D"]
+
+
+def test_what_the_second_source_is(monkeypatch):
+    bar = lambda d, c: {"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1}      # noqa: E731
+    full = [bs.AddOnlyBar(bar("2026-09-01", 9.0)), bar("2026-09-02", 5.0), bar("2026-09-03", 6.0), bar("2026-09-04", 7.0)]
+    monkeypatch.setattr(sa, "_take", lambda: None)
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda sym, n, deep=False: full if deep else [])
+    assert SECOND("SMU", 20260904) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer")))
+    assert SECOND("SMU", 20260904) == {}
 
 
 # ---- what it would change must be proven -------------------------------------------------------------------------
