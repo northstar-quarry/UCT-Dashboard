@@ -161,7 +161,7 @@ describe('U15 — the deny list (pineLibraryDeny.json): withheld until verified 
     expect(libraryDenied(PATH, one)).toBe(null)
     expect(libraryDenied(PATH, denyTableOf({ deny: [] }))).toBe(null)
     // the committed list is readable (so the controls above it are not denied by accident)
-    expect(denyTableOf(JSON.parse(fs.readFileSync(path.resolve(__dirname, 'pineLibraryDeny.json'), 'utf8'))).size).toBe(3)
+    expect(denyTableOf(JSON.parse(fs.readFileSync(path.resolve(__dirname, 'pineLibraryDeny.json'), 'utf8'))).size).toBe(2)
   })
 
   it('⭐ the store\'s 409 `library:denied` is remembered under the deny refusal', async () => {

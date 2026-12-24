@@ -1,0 +1,110 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A picture finding is repaired whenever a repair call fits the turn (door_picture_facts.whenever_fits, script_js_conversation's late gate), a number the writer marks printed is held to its last digit and 0.1% (picture_reads.value_differs), an equity line returned as an object is carried from the run's first bar (carried_from_start), and an unresolved difference is said with both figures and its one setting (mismatch_said). DOOR_PICTURE_REPAIR_ALWAYS=off is master. Every rule and control, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PR1",
+   "mutant": "a picture finding past the hint budget is not repaired (master's gate)",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                must = must or late",
+   "to": "                must = must",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_CASE_a_first_call_of_24_s_still_gets_the_picture_repair"
+  },
+  {
+   "id": "PR2",
+   "mutant": "the late repair no longer asks whether a call fits the turn",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                        and dconv.another_call_fits(\"js_repair\"))\n                must = must or late",
+   "to": "                        or True)\n                must = must or late",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_CASE_a_first_call_of_70_s_leaves_no_room_and_says_both_figures"
+  },
+  {
+   "id": "PR3",
+   "mutant": "any finding, not only a picture's, is repaired past the hint budget",
+   "file": "api/services/door_picture_facts.py",
+   "from": "        return pr.always_on() and any(getattr(f, \"code\", None) == \"picture-differs\" for f in findings or ())",
+   "to": "        return pr.always_on() and bool(findings)",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_finding_of_another_kind_keeps_the_hint_budget"
+  },
+  {
+   "id": "PR4",
+   "mutant": "a printed number keeps the 2% margin",
+   "file": "api/services/picture_reads.py",
+   "from": "    share = PRINTED_TOLERANCE if printed.get(\"printed\") is True and always_on() else VALUE_TOLERANCE",
+   "to": "    share = VALUE_TOLERANCE",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_TOLERANCE_a_printed_number_is_held_to_its_digit_and_a_tenth_of_a_percent"
+  },
+  {
+   "id": "PR5",
+   "mutant": "the switch no longer restores the wide margin",
+   "file": "api/services/picture_reads.py",
+   "from": "    share = PRINTED_TOLERANCE if printed.get(\"printed\") is True and always_on() else VALUE_TOLERANCE",
+   "to": "    share = PRINTED_TOLERANCE if printed.get(\"printed\") is True else VALUE_TOLERANCE",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_SWITCH_off_a_printed_number_keeps_the_wide_margin"
+  },
+  {
+   "id": "PR6",
+   "mutant": "a value the writer did not mark printed is held as printed",
+   "file": "api/services/picture_reads.py",
+   "from": "            if number and row.get(\"printed\") is True:",
+   "to": "            if number:",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_FINDING_a_printed_value_on_the_same_bar_differs_and_an_estimated_one_does_not"
+  },
+  {
+   "id": "PR7",
+   "mutant": "an equity line returned as an object is compared again",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            said += [m.group(1) for e in list(said) for m in re.finditer(r\"\\bvalue\\s*:\\s*([^,}\\n]+)\", e)]",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_FIX_an_equity_line_returned_as_an_object_is_carried_from_the_start"
+  },
+  {
+   "id": "PR8",
+   "mutant": "a setting is named when the part reads two",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    return hit[0] if len(hit) == 1 else None",
+   "to": "    return hit[0] if hit else None",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_CONTROL_two_number_settings_and_no_setting_is_named"
+  },
+  {
+   "id": "PR9",
+   "mutant": "a name declared to be changed is followed as if fixed",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                if len(given) > 1 or (given and changed):",
+   "to": "                if len(given) > 1:",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_CONTROL_what_cannot_be_told_names_no_setting"
+  },
+  {
+   "id": "PR10",
+   "mutant": "a value kept in state is followed as if computed",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            if re.search(r\"\\bbar\\s*\\.\\s*state\\b\", e) or any(",
+   "to": "            if False and any(",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_CONTROL_what_cannot_be_told_names_no_setting"
+  },
+  {
+   "id": "PR11",
+   "mutant": "a series set in two places is followed",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                if len(sets) > 1:              # a series set in two places: which one holds is a condition's",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_CONTROL_what_cannot_be_told_names_no_setting"
+  },
+  {
+   "id": "PR12",
+   "mutant": "the unresolved difference is said in master's words",
+   "file": "api/services/door_picture_facts.py",
+   "from": "        said = [mismatch_said(base, source) if isinstance(source, str) and pr.always_on() else pr.disclosure(base)]",
+   "to": "        said = [pr.disclosure(base)]",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_SENTENCE_names_the_part_both_figures_and_its_one_setting"
+  },
+  {
+   "id": "PR13",
+   "mutant": "the switch no longer restores master's sentence",
+   "file": "api/services/door_picture_facts.py",
+   "from": "        said = [mismatch_said(base, source) if isinstance(source, str) and pr.always_on() else pr.disclosure(base)]",
+   "to": "        said = [mismatch_said(base, source) if isinstance(source, str) else pr.disclosure(base)]",
+   "rail": "python -m pytest tests/test_picture_findings_get_their_repair.py -q -p no:cacheprovider -W ignore -k test_THE_SWITCH_off_the_sentence_is_masters"
+  }
+ ]
+}

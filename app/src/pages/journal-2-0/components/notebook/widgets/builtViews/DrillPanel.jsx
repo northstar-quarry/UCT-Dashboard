@@ -1,13 +1,18 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { UNSAFE_NavigationContext } from 'react-router-dom'
 import Sheet from '../../../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
-import { tradeHref } from './builtModel'
+import { tradeHref, periodText } from './builtModel'
+import { floatPosition } from './drillFloat'
+import UIcon from '../../../../../../components/ui/UIcon'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import styles from './builtViews.module.css'
-import { snapshotStyles as s } from '../SnapshotFrame'
+import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
+import { hideIfPrivate } from '../../../../../../lib/privacyMode'
 
 /**
  * Built widgets (wave 8, Task 8.14): the rows behind one number, bar, point, cell or row of a placed widget.
@@ -23,6 +28,10 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * the member clicked); moving focus out with Tab leaves it open, as a non-modal dialog should. Touch: a Sheet (and a Sheet while the widget is
  * shared, `detached`: a shared widget's body is the archive image, so its trades never sit inside it).
  *
+ * On a Journal board (`board`) it floats over the board instead: a card there can be two rows tall, and a list held
+ * inside it was cut to its title. It is drawn in the board's page (`[data-jboard]`), beside the mark, clamped to the
+ * window, and follows the mark while the page scrolls (`floatPosition`).
+ *
  * `onClose(refocus)` — the host moves focus back to the mark AFTER this has unmounted, so a Sheet's own focus
  * restore (to whatever held focus when it opened, the editor perhaps) can never win.
  */
@@ -33,6 +42,7 @@ export const DRILL_MORE = (n) => `and ${n} more`
 export const optionHref = (id) => `/journal?j2tab=journal&openTrade=${encodeURIComponent(String(id))}`
 /** A drilled note opens in the note editor's own navigation (`lib/noteHref.js`, the one owner of the note link). */
 export const drillNoteHref = noteHref
+const NOT_TRADES = new Set(['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history', 'open_positions'])
 const TITLE = (what) => (what ? `Behind ${what}` : 'The rows behind this')
 const PANEL_W = 360
 
@@ -41,26 +51,26 @@ function rowText(sourceKey, r) {
     // be drill._option_row: `label` the underlying, `label2` the strategy; an open one has no net, R or result yet.
     return [
       r.label || 'A strategy', r.label2, r.day,
-      typeof r.net === 'number' ? moneySigned(r.net) : null,
+      typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : null,
       typeof r.r === 'number' ? rMultiple(r.r) : null, r.result,
     ]
   }
   if (sourceKey === 'notes') return [r.label || 'Untitled note', r.day]     // be drill._note_row
   if (sourceKey === 'trading_days') {
     const n = Number(r.trades) || 0
-    return [r.day, moneySigned(r.net), `${n} ${n === 1 ? 'trade' : 'trades'}`]
+    return [r.day, hideIfPrivate(moneySigned(r.net)), `${n} ${n === 1 ? 'trade' : 'trades'}`]
   }
   if (sourceKey === 'open_positions') {
     return [
       [r.symbol, r.side].filter(Boolean).join(' '), r.setup,
       typeof r.daysOpen === 'number' ? `${r.daysOpen} days open` : null,
-      typeof r.unrealised === 'number' ? moneySigned(r.unrealised) : null,
-      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${money(r.riskDollars)} at risk` : null),
+      typeof r.unrealised === 'number' ? hideIfPrivate(moneySigned(r.unrealised)) : null,
+      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${hideIfPrivate(money(r.riskDollars))} at risk` : null),
     ]
   }
   return [
     [r.symbol, r.side].filter(Boolean).join(' '), r.day,
-    typeof r.net === 'number' ? moneySigned(r.net) : 'no data',
+    typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data',
     typeof r.r === 'number' ? rMultiple(r.r) : null, r.setup,
   ]
 }
@@ -90,7 +100,25 @@ const symbolOf = (sourceKey, r) => (
 
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
-function DrillBody({ params, state, onLink }) {
+// A closed trade on a board: symbol and side, the day as every board writes it, the result in its colour, the R. The
+// setup is said only when the rows differ in it (behind "Breakout" every row would repeat it).
+function TradeLine({ r, link, onOpen, chart, showSetup }) {
+  const name = <><b>{r.symbol}</b>{r.side && <span className={styles.drillPart}>{r.side}</span>}</>
+  const why = r.flagged === true ? 'Flagged' : (showSetup && r.setup) || ''
+  return (
+    <li className={styles.drillTrade} data-why={why ? '' : undefined}>
+      {link ? <a className={styles.drillName} href={link.href} onClick={onOpen}>{name}</a> : <span className={styles.drillName}>{name}</span>}
+      <span className={styles.drillPart}>{periodText(r.day)}</span>
+      <span className={styles.drillWhy}>{why}</span>
+      <span className={`${styles.drillNet} ${hideIfPrivate('x') === 'x' && typeof r.net === 'number' ? toneOf(r.net) : ''}`}>{typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data'}</span>
+      <span className={styles.drillR}>{typeof r.r === 'number' ? rMultiple(r.r) : ''}</span>
+      {chart || <span />}
+    </li>
+  )
+}
+
+function DrillBody({ params, state, onLink, board = false }) {
+  usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
   // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
   // opens through it on a plain click, as the note editor's own links do; a modified click is the browser's.
@@ -113,6 +141,8 @@ function DrillBody({ params, state, onLink }) {
   const syms = [...new Set(rows.map(r => symbolOf(sourceKey, r)).filter(Boolean))]
   const onlySym = syms.length === 1 && rows.every(r => symbolOf(sourceKey, r) === syms[0]) ? syms[0] : null
   const toChart = sym => (e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(sym)) } onLink() }
+  const lines = board && !NOT_TRADES.has(sourceKey)
+  const showSetup = lines && new Set(rows.map(r => r.setup || '')).size > 1
   return (
     <div className={styles.drillBody}>
       {onlySym && (
@@ -128,6 +158,10 @@ function DrillBody({ params, state, onLink }) {
             const parts = rowText(sourceKey, r).filter((x) => typeof x === 'string' && x)
             const head = parts[0] || 'A row'
             const link = rowLink(sourceKey, r)
+            if (lines) {
+              return <TradeLine key={`d${i}`} r={r} link={link} onOpen={e => follow(e, link)} showSetup={showSetup}
+                chart={!onlySym && symbolOf(sourceKey, r) ? <a className={styles.drillIcon} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} title="Open on Charts" onClick={toChart(r.symbol)}><UIcon name="equity" size={16} gold={false} /></a> : null} />
+            }
             return (
               <li key={`d${i}`} className={styles.drillRowItem}>
                 {link ? (
@@ -182,7 +216,7 @@ export function anchorPosition(box, mark, panelW, frame = null) {
   return { left, top, width: Math.round(pw), maxHeight: Math.max(0, Math.min(PANEL_MAX_H, Math.max(below, floor))) }
 }
 
-export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null }) {
+export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null, board = false }) {
   const isTouch = useIsTouch()
   const [state, setState] = useState({ status: 'loading' })
   const [pos, setPos] = useState(null)
@@ -191,6 +225,8 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
   const closeCb = useRef(onClose)
   closeCb.current = onClose
   const sheet = isTouch || detached
+  // The board's page, to float in; null in a note (and wherever a board view is drawn outside a board).
+  const [page] = useState(() => (board && !sheet ? container?.current?.closest?.('[data-jboard]') || null : null))
   // Asked once per opening: the panel is keyed on the cell, so another cell is another panel.
   useEffect(() => {
     let live = true
@@ -209,6 +245,18 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     if (sheet) return undefined
     const box = container?.current
     if (!box) return undefined
+    if (page) {
+      const float = () => {
+        const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
+        const next = floatPosition(mark, window.innerWidth, window.innerHeight)
+        setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+      }
+      float()
+      const moved = (e) => { if (!panelRef.current?.contains(e.target)) float() }       // its own list scrolling moves nothing
+      window.addEventListener('resize', float)
+      window.addEventListener('scroll', moved, { capture: true, passive: true })
+      return () => { window.removeEventListener('resize', float); window.removeEventListener('scroll', moved, { capture: true }) }
+    }
     const place = () => {
       const b = box.getBoundingClientRect()
       const o = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : b
@@ -223,11 +271,11 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
     ro?.observe(box)
     return () => { window.removeEventListener('resize', place); ro?.disconnect() }
-  }, [sheet, container, opener])
+  }, [sheet, container, opener, page])
   useEffect(() => {
     if (sheet) return undefined
-    closeRef.current?.focus()
-    panelRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    closeRef.current?.focus({ preventScroll: Boolean(page) })
+    if (!page) panelRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     // A click outside closes it (focus goes where the member clicked); a click on the mark that opened it
     // is the mark's own business.
     const away = (e) => {
@@ -241,10 +289,10 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     }
     document.addEventListener('mousedown', away)
     return () => document.removeEventListener('mousedown', away)
-  }, [sheet, opener, container])
+  }, [sheet, opener, container, page])
 
   const title = TITLE(what)
-  const body = <DrillBody params={params} state={state} onLink={() => closeCb.current?.(false)} />
+  const body = <DrillBody params={params} state={state} board={board} onLink={() => closeCb.current?.(false)} />
   if (sheet) {
     return (
       <Sheet open onClose={() => closeCb.current?.(true)} title={title} variant={isTouch ? 'bottom-sheet' : 'modal'}
@@ -253,10 +301,11 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       </Sheet>
     )
   }
-  return (
+  const panel = (
     <div
       ref={panelRef}
       className={styles.drillPanel}
+      data-float={page ? '' : undefined}
       role="dialog"
       aria-label={title}
       data-testid="built-drill-panel"
@@ -267,9 +316,12 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     >
       <div className={styles.drillTop}>
         <span className={styles.drillTitle}>{title}</span>
-        <button ref={closeRef} type="button" className={s.btn} onClick={() => closeCb.current?.(true)}>Close</button>
+        {board
+          ? <button ref={closeRef} type="button" className={styles.drillX} aria-label="Close" onClick={() => closeCb.current?.(true)}><UIcon name="x" size={16} gold={false} /></button>
+          : <button ref={closeRef} type="button" className={s.btn} onClick={() => closeCb.current?.(true)}>Close</button>}
       </div>
       {body}
     </div>
   )
+  return page ? createPortal(panel, page) : panel
 }

@@ -61,7 +61,7 @@ export function nextTradingDayAfter(iso) {
 /**
  * @param {object} o
  * @param {() => object|null} o.meta        the FRONT chart's getDateMeta()
- * @param {(dir: number) => void} o.stepPane the front pane's own one-bar step
+ * @param {(dir: number) => (number|undefined)} o.stepPane the front pane's own one-bar step; the date (ms) it puts at the right edge
  * @param {(v: object|null) => void} o.setDate the widget's date ({date, width, fromView?} | null: the present)
  * @param {() => object|null} o.getDate     the widget's date now
  * @param {string} o.tf                     the widget's timeframe
@@ -122,18 +122,22 @@ export function createDateBoxNav({ meta, stepPane, setDate, getDate, tf, present
     },
     /** a step: the pane steps one bar, and its new right edge names the date. At a date on intraday the window ends AT the
      *  date, so a forward step there cannot move the view: it goes to the next SESSION after the day the chart's right
-     *  edge shows (its last bar at the right edge; review of #2947, LOW 2: never a weekend or a holiday). */
+     *  edge shows (its last bar at the right edge; review of #2947, LOW 2: never a weekend or a holiday).
+     *  ⛔ (12-23) The new edge is what the STEP says, never the meta read back here: the chart applies the range at its next
+     *  draw, so the read-back is the date stepped from. Anchored to that, every other press was undone. */
     stepBar: (dir) => {
       const before = read()
-      try { stepPane(dir) } catch { /* the pane's */ }
+      let to
+      try { to = stepPane(dir) } catch { /* the pane's */ }
       const m = read()
-      if (!Number.isFinite(m?.rightMs)) return
+      const rightMs = Number.isFinite(to) ? to : m?.rightMs
+      if (!Number.isFinite(rightMs)) return
       const cur = getDate()
-      if (dir > 0 && cur && !isDatedTf(tf) && Number.isFinite(before?.rightMs) && m.rightMs <= before.rightMs) {
+      if (dir > 0 && cur && !isDatedTf(tf) && Number.isFinite(before?.rightMs) && rightMs <= before.rightMs) {
         anchorAt(nextTradingDayAfter(barDayOf(before.rightMs, tf) || cur.date), spanOf(m))
         return
       }
-      anchorAt(barDayOf(m.rightMs, tf), spanOf(m))
+      anchorAt(barDayOf(rightMs, tf), spanOf(m))
     },
     /** (owner, 2026-11-27) the member panned or zoomed the front chart while a date is set: the date is its new right
      *  edge, the span its new width. Nothing while no date is set. */

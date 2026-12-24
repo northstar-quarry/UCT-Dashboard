@@ -139,6 +139,10 @@ export function useFlagged() {
     const onStorage = (e) => { if (!e.key || e.key === STORAGE_KEY) sync() }
     window.addEventListener(SYNC_EVENT, sync)
     window.addEventListener('storage', onStorage)
+    // A write between this component's first render (`useState(read)`) and this effect fired its event before anyone
+    // here listened: re-read once now, so a consumer that mounts as a flag lands (the Screener's Flagged button,
+    // mounted in the list head by the first Shift+F) never keeps the stale copy. Same array kept when nothing moved.
+    setFlagged((prev) => { const now = read(); return now.join() === prev.join() ? prev : now })
     return () => {
       window.removeEventListener(SYNC_EVENT, sync)
       window.removeEventListener('storage', onStorage)

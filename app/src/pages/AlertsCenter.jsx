@@ -26,6 +26,12 @@ import PullToRefresh from '../components/PullToRefresh'
 import { useTickerHub } from '../components/mobile/TickerHubContext'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { MQ } from '../styles/breakpoints'
+import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
+import { etDate, etTime } from '../lib/presentation/marketTime'
+import ErrorState from '../components/ErrorState'
+import NewAlertDoor from './NewAlertDoor'
+import IndicatorAlertsSection from './IndicatorAlertsSection'
+import { showAppToast } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -34,16 +40,10 @@ export const isBellFeedKey = (k) => Array.isArray(k) && typeof k[0] === 'string'
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
 
-const money = (v) => {
-  const n = Number(v)
-  return Number.isFinite(n)
-    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
-    : '—'
-}
-const day = (iso) => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
-}
+// lib/presentation/quoteFormat: "$1,234.56", "$0.0045", the same text as every other phone screen.
+const money = (v) => quotePrice(quoteNumber(v), { dollar: true })
+// When it went off, in the market's time with its zone: "Dec 22 at 9:32 AM ET" (it said the day only, with no zone).
+const day = (iso) => (etDate(iso) ? `${etDate(iso)} at ${etTime(iso)}` : '')
 
 /** Armed first (newest first), then the ones that went off (most recent first), then the expired ones (the most
  *  recently ended first). Pure but for the clock an expiry is read against. */
@@ -140,7 +140,8 @@ export default function AlertsCenter() {
     setNote(null)
     const ok = await deletePriceAlert(id)
     setBusy(null)
-    if (!ok) setNote('Could not delete it. Check your connection and try again.')
+    // a failed action speaks through the app's one toast (top-tier audit round 2, Lane E2)
+    if (!ok) showAppToast('Could not delete it. Check your connection and try again.')
     mutate()
   }
 
@@ -149,7 +150,7 @@ export default function AlertsCenter() {
     setBusy(r.id)
     setNote(null)
     const refused = alertRefusal(await createPriceAlert(renewBody(r)))
-    if (refused) { setBusy(null); setNote(refused); return }
+    if (refused) { setBusy(null); showAppToast(refused); return }
     await deletePriceAlert(r.id)
     setBusy(null)
     setNote(`Renewed: ${String(r.sym).toUpperCase()}.`)
@@ -163,13 +164,18 @@ export default function AlertsCenter() {
   return (
     <PullToRefresh onRefresh={refresh}>
     <div className={styles.page} data-testid="alerts-center" ref={pageRef} onKeyDown={onRowKey}>
-      <h1 className={styles.title}>Price alerts</h1>
+      {/* Lane AL (round 3, #3): "New alert" beside the title: pick a symbol, then the phone alert sheet (NewAlertDoor). */}
+      <div className={styles.head}>
+        <h1 className={styles.title}>Price alerts</h1>
+        <NewAlertDoor />
+      </div>
       <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
       {note && <p className={styles.note} role="status">{note}</p>}
-      {error && !data && <p className={styles.note} role="status">Could not load your alerts. Try again in a moment.</p>}
+      {/* a failed read is said, with Retry that asks again in place (never a page reload) */}
+      {error && !data && <ErrorState compact testId="alerts-error" message="Your alerts could not be loaded right now." onRetry={() => mutate()} />}
       {!error && !data && <p className={styles.sub} role="status">Loading…</p>}
       {data && armed.length + fired.length + expired.length === 0 && (
-        <p className={styles.empty}>No price alerts yet. Set one from any chart.</p>
+        <p className={styles.empty}>No price alerts yet. Press New alert above, or set one from any chart.</p>
       )}
       {armed.length > 0 && (
         <section aria-labelledby="alerts-armed">
@@ -198,6 +204,8 @@ export default function AlertsCenter() {
           </ul>
         </section>
       )}
+      {/* Lane AL (round 3, #3): the member's indicator alerts, below the price alerts (the phone sheet's model). */}
+      <IndicatorAlertsSection docked={docked} shownSym={shownId ? null : hubSym} onShow={openTicker} />
     </div>
     </PullToRefresh>
   )

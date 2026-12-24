@@ -29,7 +29,8 @@ const DECLARED = Object.freeze({
   // e95 unit 2: +1, `builtinWitnessMask` reads an anchored VWAP's anchor as the chart can know it (`{ ...inner }`)
   // ⭐⭐ U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
   // ⭐ E105 (2026-11-28): +1, a Pine minute read on its own chart is the chart's series (it passes the caller's opts)
-  'components/chart/engine/ast/interpret.js': { role: 'inherits', calls: 7 },
+  // (2026-12-22): +2, a formula's month read on the days inside each week and the tree with its leaves, both on the caller's opts
+  'components/chart/engine/ast/interpret.js': { role: 'inherits', calls: 9 },
   // (2026-12-12) a running value's note: the event, the value and the value since its last restart, each on the plot's own
   // opts (`astColumns.js::noteResets`, which carries `semanticsOptsFor`); a Pine document never reaches it
   'components/chart/engine/resetWindows.js': { role: 'inherits', calls: 3 },

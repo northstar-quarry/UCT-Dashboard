@@ -1,0 +1,200 @@
+//@version=6
+indicator("Hist Check 241", overlay = false, max_lines_count = 500, max_labels_count = 500)
+line ln = line.new(bar_index, 1, bar_index + 1, 1)
+label lb = label.new(bar_index, 1)
+a1 = array.from(1.0, 2.0, 3.0)
+float s1 = 0
+for [i, v] in a1
+    if i == 0
+        a1.set(1, 7)
+    if i == 1
+        label.new(bar_index, v)
+    s1 := s1 * 10 + v
+plot(s1, "a1")
+a2 = array.from(1.0, 2.0, 3.0)
+float s2 = 0
+for [i, v] in a2
+    if i == 0
+        a2.set(1, 7)
+    if i == 1
+        label.new(bar_index, i)
+    s2 := s2 * 10 + v
+plot(s2, "a2")
+a3 = array.from(1.0, 2.0, 3.0)
+float s3 = 0
+for [i, v] in a3
+    if i == 0
+        a3.set(1, 7)
+    label.set_y(lb, v)
+    s3 := s3 * 10 + v
+plot(s3, "a3")
+a4 = array.from(1.0, 2.0, 3.0)
+float s4 = 0
+for [i, v] in a4
+    label.set_y(lb, v)
+    if i == 0
+        a4.set(1, 7)
+    s4 := s4 * 10 + v
+plot(s4, "a4")
+a5 = array.from(1.0, 2.0, 3.0)
+float s5 = 0
+for [i, v] in a5
+    label.set_y(lb, i)
+    if i == 0
+        a5.set(1, 7)
+    s5 := s5 * 10 + v
+plot(s5, "a5")
+a6 = array.from(1.0, 2.0, 3.0)
+float s6 = 0
+for [i, v] in a6
+    if line.get_y1(ln) == 1
+        a6.set(1, 7)
+    s6 := s6 * 10 + v
+plot(s6, "a6")
+a7 = array.from(1.0, 2.0, 3.0)
+float s7 = 0
+for [i, v] in a7
+    if line.get_y1(ln) == 1
+        if i == 0
+            a7.set(1, 7)
+    s7 := s7 * 10 + v
+plot(s7, "a7")
+a8 = array.from(1.0, 2.0, 3.0)
+float s8 = 0
+for [i, v] in a8
+    if line.get_y1(ln) == 5
+        s0 = 1
+    else if i == 0
+        a8.set(1, 7)
+    s8 := s8 * 10 + v
+plot(s8, "a8")
+a9 = array.from(1.0, 2.0, 3.0)
+float s9 = 0
+for [i, v] in a9
+    y = line.get_y1(ln)
+    if y == 1 and i == 0
+        a9.set(1, 7)
+    s9 := s9 * 10 + v
+plot(s9, "a9")
+a10 = array.from(1.0, 2.0, 3.0)
+float s10 = 0
+for [i, v] in a10
+    if i == 0
+        a10.set(1, 7)
+    else
+        label.set_y(lb, 2)
+    s10 := s10 * 10 + v
+plot(s10, "a10")
+a11 = array.from(1.0, 2.0, 3.0)
+float s11 = 0
+for [i, v] in a11
+    if i == 0
+        label.set_y(lb, 2)
+        a11.set(1, 7)
+    s11 := s11 * 10 + v
+plot(s11, "a11")
+a12 = array.from(1.0, 2.0, 3.0)
+float s12 = 0
+for [i, v] in a12
+    if i == 0
+        a12.set(1, 7)
+    s12 := s12 * 10 + v
+label.set_y(lb, 3)
+plot(s12, "a12")
+a13 = array.from(1.0, 2.0, 3.0)
+float s13 = 0
+for [i, v] in a13
+    if i == 0
+        a13.set(1, 7)
+    if i == 1
+        alert("x")
+    s13 := s13 * 10 + v
+plot(s13, "a13")
+a14 = array.from(1.0, 2.0, 3.0)
+float s14 = 0
+for [i, v] in a14
+    if i == 0
+        a14.set(1, 7)
+    for j = 0 to 0
+        label.set_y(lb, v)
+    s14 := s14 * 10 + v
+plot(s14, "a14")
+a15 = array.from(1.0, 2.0, 3.0)
+float s15 = 0
+for [i, v] in a15
+    if i == 0 and line.get_y1(ln) == 1
+        a15.set(1, 7)
+    if i == 1
+        s0 = 1
+    s15 := s15 * 10 + v
+plot(s15, "a15")
+a16 = array.from(1.0, 2.0, 3.0)
+float s16 = 0
+for [i, v] in a16
+    if i == 0
+        a16.set(1, line.get_y1(ln) + 6)
+    s16 := s16 * 10 + v
+plot(s16, "a16")
+a17 = array.from(1.0, 2.0, 3.0)
+float s17 = 0
+for [i, v] in a17
+    if i == 0
+        a17.set(1, 7)
+    q = i == 1 ? label.new(bar_index, v) : na
+    s17 := s17 * 10 + v
+plot(s17, "a17")
+a18 = array.from(1.0, 2.0, 3.0)
+float s18 = 0
+for [i, v] in a18
+    if i == 0
+        a18.set(1, 7)
+    q = v
+    label.set_y(lb, q)
+    s18 := s18 * 10 + v
+plot(s18, "a18")
+a19 = array.from(1.0, 2.0, 3.0)
+float s19 = 0
+for [i, v] in a19
+    switch i
+        0 => a19.set(1, 7)
+        1 => label.set_y(lb, v)
+    s19 := s19 * 10 + v
+plot(s19, "a19")
+c1 = array.from(1.0, 2.0, 3.0)
+c2 = array.new_float(0)
+float s20 = 0
+for [i, v] in c1
+    if i == 0
+        c1.set(1, 7)
+    c2.push(v)
+    s20 := s20 * 10 + v
+plot(s20, "a20")
+plot(c2.size(), "c2")
+f(a, l) =>
+    float s = 0
+    for [i, v] in a
+        if i == 0
+            a.set(1, 7)
+        label.set_y(l, v)
+        s := s * 10 + v
+    s
+plot(f(array.from(1.0, 2.0, 3.0), lb), "f1")
+g() =>
+    a = array.from(1.0, 2.0, 3.0)
+    float s = 0
+    for [i, v] in a
+        if i == 0
+            a.set(1, 7)
+        label.set_y(lb, v)
+        s := s * 10 + v
+    s
+plot(g(), "g1")
+h1() =>
+    a = array.from(1.0, 2.0, 3.0)
+    float s = 0
+    for [i, v] in a
+        if line.get_y1(ln) == 1
+            a.set(1, 7)
+        s := s * 10 + v
+    s
+plot(h1(), "h1")

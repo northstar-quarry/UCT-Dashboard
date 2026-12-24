@@ -72,7 +72,7 @@ function renderSurface() {
 describe('AccountsSurface — canonical account-management home', () => {
   it('renders the account list', () => {
     renderSurface()
-    expect(screen.getByText('Your Accounts')).toBeTruthy()
+    expect(screen.getByText('Your accounts')).toBeTruthy()
     expect(screen.getByText('Main')).toBeTruthy()
   })
 
@@ -89,7 +89,7 @@ describe('AccountsSurface — canonical account-management home', () => {
 
   it('renders the account comparison', () => {
     renderSurface()
-    expect(screen.getByText('Account Comparison')).toBeTruthy()
+    expect(screen.getByText('Account comparison')).toBeTruthy()
     expect(screen.getByTestId('comparison-grid')).toBeTruthy()
   })
 

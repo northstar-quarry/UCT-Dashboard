@@ -93,7 +93,7 @@
   padding: 10px 14px;
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--loss);
+  color: var(--error);
   border-radius: var(--radius-lg);
   font-size: 13px;
 }
@@ -489,3 +489,7 @@
     min-height: var(--tap-min, 44px);
   }
 }
+
+/* On a Journal board the card's own title already says Insights. */
+:global([data-jboard-part]) .title { display: none; }
+:global([data-jboard-part]) .subtitle { margin: 0; }

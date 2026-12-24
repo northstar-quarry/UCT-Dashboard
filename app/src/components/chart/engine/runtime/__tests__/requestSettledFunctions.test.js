@@ -181,24 +181,31 @@ describe('⛔ anything else is refused, and the refusal names the function and w
     ].join(LF))
     expect(msg).toContain('`tf_of()`')
   })
-  const shapes = [
-    ['a chain with no `else`', (s) => s.replace(`    else${LF}        timeframe := 'D'${LF}`, ''), 'has no `else`'],
-    ['an arm of two statements', (s) => s.replace(`        timeframe := 'W'${LF}`, `        timeframe := 'W'${LF}        timeframe := 'M'${LF}`),
-      'is not the one statement'],
-    ['an arm writing something other than text', (s) => s.replace("timeframe := 'W'", 'timeframe := tt'), 'other than text'],
-    ['a first line that is not text', (s) => s.replace("    timeframe = 'D'", '    timeframe = tt'), 'does not start as text'],
-    ['more after the chain', (s) => s.replace(`        timeframe := 'D'${LF}pc =`, `        timeframe := 'D'${LF}    timeframe${LF}    timeframe${LF}pc =`),
-      'more follows'],
+  // ⭐⭐⭐ ENGINE 138 — these bodies were refused for their shape; each is the text its lines leave, as they run
+  const ELSE = `    else${LF}        timeframe := 'D'${LF}`
+  const served = [
+    ['a chain with no `else`', "'W'", (s) => s.replace(ELSE, `    timeframe${LF}`)],
+    ['an arm of two statements', "'M'", (s) => s.replace(`        timeframe := 'W'${LF}`, `        timeframe := 'W'${LF}        timeframe := 'M'${LF}`)],
+    ['a first line that is not text, written again before it is read', "'W'", (s) => s.replace("    timeframe = 'D'", '    timeframe = tt')],
+    ['the name again after the chain', "'W'", (s) => s.replace(`${ELSE}pc =`, `${ELSE}    timeframe${LF}pc =`)],
   ]
-  for (const [what, edit, why] of shapes) {
-    it(`${what}: refused, named`, () => {
+  for (const [what, code, edit] of served) {
+    it(`${what}: reads ${code}`, () => {
       const src = edit(fnSource('Multiday'))
       expect(src).not.toBe(fnSource('Multiday'))
-      const msg = refusalOf(src)
-      expect(msg).toContain('`tf_func()`')
-      expect(msg).toContain(why)
+      expect(run(src).a).toEqual(run(fnSource('Day', code)).a)
     })
   }
+  it('an arm that writes something that is no timeframe: refused, and the text is named', () => {
+    const src = fnSource('Multiday').replace("timeframe := 'W'", 'timeframe := tt')
+    expect(src).not.toBe(fnSource('Multiday'))
+    expect(refusalOf(src)).toContain('`Multiday`')
+  })
+  it('a function that writes the name in a loop: refused, named', () => {
+    const msg = refusalOf(fnSource('Multiday').replace(`${ELSE}pc =`, `${ELSE}    for i = 0 to 2${LF}        timeframe := 'M'${LF}    timeframe${LF}pc =`))
+    expect(msg).toContain('`tf_func()`')
+    expect(msg).toContain('a loop writes it')
+  })
 })
 
 // ── EXT-OWN: the chart's own symbol on the extended session, at the chart's own daily timeframe, on a daily chart ──

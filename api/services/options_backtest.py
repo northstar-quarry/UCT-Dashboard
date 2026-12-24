@@ -51,6 +51,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from api.services.polygon_options import is_ordinary_contract
+
 _log = logging.getLogger(__name__)
 
 NY = ZoneInfo("America/New_York")
@@ -344,7 +346,8 @@ def _ladder(v: Vendor, sym: str, kind: str, expiry: date, as_of: date, spot: flo
     rows = {}
     for c in data.get("results") or []:
         k, tick = c.get("strike_price"), c.get("ticker")
-        if isinstance(k, (int, float)) and tick and c.get("contract_type") == kind:
+        if (isinstance(k, (int, float)) and tick and c.get("contract_type") == kind
+                and is_ordinary_contract(tick)):
             rows.setdefault(float(k), tick)   # one contract per strike (a non-standard dup is ignored)
     return [{"strike": k, "ticker": rows[k]} for k in sorted(rows)]
 
@@ -740,7 +743,8 @@ def _first_expiry(v: Vendor, sym: str, kind: str, on_or_after: date, as_of: date
     by_exp: dict[str, dict[float, str]] = {}
     for c in data.get("results") or []:
         k, tick, e = c.get("strike_price"), c.get("ticker"), c.get("expiration_date")
-        if isinstance(k, (int, float)) and tick and e and c.get("contract_type") == kind:
+        if (isinstance(k, (int, float)) and tick and e and c.get("contract_type") == kind
+                and is_ordinary_contract(tick)):
             by_exp.setdefault(e, {}).setdefault(float(k), tick)
     if not by_exp:
         return None, []

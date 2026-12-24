@@ -185,11 +185,13 @@ describe('the three binary searches stay EXACT, as measured (A06-A16): a built-i
 
 describe('the built-ins measured EXACT stay exact for a Pine document (a built-in is not the operator rule)', () => {
   it('ta.crossover / highest / math.max / math.sign have no Pine variant', () => {
-    for (const k of ['crossOver', 'crossUnder', 'highest', 'lowest', 'max', 'min', 'sign', 'pivotHigh', 'pivotLow', 'mode']) {
+    // ⭐ (2026-12-23) the crossings left this list: Pine's remember the last pair known over missing bars
+    // (`crossingMemory.test.js`), and the formula language's compare with the bar before
+    for (const k of ['highest', 'lowest', 'max', 'min', 'sign', 'pivotHigh', 'pivotLow', 'mode']) {
       expect(Object.prototype.hasOwnProperty.call(FN_PINE, k), k).toBe(false)
     }
     // ⭐ RMA-SEED (engine 92): `rsi` joins FN_PINE for its SEED (`rmaSeedMean`), not for a compare: its
     // inside compares nothing within an epsilon (`rmaSeedDmi.test.js`)
-    expect(Object.keys(FN_PINE).sort()).toEqual(['adx', 'falling', 'minusDI', 'percentrank', 'plusDI', 'rising', 'rsi'])
+    expect(Object.keys(FN_PINE).sort()).toEqual(['adx', 'crossOver', 'crossUnder', 'falling', 'macd', 'minusDI', 'percentrank', 'plusDI', 'rising', 'rsi'])
   })
 })

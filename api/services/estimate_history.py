@@ -53,8 +53,11 @@ _logger = logging.getLogger(__name__)
 
 ENABLED_ENV = "ESTIMATE_HISTORY_ENABLED"
 SOURCE = "FMP /stable/analyst-estimates (period=quarter), snapshotted daily by UCT"
-MAX_SYMBOLS = int(os.environ.get("ESTIMATE_HISTORY_MAX_SYMBOLS", "600"))
-PACE_S = float(os.environ.get("ESTIMATE_HISTORY_PACE_S", "1.0"))   # well under the FMP bucket
+#: 600 until 2026-12-24: the S&P 500 and what members had opened, so CRWV had no history and none could be made later.
+MAX_SYMBOLS = int(os.environ.get("ESTIMATE_HISTORY_MAX_SYMBOLS", "1500"))
+#: The most-traded companies fill the list up to here; the rest is left for a stock a member opens.
+TRADED_FILL = 1400
+PACE_S = float(os.environ.get("ESTIMATE_HISTORY_PACE_S", "0.7"))   # under 90 a minute: web's FMP bucket is 500
 RUN_BUDGET_S = float(os.environ.get("ESTIMATE_HISTORY_RUN_BUDGET_S", "2700"))
 LOOKBACK_DAYS = 95      # a quarter that ended this recently may not have reported yet
 MAX_PERIODS = 4
@@ -208,6 +211,32 @@ def _seed_sp500() -> int:
     return n
 
 
+def _seed_traded() -> int:
+    """The most-traded companies (the Screener's own 30-day dollar volume, no funds), until the list holds
+    `TRADED_FILL`. The seeds share one off switch, ESTIMATE_HISTORY_SEED_SP500=0."""
+    if os.environ.get("ESTIMATE_HISTORY_SEED_SP500", "1").strip() == "0":
+        return 0
+    held = set(tracked())
+    room = min(TRADED_FILL, MAX_SYMBOLS) - len(held)
+    if room <= 0:
+        return 0
+    try:
+        from api.services.screener.volume_curve import liquid_tickers
+        names = liquid_tickers(TRADED_FILL)
+    except Exception as exc:  # noqa: BLE001 -- the run goes on with the list it has
+        _logger.warning("estimate_history: the most-traded list is unavailable: %s", exc)
+        return 0
+    n = 0
+    for name in names:
+        s = str(name or "").upper().strip().replace(".", "-")      # FMP and the S&P 500 seed write BRK-B
+        if n >= room:
+            break
+        if s and s not in held and track(s, "traded"):
+            held.add(s)
+            n += 1
+    return n
+
+
 def run_daily(*, today: Optional[date] = None, fetch: Optional[Callable] = None,
               sleep: Callable[[float], None] = time.sleep, seed: bool = True,
               reread_errors: bool = True, window_s: Optional[float] = None) -> dict:
@@ -223,6 +252,7 @@ def run_daily(*, today: Optional[date] = None, fetch: Optional[Callable] = None,
     snap_date = (today or datetime.now(timezone.utc).date()).isoformat()
     if seed:
         _seed_sp500()
+        _seed_traded()
     statuses = ("ok", "empty") if reread_errors else ("ok", "empty", "error")
     with _conn() as c:
         done = {r[0] for r in c.execute(

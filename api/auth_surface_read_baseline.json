@@ -72,6 +72,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/app/push/chart/{sym}.png",
+   "kind": "public",
+   "reason": "Recorded 2026-12-23 (uct-ios lane RN, rich notifications): the small intraday chart on a phone alert notification. The iOS Notification Service Extension and the Android messaging service download it outside the WebView, so no cookie exists there: the query IS the credential, an HMAC over (symbol, expiry, member id) minted per push by api/services/push_media.py::media_url, checked signature first, then expiry (at most 15 minutes out), then the member still existing (push_media.verify); a refusal is 403 no-store. The bytes carry no member data (one image per symbol per minute, shared by every member alerted on it: today's regular-session 5-minute closes and the session before's close). 404 while APP_PUSH_ENABLED is off or APP_PUSH_MEDIA_ENABLED=0."
+  },
+  {
+   "method": "GET",
    "path": "/api/app/session/claim",
    "kind": "public",
    "reason": "Recorded 2026-12-20 (iOS app device login, #5507; App Store lane I4): the phone app's signed-out re-login door. The native shell opens it in the web view with a ONE-TIME code it just minted with its device-bound credential (POST /api/app/device-login); the code IS the access decision: 256-bit, stored hashed, burned atomically on first use, short-lived, refused if the device credential is revoked or expired (api/services/device_login.py::claim). On success it sets the session cookie and 303s to a same-origin page (safe_next); on any failure it 303s to /login. UCTApp user agent required (defence in depth), 10/minute rate limit, dark behind APP_DEVICE_LOGIN_ENABLED. It must answer without a session: getting one is its purpose."

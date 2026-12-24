@@ -1,0 +1,6 @@
+//@version=6
+indicator("Hist Check 309")
+// fewer names than a built-in hands back (it may not compile: that is an answer too)
+[m, s] = ta.macd(close, 12, 26, 9)
+plot(m, "a1 the first of two names of a built-in with three", display = display.data_window)
+plot(s, "a2 the second of them", display = display.data_window)

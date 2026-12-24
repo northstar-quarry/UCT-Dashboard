@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 
@@ -39,7 +39,11 @@ vi.mock('../components/scope/ScopeBar', () => ({
 
 // Navigation chrome + views stubbed — this test is about the tab's own wiring.
 vi.mock('../components/calendar/CalendarHeader', () => ({
-  default: () => <div data-testid="calendar-header" />,
+  default: ({ tools, view, year, month, week, onViewChange }) => (
+    <div data-testid="calendar-header" data-at={[view, year, view === 'month' ? month : view === 'week' ? week : ''].join(' ').trim()}>
+      {tools}{['year', 'month', 'week'].map(v => <button key={v} type="button" onClick={() => onViewChange(v)}>{`to ${v}`}</button>)}
+    </div>
+  ),
 }))
 vi.mock('../components/calendar/MonthView', () => ({
   default: () => <div data-testid="month-view" />,
@@ -47,7 +51,15 @@ vi.mock('../components/calendar/MonthView', () => ({
 vi.mock('../components/calendar/YearView', () => ({ default: () => null }))
 vi.mock('../components/calendar/WeekView', () => ({ default: () => null }))
 
+// The month's picture is behind the picture-export switch: on here, off in the one test that says so.
+let mockPng = true
+vi.mock('../featureFlags', async (actual) => {
+  const real = await actual()
+  return { ...real, useFeatureFlag: (name) => (name === 'tradePng' ? mockPng : real.useFeatureFlag(name)) }
+})
+
 import CalendarTab from './CalendarTab'
+import { BoardPartContext } from '../lib/tabHotkey'
 
 // Capture the SWR fetch URL + drive the calendar response.
 let capturedUrl = null
@@ -177,5 +189,59 @@ describe('CalendarTab — the basis it asks for is effectiveDayBasis', () => {
     renderTab()
     await screen.findByTestId('scope-bar')
     expect(capturedUrl).toContain('basis=closed')
+  })
+})
+
+describe('CalendarTab on a board', () => {
+  const board = () => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={['/journal']}><BoardPartContext.Provider value><CalendarTab /></BoardPartContext.Provider></MemoryRouter>
+    </SWRConfig>,
+  )
+  afterEach(() => { delete document.documentElement.dataset.privacy; mockPng = true })
+
+  it('CONTROL: with picture export off there is no menu', () => {
+    mockPng = false
+    board()
+    expect(screen.queryByRole('button', { name: /^Picture of / })).toBeNull()
+  })
+
+  it('keeps the month\'s picture in one menu in the calendar\'s own controls, there before the figures are', async () => {
+    board()
+    const opener = screen.getByRole('button', { name: /^Picture of / })
+    expect(screen.getByTestId('calendar-header').contains(opener)).toBe(true)
+    fireEvent.click(opener)
+    expect(await screen.findByText('Save image')).toBeInTheDocument()
+    expect(screen.getByText('Copy image')).toBeInTheDocument()
+  })
+
+  it('in privacy mode the menu says why a picture is not offered', async () => {
+    document.documentElement.dataset.privacy = 'on'
+    board()
+    fireEvent.click(screen.getByRole('button', { name: /^Picture of / }))
+    expect(await screen.findByText('Save image (off in privacy mode)')).toBeInTheDocument()
+  })
+})
+
+describe('CalendarTab: changing the view stays where you were looking', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-24T15:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  const at = () => screen.getByTestId('calendar-header').getAttribute('data-at')
+  const to = (view) => fireEvent.click(screen.getByRole('button', { name: `to ${view}` }))
+  it('a week with no number in the address is this week, never "Week undefined"', async () => {
+    renderTab({ route: '/journal/calendar?view=week' })
+    expect(at()).toBe('week 2026 52')
+    await waitFor(() => expect(capturedUrl).toContain('week=52'))
+  })
+  it('Week from this month is this week; from another month, its first week', () => {
+    const { unmount } = renderTab({ route: '/journal/calendar' })
+    to('week'); expect(at()).toBe('week 2026 52'); unmount()
+    renderTab({ route: '/journal/calendar?view=month&y=2027&m=1' })
+    to('week'); expect(at()).toBe('week 2026 53')          // January 1, 2027 is a Friday in 2026's last week
+  })
+  it('Month from a week is that week\'s month', () => {
+    renderTab({ route: '/journal/calendar?view=week&y=2026&w=40' })
+    to('month'); expect(at()).toBe('month 2026 10')        // Sep 28 to Oct 4: most of it is October
+    to('year'); expect(at()).toBe('year 2026')
   })
 })

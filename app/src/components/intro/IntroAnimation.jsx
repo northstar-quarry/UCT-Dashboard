@@ -186,6 +186,7 @@ export default function IntroAnimation() {
   useEffect(() => {
     if (phase !== 'playing') return
     const handleKey = (e) => {
+      if (stageRef.current?.style.pointerEvents === 'none') return   // handed over: a key goes to the app, as a press does (a Space typed into a note was lost)
       if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') {
         e.preventDefault()
         e.stopImmediatePropagation()

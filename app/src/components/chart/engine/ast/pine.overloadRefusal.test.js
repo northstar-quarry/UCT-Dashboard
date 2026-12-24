@@ -44,8 +44,14 @@ describe('an overloaded user function refuses by name', () => {
     expect(out.refusal.message).toMatch(/overload/)
   })
 
-  it('⭐ an arity overload refuses as an overload too (it used to refuse against whichever body won)', () => {
-    const out = run('f(x) => x * 10', 'f(x, y) => x + y', 'plot(f(close))')
+  it('⭐ (small built-ins) an arity overload is two functions: each call runs the one with its number of arguments', () => {
+    const out = run('f(x) => x * 10', 'f(x, y) => x + y', 'plot(f(close))', 'plot(f(close, open))')
+    expect(out.ok, out.ok ? '' : out.refusal.message).toBe(true)
+    expect(out.outputs.map((o) => o.formula)).toEqual(['close * 10', 'close + open'])
+  })
+
+  it('⛔ … unless a default lets one call fit both', () => {
+    const out = run('f(x) => x * 10', 'f(x, y = 2) => x + y', 'plot(f(close))')
     expect(out.ok).toBe(false)
     expect(out.refusal.guard).toBe('pine:function-def')
     expect(out.refusal.message).toMatch(/overload/)

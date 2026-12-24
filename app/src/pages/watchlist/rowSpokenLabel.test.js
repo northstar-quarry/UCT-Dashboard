@@ -7,7 +7,7 @@ describe('rowSpokenLabel (audit #14: a ticker row read as one element)', () => {
     expect(rowSpokenLabel({ sym: 'NVDA', price: 181.2, changePct: 2.3 })).toBe('NVDA, 181.20, up 2.30 percent')
     expect(rowSpokenLabel({ sym: 'TSLA', price: 250, changePct: -1.256 })).toBe('TSLA, 250.00, down 1.26 percent')
     expect(rowSpokenLabel({ sym: 'X', price: 0.5, changePct: 0 })).toBe('X, 0.50, unchanged')
-    expect(rowSpokenLabel({ sym: 'BRK.A', price: 712345.5, changePct: 0.1 })).toBe('BRK.A, 712,346, up 0.10 percent')
+    expect(rowSpokenLabel({ sym: 'BRK.A', price: 712345.5, changePct: 0.1 })).toBe('BRK.A, 712,345.50, up 0.10 percent')
   })
   it('leaves out what is not known yet (never "0")', () => {
     expect(rowSpokenLabel({ sym: 'AAPL' })).toBe('AAPL')

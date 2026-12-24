@@ -283,7 +283,7 @@ class TestAlertPath:
 
     def test_payload_path_pushes_after_the_other_channels(self, wls, monkeypatch):
         calls = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None:
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None:
                             wls._order.append("push") or calls.append((uid, t, url)) or True)
         rep = wls.deliver_alert_payload("u1", "AAPL", "Title", "Msg", source="calendar_alert")
         assert wls._order == ["in_app", "email", "push"]
@@ -292,7 +292,7 @@ class TestAlertPath:
 
     def test_price_path_pushes_after_the_other_channels(self, wls, monkeypatch):
         calls = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None:
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None:
                             wls._order.append("push") or calls.append((uid, url)) or True)
         wls._deliver_alert({"id": "a1", "user_id": "u9", "sym": "nvda", "direction": "above",
                             "target_price": 100.0}, 101.0)

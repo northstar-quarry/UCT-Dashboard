@@ -1,0 +1,249 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, a plain source setting, an unused built-in value, the preview of a script too large to store, the size cap of a document with a run half, clocks of the run and their past, totals from the listing in drawings, loop values, lists of drawings, a symbol's text under a name, and small statement shapes.",
+ "mutants": [
+  {
+   "id": "LB-1",
+   "mutant": "any field write moves the bound",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))",
+   "to": "n.kind === STMT.FIELD_SET && (heap.has('*') || heap.has('field'))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "runs in a function over a handed record"
+  },
+  {
+   "id": "LB-2",
+   "mutant": "no field write moves the bound",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))",
+   "to": "n.kind === STMT.FIELD_SET && heap.has('*')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "stays refused by name when the body writes the field the bound reads"
+  },
+  {
+   "id": "FD-1",
+   "mutant": "a missing colour is faded to black",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)",
+   "to": "      return withTransparency(Number.isNaN(Number(a[0])) ? 0 : a[0], t)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a bar whose colour is `na` stays undrawn"
+  },
+  {
+   "id": "FD-2",
+   "mutant": "a colour with its own transparency is faded too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| transpNode.type === 'number' || desc.colourOpaque !== true) return null",
+   "to": "|| transpNode.type === 'number') return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a colour that may carry its own transparency keeps the named reason"
+  },
+  {
+   "id": "FD-3",
+   "mutant": "the author's constant stays beside the faded band",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    delete desc.fixedColour\n    return colourCall(COLOUR_STYLE_FADE",
+   "to": "    return colourCall(COLOUR_STYLE_FADE",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a one-colour band too"
+  },
+  {
+   "id": "FD-4",
+   "mutant": "the page still reads the transparency as unread",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    desc.transp = 0\n    delete desc.fixedColour",
+   "to": "    delete desc.fixedColour",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "is drawn at the member's value, not the author's default"
+  },
+  {
+   "id": "OS-1",
+   "mutant": "an incomplete preview stays beside the kept form",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size' && whole.ok",
+   "to": "  if (false && whole.ok",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
+   "expectRed": "the preview is the form Add keeps, and it fits"
+  },
+  {
+   "id": "SZ-1",
+   "mutant": "a document with a run half keeps the formula cap",
+   "file": "api/services/user_definitions.py",
+   "from": "    if not (isinstance(compute, dict) and isinstance(compute.get(\"runtimeObjects\"), dict)):",
+   "to": "    if True:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_a_document_with_a_run_half_may_take_what_a_run_document_may"
+  },
+  {
+   "id": "SZ-2",
+   "mutant": "the host part may be any size",
+   "file": "api/services/user_definitions.py",
+   "from": "        if part > MAX_DEFINITION_BYTES:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_its_host_part_alone_keeps_the_formula_cap"
+  },
+  {
+   "id": "SZ-3",
+   "mutant": "the run cap is not asked",
+   "file": "api/services/user_definitions.py",
+   "from": "    if size > runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
+   "expectRed": "test_past_that_cap_it_is_refused_in_the_members_words"
+  },
+  {
+   "id": "UC-1",
+   "mutant": "an unused built-in value stops the script again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        const unused = unusedCallStmt(toks, scope)\n        if (unused) { out.push(unused); continue }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "is computed and dropped, wherever it stands"
+  },
+  {
+   "id": "SI-1",
+   "mutant": "a plain `input(close)` is no source",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  return !!def && def.type === 'name' && RUNTIME_SOURCES.has(def.name)\n}\n\nfunction specOf",
+   "to": "  return false\n}\n\nfunction specOf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "is a source in the settings, as TradingView lists it, in each spelling"
+  },
+  {
+   "id": "HV-1",
+   "mutant": "a hold hands the page's picture back",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  const whole = heldFull || run\n  if (answer.runHalf",
+   "to": "  const whole = run\n  if (answer.runHalf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
+   "expectRed": "a drawing held on the run is never drawn by going back to the page's picture"
+  },
+  {
+   "id": "CK-1",
+   "mutant": "a clock of the run reads as a column again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.type === 'call' && clockOfTheRun(node, scope)) return true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "under a name"
+  },
+  {
+   "id": "CK-2",
+   "mutant": "a date written out counts as a moving clock",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.name === 'timestamp' && !(node.args || []).some((a) => movesInClock(a && a.value !== undefined ? a.value : a))) return false\n",
+   "to": "    if (node.name === 'timestamp') return true\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a date written out stays one number"
+  },
+  {
+   "id": "NS-1",
+   "mutant": "a zone in a session's place is read as a session",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "/^[A-Za-z_]+(?:\\/[A-Za-z0-9_+-]+)+$/.test(text.trim())))",
+   "to": "false))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "hist-check-253-rddt-60"
+  },
+  {
+   "id": "OT-1",
+   "mutant": "a total is drawn wherever the bars start",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  const totalsFromListing = !atObjectDoor && (",
+   "to": "  const totalsFromListing = !atObjectDoor || (",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineW1DrawingHeld.test.js",
+   "expectRed": "one from a later bar refuses by name"
+  },
+  {
+   "id": "MN-1",
+   "mutant": "`method` is a keyword from v5",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& !(toks[1] && toks[1].kind === 'ident') && pineVersion !== null\n",
+   "to": "&& !(toks[1] && toks[1].kind === 'ident') && pineVersion < 5\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "hist-check-251"
+  },
+  {
+   "id": "PL-1",
+   "mutant": "a list of drawings has no member spelling",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  if (!atObjectDoor) spellDrawingLists(tokens)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "reads `label.all.size()`"
+  },
+  {
+   "id": "AL-1",
+   "mutant": "an alert at the end of a function has a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "hist-check-254"
+  },
+  {
+   "id": "BD-1",
+   "mutant": "a past drawing in brackets is no statement",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "isPunct(first, '(') ? bracketedDrawingStmt(toks, scope) || unusedValueStmt(toks, scope) : unusedValueStmt(toks, scope)",
+   "to": "unusedValueStmt(toks, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "hist-check-254"
+  },
+  {
+   "id": "LV-1",
+   "mutant": "an `if … else` at the end of a loop yields nothing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (blockKeywordOf(arm) === 'if') return true\n",
+   "to": "        if (blockKeywordOf(arm) === 'if') return false\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "hist-check-255"
+  },
+  {
+   "id": "WK-1",
+   "mutant": "`z = for … in a` is no walk over `a`",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "&& (i === 0 || isP(l.toks[i - 1], '=') || isP(l.toks[i - 1], ':=')))",
+   "to": "&& i === 0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-244"
+  },
+  {
+   "id": "ST-1",
+   "mutant": "a name carries no symbol text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return bound && bound.kind === 'expr' ? symbolTextOf(bound.node, scope, depth + 1) : null\n",
+   "to": "    return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "compared"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "a name bound to the exchange's zone is no zone",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return !!(bound && bound.kind === 'expr' && isExchangeZoneNode(bound.node, scope, depth + 1))\n",
+   "to": "    return false\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "as a zone"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "a choice with `ticker.standard` is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!asked && !atObjectDoor && node.type === 'ternary'\n",
+   "to": "    if (false && node.type === 'ternary'\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "or the standard one"
+  },
+  {
+   "id": "BD-2",
+   "mutant": "a polyline in brackets is no drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(ty ? ty.kind === 'drawing' : node.name === 'delete')",
+   "to": "(!!ty && ty.kind === 'drawing')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "a polyline made on every bar leaves one"
+  }
+ ]
+}

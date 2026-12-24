@@ -23,7 +23,9 @@
   flex-direction: column;
   font-family: var(--font-sans);
   font-size: 13px;
+  color-scheme: dark;
 }
+:global([data-theme='light']) .modal { color-scheme: light; }
 
 .header {
   display: flex;
@@ -58,17 +60,14 @@
 }
 
 .accountBanner {
-  margin: 10px 22px 0;
-  padding: 6px 12px;
-  background: var(--ut-gold-dim);
-  border: 1px solid var(--ut-gold-glow);
-  color: var(--text-bright);
-  border-radius: var(--radius-md);
+  margin: 14px 22px 0;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
 .accountBanner strong {
-  color: var(--ut-gold);
+  color: var(--text-bright);
+  font-weight: 600;
 }
 
 .body {
@@ -113,14 +112,12 @@
 .pickerGroupTitle {
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted);
 }
 
 .pickerGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -140,8 +137,7 @@
 
 .pickerCard:hover {
   background: var(--bg-hover);
-  border-color: var(--ut-gold);
-  transform: translateY(-1px);
+  border-color: var(--border-accent);
 }
 
 .pickerLabel {
@@ -154,14 +150,13 @@
 .pickerDirection {
   font-size: 10px;
   color: var(--text-muted);
-  letter-spacing: 0.2px;
 }
 
 /* ── Form ──────────────────────────────────────────────────────── */
 
 .grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -182,8 +177,6 @@
   margin-left: 4px;
   font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
   color: var(--ut-gold);
   background: var(--ut-gold-dim);
   border: 1px solid var(--ut-gold-glow);
@@ -272,9 +265,10 @@
   background: var(--bg-hover);
 }
 
-.pillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+.pillActive,
+.pillActive:hover {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .setupRow {
@@ -285,6 +279,8 @@
 /* ── Legs editor ───────────────────────────────────────────────── */
 
 .legsWrap {
+  /* It scrolls sideways on a phone, so the window's column would squash it to a line instead of scrolling itself. */
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -306,8 +302,6 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--text-bright);
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
 }
 
 .legsHint {
@@ -318,17 +312,17 @@
 }
 
 .addLegBtn {
-  background: transparent;
-  color: var(--ut-gold);
-  border: 1px solid var(--ut-gold-dim);
-  padding: 4px 10px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-bright);
+  border: 0;
+  padding: 5px 10px;
   border-radius: var(--radius-md);
   font-size: 11px;
   cursor: pointer;
 }
 
 .addLegBtn:hover:not(:disabled) {
-  background: var(--ut-gold-glow);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .addLegBtn:disabled {
@@ -349,14 +343,12 @@
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
   border-bottom: 1px solid var(--border);
 }
 
 .legsTable td {
   padding: 5px 6px;
-  border-bottom: 1px dashed var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .legsTable tr:last-child td {
@@ -376,6 +368,16 @@
   outline: none;
 }
 
+/* Buy/Sell and Call/Put are read whole: the table gave them half their word. */
+.legSelect {
+  min-width: 70px;
+  padding-right: 22px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
 .legInput:focus,
 .legSelect:focus {
   outline: 1px solid var(--ut-gold);
@@ -384,13 +386,14 @@
 .removeLegBtn {
   background: transparent;
   border: none;
-  color: var(--loss);
+  color: var(--text-muted);
   cursor: pointer;
   font-size: 12px;
   padding: 2px 6px;
 }
 
 .removeLegBtn:hover:not(:disabled) {
+  color: var(--loss);
   background: var(--loss-bg);
   border-radius: var(--radius-sm);
 }
@@ -404,8 +407,8 @@
 
 .hintBox {
   padding: 10px 12px;
-  background: var(--ut-gold-dim);
-  border: 1px solid var(--ut-gold-glow);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 0;
   border-radius: var(--radius-lg);
 }
 
@@ -413,8 +416,6 @@
   font-size: 10px;
   font-weight: 700;
   color: var(--text-bright);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   margin-bottom: 6px;
 }
 
@@ -431,7 +432,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -472,8 +473,6 @@
   font-size: 10px;
   font-weight: 700;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
 }
 
 .calcValue {
@@ -547,6 +546,7 @@
     border: none;
   }
   .grid2 { grid-template-columns: 1fr; }
+  .pickerGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .textInput,
   .textarea,
   .numberInputInner { font-size: 16px; }

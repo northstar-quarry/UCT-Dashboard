@@ -21,6 +21,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ConfidenceStat from '../analytics/ConfidenceStat'
 import { regimeWord } from '../../lib/blocks/regimeWords'
 import styles from './RegimeSection.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 const CONF_MIN = 10
 
@@ -41,10 +42,7 @@ const metaFor = (id) => (Object.hasOwn(REGIME_META, id) ? REGIME_META[id] : null
 // Match PlaybookSection's formatters so units read consistently across Insights.
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
-const fmtDollar = (v) => {
-  if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 export default function RegimeSection({ analytics }) {
   const [helpOpen, setHelpOpen] = useState(false)
@@ -149,7 +147,7 @@ function RegimeRow({ b }) {
         </div>
 
         <div className={styles.rowStat}>
-          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 
@@ -159,7 +157,7 @@ function RegimeRow({ b }) {
         </span>
         <span className={styles.secStat}>Avg R {b.avgR != null ? fmtR(b.avgR) : '—'}</span>
         <span className={styles.secStat}>
-          Expectancy {b.expectancy != null ? fmtDollar(b.expectancy) : '—'}
+          Expectancy <span data-private>{b.expectancy != null ? fmtDollar(b.expectancy) : '—'}</span>
         </span>
       </div>
     </div>

@@ -8,7 +8,7 @@
 // the test fires by hand.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FOLD_STEPS, MEDIUM_MAX, NARROW_MAX, PANEL_FIT_ATTR, PANEL_FIT_TIERS, SNUG_MAX, foldWord, panelFitFor, resetPanelFitForTests, watchPanelFit } from './panelFit'
+import { FOLD_STEPS, LARGE_MAX, MEDIUM_MAX, NARROW_MAX, PANEL_FIT_ATTR, PANEL_FIT_TIERS, SNUG_MAX, foldWord, panelFitFor, resetPanelFitForTests, watchPanelFit } from './panelFit'
 
 describe('panelFitFor: the words of a panel width', () => {
   it('the two-panel boards of the common laptops fold nothing by themselves: 592, 555 and 512 are above a step', () => {
@@ -55,7 +55,10 @@ describe('panelFitFor: the words of a panel width', () => {
     expect(panelFitFor(SNUG_MAX + 1)).toBe('medium')
     expect(panelFitFor(700)).toBe('medium')
     expect(panelFitFor(MEDIUM_MAX)).toBe('medium')
-    expect(panelFitFor(MEDIUM_MAX + 1)).toBe('')
+    expect(LARGE_MAX).toBe(1100)
+    expect(panelFitFor(MEDIUM_MAX + 1)).toBe('large')
+    expect(panelFitFor(LARGE_MAX)).toBe('large')
+    expect(panelFitFor(LARGE_MAX + 1)).toBe('')
     expect(panelFitFor(1300)).toBe('')
   })
 
@@ -63,7 +66,7 @@ describe('panelFitFor: the words of a panel width', () => {
     const words = new Set()
     for (let w = 1; w <= 900; w += 1) for (const word of panelFitFor(w).split(' ').filter(Boolean)) words.add(word)
     expect([...words].sort()).toEqual([...PANEL_FIT_TIERS].sort())
-    expect([...PANEL_FIT_TIERS]).toEqual(['narrow', 'fold590', 'fold570', 'fold550', 'fold530', 'fold510', 'fold480', 'snug', 'medium'])
+    expect([...PANEL_FIT_TIERS]).toEqual(['narrow', 'fold590', 'fold570', 'fold550', 'fold530', 'fold510', 'fold480', 'snug', 'medium', 'large'])
   })
 
   it('a phone SCREEN is narrow and nothing else, whatever the panel measures, as before', () => {
@@ -140,6 +143,8 @@ describe('watchPanelFit: one shared observer writes data-fit on each panel body'
     el.setWidth(420); fire(el)
     expect(el.getAttribute(PANEL_FIT_ATTR)).toBe('narrow fold590 fold570 fold550 fold530 fold510 fold480 snug medium')
     el.setWidth(900); fire(el)
+    expect(el.getAttribute(PANEL_FIT_ATTR)).toBe('large')
+    el.setWidth(1300); fire(el)
     expect(el.hasAttribute(PANEL_FIT_ATTR)).toBe(false)
   })
 

@@ -79,6 +79,8 @@ function answerObjects(m, def, t0) {
       reader: {
         program: { pineVersion: host.reader.program ? host.reader.program.pineVersion : undefined },
         form: host.reader.form, failed: host.reader.failed, refusals: host.reader.refusals, chartClock: host.reader.chartClock,
+        // (`olderBars.js`) why the run half was not served: "not from the listing" is a reason to ask for older bars
+        ...(host.reader.runtime ? { runtime: { served: host.reader.runtime.served, reason: host.reader.runtime.reason } } : {}),
       },
     } : null
     return { reply: { id: m.id, ok: true, objects, ms: clock() - t0 }, transfer: [] }

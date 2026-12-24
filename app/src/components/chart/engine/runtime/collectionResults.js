@@ -19,9 +19,9 @@ export const COLLECTION_RESULT = Object.freeze(Object.fromEntries([
   ['str.split', 'made'],
   ...list('element', 'array', 'get first last shift pop remove'),
   ...list('self', 'array', 'copy concat slice'),
-  ...list('numbers', 'array', 'sort_indices abs'),
+  ...list('numbers', 'array', 'sort_indices abs standardize'),
   ...list('number', 'array', 'size indexof lastindexof max min sum avg range variance stdev covariance median mode '
-    + 'percentile_nearest_rank binary_search binary_search_leftmost binary_search_rightmost'),
+    + 'percentile_nearest_rank percentile_linear_interpolation percentrank binary_search binary_search_leftmost binary_search_rightmost'),
   ...list('bool', 'array', 'includes every some'),
   ...list('text', 'array', 'join'),
   ...list('nothing', 'array', 'set push clear unshift fill insert reverse sort'),

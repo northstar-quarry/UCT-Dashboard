@@ -322,7 +322,7 @@ def market_narrative(_auth: dict = Depends(require_flow_user)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 # ─── Daily Tracker Endpoints ──────────────────────────────────────────────────
 @router.post("/track-contracts")
-async def track_contracts(contracts: list[dict], _auth: dict = Depends(require_flow_admin)):
+def track_contracts(contracts: list[dict], _auth: dict = Depends(require_flow_admin)):
     """
     Register top-flow CONV contracts for daily OI/price tracking.
     Body: [{sym, cp, K, exp, grade, dir, hits, prem}, ...]
@@ -342,7 +342,7 @@ async def snapshot_now(_auth: dict = Depends(require_flow_admin)):
     result = await store_daily_snapshot()
     return result
 @router.get("/contract-history")
-async def contract_history(
+def contract_history(
     sym: str = Query(..., description="Ticker, e.g. AAPL"),
     cp: str = Query(..., description="C or P"),
     strike: float = Query(..., description="Strike price, e.g. 200"),
@@ -753,7 +753,7 @@ async def get_earnings_dates(req: dict, _auth: dict = Depends(require_flow_user)
                 results[sym] = {"error": str(e)}
     return {"earnings": results}
 @router.get("/earnings-test")
-async def earnings_test(sym: str = Query("QCOM", description="Ticker to test")):
+def earnings_test(sym: str = Query("QCOM", description="Ticker to test")):
     """Debug endpoint — test earnings fetch for a single ticker."""
     import requests
     sym = sym.upper().strip()

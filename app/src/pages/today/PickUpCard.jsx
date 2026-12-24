@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { AuthContext } from '../../context/AuthContext'
 import jsonFetcher from '../../utils/jsonFetcher'
-import { timeAgoShort } from '../../utils/timeAgo'
+import { relativeTime } from '../../lib/presentation/relativeTime'
 import { safeInternalPath } from '../../utils/safeInternalPath'
 import UIcon from '../../components/ui/UIcon'
 import { PLACES_URL, PICKUP_DISMISSED_KEY, PICKUP_ROWS_KEY, placeDeviceId, placesToOffer, placeTitle } from '../../lib/places'
@@ -43,7 +43,6 @@ export function pickUpUnknownHere() {
   try { return localStorage.getItem(PICKUP_ROWS_KEY) === null } catch { return false }
 }
 
-const ago = (at) => { const t = timeAgoShort(at); return t && t !== 'now' ? `${t} ago` : t }
 
 /** `onSettled()`: called once the card knows what it is (answered, failed, or no read to make). */
 export default function PickUpCard({ onSettled } = {}) {
@@ -98,7 +97,7 @@ export default function PickUpCard({ onSettled } = {}) {
                     <span className={styles.rowTitle}>{placeTitle(p, titleForPath)}</span>
                     <span className={styles.rowSub}>On {p.device_label}</span>
                   </span>
-                  <span className={styles.rowMeta}>{ago(p.at)}</span>
+                  <span className={styles.rowMeta}>{relativeTime(p.at)}</span>
                   <UIcon name="chevronRight" size={14} gold={false} />
                 </button>
               </li>

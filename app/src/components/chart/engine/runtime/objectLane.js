@@ -46,7 +46,7 @@ import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 // no other test would go red. `runtimeClockOptsFrom` fills BOTH
 // `newestBarIsForming` and `interpretOpts.newestBarIsForming` — the pair the
 // gate and the columns read separately. See docs/pine/barstate.md.
-import { runtimeClockOpts, newestBarIsFormingFrom } from '../ast/pineRuntimeClock.js'
+import { runtimeClockOpts, newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRuntimeClock.js'
 import { bindObjectProgram, treeRefsOfOp } from '../ast/objectProgram.js'
 import { beginObjects } from '../objectRuntime.js'
 import { lowerIrProgram } from './lowerIr.js'
@@ -331,6 +331,7 @@ export function buildObjectLane(source, opts = {}) {
   const clock = runtimeClockOpts(
     told !== null ? told : newestBarIsFormingFrom(opts.bars || null),
     opts.interpretOpts || {},
+    newestBarUnconfirmedFrom(told !== null ? opts : (opts.bars || null)),
   )
   const built = buildRuntimeIr(source, {
     ...opts,

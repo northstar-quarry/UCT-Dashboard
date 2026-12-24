@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -53,6 +54,55 @@ CREATE TABLE IF NOT EXISTS stage(run_id TEXT, stage TEXT, state TEXT, started_at
   cpu_seconds REAL, peak_rss_mb REAL, result TEXT, PRIMARY KEY(run_id, stage));
 CREATE TABLE IF NOT EXISTS event(at TEXT, run_id TEXT, kind TEXT, detail TEXT);
 """
+
+
+#: Seconds of compressing after one run (~15 min for the 35 GB of 2026-12-23): what is left waits for the next run.
+COMPACT_BUDGET_S = 900
+
+
+def compact_divergences(vdir: str, root: str, budget_s: float = COMPACT_BUDGET_S) -> dict:
+    """Each sealed SEC version's divergence.json -> divergence.json.gz: the same bytes, about a fifteenth of the size.
+
+    MEASURED 2026-12-23: every APPEND writes the whole list of accepted rows the SEC's shifted timestamps disagree with
+    (2.2 M rows, 0.67 GB a session); 55 of them were 34.7 GB of the worker's 137 GB volume and all of its growth (the
+    disk warning). No code reads them back, and the manifest does not seal them (`content_sha256` lists the .gz files).
+    The original goes only after the copy was read back and hashed equal. Left alone: a version without a manifest (its
+    run is still writing it) and a file PROVISIONED.json lists (provision.verify wants its exact bytes)."""
+    t0, out = time.monotonic(), {"compacted": 0, "bytes_before": 0, "bytes_after": 0, "failed": [], "left": 0}
+    try:
+        held = {os.path.abspath(i["dst"]) for i in json.load(open(os.path.join(root, "PROVISIONED.json")))["items"]}
+    except FileNotFoundError:
+        held = set()
+    for vid in sorted(os.listdir(vdir)) if os.path.isdir(vdir) else []:
+        d = os.path.join(vdir, vid)
+        src, dst, tmp = (os.path.join(d, n) for n in ("divergence.json", "divergence.json.gz", ".tmp-divergence.gz"))
+        if not os.path.exists(src) or not os.path.exists(os.path.join(d, "manifest.json")) or os.path.abspath(src) in held:
+            continue
+        if time.monotonic() - t0 > budget_s:
+            out["left"] += 1
+            continue
+        want, got = hashlib.sha256(), hashlib.sha256()
+        with open(src, "rb") as f, open(tmp, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, compresslevel=6) as z:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                want.update(b)
+                z.write(b)
+        with gzip.open(tmp, "rb") as z:
+            for b in iter(lambda: z.read(1 << 20), b""):
+                got.update(b)
+        if got.digest() != want.digest():
+            os.remove(tmp)
+            out["failed"].append(vid)
+            continue
+        out["bytes_before"] += os.path.getsize(src)
+        out["bytes_after"] += os.path.getsize(tmp)
+        if os.path.exists(dst):                         # a run stopped between the two steps below
+            os.chmod(dst, stat.S_IWRITE | stat.S_IREAD)
+        os.replace(tmp, dst)
+        os.chmod(dst, stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)
+        os.chmod(src, stat.S_IWRITE | stat.S_IREAD)
+        os.remove(src)
+        out["compacted"] += 1
+    return out
 
 
 def now_iso() -> str:
@@ -736,6 +786,13 @@ class Refresh:
                 self.ledger.event(self.run_id, "retention", pr)
         except Exception as e:  # noqa: BLE001 -- retention never fails a run
             self.ledger.event(self.run_id, "retention_failed", str(e)[:500])
+        try:
+            ss = (self.cfg.raw.get("sources") or {}).get("sec_metadata") or {}
+            z = compact_divergences(SA.Store(ss.get("store") or self.root).vdir, self.root)
+            if z["compacted"] or z["failed"]:
+                self.ledger.event(self.run_id, "divergence_compacted", z)
+        except Exception as e:  # noqa: BLE001 -- the reports stay as they are; tried again after the next run
+            self.ledger.event(self.run_id, "divergence_compact_failed", str(e)[:500])
 
     # ── retention (measured 2026-10-06: a run keeps ~3.4 GB data + ~2.9 GB SEC bulk; the worker volume has ~77 GB) ──
     def prune(self) -> dict:

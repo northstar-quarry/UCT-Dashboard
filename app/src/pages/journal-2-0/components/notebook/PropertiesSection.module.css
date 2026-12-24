@@ -147,7 +147,7 @@
 }
 .error {
   font-size: 12px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
   margin-top: 4px;
 }
 

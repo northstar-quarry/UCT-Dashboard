@@ -28,6 +28,8 @@ vi.mock('./ChartEmbed', () => ({
     return <div data-testid="chart-embed-stub" />
   },
 }))
+const touch = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsTouch: () => touch.on }))
 vi.mock('./ChartPlanPanel', () => ({ default: () => <div data-testid="plan-panel-stub" /> }))
 vi.mock('../../../../components/chart/SymbolSearch', () => ({
   default: forwardRef(function Stub({ ariaLabel }, ref) { return <button ref={ref} type="button" aria-label={ariaLabel}>sym</button> }),
@@ -133,14 +135,17 @@ describe('S12: desktop and tablet are unchanged', () => {
   for (const width of [1200, 820]) {
     it(`at ${width} px the full header stays and there is no phone mode`, async () => {
       setWidth(width)
+      touch.on = width <= 1024
       const root = await mount()
+      touch.on = false
       const bar = within(root).getByRole('toolbar', { name: 'Chart tools' })
       expect(root.querySelector('[data-phone-chart-title]')).toBeNull()
       expect(root.querySelector('[data-phone-chart-open]')).toBeNull()
       expect(within(bar).queryByRole('button', { name: 'Insights' })).toBeNull()
       expect(within(bar).getByRole('button', { name: 'Hide toolbar' })).toBeInTheDocument()
       expect(within(bar).getByRole('group', { name: 'Live or snapshot' })).toBeInTheDocument()
-      expect(within(bar).getByRole('combobox', { name: 'Embed timeframe' })).toBeInTheDocument()
+      // the touch tier keeps the toolbar's own 44 px timeframe list; a computer uses the chart's header
+      expect(!!within(bar).queryByRole('combobox', { name: 'Embed timeframe' })).toBe(width <= 1024)
       for (const name of ['Draw', 'Plan', 'Replay']) expect(within(bar).getByRole('button', { name })).toBeInTheDocument()
       expect(lastProps()).not.toHaveProperty('phoneMode')
       expect(lastProps()).not.toHaveProperty('insights')

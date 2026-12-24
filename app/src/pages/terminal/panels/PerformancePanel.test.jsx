@@ -529,7 +529,7 @@ describe('PERF panel, populated', () => {
       ['Breakout', '12', '66.7%', '+$300.00', '+0.85R', '+$3,600.00'],
       ['Earnings gap', '4 (small sample, 10 needed)', '25.0%', '-$100.00', '-0.30R', '-$400.00'],
     ])
-    expect(screen.getByRole('table', { name: 'Your results by setup, best expectancy first, 3 setups' })).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Your results by setup, 3 setups' })).toBeTruthy()
     expect(screen.getByTestId('terminal-perf-untagged').textContent).toBe('6 closed trades have no setup tag and are not in this table.')
     // the curve: an inline SVG polyline, and the same numbers in words
     const svg = screen.getByTestId('terminal-perf-curve')

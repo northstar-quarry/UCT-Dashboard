@@ -1,0 +1,22 @@
+//@version=4
+study("Hist Check 103", overlay=true)
+// the same in v4: a colour that is na on some bars, given a transparency
+up = close > open
+cut = up ? #112233 : na
+color never = na
+var color kept = na
+off = input(false, "off")
+byInput = off ? #112233 : na
+plot(na(color.new(cut, 50)) ? 1 : 0, "a1")
+plot(na(color.new(never, 50)) ? 1 : 0, "a2")
+plot(na(color.new(kept, 50)) ? 1 : 0, "a3")
+plot(na(color.new(byInput, 50)) ? 1 : 0, "a4")
+plot(na(color.new(na, 50)) ? 1 : 0, "a5")
+plot(na(cut) ? 1 : 0, "a6")
+bgcolor(color.new(cut, 50), title="bg")
+bgcolor(cut, transp=50, title="bg transp")
+barcolor(color.new(cut, 50), title="bar")
+p1 = plot(high, "h", color=color.new(cut, 50))
+p2 = plot(low, "l", color=cut, transp=50)
+fill(p1, p2, color=color.new(cut, 80), title="f")
+fill(p1, p2, color=cut, transp=80, title="f transp")

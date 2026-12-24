@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import useFloatMenu from './floatMenus'
 import styles from './FocusScreener.module.css'
 
 export const MAX_NAMED = 12
@@ -18,6 +19,8 @@ export const MAX_NAMED = 12
 // wrap of ticker chips exactly as it was.
 export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor = null }) {
   const [open, setOpen] = useState(false)
+  const btn = useRef(null)
+  const float = useFloatMenu(open, btn, { width: 300 })
   // The reasons last asked for, filed under the names they were asked about.
   const [reasons, setReasons] = useState({ key: '', map: {} })
   // The newest asker, kept for the effect below (set in an effect, never during render).
@@ -48,11 +51,11 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
       <button type="button" className={styles.ntBtn} aria-pressed={newOnly} title={nt.new_since_label}
         onClick={onToggleNewOnly}>{entered.length} new</button>
       <span aria-hidden="true">·</span>
-      <button type="button" className={styles.ntBtn} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button ref={btn} type="button" className={styles.ntBtn} aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {exited.length} dropped
       </button>
-      {open && (
-        <span className={anyWhy ? `${styles.ntPop} ${styles.ntPopRows}` : styles.ntPop} role="list" data-layout={anyWhy ? 'rows' : 'chips'}>
+      {open && float.draw(
+        <span style={float.style || undefined} className={anyWhy ? `${styles.ntPop} ${styles.ntPopRows}` : styles.ntPop} role="list" data-layout={anyWhy ? 'rows' : 'chips'}>
           {exited.slice(0, MAX_NAMED).map(t => {
             const why = reasonOf(t)
             return why

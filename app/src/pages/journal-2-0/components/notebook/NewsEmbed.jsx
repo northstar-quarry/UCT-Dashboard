@@ -3,6 +3,7 @@ import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import NewsWidget from '../../../charts/widgets/NewsWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
  * The news journal renderer: the REAL NewsWidget under the frozen workspace
@@ -13,6 +14,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  */
 export default function NewsEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useBoardWidgetLook('news')
   const value = useMemo(
     () => frozenWorkspaceValue({ symbol: params.symbol || null }),
     [params.symbol],
@@ -23,8 +25,8 @@ export default function NewsEmbed({ attrs, height = 320 }) {
   )
   const opts = useMemo(() => ({
     filter: params.filter,
-    settings: params.settings || null,
-  }), [params.filter, params.settings])
+    settings: look,
+  }), [params.filter, look])
   return (
     // Wave 8 (8A): a figure named by the embed's own caption -- the same
     // words its archived image uses for alt (embedAutoCaption).

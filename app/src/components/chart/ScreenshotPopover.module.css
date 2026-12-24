@@ -65,7 +65,7 @@
 }
 .statusError {
   margin-top: 10px;
-  color: var(--loss, #ef4444);
+  color: var(--error, #ef4444);
   font-size: 12px;
   text-align: center;
 }

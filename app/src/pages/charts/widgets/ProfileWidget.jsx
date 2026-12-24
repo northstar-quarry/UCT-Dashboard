@@ -35,14 +35,20 @@ import {
 } from '../../../utils/profileFormat'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
+import JournalDoor from './JournalDoor'
+import { useWidgetDoor } from '../widgetDoors'
+import { buildProfileCapture, peerSyms, profileHasContent } from './captures/profileCapture'
+import { fmtStamp } from './captures/boardOpts'
 const jsonFetcher = (url) => fetch(url).then(r => (r.ok ? r.json() : null))
 
-export default function ProfileWidget({ color, opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/profileCapture.js), drawn by this same widget with nothing live.
+export default function ProfileWidget({ color, opts, onOptsChange, frozen = null }) {
   // (2026-12-02, zero-network item 6) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym), as
   // News and Options Flow take it: read through useWorkspace's getter, this widget re-rendered and refetched
   // inside the press's task, in front of the charts' frame. Only the setter comes from useWorkspace now.
   const { setGroupSym } = useWorkspace()
-  const sym = useLinkedSym(color) || null
+  const linkedSym = useLinkedSym(color) || null
+  const sym = frozen ? frozen.symbol : linkedSym
 
   // ── Appearance settings (⚙) — PER-WIDGET (this widget's own opts.settings) so one
   // Profile widget's look never touches another, or the same widget in another layout.
@@ -74,16 +80,18 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
 
   // ── Data — poll fast while the AI profile generates, then settle ──
   const [fastPoll, setFastPoll] = useState(false)
-  const { status, company, stats, earnings, profile } = useStockBrief(sym, { generating: fastPoll })
+  const brief = useStockBrief(frozen ? null : sym, { generating: fastPoll })
+  const { status, company, stats, earnings, profile } = frozen ? { ...frozen, status: 'ready' } : brief
   useEffect(() => { setFastPoll(status === 'generating') }, [status])
 
   // Slow-moving fundamentals for the Key Stats grid (own cached, never-blocking
   // endpoint) — refreshed every 10 min, no need to ride the 30s brief cadence.
-  const { data: fund } = useMobileSWR(
-    sym ? `/api/fundamentals/${encodeURIComponent(sym)}` : null,
+  const { data: liveFund } = useMobileSWR(
+    sym && !frozen ? `/api/fundamentals/${encodeURIComponent(sym)}` : null,
     jsonFetcher,
     { refreshInterval: 600000, dedupingInterval: 60000, revalidateOnFocus: false },
   )
+  const fund = frozen ? frozen.fund : liveFund
   // Key metrics (always shown; '—' when unavailable).
   const keyItems = useMemo(() => ([
     { label: 'Market Cap', value: fund?.market_cap || '—' },
@@ -116,21 +124,19 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
   // the Multi-Chart group feature uses (theme holdings → industry cohort → AI
   // peers). Cached hard on the backend (~6h), so fetch once per symbol.
   const { data: peersData } = useMobileSWR(
-    sym ? `/api/groups/peers?sym=${encodeURIComponent(sym)}&n=10` : null,
+    sym && !frozen ? `/api/groups/peers?sym=${encodeURIComponent(sym)}&n=10` : null,
     jsonFetcher,
     { refreshInterval: 0, dedupingInterval: 3600000, revalidateOnFocus: false },
   )
-  const peers = useMemo(() => {
-    const raw = Array.isArray(peersData?.peers) ? peersData.peers : []
-    return raw
-      .map(p => (typeof p === 'string' ? p : p?.sym))
-      .filter(Boolean)
-      .filter(s => s !== sym)
-      .slice(0, 10)
-  }, [peersData, sym])
+  const peers = useMemo(() => (frozen ? frozen.peers || [] : peerSyms(peersData, sym)), [frozen, peersData, sym])
+
+  // Not offered while the AI profile is still being written: the note would keep the half without it.
+  const canSend = !frozen && !!sym && status !== 'generating' && status !== 'loading' && profileHasContent({ stats, earnings, profile })
+  const buildCapture = () => (canSend ? { capture: buildProfileCapture({ sym, company, stats, earnings, profile, fund, peers }), label: sym } : null)
+  useWidgetDoor(() => ({ capture: () => { const b = buildCapture(); return b && { kind: 'profile', ...b } } }))
 
   const hasStats = !!stats && (stats.ytd_gain_pct != null || stats.avg_dollar_vol != null)
-  const year = new Date().getFullYear()
+  const year = frozen?.statYear || new Date().getFullYear()
   const gainDir = stats?.ytd_gain_pct == null ? 0 : (stats.ytd_gain_pct >= 0 ? 1 : -1)
   const rangeUp = stats?.range_dir !== 'down'
   const rangeLabel = rangeUp ? 'Low → High' : 'High → Low'
@@ -180,14 +186,16 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
           {sym && company && settings.headerShow === 'company' && <span className={styles.sym}>{company}</span>}
           {sym && !company && settings.headerShow === 'company' && <span className={styles.sym}>{sym}</span>}
         </span>
-        <UctCtrlPortal><button
+        {frozen && <span className={styles.stamp}>{fmtStamp(frozen.asof)}</span>}
+        <JournalDoor widgetId="profile" what="this profile" ready={canSend} build={buildCapture} />
+        {!frozen && <UctCtrlPortal><button
           ref={settingsBtnRef}
           type="button"
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Stock Profile settings"
           aria-label="Stock Profile settings"
-        ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
+        ><UIcon name="gear" size={13} /></button></UctCtrlPortal>}
       </div>
 
       {!sym && (
@@ -291,7 +299,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
             <div className={styles.sympWrap}>
               <div className={styles.sectionLabel}>Sympathy Stocks</div>
               <div className={styles.chips}>
-                {peers.map(t => (
+                {peers.map(t => (frozen ? <span key={t} className={styles.chip}>{t}</span> :
                   <button
                     key={t}
                     type="button"

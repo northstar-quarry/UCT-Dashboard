@@ -28,8 +28,7 @@ import UIcon from '../../../components/ui/UIcon'
 import SecuritySymbolInput from './SecuritySymbolInput'
 import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
 import LogTradeChecklistSlot from './LogTradeChecklistSlot'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 export default function AddTradeModal({ settings, onSave, onClose, accountName, accountId, preEntryChecklist = false }) {
   const titleId = useId()
@@ -40,10 +39,10 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
   const [side, setSide] = useState('Long')
   const [shares, setShares] = useState('')
   const [entryPrice, setEntryPrice] = useState('')
-  const [entryDate, setEntryDate] = useState(TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(todayET())
   const [entryTime, setEntryTime] = useState('')
   const [exitPrice, setExitPrice] = useState('')
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [exitTime, setExitTime] = useState('')
   const [originalStop, setOriginalStop] = useState('')
   const [setupVal, setSetupVal] = useState('')
@@ -223,13 +222,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
         {accountName && (
-          <div style={{
-            margin: '10px 20px 0', padding: '6px 12px',
-            background: 'var(--ut-gold-dim)', border: '1px solid var(--ut-gold-glow)',
-            color: 'var(--text-bright)', borderRadius: 6, fontSize: 12,
-          }}>
-            Adding to <strong style={{ color: 'var(--ut-gold)' }}>{accountName}</strong>
-          </div>
+          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
         )}
 
         <div className={styles.body}>
@@ -312,7 +305,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
               <input
                 type="time"
@@ -347,7 +340,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
               <input
                 type="time"
@@ -422,7 +415,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private data-tone={preview.pnlD > 0 ? 'up' : preview.pnlD < 0 ? 'down' : undefined}>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{fmtR(preview.r)}</strong></span>
             </div>
           )}
@@ -479,13 +472,8 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 onClick={handleRunVerdict}
                 disabled={verdictLoading || !symbol || !shares || !entryPrice || !originalStop}
                 title={!originalStop ? 'add a stop to check with Compass' : undefined}
-                style={{
-                  width: '100%', padding: '8px 14px', fontSize: 12, fontWeight: 600,
-                  background: 'rgba(201,168,76,0.10)', color: 'var(--ut-gold, #c9a84c)',
-                  border: '1px solid rgba(201,168,76,0.5)', borderRadius: 6,
-                  cursor: verdictLoading ? 'wait' : 'pointer',
-                  margin: '0 0 6px',
-                }}
+                className={styles.softBtn}
+                data-wide=""
               >
                 {verdictLoading
                   ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>

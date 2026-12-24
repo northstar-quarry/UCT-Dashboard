@@ -282,7 +282,10 @@ def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
     for sym, k in keep.items():
         assert len(k["asof"]) == 10 and k["holder"] and k["current"] and k["basis"], sym
         assert k.get("verdict") in (None, "cut"), sym
-        assert k["dark_days"] >= I.DARK_DAYS or k.get("verdict") == "cut", sym     # a keep is a long-dark return
+        # a keep is a long-dark return, or (review of #6233, F3) a short-gap one under two known CIKs the gate asks about
+        assert (k["dark_days"] >= I.DARK_DAYS or k.get("verdict") == "cut"
+                or (k["holder_cik"] and k["current_cik"] and "F3" in k["basis"])
+                or (bool(k["holder_cik"]) != bool(k["current_cik"]) and "unknown-CIK gate" in k["basis"])), sym
         assert "since" not in k or (k.get("verdict") == "cut" and k["since"] > k["back"]), sym
     assert keep["CZR"]["since"] == "2020-07-21"                    # Eldorado took the name inside the run
 
@@ -292,14 +295,17 @@ def test_the_same_business_is_its_name_not_its_first_letters():
     company and Actuate Therapeutics, Allegiant Bancorp and Allegion are other companies; an LBO's re-IPO is not."""
     other, same = [], []
     for old, new in (("Armada Acquisition Corp. II Class A Ordinary Shares", "Armada Acquisition Corp. III Class A"),
-                     ("ACTUATE CORPORATION", "Actuate Therapeutics, Inc. Common stock"),
                      ("ALLEGIANT BANCORP INC", "Allegion Public Limited Company")):
         other.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
+    # (2026-12-23, the false-cut audit) a SIMILAR name is DOUBT too: Actuate the software company and Actuate
+    # Therapeutics are two companies, but only a reviewed verdict may say so (DELL INC / Dell Technologies is one)
+    assert I.holder_says(held("2010-01-04", "1", "ACTUATE CORPORATION"),
+                         {"name": "Actuate Therapeutics, Inc. Common stock", "cik": "2"}) == I.DOUBT
     for old, new in (("SS & C TECHNOLOGIES INC", "SS&C Technologies Holdings, Inc."),
                      ("SEANERGY MARITIME  HLDG CORP COM STK (MH )", "Seanergy Maritime Holdings Corp."),
                      ("KINDER MORGAN,INC", "Kinder Morgan, Inc.")):
         same.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
-    assert other == [False, False, False] and same == [I.DOUBT] * 3
+    assert other == [False, False] and same == [I.DOUBT] * 3
     # a fund or a note under its issuer's CIK, another name: the CIK is the issuer's, the record cannot say (DARK)
     fund = held("2016-03-29", "1100663", "ISHARES IBONDS MAR 2016 CORPORATE EX-FINANCIALS ETF", "INDEX")
     assert I.holder_says(fund, {"name": "iShares iBonds Dec 2036 Term Corporate ETF", "cik": "1100663"}) is None
@@ -339,10 +345,13 @@ def test_a_same_name_return_under_a_new_cik_needs_a_verdict_before_a_table_ships
     d = {}
     full(lake(), holders={"SAME": SAME_AGAIN}, keep={}, doubts=d)
     assert I.needs_verdict(d) == ["SAME"]
-    for change in ({"same_cik": True}, {"dark_days": I.DARK_DAYS - 1}, {"kind": "same-ids"}, {"kind": "short-gap"}):
+    for change in ({"same_cik": True}, {"kind": "same-ids"}, {"kind": "short-gap"}):
         assert I.needs_verdict({"SAME": dict(d["SAME"], **change)}) == [], change
+    # (review of #6233, F3) two known, different CIKs: asked at ANY gap; one CIK unknown: after DARK_DAYS
+    assert I.needs_verdict({"SAME": dict(d["SAME"], dark_days=I.DARK_DAYS - 1)}) == ["SAME"]
     unknown = dict(d["SAME"], holder_cik=None, same_cik=False)                       # a CIK not shown the same
     assert I.needs_verdict({"SAME": unknown}) == ["SAME"]
+    assert I.needs_verdict({"SAME": dict(unknown, dark_days=I.DARK_DAYS - 1)}) == []
     d2 = {}
     full(lake(), holders={"SAME": SAME_AGAIN}, keep={"SAME": {"asof": "2019-06-28"}}, doubts=d2)
     assert I.needs_verdict(d2) == []                                                 # reviewed: no longer a doubt
@@ -358,12 +367,14 @@ def test_a_same_name_return_under_a_new_cik_needs_a_verdict_before_a_table_ships
         doubts.update(d)
         return {"B": {"since": "2025-05-09", "proof": "holder"}}
     monkeypatch.setattr(S, "starts", starts)
+    monkeypatch.setattr(S.identity, "liquid_symbols", lambda p: {})
+    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--liquid-raw", str(tmp_path)]
     with pytest.raises(SystemExit) as no:
-        S.main(["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")])
+        S.main(argv)
     assert "REFUSED: 1 same-name" in str(no.value) and "SAME(asof 2019-06-28, back 2020-08-03)" in str(no.value)
     assert repo.read_bytes() == before                                               # nothing written
     d.clear()
-    assert S.main(["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]) == 0
+    assert S.main(argv) == 0
 
 
 def test_a_reviewed_cut_may_sit_at_the_vendors_event_day_inside_the_run():

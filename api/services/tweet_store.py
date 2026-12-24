@@ -231,7 +231,7 @@ def delete_tweets_by_ids(ids: list[str]) -> int:
     """Delete specific tweets by id. Cascades to tweet_tickers. Returns row
     count. Mirrors delete_tweets_older_than's shape (same _WRITE_LOCK +
     contextlib.closing pattern) — used by the X deletion-sync (PACKET-S CP4,
-    RG-21 §1d) to remove tweets TwitterAPI.io reports as no longer resolving,
+    RG-21 §1d) to remove tweets SocialData reports as no longer resolving,
     independent of the age-based sweep above."""
     ids = [str(i) for i in ids if i]
     if not ids:
@@ -506,7 +506,7 @@ def record_found_authors(tweets: Iterable[dict], ticker: str) -> int:
         return n
 
 
-def suggested_accounts(days: int = 30, min_tickers: int = 3, limit: int = 15) -> list[dict]:
+def suggested_accounts(days: int = 30, min_tickers: int = 3, limit: int = 15, min_followers: int = 5000) -> list[dict]:
     """Accounts not on our list whose posts were useful on several different stocks. One stock is a fan, not a source."""
     since = int(time.time()) - days * 86400
     with contextlib.closing(_connect()) as c:
@@ -515,8 +515,8 @@ def suggested_accounts(days: int = 30, min_tickers: int = 3, limit: int = 15) ->
                       ROUND(AVG(f.reactions)) AS avg_reactions, GROUP_CONCAT(DISTINCT f.ticker) AS tickers
                FROM tweet_found_authors f
                WHERE f.created_at >= ? AND NOT EXISTS (SELECT 1 FROM twitter_accounts a WHERE a.handle = f.handle COLLATE NOCASE)
-               GROUP BY LOWER(f.handle) HAVING stocks >= ?
-               ORDER BY stocks DESC, posts DESC, followers DESC LIMIT ?""", (since, min_tickers, limit)).fetchall()
+               GROUP BY LOWER(f.handle) HAVING stocks >= ? AND MAX(f.followers) >= ?
+               ORDER BY stocks DESC, posts DESC, followers DESC LIMIT ?""", (since, min_tickers, min_followers, limit)).fetchall()
         return [{**dict(r), "avg_reactions": int(r["avg_reactions"] or 0), "tickers": r["tickers"].split(",")[:6]}
                 for r in rows]
 

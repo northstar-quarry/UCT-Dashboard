@@ -238,10 +238,28 @@ describe('the list of boards', () => {
   })
   it('keeps the workspace settings flat and reports no change as no change', () => {
     let s = m.setSetting(fresh(), 'minSample', 5)
-    expect(s.settings).toEqual({ minSample: 5 })
+    expect(s.settings).toEqual({ sections: 1, minSample: 5 })
     expect(m.setSetting(s, 'minSample', 5)).toBe(s)
-    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual({})
+    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual({ sections: 1 })
     expect(m.setSetting(s, 'deep', { a: 1 })).toBe(s)
+  })
+})
+
+describe('a board that fills the screen', () => {
+  it('makes the rows fit the room exactly, and never smaller than a widget can be read at', () => {
+    const h = m.fitRowHeight(1021, 16, 7)
+    expect(16 * h + 15 * 7).toBeCloseTo(1021)
+    expect(m.fitRowHeight(500, 16, 7)).toBe(m.ROW_H)       // too short a window: the ordinary row, and the page scrolls
+    expect(m.fitRowHeight(1000, 4, 7)).toBe(m.FIT_MAX)     // a short board is not blown up to fill it
+    expect(m.fitRowHeight(0, 16, 7)).toBe(m.ROW_H)
+    expect(m.fitRowHeight(900, 0, 7)).toBe(m.ROW_H)
+  })
+  it('on a tablet the rows only grow: a tall screen is filled, a short one keeps the row a finger needs', () => {
+    const tall = m.fitRowHeight(910, 16, 7, m.ROW_H)
+    expect(tall).toBeGreaterThan(m.ROW_H)
+    expect(16 * tall + 15 * 7).toBeCloseTo(910)
+    expect(m.fitRowHeight(700, 16, 7)).toBeLessThan(m.ROW_H)            // a desktop window closes up
+    expect(m.fitRowHeight(700, 16, 7, m.ROW_H)).toBe(m.ROW_H)           // a tablet does not
   })
 })
 

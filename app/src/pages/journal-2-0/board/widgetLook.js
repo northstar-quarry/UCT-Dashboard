@@ -19,7 +19,7 @@ const ROWS = ['bar', 'table', 'list']
 
 export const LOOK_OPTIONS = Object.freeze([
   // the frame: every widget
-  tick('head', 'Frame', 'Show the title', 'Off, the widget is its content alone. Its menu stays in the corner.', KINDS),
+  tick('head', 'Frame', 'Show the title', 'Off, the widget is its content alone. Its menu stays in the corner. A phone always shows the title.', KINDS),
   choice('card', 'Frame', 'Card', 'How this widget sits on the board.',
     [['board', 'Same as the board'], ['filled', 'Filled'], ['outlined', 'Outlined'], ['bare', 'No card']], KINDS),
   // figures
@@ -36,8 +36,8 @@ export const LOOK_OPTIONS = Object.freeze([
   tick('bars', 'Rows', 'Small bar beside each row', null, ['list']),
   // bars
   choice('thick', 'Bars', 'Bar thickness', null, [['regular', 'Regular'], ['thin', 'Thin'], ['thick', 'Thick']], ['bar']),
-  choice('tone', 'Bars', 'Bar colour', 'One colour still grows a loss to the left of the zero line.',
-    [['sign', 'Gains and losses'], ['plain', 'One colour']], ['bar']),
+  choice('tone', 'Bars', 'Bar color', 'One color still grows a loss to the left of the zero line.',
+    [['sign', 'Gains and losses'], ['plain', 'One color']], ['bar']),
   // lines
   // Off by default: a dot on every day reads as a toy; the line alone is the Charts board's look.
   tick('dots', 'Line', 'Mark each period', 'Off, a point still shows under the pointer and on the keyboard.', ['line'], false),

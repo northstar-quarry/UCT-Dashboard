@@ -116,9 +116,10 @@ describe('W6-E1 served (was: kept refused until W6-E1)', () => {
     expect(out0(`${D}E m = na\nplot(close)`)).toEqual(BARS.map((b) => b.c))
     expect(out0(`${D}var m = E.a\nm := na\nplot(m == E.a ? 1 : 0)`)).toEqual(ones(0))
   })
-  it('still refused: an na arm, and a comparison with na', () => {
-    refused(`${D}m = close > 103 ? E.a : na\nplot(m == E.a ? 1 : 0)`)
-    refused(`${D}m = E.a\nplot(m == na ? 1 : 0)`)
+  // ⚰️ refused until engine 135 (`hist-check-35`: a blank enum value equals no field, and nothing equals `na`)
+  it('an na arm, and a comparison with na', () => {
+    expect(out0(`${D}m = close > 103 ? E.a : na\nplot(m == E.a ? 1 : 0)`)).toEqual(BARS.map((b) => (b.c > 103 ? 1 : 0)))
+    refused(`${D}m = E.a\nplot(m == na ? 1 : 0)`) // still: `na` written beside an enum is not a reading we hold
   })
 })
 
@@ -139,10 +140,10 @@ describe('W6-T10 refused by name everywhere else', () => {
     refused(`${D}var x = 1\nx := E.a\nplot(x)`)
     refused(`${D}var m = E.a\nm := 1\nplot(m == E.a ? 1 : 0)`)
   })
-  it('a collection element, a function argument, an enum-typed field', () => {
-    refused(`${D}a = array.new_string()\narray.push(a, E.a)\nplot(close)`)
-    refused(`${D}g(e) => e == E.a ? 1 : 0\nplot(g(E.a))`)
-    refused(`${D}type T\n    E m\nplot(close)`, /field `m` of the enum `E`/)
+  // ⚰️ refused until engine 135 (`hist-check-35`, `handedValues.test.js`)
+  it('CONTROL: a function argument and an enum-typed field are served', () => {
+    expect(out0(`${D}g(e) => e == E.a ? 1 : 0\nplot(g(E.a))`)).toEqual(ones(1))
+    expect(out0(`${D}type T\n    E m\nt = T.new()\nplot(na(t.m) ? 1 : 0)`)).toEqual(ones(1))
   })
   it('a declaration this lane cannot read exactly', () => {
     refused('enum E\n    a = 1\nplot(close)', /not one string literal/)
@@ -268,11 +269,11 @@ describe('W6-T10 N2 an enum in a collection\'s type template', () => {
   it('an empty map<string, E> builds and runs: size 0 (method and name form)', () => {
     expect(runAll(`${D}m = map.new<string, E>()\nplot(m.size())\nplot(map.size(m))`)).toEqual([ones(0), ones(0)])
   })
-  it('an enum KEY stops the run by name (map.new<E, float>), never an empty map read as data', () => {
-    expect(() => runAll(`${D}m = map.new<E, float>()\nplot(m.size())`)).toThrow(/map\.new<E, …>: this runtime holds a map keyed by int, float, bool, string or color/)
+  it('an enum KEY is its member (engine 135, `hist-check-35` m1 / m2)', () => {
+    expect(out0(`${D}m = map.new<E, float>()\nm.put(E.a, 3)\nplot(m.size() + (m.contains(E.b) ? 10 : 0))`)).toEqual(ones(1))
   })
-  it('an enum array or matrix with no initial value stops the run by name (its fill is unmeasured)', () => {
-    expect(() => runAll(`${D}a = array.new<E>(2)\nplot(a.size())`)).toThrow(/array\.new<E>\(2\) with no initial value/)
-    expect(() => runAll(`${D}m = matrix.new<E>(1, 1)\nplot(m.rows())`)).toThrow(/matrix\.new<E>\(1, 1\) with no initial value.*W6-M1/)
+  it('a sized enum array starts missing (engine 145, `hist-check-237`), and so does a matrix of them (engine 146, the same reading, `m1`)', () => {
+    expect(runAll(`${D}a = array.new<E>(2)\nplot(a.size())\nplot(na(a.get(1)) ? 1 : 0)`)).toEqual([ones(2), ones(1)])
+    expect(runAll(`${D}m = matrix.new<E>(1, 2)\nplot(m.columns())\nplot(na(m.get(0, 1)) ? 1 : 0)`)).toEqual([ones(2), ones(1)])
   })
 })

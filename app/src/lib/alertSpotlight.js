@@ -12,10 +12,13 @@
 // shows the member's chart exactly as they keep it. Closing the card ends the spotlight.
 
 import { useSyncExternalStore } from 'react'
+import { resolveThemeColor } from './theme/resolveThemeColor'
 
 export const PULSE_MS = 2000
 export const PULSE_STEP_MS = 250
-export const SPOTLIGHT_COLOR = '#c9a84c'          // gold: the chosen/current thing (UCT Signature)
+// gold: the chosen/current thing (UCT Signature). A canvas cannot read var(--ut-gold), so the line is drawn in the token's
+// value for the theme on screen when it is created (the literal is the jsdom fallback); it followed no theme before.
+export const SPOTLIGHT_INK = ['--ut-gold', '#c9a84c']
 export const SPOTLIGHT_TITLE = 'Alert'
 
 let current = null
@@ -67,7 +70,7 @@ export function useAlertSpotlight() {
 /** createPriceLine options for the spotlight line at a pulse phase (on = thick). Pure. */
 export function spotlightLineOptions(price, on = true) {
   return {
-    price, color: SPOTLIGHT_COLOR, lineWidth: on ? 3 : 1, lineStyle: 0,
+    price, color: resolveThemeColor(...SPOTLIGHT_INK), lineWidth: on ? 3 : 1, lineStyle: 0,
     axisLabelVisible: true, lineVisible: true, title: SPOTLIGHT_TITLE,
   }
 }

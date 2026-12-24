@@ -141,11 +141,13 @@ describe('C35 — a `simple` argument sizes its window per call site (artemis, R
   // vendor's `smooth` verbatim against the same two plots), so the script as
   // written goes one wall further and stops there, by name. This file's own rails
   // above are untouched: they still run `drmEngine` with `smooth` substituted.
-  it('⛔ the script as written still stops, on its next wall: a windowed builtin over a series this lane computes', () => {
+  // ⭐ (engine 133) and `ta.percentile_linear_interpolation` over a series this lane computes (281) is executed now: what is
+  // left in the value build is a drawing, which the drawing build owns.
+  it('⛔ the script as written: the value build stops at its first drawing, not at a calculation', () => {
     const cap = load()
     const built = buildRuntimeIr(cap.source.text, { bars: [], inputs: {}, pane: true, basePeriod: 'D', tf: 'D' })
     expect(built.ok).toBe(false)
-    expect(built.refusal.guard).toBe('runtime:call-windowed-state')
-    expect(built.refusal.line).toBe(281)
+    expect(built.refusal.guard).toBe('runtime:object-op')
+    expect(built.refusal.line).toBe(391)
   }, 60000)
 })

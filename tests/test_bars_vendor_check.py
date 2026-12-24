@@ -1,8 +1,8 @@
 """The vendor check (2026-12-10): a stored intraday bar that is not Massive's is found at night and, when switched on, put
 right; dry by default. A real bars.db in a temp dir, a stubbed vendor; prices synthetic."""
 import json
-import threading
 import time
+import types
 from datetime import date, timedelta
 
 import pytest
@@ -314,6 +314,7 @@ def test_one_series_on_another_basis_leaves_the_whole_ticker(sq):
 
 @pytest.mark.parametrize("value", [None, "", "dry", "what"])
 def test_dry_is_the_default_it_names_each_bar_and_writes_nothing(sq, monkeypatch, caplog, value):
+    monkeypatch.setenv("BARS_VENDOR_CHECK_DAMAGED", "0")               # (its own line: test_bars_vendor_check_damaged.py)
     s, _v = sq
     put(sq, "XYZ", DAY)
     o, h, l, c, v = stored(s, "XYZ", "60")[ts(9, 30)]
@@ -498,15 +499,15 @@ def test_never_in_the_daytime_of_any_day(sq):
 
 
 def test_it_rests_between_tickers(sq, monkeypatch):
+    monkeypatch.setenv("BARS_VENDOR_CHECK_DAMAGED", "0")               # (its scan rests too: its own test)
     damaged(sq, "AAA", "BBB")
     slept, clock = [], iter(range(100))
     monkeypatch.setattr(vc, "REST", 3.0)
-    # (2026-12-11) `vc.time` IS the global `time` module: a bare counter also advanced for every OTHER live thread
-    # that reads thread_time (bar_stream, memory_probe), and the master deploy gate saw [45, 45, ...]. The fake
-    # clock is this thread's; any other thread reads the real one.
-    me, real = threading.get_ident(), time.thread_time
-    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock) if threading.get_ident() == me else real())
-    monkeypatch.setattr(vc.time, "sleep", slept.append)
+    # `vc.time` IS the global `time` module: a counter put on it also advanced for every other thread (2026-12-11) and
+    # for every other reader in this one (bars_sqlite's write-lock meter, 2026-12-23: [9.0, 9.0]). Only this module's
+    # own name is replaced, so the clock moves for its own two readings alone.
+    monkeypatch.setattr(vc, "time", types.SimpleNamespace(
+        **{**vars(time), "thread_time": lambda: next(clock), "sleep": slept.append}))
     run()
     assert [x for x in slept if x] == [3.0, 3.0]
 

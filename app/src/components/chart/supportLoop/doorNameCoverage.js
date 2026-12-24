@@ -75,6 +75,11 @@ export const NAMED_PROBE_ARGS = Object.freeze({
   'request.dividends': '(syminfo.tickerid, dividends.gross)',
   'request.splits': '(syminfo.tickerid, splits.denominator)',
   'request.financial': '(syminfo.tickerid, "TOTAL_REVENUE", "FQ")',
+  // (engine 135) a length worked out on the bar is served, so `(close)` would hand the assistant a price as a length
+  'ta.highestbars': '(close, 14)',
+  'ta.lowestbars': '(close, 14)',
+  'ta.pivothigh': '(close, 14, 2)',
+  'ta.pivotlow': '(close, 14, 2)',
 })
 
 export function probeExpressions(name) {

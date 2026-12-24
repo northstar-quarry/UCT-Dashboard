@@ -1,0 +1,19 @@
+//@version=5
+indicator("Hist Check 104", overlay = true)
+// the same in v5: a colour that is na, given a transparency
+num(color c) => na(c) ? -1 : color.r(c) + 1000 * color.g(c) + 1000000 * color.b(c)
+bool up = close > open
+color cut = up ? color.new(#112233, 20) : na
+color never = na
+plot(num(color.new(na, 50)), "a1", display = display.data_window)
+plot(num(color.new(na, na)), "a2", display = display.data_window)
+plot(num(color.new(never, 50)), "a3", display = display.data_window)
+plot(num(color.new(cut, 50)), "a4", display = display.data_window)
+plot(num(color.new(color(na), 50)), "a5", display = display.data_window)
+plot(num(color.new(up ? #112233 : color(na), 50)), "a6", display = display.data_window)
+plot(num(color.rgb(up ? 10 : na, 20, 30, 40)), "a7", display = display.data_window)
+plot(color.t(color.from_gradient(up ? close : na, low, high, #112233, #445566)), "a8", display = display.data_window)
+bgcolor(color.new(cut, 50), title = "bg")
+bgcolor(color.new(never, 90), title = "bg never")
+bgcolor(color.new(na, 90), title = "bg na")
+bgcolor(color.from_gradient(up ? close : na, low, high, #112233, #445566), title = "bg gradient")

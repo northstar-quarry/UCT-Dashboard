@@ -6,8 +6,8 @@ stock. This module adds the snapshots up by sector. It READS THE HELD STORE ONLY
 beyond the store's own `CREATE TABLE IF NOT EXISTS`.
 
 WHO IS COUNTED. Only the symbols the store tracks (`estimate_tracked`): the S&P 500 list the daily job seeds
-(`origin='sp500'`) and every symbol a member opened the estimate history of (`origin='viewed'`), at most
-`estimate_history.MAX_SYMBOLS` (600). NOT the whole market, and every answer says how many and from where.
+(`origin='sp500'`), the most-traded companies after it (`origin='traded'`) and every symbol a member opened the
+estimate history of (`origin='viewed'`), at most `estimate_history.MAX_SYMBOLS` (1,500). NOT the whole market, and every answer says how many and from where.
 
 WHAT ONE STOCK COUNTS AS, per window (7 or 30 days) and per estimate (EPS or revenue), from the store's newest snapshot
 day (`asof`):
@@ -36,7 +36,7 @@ HOW OFTEN: a request NEVER reads the store. It answers from what this module hol
 background thread re-reads the store when the held answer is older than `REFRESH_S` (the store changes once each
 weekday evening). With nothing held a request is told `computing` AT ONCE (speed pass 2, 2026-11-24: live, it waited
 3 seconds first and then said `computing` anyway; the panel asks again every 3 seconds). The read is two small indexed
-queries per tracked symbol (at most 600), never a whole-table scan.
+queries per tracked symbol (at most 1,500), never a whole-table scan.
 
 THE COPY ON DISK (`DISK`, a few tens of KB): the newest answer is kept on this server's disk, so a restart answers at
 once. A copy built on another New York day, by another `ANSWER_VERSION` or in another shape is never served
@@ -73,7 +73,7 @@ NO_SECTOR = "Sector not on file"
 COUNTED = ("up", "down", "held")
 NOT_COUNTED = ("collecting", "gap", "not_comparable")
 STATES = COUNTED + NOT_COUNTED
-ORIGIN_WORDS = {"sp500": "sp500", "viewed": "viewed"}
+ORIGIN_WORDS = {"sp500": "sp500", "traded": "traded", "viewed": "viewed"}
 ANSWER_VERSION = 1
 DISK = ("estimate_revisions", f"breadth_v{ANSWER_VERSION}.json")
 _ET = ZoneInfo("America/New_York")

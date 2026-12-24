@@ -1,6 +1,7 @@
 import { dataUrlToBlob, saveFileOrSay } from "../lib/saveFile";
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
+import TickerActionsMenu, { useTickerActions } from "../components/TickerActions";
 import useLongPress from "../components/mobile/useLongPress";
 import { useAuth } from "../context/AuthContext";
 // Defer the 16 MB raw tape off the cold first-paint path. Measured on prod
@@ -353,9 +354,11 @@ function Tag({ c, children }) {
   );
 }
 
-// Ticker cell for a table row that must open the chart on right-click
+// Ticker cell for a table row that opens the ticker actions menu on right-click
 // (desktop) OR long-press (touch, incl. iOS Safari — which does not
-// reliably fire `contextmenu` on touch-hold). The two call sites below live
+// reliably fire `contextmenu` on touch-hold). Lane M (top-tier audit round 2):
+// a long-press opens the SAME menu everywhere in the app (TickerActions); it
+// used to open the chart here, which a tap on the row's ticker still does. The two call sites below live
 // inside `.map()` callbacks, not components, so a hook can't be called
 // there directly — this tiny wrapper is the component that owns the hook.
 // Closes over `sym` via its own props — do NOT read the ticker from the
@@ -365,7 +368,7 @@ function ChartHoldCell({ sym, onOpen, children, ...rest }) {
   const chartLongPress = useLongPress((e) => {
     e.preventDefault?.();
     e.stopPropagation?.();
-    onOpen(sym);
+    onOpen(e, sym);
   });
   return (
     <td {...rest} {...chartLongPress}>
@@ -734,10 +737,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [chartModalSearch, setChartModalSearch] = useState("");
   const [hdrSearch, setHdrSearch] = useState("");  // header ticker search -> opens chart modal from any tab
   // Right-click (long-press on touch) a ticker cell in the Top Flow / Leaderboard
-  // tables -> open the full /charts-quality chart via TickerPopup in controlled
-  // mode. Separate from the bespoke chartModal above (left-click paths); one
-  // popup rendered at page level, never per-row.
-  const [chartSym, setChartSym] = useState(null);
+  // tables -> the shared ticker actions menu (lane M: one long-press, one menu,
+  // app-wide). One menu rendered at page level, never per-row.
+  const tickerActions = useTickerActions();
   // Dark pool overlay toggle — global setting persisted to localStorage so it
   // survives reloads. Applies to the main chart modal (which all ticker-click
   // entry points across tabs feed into). Default ON since dark pool zones are
@@ -813,6 +815,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [batchSortDir, setBatchSortDir] = useState("desc");
   const [convictionDte, setConvictionDte] = useState("All");
   const [convictionSort, setConvictionSort] = useState("net");
+  // Top Bullish / Top Bearish show 25 rows; "Show all N" expands that side (audit round 3, T-5: the button was a no-op).
+  const [lbShowAll, setLbShowAll] = useState({ bull: false, bear: false });
   const [convictionPct, setConvictionPct] = useState("All"); // All, 90bull, 80bull, 90bear, 80bear
   const [convictionActivity, setConvictionActivity] = useState("All"); // All, new, uoa
   const [convictionExpanded, setConvictionExpanded] = useState(null); // expanded ticker // net, bull, bear, trades
@@ -6646,7 +6650,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               <Fragment key={tk.sym}>
               <tr style={{ borderBottom:"1px solid "+P.bd+"15", cursor:"pointer", background:isExp?P.ac+"0a":idx<5?dirC+"06":"transparent" }}
                 onClick={()=>{ setCExp(isExp ? null : tk.sym); }}>
-                <ChartHoldCell sym={tk.sym} onOpen={setChartSym}
+                <ChartHoldCell sym={tk.sym} onOpen={tickerActions.openMenu}
                   style={{ padding:"6px 5px", fontWeight:900, color:P.wh, fontSize:13 }}>
                   {tk.sym}
 
@@ -6990,9 +6994,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       
                       
                     </tr></thead>
-                    <tbody>{bulls.slice(0,25).map((tk,i)=>renderRow(tk,i,"bull"))}</tbody>
+                    <tbody>{bulls.slice(0, lbShowAll.bull ? undefined : 25).map((tk,i)=>renderRow(tk,i,"bull"))}</tbody>
                   </table>
-                  {bulls.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button onClick={()=>{}} style={{ fontSize:10, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>Show all {bulls.length}</button></div>}
+                  {bulls.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button type="button" aria-expanded={lbShowAll.bull} onClick={()=>setLbShowAll(s=>({ ...s, bull: !s.bull }))} style={{ fontSize:10, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>{lbShowAll.bull ? "Show top 25" : "Show all " + bulls.length}</button></div>}
                 </Card>
                 <Card>
                   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
@@ -7013,9 +7017,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       
                       
                     </tr></thead>
-                    <tbody>{bears.slice(0,25).map((tk,i)=>renderRow(tk,i,"bear"))}</tbody>
+                    <tbody>{bears.slice(0, lbShowAll.bear ? undefined : 25).map((tk,i)=>renderRow(tk,i,"bear"))}</tbody>
                   </table>
-                  {bears.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button onClick={()=>{}} style={{ fontSize:10, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>Show all {bears.length}</button></div>}
+                  {bears.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button type="button" aria-expanded={lbShowAll.bear} onClick={()=>setLbShowAll(s=>({ ...s, bear: !s.bear }))} style={{ fontSize:10, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>{lbShowAll.bear ? "Show top 25" : "Show all " + bears.length}</button></div>}
                 </Card>
               </div>
             </div>
@@ -7256,7 +7260,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         onMouseEnter={e=>e.currentTarget.style.background=P.ac+"08"}
                         onMouseLeave={e=>e.currentTarget.style.background=r._rank<=3?(P.ac+"06"):"transparent"}>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:r._rank<=3?P.ac:P.dm, fontSize:12 }}>{r._rank}</td>
-                        <ChartHoldCell sym={r.sym} onOpen={setChartSym}
+                        <ChartHoldCell sym={r.sym} onOpen={tickerActions.openMenu}
                           style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{r.sym}{r.er && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#ff6d0033", color:"#ff6d00", verticalAlign:"super" }}>ER</span>}{_isExit && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}{(r.patterns||[]).map((p,pi)=><span key={pi} style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, verticalAlign:"super", background:p.type==="IV_SURGE"?"#dcbb5e22":p.type==="SIDE_FLIP"?"#ff980022":p.type==="HEAVY"?"#2faf6822":"#29b6f622", color:p.type==="IV_SURGE"?"#dcbb5e":p.type==="SIDE_FLIP"?"#ff9800":p.type==="HEAVY"?"#2faf68":"#29b6f6" }}>{p.type==="IV_SURGE"?"IV↑":p.type==="SIDE_FLIP"?"FLIP":p.type==="HEAVY"?"HEAVY":"PX↑"}</span>)}</ChartHoldCell>
                         <td style={{ padding:"5px 5px", fontWeight:700, color:P.wh }}>{r.exp}</td>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>${r.K}</td>
@@ -9736,10 +9740,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         </div>
         </>)}
 
-        {/* Right-click-to-chart popup — one instance for the whole page, never
-            per-row. Controlled mode: TickerPopup renders no trigger, just the
-            full ChartPane modal, opened/closed by chartSym. */}
-        {chartSym && <TickerPopup sym={chartSym} open onClose={() => setChartSym(null)} />}
+        {/* The long-press / right-click ticker actions menu — one instance for the whole page, never per-row. */}
+        {tickerActions.menu && <TickerActionsMenu menu={tickerActions.menu} onClose={tickerActions.closeMenu} />}
 
         {/* Header-search chart modal — TOP-LEVEL so it opens from ANY tab. It was
             nested inside the Market Read block, so a header search from another tab
