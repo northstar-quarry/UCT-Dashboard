@@ -18,6 +18,7 @@ describe('tickerUniverse', () => {
     expect(isKnownTicker('LUSD'), "four letters: a stock ticker's shape").toBe(null)
     await ensureTickerUniverse({ fetchImpl: fetchOk() })
     expect(isKnownTicker('BTCUSD')).toBe(true)
+    expect(isKnownTicker('OPUSD'), 'a coin of two letters').toBe(true)
     expect(['BTCUS', 'LUSD', 'BTCUSDT', 'USD'].map(isKnownTicker)).toEqual([false, false, false, false])
     expect(rankedCompletions('SOLUSD', 3, { exactOther: true })).toEqual(['SOLUSD'])
     expect(rankedCompletions('SOLUSD', 3), 'the visible list keeps its rows').toEqual([])

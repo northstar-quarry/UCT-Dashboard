@@ -18,7 +18,11 @@ one). `SOURCE_SHA` is the digest `source_digest()` computes over
 tests/test_serve_epoch.py fails when the digest moves while `SOURCE_SHA` does not: bump `EPOCH` by `STEP` and set
 `SOURCE_SHA` to the new digest in the same commit (a client then replaces its copies once, which is the point). It
 also fails when `EPOCH` is below origin/master's, or the digest moved from master's without `EPOCH` rising.
-Line endings are normalised so a checkout's CRLF cannot move it.
+Line endings are normalised so a checkout's CRLF cannot move it, and Python COMMENTS are left out (2026-12-24): a
+comment cannot change a served row, and #6320 rewrote only comments in nyse_calendar, which asked for a rise that would
+have made every device drop and re-download its intraday history for nothing. Everything else counts, white space and
+docstrings included. When only the way the digest is computed changes, `SOURCE_SHA` takes the new value and `EPOCH`
+stays: the test recomputes the BASE's code with this file's method and lets it stand only when the two are equal.
 
 SERVE FLAGS (review of #3237 b). A serve transform that reads an environment variable serves different rows when the
 variable is set: no deploy, no epoch. Each one is listed in `SERVE_FLAGS` with its default, and the pair is never
@@ -30,7 +34,9 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import os
+import tokenize
 from pathlib import Path
 
 STEP = 1_000_000
@@ -40,7 +46,7 @@ STEP = 1_000_000
 #: device holding the clamped history (only the candles formed since the chart opened) keeps it until this rises.
 EPOCH = 1_000_000
 #: source_digest() of the serve code EPOCH was set for
-SOURCE_SHA = "586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8"
+SOURCE_SHA = "927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3"
 #: environment variables the intraday serve transforms read -> their default. Off its default, the pair is not served.
 SERVE_FLAGS = {"BARS_OFFGRID_GUARD": "1"}
 
@@ -74,6 +80,24 @@ def flags_at_default() -> bool:
 
 def _norm(text: str) -> bytes:
     return text.replace("\r\n", "\n").encode("utf-8")
+
+
+def without_comments(src: str) -> str:
+    """`src` (LF line endings) with its comments cut out: a line that held only a comment is gone, a comment after code
+    is cut with the blanks before it, and every other character stays. The tokenizer finds them, so a '#' in a string is
+    not one. Source that cannot be tokenized comes back whole (the digest then moves: the safe direction)."""
+    try:
+        at = {t.start[0]: t.start[1] for t in tokenize.generate_tokens(io.StringIO(src).readline)
+              if t.type == tokenize.COMMENT}
+    except (tokenize.TokenError, SyntaxError):
+        return src
+    out = []
+    for i, line in enumerate(src.split("\n"), 1):
+        if i not in at:
+            out.append(line)
+        elif line[:at[i]].strip():
+            out.append(line[:at[i]].rstrip())
+    return "\n".join(out)
 
 
 def _module_file(name: str) -> Path:
@@ -190,6 +214,6 @@ def source_digest(read=_read) -> str:
     """The digest of the intraday serve code (`read(path) -> bytes`: the file reader, replaceable in tests)."""
     h = hashlib.sha256()
     for label, text in sources(read):
-        h.update(_norm(f"\n## {label}\n{text}"))
+        h.update(_norm(f"\n## {label}\n{without_comments(text)}"))
     h.update(b"\n## calendar\n" + read(CALENDAR).replace(b"\r\n", b"\n"))
     return h.hexdigest()

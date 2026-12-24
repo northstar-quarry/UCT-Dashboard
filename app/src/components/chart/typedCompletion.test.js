@@ -1,7 +1,7 @@
 // A coin named while its USD is still being typed (typedCompletion.js), for the search's typed lanes alone.
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ensureTickerUniverse, rankedCompletions, __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
-import { typedCompletion, typedCompletions } from './typedCompletion'
+import { pairNamed, typedCompletion, typedCompletions } from './typedCompletion'
 import { typedDecided, typedLocalList } from './typedLocal'
 
 const LIST = ['NVDA', 'ATOM', 'ABCUS', 'LMNUX', 'LMNUY']
@@ -21,10 +21,12 @@ it('a pair being typed is named at the U of USD, and never in place of a ticker'
     expect(typedLocalList(t), 'the device lane names it').toEqual(['ATOMUSD'])
     expect(typedDecided(t, 'ATOMUSD'), '...at once').toBe(true)
   }
+  expect(['OPUS', 'OPU'].map(typedCompletion), 'a coin of two letters, at its S').toEqual(['OPUSD', null])
+  expect(['OPUS', 'OPUSD', 'ATOMU', 'WUSD', 'NVDA'].map(pairNamed)).toEqual(['OPUSD', 'OPUSD', 'ATOMUSD', null, null])
   expect(typedCompletion('ABCUS'), 'a ticker').toBe('ABCUS')
   expect(typedCompletions('ABCUS', 3)).toEqual(['ABCUS'])
   expect(typedCompletion('LMNU'), 'two tickers start with it').toBe(null)
   expect(typedCompletions('LMNU', 3)).toEqual(['LMNUX', 'LMNUY'])
   expect(typedCompletion('NVD'), 'a stock as before').toBe('NVDA')
-  expect(['ATOMX', 'PLUS', 'ZZU', 'NVDAS'].map(typedCompletion), 'no pair begun').toEqual([null, null, null, null])
+  expect(['ATOMX', 'XUS', 'ZZU', 'NVDAS'].map(typedCompletion), 'no pair begun').toEqual([null, null, null, null])
 })
