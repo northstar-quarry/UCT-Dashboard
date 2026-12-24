@@ -4413,6 +4413,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const treeHasOffset = (t, d = 0) => !!(t && typeof t === 'object' && d <= 96
     && (t.type === 'offset' || (t.args || []).some((a) => treeHasOffset(a, d + 1))))
   const callHeadStateful = (n) => {
+    if (n.name === 'timeframe.change') return true      // (it remembers what it saw when it last ran: `periodChangeAst`)
     const two = { type: 'number', value: 2, tok: n.tok }
     const args = (n.args || []).map((a) => (a && a.value !== undefined ? { ...a, value: two } : two))
     try {
@@ -4834,7 +4835,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
       if (fnByName.has(name)) {
         if (fnArmHistory(name) && !(ownFunctionRuns(name) || perRunFnServable(n, scope))) return false
-      } else if (perRunName(perRunKey(n)) && Number(pineVersion) >= 4) {
+      } else if ((perRunName(perRunKey(n)) || name === 'timeframe.change') && Number(pineVersion) >= 4) {
         // (its arguments are read below, each by the same question)
       } else if (condClaimFor(n, 'arm', scope) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
         return !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))
@@ -9432,6 +9433,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!inl) return null
     settledByName.set(name, { refused: 'it calls itself' })
     let s = settledRequestFunctionOf(inl)
+    // ⚰️ (engine 149) a scanner's 230-line helper, each `if` read twice by the next: held small, but written out it never ended
+    // (8 GB, then the tab). One too long to write out is no expression a request can hand over, as a name's is (`writtenOutFits`).
+    if (!s.refused && ![s.node, ...s.lines.map((l) => l.node)].every(writtenOutFits)) s = { ...s, refused: 'its body is too long to read as one expression' }
     if (!s.refused) {
       const own = new Set([...s.params, ...s.lines.map((l) => l.name)])
       // (at no token: a global the script writes again is not one value at every call)
@@ -12631,9 +12635,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return read(regionCount.slot)
   }
+  /** ⭐⭐ ENGINE 149 — `timeframe.change(tf)` REMEMBERS WHAT IT SAW WHEN IT LAST RAN, not what the last bar was. Read on
+   *  TradingView, `hist-check-283` (NYSE:CRCL daily, 391 bars, 0 differences): it is `time(tf)` against the `time(tf)` this
+   *  call held when the last bar that ran it ended, false on its first run. So
+   *    · inside an `if` a week that began on a skipped bar is still new at the next run (a7, a8): 1 where the bar's own
+   *      first-of-the-week column is 0;
+   *    · a timeframe that moves counts the bar it moved on (a5, a9);
+   *    · in a loop every pass is asked against the bars before, and the last pass is what they hold after (a6).
+   *  → that question written out, for the run's own steps, or null where the column says the same (every bar, a fixed text). */
+  const periodChangeAst = (node, scope) => {
+    if (atObjectDoor || inRequestValue || node.type !== 'call' || node.name !== 'timeframe.change' || (node.args || []).length !== 1
+      || fnByName.has(node.name) || deferredFnRefusals.has(node.name)) return null
+    if (!perRunHere(node.tok) && loopDepth === 0 && pickedTfOf(node, scope) === null) return null
+    const { tok } = node
+    const call = (name, args) => ({ type: 'call', name, tok, args: args.map((value) => (value && value.value !== undefined && value.type === undefined ? value : { name: null, tok, value })) })
+    const zero = { type: 'number', value: 0, tok }
+    const a = node.args[0]
+    return { type: 'binary', op: '!=', tok, left: call('nz', [call('ta.change', [call('time', [a && a.value !== undefined && a.type === undefined ? a.value : a])]), zero]), right: zero }
+  }
   const lowerExpr = (node, scope, opts) => {
     if (!node || typeof node !== 'object') {
       throw new RuntimeRefusal('runtime:statement', 'an expression this front end cannot read')
+    }
+    const period = periodChangeAst(node, scope)
+    if (period !== null) {
+      try { return lowerExpr(period, scope, opts) } catch (err) {
+        // (a period written out that no lane reads is refused as the call the member wrote, not as the `time` inside it)
+        const a = node.args[0]
+        if ((a && a.type === 'string') || (a && a.value && a.value.type === 'string')) columnOf(node, locate(node.tok))
+        throw err
+      }
     }
     // ⭐⭐⭐ ENGINE 133 — where the code runs on some bars, a built-in is stepped by its call (`perRunCall`)
     if (perRunHere(node.tok) || perRunOnly(node, scope) || (node.type === 'call' && perLoopHere(node))) {

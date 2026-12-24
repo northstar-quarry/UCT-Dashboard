@@ -160,3 +160,14 @@ describe('a parameter without a type, handed a record, in a copy made for anothe
     expect(both.live).toHaveLength(6)
   })
 })
+
+describe('a long helper read as one expression', () => {
+  // ⚰️ a published scanner (`harmonic-patterns-all-in-one`): each `if` reads what the ones above left twice, so 14 of them written
+  // out are millions of nodes. The build never ended (8 GB); one that long is not written out at all.
+  it('is left as the function it is, and the script builds and runs', () => {
+    const steps = Array.from({ length: 14 }, (_, i) => `    if close > ${90 + i}\n        k += 1\n        if e == 0\n            e := ${i + 1}\n            d := 1\n`).join('')
+    const src = `engine() =>\n    int e = 0\n    int d = 0\n    int k = 0\n${steps}    [e, d, k]\nscan() =>\n    [e, d, k] = engine()\n    [e, k]\n[a, c] = scan()\n`
+      + 'f(id) => id == 1 ? "D" : "W"\ntf = f(a)\nplot(c + (tf == "D" ? 100 : 0))\n'
+    expect(run(src).out).toEqual([114, 105, 114, 105, 114, 105])
+  }, 20000)
+})

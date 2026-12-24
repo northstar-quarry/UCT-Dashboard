@@ -307,6 +307,78 @@
    "to": "every(() => true)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
    "expectRed": "const int division over a name"
+  },
+  {
+   "id": "TC-1",
+   "mutant": "timeframe.change in a loop is asked against the pass before, not the bars before",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!perRunHere(node.tok) && loopDepth === 0 && pickedTfOf(node, scope) === null) return null",
+   "to": "if (!perRunHere(node.tok) && pickedTfOf(node, scope) === null) return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-284"
+  },
+  {
+   "id": "TC-2",
+   "mutant": "timeframe.change on some bars reads the every-bar column",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (n.name === 'timeframe.change') return true      //",
+   "to": "if (n.name === 'timeframe.changed') return true      //",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-283"
+  },
+  {
+   "id": "TC-3",
+   "mutant": "an arm may not hold timeframe.change",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(perRunName(perRunKey(n)) || name === 'timeframe.change')",
+   "to": "(perRunName(perRunKey(n)))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-284"
+  },
+  {
+   "id": "TC-4",
+   "mutant": "timeframe.change is never the run's own question",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (atObjectDoor || inRequestValue || node.type !== 'call' || node.name !== 'timeframe.change'",
+   "to": "if (true || atObjectDoor || inRequestValue || node.type !== 'call' || node.name !== 'timeframe.change'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-283"
+  },
+  {
+   "id": "PV-1",
+   "mutant": "developing pivots read the period that ended",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "float h = developing ? hi : ended_h",
+   "to": "float h = ended_h",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-342"
+  },
+  {
+   "id": "SET-1",
+   "mutant": "array.set at a half stops the script",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "at(a[0], cutIndex(a[1], budget), 'array.set', budget)",
+   "to": "at(a[0], a[1], 'array.set', budget)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-344"
+  },
+  {
+   "id": "LONG-1",
+   "mutant": "a long helper is written out in full",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": ".every(writtenOutFits)) s = ",
+   "to": ".every(() => true)) s = ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.test.js",
+   "expectRed": "a long helper"
+  },
+  {
+   "id": "PR-1",
+   "mutant": "a missing value in the window blanks percent rank in the bar-by-bar lane",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "(q > 0 && pineLe(v, value) ? 1 : 0))",
+   "to": "(Number.isFinite(v) ? (q > 0 && pineLe(v, value) ? 1 : 0) : NaN))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine149.vendor.test.js",
+   "expectRed": "hist-check-341"
   }
  ]
 }

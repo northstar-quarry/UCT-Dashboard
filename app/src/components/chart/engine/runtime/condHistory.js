@@ -10,6 +10,7 @@
 // Two-input kernels in `CARRIED2`'s shape `(st, off, first, second, n)`, so the VM drives them with the opcode it has.
 // They live here, not in `interpret.js`: they have no columnar or Python twin, because a column runs on every bar.
 import { exactSum } from '../ast/interpret.js'
+import { pineLe } from '../pineCompare.js'
 
 /** ring of the last n + 1 writes: [cursor, count, bar_0, value_0, …] */
 const CARRY_CELLS = (n) => 2 + 2 * (n + 1)
@@ -39,7 +40,7 @@ function carryStep(st, off, bar, value, n) {
 // read `source[k]`, so on code that skips bars they read k BARS back with the last run's value carried forward.
 // `ta.cci` takes its mean over the last n RUNS and its deviation over the last n BARS carried that way. One ring of the
 // last n + 1 writes answers both readings (`carryStep`'s argument).
-// ⛔ An `na` source follows the every-bar member (`FINITE_WINDOW.wma`'s `ffill`; an `na` anywhere for the other two):
+// ⛔ An `na` source follows the every-bar member (`FINITE_WINDOW.wma`'s `ffill`; an `na` anywhere for the others but `ta.percentrank`):
 // what TradingView answers for one on code that skips bars is not captured, and on every bar the two agree.
 /** ring of [cursor, count, finite count, last finite, bar_0, value_0, …] */
 const RING_HEAD = 4
@@ -86,8 +87,10 @@ function runSwmaStep(st, off, bar, value, n) {
 }
 function runPercentRankStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
-  const hits = sumBarsBack(st, off, cur, bar, n + 1, n, (v, q) => (Number.isFinite(v) ? (q > 0 && v <= value ? 1 : 0) : NaN))
-  return 100 * hits / n
+  // ⭐ ENGINE 149 — a missing value among the ones before is not one at or below this bar's: it is in the n, and not counted
+  // (`hist-check-341` a2, a source blank for two bars: 80 on bar 10 and 90 on bar 11, as `percentrankAt` has it)
+  const hits = sumBarsBack(st, off, cur, bar, n + 1, n, (v, q) => (q > 0 && pineLe(v, value) ? 1 : 0))
+  return Number.isFinite(value) ? 100 * hits / n : NaN
 }
 function runCciStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)

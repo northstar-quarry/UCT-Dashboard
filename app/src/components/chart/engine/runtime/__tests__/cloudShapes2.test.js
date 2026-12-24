@@ -247,8 +247,9 @@ describe('`ta.pivot_point_levels`', () => {
     const [p] = cols('v = ta.pivot_point_levels("Traditional", timeframe.change("M"))\nplot(array.get(v, 0))', on, 5)
     expect(offBars(p, on.drew('d3'))).toEqual([])
   })
-  it('of the period still being built is not read (Hist Check 342)', () => {
-    expect(why('v = ta.pivot_point_levels("Traditional", timeframe.change("W"), true)\nplot(array.get(v, 0))')).toMatch(/ta\.pivot_point_levels/)
+  it('of the period still being built stop the script for Woodie, which has no such form (the others: Hist Check 342)', () => {
+    expect(why('v = ta.pivot_point_levels("Traditional", timeframe.change("W"), true, 1)\nplot(array.get(v, 0))')).toMatch(/ta\.pivot_point_levels/)
+    expect(() => cols('v = ta.pivot_point_levels("Woodie", timeframe.change("W"), true)\nplot(array.get(v, 0))')).toThrow(/Woodie levels have no developing form/)
   })
 })
 

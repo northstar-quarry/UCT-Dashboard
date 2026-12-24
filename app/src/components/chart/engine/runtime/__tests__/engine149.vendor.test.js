@@ -39,6 +39,17 @@ const READINGS = [
   ['hist-check-280-crcl-1d-2026-12-23', 391],
   ['hist-check-281-crcl-1d-2026-12-23', 391],
   ['hist-check-282-crcl-1d-2026-12-23', 391],
+  // `timeframe.change` remembers what it saw when it last RAN: a record's, a list's and a moving timeframe, in a loop, in an
+  // `if`; then an arm, the right of `and` / `or`, a function, a switch (v6 skips the right side, v5 asks it on every bar)
+  ['hist-check-283-crcl-1d-2026-12-23', 391],
+  ['hist-check-284-crcl-1d-2026-12-23', 391],
+  ['hist-check-285-crcl-1d-2026-12-23', 391],
+  // changed values into ta.macd / ta.supertrend; lengths and texts a block chose
+  ['hist-check-340-crcl-1d-2026-12-23', 391],
+  ['hist-check-341-crcl-1d-2026-12-23', 389],
+  // the pivot levels of the period being built, and a type out of a setting; `array.set` at a half
+  ['hist-check-342-crcl-1d-2026-12-23', 391],
+  ['hist-check-344-crcl-1d-2026-12-23', 391],
 ]
 
 const replay = (id) => {
@@ -50,7 +61,7 @@ const replay = (id) => {
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
   const program = lowerIrProgram(built.ir, { historyFromListing: true })
   const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars, (b) => b[k]))
-  const out = execute(program, { bars: bars.length, series, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t) })
+  const out = execute(program, { bars: bars.length, series, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t), historyWindowBars: 5000, historyFromListing: true })
   return { d, bars, outputs: out.outputs, live: out.objects ? out.objects.finish().live : [] }
 }
 

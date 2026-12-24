@@ -1243,7 +1243,7 @@ const ARRAY_FNS_RAW = Object.freeze({
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
-      a[0][at(a[0], a[1], 'array.set', budget)] = a[2]
+      a[0][at(a[0], cutIndex(a[1], budget), 'array.set', budget)] = a[2]
     },
   },
   'array.push': {
