@@ -50,6 +50,10 @@ const LETTER_COMPONENTS = [
   ['sponsorship', 'Sponsor'],
 ]
 
+// What is still measured for a fund: these two come from its price and volume.
+const FUND_NUM = NUM_COMPONENTS.filter(([k]) => k === 'rs')
+const FUND_LETTER = LETTER_COMPONENTS.filter(([k]) => k === 'accdis')
+
 const _MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // The day count is between ET calendar dates: "today" from UTC said "in 1d"
 // for an earnings date that IS today, every evening after 8 PM ET.
@@ -104,6 +108,13 @@ export default function FundamentalSnapshot({ sym, enabled = true, showResearchL
       ? `${withheld.join(' and ')} not shown: the price is in US dollars, the statements in ${rc}, and no conversion is applied. Free CF is in ${rc}.`
       : `Statement figures are in ${rc}, the company's reporting currency.`)
     : null
+  // A fund has no sales, margins or balance sheet of its own: the server marks it, and the company
+  // blocks (a composite scored on what little is left, three groups of dashes) are not drawn.
+  const fund = d.not_applicable === 'fund'
+  const numBoxes = fund ? FUND_NUM.filter(([k]) => comp[k] != null) : NUM_COMPONENTS
+  const letterBoxes = fund ? FUND_LETTER.filter(([k]) => comp[k] != null) : LETTER_COMPONENTS
+  const checks = fund ? checkup.filter((c) => c.value && c.value !== dash) : checkup
+  const showRatings = fund ? numBoxes.length + letterBoxes.length > 0 : d.composite != null || Object.keys(comp).length > 0
   const hasAny = d.composite != null || Object.values(m).some(v => v != null)
 
   if (!hasAny) {
@@ -142,22 +153,25 @@ export default function FundamentalSnapshot({ sym, enabled = true, showResearchL
       </div>
 
       {/* Ratings row */}
-      {(d.composite != null || Object.keys(comp).length > 0) && (
+      {fund && d.about && <p className={styles.about} data-testid="snapshot-fund-about">{d.about}</p>}
+      {showRatings && (
         <div className={styles.ratings}>
-          <div className={styles.composite}>
-            <div className={styles.compNum} style={{ color: scoreColor(d.composite) }}>{d.composite ?? dash}</div>
-            <div className={styles.compLbl}>UCT Composite<span>0–99</span></div>
-            <CoverageNote coverage={d.coverage} />
-          </div>
+          {!fund && (
+            <div className={styles.composite}>
+              <div className={styles.compNum} style={{ color: scoreColor(d.composite) }}>{d.composite ?? dash}</div>
+              <div className={styles.compLbl}>UCT Composite<span>0–99</span></div>
+              <CoverageNote coverage={d.coverage} />
+            </div>
+          )}
           <div className={styles.boxes}>
-            {NUM_COMPONENTS.map(([k, label]) => (
+            {numBoxes.map(([k, label]) => (
               <div key={k} className={styles.box}>
                 <div className={styles.boxLbl}>{label}</div>
                 <div className={styles.boxVal} style={{ color: scoreColor(comp[k]) }}>{comp[k] ?? dash}</div>
                 <div className={styles.meter}><div className={styles.meterFill} style={{ width: `${comp[k] ?? 0}%`, background: scoreColor(comp[k]) }} /></div>
               </div>
             ))}
-            {LETTER_COMPONENTS.map(([k, label]) => (
+            {letterBoxes.map(([k, label]) => (
               <div key={k} className={styles.box}>
                 <div className={styles.boxLbl}>{label}</div>
                 <div className={styles.boxVal} style={{ color: letterColor(comp[k]) }}>{comp[k] ?? dash}</div>
@@ -179,7 +193,7 @@ export default function FundamentalSnapshot({ sym, enabled = true, showResearchL
       )}
 
       {/* Data boxes */}
-      <div className={styles.grid}>
+      {!fund && <div className={styles.grid}>
         <div className={styles.group}>
           <div className={styles.groupLbl}>Valuation</div>
           <Cell label="Mkt Cap" value={money(m.market_cap)} />
@@ -209,13 +223,13 @@ export default function FundamentalSnapshot({ sym, enabled = true, showResearchL
           <Cell label="Curr ratio" value={ratio(m.current_ratio)} />
           <Cell label="Free CF" value={money(m.free_cash_flow)} />
         </div>
-      </div>
+      </div>}
 
       {/* Stock Checkup */}
-      {!!checkup.length && (
+      {!!checks.length && (
         <div className={styles.checkup}>
-          <div className={styles.groupLbl}>Stock Checkup</div>
-          {checkup.map((c, i) => (
+          <div className={styles.groupLbl}>{fund ? 'Price Checkup' : 'Stock Checkup'}</div>
+          {checks.map((c, i) => (
             <div key={`${c.label}-${i}`} className={styles.checkRow}>
               <span className={styles.checkIcon} style={{ color: c.status === 'pass' ? 'var(--success-ink)' : c.status === 'fail' ? 'var(--danger-ink)' : 'var(--text-muted)' }}>
                 {c.status === 'pass' ? <UIcon name="check" size={13} /> : c.status === 'fail' ? <UIcon name="x" size={13} /> : '–'}
@@ -227,13 +241,19 @@ export default function FundamentalSnapshot({ sym, enabled = true, showResearchL
         </div>
       )}
 
-      {/* Footer */}
-      <div className={styles.foot}>
-        {d.method && <span className={styles.method}>{d.method}</span>}
+      {fund && (
+        <div className={styles.fundNote} data-testid="snapshot-fund">
+          A fund holds other securities, so company ratings, growth, margins and a balance sheet do not apply to it.
+        </div>
+      )}
+
+      {/* Footer (a fund on the research page has nothing to put in it) */}
+      {(!fund || showResearchLink) && <div className={styles.foot}>
+        {d.method && !fund && <span className={styles.method}>{d.method}</span>}
         {showResearchLink && sym && (
           <a className={styles.link} href={`/research/${sym}`}>Full research →</a>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

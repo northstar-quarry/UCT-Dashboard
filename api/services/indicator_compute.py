@@ -1660,7 +1660,7 @@ def scheduled_close_seconds(t: float, tf, holidays=None, early_closes=None):
     from datetime import datetime, timedelta
     zone = _et_zone()
     day = _et_close_at(t, zone)
-    if tf in ("W", "M"):
+    if tf == "W":
         # ⭐ A WEEK OR A MONTH ENDS ON ITS LAST TRADING DAY, not on the day its
         # bar is STAMPED. Our bars are stamped at the period's START, so walking
         # forward is the whole difference between "this week's bar closed" and
@@ -1669,20 +1669,19 @@ def scheduled_close_seconds(t: float, tf, holidays=None, early_closes=None):
         # Python's weekday(): 0=Monday .. 6=Sunday; Friday is 4.
         day = _et_close_at(
             (local + timedelta(days=(4 - local.weekday()) % 7)).timestamp(), zone)
-        if tf == "M":
-            month = datetime.fromtimestamp(day, zone).month
-            while True:
-                nxt = _et_close_at(
-                    (datetime.fromtimestamp(day, zone)
-                     + timedelta(days=7)).timestamp(), zone)
-                if datetime.fromtimestamp(nxt, zone).month != month:
-                    break
-                day = nxt
-    # ⛔⛔ AND THE LAST TRADING DAY IS NOT ALWAYS THAT WEEKDAY. Good Friday closes
-    # the NYSE, so a week ending 2026-04-03 actually ended on the Thursday.
-    if holidays:
+    elif tf == "M":
+        # ⚰️ (2026-12-23) A month was ended on its last FRIDAY, so its bar was called closed up to six days early: December
+        # 2026 from the 24th, though it trades to Thursday the 31st. It ends on its last calendar day, walked back below.
+        # The six hours put a key stamped at midnight UTC, or at midnight New York, on its own date.
+        local = datetime.fromtimestamp(t + 6 * 3600, zone)
+        first_of_next = (local.replace(day=1) + timedelta(days=32)).replace(day=1)
+        day = _et_close_at((first_of_next - timedelta(days=1)).timestamp(), zone)
+    # ⛔⛔ AND THE LAST TRADING DAY IS NOT ALWAYS THAT DAY. Good Friday closes the NYSE, so a week ending 2026-04-03
+    # actually ended on the Thursday; and a month may end on a weekend.
+    if tf in ("W", "M") or holidays:
         for _ in range(7):
-            if _et_ymd(day, zone) not in holidays:
+            weekend = tf == "M" and datetime.fromtimestamp(day, zone).weekday() > 4
+            if not weekend and _et_ymd(day, zone) not in (holidays or ()):
                 break
             day = _et_close_at(
                 (datetime.fromtimestamp(day, zone)
@@ -1723,10 +1722,9 @@ def confirmation_instant(bars: List[dict], tf, holidays=None, early_closes=None,
                          ) -> Optional[float]:
     """WHEN THE NEWEST BAR'S CLOSING UPDATE IS EXPECTED, or ``None``.
 
-    ⚠️ HYPOTHESISED, NOT MEASURED — the hours come from
-    ``nyse_calendar.EXTENDED_CLOSE_HOUR`` / ``EARLY_EXTENDED_CLOSE_HOUR`` and the
-    only thing established about them is a bracket: the vendor had not confirmed
-    at 19:22 ET and had by 20:55 ET on 2026-09-10.
+    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17); the early-close
+    day's 17:00 is not. Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
+    ``EARLY_EXTENDED_CLOSE_HOUR``.
 
     ⛔ INTRADAY HAS NO SEPARATE CONFIRMATION INSTANT. A 5-minute bar's closing
     update is its period ending, which ``scheduled_close_seconds`` already answers;
@@ -2166,8 +2164,8 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             # ⛔⛔ VENDOR MODE HAS **TWO** TIME AXES AND THIS ENGINE PINS NEITHER.
             #
             #   instant A — `confirmed`: the closing update happened.
-            #               Bracketed (19:22, 20:55) ET. Hypothesis: 20:00, the
-            #               extended-hours close (`nyse_calendar.EXTENDED_CLOSE_HOUR`).
+            #               20:00 ET, the extended-hours close, measured 2026-12-23
+            #               (`nyse_calendar.EXTENDED_CLOSE_HOUR`).
             #   instant B — `historical`: the bar stopped being the live one.
             #               Bracketed (20:55, 23:57) ET. NO hypothesis at all.
             #

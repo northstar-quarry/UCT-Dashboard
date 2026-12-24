@@ -1,4 +1,4 @@
-"""crypto_recorder.py: the top 150 coins' prices recorded all day, so a coin's FIRST chart waits on nobody.
+"""crypto_recorder.py: every listed coin's prices recorded all day, so a coin's FIRST chart waits on nobody.
 
 WHY (owner, 2026-12-23: every crypto chart under 100 ms). A coin nobody was viewing had a disk copy 10-30 minutes old
 and no price of its own, so its first answer either had a hole in front of the newest candle or waited on FMP (up to
@@ -15,9 +15,9 @@ HOW
   * A deploy restarts web in about 15 s. Each read is appended to a small journal on the volume (two one-hour
     files), and a new process reads the last `REPLAY_S` back, so a restart is a short gap and not an empty record.
 
-⛔ BANDWIDTH (FMP meters it; the account was cut off once, `fmp_response_cache`): about 270 MB a day for the short
-   reads and 40 MB for the full ones, counted in `status()` and capped at `DAY_BYTES`. It PAYS FOR ITSELF: with the
-   gap covered, `crypto_preload` tops the disk copies up every 30 minutes, not every 10 (a 1-minute top-up is up to
+⛔ BANDWIDTH (FMP meters it; the account was cut off once, `fmp_response_cache`): about 300 MB a day for the short
+   reads and 55 MB for the full ones (201 coins), counted in `status()` and capped at `DAY_BYTES`. It PAYS FOR ITSELF: with the
+   gap covered, `crypto_preload` tops the disk copies up every 40 minutes, not every 10 (a 1-minute top-up is up to
    200 KB a pair), which saves more than this spends.
 ⛔ No env var: on whenever `CRYPTO_BARS_ENABLED` is on and FMP's key is set. Stocks never come here.
 """
@@ -33,8 +33,8 @@ from typing import Deque, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-#: Seconds between two reads of all the recorded pairs.
-TICK_S = 4.0
+#: Seconds between two reads of all the recorded pairs. (5, from 4, when the list grew from 150 coins to 201: the same bytes.)
+TICK_S = 5.0
 #: The full quote (the day's open / high / low) is read this often instead of the short one.
 FULL_EVERY_S = 120.0
 #: The slowest it reads after failures.
@@ -59,7 +59,7 @@ FMP_TIMEOUT_S = 4
 SHORT_ROW_BYTES = 85
 FULL_ROW_BYTES = 380
 CALL_BYTES = 700
-#: The day's reads stop here (the plan above spends about 310 MB): the charts then answer as they did before.
+#: The day's reads stop here (the plan above spends about 355 MB; a full list of 250 coins 450): the charts then answer as they did before.
 DAY_BYTES = 450 * 1024 * 1024
 
 _now = time.time

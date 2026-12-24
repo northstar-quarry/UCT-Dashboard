@@ -46,7 +46,7 @@ Per binding, per bar. `N` is the number of bars delivered by the fetch; bar 0 is
 | `barstate.isnew` | ⛔ **refused** — see below | — |
 
 **The evening of a daily, weekly or monthly bar (2026-12-23), on a member's chart only.** From the session close until the
-evening confirmation (20:00 ET, 17:00 on an early-close day: our working value inside the measured 19:22 to 20:55 ET)
+evening confirmation (20:00 ET, measured that evening to within 36 seconds; 17:00 on an early-close day, not observed)
 `isconfirmed` is false on the newest bar and `islastconfirmedhistory` is true on the bar before it, as TradingView reads
 them (`tests/fixtures/vendor/barstate-evening-2026-12-23.json`). `/api/bars` says so with `newest_bar_unconfirmed`;
 `isrealtime` and `ishistory` do not move. Screens, alerts, scans and backtests keep the table above.
@@ -390,6 +390,9 @@ READ-BACK; it must not be the stored shape.
 ⛔⛔ **AND HOST MODE KEEPS REFUSING `barstate.*` UNTIL REALTIME IS TESTED ON THIS
 ENGINE.** Not blank, not a plausible value — a named refusal. The screener keeps its
 `isconfirmed` fold, which is exact on closed bars and has no viewer to disagree with.
+
+**Instant A was measured on 2026-12-23: 20:00 ET** (0 at 19:59:41, 1 at 20:00:17; an early-close day is still unread).
+Before that:
 
 **Status: DARK. Not built 2026-09-11.** What it waits on is one measurement, not a
 design: **instant A, to the minute** — a single row between 19:30 and 20:30 ET closes

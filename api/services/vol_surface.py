@@ -271,7 +271,7 @@ def fetch_chains(s: str, selected: str = "") -> dict:
     chains, missing = [], []
     pool = ThreadPoolExecutor(max_workers=WORKERS)
     try:
-        futs = {pool.submit(po.get_chain, s, x, STRIKES_AROUND_SPOT,
+        futs = {pool.submit(po.standard_chain, s, x, STRIKES_AROUND_SPOT,
                             min_abs_delta=WING_DELTA, band_pct=WING_BAND): x for x in want}
         done, not_done = wait(futs, timeout=DEADLINE_S)
         for f in not_done:

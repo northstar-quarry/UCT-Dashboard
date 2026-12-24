@@ -252,7 +252,8 @@ def test_the_allow_report_carries_the_admission_only_while_ON(on):
     assert "conditional-ta" in rep["admitted"] and "conditional-ta" not in rep["withheld"]
     assert rt.graded_allow_list() == ["d0853c4724651a1d3c63542a2ae767861030137cb1c75ea57a376c53a1630499",
                                       "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0",
-                                      "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"]
+                                      "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
+                                      "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3"]
 
 
 # ═══ A1 — a non-conformant row never admits ════════════════════════════════════
@@ -1287,7 +1288,9 @@ def _draw1_host_exempt(sha: str, host: dict, rt_verdicts: dict) -> bool:
 #: HALF's: the production lane is graded with the runtime DARK, so a host-partial script (its plots the host's, its
 #: drawings the run's) grades DIVERGE there for exactly the drawings the host program withholds by name, and a kill would
 #: only take the run half away and leave that same picture. Named, one by one: a community script is a member-served change.
-DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances"}
+#: Engine 147 adds the dual-view candle patterns on the same terms (owner, 2026-12-23: "full authority to keep proceeding"):
+#: the run draws all of its lines, labels and boxes on the exact bar on two listings (RDDT, CRCL).
+DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances", "dual-view-htf-candlestick-patterns-theultimator5"}
 
 
 def _draw1_run_half_exempt(sha: str, got) -> bool:
@@ -1396,7 +1399,7 @@ def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill()
 #: DRAW-1 rule), by its sha, except rs-rating-fred6724, which is served through its own sha allowlist entry and is NOT
 #: killed (SERVED_BY_OWN_SHA names any runtime-on difference of it; none at engine 92).
 REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-pivots",
-                              "dual-view-htf-candlestick-patterns-theultimator5", "ema-ribbon-trend-filter-strixedge",
+                              "ema-ribbon-trend-filter-strixedge",
                               "htf-liquidity-dashboard-tfo", "pmax-explorer", "position-size-calc",
                               "request-realtime-alignment", "rs-seed-rsrating", "vw-other-symbol",
                               # engine 92 follow-up (coordinator ruling 2026-11-21, C)
@@ -2828,10 +2831,16 @@ def test_F2_a_hammering_member_cannot_keep_another_members_save_and_serve_from_b
                 break
             time.sleep(0.15)
         assert checked
+        # the hammer is held back once its runs have emptied the verdict bucket (about four of them): on a fast
+        # runner the other member's row is checked before that, so wait for it (never past the deadline)
+        held_back = lambda: any(a["missing"] == [rt.PENDING] for a in list(answers))  # noqa: E731
+        deadline = time.monotonic() + 30
+        while not held_back() and time.monotonic() < deadline:
+            time.sleep(0.05)
     finally:
         stop.set()
         h.join(30)
-    assert any(a["missing"] == [rt.PENDING] for a in answers)                 # the hammer was held back
+    assert held_back()
     spent = rt._verdict_member_spent("u-hammer", time.monotonic())
     assert spent <= rt.VERDICT_MEMBER_SECONDS + 1.0                          # its own budget, plus one run
 

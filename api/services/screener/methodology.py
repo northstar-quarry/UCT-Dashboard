@@ -2019,8 +2019,8 @@ def _store_methods() -> list:
                 f"its newest snapshot {w} days or more before that (no more than {er.SLACK_DAYS} days earlier). A "
                 f"change of more than {tol} either way is a raise or a cut; anything within it is held. Read once "
                 f"per build through EEHSC's own read of the snapshots.")
-    rev_blank = (f"Only the stocks UCT's estimate history tracks: the S&P 500 list its daily job seeds and every stock "
-                 f"a member opened EEH for, at most {eh.MAX_SYMBOLS}. Blank for every other stock, and for a tracked "
+    rev_blank = (f"Only the stocks UCT's estimate history tracks: the S&P 500, the most-traded companies and every stock "
+                 f"a member opened EEH for, at most {eh.MAX_SYMBOLS:,}. Blank for every other stock, and for a tracked "
                  f"one still collecting (its snapshots begin less than {w} days back), with a gap in its snapshots, "
                  f"or not comparable (no consensus for the quarter at one end, or a zero estimate at the start). "
                  f"Blank for every stock while the store is not held, or its newest snapshot is more than {lag} "

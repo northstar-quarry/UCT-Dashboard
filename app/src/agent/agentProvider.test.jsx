@@ -1,5 +1,7 @@
 // W2-C1 — the app-level Agent host: dark unless admin + switch; a page that registers a host gets the dock
 // button and the panel on ITS surface; /charts keeps its own mount (`owned`) and the provider renders nothing there.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -97,4 +99,12 @@ describe('AgentProvider (W2-C1)', () => {
     })
     expect(screen.queryByTestId('agent-page-dock')).toBeNull()
   })
+})
+
+it('on touch the panel lies between the app\'s two bars, over the page and under them', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/agent/AgentPanel.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const touch = css.match(/@media \(max-width: 1024px\) \{\s*\.pageDock \{([^}]*)\}/)?.[1]
+  expect(touch).toMatch(/top: var\(--sheet-dock-top/)
+  expect(touch).toMatch(/bottom: var\(--m-tabbar-h/)
+  expect(touch).toMatch(/z-index: calc\(var\(--z-nav, 300\) - 1\)/)
 })

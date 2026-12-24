@@ -237,6 +237,28 @@ def _weighted_rs_return(closes):
     return rs_weighted_return.weighted_rs_return(closes)
 
 
+def _shown_rs(sym, own):
+    """The relative strength this card PRINTS: the site's one RS Rating, or `own` when there is none.
+
+    Owner decision 2026-11-09: one RS Rating on every surface (`rs_ranking`, RS_RANK_IBD_ENABLED).
+    This card was missed and kept printing its own percentile of the 3M/6M/1M/1W return, so on
+    2026-12-23 MU read 16 here and 93 on the Screener, the chart badge and the stock page. `own` is
+    still what the composite is scored on, here and in the Screener's `uct_composite` (enrich.py),
+    so no score moves. A dictionary lookup: it never ranks anything, and a failed read answers `own`."""
+    try:
+        from api.services import rs_ranking
+        if not rs_ranking.rs_rank_ibd_enabled():
+            return own
+        table = rs_ranking.ibd_latest_nowait()[1] or {}
+        rating = table.get(sym)
+        if rating is None:
+            rating = table.get(sym.replace(".", "-"))
+        return own if rating is None else int(rating)
+    except Exception as exc:  # noqa: BLE001 -- a rating table that cannot be read must not blank the card
+        _logger.warning("ratings: the RS Rating read failed for %s: %s", sym, exc)
+        return own
+
+
 def _accdis_ratio(closes, vols, lookback=65):
     if closes is None or vols is None or len(closes) < lookback + 1:
         return None
@@ -257,6 +279,13 @@ def _accdis_ratio(closes, vols, lookback=65):
 def _chk(label, ok, value):
     status = "neutral" if ok is None else ("pass" if ok else "fail")
     return {"label": label, "status": status, "value": value}
+
+
+def _real(v):
+    """`v` when it is a finite number, else None. Yahoo's history (the fallback for a stock with under `_MIN_HISTORY_BARS`
+    sessions) can end in a blank row, and BNY's checklist read "nan% of high" on 2026-12-24."""
+    import math
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def _checkup(fund, rs, last_close, inst_pct):
@@ -400,6 +429,9 @@ def _build_ratings(sym):
         hist = f_hist.result()
         if hist is not None:
             closes, vols, price_as_of = hist
+            if closes is not None and any(_real(c) is None for c in closes):
+                kept = [(c, v) for c, v in zip(closes, vols if vols is not None else [None] * len(closes)) if _real(c) is not None]
+                closes, vols = [c for c, _v in kept], ([_real(v) for _c, v in kept] if vols is not None else None)
             last_close = closes[-1] if closes else None
     except Exception as exc:
         hist_ok = False
@@ -470,6 +502,8 @@ def _build_ratings(sym):
 
     composite = _composite(eps, rs, growth, value, smr_n, accdis)
 
+    shown_rs = _shown_rs(sym, rs)
+
     basis = "percentile" if _used_pct["hit"] else "absolute"
     universe_n = (dists.get("rs_return") or {}).get("n") if dists else None
     method = _method_percentile(universe_n) if (basis == "percentile" and universe_n) else _METHOD_ABSOLUTE
@@ -479,10 +513,10 @@ def _build_ratings(sym):
         "entity": entity,
         "composite": composite,
         "components": {
-            "eps": eps, "rs": rs, "growth": growth, "value": value,
+            "eps": eps, "rs": shown_rs, "growth": growth, "value": value,
             "smr": smr, "accdis": accdis, "sponsorship": sponsorship,
         },
-        "checkup": _checkup(fund, rs, last_close, inst_pct),
+        "checkup": _checkup(fund, shown_rs, last_close, inst_pct),
         "method": method,
         "basis": basis,
         # How much of the intended composite this score measured. Note this is

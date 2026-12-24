@@ -77,6 +77,8 @@ it('a bank is shown a bank\'s measures; insider buying is told in dollars, and a
   expect(valueRows({ industry: 'Banks - Diversified', pb: 2.46, roe: 16.16, gross_margin: 49.6 }).map(([k, v]) => `${k} ${v}`)).toEqual([
     'Price to expected earnings (forward P/E) n/a', 'Price to book value 2.5', 'Return on equity 16.2%', 'Return on assets n/a', 'Dividend yield n/a'])
   expect(valueRows({ industry: 'Semiconductors' }).map(([k]) => k)).toContain('Gross margin')
+  expect(valueRows({ industry: 'Software', pe_fwd: -32.3 })[0][1]).toBe('none, a loss is expected')
+  expect(valueRows({ industry: 'Software', pe_fwd: 14.76 })[0][1]).toBe('14.8')
   expect(standsOut({ insider_buys_30d: 30, insider_buy_value_30d: 117204 })).toEqual([])
   expect(standsOut({ insider_buys_30d: 14, insider_buy_value_30d: 1731052 })[0].text).toBe('Insiders bought $1.7M of its stock in the last 30 days (14 filings)')
 })
@@ -98,6 +100,16 @@ it('the pure half: missing numbers are silent, ordinary ones are not news, zero 
   expect(ratingRows({ uct_composite: 0, rs_rank: null }).map((r) => r.v)).toEqual([0])
   expect(marketRows({})[0]).toEqual(['Analysts say', 'n/a'])
   expect(whatItIs('SPY', { is_etf: 1, industry: 'Exchange Traded Fund', days_to_earnings: -3, next_earnings_date: '2020-01-01' })).toBe('SPY · Fund')
+})
+
+it('a property trust leads with its yield, a mortgage trust is read on book value, and a payer shows its yield', () => {
+  const O = { industry: 'REIT - Retail', dividend_yield: 5.56, pb: 1.4, ps: 9, net_margin: 21.8, fcf_yield: 7.1, debt_to_equity: 0.79, pe_fwd: 38, gross_margin: 69.7 }
+  expect(valueRows(O).map(([k, v]) => `${k} ${v}`)).toEqual(['Dividend yield 5.6%', 'Price to book value 1.4', 'Price to sales 9.0', 'Net margin 21.8%',
+    'Free cash flow yield 7.1%', 'Debt to equity 0.79', 'Price to expected earnings (forward P/E) 38.0'])
+  expect(valueRows({ industry: 'REIT - Mortgage', dividend_yield: 17.6, pb: 0.85, roe: 0.48 }).slice(0, 3).map(([k]) => k)).toEqual(['Dividend yield', 'Price to book value', 'Return on equity'])
+  expect(valueRows({ industry: 'Telecom Services', dividend_yield: 4.63 }).at(-1)).toEqual(['Dividend yield', '4.6%'])
+  expect(valueRows({ industry: 'Software', dividend_yield: 0 }).map(([k]) => k)).not.toContain('Dividend yield')
+  expect(marketRows({ analyst_consensus: 'Hold', pt_target: 77.47, pt_upside_pct: 31.1 })[0][1]).toBe('Hold, average target $77.47 (+31%)')
 })
 
 it('every button on the page is a registered stock tool, and the row asks for each column once', () => {

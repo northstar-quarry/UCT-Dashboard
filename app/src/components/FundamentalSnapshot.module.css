@@ -19,6 +19,8 @@
   font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.6px;
   color: var(--text-muted); margin-top: 2px;
 }
+.about { margin: 0 0 14px; max-width: 75ch; line-height: 1.5; }
+.fundNote { font-size: var(--text-sm); color: var(--text-muted); margin-top: 12px; }
 .headChips { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; }
 .earnChip {
   font-size: var(--text-sm); font-weight: 600; white-space: nowrap;

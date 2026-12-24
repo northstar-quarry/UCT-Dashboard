@@ -1,13 +1,16 @@
 // GP — the shared StockChart, embedded AS-IS (the chart engine is not touched). Drawing
 // toolbar and replay off: a panel is a read, the full workspace is /charts.
 // `tf` is the command's timeframe argument (`NVDA GP W`, args.js) — daily when none was typed.
-// `liveUpdates` and `chartProps` are set by ONE caller, CurrencyPairPanel (a currency pair takes
-// no live ticks: the price stream carries stocks). Every registered GP leaves both alone.
+//
+// ⭐ (2026-12-23, seen on the real page) A COIN IS DRAWN HERE TOO, BY THE SAME CHART. It had its own component, put in place of
+// this one once the server had said "that is a pair": every coin picked waited out that lookup, threw the chart away, built
+// it again and asked for its candles twice, and nothing a stock gets ahead of the pick (the hover, the typed security, the
+// hidden layer) reached it. A coin is known by its symbol (`useCoin`), per LAYER, so a stock and a coin flip like two stocks.
+// It takes no live ticks (the price stream carries stocks) and has no session.
 //
 // ⭐ (2026-12-09) A STOCK'S CHART SWITCHES ON THE /charts BOARD'S OWN PATH (chart/useSoloSwitch): one chart for the panel's
 // life (TerminalShell no longer remounts it per security), the old candles whole until the new ones can paint whole, the
-// device's copy read before the pick. The header names what is on screen (usePanelShownSym). A currency pair (`chartProps`)
-// is untouched: its bars are not the store's.
+// device's copy read before the pick. The header names what is on screen (usePanelShownSym).
 //
 // ⭐⭐ (2026-12-13, the sweep: typed Terminal switches 54-79 ms, the bars on the device every time, the chart's own draw of the
 // new security 45-55 ms of Enter's task) ...AND THE /charts CHART'S DOUBLE BUFFER (chart/useDoubleBuffer, consumed as is): a
@@ -33,6 +36,9 @@ import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/c
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import usePreferences from '../../../hooks/usePreferences'
 import { usePanelShownSym } from '../../../components/terminal/terminalPanel'
+import { isPairShaped, useCryptoPair } from '../../../lib/cryptoPairs'
+import { PairAsOf } from './CurrencyPairPanel'
+import { pairChartTf } from './currencyPairModel'
 import styles from './ChartPanel.module.css'
 
 /** The Terminal's hidden-layer budget (doubleBuffer.acquireShadow's scope): every Terminal price chart shares it. */
@@ -52,14 +58,24 @@ function LayerSwr({ vis, children }) {
   return <SWRConfig value={value}>{children}</SWRConfig>
 }
 
+/** Is `sym` a coin, and its name once the server has said it. By its shape at once; a two-letter one (OPUSD) reads like a
+ *  stock's ticker, so it is one when the server says so. A stock asks nothing (useCryptoPair). */
+function useCoin(sym) {
+  const pair = useCryptoPair(sym)
+  return { on: !!pair || (typeof sym === 'string' && isPairShaped(sym.trim().toUpperCase())), name: pair?.name, source: pair?.source }
+}
+
 // One layer's chart: memo'd, so a flip (which moves no layer's symbol) renders neither chart. `nonce` (useDoubleBuffer
 // renderNonces): a new value renders the layer's chart again with the row it is committed to (ChartWidget's own rule).
 const LayerChart = memo(function LayerChart({ sym, tf, liveUpdates, nonce, onDateNavApi, onTimeRangeChange }) {
   const own = useOwnChartLook()
+  const coin = useCoin(sym)
+  // (the coin's switches by name, never spread: settingsScope.rail.test.js rule 1)
   return (
     <div className={styles.layerBody}>
       <StockChart {...own.look} settingsOverride={own.settingsOverride} onSettingsPersist={own.onSettingsPersist} viewLockKey={null}
-        sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
+        sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={coin.on ? false : liveUpdates}
+        breadthSeries={coin.on || undefined} forceExtendedHours={coin.on || undefined} roundTheClock={coin.on || undefined} watermarkName={coin.name}
         keepPresentOnSymbolChange carryDragPlacement={false}
         onDateNavApi={onDateNavApi} onTimeRangeChange={onTimeRangeChange}
         layerRenderNonce={nonce || undefined} />
@@ -67,12 +83,15 @@ const LayerChart = memo(function LayerChart({ sym, tf, liveUpdates, nonce, onDat
   )
 })
 
-// A stock's chart: the switch, and (eligible) the double buffer.
-function StockBody({ sym, tf, liveUpdates }) {
+// The chart: the switch, and (eligible) the double buffer.
+// memo: a frame render that changes nothing the chart reads (the header taking the name on screen) does not render it.
+const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
+  const tf = useCoin(sym).on ? pairChartTf(askedTf).tf : askedTf   // (a timeframe the server has no coin bars for: its daily)
   const extRef = useRef(undefined)   // the chart's own session setting is the view-wide one here: none named
   const own = useSoloSwitch(sym, tf, extRef)
   const ownLook = useOwnChartLook()
   const shown = own.sym
+  const coin = useCoin(shown)
   usePanelShownSym(shown)
   const cue = usePendingCue(sym, shown)
   const { primeSym, member } = own
@@ -150,42 +169,17 @@ function StockBody({ sym, tf, liveUpdates }) {
           </div>
         ) : (
           <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
-            sym={shown} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
+            sym={shown} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={coin.on ? false : liveUpdates}
+            breadthSeries={coin.on || undefined} forceExtendedHours={coin.on || undefined} roundTheClock={coin.on || undefined} watermarkName={coin.name}
             keepPresentOnSymbolChange carryDragPlacement={false} />
         )}
       </PaintMemberContext.Provider>
       {cue ? <PendingSwitchCue sym={cue} /> : null}
+      {coin.on && shown ? <PairAsOf sym={shown} source={coin.source} /> : null}
     </div>
   )
-}
-
-// A frame render that changes nothing the chart reads (the header taking the name on screen) does not render the chart.
-const ChartBody = memo(function ChartBody({ sym, tf, liveUpdates, chartProps }) {
-  if (chartProps == null) return <StockBody sym={sym} tf={tf} liveUpdates={liveUpdates} />
-  // The switches CurrencyPairPanel sets are passed BY NAME, all four of them (2026-12-22: `roundTheClock` and
-  // `forceExtendedHours` were left out here, and a small coin's chart read 0.00), never spread: a spread of an object
-  // built in another file could carry a settingsOverride with no onSettingsPersist sink, which
-  // settingsScope.rail.test.js (rule 1) forbids. An unset switch reaches StockChart as undefined,
-  // exactly as when it was absent.
-  const { breadthSeries, watermarkName, forceExtendedHours, roundTheClock } = chartProps
-  return <SeriesChart sym={sym} tf={tf} liveUpdates={liveUpdates} breadthSeries={breadthSeries} watermarkName={watermarkName}
-    forceExtendedHours={forceExtendedHours} roundTheClock={roundTheClock} />
 })
 
-// A breadth / currency series in the panel: the member's chart look and settings too (owner 2026-12-19).
-function SeriesChart({ sym, tf, liveUpdates, breadthSeries, watermarkName, forceExtendedHours, roundTheClock }) {
-  const own = useOwnChartLook()
-  return (
-    <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>
-      <PaintMemberContext.Provider value={null}>
-        <StockChart {...own.look} settingsOverride={own.settingsOverride} onSettingsPersist={own.onSettingsPersist} viewLockKey={null}
-          sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
-          breadthSeries={breadthSeries} watermarkName={watermarkName} forceExtendedHours={forceExtendedHours} roundTheClock={roundTheClock} />
-      </PaintMemberContext.Provider>
-    </div>
-  )
-}
-
-export default function ChartPanel({ sym, tf = 'D', liveUpdates = true, chartProps = null }) {
-  return <ChartBody sym={sym} tf={tf} liveUpdates={liveUpdates} chartProps={chartProps} />
+export default function ChartPanel({ sym, tf = 'D', liveUpdates = true }) {
+  return <ChartBody sym={sym} tf={tf} liveUpdates={liveUpdates} />
 }

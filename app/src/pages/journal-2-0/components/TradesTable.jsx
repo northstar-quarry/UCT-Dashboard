@@ -9,7 +9,7 @@ import {
   percent,
   rMultiple as fmtR,
   shares as fmtShares,
-  dateShort,
+  dateWord,
   holdDaysDisplay,
 } from '../../../lib/journal-2-0'
 import UIcon from '../../../components/ui/UIcon'
@@ -118,11 +118,11 @@ function cellFor(key, trade, opts) {
     case 'entryPrice':
       return /* privacy: price */ money(trade.entryPrice)
     case 'entryDate':
-      return dateShort(trade.entryDate)
+      return dateWord(trade.entryDate)
     case 'exitPrice':
       return /* privacy: price */ money(trade.exitPrice)
     case 'exitDate':
-      return dateShort(trade.exitDate)
+      return dateWord(trade.exitDate)
     case 'pnlDollar':
       return (
         <span
@@ -247,7 +247,7 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
         {!trade.isOption && trade.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {/* privacy: price; the share count is marked */ money(trade.entryPrice)} → {money(trade.exitPrice)}
       </div>
       <div className={styles.cardMeta}>
-        {dateShort(trade.entryDate)} – {dateShort(trade.exitDate)}
+        {dateWord(trade.entryDate)} – {dateWord(trade.exitDate)}
         {trade.setup && <span className={styles.cardSetup}>{trade.setup}</span>}
       </div>
     </button>

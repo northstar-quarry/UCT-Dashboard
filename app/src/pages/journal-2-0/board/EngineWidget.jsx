@@ -24,7 +24,8 @@ import { FAILED_SENTENCE, FILTERED_OUT, NOTHING_YET, NOT_APPLIED, unappliedScope
 import Waiting from './Waiting'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
 import { setUntaggedAside } from './untagged'
-import { progressNoticeOf, withoutMoney } from '../components/notebook/widgets/builtViews/builtModel'
+import { progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
+import { keepSide, KEPT_NONE } from './keepSide'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { useBoardPick } from '../lib/boardChart'
 import s from './Board.module.css'
@@ -41,8 +42,10 @@ const WAITS = { compare: 'number', progress: 'number', line: 'chart', scatter: '
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
 // Views that are one or a few figures: each says its own count, so they have no foot line.
 const FIGURES = new Set(['number', 'compare', 'progress'])
-// Views that mark a small sample with a ring; what the ring means is said once, in the foot line.
-const RINGED = new Set(['bar', 'line', 'table'])
+// Views that fade a figure resting on a small sample; what fading means is said once, in the foot line.
+const FADED = new Set(['bar', 'table', 'list'])
+// Views that are told how tall their frame is: a chart fills it, rows share it.
+const SIZED = new Set(['line', 'bar', 'list', 'table'])
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
 /** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
  *  room worth a re-layout. */
@@ -55,7 +58,7 @@ export function lineRoom(bodyH, blocks, chartH) {
   const rest = blocks.reduce((a, h) => a + h, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1) - chartH
   return Math.max(0, Math.floor(bodyH - BODY_PAD - Math.max(0, rest)))
 }
-export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null, symbols = false, rowName = null, waits = 'number', hush = false }) {
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, keep = null, title = null, opts = null, symbols = false, rowName = null, waits = 'number', hush = false }) {
   const toChart = useBoardPick()
   const hide = usePrivacyOn()
   const [drill, setDrill] = useState(null)
@@ -70,7 +73,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
     const body = inner?.parentElement
     if (!body || typeof ResizeObserver !== 'function') return undefined
     const read = () => {
-      const svg = inner.querySelector('[data-testid="built-line-view"], [data-testid="built-bar-view"]')
+      const svg = inner.querySelector('[data-testid="built-line-view"], [data-testid="built-bar-view"], [data-testid="built-list-view"], [data-testid="built-table-view"]')
       if (!svg) return
       // From the first block's top to the last one's foot: the gaps and margins between them are counted too.
       const all = [...inner.children].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0)
@@ -93,14 +96,18 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   if (!card) return <Waiting kind={asTable ? 'table' : WAITS[waits] || waits} />
   if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
   // Privacy mode: the member's dollars are out of the words before any view sees them, and a chart of them is blurred.
-  const raw = hide ? withoutMoney(card.payload) : card.payload
-  const masked = raw !== card.payload
+  const exact = hide ? withoutMoney(card.payload) : card.payload
+  const masked = exact !== card.payload
+  // A board rounds large amounts to the dollar; the trades behind a figure keep their cents (DrillPanel, below).
+  const raw = wholeDollars(exact)
   const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
   // The member's own look for this widget (its settings window), and the rows in their order and count.
   const fine = lookOf(kindOf({ table: asTable, view, look }), opts)
   const aside = setUntaggedAside(raw)
-  const p = shapeRows(aside.payload, fine)
-  const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
+  // "Symbols that cost the most" is a list of losses: a winner has no place at its foot (keepSide.js).
+  const sided = keepSide(aside.payload, keep)
+  const p = shapeRows(sided, fine)
+  const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : sided.rows?.length === 0 && aside.payload.rows?.length ? KEPT_NONE[keep] : null
   const onDrill = drillable && !empty
     ? (cell, what, opener) => {
       // a row that is a symbol, or a trade in one, also goes to the board's chart
@@ -125,10 +132,10 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
           ? <div className={s.wEmpty}><p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p></div>
           : asTable && view !== 'table'
             ? <TableAlt params={p} onDrill={onDrill} look={fine} rowName={rowName} board />
-            : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
+            : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={SIZED.has(view) && room ? room : undefined} />}
       {!empty && !FIGURES.has(view) && (
         <div className={s.wFoot}>
-          {(RINGED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && anySmall(boardModel(tableModelOf(p))) && <SmallKey />}
+          {(FADED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && anySmall(boardModel(tableModelOf(p))) && <SmallKey />}
           {fine.notes && <CoverageNote params={p} />}
           {fine.notes && <Footnotes params={p} />}
         </div>
@@ -140,7 +147,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
       {!empty && fine.notes && FIGURES.has(view) && <Footnotes params={p} />}
       {drill && (
-        <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
+        <DrillPanel key={drill.n} params={{ ...p, measures: exact.measures, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
           onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} board />
       )}
     </div>

@@ -80,3 +80,56 @@ def test_a_healed_series_keeps_its_rows_against_raw_worker_twins(store, tmp_path
     after = _rows("HLD", "5")
     re_rawed = [t for t, r in healed.items() if abs(after[t][4] / r[4] - 1) > 0.05]
     assert re_rawed == [], f"{len(re_rawed)} healed rows put back raw by the merge"
+
+
+@pytest.mark.parametrize("answered", [False, True])           # the vendor's list, or this ticker's own saved FMP answer
+def test_after_a_restart_an_older_snapshot_does_not_undo_a_split_repair(store, tmp_path, monkeypatch, answered):
+    """IRE, 2026-12-23: bars-api restarted (its memory of splits empty), repaired the 1-for-30, then merged a delta the worker
+    had built before its OWN repair. The old rows lay in the MIDDLE of the heal window: both ends agreed, so the basis check
+    let 228 of them back in. The split is on this pod's disk (`split_known`): the merge must read it there."""
+    from api.services import bars_sanitize as san
+    from api.services import split_known as sk
+    monkeypatch.setenv("DATA_DIR", str(store))
+    monkeypatch.delenv("BARS_SPLIT_KNOWN", raising=False)
+    days = _sessions(15)
+    truth = _truth(random.Random(7), _grid("5", days))
+    ex, mid, r = days[14].isoformat(), days[13].isoformat(), 1 / 30
+    bs.put_bars("IRE", "5", truth)                                       # repaired: all of it on today's scale
+    before = _rows("IRE", "5")
+    snap = _snapshot(tmp_path, "IRE", "5", [_scaled(b, r) if _day(b["t"]) == mid else b for b in truth])
+
+    def restart():
+        sk._memo.clear()
+        sk._local.__dict__.clear()
+        san._META_CACHE.clear()
+    restart()
+    monkeypatch.setattr(san, "_warm_meta", lambda tk: pytest.fail("a merge never asks a vendor"))
+    try:
+        # the control: with no list anywhere the old rows do get in (or this test proves nothing)
+        assert data_sync._merge_split_near("IRE", truth[-1]["t"]) is False
+        if answered:
+            sk.save_answer("IRE", {"ipo": None, "splits": [(ex, r)], "spinoffs": []})
+        else:
+            sk._write(lambda c: c.execute("INSERT INTO listed VALUES ('IRE', ?, ?)", (ex, r)))
+        restart()
+        assert ish.declared_splits_cached("IRE") == []                   # this process has never heard of it
+        assert data_sync._merge_ohlcv_from(snap, bs._DB_PATH) >= 0
+        bs.bump_db_epoch()
+        assert _rows("IRE", "5") == before
+    finally:
+        restart()
+
+
+def test_and_without_a_split_the_same_snapshot_still_corrects(store, tmp_path, monkeypatch):
+    """The control of the one above: the same shape with no split known. More volume in the middle of the window wins."""
+    from api.services import split_known as sk
+    monkeypatch.setenv("DATA_DIR", str(store))
+    sk._memo.clear()
+    sk._local.__dict__.clear()
+    days = _sessions(15)
+    truth = _truth(random.Random(7), _grid("5", days))
+    mid = days[13].isoformat()
+    bs.put_bars("IRE", "5", truth)
+    snap = _snapshot(tmp_path, "IRE", "5", [_scaled(b, 1 / 30) if _day(b["t"]) == mid else b for b in truth])
+    n = data_sync._merge_ohlcv_from(snap, bs._DB_PATH)
+    assert n == sum(1 for b in truth if _day(b["t"]) == mid) and n > 50

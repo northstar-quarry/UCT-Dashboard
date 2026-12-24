@@ -208,8 +208,6 @@ export const EXEMPT = {
     'no-sourced-value: the function list, key bindings and board help — text the terminal itself owns',
   'app/src/pages/terminal/panels/ToolsPanel.jsx':
     'no-sourced-value: the list of tools in plain words, text the terminal itself owns',
-  'app/src/pages/terminal/panels/ChartPanel.jsx':
-    'blocked: the bars and their last-bar time live inside StockChart / components/chart/**, which this lane may not edit; the chart draws its own time axis, so the adapter cannot honestly report an as-of it never sees',
 }
 const EXEMPT_KINDS = ['no-sourced-value:', 'blocked:']
 

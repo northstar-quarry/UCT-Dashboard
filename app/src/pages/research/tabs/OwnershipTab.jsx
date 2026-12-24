@@ -16,7 +16,7 @@ import { usePendingReask } from '../depth/depthFetch'
 import { CHART_INK } from '../../../components/research-kit/charts/echartsCore'
 import { formatCompactTerminal, formatNumber, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 import { pctUpTo } from '../researchFormat'
-import { holdersByOwnership, institutionalNote, quarterLabel, shortMissingWords } from '../../charts/widgets/ownershipModel'
+import { holdersByOwnership, institutionalNote, quarterLabel, shareBaseNote, shortMissingWords } from '../../charts/widgets/ownershipModel'
 import { SOURCE as SHORT_SOURCE, dayText, floatWords } from '../../terminal/panels/shortInterestModel'
 import { FUNDS_TITLE, LEG_13F_WORDS } from '../../terminal/panels/fundHoldersModel'
 import FundHoldersBlock from './FundHoldersBlock'
@@ -270,6 +270,7 @@ export default function OwnershipTab({ sym }) {
   const rankedHolders = holdersByOwnership(o)
   const instPct = finite(inst.pct_held)
   const instNote = institutionalNote(inst, tf, s)
+  const baseNote = instPct == null ? null : shareBaseNote(instPct, finite(tfs.total_shares), finite(sc.shares_outstanding))
   const instQuarter = quarterLabel(tf?.quarter) || tf?.quarter || null
   const shortFloatWords = shortOk ? floatWords({ pct: finite(sh.short_pct_float), withheld: sh.pct_float_withheld === true }) : null
   const empty = !insider.length && !shortOk
@@ -313,6 +314,7 @@ export default function OwnershipTab({ sym }) {
             />
           )}
           {instNote && <div className={styles.fnote} data-testid="ownership-institutional-note">{instNote}</div>}
+          {baseNote && <div className={styles.fnote} data-testid="ownership-institutional-base">{baseNote}</div>}
           {/* One holders table, not two: the filers and the change in each position are in the
               Form 13F card below, read from the same block. */}
           <div className={styles.srcNote} data-testid="ownership-institutional-source">

@@ -4,7 +4,7 @@
 //   * BTCUSD with the switch off (404), with a failed read, or for a member the list does not
 //     name draws the panel's own component too: exactly what a member sees today;
 //   * BTCUSD the server admits is handed to CurrencyPairPanel with the panel's name, the pair,
-//     the panel's own component and every prop the shell passed;
+//     and every prop the shell passed; GP alone is never swapped (ChartPanel draws a coin itself);
 //   * one `lazy()` per name, ever: the same component comes back each time.
 import { Suspense } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -64,7 +64,17 @@ describe('BTCUSD the server does not admit', () => {
 })
 
 describe('BTCUSD the server admits', () => {
-  it.each(['Chart', 'Overview', 'Financials'])('%s is handed to the pair panel with its name, the pair and the shell\'s props', async (name) => {
+  it('GP is never swapped: the chart\'s own component, which asks and draws a coin itself', async () => {
+    jsonFetcher.mockResolvedValue(PAIRS)
+    draw('Chart', { sym: 'BTCUSD', tf: 'W' })
+    await screen.findByTestId('own-Chart')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(ownSpy.mock.calls.at(-1)).toEqual(['Chart', { sym: 'BTCUSD', tf: 'W' }])
+    expect(screen.queryByTestId('pair-panel')).toBeNull()
+    expect(String(panelComponent('Chart').displayName), 'no swap around it').not.toMatch(/PairAware/)
+  })
+
+  it.each(['Overview', 'Financials'])('%s is handed to the pair panel with its name, the pair and the shell\'s props', async (name) => {
     jsonFetcher.mockResolvedValue(PAIRS)
     draw(name, { sym: 'BTCUSD', tf: 'W', onRun: 'x' })
     const box = await screen.findByTestId('pair-panel')
@@ -72,7 +82,6 @@ describe('BTCUSD the server admits', () => {
     const got = pairSpy.mock.calls.at(-1)[0]
     expect(got.pair).toEqual({ symbol: 'BTCUSD', name: 'Bitcoin', base: 'BTC', quote: 'USD', source: 'FMP' })
     expect([got.sym, got.tf, got.onRun, got.panel]).toEqual(['BTCUSD', 'W', 'x', name])
-    expect(typeof got.Panel).toBe('object')                 // the panel's own lazy component, for GP to draw
     expect(screen.queryByTestId(`own-${name}`)).toBeNull()
     expect(jsonFetcher.mock.calls.map(([u]) => u)).toEqual(['/api/crypto/pairs?symbol=BTCUSD'])
   })
@@ -90,6 +99,6 @@ describe('the resolver itself', () => {
     expect(panelComponent('Chart')).toBe(panelComponent('Chart'))
     expect(panelComponent('Chart')).not.toBe(panelComponent('Overview'))
     expect(panelComponent('NoSuchPanel')).toBe(null)
-    expect(panelComponent('Chart').displayName).toBe('PairAware(Chart)')
+    expect(panelComponent('Overview').displayName).toBe('PairAware(Overview)')
   })
 })
